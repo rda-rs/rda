@@ -30,3 +30,9 @@ All crates in the workspace share one version and one changelog.
   `Display` or `Serialize`, constant-time equality and zeroing on drop.
   `Token::new` trims whitespace and a pasted `Bot ` prefix and explains
   what is wrong with an invalid token without echoing it.
+- `rda-model`: all 91 enums from Discord's API schema (channel types, message
+  types, guild features, locales and more), generated into public domain
+  modules (`channel`, `guild`, `message`, `user`, ...). Every enum has an
+  `Unknown` variant holding an opaque `UnknownValue`, so values added by
+  Discord later never fail to parse. `ChannelType::GuildMedia`, missing from
+  the schema, is included.

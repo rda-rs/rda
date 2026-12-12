@@ -15,11 +15,36 @@
 //! - [`str`](mod@str): [`Str`](str::Str), the compact immutable string.
 //! - [`timestamp`]: [`Timestamp`](timestamp::Timestamp), Discord's ISO 8601 dates.
 //!
+//! - [`unknown`]: [`UnknownValue`](unknown::UnknownValue), the payload of the
+//!   `Unknown` variant every generated enum has.
+//!
+//! The domain modules ([`channel`], [`guild`], [`message`], [`user`] and the
+//! others) hold the types generated from Discord's OpenAPI schema.
+//!
 //! Bot authors normally reach these types through the `rda` crate.
 
+mod de;
+#[rustfmt::skip]
+mod generated;
+
+pub mod application;
+pub mod audit_log;
+pub mod automod;
+pub mod channel;
+pub mod component;
+pub mod guild;
 pub mod id;
 pub mod image_hash;
+pub mod interaction;
+pub mod invite;
+pub mod message;
+pub mod monetization;
+pub mod oauth;
 pub mod permissions;
+pub mod scheduled_event;
 pub mod secret;
 pub mod str;
 pub mod timestamp;
+pub mod unknown;
+pub mod user;
+pub mod webhook;

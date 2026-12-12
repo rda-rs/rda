@@ -127,7 +127,7 @@ jobs:
       - run: cargo +stable clippy -p rda-examples -p rda-bench --all-targets -- -D warnings
 
   layers:
-    name: Crate layering and schema lock
+    name: Crate layering and generated code
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -139,6 +139,8 @@ jobs:
       - run: cargo +stable xtask check-layers
       - name: Pinned schema matches spec.lock
         run: cargo +stable run -p rda-codegen -- check
+      - name: Generated code is up to date
+        run: cargo +stable run -p rda-codegen -- generate --check
 
   deny:
     name: Dependencies (cargo-deny)
