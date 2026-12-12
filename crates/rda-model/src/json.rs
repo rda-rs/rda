@@ -12,7 +12,7 @@
 //! |---|---|---|
 //! | (none) | `serde_json` | Portable; the default. |
 //! | `json-simd` | `simd-json` | SIMD parsing; overwrites the input buffer. |
-//! | `json-sonic` | `sonic-rs` | SIMD parsing on x86-64 and AArch64. |
+//! | `json-sonic` | `sonic-rs` | SIMD parsing on x86-64 and AArch64; this crate takes about twice as long to compile in release. |
 //!
 //! Features are additive: if several are enabled, `json-sonic` wins over
 //! `json-simd`, which wins over `serde_json`. [`BACKEND`] says which one this
