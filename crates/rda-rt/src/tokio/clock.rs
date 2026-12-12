@@ -118,7 +118,7 @@ impl std::fmt::Debug for RealClock {
 
 // The one place that reads the system clocks and creates tokio timers.
 #[allow(clippy::disallowed_methods, reason = "the real clock implementation")]
-fn now() -> Instant {
+pub(crate) fn now() -> Instant {
     Instant::now()
 }
 
@@ -151,12 +151,7 @@ impl Clock for RealClock {
     }
 
     fn sleep_until(&self, deadline: Mono) -> Sleep {
-        let origin = self.0.origin;
-        Sleep::new(TokioSleep {
-            timer: timer(instant(origin, deadline)),
-            origin,
-            deadline,
-        })
+        Sleep::new(TokioSleep::new(self.0.origin, deadline))
     }
 
     fn epoch(&self) -> ClockEpoch {
@@ -169,18 +164,30 @@ impl Clock for RealClock {
 }
 
 /// The tokio instant of `deadline`, saturating far in the future.
-fn instant(origin: Instant, deadline: Mono) -> Instant {
+pub(crate) fn instant(origin: Instant, deadline: Mono) -> Instant {
     origin
         .checked_add(Duration::from_nanos(deadline.as_nanos()))
         .unwrap_or_else(|| origin + Duration::from_secs(86_400 * 365 * 30))
 }
 
 pin_project_lite::pin_project! {
-    struct TokioSleep {
+    /// A tokio timer measured from a clock's origin.
+    pub(crate) struct TokioSleep {
         #[pin]
         timer: tokio::time::Sleep,
         origin: Instant,
         deadline: Mono,
+    }
+}
+
+impl TokioSleep {
+    /// A timer for `deadline` on the clock that started at `origin`.
+    pub(crate) fn new(origin: Instant, deadline: Mono) -> Self {
+        Self {
+            timer: timer(instant(origin, deadline)),
+            origin,
+            deadline,
+        }
     }
 }
 

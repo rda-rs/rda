@@ -9,7 +9,7 @@
 //!
 //! Available on every target except `wasm32`.
 
-mod clock;
+pub(crate) mod clock;
 mod task;
 
 pub use clock::RealClock;

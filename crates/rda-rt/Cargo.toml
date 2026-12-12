@@ -12,7 +12,9 @@ categories = ["api-bindings"]
 publish = false
 
 [features]
-test-util = []
+# The controllable `TestClock`. Turns on tokio's test utilities; never enable
+# it in production builds.
+test-util = ["tokio/test-util"]
 
 [dependencies]
 rda-base = { workspace = true }

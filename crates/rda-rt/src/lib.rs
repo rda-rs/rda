@@ -6,8 +6,10 @@
 //!
 //! - [`tokio`](mod@crate::tokio): the real clock with a jump detector, tracked
 //!   tasks with a cancellation tree, and the tokio runtime (native targets).
+//! - [`test`](mod@crate::test) (feature `test-util`): [`TestClock`](crate::test::TestClock),
+//!   a clock tests move by hand.
 //!
-//! The wasm implementation, the test clock, task supervision, timers, TLS
+//! The wasm implementation, task supervision, timers, TLS
 //! configuration and the health endpoint follow. Bot authors normally use these
 //! through the `rda` crate.
 
@@ -16,3 +18,6 @@ mod jumps;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tokio;
+
+#[cfg(all(feature = "test-util", not(target_arch = "wasm32")))]
+pub mod test;
