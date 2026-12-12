@@ -14,7 +14,7 @@ use compact_str::CompactString;
 /// value itself, without a heap allocation, and is 24 bytes wide like a
 /// `String`. Longer strings are heap-allocated.
 ///
-/// `Str` dereferences to [`str`], so all string methods are available, and it
+/// `Str` dereferences to [`str`](prim@str), so all string methods are available, and it
 /// compares equal to `str`, `&str` and `String` with the same contents. The
 /// storage strategy is an implementation detail and may change.
 ///
