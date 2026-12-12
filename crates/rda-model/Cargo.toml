@@ -27,6 +27,9 @@ zeroize = { workspace = true }
 # are enabled, `json-sonic` takes precedence over `json-simd`.
 json-simd = ["dep:simd-json"]
 json-sonic = ["dep:sonic-rs"]
+# Keep object keys this version of RDA does not know in each response
+# struct's `extra` field (it is always present and `None` without this).
+retain-unknown = []
 
 [dev-dependencies]
 

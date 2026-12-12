@@ -59,6 +59,10 @@ All crates in the workspace share one version and one changelog.
   frequently received types (messages, users, guilds, channels, roles,
   emojis, stickers, members), a missing required field with an obvious
   default (string, number, flag, list) no longer fails the whole object.
+- `rda-model`: every response struct has an `extra` field with the keys
+  this version of RDA has no field for (`raw::RawObject`). It is filled only
+  with the new `retain-unknown` feature and written back on serialization;
+  without the feature it is always `None` and costs nothing to parse.
 - `rda-model`: `RawValue`, an owned JSON value for data the model does not
   type (it can be deserialized into any model type), and ID kinds for attachments, commands, entitlements, lobbies, SKUs,
   subscriptions, tags and more.

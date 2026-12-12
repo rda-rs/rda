@@ -8,7 +8,7 @@ use std::marker::PhantomData;
 
 use serde_core::de::{Error, Visitor};
 
-use crate::raw::RawValue;
+use crate::raw::{RawObject, RawValue};
 use crate::str::Str;
 
 /// Reads an integer (any JSON number that fits in an `i64`).
@@ -62,19 +62,21 @@ where
 pub(crate) const OTHER_FIELD: u16 = u16::MAX;
 
 /// Reads an object key and maps it to a field index with a type's own,
-/// non-generic lookup function (`OTHER_FIELD` for unknown keys).
-pub(crate) struct Key(pub(crate) fn(&str) -> u16);
+/// non-generic lookup function (`OTHER_FIELD` for unknown keys). With the
+/// `retain-unknown` feature, an unknown key is remembered in the [`Extra`]
+/// so its value can be kept.
+pub(crate) struct Key<'a>(pub(crate) fn(&str) -> u16, pub(crate) &'a mut Extra);
 
-impl<'de> serde_core::de::DeserializeSeed<'de> for Key {
+impl<'de> serde_core::de::DeserializeSeed<'de> for Key<'_> {
     type Value = u16;
 
     fn deserialize<D: serde_core::Deserializer<'de>>(
         self,
         deserializer: D,
     ) -> Result<u16, D::Error> {
-        struct KeyVisitor(fn(&str) -> u16);
+        struct KeyVisitor<'a>(fn(&str) -> u16, &'a mut Extra);
 
-        impl Visitor<'_> for KeyVisitor {
+        impl Visitor<'_> for KeyVisitor<'_> {
             type Value = u16;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -82,16 +84,83 @@ impl<'de> serde_core::de::DeserializeSeed<'de> for Key {
             }
 
             fn visit_str<E: Error>(self, value: &str) -> Result<u16, E> {
-                Ok((self.0)(value))
+                let index = (self.0)(value);
+                if index == OTHER_FIELD {
+                    self.1.remember(value);
+                }
+                Ok(index)
             }
 
             fn visit_bytes<E: Error>(self, value: &[u8]) -> Result<u16, E> {
-                Ok(std::str::from_utf8(value).map_or(OTHER_FIELD, self.0))
+                match std::str::from_utf8(value) {
+                    Ok(value) => self.visit_str(value),
+                    Err(_) => Ok(OTHER_FIELD),
+                }
             }
         }
 
-        deserializer.deserialize_identifier(KeyVisitor(self.0))
+        deserializer.deserialize_identifier(KeyVisitor(self.0, self.1))
     }
+}
+
+/// Collects a struct's unknown keys for its `extra` field.
+///
+/// Without the `retain-unknown` feature this is empty and every unknown value
+/// is skipped, so the default build pays nothing for it.
+#[derive(Default)]
+pub(crate) struct Extra {
+    #[cfg(feature = "retain-unknown")]
+    key: Option<Str>,
+    #[cfg(feature = "retain-unknown")]
+    entries: Vec<(Str, RawValue)>,
+}
+
+impl Extra {
+    /// Notes the unknown key whose value comes next.
+    fn remember(&mut self, key: &str) {
+        #[cfg(feature = "retain-unknown")]
+        {
+            self.key = Some(Str::new(key));
+        }
+        #[cfg(not(feature = "retain-unknown"))]
+        let _ = (self, key);
+    }
+
+    /// Reads the value of an unknown key: kept with the `retain-unknown`
+    /// feature, skipped otherwise.
+    pub(crate) fn value<'de, A: serde_core::de::MapAccess<'de>>(
+        &mut self,
+        map: &mut A,
+    ) -> Result<(), A::Error> {
+        #[cfg(feature = "retain-unknown")]
+        if let Some(key) = self.key.take() {
+            self.entries.push((key, map.next_value()?));
+            return Ok(());
+        }
+        map.next_value::<serde_core::de::IgnoredAny>()?;
+        Ok(())
+    }
+
+    /// The value of the `extra` field.
+    pub(crate) fn finish(self) -> Option<Box<RawObject>> {
+        #[cfg(feature = "retain-unknown")]
+        if !self.entries.is_empty() {
+            return Some(Box::new(RawObject::from(self.entries)));
+        }
+        None
+    }
+}
+
+/// The `extra` field of a union variant, from the keys no variant knows.
+/// They are always collected, for the raw object of an unknown variant; a
+/// known variant keeps them only with the `retain-unknown` feature.
+pub(crate) fn extra(other: Vec<(Str, RawValue)>) -> Option<Box<RawObject>> {
+    #[cfg(feature = "retain-unknown")]
+    if !other.is_empty() {
+        return Some(Box::new(RawObject::from(other)));
+    }
+    drop(other);
+    None
 }
 
 /// An object key as a union's superset visitor sees it: a known field index,

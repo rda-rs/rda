@@ -494,16 +494,26 @@ pub struct ByNWeekday {
     pub day: crate::scheduled_event::RecurrenceRuleWeekday,
     /// The `n` field.
     pub n: i64,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ByNWeekday {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("ByNWeekdayResponse", 2usize)?;
-        state.serialize_field("day", &self.day)?;
-        state.serialize_field("n", &self.n)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("day", &self.day)?;
+        state.serialize_entry("n", &self.n)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -530,19 +540,21 @@ impl<'de> serde_core::Deserialize<'de> for ByNWeekday {
             ) -> Result<ByNWeekday, A::Error> {
                 let mut field_0: Option<crate::scheduled_event::RecurrenceRuleWeekday> = None;
                 let mut field_1: Option<i64> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ByNWeekday {
                     day: field_0
                         .ok_or_else(|| serde_core::de::Error::missing_field("day"))?,
                     n: field_1.ok_or_else(|| serde_core::de::Error::missing_field("n"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -555,16 +567,25 @@ impl<'de> serde_core::Deserialize<'de> for ByNWeekday {
 pub struct EntityMetadataExternal {
     /// The `location` field.
     pub location: crate::str::Str,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for EntityMetadataExternal {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("EntityMetadataExternalResponse", 1usize)?;
-        state.serialize_field("location", &self.location)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("location", &self.location)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -589,17 +610,21 @@ impl<'de> serde_core::Deserialize<'de> for EntityMetadataExternal {
                 mut map: A,
             ) -> Result<EntityMetadataExternal, A::Error> {
                 let mut field_0: Option<crate::str::Str> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(EntityMetadataExternal {
                     location: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("location"))?,
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "location",
+                        ))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -609,20 +634,35 @@ impl<'de> serde_core::Deserialize<'de> for EntityMetadataExternal {
 /// Discord's `EntityMetadataStageInstanceResponse` object.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
-pub struct EntityMetadataStageInstance {}
+pub struct EntityMetadataStageInstance {
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
+}
 impl serde_core::Serialize for EntityMetadataStageInstance {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        serializer.serialize_struct("EntityMetadataStageInstanceResponse", 0)?.end()
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
+        state.end()
     }
 }
 impl<'de> serde_core::Deserialize<'de> for EntityMetadataStageInstance {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        fn field(_: &str) -> u16 {
+            crate::de::OTHER_FIELD
+        }
         struct Visitor;
         impl<'de> serde_core::de::Visitor<'de> for Visitor {
             type Value = EntityMetadataStageInstance;
@@ -633,14 +673,13 @@ impl<'de> serde_core::Deserialize<'de> for EntityMetadataStageInstance {
                 self,
                 mut map: A,
             ) -> Result<EntityMetadataStageInstance, A::Error> {
-                while map
-                    .next_entry::<
-                        serde_core::de::IgnoredAny,
-                        serde_core::de::IgnoredAny,
-                    >()?
-                    .is_some()
-                {}
-                Ok(EntityMetadataStageInstance {})
+                let mut extra = crate::de::Extra::default();
+                while map.next_key_seed(crate::de::Key(field, &mut extra))?.is_some() {
+                    extra.value(&mut map)?;
+                }
+                Ok(EntityMetadataStageInstance {
+                    extra: extra.finish(),
+                })
             }
         }
         deserializer.deserialize_map(Visitor)
@@ -649,20 +688,35 @@ impl<'de> serde_core::Deserialize<'de> for EntityMetadataStageInstance {
 /// Discord's `EntityMetadataVoiceResponse` object.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
-pub struct EntityMetadataVoice {}
+pub struct EntityMetadataVoice {
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
+}
 impl serde_core::Serialize for EntityMetadataVoice {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        serializer.serialize_struct("EntityMetadataVoiceResponse", 0)?.end()
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
+        state.end()
     }
 }
 impl<'de> serde_core::Deserialize<'de> for EntityMetadataVoice {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        fn field(_: &str) -> u16 {
+            crate::de::OTHER_FIELD
+        }
         struct Visitor;
         impl<'de> serde_core::de::Visitor<'de> for Visitor {
             type Value = EntityMetadataVoice;
@@ -673,14 +727,13 @@ impl<'de> serde_core::Deserialize<'de> for EntityMetadataVoice {
                 self,
                 mut map: A,
             ) -> Result<EntityMetadataVoice, A::Error> {
-                while map
-                    .next_entry::<
-                        serde_core::de::IgnoredAny,
-                        serde_core::de::IgnoredAny,
-                    >()?
-                    .is_some()
-                {}
-                Ok(EntityMetadataVoice {})
+                let mut extra = crate::de::Extra::default();
+                while map.next_key_seed(crate::de::Key(field, &mut extra))?.is_some() {
+                    extra.value(&mut map)?;
+                }
+                Ok(EntityMetadataVoice {
+                    extra: extra.finish(),
+                })
             }
         }
         deserializer.deserialize_map(Visitor)
@@ -730,67 +783,66 @@ pub struct ExternalScheduledEvent {
     pub user_count: Option<i64>,
     /// The `user_rsvp` field.
     pub user_rsvp: Option<crate::scheduled_event::ScheduledEventUser>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ExternalScheduledEvent {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ExternalScheduledEventResponse", 19usize)?;
-        match &self.channel_id {
-            Some(value) => state.serialize_field("channel_id", value)?,
-            None => state.skip_field("channel_id")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.channel_id {
+            state.serialize_entry("channel_id", value)?;
         }
-        match &self.creator {
-            Some(value) => state.serialize_field("creator", value)?,
-            None => state.skip_field("creator")?,
+        if let Some(value) = &self.creator {
+            state.serialize_entry("creator", value)?;
         }
-        match &self.creator_id {
-            Some(value) => state.serialize_field("creator_id", value)?,
-            None => state.skip_field("creator_id")?,
+        if let Some(value) = &self.creator_id {
+            state.serialize_entry("creator_id", value)?;
         }
-        match &self.description {
-            Some(value) => state.serialize_field("description", value)?,
-            None => state.skip_field("description")?,
+        if let Some(value) = &self.description {
+            state.serialize_entry("description", value)?;
         }
-        match &self.entity_id {
-            Some(value) => state.serialize_field("entity_id", value)?,
-            None => state.skip_field("entity_id")?,
+        if let Some(value) = &self.entity_id {
+            state.serialize_entry("entity_id", value)?;
         }
-        state.serialize_field("entity_metadata", &self.entity_metadata)?;
-        state.serialize_field("entity_type", &self.entity_type)?;
-        state.serialize_field("guild_id", &self.guild_id)?;
+        state.serialize_entry("entity_metadata", &self.entity_metadata)?;
+        state.serialize_entry("entity_type", &self.entity_type)?;
+        state.serialize_entry("guild_id", &self.guild_id)?;
         state
-            .serialize_field(
+            .serialize_entry(
                 "guild_scheduled_event_exceptions",
                 &self.guild_scheduled_event_exceptions,
             )?;
-        state.serialize_field("id", &self.id)?;
-        match &self.image {
-            Some(value) => state.serialize_field("image", value)?,
-            None => state.skip_field("image")?,
+        state.serialize_entry("id", &self.id)?;
+        if let Some(value) = &self.image {
+            state.serialize_entry("image", value)?;
         }
-        state.serialize_field("name", &self.name)?;
-        state.serialize_field("privacy_level", &self.privacy_level)?;
-        match &self.recurrence_rule {
-            Some(value) => state.serialize_field("recurrence_rule", value)?,
-            None => state.skip_field("recurrence_rule")?,
+        state.serialize_entry("name", &self.name)?;
+        state.serialize_entry("privacy_level", &self.privacy_level)?;
+        if let Some(value) = &self.recurrence_rule {
+            state.serialize_entry("recurrence_rule", value)?;
         }
-        match &self.scheduled_end_time {
-            Some(value) => state.serialize_field("scheduled_end_time", value)?,
-            None => state.skip_field("scheduled_end_time")?,
+        if let Some(value) = &self.scheduled_end_time {
+            state.serialize_entry("scheduled_end_time", value)?;
         }
-        state.serialize_field("scheduled_start_time", &self.scheduled_start_time)?;
-        state.serialize_field("status", &self.status)?;
-        match &self.user_count {
-            Some(value) => state.serialize_field("user_count", value)?,
-            None => state.skip_field("user_count")?,
+        state.serialize_entry("scheduled_start_time", &self.scheduled_start_time)?;
+        state.serialize_entry("status", &self.status)?;
+        if let Some(value) = &self.user_count {
+            state.serialize_entry("user_count", value)?;
         }
-        match &self.user_rsvp {
-            Some(value) => state.serialize_field("user_rsvp", value)?,
-            None => state.skip_field("user_rsvp")?,
+        if let Some(value) = &self.user_rsvp {
+            state.serialize_entry("user_rsvp", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
         }
         state.end()
     }
@@ -868,7 +920,10 @@ impl<'de> serde_core::Deserialize<'de> for ExternalScheduledEvent {
                 > = None;
                 let mut field_17: Option<i64> = None;
                 let mut field_18: Option<crate::scheduled_event::ScheduledEventUser> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => {
                             field_0 = map
@@ -920,9 +975,7 @@ impl<'de> serde_core::Deserialize<'de> for ExternalScheduledEvent {
                                     Option<crate::scheduled_event::ScheduledEventUser>,
                                 >()?;
                         }
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ExternalScheduledEvent {
@@ -966,6 +1019,7 @@ impl<'de> serde_core::Deserialize<'de> for ExternalScheduledEvent {
                         .ok_or_else(|| serde_core::de::Error::missing_field("status"))?,
                     user_count: field_17,
                     user_rsvp: field_18,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -986,25 +1040,32 @@ pub struct GuildScheduledEventException {
     pub scheduled_end_time: Option<crate::timestamp::Timestamp>,
     /// The `scheduled_start_time` field.
     pub scheduled_start_time: Option<crate::timestamp::Timestamp>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for GuildScheduledEventException {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("GuildScheduledEventExceptionResponse", 5usize)?;
-        state.serialize_field("event_exception_id", &self.event_exception_id)?;
-        state.serialize_field("event_id", &self.event_id)?;
-        state.serialize_field("is_canceled", &self.is_canceled)?;
-        match &self.scheduled_end_time {
-            Some(value) => state.serialize_field("scheduled_end_time", value)?,
-            None => state.skip_field("scheduled_end_time")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("event_exception_id", &self.event_exception_id)?;
+        state.serialize_entry("event_id", &self.event_id)?;
+        state.serialize_entry("is_canceled", &self.is_canceled)?;
+        if let Some(value) = &self.scheduled_end_time {
+            state.serialize_entry("scheduled_end_time", value)?;
         }
-        match &self.scheduled_start_time {
-            Some(value) => state.serialize_field("scheduled_start_time", value)?,
-            None => state.skip_field("scheduled_start_time")?,
+        if let Some(value) = &self.scheduled_start_time {
+            state.serialize_entry("scheduled_start_time", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
         }
         state.end()
     }
@@ -1042,7 +1103,10 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventException {
                 let mut field_2: Option<bool> = None;
                 let mut field_3: Option<crate::timestamp::Timestamp> = None;
                 let mut field_4: Option<crate::timestamp::Timestamp> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
@@ -1055,9 +1119,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventException {
                             field_4 = map
                                 .next_value::<Option<crate::timestamp::Timestamp>>()?;
                         }
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(GuildScheduledEventException {
@@ -1075,6 +1137,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventException {
                         ))?,
                     scheduled_end_time: field_3,
                     scheduled_start_time: field_4,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -1105,45 +1168,48 @@ pub struct RecurrenceRule {
     pub interval: i64,
     /// The `start` field.
     pub start: crate::timestamp::Timestamp,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for RecurrenceRule {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("RecurrenceRuleResponse", 10usize)?;
-        match &self.by_month {
-            Some(value) => state.serialize_field("by_month", value)?,
-            None => state.skip_field("by_month")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.by_month {
+            state.serialize_entry("by_month", value)?;
         }
-        match &self.by_month_day {
-            Some(value) => state.serialize_field("by_month_day", value)?,
-            None => state.skip_field("by_month_day")?,
+        if let Some(value) = &self.by_month_day {
+            state.serialize_entry("by_month_day", value)?;
         }
-        match &self.by_n_weekday {
-            Some(value) => state.serialize_field("by_n_weekday", value)?,
-            None => state.skip_field("by_n_weekday")?,
+        if let Some(value) = &self.by_n_weekday {
+            state.serialize_entry("by_n_weekday", value)?;
         }
-        match &self.by_weekday {
-            Some(value) => state.serialize_field("by_weekday", value)?,
-            None => state.skip_field("by_weekday")?,
+        if let Some(value) = &self.by_weekday {
+            state.serialize_entry("by_weekday", value)?;
         }
-        match &self.by_year_day {
-            Some(value) => state.serialize_field("by_year_day", value)?,
-            None => state.skip_field("by_year_day")?,
+        if let Some(value) = &self.by_year_day {
+            state.serialize_entry("by_year_day", value)?;
         }
-        match &self.count {
-            Some(value) => state.serialize_field("count", value)?,
-            None => state.skip_field("count")?,
+        if let Some(value) = &self.count {
+            state.serialize_entry("count", value)?;
         }
-        match &self.end {
-            Some(value) => state.serialize_field("end", value)?,
-            None => state.skip_field("end")?,
+        if let Some(value) = &self.end {
+            state.serialize_entry("end", value)?;
         }
-        state.serialize_field("frequency", &self.frequency)?;
-        state.serialize_field("interval", &self.interval)?;
-        state.serialize_field("start", &self.start)?;
+        state.serialize_entry("frequency", &self.frequency)?;
+        state.serialize_entry("interval", &self.interval)?;
+        state.serialize_entry("start", &self.start)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -1192,7 +1258,10 @@ impl<'de> serde_core::Deserialize<'de> for RecurrenceRule {
                 > = None;
                 let mut field_8: Option<i64> = None;
                 let mut field_9: Option<crate::timestamp::Timestamp> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => {
                             field_0 = map
@@ -1222,9 +1291,7 @@ impl<'de> serde_core::Deserialize<'de> for RecurrenceRule {
                         7u16 => field_7 = Some(map.next_value()?),
                         8u16 => field_8 = Some(map.next_value()?),
                         9u16 => field_9 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(RecurrenceRule {
@@ -1245,6 +1312,7 @@ impl<'de> serde_core::Deserialize<'de> for RecurrenceRule {
                         ))?,
                     start: field_9
                         .ok_or_else(|| serde_core::de::Error::missing_field("start"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -1293,65 +1361,65 @@ pub struct ScheduledEvent {
     pub user_count: Option<i64>,
     /// The `user_rsvp` field.
     pub user_rsvp: Option<crate::scheduled_event::ScheduledEventUser>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ScheduledEvent {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("ScheduledEventResponse", 18usize)?;
-        match &self.channel_id {
-            Some(value) => state.serialize_field("channel_id", value)?,
-            None => state.skip_field("channel_id")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.channel_id {
+            state.serialize_entry("channel_id", value)?;
         }
-        match &self.creator {
-            Some(value) => state.serialize_field("creator", value)?,
-            None => state.skip_field("creator")?,
+        if let Some(value) = &self.creator {
+            state.serialize_entry("creator", value)?;
         }
-        match &self.creator_id {
-            Some(value) => state.serialize_field("creator_id", value)?,
-            None => state.skip_field("creator_id")?,
+        if let Some(value) = &self.creator_id {
+            state.serialize_entry("creator_id", value)?;
         }
-        match &self.description {
-            Some(value) => state.serialize_field("description", value)?,
-            None => state.skip_field("description")?,
+        if let Some(value) = &self.description {
+            state.serialize_entry("description", value)?;
         }
-        match &self.entity_id {
-            Some(value) => state.serialize_field("entity_id", value)?,
-            None => state.skip_field("entity_id")?,
+        if let Some(value) = &self.entity_id {
+            state.serialize_entry("entity_id", value)?;
         }
-        state.serialize_field("entity_type", &self.entity_type)?;
-        state.serialize_field("guild_id", &self.guild_id)?;
+        state.serialize_entry("entity_type", &self.entity_type)?;
+        state.serialize_entry("guild_id", &self.guild_id)?;
         state
-            .serialize_field(
+            .serialize_entry(
                 "guild_scheduled_event_exceptions",
                 &self.guild_scheduled_event_exceptions,
             )?;
-        state.serialize_field("id", &self.id)?;
-        match &self.image {
-            Some(value) => state.serialize_field("image", value)?,
-            None => state.skip_field("image")?,
+        state.serialize_entry("id", &self.id)?;
+        if let Some(value) = &self.image {
+            state.serialize_entry("image", value)?;
         }
-        state.serialize_field("name", &self.name)?;
-        state.serialize_field("privacy_level", &self.privacy_level)?;
-        match &self.recurrence_rule {
-            Some(value) => state.serialize_field("recurrence_rule", value)?,
-            None => state.skip_field("recurrence_rule")?,
+        state.serialize_entry("name", &self.name)?;
+        state.serialize_entry("privacy_level", &self.privacy_level)?;
+        if let Some(value) = &self.recurrence_rule {
+            state.serialize_entry("recurrence_rule", value)?;
         }
-        match &self.scheduled_end_time {
-            Some(value) => state.serialize_field("scheduled_end_time", value)?,
-            None => state.skip_field("scheduled_end_time")?,
+        if let Some(value) = &self.scheduled_end_time {
+            state.serialize_entry("scheduled_end_time", value)?;
         }
-        state.serialize_field("scheduled_start_time", &self.scheduled_start_time)?;
-        state.serialize_field("status", &self.status)?;
-        match &self.user_count {
-            Some(value) => state.serialize_field("user_count", value)?,
-            None => state.skip_field("user_count")?,
+        state.serialize_entry("scheduled_start_time", &self.scheduled_start_time)?;
+        state.serialize_entry("status", &self.status)?;
+        if let Some(value) = &self.user_count {
+            state.serialize_entry("user_count", value)?;
         }
-        match &self.user_rsvp {
-            Some(value) => state.serialize_field("user_rsvp", value)?,
-            None => state.skip_field("user_rsvp")?,
+        if let Some(value) = &self.user_rsvp {
+            state.serialize_entry("user_rsvp", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
         }
         state.end()
     }
@@ -1425,7 +1493,10 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEvent {
                 > = None;
                 let mut field_16: Option<i64> = None;
                 let mut field_17: Option<crate::scheduled_event::ScheduledEventUser> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => {
                             field_0 = map
@@ -1476,9 +1547,7 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEvent {
                                     Option<crate::scheduled_event::ScheduledEventUser>,
                                 >()?;
                         }
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ScheduledEvent {
@@ -1518,6 +1587,7 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEvent {
                         .ok_or_else(|| serde_core::de::Error::missing_field("status"))?,
                     user_count: field_16,
                     user_rsvp: field_17,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -1542,36 +1612,40 @@ pub struct ScheduledEventUser {
     pub user: Option<crate::user::User>,
     /// The `user_id` field.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ScheduledEventUser {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ScheduledEventUserResponse", 6usize)?;
-        match &self.guild_scheduled_event_exception_id {
-            Some(value) => {
-                state.serialize_field("guild_scheduled_event_exception_id", value)?
-            }
-            None => state.skip_field("guild_scheduled_event_exception_id")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.guild_scheduled_event_exception_id {
+            state.serialize_entry("guild_scheduled_event_exception_id", value)?;
         }
         state
-            .serialize_field(
+            .serialize_entry(
                 "guild_scheduled_event_id",
                 &self.guild_scheduled_event_id,
             )?;
-        match &self.member {
-            Some(value) => state.serialize_field("member", value)?,
-            None => state.skip_field("member")?,
+        if let Some(value) = &self.member {
+            state.serialize_entry("member", value)?;
         }
-        state.serialize_field("response", &self.response)?;
-        match &self.user {
-            Some(value) => state.serialize_field("user", value)?,
-            None => state.skip_field("user")?,
+        state.serialize_entry("response", &self.response)?;
+        if let Some(value) = &self.user {
+            state.serialize_entry("user", value)?;
         }
-        state.serialize_field("user_id", &self.user_id)?;
+        state.serialize_entry("user_id", &self.user_id)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -1612,7 +1686,10 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEventUser {
                 > = None;
                 let mut field_4: Option<crate::user::User> = None;
                 let mut field_5: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => {
                             field_0 = map
@@ -1628,9 +1705,7 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEventUser {
                         3u16 => field_3 = Some(map.next_value()?),
                         4u16 => field_4 = map.next_value::<Option<crate::user::User>>()?,
                         5u16 => field_5 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ScheduledEventUser {
@@ -1647,6 +1722,7 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEventUser {
                     user: field_4,
                     user_id: field_5
                         .ok_or_else(|| serde_core::de::Error::missing_field("user_id"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -1664,25 +1740,34 @@ pub struct ScheduledEventUserCount {
         crate::str::Str,
         i64,
     >,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ScheduledEventUserCount {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ScheduledEventUserCountResponse", 2usize)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
         state
-            .serialize_field(
+            .serialize_entry(
                 "guild_scheduled_event_count",
                 &self.guild_scheduled_event_count,
             )?;
         state
-            .serialize_field(
+            .serialize_entry(
                 "guild_scheduled_event_exception_counts",
                 &self.guild_scheduled_event_exception_counts,
             )?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -1711,13 +1796,14 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEventUserCount {
                 let mut field_1: Option<
                     std::collections::BTreeMap<crate::str::Str, i64>,
                 > = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ScheduledEventUserCount {
@@ -1729,6 +1815,7 @@ impl<'de> serde_core::Deserialize<'de> for ScheduledEventUserCount {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "guild_scheduled_event_exception_counts",
                         ))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -1779,70 +1866,68 @@ pub struct StageScheduledEvent {
     pub user_count: Option<i64>,
     /// The `user_rsvp` field.
     pub user_rsvp: Option<crate::scheduled_event::ScheduledEventUser>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for StageScheduledEvent {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("StageScheduledEventResponse", 19usize)?;
-        match &self.channel_id {
-            Some(value) => state.serialize_field("channel_id", value)?,
-            None => state.skip_field("channel_id")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.channel_id {
+            state.serialize_entry("channel_id", value)?;
         }
-        match &self.creator {
-            Some(value) => state.serialize_field("creator", value)?,
-            None => state.skip_field("creator")?,
+        if let Some(value) = &self.creator {
+            state.serialize_entry("creator", value)?;
         }
-        match &self.creator_id {
-            Some(value) => state.serialize_field("creator_id", value)?,
-            None => state.skip_field("creator_id")?,
+        if let Some(value) = &self.creator_id {
+            state.serialize_entry("creator_id", value)?;
         }
-        match &self.description {
-            Some(value) => state.serialize_field("description", value)?,
-            None => state.skip_field("description")?,
+        if let Some(value) = &self.description {
+            state.serialize_entry("description", value)?;
         }
-        match &self.entity_id {
-            Some(value) => state.serialize_field("entity_id", value)?,
-            None => state.skip_field("entity_id")?,
+        if let Some(value) = &self.entity_id {
+            state.serialize_entry("entity_id", value)?;
         }
-        match &self.entity_metadata {
-            Some(value) => state.serialize_field("entity_metadata", value)?,
-            None => state.skip_field("entity_metadata")?,
+        if let Some(value) = &self.entity_metadata {
+            state.serialize_entry("entity_metadata", value)?;
         }
-        state.serialize_field("entity_type", &self.entity_type)?;
-        state.serialize_field("guild_id", &self.guild_id)?;
+        state.serialize_entry("entity_type", &self.entity_type)?;
+        state.serialize_entry("guild_id", &self.guild_id)?;
         state
-            .serialize_field(
+            .serialize_entry(
                 "guild_scheduled_event_exceptions",
                 &self.guild_scheduled_event_exceptions,
             )?;
-        state.serialize_field("id", &self.id)?;
-        match &self.image {
-            Some(value) => state.serialize_field("image", value)?,
-            None => state.skip_field("image")?,
+        state.serialize_entry("id", &self.id)?;
+        if let Some(value) = &self.image {
+            state.serialize_entry("image", value)?;
         }
-        state.serialize_field("name", &self.name)?;
-        state.serialize_field("privacy_level", &self.privacy_level)?;
-        match &self.recurrence_rule {
-            Some(value) => state.serialize_field("recurrence_rule", value)?,
-            None => state.skip_field("recurrence_rule")?,
+        state.serialize_entry("name", &self.name)?;
+        state.serialize_entry("privacy_level", &self.privacy_level)?;
+        if let Some(value) = &self.recurrence_rule {
+            state.serialize_entry("recurrence_rule", value)?;
         }
-        match &self.scheduled_end_time {
-            Some(value) => state.serialize_field("scheduled_end_time", value)?,
-            None => state.skip_field("scheduled_end_time")?,
+        if let Some(value) = &self.scheduled_end_time {
+            state.serialize_entry("scheduled_end_time", value)?;
         }
-        state.serialize_field("scheduled_start_time", &self.scheduled_start_time)?;
-        state.serialize_field("status", &self.status)?;
-        match &self.user_count {
-            Some(value) => state.serialize_field("user_count", value)?,
-            None => state.skip_field("user_count")?,
+        state.serialize_entry("scheduled_start_time", &self.scheduled_start_time)?;
+        state.serialize_entry("status", &self.status)?;
+        if let Some(value) = &self.user_count {
+            state.serialize_entry("user_count", value)?;
         }
-        match &self.user_rsvp {
-            Some(value) => state.serialize_field("user_rsvp", value)?,
-            None => state.skip_field("user_rsvp")?,
+        if let Some(value) = &self.user_rsvp {
+            state.serialize_entry("user_rsvp", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
         }
         state.end()
     }
@@ -1920,7 +2005,10 @@ impl<'de> serde_core::Deserialize<'de> for StageScheduledEvent {
                 > = None;
                 let mut field_17: Option<i64> = None;
                 let mut field_18: Option<crate::scheduled_event::ScheduledEventUser> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => {
                             field_0 = map
@@ -1977,9 +2065,7 @@ impl<'de> serde_core::Deserialize<'de> for StageScheduledEvent {
                                     Option<crate::scheduled_event::ScheduledEventUser>,
                                 >()?;
                         }
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(StageScheduledEvent {
@@ -2020,6 +2106,7 @@ impl<'de> serde_core::Deserialize<'de> for StageScheduledEvent {
                         .ok_or_else(|| serde_core::de::Error::missing_field("status"))?,
                     user_count: field_17,
                     user_rsvp: field_18,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -2070,70 +2157,68 @@ pub struct VoiceScheduledEvent {
     pub user_count: Option<i64>,
     /// The `user_rsvp` field.
     pub user_rsvp: Option<crate::scheduled_event::ScheduledEventUser>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for VoiceScheduledEvent {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("VoiceScheduledEventResponse", 19usize)?;
-        match &self.channel_id {
-            Some(value) => state.serialize_field("channel_id", value)?,
-            None => state.skip_field("channel_id")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.channel_id {
+            state.serialize_entry("channel_id", value)?;
         }
-        match &self.creator {
-            Some(value) => state.serialize_field("creator", value)?,
-            None => state.skip_field("creator")?,
+        if let Some(value) = &self.creator {
+            state.serialize_entry("creator", value)?;
         }
-        match &self.creator_id {
-            Some(value) => state.serialize_field("creator_id", value)?,
-            None => state.skip_field("creator_id")?,
+        if let Some(value) = &self.creator_id {
+            state.serialize_entry("creator_id", value)?;
         }
-        match &self.description {
-            Some(value) => state.serialize_field("description", value)?,
-            None => state.skip_field("description")?,
+        if let Some(value) = &self.description {
+            state.serialize_entry("description", value)?;
         }
-        match &self.entity_id {
-            Some(value) => state.serialize_field("entity_id", value)?,
-            None => state.skip_field("entity_id")?,
+        if let Some(value) = &self.entity_id {
+            state.serialize_entry("entity_id", value)?;
         }
-        match &self.entity_metadata {
-            Some(value) => state.serialize_field("entity_metadata", value)?,
-            None => state.skip_field("entity_metadata")?,
+        if let Some(value) = &self.entity_metadata {
+            state.serialize_entry("entity_metadata", value)?;
         }
-        state.serialize_field("entity_type", &self.entity_type)?;
-        state.serialize_field("guild_id", &self.guild_id)?;
+        state.serialize_entry("entity_type", &self.entity_type)?;
+        state.serialize_entry("guild_id", &self.guild_id)?;
         state
-            .serialize_field(
+            .serialize_entry(
                 "guild_scheduled_event_exceptions",
                 &self.guild_scheduled_event_exceptions,
             )?;
-        state.serialize_field("id", &self.id)?;
-        match &self.image {
-            Some(value) => state.serialize_field("image", value)?,
-            None => state.skip_field("image")?,
+        state.serialize_entry("id", &self.id)?;
+        if let Some(value) = &self.image {
+            state.serialize_entry("image", value)?;
         }
-        state.serialize_field("name", &self.name)?;
-        state.serialize_field("privacy_level", &self.privacy_level)?;
-        match &self.recurrence_rule {
-            Some(value) => state.serialize_field("recurrence_rule", value)?,
-            None => state.skip_field("recurrence_rule")?,
+        state.serialize_entry("name", &self.name)?;
+        state.serialize_entry("privacy_level", &self.privacy_level)?;
+        if let Some(value) = &self.recurrence_rule {
+            state.serialize_entry("recurrence_rule", value)?;
         }
-        match &self.scheduled_end_time {
-            Some(value) => state.serialize_field("scheduled_end_time", value)?,
-            None => state.skip_field("scheduled_end_time")?,
+        if let Some(value) = &self.scheduled_end_time {
+            state.serialize_entry("scheduled_end_time", value)?;
         }
-        state.serialize_field("scheduled_start_time", &self.scheduled_start_time)?;
-        state.serialize_field("status", &self.status)?;
-        match &self.user_count {
-            Some(value) => state.serialize_field("user_count", value)?,
-            None => state.skip_field("user_count")?,
+        state.serialize_entry("scheduled_start_time", &self.scheduled_start_time)?;
+        state.serialize_entry("status", &self.status)?;
+        if let Some(value) = &self.user_count {
+            state.serialize_entry("user_count", value)?;
         }
-        match &self.user_rsvp {
-            Some(value) => state.serialize_field("user_rsvp", value)?,
-            None => state.skip_field("user_rsvp")?,
+        if let Some(value) = &self.user_rsvp {
+            state.serialize_entry("user_rsvp", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
         }
         state.end()
     }
@@ -2209,7 +2294,10 @@ impl<'de> serde_core::Deserialize<'de> for VoiceScheduledEvent {
                 > = None;
                 let mut field_17: Option<i64> = None;
                 let mut field_18: Option<crate::scheduled_event::ScheduledEventUser> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => {
                             field_0 = map
@@ -2266,9 +2354,7 @@ impl<'de> serde_core::Deserialize<'de> for VoiceScheduledEvent {
                                     Option<crate::scheduled_event::ScheduledEventUser>,
                                 >()?;
                         }
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(VoiceScheduledEvent {
@@ -2309,6 +2395,7 @@ impl<'de> serde_core::Deserialize<'de> for VoiceScheduledEvent {
                         .ok_or_else(|| serde_core::de::Error::missing_field("status"))?,
                     user_count: field_17,
                     user_rsvp: field_18,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -2590,6 +2677,7 @@ impl<'de> serde_core::Deserialize<'de> for AnyScheduledEvent {
                                     ))?,
                                 user_count: field_17,
                                 user_rsvp: field_18,
+                                extra: crate::de::extra(other),
                             })
                         }
                         1u16 => {
@@ -2635,6 +2723,7 @@ impl<'de> serde_core::Deserialize<'de> for AnyScheduledEvent {
                                     ))?,
                                 user_count: field_17,
                                 user_rsvp: field_18,
+                                extra: crate::de::extra(other),
                             })
                         }
                         2u16 => {
@@ -2680,6 +2769,7 @@ impl<'de> serde_core::Deserialize<'de> for AnyScheduledEvent {
                                     ))?,
                                 user_count: field_17,
                                 user_rsvp: field_18,
+                                extra: crate::de::extra(other),
                             })
                         }
                         _ => {

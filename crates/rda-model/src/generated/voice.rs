@@ -15,19 +15,29 @@ pub struct VoiceRegion {
     pub name: crate::str::Str,
     /// The `optimal` field.
     pub optimal: bool,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for VoiceRegion {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("VoiceRegionResponse", 5usize)?;
-        state.serialize_field("custom", &self.custom)?;
-        state.serialize_field("deprecated", &self.deprecated)?;
-        state.serialize_field("id", &self.id)?;
-        state.serialize_field("name", &self.name)?;
-        state.serialize_field("optimal", &self.optimal)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("custom", &self.custom)?;
+        state.serialize_entry("deprecated", &self.deprecated)?;
+        state.serialize_entry("id", &self.id)?;
+        state.serialize_entry("name", &self.name)?;
+        state.serialize_entry("optimal", &self.optimal)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -60,16 +70,17 @@ impl<'de> serde_core::Deserialize<'de> for VoiceRegion {
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<crate::str::Str> = None;
                 let mut field_4: Option<bool> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
                         2u16 => field_2 = Some(map.next_value()?),
                         3u16 => field_3 = Some(map.next_value()?),
                         4u16 => field_4 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(VoiceRegion {
@@ -85,6 +96,7 @@ impl<'de> serde_core::Deserialize<'de> for VoiceRegion {
                         .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
                     optimal: field_4
                         .ok_or_else(|| serde_core::de::Error::missing_field("optimal"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -121,42 +133,47 @@ pub struct VoiceState {
     pub suppress: bool,
     /// The `user_id` field.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for VoiceState {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("VoiceStateResponse", 13usize)?;
-        match &self.channel_id {
-            Some(value) => state.serialize_field("channel_id", value)?,
-            None => state.skip_field("channel_id")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.channel_id {
+            state.serialize_entry("channel_id", value)?;
         }
-        state.serialize_field("deaf", &self.deaf)?;
-        match &self.guild_id {
-            Some(value) => state.serialize_field("guild_id", value)?,
-            None => state.skip_field("guild_id")?,
+        state.serialize_entry("deaf", &self.deaf)?;
+        if let Some(value) = &self.guild_id {
+            state.serialize_entry("guild_id", value)?;
         }
-        match &self.member {
-            Some(value) => state.serialize_field("member", value)?,
-            None => state.skip_field("member")?,
+        if let Some(value) = &self.member {
+            state.serialize_entry("member", value)?;
         }
-        state.serialize_field("mute", &self.mute)?;
-        match &self.request_to_speak_timestamp {
-            Some(value) => state.serialize_field("request_to_speak_timestamp", value)?,
-            None => state.skip_field("request_to_speak_timestamp")?,
+        state.serialize_entry("mute", &self.mute)?;
+        if let Some(value) = &self.request_to_speak_timestamp {
+            state.serialize_entry("request_to_speak_timestamp", value)?;
         }
-        state.serialize_field("self_deaf", &self.self_deaf)?;
-        state.serialize_field("self_mute", &self.self_mute)?;
-        match &self.self_stream {
-            Some(value) => state.serialize_field("self_stream", value)?,
-            None => state.skip_field("self_stream")?,
+        state.serialize_entry("self_deaf", &self.self_deaf)?;
+        state.serialize_entry("self_mute", &self.self_mute)?;
+        if let Some(value) = &self.self_stream {
+            state.serialize_entry("self_stream", value)?;
         }
-        state.serialize_field("self_video", &self.self_video)?;
-        state.serialize_field("session_id", &self.session_id)?;
-        state.serialize_field("suppress", &self.suppress)?;
-        state.serialize_field("user_id", &self.user_id)?;
+        state.serialize_entry("self_video", &self.self_video)?;
+        state.serialize_entry("session_id", &self.session_id)?;
+        state.serialize_entry("suppress", &self.suppress)?;
+        state.serialize_entry("user_id", &self.user_id)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -207,7 +224,10 @@ impl<'de> serde_core::Deserialize<'de> for VoiceState {
                 let mut field_10: Option<crate::str::Str> = None;
                 let mut field_11: Option<bool> = None;
                 let mut field_12: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => {
                             field_0 = map
@@ -238,9 +258,7 @@ impl<'de> serde_core::Deserialize<'de> for VoiceState {
                         10u16 => field_10 = Some(map.next_value()?),
                         11u16 => field_11 = Some(map.next_value()?),
                         12u16 => field_12 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(VoiceState {
@@ -275,6 +293,7 @@ impl<'de> serde_core::Deserialize<'de> for VoiceState {
                         ))?,
                     user_id: field_12
                         .ok_or_else(|| serde_core::de::Error::missing_field("user_id"))?,
+                    extra: extra.finish(),
                 })
             }
         }

@@ -344,52 +344,54 @@ pub struct Entitlement {
     pub kind: crate::monetization::EntitlementType,
     /// The `user_id` field.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for Entitlement {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("EntitlementResponse", 14usize)?;
-        state.serialize_field("application_id", &self.application_id)?;
-        match &self.consumed {
-            Some(value) => state.serialize_field("consumed", value)?,
-            None => state.skip_field("consumed")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("application_id", &self.application_id)?;
+        if let Some(value) = &self.consumed {
+            state.serialize_entry("consumed", value)?;
         }
-        state.serialize_field("deleted", &self.deleted)?;
-        match &self.ends_at {
-            Some(value) => state.serialize_field("ends_at", value)?,
-            None => state.skip_field("ends_at")?,
+        state.serialize_entry("deleted", &self.deleted)?;
+        if let Some(value) = &self.ends_at {
+            state.serialize_entry("ends_at", value)?;
         }
-        match &self.fulfilled_at {
-            Some(value) => state.serialize_field("fulfilled_at", value)?,
-            None => state.skip_field("fulfilled_at")?,
+        if let Some(value) = &self.fulfilled_at {
+            state.serialize_entry("fulfilled_at", value)?;
         }
-        match &self.fulfillment_status {
-            Some(value) => state.serialize_field("fulfillment_status", value)?,
-            None => state.skip_field("fulfillment_status")?,
+        if let Some(value) = &self.fulfillment_status {
+            state.serialize_entry("fulfillment_status", value)?;
         }
-        match &self.gifter_user_id {
-            Some(value) => state.serialize_field("gifter_user_id", value)?,
-            None => state.skip_field("gifter_user_id")?,
+        if let Some(value) = &self.gifter_user_id {
+            state.serialize_entry("gifter_user_id", value)?;
         }
-        match &self.guild_id {
-            Some(value) => state.serialize_field("guild_id", value)?,
-            None => state.skip_field("guild_id")?,
+        if let Some(value) = &self.guild_id {
+            state.serialize_entry("guild_id", value)?;
         }
-        state.serialize_field("id", &self.id)?;
-        match &self.parent_id {
-            Some(value) => state.serialize_field("parent_id", value)?,
-            None => state.skip_field("parent_id")?,
+        state.serialize_entry("id", &self.id)?;
+        if let Some(value) = &self.parent_id {
+            state.serialize_entry("parent_id", value)?;
         }
-        state.serialize_field("sku_id", &self.sku_id)?;
-        match &self.starts_at {
-            Some(value) => state.serialize_field("starts_at", value)?,
-            None => state.skip_field("starts_at")?,
+        state.serialize_entry("sku_id", &self.sku_id)?;
+        if let Some(value) = &self.starts_at {
+            state.serialize_entry("starts_at", value)?;
         }
-        state.serialize_field("type", &self.kind)?;
-        state.serialize_field("user_id", &self.user_id)?;
+        state.serialize_entry("type", &self.kind)?;
+        state.serialize_entry("user_id", &self.user_id)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -448,7 +450,10 @@ impl<'de> serde_core::Deserialize<'de> for Entitlement {
                 let mut field_11: Option<crate::timestamp::Timestamp> = None;
                 let mut field_12: Option<crate::monetization::EntitlementType> = None;
                 let mut field_13: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = map.next_value::<Option<bool>>()?,
@@ -495,9 +500,7 @@ impl<'de> serde_core::Deserialize<'de> for Entitlement {
                         }
                         12u16 => field_12 = Some(map.next_value()?),
                         13u16 => field_13 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(Entitlement {
@@ -523,6 +526,7 @@ impl<'de> serde_core::Deserialize<'de> for Entitlement {
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
                     user_id: field_13
                         .ok_or_else(|| serde_core::de::Error::missing_field("user_id"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -553,33 +557,40 @@ pub struct Subscription {
     pub status: crate::monetization::SubscriptionResponseStatusType,
     /// The `user_id` field.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for Subscription {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("SubscriptionResponse", 10usize)?;
-        match &self.canceled_at {
-            Some(value) => state.serialize_field("canceled_at", value)?,
-            None => state.skip_field("canceled_at")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.canceled_at {
+            state.serialize_entry("canceled_at", value)?;
         }
-        match &self.country {
-            Some(value) => state.serialize_field("country", value)?,
-            None => state.skip_field("country")?,
+        if let Some(value) = &self.country {
+            state.serialize_entry("country", value)?;
         }
-        state.serialize_field("current_period_end", &self.current_period_end)?;
-        state.serialize_field("current_period_start", &self.current_period_start)?;
-        state.serialize_field("entitlement_ids", &self.entitlement_ids)?;
-        state.serialize_field("id", &self.id)?;
-        match &self.renewal_sku_ids {
-            Some(value) => state.serialize_field("renewal_sku_ids", value)?,
-            None => state.skip_field("renewal_sku_ids")?,
+        state.serialize_entry("current_period_end", &self.current_period_end)?;
+        state.serialize_entry("current_period_start", &self.current_period_start)?;
+        state.serialize_entry("entitlement_ids", &self.entitlement_ids)?;
+        state.serialize_entry("id", &self.id)?;
+        if let Some(value) = &self.renewal_sku_ids {
+            state.serialize_entry("renewal_sku_ids", value)?;
         }
-        state.serialize_field("sku_ids", &self.sku_ids)?;
-        state.serialize_field("status", &self.status)?;
-        state.serialize_field("user_id", &self.user_id)?;
+        state.serialize_entry("sku_ids", &self.sku_ids)?;
+        state.serialize_entry("status", &self.status)?;
+        state.serialize_entry("user_id", &self.user_id)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -632,7 +643,10 @@ impl<'de> serde_core::Deserialize<'de> for Subscription {
                     crate::monetization::SubscriptionResponseStatusType,
                 > = None;
                 let mut field_9: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => {
                             field_0 = map
@@ -652,9 +666,7 @@ impl<'de> serde_core::Deserialize<'de> for Subscription {
                         7u16 => field_7 = Some(map.next_value()?),
                         8u16 => field_8 = Some(map.next_value()?),
                         9u16 => field_9 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(Subscription {
@@ -681,6 +693,7 @@ impl<'de> serde_core::Deserialize<'de> for Subscription {
                         .ok_or_else(|| serde_core::de::Error::missing_field("status"))?,
                     user_id: field_9
                         .ok_or_else(|| serde_core::de::Error::missing_field("user_id"))?,
+                    extra: extra.finish(),
                 })
             }
         }

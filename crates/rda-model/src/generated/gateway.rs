@@ -7,15 +7,25 @@
 pub struct Gateway {
     /// The `url` field.
     pub url: crate::str::Str,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for Gateway {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("GatewayResponse", 1usize)?;
-        state.serialize_field("url", &self.url)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("url", &self.url)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -40,17 +50,19 @@ impl<'de> serde_core::Deserialize<'de> for Gateway {
                 mut map: A,
             ) -> Result<Gateway, A::Error> {
                 let mut field_0: Option<crate::str::Str> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(Gateway {
                     url: field_0
                         .ok_or_else(|| serde_core::de::Error::missing_field("url"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -67,17 +79,27 @@ pub struct GatewayBot {
     pub shards: i64,
     /// The `url` field.
     pub url: crate::str::Str,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for GatewayBot {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("GatewayBotResponse", 3usize)?;
-        state.serialize_field("session_start_limit", &self.session_start_limit)?;
-        state.serialize_field("shards", &self.shards)?;
-        state.serialize_field("url", &self.url)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("session_start_limit", &self.session_start_limit)?;
+        state.serialize_entry("shards", &self.shards)?;
+        state.serialize_entry("url", &self.url)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -106,14 +128,15 @@ impl<'de> serde_core::Deserialize<'de> for GatewayBot {
                 let mut field_0: Option<crate::gateway::GatewayBotSessionStartLimit> = None;
                 let mut field_1: Option<i64> = None;
                 let mut field_2: Option<crate::str::Str> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
                         2u16 => field_2 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(GatewayBot {
@@ -125,6 +148,7 @@ impl<'de> serde_core::Deserialize<'de> for GatewayBot {
                         .ok_or_else(|| serde_core::de::Error::missing_field("shards"))?,
                     url: field_2
                         .ok_or_else(|| serde_core::de::Error::missing_field("url"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -143,19 +167,28 @@ pub struct GatewayBotSessionStartLimit {
     pub reset_after: i64,
     /// The `total` field.
     pub total: i64,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for GatewayBotSessionStartLimit {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("GatewayBotSessionStartLimitResponse", 4usize)?;
-        state.serialize_field("max_concurrency", &self.max_concurrency)?;
-        state.serialize_field("remaining", &self.remaining)?;
-        state.serialize_field("reset_after", &self.reset_after)?;
-        state.serialize_field("total", &self.total)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("max_concurrency", &self.max_concurrency)?;
+        state.serialize_entry("remaining", &self.remaining)?;
+        state.serialize_entry("reset_after", &self.reset_after)?;
+        state.serialize_entry("total", &self.total)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -186,15 +219,16 @@ impl<'de> serde_core::Deserialize<'de> for GatewayBotSessionStartLimit {
                 let mut field_1: Option<i64> = None;
                 let mut field_2: Option<i64> = None;
                 let mut field_3: Option<i64> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
                         2u16 => field_2 = Some(map.next_value()?),
                         3u16 => field_3 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(GatewayBotSessionStartLimit {
@@ -212,6 +246,7 @@ impl<'de> serde_core::Deserialize<'de> for GatewayBotSessionStartLimit {
                         ))?,
                     total: field_3
                         .ok_or_else(|| serde_core::de::Error::missing_field("total"))?,
+                    extra: extra.finish(),
                 })
             }
         }

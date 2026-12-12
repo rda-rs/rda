@@ -516,16 +516,25 @@ impl<'de> serde_core::Deserialize<'de> for InteractionType {
 pub struct ActivityInstanceCallback {
     /// The `id` field.
     pub id: crate::str::Str,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ActivityInstanceCallback {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ActivityInstanceCallbackResponse", 1usize)?;
-        state.serialize_field("id", &self.id)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("id", &self.id)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -550,17 +559,19 @@ impl<'de> serde_core::Deserialize<'de> for ActivityInstanceCallback {
                 mut map: A,
             ) -> Result<ActivityInstanceCallback, A::Error> {
                 let mut field_0: Option<crate::str::Str> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ActivityInstanceCallback {
                     id: field_0
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -611,69 +622,66 @@ pub struct ApplicationCommand {
     pub kind: crate::interaction::ApplicationCommandType,
     /// The `version` field.
     pub version: crate::id::Id<crate::id::marker::GenericMarker>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ApplicationCommand {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ApplicationCommandResponse", 18usize)?;
-        state.serialize_field("application_id", &self.application_id)?;
-        match &self.contexts {
-            Some(value) => state.serialize_field("contexts", value)?,
-            None => state.skip_field("contexts")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("application_id", &self.application_id)?;
+        if let Some(value) = &self.contexts {
+            state.serialize_entry("contexts", value)?;
         }
-        match &self.default_member_permissions {
-            Some(value) => state.serialize_field("default_member_permissions", value)?,
-            None => state.skip_field("default_member_permissions")?,
+        if let Some(value) = &self.default_member_permissions {
+            state.serialize_entry("default_member_permissions", value)?;
         }
-        state.serialize_field("description", &self.description)?;
-        match &self.description_localizations {
-            Some(value) => state.serialize_field("description_localizations", value)?,
-            None => state.skip_field("description_localizations")?,
+        state.serialize_entry("description", &self.description)?;
+        if let Some(value) = &self.description_localizations {
+            state.serialize_entry("description_localizations", value)?;
         }
-        match &self.description_localized {
-            Some(value) => state.serialize_field("description_localized", value)?,
-            None => state.skip_field("description_localized")?,
+        if let Some(value) = &self.description_localized {
+            state.serialize_entry("description_localized", value)?;
         }
-        match &self.dm_permission {
-            Some(value) => state.serialize_field("dm_permission", value)?,
-            None => state.skip_field("dm_permission")?,
+        if let Some(value) = &self.dm_permission {
+            state.serialize_entry("dm_permission", value)?;
         }
-        match &self.guild_id {
-            Some(value) => state.serialize_field("guild_id", value)?,
-            None => state.skip_field("guild_id")?,
+        if let Some(value) = &self.guild_id {
+            state.serialize_entry("guild_id", value)?;
         }
-        match &self.handler {
-            Some(value) => state.serialize_field("handler", value)?,
-            None => state.skip_field("handler")?,
+        if let Some(value) = &self.handler {
+            state.serialize_entry("handler", value)?;
         }
-        state.serialize_field("id", &self.id)?;
-        match &self.integration_types {
-            Some(value) => state.serialize_field("integration_types", value)?,
-            None => state.skip_field("integration_types")?,
+        state.serialize_entry("id", &self.id)?;
+        if let Some(value) = &self.integration_types {
+            state.serialize_entry("integration_types", value)?;
         }
-        state.serialize_field("name", &self.name)?;
-        match &self.name_localizations {
-            Some(value) => state.serialize_field("name_localizations", value)?,
-            None => state.skip_field("name_localizations")?,
+        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.name_localizations {
+            state.serialize_entry("name_localizations", value)?;
         }
-        match &self.name_localized {
-            Some(value) => state.serialize_field("name_localized", value)?,
-            None => state.skip_field("name_localized")?,
+        if let Some(value) = &self.name_localized {
+            state.serialize_entry("name_localized", value)?;
         }
-        match &self.nsfw {
-            Some(value) => state.serialize_field("nsfw", value)?,
-            None => state.skip_field("nsfw")?,
+        if let Some(value) = &self.nsfw {
+            state.serialize_entry("nsfw", value)?;
         }
-        match &self.options {
-            Some(value) => state.serialize_field("options", value)?,
-            None => state.skip_field("options")?,
+        if let Some(value) = &self.options {
+            state.serialize_entry("options", value)?;
         }
-        state.serialize_field("type", &self.kind)?;
-        state.serialize_field("version", &self.version)?;
+        state.serialize_entry("type", &self.kind)?;
+        state.serialize_entry("version", &self.version)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -748,7 +756,10 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommand {
                 let mut field_17: Option<
                     crate::id::Id<crate::id::marker::GenericMarker>,
                 > = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => {
@@ -810,9 +821,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommand {
                         }
                         16u16 => field_16 = Some(map.next_value()?),
                         17u16 => field_17 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ApplicationCommand {
@@ -844,6 +853,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommand {
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
                     version: field_17
                         .ok_or_else(|| serde_core::de::Error::missing_field("version"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -876,42 +886,45 @@ pub struct ApplicationCommandAttachmentOption {
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ApplicationCommandAttachmentOption {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ApplicationCommandAttachmentOptionResponse", 9usize)?;
-        state.serialize_field("description", &self.description)?;
-        match &self.description_localizations {
-            Some(value) => state.serialize_field("description_localizations", value)?,
-            None => state.skip_field("description_localizations")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("description", &self.description)?;
+        if let Some(value) = &self.description_localizations {
+            state.serialize_entry("description_localizations", value)?;
         }
-        match &self.description_localized {
-            Some(value) => state.serialize_field("description_localized", value)?,
-            None => state.skip_field("description_localized")?,
+        if let Some(value) = &self.description_localized {
+            state.serialize_entry("description_localized", value)?;
         }
-        match &self.file_types {
-            Some(value) => state.serialize_field("file_types", value)?,
-            None => state.skip_field("file_types")?,
+        if let Some(value) = &self.file_types {
+            state.serialize_entry("file_types", value)?;
         }
-        state.serialize_field("name", &self.name)?;
-        match &self.name_localizations {
-            Some(value) => state.serialize_field("name_localizations", value)?,
-            None => state.skip_field("name_localizations")?,
+        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.name_localizations {
+            state.serialize_entry("name_localizations", value)?;
         }
-        match &self.name_localized {
-            Some(value) => state.serialize_field("name_localized", value)?,
-            None => state.skip_field("name_localized")?,
+        if let Some(value) = &self.name_localized {
+            state.serialize_entry("name_localized", value)?;
         }
-        match &self.required {
-            Some(value) => state.serialize_field("required", value)?,
-            None => state.skip_field("required")?,
+        if let Some(value) = &self.required {
+            state.serialize_entry("required", value)?;
         }
-        state.serialize_field("type", &self.kind)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -958,7 +971,10 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandAttachmentOption {
                 let mut field_8: Option<
                     crate::interaction::ApplicationCommandOptionType,
                 > = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => {
@@ -985,9 +1001,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandAttachmentOption {
                         6u16 => field_6 = map.next_value::<Option<crate::str::Str>>()?,
                         7u16 => field_7 = map.next_value::<Option<bool>>()?,
                         8u16 => field_8 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ApplicationCommandAttachmentOption {
@@ -1005,6 +1019,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandAttachmentOption {
                     required: field_7,
                     kind: field_8
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -1035,38 +1050,42 @@ pub struct ApplicationCommandBooleanOption {
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ApplicationCommandBooleanOption {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ApplicationCommandBooleanOptionResponse", 8usize)?;
-        state.serialize_field("description", &self.description)?;
-        match &self.description_localizations {
-            Some(value) => state.serialize_field("description_localizations", value)?,
-            None => state.skip_field("description_localizations")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("description", &self.description)?;
+        if let Some(value) = &self.description_localizations {
+            state.serialize_entry("description_localizations", value)?;
         }
-        match &self.description_localized {
-            Some(value) => state.serialize_field("description_localized", value)?,
-            None => state.skip_field("description_localized")?,
+        if let Some(value) = &self.description_localized {
+            state.serialize_entry("description_localized", value)?;
         }
-        state.serialize_field("name", &self.name)?;
-        match &self.name_localizations {
-            Some(value) => state.serialize_field("name_localizations", value)?,
-            None => state.skip_field("name_localizations")?,
+        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.name_localizations {
+            state.serialize_entry("name_localizations", value)?;
         }
-        match &self.name_localized {
-            Some(value) => state.serialize_field("name_localized", value)?,
-            None => state.skip_field("name_localized")?,
+        if let Some(value) = &self.name_localized {
+            state.serialize_entry("name_localized", value)?;
         }
-        match &self.required {
-            Some(value) => state.serialize_field("required", value)?,
-            None => state.skip_field("required")?,
+        if let Some(value) = &self.required {
+            state.serialize_entry("required", value)?;
         }
-        state.serialize_field("type", &self.kind)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -1111,7 +1130,10 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandBooleanOption {
                 let mut field_7: Option<
                     crate::interaction::ApplicationCommandOptionType,
                 > = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => {
@@ -1135,9 +1157,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandBooleanOption {
                         5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
                         6u16 => field_6 = map.next_value::<Option<bool>>()?,
                         7u16 => field_7 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ApplicationCommandBooleanOption {
@@ -1154,6 +1174,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandBooleanOption {
                     required: field_6,
                     kind: field_7
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -1186,42 +1207,45 @@ pub struct ApplicationCommandChannelOption {
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ApplicationCommandChannelOption {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ApplicationCommandChannelOptionResponse", 9usize)?;
-        match &self.channel_types {
-            Some(value) => state.serialize_field("channel_types", value)?,
-            None => state.skip_field("channel_types")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.channel_types {
+            state.serialize_entry("channel_types", value)?;
         }
-        state.serialize_field("description", &self.description)?;
-        match &self.description_localizations {
-            Some(value) => state.serialize_field("description_localizations", value)?,
-            None => state.skip_field("description_localizations")?,
+        state.serialize_entry("description", &self.description)?;
+        if let Some(value) = &self.description_localizations {
+            state.serialize_entry("description_localizations", value)?;
         }
-        match &self.description_localized {
-            Some(value) => state.serialize_field("description_localized", value)?,
-            None => state.skip_field("description_localized")?,
+        if let Some(value) = &self.description_localized {
+            state.serialize_entry("description_localized", value)?;
         }
-        state.serialize_field("name", &self.name)?;
-        match &self.name_localizations {
-            Some(value) => state.serialize_field("name_localizations", value)?,
-            None => state.skip_field("name_localizations")?,
+        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.name_localizations {
+            state.serialize_entry("name_localizations", value)?;
         }
-        match &self.name_localized {
-            Some(value) => state.serialize_field("name_localized", value)?,
-            None => state.skip_field("name_localized")?,
+        if let Some(value) = &self.name_localized {
+            state.serialize_entry("name_localized", value)?;
         }
-        match &self.required {
-            Some(value) => state.serialize_field("required", value)?,
-            None => state.skip_field("required")?,
+        if let Some(value) = &self.required {
+            state.serialize_entry("required", value)?;
         }
-        state.serialize_field("type", &self.kind)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -1268,7 +1292,10 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandChannelOption {
                 let mut field_8: Option<
                     crate::interaction::ApplicationCommandOptionType,
                 > = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => {
                             field_0 = map
@@ -1296,9 +1323,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandChannelOption {
                         6u16 => field_6 = map.next_value::<Option<crate::str::Str>>()?,
                         7u16 => field_7 = map.next_value::<Option<bool>>()?,
                         8u16 => field_8 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ApplicationCommandChannelOption {
@@ -1316,6 +1341,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandChannelOption {
                     required: field_7,
                     kind: field_8
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -1354,54 +1380,54 @@ pub struct ApplicationCommandIntegerOption {
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ApplicationCommandIntegerOption {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ApplicationCommandIntegerOptionResponse", 12usize)?;
-        match &self.autocomplete {
-            Some(value) => state.serialize_field("autocomplete", value)?,
-            None => state.skip_field("autocomplete")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.autocomplete {
+            state.serialize_entry("autocomplete", value)?;
         }
-        match &self.choices {
-            Some(value) => state.serialize_field("choices", value)?,
-            None => state.skip_field("choices")?,
+        if let Some(value) = &self.choices {
+            state.serialize_entry("choices", value)?;
         }
-        state.serialize_field("description", &self.description)?;
-        match &self.description_localizations {
-            Some(value) => state.serialize_field("description_localizations", value)?,
-            None => state.skip_field("description_localizations")?,
+        state.serialize_entry("description", &self.description)?;
+        if let Some(value) = &self.description_localizations {
+            state.serialize_entry("description_localizations", value)?;
         }
-        match &self.description_localized {
-            Some(value) => state.serialize_field("description_localized", value)?,
-            None => state.skip_field("description_localized")?,
+        if let Some(value) = &self.description_localized {
+            state.serialize_entry("description_localized", value)?;
         }
-        match &self.max_value {
-            Some(value) => state.serialize_field("max_value", value)?,
-            None => state.skip_field("max_value")?,
+        if let Some(value) = &self.max_value {
+            state.serialize_entry("max_value", value)?;
         }
-        match &self.min_value {
-            Some(value) => state.serialize_field("min_value", value)?,
-            None => state.skip_field("min_value")?,
+        if let Some(value) = &self.min_value {
+            state.serialize_entry("min_value", value)?;
         }
-        state.serialize_field("name", &self.name)?;
-        match &self.name_localizations {
-            Some(value) => state.serialize_field("name_localizations", value)?,
-            None => state.skip_field("name_localizations")?,
+        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.name_localizations {
+            state.serialize_entry("name_localizations", value)?;
         }
-        match &self.name_localized {
-            Some(value) => state.serialize_field("name_localized", value)?,
-            None => state.skip_field("name_localized")?,
+        if let Some(value) = &self.name_localized {
+            state.serialize_entry("name_localized", value)?;
         }
-        match &self.required {
-            Some(value) => state.serialize_field("required", value)?,
-            None => state.skip_field("required")?,
+        if let Some(value) = &self.required {
+            state.serialize_entry("required", value)?;
         }
-        state.serialize_field("type", &self.kind)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -1456,7 +1482,10 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandIntegerOption {
                 let mut field_11: Option<
                     crate::interaction::ApplicationCommandOptionType,
                 > = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = map.next_value::<Option<bool>>()?,
                         1u16 => {
@@ -1493,9 +1522,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandIntegerOption {
                         9u16 => field_9 = map.next_value::<Option<crate::str::Str>>()?,
                         10u16 => field_10 = map.next_value::<Option<bool>>()?,
                         11u16 => field_11 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ApplicationCommandIntegerOption {
@@ -1516,6 +1543,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandIntegerOption {
                     required: field_10,
                     kind: field_11
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -1545,37 +1573,42 @@ pub struct ApplicationCommandInteractionMetadata {
     pub kind: crate::interaction::InteractionType,
     /// The `user` field.
     pub user: Option<crate::user::User>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ApplicationCommandInteractionMetadata {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ApplicationCommandInteractionMetadataResponse", 7usize)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
         state
-            .serialize_field(
+            .serialize_entry(
                 "authorizing_integration_owners",
                 &self.authorizing_integration_owners,
             )?;
-        state.serialize_field("id", &self.id)?;
-        match &self.original_response_message_id {
-            Some(value) => state.serialize_field("original_response_message_id", value)?,
-            None => state.skip_field("original_response_message_id")?,
+        state.serialize_entry("id", &self.id)?;
+        if let Some(value) = &self.original_response_message_id {
+            state.serialize_entry("original_response_message_id", value)?;
         }
-        match &self.target_message_id {
-            Some(value) => state.serialize_field("target_message_id", value)?,
-            None => state.skip_field("target_message_id")?,
+        if let Some(value) = &self.target_message_id {
+            state.serialize_entry("target_message_id", value)?;
         }
-        match &self.target_user {
-            Some(value) => state.serialize_field("target_user", value)?,
-            None => state.skip_field("target_user")?,
+        if let Some(value) = &self.target_user {
+            state.serialize_entry("target_user", value)?;
         }
-        state.serialize_field("type", &self.kind)?;
-        match &self.user {
-            Some(value) => state.serialize_field("user", value)?,
-            None => state.skip_field("user")?,
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(value) = &self.user {
+            state.serialize_entry("user", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
         }
         state.end()
     }
@@ -1624,7 +1657,10 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandInteractionMetadata
                 let mut field_4: Option<crate::user::User> = None;
                 let mut field_5: Option<crate::interaction::InteractionType> = None;
                 let mut field_6: Option<crate::user::User> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
@@ -1643,9 +1679,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandInteractionMetadata
                         4u16 => field_4 = map.next_value::<Option<crate::user::User>>()?,
                         5u16 => field_5 = Some(map.next_value()?),
                         6u16 => field_6 = map.next_value::<Option<crate::user::User>>()?,
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ApplicationCommandInteractionMetadata {
@@ -1661,6 +1695,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandInteractionMetadata
                     kind: field_5
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
                     user: field_6,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -1691,38 +1726,42 @@ pub struct ApplicationCommandMentionableOption {
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ApplicationCommandMentionableOption {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ApplicationCommandMentionableOptionResponse", 8usize)?;
-        state.serialize_field("description", &self.description)?;
-        match &self.description_localizations {
-            Some(value) => state.serialize_field("description_localizations", value)?,
-            None => state.skip_field("description_localizations")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("description", &self.description)?;
+        if let Some(value) = &self.description_localizations {
+            state.serialize_entry("description_localizations", value)?;
         }
-        match &self.description_localized {
-            Some(value) => state.serialize_field("description_localized", value)?,
-            None => state.skip_field("description_localized")?,
+        if let Some(value) = &self.description_localized {
+            state.serialize_entry("description_localized", value)?;
         }
-        state.serialize_field("name", &self.name)?;
-        match &self.name_localizations {
-            Some(value) => state.serialize_field("name_localizations", value)?,
-            None => state.skip_field("name_localizations")?,
+        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.name_localizations {
+            state.serialize_entry("name_localizations", value)?;
         }
-        match &self.name_localized {
-            Some(value) => state.serialize_field("name_localized", value)?,
-            None => state.skip_field("name_localized")?,
+        if let Some(value) = &self.name_localized {
+            state.serialize_entry("name_localized", value)?;
         }
-        match &self.required {
-            Some(value) => state.serialize_field("required", value)?,
-            None => state.skip_field("required")?,
+        if let Some(value) = &self.required {
+            state.serialize_entry("required", value)?;
         }
-        state.serialize_field("type", &self.kind)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -1767,7 +1806,10 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandMentionableOption {
                 let mut field_7: Option<
                     crate::interaction::ApplicationCommandOptionType,
                 > = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => {
@@ -1791,9 +1833,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandMentionableOption {
                         5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
                         6u16 => field_6 = map.next_value::<Option<bool>>()?,
                         7u16 => field_7 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ApplicationCommandMentionableOption {
@@ -1810,6 +1850,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandMentionableOption {
                     required: field_6,
                     kind: field_7
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -1848,54 +1889,54 @@ pub struct ApplicationCommandNumberOption {
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ApplicationCommandNumberOption {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ApplicationCommandNumberOptionResponse", 12usize)?;
-        match &self.autocomplete {
-            Some(value) => state.serialize_field("autocomplete", value)?,
-            None => state.skip_field("autocomplete")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.autocomplete {
+            state.serialize_entry("autocomplete", value)?;
         }
-        match &self.choices {
-            Some(value) => state.serialize_field("choices", value)?,
-            None => state.skip_field("choices")?,
+        if let Some(value) = &self.choices {
+            state.serialize_entry("choices", value)?;
         }
-        state.serialize_field("description", &self.description)?;
-        match &self.description_localizations {
-            Some(value) => state.serialize_field("description_localizations", value)?,
-            None => state.skip_field("description_localizations")?,
+        state.serialize_entry("description", &self.description)?;
+        if let Some(value) = &self.description_localizations {
+            state.serialize_entry("description_localizations", value)?;
         }
-        match &self.description_localized {
-            Some(value) => state.serialize_field("description_localized", value)?,
-            None => state.skip_field("description_localized")?,
+        if let Some(value) = &self.description_localized {
+            state.serialize_entry("description_localized", value)?;
         }
-        match &self.max_value {
-            Some(value) => state.serialize_field("max_value", value)?,
-            None => state.skip_field("max_value")?,
+        if let Some(value) = &self.max_value {
+            state.serialize_entry("max_value", value)?;
         }
-        match &self.min_value {
-            Some(value) => state.serialize_field("min_value", value)?,
-            None => state.skip_field("min_value")?,
+        if let Some(value) = &self.min_value {
+            state.serialize_entry("min_value", value)?;
         }
-        state.serialize_field("name", &self.name)?;
-        match &self.name_localizations {
-            Some(value) => state.serialize_field("name_localizations", value)?,
-            None => state.skip_field("name_localizations")?,
+        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.name_localizations {
+            state.serialize_entry("name_localizations", value)?;
         }
-        match &self.name_localized {
-            Some(value) => state.serialize_field("name_localized", value)?,
-            None => state.skip_field("name_localized")?,
+        if let Some(value) = &self.name_localized {
+            state.serialize_entry("name_localized", value)?;
         }
-        match &self.required {
-            Some(value) => state.serialize_field("required", value)?,
-            None => state.skip_field("required")?,
+        if let Some(value) = &self.required {
+            state.serialize_entry("required", value)?;
         }
-        state.serialize_field("type", &self.kind)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -1950,7 +1991,10 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandNumberOption {
                 let mut field_11: Option<
                     crate::interaction::ApplicationCommandOptionType,
                 > = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = map.next_value::<Option<bool>>()?,
                         1u16 => {
@@ -1987,9 +2031,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandNumberOption {
                         9u16 => field_9 = map.next_value::<Option<crate::str::Str>>()?,
                         10u16 => field_10 = map.next_value::<Option<bool>>()?,
                         11u16 => field_11 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ApplicationCommandNumberOption {
@@ -2010,6 +2052,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandNumberOption {
                     required: field_10,
                     kind: field_11
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -2030,25 +2073,32 @@ pub struct ApplicationCommandOptionIntegerChoice {
     pub name_localized: Option<crate::str::Str>,
     /// The `value` field.
     pub value: i64,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ApplicationCommandOptionIntegerChoice {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ApplicationCommandOptionIntegerChoiceResponse", 4usize)?;
-        state.serialize_field("name", &self.name)?;
-        match &self.name_localizations {
-            Some(value) => state.serialize_field("name_localizations", value)?,
-            None => state.skip_field("name_localizations")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.name_localizations {
+            state.serialize_entry("name_localizations", value)?;
         }
-        match &self.name_localized {
-            Some(value) => state.serialize_field("name_localized", value)?,
-            None => state.skip_field("name_localized")?,
+        if let Some(value) = &self.name_localized {
+            state.serialize_entry("name_localized", value)?;
         }
-        state.serialize_field("value", &self.value)?;
+        state.serialize_entry("value", &self.value)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -2081,7 +2131,10 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOptionIntegerChoice
                 > = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<i64> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => {
@@ -2094,9 +2147,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOptionIntegerChoice
                         }
                         2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
                         3u16 => field_3 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ApplicationCommandOptionIntegerChoice {
@@ -2106,6 +2157,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOptionIntegerChoice
                     name_localized: field_2,
                     value: field_3
                         .ok_or_else(|| serde_core::de::Error::missing_field("value"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -2126,25 +2178,32 @@ pub struct ApplicationCommandOptionNumberChoice {
     pub name_localized: Option<crate::str::Str>,
     /// The `value` field.
     pub value: f64,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ApplicationCommandOptionNumberChoice {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ApplicationCommandOptionNumberChoiceResponse", 4usize)?;
-        state.serialize_field("name", &self.name)?;
-        match &self.name_localizations {
-            Some(value) => state.serialize_field("name_localizations", value)?,
-            None => state.skip_field("name_localizations")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.name_localizations {
+            state.serialize_entry("name_localizations", value)?;
         }
-        match &self.name_localized {
-            Some(value) => state.serialize_field("name_localized", value)?,
-            None => state.skip_field("name_localized")?,
+        if let Some(value) = &self.name_localized {
+            state.serialize_entry("name_localized", value)?;
         }
-        state.serialize_field("value", &self.value)?;
+        state.serialize_entry("value", &self.value)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -2177,7 +2236,10 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOptionNumberChoice 
                 > = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<f64> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => {
@@ -2190,9 +2252,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOptionNumberChoice 
                         }
                         2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
                         3u16 => field_3 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ApplicationCommandOptionNumberChoice {
@@ -2202,6 +2262,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOptionNumberChoice 
                     name_localized: field_2,
                     value: field_3
                         .ok_or_else(|| serde_core::de::Error::missing_field("value"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -2222,25 +2283,32 @@ pub struct ApplicationCommandOptionStringChoice {
     pub name_localized: Option<crate::str::Str>,
     /// The `value` field.
     pub value: crate::str::Str,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ApplicationCommandOptionStringChoice {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ApplicationCommandOptionStringChoiceResponse", 4usize)?;
-        state.serialize_field("name", &self.name)?;
-        match &self.name_localizations {
-            Some(value) => state.serialize_field("name_localizations", value)?,
-            None => state.skip_field("name_localizations")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.name_localizations {
+            state.serialize_entry("name_localizations", value)?;
         }
-        match &self.name_localized {
-            Some(value) => state.serialize_field("name_localized", value)?,
-            None => state.skip_field("name_localized")?,
+        if let Some(value) = &self.name_localized {
+            state.serialize_entry("name_localized", value)?;
         }
-        state.serialize_field("value", &self.value)?;
+        state.serialize_entry("value", &self.value)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -2273,7 +2341,10 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOptionStringChoice 
                 > = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<crate::str::Str> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => {
@@ -2286,9 +2357,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOptionStringChoice 
                         }
                         2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
                         3u16 => field_3 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ApplicationCommandOptionStringChoice {
@@ -2298,6 +2367,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOptionStringChoice 
                     name_localized: field_2,
                     value: field_3
                         .ok_or_else(|| serde_core::de::Error::missing_field("value"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -2328,38 +2398,42 @@ pub struct ApplicationCommandRoleOption {
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ApplicationCommandRoleOption {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ApplicationCommandRoleOptionResponse", 8usize)?;
-        state.serialize_field("description", &self.description)?;
-        match &self.description_localizations {
-            Some(value) => state.serialize_field("description_localizations", value)?,
-            None => state.skip_field("description_localizations")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("description", &self.description)?;
+        if let Some(value) = &self.description_localizations {
+            state.serialize_entry("description_localizations", value)?;
         }
-        match &self.description_localized {
-            Some(value) => state.serialize_field("description_localized", value)?,
-            None => state.skip_field("description_localized")?,
+        if let Some(value) = &self.description_localized {
+            state.serialize_entry("description_localized", value)?;
         }
-        state.serialize_field("name", &self.name)?;
-        match &self.name_localizations {
-            Some(value) => state.serialize_field("name_localizations", value)?,
-            None => state.skip_field("name_localizations")?,
+        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.name_localizations {
+            state.serialize_entry("name_localizations", value)?;
         }
-        match &self.name_localized {
-            Some(value) => state.serialize_field("name_localized", value)?,
-            None => state.skip_field("name_localized")?,
+        if let Some(value) = &self.name_localized {
+            state.serialize_entry("name_localized", value)?;
         }
-        match &self.required {
-            Some(value) => state.serialize_field("required", value)?,
-            None => state.skip_field("required")?,
+        if let Some(value) = &self.required {
+            state.serialize_entry("required", value)?;
         }
-        state.serialize_field("type", &self.kind)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -2404,7 +2478,10 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandRoleOption {
                 let mut field_7: Option<
                     crate::interaction::ApplicationCommandOptionType,
                 > = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => {
@@ -2428,9 +2505,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandRoleOption {
                         5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
                         6u16 => field_6 = map.next_value::<Option<bool>>()?,
                         7u16 => field_7 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ApplicationCommandRoleOption {
@@ -2447,6 +2522,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandRoleOption {
                     required: field_6,
                     kind: field_7
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -2485,54 +2561,54 @@ pub struct ApplicationCommandStringOption {
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ApplicationCommandStringOption {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ApplicationCommandStringOptionResponse", 12usize)?;
-        match &self.autocomplete {
-            Some(value) => state.serialize_field("autocomplete", value)?,
-            None => state.skip_field("autocomplete")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.autocomplete {
+            state.serialize_entry("autocomplete", value)?;
         }
-        match &self.choices {
-            Some(value) => state.serialize_field("choices", value)?,
-            None => state.skip_field("choices")?,
+        if let Some(value) = &self.choices {
+            state.serialize_entry("choices", value)?;
         }
-        state.serialize_field("description", &self.description)?;
-        match &self.description_localizations {
-            Some(value) => state.serialize_field("description_localizations", value)?,
-            None => state.skip_field("description_localizations")?,
+        state.serialize_entry("description", &self.description)?;
+        if let Some(value) = &self.description_localizations {
+            state.serialize_entry("description_localizations", value)?;
         }
-        match &self.description_localized {
-            Some(value) => state.serialize_field("description_localized", value)?,
-            None => state.skip_field("description_localized")?,
+        if let Some(value) = &self.description_localized {
+            state.serialize_entry("description_localized", value)?;
         }
-        match &self.max_length {
-            Some(value) => state.serialize_field("max_length", value)?,
-            None => state.skip_field("max_length")?,
+        if let Some(value) = &self.max_length {
+            state.serialize_entry("max_length", value)?;
         }
-        match &self.min_length {
-            Some(value) => state.serialize_field("min_length", value)?,
-            None => state.skip_field("min_length")?,
+        if let Some(value) = &self.min_length {
+            state.serialize_entry("min_length", value)?;
         }
-        state.serialize_field("name", &self.name)?;
-        match &self.name_localizations {
-            Some(value) => state.serialize_field("name_localizations", value)?,
-            None => state.skip_field("name_localizations")?,
+        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.name_localizations {
+            state.serialize_entry("name_localizations", value)?;
         }
-        match &self.name_localized {
-            Some(value) => state.serialize_field("name_localized", value)?,
-            None => state.skip_field("name_localized")?,
+        if let Some(value) = &self.name_localized {
+            state.serialize_entry("name_localized", value)?;
         }
-        match &self.required {
-            Some(value) => state.serialize_field("required", value)?,
-            None => state.skip_field("required")?,
+        if let Some(value) = &self.required {
+            state.serialize_entry("required", value)?;
         }
-        state.serialize_field("type", &self.kind)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -2587,7 +2663,10 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandStringOption {
                 let mut field_11: Option<
                     crate::interaction::ApplicationCommandOptionType,
                 > = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = map.next_value::<Option<bool>>()?,
                         1u16 => {
@@ -2624,9 +2703,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandStringOption {
                         9u16 => field_9 = map.next_value::<Option<crate::str::Str>>()?,
                         10u16 => field_10 = map.next_value::<Option<bool>>()?,
                         11u16 => field_11 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ApplicationCommandStringOption {
@@ -2647,6 +2724,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandStringOption {
                     required: field_10,
                     kind: field_11
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -2679,45 +2757,45 @@ pub struct ApplicationCommandSubcommandGroupOption {
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ApplicationCommandSubcommandGroupOption {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct(
-                "ApplicationCommandSubcommandGroupOptionResponse",
-                9usize,
-            )?;
-        state.serialize_field("description", &self.description)?;
-        match &self.description_localizations {
-            Some(value) => state.serialize_field("description_localizations", value)?,
-            None => state.skip_field("description_localizations")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("description", &self.description)?;
+        if let Some(value) = &self.description_localizations {
+            state.serialize_entry("description_localizations", value)?;
         }
-        match &self.description_localized {
-            Some(value) => state.serialize_field("description_localized", value)?,
-            None => state.skip_field("description_localized")?,
+        if let Some(value) = &self.description_localized {
+            state.serialize_entry("description_localized", value)?;
         }
-        state.serialize_field("name", &self.name)?;
-        match &self.name_localizations {
-            Some(value) => state.serialize_field("name_localizations", value)?,
-            None => state.skip_field("name_localizations")?,
+        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.name_localizations {
+            state.serialize_entry("name_localizations", value)?;
         }
-        match &self.name_localized {
-            Some(value) => state.serialize_field("name_localized", value)?,
-            None => state.skip_field("name_localized")?,
+        if let Some(value) = &self.name_localized {
+            state.serialize_entry("name_localized", value)?;
         }
-        match &self.options {
-            Some(value) => state.serialize_field("options", value)?,
-            None => state.skip_field("options")?,
+        if let Some(value) = &self.options {
+            state.serialize_entry("options", value)?;
         }
-        match &self.required {
-            Some(value) => state.serialize_field("required", value)?,
-            None => state.skip_field("required")?,
+        if let Some(value) = &self.required {
+            state.serialize_entry("required", value)?;
         }
-        state.serialize_field("type", &self.kind)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -2766,7 +2844,10 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandSubcommandGroupOpti
                 let mut field_8: Option<
                     crate::interaction::ApplicationCommandOptionType,
                 > = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => {
@@ -2798,9 +2879,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandSubcommandGroupOpti
                         }
                         7u16 => field_7 = map.next_value::<Option<bool>>()?,
                         8u16 => field_8 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ApplicationCommandSubcommandGroupOption {
@@ -2818,6 +2897,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandSubcommandGroupOpti
                     required: field_7,
                     kind: field_8
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -2850,42 +2930,45 @@ pub struct ApplicationCommandSubcommandOption {
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ApplicationCommandSubcommandOption {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ApplicationCommandSubcommandOptionResponse", 9usize)?;
-        state.serialize_field("description", &self.description)?;
-        match &self.description_localizations {
-            Some(value) => state.serialize_field("description_localizations", value)?,
-            None => state.skip_field("description_localizations")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("description", &self.description)?;
+        if let Some(value) = &self.description_localizations {
+            state.serialize_entry("description_localizations", value)?;
         }
-        match &self.description_localized {
-            Some(value) => state.serialize_field("description_localized", value)?,
-            None => state.skip_field("description_localized")?,
+        if let Some(value) = &self.description_localized {
+            state.serialize_entry("description_localized", value)?;
         }
-        state.serialize_field("name", &self.name)?;
-        match &self.name_localizations {
-            Some(value) => state.serialize_field("name_localizations", value)?,
-            None => state.skip_field("name_localizations")?,
+        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.name_localizations {
+            state.serialize_entry("name_localizations", value)?;
         }
-        match &self.name_localized {
-            Some(value) => state.serialize_field("name_localized", value)?,
-            None => state.skip_field("name_localized")?,
+        if let Some(value) = &self.name_localized {
+            state.serialize_entry("name_localized", value)?;
         }
-        match &self.options {
-            Some(value) => state.serialize_field("options", value)?,
-            None => state.skip_field("options")?,
+        if let Some(value) = &self.options {
+            state.serialize_entry("options", value)?;
         }
-        match &self.required {
-            Some(value) => state.serialize_field("required", value)?,
-            None => state.skip_field("required")?,
+        if let Some(value) = &self.required {
+            state.serialize_entry("required", value)?;
         }
-        state.serialize_field("type", &self.kind)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -2932,7 +3015,10 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandSubcommandOption {
                 let mut field_8: Option<
                     crate::interaction::ApplicationCommandOptionType,
                 > = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => {
@@ -2962,9 +3048,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandSubcommandOption {
                         }
                         7u16 => field_7 = map.next_value::<Option<bool>>()?,
                         8u16 => field_8 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ApplicationCommandSubcommandOption {
@@ -2982,6 +3066,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandSubcommandOption {
                     required: field_7,
                     kind: field_8
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -3012,38 +3097,42 @@ pub struct ApplicationCommandUserOption {
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ApplicationCommandUserOption {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ApplicationCommandUserOptionResponse", 8usize)?;
-        state.serialize_field("description", &self.description)?;
-        match &self.description_localizations {
-            Some(value) => state.serialize_field("description_localizations", value)?,
-            None => state.skip_field("description_localizations")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("description", &self.description)?;
+        if let Some(value) = &self.description_localizations {
+            state.serialize_entry("description_localizations", value)?;
         }
-        match &self.description_localized {
-            Some(value) => state.serialize_field("description_localized", value)?,
-            None => state.skip_field("description_localized")?,
+        if let Some(value) = &self.description_localized {
+            state.serialize_entry("description_localized", value)?;
         }
-        state.serialize_field("name", &self.name)?;
-        match &self.name_localizations {
-            Some(value) => state.serialize_field("name_localizations", value)?,
-            None => state.skip_field("name_localizations")?,
+        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.name_localizations {
+            state.serialize_entry("name_localizations", value)?;
         }
-        match &self.name_localized {
-            Some(value) => state.serialize_field("name_localized", value)?,
-            None => state.skip_field("name_localized")?,
+        if let Some(value) = &self.name_localized {
+            state.serialize_entry("name_localized", value)?;
         }
-        match &self.required {
-            Some(value) => state.serialize_field("required", value)?,
-            None => state.skip_field("required")?,
+        if let Some(value) = &self.required {
+            state.serialize_entry("required", value)?;
         }
-        state.serialize_field("type", &self.kind)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -3088,7 +3177,10 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandUserOption {
                 let mut field_7: Option<
                     crate::interaction::ApplicationCommandOptionType,
                 > = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => {
@@ -3112,9 +3204,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandUserOption {
                         5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
                         6u16 => field_6 = map.next_value::<Option<bool>>()?,
                         7u16 => field_7 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ApplicationCommandUserOption {
@@ -3131,6 +3221,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandUserOption {
                     required: field_6,
                     kind: field_7
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -3147,18 +3238,27 @@ pub struct CommandPermission {
     pub permission: bool,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandPermissionType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for CommandPermission {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("CommandPermissionResponse", 3usize)?;
-        state.serialize_field("id", &self.id)?;
-        state.serialize_field("permission", &self.permission)?;
-        state.serialize_field("type", &self.kind)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("id", &self.id)?;
+        state.serialize_entry("permission", &self.permission)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -3191,14 +3291,15 @@ impl<'de> serde_core::Deserialize<'de> for CommandPermission {
                 let mut field_2: Option<
                     crate::interaction::ApplicationCommandPermissionType,
                 > = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
                         2u16 => field_2 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(CommandPermission {
@@ -3210,6 +3311,7 @@ impl<'de> serde_core::Deserialize<'de> for CommandPermission {
                         ))?,
                     kind: field_2
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -3228,19 +3330,28 @@ pub struct CommandPermissions {
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
     /// The `permissions` field.
     pub permissions: Vec<crate::interaction::CommandPermission>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for CommandPermissions {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("CommandPermissionsResponse", 4usize)?;
-        state.serialize_field("application_id", &self.application_id)?;
-        state.serialize_field("guild_id", &self.guild_id)?;
-        state.serialize_field("id", &self.id)?;
-        state.serialize_field("permissions", &self.permissions)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("application_id", &self.application_id)?;
+        state.serialize_entry("guild_id", &self.guild_id)?;
+        state.serialize_entry("id", &self.id)?;
+        state.serialize_entry("permissions", &self.permissions)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -3275,15 +3386,16 @@ impl<'de> serde_core::Deserialize<'de> for CommandPermissions {
                     crate::id::Id<crate::id::marker::GenericMarker>,
                 > = None;
                 let mut field_3: Option<Vec<crate::interaction::CommandPermission>> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
                         2u16 => field_2 = Some(map.next_value()?),
                         3u16 => field_3 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(CommandPermissions {
@@ -3301,6 +3413,7 @@ impl<'de> serde_core::Deserialize<'de> for CommandPermissions {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "permissions",
                         ))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -3315,17 +3428,26 @@ pub struct CreateMessageInteractionCallback {
     pub message: crate::message::Message,
     /// The `type` field.
     pub kind: crate::interaction::InteractionCallbackType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for CreateMessageInteractionCallback {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("CreateMessageInteractionCallbackResponse", 2usize)?;
-        state.serialize_field("message", &self.message)?;
-        state.serialize_field("type", &self.kind)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("message", &self.message)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -3352,13 +3474,14 @@ impl<'de> serde_core::Deserialize<'de> for CreateMessageInteractionCallback {
             ) -> Result<CreateMessageInteractionCallback, A::Error> {
                 let mut field_0: Option<crate::message::Message> = None;
                 let mut field_1: Option<crate::interaction::InteractionCallbackType> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(CreateMessageInteractionCallback {
@@ -3366,6 +3489,7 @@ impl<'de> serde_core::Deserialize<'de> for CreateMessageInteractionCallback {
                         .ok_or_else(|| serde_core::de::Error::missing_field("message"))?,
                     kind: field_1
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -3386,19 +3510,29 @@ pub struct EmbeddedActivityInstance {
     pub location: crate::guild::ActivityLocation,
     /// The `users` field.
     pub users: Vec<crate::id::Id<crate::id::marker::GenericMarker>>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for EmbeddedActivityInstance {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("EmbeddedActivityInstance", 5usize)?;
-        state.serialize_field("application_id", &self.application_id)?;
-        state.serialize_field("instance_id", &self.instance_id)?;
-        state.serialize_field("launch_id", &self.launch_id)?;
-        state.serialize_field("location", &self.location)?;
-        state.serialize_field("users", &self.users)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("application_id", &self.application_id)?;
+        state.serialize_entry("instance_id", &self.instance_id)?;
+        state.serialize_entry("launch_id", &self.launch_id)?;
+        state.serialize_entry("location", &self.location)?;
+        state.serialize_entry("users", &self.users)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -3435,16 +3569,17 @@ impl<'de> serde_core::Deserialize<'de> for EmbeddedActivityInstance {
                 let mut field_4: Option<
                     Vec<crate::id::Id<crate::id::marker::GenericMarker>>,
                 > = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
                         2u16 => field_2 = Some(map.next_value()?),
                         3u16 => field_3 = Some(map.next_value()?),
                         4u16 => field_4 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(EmbeddedActivityInstance {
@@ -3466,6 +3601,7 @@ impl<'de> serde_core::Deserialize<'de> for EmbeddedActivityInstance {
                         ))?,
                     users: field_4
                         .ok_or_else(|| serde_core::de::Error::missing_field("users"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -3492,40 +3628,44 @@ pub struct Interaction {
     pub response_message_loading: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::InteractionType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for Interaction {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("InteractionResponse", 8usize)?;
-        match &self.activity_instance_id {
-            Some(value) => state.serialize_field("activity_instance_id", value)?,
-            None => state.skip_field("activity_instance_id")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.activity_instance_id {
+            state.serialize_entry("activity_instance_id", value)?;
         }
-        match &self.channel_id {
-            Some(value) => state.serialize_field("channel_id", value)?,
-            None => state.skip_field("channel_id")?,
+        if let Some(value) = &self.channel_id {
+            state.serialize_entry("channel_id", value)?;
         }
-        match &self.guild_id {
-            Some(value) => state.serialize_field("guild_id", value)?,
-            None => state.skip_field("guild_id")?,
+        if let Some(value) = &self.guild_id {
+            state.serialize_entry("guild_id", value)?;
         }
-        state.serialize_field("id", &self.id)?;
-        match &self.response_message_ephemeral {
-            Some(value) => state.serialize_field("response_message_ephemeral", value)?,
-            None => state.skip_field("response_message_ephemeral")?,
+        state.serialize_entry("id", &self.id)?;
+        if let Some(value) = &self.response_message_ephemeral {
+            state.serialize_entry("response_message_ephemeral", value)?;
         }
-        match &self.response_message_id {
-            Some(value) => state.serialize_field("response_message_id", value)?,
-            None => state.skip_field("response_message_id")?,
+        if let Some(value) = &self.response_message_id {
+            state.serialize_entry("response_message_id", value)?;
         }
-        match &self.response_message_loading {
-            Some(value) => state.serialize_field("response_message_loading", value)?,
-            None => state.skip_field("response_message_loading")?,
+        if let Some(value) = &self.response_message_loading {
+            state.serialize_entry("response_message_loading", value)?;
         }
-        state.serialize_field("type", &self.kind)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -3570,7 +3710,10 @@ impl<'de> serde_core::Deserialize<'de> for Interaction {
                 > = None;
                 let mut field_6: Option<bool> = None;
                 let mut field_7: Option<crate::interaction::InteractionType> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
                         1u16 => {
@@ -3595,9 +3738,7 @@ impl<'de> serde_core::Deserialize<'de> for Interaction {
                         }
                         6u16 => field_6 = map.next_value::<Option<bool>>()?,
                         7u16 => field_7 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(Interaction {
@@ -3611,6 +3752,7 @@ impl<'de> serde_core::Deserialize<'de> for Interaction {
                     response_message_loading: field_6,
                     kind: field_7
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -3625,19 +3767,27 @@ pub struct InteractionCallback {
     pub interaction: crate::interaction::Interaction,
     /// The `resource` field.
     pub resource: Option<crate::interaction::InteractionCallbackResource>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for InteractionCallback {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("InteractionCallbackResponse", 2usize)?;
-        state.serialize_field("interaction", &self.interaction)?;
-        match &self.resource {
-            Some(value) => state.serialize_field("resource", value)?,
-            None => state.skip_field("resource")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("interaction", &self.interaction)?;
+        if let Some(value) = &self.resource {
+            state.serialize_entry("resource", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
         }
         state.end()
     }
@@ -3667,7 +3817,10 @@ impl<'de> serde_core::Deserialize<'de> for InteractionCallback {
                 let mut field_1: Option<
                     crate::interaction::InteractionCallbackResource,
                 > = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => {
@@ -3676,9 +3829,7 @@ impl<'de> serde_core::Deserialize<'de> for InteractionCallback {
                                     Option<crate::interaction::InteractionCallbackResource>,
                                 >()?;
                         }
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(InteractionCallback {
@@ -3687,6 +3838,7 @@ impl<'de> serde_core::Deserialize<'de> for InteractionCallback {
                             "interaction",
                         ))?,
                     resource: field_1,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -3701,17 +3853,26 @@ pub struct LaunchActivityInteractionCallback {
     pub activity_instance: crate::interaction::ActivityInstanceCallback,
     /// The `type` field.
     pub kind: crate::interaction::InteractionCallbackType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for LaunchActivityInteractionCallback {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("LaunchActivityInteractionCallbackResponse", 2usize)?;
-        state.serialize_field("activity_instance", &self.activity_instance)?;
-        state.serialize_field("type", &self.kind)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("activity_instance", &self.activity_instance)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -3738,13 +3899,14 @@ impl<'de> serde_core::Deserialize<'de> for LaunchActivityInteractionCallback {
             ) -> Result<LaunchActivityInteractionCallback, A::Error> {
                 let mut field_0: Option<crate::interaction::ActivityInstanceCallback> = None;
                 let mut field_1: Option<crate::interaction::InteractionCallbackType> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(LaunchActivityInteractionCallback {
@@ -3754,6 +3916,7 @@ impl<'de> serde_core::Deserialize<'de> for LaunchActivityInteractionCallback {
                         ))?,
                     kind: field_1
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -3781,34 +3944,41 @@ pub struct ModalSubmitInteractionMetadata {
     pub kind: crate::interaction::InteractionType,
     /// The `user` field.
     pub user: Option<crate::user::User>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ModalSubmitInteractionMetadata {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ModalSubmitInteractionMetadataResponse", 6usize)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
         state
-            .serialize_field(
+            .serialize_entry(
                 "authorizing_integration_owners",
                 &self.authorizing_integration_owners,
             )?;
-        state.serialize_field("id", &self.id)?;
-        match &self.original_response_message_id {
-            Some(value) => state.serialize_field("original_response_message_id", value)?,
-            None => state.skip_field("original_response_message_id")?,
+        state.serialize_entry("id", &self.id)?;
+        if let Some(value) = &self.original_response_message_id {
+            state.serialize_entry("original_response_message_id", value)?;
         }
         state
-            .serialize_field(
+            .serialize_entry(
                 "triggering_interaction_metadata",
                 &self.triggering_interaction_metadata,
             )?;
-        state.serialize_field("type", &self.kind)?;
-        match &self.user {
-            Some(value) => state.serialize_field("user", value)?,
-            None => state.skip_field("user")?,
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(value) = &self.user {
+            state.serialize_entry("user", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
         }
         state.end()
     }
@@ -3855,7 +4025,10 @@ impl<'de> serde_core::Deserialize<'de> for ModalSubmitInteractionMetadata {
                 > = None;
                 let mut field_4: Option<crate::interaction::InteractionType> = None;
                 let mut field_5: Option<crate::user::User> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
@@ -3868,9 +4041,7 @@ impl<'de> serde_core::Deserialize<'de> for ModalSubmitInteractionMetadata {
                         3u16 => field_3 = Some(map.next_value()?),
                         4u16 => field_4 = Some(map.next_value()?),
                         5u16 => field_5 = map.next_value::<Option<crate::user::User>>()?,
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ModalSubmitInteractionMetadata {
@@ -3888,6 +4059,7 @@ impl<'de> serde_core::Deserialize<'de> for ModalSubmitInteractionMetadata {
                     kind: field_4
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
                     user: field_5,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -3912,29 +4084,35 @@ pub struct ResolvedObjects {
     >,
     /// The `users` field.
     pub users: Option<std::collections::BTreeMap<crate::str::Str, crate::user::User>>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ResolvedObjects {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("ResolvedObjectsResponse", 4usize)?;
-        match &self.channels {
-            Some(value) => state.serialize_field("channels", value)?,
-            None => state.skip_field("channels")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.channels {
+            state.serialize_entry("channels", value)?;
         }
-        match &self.members {
-            Some(value) => state.serialize_field("members", value)?,
-            None => state.skip_field("members")?,
+        if let Some(value) = &self.members {
+            state.serialize_entry("members", value)?;
         }
-        match &self.roles {
-            Some(value) => state.serialize_field("roles", value)?,
-            None => state.skip_field("roles")?,
+        if let Some(value) = &self.roles {
+            state.serialize_entry("roles", value)?;
         }
-        match &self.users {
-            Some(value) => state.serialize_field("users", value)?,
-            None => state.skip_field("users")?,
+        if let Some(value) = &self.users {
+            state.serialize_entry("users", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
         }
         state.end()
     }
@@ -3977,7 +4155,10 @@ impl<'de> serde_core::Deserialize<'de> for ResolvedObjects {
                 let mut field_3: Option<
                     std::collections::BTreeMap<crate::str::Str, crate::user::User>,
                 > = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => {
                             field_0 = map
@@ -4023,9 +4204,7 @@ impl<'de> serde_core::Deserialize<'de> for ResolvedObjects {
                                     >,
                                 >()?;
                         }
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ResolvedObjects {
@@ -4033,6 +4212,7 @@ impl<'de> serde_core::Deserialize<'de> for ResolvedObjects {
                     members: field_1,
                     roles: field_2,
                     users: field_3,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -4047,17 +4227,26 @@ pub struct UpdateMessageInteractionCallback {
     pub message: crate::message::Message,
     /// The `type` field.
     pub kind: crate::interaction::InteractionCallbackType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for UpdateMessageInteractionCallback {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("UpdateMessageInteractionCallbackResponse", 2usize)?;
-        state.serialize_field("message", &self.message)?;
-        state.serialize_field("type", &self.kind)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("message", &self.message)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -4084,13 +4273,14 @@ impl<'de> serde_core::Deserialize<'de> for UpdateMessageInteractionCallback {
             ) -> Result<UpdateMessageInteractionCallback, A::Error> {
                 let mut field_0: Option<crate::message::Message> = None;
                 let mut field_1: Option<crate::interaction::InteractionCallbackType> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(UpdateMessageInteractionCallback {
@@ -4098,6 +4288,7 @@ impl<'de> serde_core::Deserialize<'de> for UpdateMessageInteractionCallback {
                         .ok_or_else(|| serde_core::de::Error::missing_field("message"))?,
                     kind: field_1
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -4334,6 +4525,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOption {
                                 name_localized: field_6,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         1u16 => {
@@ -4352,6 +4544,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOption {
                                 name_localized: field_6,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         2u16 => {
@@ -4371,6 +4564,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOption {
                                 name_localized: field_6,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         3u16 => {
@@ -4398,6 +4592,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOption {
                                 name_localized: field_6,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         4u16 => {
@@ -4416,6 +4611,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOption {
                                 name_localized: field_6,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         5u16 => {
@@ -4443,6 +4639,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOption {
                                 name_localized: field_6,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         6u16 => {
@@ -4461,6 +4658,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOption {
                                 name_localized: field_6,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         7u16 => {
@@ -4488,6 +4686,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOption {
                                 name_localized: field_6,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         8u16 => {
@@ -4510,6 +4709,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOption {
                                 >(field_16)?,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         9u16 => {
@@ -4532,6 +4732,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOption {
                                 >(field_16)?,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         10u16 => {
@@ -4550,6 +4751,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOption {
                                 name_localized: field_6,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         _ => {
@@ -4789,6 +4991,7 @@ impl<'de> serde_core::Deserialize<'de> for InteractionCallbackResource {
                                         "message",
                                     ))?,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         1u16 => {
@@ -4798,6 +5001,7 @@ impl<'de> serde_core::Deserialize<'de> for InteractionCallbackResource {
                                         "activity_instance",
                                     ))?,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         2u16 => {
@@ -4807,6 +5011,7 @@ impl<'de> serde_core::Deserialize<'de> for InteractionCallbackResource {
                                         "message",
                                     ))?,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         _ => {
@@ -5018,6 +5223,7 @@ impl<'de> serde_core::Deserialize<'de> for InteractionMetadata {
                                 target_user: field_4,
                                 kind: tag,
                                 user: field_6,
+                                extra: crate::de::extra(other),
                             })
                         }
                         1u16 => {
@@ -5035,6 +5241,7 @@ impl<'de> serde_core::Deserialize<'de> for InteractionMetadata {
                                 original_response_message_id: field_2,
                                 kind: tag,
                                 user: field_6,
+                                extra: crate::de::extra(other),
                             })
                         }
                         2u16 => {
@@ -5052,6 +5259,7 @@ impl<'de> serde_core::Deserialize<'de> for InteractionMetadata {
                                     ))?,
                                 kind: tag,
                                 user: field_6,
+                                extra: crate::de::extra(other),
                             })
                         }
                         _ => {
@@ -5347,6 +5555,7 @@ impl<'de> serde_core::Deserialize<'de> for SubcommandOption {
                                 name_localized: field_6,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         1u16 => {
@@ -5365,6 +5574,7 @@ impl<'de> serde_core::Deserialize<'de> for SubcommandOption {
                                 name_localized: field_6,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         2u16 => {
@@ -5384,6 +5594,7 @@ impl<'de> serde_core::Deserialize<'de> for SubcommandOption {
                                 name_localized: field_6,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         3u16 => {
@@ -5411,6 +5622,7 @@ impl<'de> serde_core::Deserialize<'de> for SubcommandOption {
                                 name_localized: field_6,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         4u16 => {
@@ -5429,6 +5641,7 @@ impl<'de> serde_core::Deserialize<'de> for SubcommandOption {
                                 name_localized: field_6,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         5u16 => {
@@ -5456,6 +5669,7 @@ impl<'de> serde_core::Deserialize<'de> for SubcommandOption {
                                 name_localized: field_6,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         6u16 => {
@@ -5474,6 +5688,7 @@ impl<'de> serde_core::Deserialize<'de> for SubcommandOption {
                                 name_localized: field_6,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         7u16 => {
@@ -5501,6 +5716,7 @@ impl<'de> serde_core::Deserialize<'de> for SubcommandOption {
                                 name_localized: field_6,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         8u16 => {
@@ -5519,6 +5735,7 @@ impl<'de> serde_core::Deserialize<'de> for SubcommandOption {
                                 name_localized: field_6,
                                 required: field_7,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         _ => {
@@ -5807,6 +6024,7 @@ impl<'de> serde_core::Deserialize<'de> for TriggeringInteractionMetadata {
                                 target_user: field_4,
                                 kind: tag,
                                 user: field_6,
+                                extra: crate::de::extra(other),
                             })
                         }
                         1u16 => {
@@ -5824,6 +6042,7 @@ impl<'de> serde_core::Deserialize<'de> for TriggeringInteractionMetadata {
                                 original_response_message_id: field_2,
                                 kind: tag,
                                 user: field_6,
+                                extra: crate::de::extra(other),
                             })
                         }
                         _ => {

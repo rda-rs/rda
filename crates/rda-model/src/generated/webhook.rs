@@ -80,37 +80,41 @@ pub struct ApplicationIncomingWebhook {
     pub kind: crate::webhook::WebhookType,
     /// The `user` field.
     pub user: Option<crate::user::User>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ApplicationIncomingWebhook {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ApplicationIncomingWebhookResponse", 8usize)?;
-        match &self.application_id {
-            Some(value) => state.serialize_field("application_id", value)?,
-            None => state.skip_field("application_id")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.application_id {
+            state.serialize_entry("application_id", value)?;
         }
-        match &self.avatar {
-            Some(value) => state.serialize_field("avatar", value)?,
-            None => state.skip_field("avatar")?,
+        if let Some(value) = &self.avatar {
+            state.serialize_entry("avatar", value)?;
         }
-        match &self.channel_id {
-            Some(value) => state.serialize_field("channel_id", value)?,
-            None => state.skip_field("channel_id")?,
+        if let Some(value) = &self.channel_id {
+            state.serialize_entry("channel_id", value)?;
         }
-        match &self.guild_id {
-            Some(value) => state.serialize_field("guild_id", value)?,
-            None => state.skip_field("guild_id")?,
+        if let Some(value) = &self.guild_id {
+            state.serialize_entry("guild_id", value)?;
         }
-        state.serialize_field("id", &self.id)?;
-        state.serialize_field("name", &self.name)?;
-        state.serialize_field("type", &self.kind)?;
-        match &self.user {
-            Some(value) => state.serialize_field("user", value)?,
-            None => state.skip_field("user")?,
+        state.serialize_entry("id", &self.id)?;
+        state.serialize_entry("name", &self.name)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(value) = &self.user {
+            state.serialize_entry("user", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
         }
         state.end()
     }
@@ -156,7 +160,10 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationIncomingWebhook {
                 let mut field_5: Option<crate::str::Str> = None;
                 let mut field_6: Option<crate::webhook::WebhookType> = None;
                 let mut field_7: Option<crate::user::User> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => {
                             field_0 = map
@@ -184,9 +191,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationIncomingWebhook {
                         5u16 => field_5 = Some(map.next_value()?),
                         6u16 => field_6 = Some(map.next_value()?),
                         7u16 => field_7 = map.next_value::<Option<crate::user::User>>()?,
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ApplicationIncomingWebhook {
@@ -201,6 +206,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationIncomingWebhook {
                     kind: field_6
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
                     user: field_7,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -231,45 +237,47 @@ pub struct ChannelFollowerWebhook {
     pub kind: crate::webhook::WebhookType,
     /// The `user` field.
     pub user: Option<crate::user::User>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ChannelFollowerWebhook {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ChannelFollowerWebhookResponse", 10usize)?;
-        match &self.application_id {
-            Some(value) => state.serialize_field("application_id", value)?,
-            None => state.skip_field("application_id")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.application_id {
+            state.serialize_entry("application_id", value)?;
         }
-        match &self.avatar {
-            Some(value) => state.serialize_field("avatar", value)?,
-            None => state.skip_field("avatar")?,
+        if let Some(value) = &self.avatar {
+            state.serialize_entry("avatar", value)?;
         }
-        match &self.channel_id {
-            Some(value) => state.serialize_field("channel_id", value)?,
-            None => state.skip_field("channel_id")?,
+        if let Some(value) = &self.channel_id {
+            state.serialize_entry("channel_id", value)?;
         }
-        match &self.guild_id {
-            Some(value) => state.serialize_field("guild_id", value)?,
-            None => state.skip_field("guild_id")?,
+        if let Some(value) = &self.guild_id {
+            state.serialize_entry("guild_id", value)?;
         }
-        state.serialize_field("id", &self.id)?;
-        state.serialize_field("name", &self.name)?;
-        match &self.source_channel {
-            Some(value) => state.serialize_field("source_channel", value)?,
-            None => state.skip_field("source_channel")?,
+        state.serialize_entry("id", &self.id)?;
+        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.source_channel {
+            state.serialize_entry("source_channel", value)?;
         }
-        match &self.source_guild {
-            Some(value) => state.serialize_field("source_guild", value)?,
-            None => state.skip_field("source_guild")?,
+        if let Some(value) = &self.source_guild {
+            state.serialize_entry("source_guild", value)?;
         }
-        state.serialize_field("type", &self.kind)?;
-        match &self.user {
-            Some(value) => state.serialize_field("user", value)?,
-            None => state.skip_field("user")?,
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(value) = &self.user {
+            state.serialize_entry("user", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
         }
         state.end()
     }
@@ -319,7 +327,10 @@ impl<'de> serde_core::Deserialize<'de> for ChannelFollowerWebhook {
                 let mut field_7: Option<crate::webhook::WebhookSourceGuild> = None;
                 let mut field_8: Option<crate::webhook::WebhookType> = None;
                 let mut field_9: Option<crate::user::User> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => {
                             field_0 = map
@@ -357,9 +368,7 @@ impl<'de> serde_core::Deserialize<'de> for ChannelFollowerWebhook {
                         }
                         8u16 => field_8 = Some(map.next_value()?),
                         9u16 => field_9 = map.next_value::<Option<crate::user::User>>()?,
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ChannelFollowerWebhook {
@@ -376,6 +385,7 @@ impl<'de> serde_core::Deserialize<'de> for ChannelFollowerWebhook {
                     kind: field_8
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
                     user: field_9,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -406,45 +416,47 @@ pub struct GuildIncomingWebhook {
     pub url: Option<crate::str::Str>,
     /// The `user` field.
     pub user: Option<crate::user::User>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for GuildIncomingWebhook {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("GuildIncomingWebhookResponse", 10usize)?;
-        match &self.application_id {
-            Some(value) => state.serialize_field("application_id", value)?,
-            None => state.skip_field("application_id")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.application_id {
+            state.serialize_entry("application_id", value)?;
         }
-        match &self.avatar {
-            Some(value) => state.serialize_field("avatar", value)?,
-            None => state.skip_field("avatar")?,
+        if let Some(value) = &self.avatar {
+            state.serialize_entry("avatar", value)?;
         }
-        match &self.channel_id {
-            Some(value) => state.serialize_field("channel_id", value)?,
-            None => state.skip_field("channel_id")?,
+        if let Some(value) = &self.channel_id {
+            state.serialize_entry("channel_id", value)?;
         }
-        match &self.guild_id {
-            Some(value) => state.serialize_field("guild_id", value)?,
-            None => state.skip_field("guild_id")?,
+        if let Some(value) = &self.guild_id {
+            state.serialize_entry("guild_id", value)?;
         }
-        state.serialize_field("id", &self.id)?;
-        state.serialize_field("name", &self.name)?;
-        match &self.token {
-            Some(value) => state.serialize_field("token", value)?,
-            None => state.skip_field("token")?,
+        state.serialize_entry("id", &self.id)?;
+        state.serialize_entry("name", &self.name)?;
+        if let Some(value) = &self.token {
+            state.serialize_entry("token", value)?;
         }
-        state.serialize_field("type", &self.kind)?;
-        match &self.url {
-            Some(value) => state.serialize_field("url", value)?,
-            None => state.skip_field("url")?,
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(value) = &self.url {
+            state.serialize_entry("url", value)?;
         }
-        match &self.user {
-            Some(value) => state.serialize_field("user", value)?,
-            None => state.skip_field("user")?,
+        if let Some(value) = &self.user {
+            state.serialize_entry("user", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
         }
         state.end()
     }
@@ -494,7 +506,10 @@ impl<'de> serde_core::Deserialize<'de> for GuildIncomingWebhook {
                 let mut field_7: Option<crate::webhook::WebhookType> = None;
                 let mut field_8: Option<crate::str::Str> = None;
                 let mut field_9: Option<crate::user::User> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => {
                             field_0 = map
@@ -524,9 +539,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildIncomingWebhook {
                         7u16 => field_7 = Some(map.next_value()?),
                         8u16 => field_8 = map.next_value::<Option<crate::str::Str>>()?,
                         9u16 => field_9 = map.next_value::<Option<crate::user::User>>()?,
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(GuildIncomingWebhook {
@@ -543,6 +556,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildIncomingWebhook {
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
                     url: field_8,
                     user: field_9,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -557,17 +571,26 @@ pub struct WebhookSourceChannel {
     pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
     /// The `name` field.
     pub name: crate::str::Str,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for WebhookSourceChannel {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("WebhookSourceChannelResponse", 2usize)?;
-        state.serialize_field("id", &self.id)?;
-        state.serialize_field("name", &self.name)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("id", &self.id)?;
+        state.serialize_entry("name", &self.name)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -596,13 +619,14 @@ impl<'de> serde_core::Deserialize<'de> for WebhookSourceChannel {
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
                 let mut field_1: Option<crate::str::Str> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(WebhookSourceChannel {
@@ -610,6 +634,7 @@ impl<'de> serde_core::Deserialize<'de> for WebhookSourceChannel {
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                     name: field_1
                         .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -626,21 +651,29 @@ pub struct WebhookSourceGuild {
     pub id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// The `name` field.
     pub name: crate::str::Str,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for WebhookSourceGuild {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("WebhookSourceGuildResponse", 3usize)?;
-        match &self.icon {
-            Some(value) => state.serialize_field("icon", value)?,
-            None => state.skip_field("icon")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.icon {
+            state.serialize_entry("icon", value)?;
         }
-        state.serialize_field("id", &self.id)?;
-        state.serialize_field("name", &self.name)?;
+        state.serialize_entry("id", &self.id)?;
+        state.serialize_entry("name", &self.name)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -669,7 +702,10 @@ impl<'de> serde_core::Deserialize<'de> for WebhookSourceGuild {
                 let mut field_0: Option<crate::image_hash::ImageHash> = None;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_2: Option<crate::str::Str> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => {
                             field_0 = map
@@ -677,9 +713,7 @@ impl<'de> serde_core::Deserialize<'de> for WebhookSourceGuild {
                         }
                         1u16 => field_1 = Some(map.next_value()?),
                         2u16 => field_2 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(WebhookSourceGuild {
@@ -688,6 +722,7 @@ impl<'de> serde_core::Deserialize<'de> for WebhookSourceGuild {
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                     name: field_2
                         .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -868,6 +903,7 @@ impl<'de> serde_core::Deserialize<'de> for Webhook {
                                     ))?,
                                 kind: tag,
                                 user: field_7,
+                                extra: crate::de::extra(other),
                             })
                         }
                         1u16 => {
@@ -886,6 +922,7 @@ impl<'de> serde_core::Deserialize<'de> for Webhook {
                                 source_guild: field_9,
                                 kind: tag,
                                 user: field_7,
+                                extra: crate::de::extra(other),
                             })
                         }
                         2u16 => {
@@ -904,6 +941,7 @@ impl<'de> serde_core::Deserialize<'de> for Webhook {
                                 kind: tag,
                                 url: field_11,
                                 user: field_7,
+                                extra: crate::de::extra(other),
                             })
                         }
                         _ => {

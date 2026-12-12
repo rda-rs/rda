@@ -254,17 +254,26 @@ pub struct BlockMessageAction {
     pub metadata: crate::automod::BlockMessageActionMetadata,
     /// The `type` field.
     pub kind: crate::automod::AutomodActionType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for BlockMessageAction {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("BlockMessageActionResponse", 2usize)?;
-        state.serialize_field("metadata", &self.metadata)?;
-        state.serialize_field("type", &self.kind)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("metadata", &self.metadata)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -291,13 +300,14 @@ impl<'de> serde_core::Deserialize<'de> for BlockMessageAction {
             ) -> Result<BlockMessageAction, A::Error> {
                 let mut field_0: Option<crate::automod::BlockMessageActionMetadata> = None;
                 let mut field_1: Option<crate::automod::AutomodActionType> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(BlockMessageAction {
@@ -307,6 +317,7 @@ impl<'de> serde_core::Deserialize<'de> for BlockMessageAction {
                         ))?,
                     kind: field_1
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -319,18 +330,26 @@ impl<'de> serde_core::Deserialize<'de> for BlockMessageAction {
 pub struct BlockMessageActionMetadata {
     /// The `custom_message` field.
     pub custom_message: Option<crate::str::Str>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for BlockMessageActionMetadata {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("BlockMessageActionMetadataResponse", 1usize)?;
-        match &self.custom_message {
-            Some(value) => state.serialize_field("custom_message", value)?,
-            None => state.skip_field("custom_message")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.custom_message {
+            state.serialize_entry("custom_message", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
         }
         state.end()
     }
@@ -356,16 +375,18 @@ impl<'de> serde_core::Deserialize<'de> for BlockMessageActionMetadata {
                 mut map: A,
             ) -> Result<BlockMessageActionMetadata, A::Error> {
                 let mut field_0: Option<crate::str::Str> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(BlockMessageActionMetadata {
                     custom_message: field_0,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -380,17 +401,26 @@ pub struct DefaultKeywordListTriggerMetadata {
     pub allow_list: Vec<crate::str::Str>,
     /// The `presets` field.
     pub presets: Vec<crate::automod::AutomodKeywordPresetType>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for DefaultKeywordListTriggerMetadata {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("DefaultKeywordListTriggerMetadataResponse", 2usize)?;
-        state.serialize_field("allow_list", &self.allow_list)?;
-        state.serialize_field("presets", &self.presets)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("allow_list", &self.allow_list)?;
+        state.serialize_entry("presets", &self.presets)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -417,13 +447,14 @@ impl<'de> serde_core::Deserialize<'de> for DefaultKeywordListTriggerMetadata {
             ) -> Result<DefaultKeywordListTriggerMetadata, A::Error> {
                 let mut field_0: Option<Vec<crate::str::Str>> = None;
                 let mut field_1: Option<Vec<crate::automod::AutomodKeywordPresetType>> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(DefaultKeywordListTriggerMetadata {
@@ -433,6 +464,7 @@ impl<'de> serde_core::Deserialize<'de> for DefaultKeywordListTriggerMetadata {
                         ))?,
                     presets: field_1
                         .ok_or_else(|| serde_core::de::Error::missing_field("presets"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -465,26 +497,35 @@ pub struct DefaultKeywordRule {
     pub trigger_metadata: crate::automod::DefaultKeywordListTriggerMetadata,
     /// The `trigger_type` field.
     pub trigger_type: crate::automod::AutomodTriggerType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for DefaultKeywordRule {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("DefaultKeywordRuleResponse", 11usize)?;
-        state.serialize_field("actions", &self.actions)?;
-        state.serialize_field("creator_id", &self.creator_id)?;
-        state.serialize_field("enabled", &self.enabled)?;
-        state.serialize_field("event_type", &self.event_type)?;
-        state.serialize_field("exempt_channels", &self.exempt_channels)?;
-        state.serialize_field("exempt_roles", &self.exempt_roles)?;
-        state.serialize_field("guild_id", &self.guild_id)?;
-        state.serialize_field("id", &self.id)?;
-        state.serialize_field("name", &self.name)?;
-        state.serialize_field("trigger_metadata", &self.trigger_metadata)?;
-        state.serialize_field("trigger_type", &self.trigger_type)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("actions", &self.actions)?;
+        state.serialize_entry("creator_id", &self.creator_id)?;
+        state.serialize_entry("enabled", &self.enabled)?;
+        state.serialize_entry("event_type", &self.event_type)?;
+        state.serialize_entry("exempt_channels", &self.exempt_channels)?;
+        state.serialize_entry("exempt_roles", &self.exempt_roles)?;
+        state.serialize_entry("guild_id", &self.guild_id)?;
+        state.serialize_entry("id", &self.id)?;
+        state.serialize_entry("name", &self.name)?;
+        state.serialize_entry("trigger_metadata", &self.trigger_metadata)?;
+        state.serialize_entry("trigger_type", &self.trigger_type)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -537,7 +578,10 @@ impl<'de> serde_core::Deserialize<'de> for DefaultKeywordRule {
                     crate::automod::DefaultKeywordListTriggerMetadata,
                 > = None;
                 let mut field_10: Option<crate::automod::AutomodTriggerType> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
@@ -550,9 +594,7 @@ impl<'de> serde_core::Deserialize<'de> for DefaultKeywordRule {
                         8u16 => field_8 = Some(map.next_value()?),
                         9u16 => field_9 = Some(map.next_value()?),
                         10u16 => field_10 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(DefaultKeywordRule {
@@ -592,6 +634,7 @@ impl<'de> serde_core::Deserialize<'de> for DefaultKeywordRule {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "trigger_type",
                         ))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -606,17 +649,26 @@ pub struct FlagToChannelAction {
     pub metadata: crate::automod::FlagToChannelActionMetadata,
     /// The `type` field.
     pub kind: crate::automod::AutomodActionType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for FlagToChannelAction {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("FlagToChannelActionResponse", 2usize)?;
-        state.serialize_field("metadata", &self.metadata)?;
-        state.serialize_field("type", &self.kind)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("metadata", &self.metadata)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -643,13 +695,14 @@ impl<'de> serde_core::Deserialize<'de> for FlagToChannelAction {
             ) -> Result<FlagToChannelAction, A::Error> {
                 let mut field_0: Option<crate::automod::FlagToChannelActionMetadata> = None;
                 let mut field_1: Option<crate::automod::AutomodActionType> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(FlagToChannelAction {
@@ -659,6 +712,7 @@ impl<'de> serde_core::Deserialize<'de> for FlagToChannelAction {
                         ))?,
                     kind: field_1
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -671,16 +725,25 @@ impl<'de> serde_core::Deserialize<'de> for FlagToChannelAction {
 pub struct FlagToChannelActionMetadata {
     /// The `channel_id` field.
     pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for FlagToChannelActionMetadata {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("FlagToChannelActionMetadataResponse", 1usize)?;
-        state.serialize_field("channel_id", &self.channel_id)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("channel_id", &self.channel_id)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -707,12 +770,13 @@ impl<'de> serde_core::Deserialize<'de> for FlagToChannelActionMetadata {
                 let mut field_0: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(FlagToChannelActionMetadata {
@@ -720,6 +784,7 @@ impl<'de> serde_core::Deserialize<'de> for FlagToChannelActionMetadata {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "channel_id",
                         ))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -752,25 +817,35 @@ pub struct KeywordRule {
     pub trigger_metadata: crate::automod::KeywordTriggerMetadata,
     /// The `trigger_type` field.
     pub trigger_type: crate::automod::AutomodTriggerType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for KeywordRule {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("KeywordRuleResponse", 11usize)?;
-        state.serialize_field("actions", &self.actions)?;
-        state.serialize_field("creator_id", &self.creator_id)?;
-        state.serialize_field("enabled", &self.enabled)?;
-        state.serialize_field("event_type", &self.event_type)?;
-        state.serialize_field("exempt_channels", &self.exempt_channels)?;
-        state.serialize_field("exempt_roles", &self.exempt_roles)?;
-        state.serialize_field("guild_id", &self.guild_id)?;
-        state.serialize_field("id", &self.id)?;
-        state.serialize_field("name", &self.name)?;
-        state.serialize_field("trigger_metadata", &self.trigger_metadata)?;
-        state.serialize_field("trigger_type", &self.trigger_type)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("actions", &self.actions)?;
+        state.serialize_entry("creator_id", &self.creator_id)?;
+        state.serialize_entry("enabled", &self.enabled)?;
+        state.serialize_entry("event_type", &self.event_type)?;
+        state.serialize_entry("exempt_channels", &self.exempt_channels)?;
+        state.serialize_entry("exempt_roles", &self.exempt_roles)?;
+        state.serialize_entry("guild_id", &self.guild_id)?;
+        state.serialize_entry("id", &self.id)?;
+        state.serialize_entry("name", &self.name)?;
+        state.serialize_entry("trigger_metadata", &self.trigger_metadata)?;
+        state.serialize_entry("trigger_type", &self.trigger_type)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -821,7 +896,10 @@ impl<'de> serde_core::Deserialize<'de> for KeywordRule {
                 let mut field_8: Option<crate::str::Str> = None;
                 let mut field_9: Option<crate::automod::KeywordTriggerMetadata> = None;
                 let mut field_10: Option<crate::automod::AutomodTriggerType> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
@@ -834,9 +912,7 @@ impl<'de> serde_core::Deserialize<'de> for KeywordRule {
                         8u16 => field_8 = Some(map.next_value()?),
                         9u16 => field_9 = Some(map.next_value()?),
                         10u16 => field_10 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(KeywordRule {
@@ -876,6 +952,7 @@ impl<'de> serde_core::Deserialize<'de> for KeywordRule {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "trigger_type",
                         ))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -892,18 +969,27 @@ pub struct KeywordTriggerMetadata {
     pub keyword_filter: Vec<crate::str::Str>,
     /// The `regex_patterns` field.
     pub regex_patterns: Vec<crate::str::Str>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for KeywordTriggerMetadata {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("KeywordTriggerMetadataResponse", 3usize)?;
-        state.serialize_field("allow_list", &self.allow_list)?;
-        state.serialize_field("keyword_filter", &self.keyword_filter)?;
-        state.serialize_field("regex_patterns", &self.regex_patterns)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("allow_list", &self.allow_list)?;
+        state.serialize_entry("keyword_filter", &self.keyword_filter)?;
+        state.serialize_entry("regex_patterns", &self.regex_patterns)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -932,14 +1018,15 @@ impl<'de> serde_core::Deserialize<'de> for KeywordTriggerMetadata {
                 let mut field_0: Option<Vec<crate::str::Str>> = None;
                 let mut field_1: Option<Vec<crate::str::Str>> = None;
                 let mut field_2: Option<Vec<crate::str::Str>> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
                         2u16 => field_2 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(KeywordTriggerMetadata {
@@ -955,6 +1042,7 @@ impl<'de> serde_core::Deserialize<'de> for KeywordTriggerMetadata {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "regex_patterns",
                         ))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -987,25 +1075,35 @@ pub struct MentionSpamRule {
     pub trigger_metadata: crate::automod::MentionSpamTriggerMetadata,
     /// The `trigger_type` field.
     pub trigger_type: crate::automod::AutomodTriggerType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for MentionSpamRule {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("MentionSpamRuleResponse", 11usize)?;
-        state.serialize_field("actions", &self.actions)?;
-        state.serialize_field("creator_id", &self.creator_id)?;
-        state.serialize_field("enabled", &self.enabled)?;
-        state.serialize_field("event_type", &self.event_type)?;
-        state.serialize_field("exempt_channels", &self.exempt_channels)?;
-        state.serialize_field("exempt_roles", &self.exempt_roles)?;
-        state.serialize_field("guild_id", &self.guild_id)?;
-        state.serialize_field("id", &self.id)?;
-        state.serialize_field("name", &self.name)?;
-        state.serialize_field("trigger_metadata", &self.trigger_metadata)?;
-        state.serialize_field("trigger_type", &self.trigger_type)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("actions", &self.actions)?;
+        state.serialize_entry("creator_id", &self.creator_id)?;
+        state.serialize_entry("enabled", &self.enabled)?;
+        state.serialize_entry("event_type", &self.event_type)?;
+        state.serialize_entry("exempt_channels", &self.exempt_channels)?;
+        state.serialize_entry("exempt_roles", &self.exempt_roles)?;
+        state.serialize_entry("guild_id", &self.guild_id)?;
+        state.serialize_entry("id", &self.id)?;
+        state.serialize_entry("name", &self.name)?;
+        state.serialize_entry("trigger_metadata", &self.trigger_metadata)?;
+        state.serialize_entry("trigger_type", &self.trigger_type)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -1056,7 +1154,10 @@ impl<'de> serde_core::Deserialize<'de> for MentionSpamRule {
                 let mut field_8: Option<crate::str::Str> = None;
                 let mut field_9: Option<crate::automod::MentionSpamTriggerMetadata> = None;
                 let mut field_10: Option<crate::automod::AutomodTriggerType> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
@@ -1069,9 +1170,7 @@ impl<'de> serde_core::Deserialize<'de> for MentionSpamRule {
                         8u16 => field_8 = Some(map.next_value()?),
                         9u16 => field_9 = Some(map.next_value()?),
                         10u16 => field_10 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(MentionSpamRule {
@@ -1111,6 +1210,7 @@ impl<'de> serde_core::Deserialize<'de> for MentionSpamRule {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "trigger_type",
                         ))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -1125,21 +1225,30 @@ pub struct MentionSpamTriggerMetadata {
     pub mention_raid_protection_enabled: bool,
     /// The `mention_total_limit` field.
     pub mention_total_limit: i64,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for MentionSpamTriggerMetadata {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("MentionSpamTriggerMetadataResponse", 2usize)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
         state
-            .serialize_field(
+            .serialize_entry(
                 "mention_raid_protection_enabled",
                 &self.mention_raid_protection_enabled,
             )?;
-        state.serialize_field("mention_total_limit", &self.mention_total_limit)?;
+        state.serialize_entry("mention_total_limit", &self.mention_total_limit)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -1166,13 +1275,14 @@ impl<'de> serde_core::Deserialize<'de> for MentionSpamTriggerMetadata {
             ) -> Result<MentionSpamTriggerMetadata, A::Error> {
                 let mut field_0: Option<bool> = None;
                 let mut field_1: Option<i64> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(MentionSpamTriggerMetadata {
@@ -1184,6 +1294,7 @@ impl<'de> serde_core::Deserialize<'de> for MentionSpamTriggerMetadata {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "mention_total_limit",
                         ))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -1216,25 +1327,35 @@ pub struct MlSpamRule {
     pub trigger_metadata: crate::automod::MlSpamTriggerMetadata,
     /// The `trigger_type` field.
     pub trigger_type: crate::automod::AutomodTriggerType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for MlSpamRule {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("MLSpamRuleResponse", 11usize)?;
-        state.serialize_field("actions", &self.actions)?;
-        state.serialize_field("creator_id", &self.creator_id)?;
-        state.serialize_field("enabled", &self.enabled)?;
-        state.serialize_field("event_type", &self.event_type)?;
-        state.serialize_field("exempt_channels", &self.exempt_channels)?;
-        state.serialize_field("exempt_roles", &self.exempt_roles)?;
-        state.serialize_field("guild_id", &self.guild_id)?;
-        state.serialize_field("id", &self.id)?;
-        state.serialize_field("name", &self.name)?;
-        state.serialize_field("trigger_metadata", &self.trigger_metadata)?;
-        state.serialize_field("trigger_type", &self.trigger_type)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("actions", &self.actions)?;
+        state.serialize_entry("creator_id", &self.creator_id)?;
+        state.serialize_entry("enabled", &self.enabled)?;
+        state.serialize_entry("event_type", &self.event_type)?;
+        state.serialize_entry("exempt_channels", &self.exempt_channels)?;
+        state.serialize_entry("exempt_roles", &self.exempt_roles)?;
+        state.serialize_entry("guild_id", &self.guild_id)?;
+        state.serialize_entry("id", &self.id)?;
+        state.serialize_entry("name", &self.name)?;
+        state.serialize_entry("trigger_metadata", &self.trigger_metadata)?;
+        state.serialize_entry("trigger_type", &self.trigger_type)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -1285,7 +1406,10 @@ impl<'de> serde_core::Deserialize<'de> for MlSpamRule {
                 let mut field_8: Option<crate::str::Str> = None;
                 let mut field_9: Option<crate::automod::MlSpamTriggerMetadata> = None;
                 let mut field_10: Option<crate::automod::AutomodTriggerType> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
@@ -1298,9 +1422,7 @@ impl<'de> serde_core::Deserialize<'de> for MlSpamRule {
                         8u16 => field_8 = Some(map.next_value()?),
                         9u16 => field_9 = Some(map.next_value()?),
                         10u16 => field_10 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(MlSpamRule {
@@ -1340,6 +1462,7 @@ impl<'de> serde_core::Deserialize<'de> for MlSpamRule {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "trigger_type",
                         ))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -1349,20 +1472,35 @@ impl<'de> serde_core::Deserialize<'de> for MlSpamRule {
 /// Discord's `MLSpamTriggerMetadataResponse` object.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
-pub struct MlSpamTriggerMetadata {}
+pub struct MlSpamTriggerMetadata {
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
+}
 impl serde_core::Serialize for MlSpamTriggerMetadata {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        serializer.serialize_struct("MLSpamTriggerMetadataResponse", 0)?.end()
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
+        state.end()
     }
 }
 impl<'de> serde_core::Deserialize<'de> for MlSpamTriggerMetadata {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        fn field(_: &str) -> u16 {
+            crate::de::OTHER_FIELD
+        }
         struct Visitor;
         impl<'de> serde_core::de::Visitor<'de> for Visitor {
             type Value = MlSpamTriggerMetadata;
@@ -1373,14 +1511,13 @@ impl<'de> serde_core::Deserialize<'de> for MlSpamTriggerMetadata {
                 self,
                 mut map: A,
             ) -> Result<MlSpamTriggerMetadata, A::Error> {
-                while map
-                    .next_entry::<
-                        serde_core::de::IgnoredAny,
-                        serde_core::de::IgnoredAny,
-                    >()?
-                    .is_some()
-                {}
-                Ok(MlSpamTriggerMetadata {})
+                let mut extra = crate::de::Extra::default();
+                while map.next_key_seed(crate::de::Key(field, &mut extra))?.is_some() {
+                    extra.value(&mut map)?;
+                }
+                Ok(MlSpamTriggerMetadata {
+                    extra: extra.finish(),
+                })
             }
         }
         deserializer.deserialize_map(Visitor)
@@ -1394,17 +1531,26 @@ pub struct QuarantineUserAction {
     pub metadata: crate::automod::QuarantineUserActionMetadata,
     /// The `type` field.
     pub kind: crate::automod::AutomodActionType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for QuarantineUserAction {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("QuarantineUserActionResponse", 2usize)?;
-        state.serialize_field("metadata", &self.metadata)?;
-        state.serialize_field("type", &self.kind)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("metadata", &self.metadata)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -1431,13 +1577,14 @@ impl<'de> serde_core::Deserialize<'de> for QuarantineUserAction {
             ) -> Result<QuarantineUserAction, A::Error> {
                 let mut field_0: Option<crate::automod::QuarantineUserActionMetadata> = None;
                 let mut field_1: Option<crate::automod::AutomodActionType> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(QuarantineUserAction {
@@ -1447,6 +1594,7 @@ impl<'de> serde_core::Deserialize<'de> for QuarantineUserAction {
                         ))?,
                     kind: field_1
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -1456,20 +1604,35 @@ impl<'de> serde_core::Deserialize<'de> for QuarantineUserAction {
 /// Discord's `QuarantineUserActionMetadataResponse` object.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
-pub struct QuarantineUserActionMetadata {}
+pub struct QuarantineUserActionMetadata {
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
+}
 impl serde_core::Serialize for QuarantineUserActionMetadata {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        serializer.serialize_struct("QuarantineUserActionMetadataResponse", 0)?.end()
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
+        state.end()
     }
 }
 impl<'de> serde_core::Deserialize<'de> for QuarantineUserActionMetadata {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
+        fn field(_: &str) -> u16 {
+            crate::de::OTHER_FIELD
+        }
         struct Visitor;
         impl<'de> serde_core::de::Visitor<'de> for Visitor {
             type Value = QuarantineUserActionMetadata;
@@ -1480,14 +1643,13 @@ impl<'de> serde_core::Deserialize<'de> for QuarantineUserActionMetadata {
                 self,
                 mut map: A,
             ) -> Result<QuarantineUserActionMetadata, A::Error> {
-                while map
-                    .next_entry::<
-                        serde_core::de::IgnoredAny,
-                        serde_core::de::IgnoredAny,
-                    >()?
-                    .is_some()
-                {}
-                Ok(QuarantineUserActionMetadata {})
+                let mut extra = crate::de::Extra::default();
+                while map.next_key_seed(crate::de::Key(field, &mut extra))?.is_some() {
+                    extra.value(&mut map)?;
+                }
+                Ok(QuarantineUserActionMetadata {
+                    extra: extra.finish(),
+                })
             }
         }
         deserializer.deserialize_map(Visitor)
@@ -1501,17 +1663,26 @@ pub struct UserCommunicationDisabledAction {
     pub metadata: crate::user::UserCommunicationDisabledActionMetadata,
     /// The `type` field.
     pub kind: crate::automod::AutomodActionType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for UserCommunicationDisabledAction {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("UserCommunicationDisabledActionResponse", 2usize)?;
-        state.serialize_field("metadata", &self.metadata)?;
-        state.serialize_field("type", &self.kind)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("metadata", &self.metadata)?;
+        state.serialize_entry("type", &self.kind)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -1540,13 +1711,14 @@ impl<'de> serde_core::Deserialize<'de> for UserCommunicationDisabledAction {
                     crate::user::UserCommunicationDisabledActionMetadata,
                 > = None;
                 let mut field_1: Option<crate::automod::AutomodActionType> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(UserCommunicationDisabledAction {
@@ -1556,6 +1728,7 @@ impl<'de> serde_core::Deserialize<'de> for UserCommunicationDisabledAction {
                         ))?,
                     kind: field_1
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -1588,25 +1761,35 @@ pub struct UserProfileRule {
     pub trigger_metadata: crate::user::UserProfileMetadata,
     /// The `trigger_type` field.
     pub trigger_type: crate::automod::AutomodTriggerType,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for UserProfileRule {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("UserProfileRuleResponse", 11usize)?;
-        state.serialize_field("actions", &self.actions)?;
-        state.serialize_field("creator_id", &self.creator_id)?;
-        state.serialize_field("enabled", &self.enabled)?;
-        state.serialize_field("event_type", &self.event_type)?;
-        state.serialize_field("exempt_channels", &self.exempt_channels)?;
-        state.serialize_field("exempt_roles", &self.exempt_roles)?;
-        state.serialize_field("guild_id", &self.guild_id)?;
-        state.serialize_field("id", &self.id)?;
-        state.serialize_field("name", &self.name)?;
-        state.serialize_field("trigger_metadata", &self.trigger_metadata)?;
-        state.serialize_field("trigger_type", &self.trigger_type)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("actions", &self.actions)?;
+        state.serialize_entry("creator_id", &self.creator_id)?;
+        state.serialize_entry("enabled", &self.enabled)?;
+        state.serialize_entry("event_type", &self.event_type)?;
+        state.serialize_entry("exempt_channels", &self.exempt_channels)?;
+        state.serialize_entry("exempt_roles", &self.exempt_roles)?;
+        state.serialize_entry("guild_id", &self.guild_id)?;
+        state.serialize_entry("id", &self.id)?;
+        state.serialize_entry("name", &self.name)?;
+        state.serialize_entry("trigger_metadata", &self.trigger_metadata)?;
+        state.serialize_entry("trigger_type", &self.trigger_type)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -1657,7 +1840,10 @@ impl<'de> serde_core::Deserialize<'de> for UserProfileRule {
                 let mut field_8: Option<crate::str::Str> = None;
                 let mut field_9: Option<crate::user::UserProfileMetadata> = None;
                 let mut field_10: Option<crate::automod::AutomodTriggerType> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
@@ -1670,9 +1856,7 @@ impl<'de> serde_core::Deserialize<'de> for UserProfileRule {
                         8u16 => field_8 = Some(map.next_value()?),
                         9u16 => field_9 = Some(map.next_value()?),
                         10u16 => field_10 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(UserProfileRule {
@@ -1712,6 +1896,7 @@ impl<'de> serde_core::Deserialize<'de> for UserProfileRule {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "trigger_type",
                         ))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -1819,6 +2004,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationAction {
                                         "metadata",
                                     ))?,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         1u16 => {
@@ -1831,6 +2017,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationAction {
                                         "metadata",
                                     ))?,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         2u16 => {
@@ -1843,6 +2030,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationAction {
                                         "metadata",
                                     ))?,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         3u16 => {
@@ -1855,6 +2043,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationAction {
                                         "metadata",
                                     ))?,
                                 kind: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         _ => {
@@ -2093,6 +2282,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationRule {
                                         "trigger_metadata",
                                     ))?,
                                 trigger_type: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         1u16 => {
@@ -2142,6 +2332,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationRule {
                                         "trigger_metadata",
                                     ))?,
                                 trigger_type: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         2u16 => {
@@ -2191,6 +2382,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationRule {
                                         "trigger_metadata",
                                     ))?,
                                 trigger_type: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         3u16 => {
@@ -2240,6 +2432,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationRule {
                                         "trigger_metadata",
                                     ))?,
                                 trigger_type: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         4u16 => {
@@ -2289,6 +2482,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationRule {
                                         "trigger_metadata",
                                     ))?,
                                 trigger_type: tag,
+                                extra: crate::de::extra(other),
                             })
                         }
                         _ => {

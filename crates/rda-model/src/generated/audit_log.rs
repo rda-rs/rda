@@ -528,35 +528,40 @@ pub struct AuditLogEntry {
     pub target_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
     /// The `user_id` field.
     pub user_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for AuditLogEntry {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("AuditLogEntryResponse", 7usize)?;
-        state.serialize_field("action_type", &self.action_type)?;
-        match &self.changes {
-            Some(value) => state.serialize_field("changes", value)?,
-            None => state.skip_field("changes")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("action_type", &self.action_type)?;
+        if let Some(value) = &self.changes {
+            state.serialize_entry("changes", value)?;
         }
-        state.serialize_field("id", &self.id)?;
-        match &self.options {
-            Some(value) => state.serialize_field("options", value)?,
-            None => state.skip_field("options")?,
+        state.serialize_entry("id", &self.id)?;
+        if let Some(value) = &self.options {
+            state.serialize_entry("options", value)?;
         }
-        match &self.reason {
-            Some(value) => state.serialize_field("reason", value)?,
-            None => state.skip_field("reason")?,
+        if let Some(value) = &self.reason {
+            state.serialize_entry("reason", value)?;
         }
-        match &self.target_id {
-            Some(value) => state.serialize_field("target_id", value)?,
-            None => state.skip_field("target_id")?,
+        if let Some(value) = &self.target_id {
+            state.serialize_entry("target_id", value)?;
         }
-        match &self.user_id {
-            Some(value) => state.serialize_field("user_id", value)?,
-            None => state.skip_field("user_id")?,
+        if let Some(value) = &self.user_id {
+            state.serialize_entry("user_id", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
         }
         state.end()
     }
@@ -600,7 +605,10 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogEntry {
                     crate::id::Id<crate::id::marker::GenericMarker>,
                 > = None;
                 let mut field_6: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => {
@@ -631,9 +639,7 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogEntry {
                                     Option<crate::id::Id<crate::id::marker::UserMarker>>,
                                 >()?;
                         }
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(AuditLogEntry {
@@ -648,6 +654,7 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogEntry {
                     reason: field_4,
                     target_id: field_5,
                     user_id: field_6,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -664,26 +671,32 @@ pub struct AuditLogObjectChange {
     pub new_value: Option<crate::raw::RawValue>,
     /// The `old_value` field.
     pub old_value: Option<crate::raw::RawValue>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for AuditLogObjectChange {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("AuditLogObjectChangeResponse", 3usize)?;
-        match &self.key {
-            Some(value) => state.serialize_field("key", value)?,
-            None => state.skip_field("key")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.key {
+            state.serialize_entry("key", value)?;
         }
-        match &self.new_value {
-            Some(value) => state.serialize_field("new_value", value)?,
-            None => state.skip_field("new_value")?,
+        if let Some(value) = &self.new_value {
+            state.serialize_entry("new_value", value)?;
         }
-        match &self.old_value {
-            Some(value) => state.serialize_field("old_value", value)?,
-            None => state.skip_field("old_value")?,
+        if let Some(value) = &self.old_value {
+            state.serialize_entry("old_value", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
         }
         state.end()
     }
@@ -713,7 +726,10 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogObjectChange {
                 let mut field_0: Option<crate::str::Str> = None;
                 let mut field_1: Option<crate::raw::RawValue> = None;
                 let mut field_2: Option<crate::raw::RawValue> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
                         1u16 => {
@@ -722,15 +738,14 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogObjectChange {
                         2u16 => {
                             field_2 = map.next_value::<Option<crate::raw::RawValue>>()?;
                         }
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(AuditLogObjectChange {
                     key: field_0,
                     new_value: field_1,
                     old_value: field_2,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -757,22 +772,32 @@ pub struct GuildAuditLog {
     pub users: Vec<crate::user::User>,
     /// The `webhooks` field.
     pub webhooks: Vec<crate::webhook::Webhook>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for GuildAuditLog {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("GuildAuditLogResponse", 8usize)?;
-        state.serialize_field("application_commands", &self.application_commands)?;
-        state.serialize_field("audit_log_entries", &self.audit_log_entries)?;
-        state.serialize_field("auto_moderation_rules", &self.auto_moderation_rules)?;
-        state.serialize_field("guild_scheduled_events", &self.guild_scheduled_events)?;
-        state.serialize_field("integrations", &self.integrations)?;
-        state.serialize_field("threads", &self.threads)?;
-        state.serialize_field("users", &self.users)?;
-        state.serialize_field("webhooks", &self.webhooks)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("application_commands", &self.application_commands)?;
+        state.serialize_entry("audit_log_entries", &self.audit_log_entries)?;
+        state.serialize_entry("auto_moderation_rules", &self.auto_moderation_rules)?;
+        state.serialize_entry("guild_scheduled_events", &self.guild_scheduled_events)?;
+        state.serialize_entry("integrations", &self.integrations)?;
+        state.serialize_entry("threads", &self.threads)?;
+        state.serialize_entry("users", &self.users)?;
+        state.serialize_entry("webhooks", &self.webhooks)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -815,7 +840,10 @@ impl<'de> serde_core::Deserialize<'de> for GuildAuditLog {
                 let mut field_5: Option<Vec<crate::channel::Thread>> = None;
                 let mut field_6: Option<Vec<crate::user::User>> = None;
                 let mut field_7: Option<Vec<crate::webhook::Webhook>> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
@@ -825,9 +853,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildAuditLog {
                         5u16 => field_5 = Some(map.next_value()?),
                         6u16 => field_6 = Some(map.next_value()?),
                         7u16 => field_7 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(GuildAuditLog {
@@ -856,7 +882,10 @@ impl<'de> serde_core::Deserialize<'de> for GuildAuditLog {
                     users: field_6
                         .ok_or_else(|| serde_core::de::Error::missing_field("users"))?,
                     webhooks: field_7
-                        .ok_or_else(|| serde_core::de::Error::missing_field("webhooks"))?,
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "webhooks",
+                        ))?,
+                    extra: extra.finish(),
                 })
             }
         }

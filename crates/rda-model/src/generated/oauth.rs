@@ -13,21 +13,29 @@ pub struct OAuth2GetAuthorization {
     pub scopes: Vec<crate::application::OAuth2Scope>,
     /// The `user` field.
     pub user: Option<crate::user::User>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for OAuth2GetAuthorization {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("OAuth2GetAuthorizationResponse", 4usize)?;
-        state.serialize_field("application", &self.application)?;
-        state.serialize_field("expires", &self.expires)?;
-        state.serialize_field("scopes", &self.scopes)?;
-        match &self.user {
-            Some(value) => state.serialize_field("user", value)?,
-            None => state.skip_field("user")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("application", &self.application)?;
+        state.serialize_entry("expires", &self.expires)?;
+        state.serialize_entry("scopes", &self.scopes)?;
+        if let Some(value) = &self.user {
+            state.serialize_entry("user", value)?;
+        }
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
         }
         state.end()
     }
@@ -59,15 +67,16 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetAuthorization {
                 let mut field_1: Option<crate::timestamp::Timestamp> = None;
                 let mut field_2: Option<Vec<crate::application::OAuth2Scope>> = None;
                 let mut field_3: Option<crate::user::User> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
                         2u16 => field_2 = Some(map.next_value()?),
                         3u16 => field_3 = map.next_value::<Option<crate::user::User>>()?,
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(OAuth2GetAuthorization {
@@ -80,6 +89,7 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetAuthorization {
                     scopes: field_2
                         .ok_or_else(|| serde_core::de::Error::missing_field("scopes"))?,
                     user: field_3,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -92,15 +102,25 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetAuthorization {
 pub struct OAuth2GetKeys {
     /// The `keys` field.
     pub keys: Vec<crate::oauth::OAuth2Key>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for OAuth2GetKeys {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("OAuth2GetKeys", 1usize)?;
-        state.serialize_field("keys", &self.keys)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("keys", &self.keys)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -125,17 +145,19 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetKeys {
                 mut map: A,
             ) -> Result<OAuth2GetKeys, A::Error> {
                 let mut field_0: Option<Vec<crate::oauth::OAuth2Key>> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(OAuth2GetKeys {
                     keys: field_0
                         .ok_or_else(|| serde_core::de::Error::missing_field("keys"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -160,40 +182,43 @@ pub struct OAuth2GetOpenIdConnectUserInfo {
     pub preferred_username: Option<crate::str::Str>,
     /// The `sub` field.
     pub sub: crate::str::Str,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for OAuth2GetOpenIdConnectUserInfo {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("OAuth2GetOpenIDConnectUserInfoResponse", 7usize)?;
-        match &self.email {
-            Some(value) => state.serialize_field("email", value)?,
-            None => state.skip_field("email")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.email {
+            state.serialize_entry("email", value)?;
         }
-        match &self.email_verified {
-            Some(value) => state.serialize_field("email_verified", value)?,
-            None => state.skip_field("email_verified")?,
+        if let Some(value) = &self.email_verified {
+            state.serialize_entry("email_verified", value)?;
         }
-        match &self.locale {
-            Some(value) => state.serialize_field("locale", value)?,
-            None => state.skip_field("locale")?,
+        if let Some(value) = &self.locale {
+            state.serialize_entry("locale", value)?;
         }
-        match &self.nickname {
-            Some(value) => state.serialize_field("nickname", value)?,
-            None => state.skip_field("nickname")?,
+        if let Some(value) = &self.nickname {
+            state.serialize_entry("nickname", value)?;
         }
-        match &self.picture {
-            Some(value) => state.serialize_field("picture", value)?,
-            None => state.skip_field("picture")?,
+        if let Some(value) = &self.picture {
+            state.serialize_entry("picture", value)?;
         }
-        match &self.preferred_username {
-            Some(value) => state.serialize_field("preferred_username", value)?,
-            None => state.skip_field("preferred_username")?,
+        if let Some(value) = &self.preferred_username {
+            state.serialize_entry("preferred_username", value)?;
         }
-        state.serialize_field("sub", &self.sub)?;
+        state.serialize_entry("sub", &self.sub)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -230,7 +255,10 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetOpenIdConnectUserInfo {
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<crate::str::Str> = None;
                 let mut field_6: Option<crate::str::Str> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
                         1u16 => field_1 = map.next_value::<Option<bool>>()?,
@@ -239,9 +267,7 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetOpenIdConnectUserInfo {
                         4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
                         5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
                         6u16 => field_6 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(OAuth2GetOpenIdConnectUserInfo {
@@ -253,6 +279,7 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2GetOpenIdConnectUserInfo {
                     preferred_username: field_5,
                     sub: field_6
                         .ok_or_else(|| serde_core::de::Error::missing_field("sub"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -275,20 +302,30 @@ pub struct OAuth2Key {
     pub n: crate::str::Str,
     /// The `use` field.
     pub key_use: crate::str::Str,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for OAuth2Key {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("OAuth2Key", 6usize)?;
-        state.serialize_field("alg", &self.alg)?;
-        state.serialize_field("e", &self.e)?;
-        state.serialize_field("kid", &self.kid)?;
-        state.serialize_field("kty", &self.kty)?;
-        state.serialize_field("n", &self.n)?;
-        state.serialize_field("use", &self.key_use)?;
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("alg", &self.alg)?;
+        state.serialize_entry("e", &self.e)?;
+        state.serialize_entry("kid", &self.kid)?;
+        state.serialize_entry("kty", &self.kty)?;
+        state.serialize_entry("n", &self.n)?;
+        state.serialize_entry("use", &self.key_use)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -323,7 +360,10 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2Key {
                 let mut field_3: Option<crate::str::Str> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<crate::str::Str> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = Some(map.next_value()?),
@@ -331,9 +371,7 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2Key {
                         3u16 => field_3 = Some(map.next_value()?),
                         4u16 => field_4 = Some(map.next_value()?),
                         5u16 => field_5 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(OAuth2Key {
@@ -347,6 +385,7 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2Key {
                     n: field_4.ok_or_else(|| serde_core::de::Error::missing_field("n"))?,
                     key_use: field_5
                         .ok_or_else(|| serde_core::de::Error::missing_field("use"))?,
+                    extra: extra.finish(),
                 })
             }
         }
@@ -373,31 +412,38 @@ pub struct ProvisionalToken {
     pub scopes: Option<Vec<crate::str::Str>>,
     /// The `token_type` field.
     pub token_type: crate::str::Str,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
 }
 impl serde_core::Serialize for ProvisionalToken {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("ProvisionalTokenResponse", 8usize)?;
-        state.serialize_field("access_token", &self.access_token)?;
-        match &self.expires_at_s {
-            Some(value) => state.serialize_field("expires_at_s", value)?,
-            None => state.skip_field("expires_at_s")?,
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        state.serialize_entry("access_token", &self.access_token)?;
+        if let Some(value) = &self.expires_at_s {
+            state.serialize_entry("expires_at_s", value)?;
         }
-        state.serialize_field("expires_in", &self.expires_in)?;
-        state.serialize_field("id_token", &self.id_token)?;
-        match &self.refresh_token {
-            Some(value) => state.serialize_field("refresh_token", value)?,
-            None => state.skip_field("refresh_token")?,
+        state.serialize_entry("expires_in", &self.expires_in)?;
+        state.serialize_entry("id_token", &self.id_token)?;
+        if let Some(value) = &self.refresh_token {
+            state.serialize_entry("refresh_token", value)?;
         }
-        state.serialize_field("scope", &self.scope)?;
-        match &self.scopes {
-            Some(value) => state.serialize_field("scopes", value)?,
-            None => state.skip_field("scopes")?,
+        state.serialize_entry("scope", &self.scope)?;
+        if let Some(value) = &self.scopes {
+            state.serialize_entry("scopes", value)?;
         }
-        state.serialize_field("token_type", &self.token_type)?;
+        state.serialize_entry("token_type", &self.token_type)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
         state.end()
     }
 }
@@ -436,7 +482,10 @@ impl<'de> serde_core::Deserialize<'de> for ProvisionalToken {
                 let mut field_5: Option<crate::str::Str> = None;
                 let mut field_6: Option<Vec<crate::str::Str>> = None;
                 let mut field_7: Option<crate::str::Str> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => field_1 = map.next_value::<Option<i64>>()?,
@@ -448,9 +497,7 @@ impl<'de> serde_core::Deserialize<'de> for ProvisionalToken {
                             field_6 = map.next_value::<Option<Vec<crate::str::Str>>>()?;
                         }
                         7u16 => field_7 = Some(map.next_value()?),
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
                 Ok(ProvisionalToken {
@@ -475,6 +522,7 @@ impl<'de> serde_core::Deserialize<'de> for ProvisionalToken {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "token_type",
                         ))?,
+                    extra: extra.finish(),
                 })
             }
         }
