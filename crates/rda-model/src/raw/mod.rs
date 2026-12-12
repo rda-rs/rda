@@ -91,6 +91,14 @@ pub enum RawValue {
     Object(Vec<(Str, RawValue)>),
 }
 
+/// Parses any JSON document, for responses without a typed model (the bodies
+/// of errors and rate limits, endpoints not in the schema yet).
+impl crate::json::FromJson for RawValue {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "RawValue")
+    }
+}
+
 impl RawValue {
     /// The value of `key` if this is an object that has it.
     pub fn get(&self, key: &str) -> Option<&RawValue> {
