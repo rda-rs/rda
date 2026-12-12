@@ -996,6 +996,7 @@ dependencies = [
 name = "rda"
 version = "0.0.0"
 dependencies = [
+ "bytes",
  "rda-base",
  "rda-cache",
  "rda-gateway",
@@ -1004,6 +1005,7 @@ dependencies = [
  "rda-model",
  "rda-rt",
  "rda-store",
+ "tokio",
 ]
 
 [[package]]

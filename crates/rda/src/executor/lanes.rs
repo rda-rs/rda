@@ -1,0 +1,235 @@
+//! Per-key event queues: the state machine of the keyed executor, without
+//! tasks or IO.
+//!
+//! Every key with work has a lane: a queue and exactly one drain task. The
+//! dispatcher [`enqueue`](Lanes::enqueue)s; when that creates the lane, the
+//! caller starts the drain task, which calls [`pop_or_retire`]
+//! (Lanes::pop_or_retire) until it returns `None`. Popping the last event and
+//! retiring the lane happen in one critical section: if they were two, the
+//! dispatcher could enqueue between them onto a lane whose drain task has
+//! already decided to stop, and that event would wait forever.
+//!
+//! The lanes are spread over a few independently locked shards by key hash,
+//! so the dispatcher and many drain tasks rarely contend. Locks are held only
+//! for a few map and queue operations; nothing runs user code under them.
+
+use std::collections::VecDeque;
+use std::collections::hash_map::{Entry, HashMap};
+use std::hash::{BuildHasher, Hash, RandomState};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+/// The size of a queued item, for the per-key byte cap.
+pub(crate) trait Weigh {
+    /// The item's size in bytes.
+    fn weight(&self) -> usize;
+}
+
+/// What [`Lanes::enqueue`] did.
+#[derive(Debug, PartialEq, Eq)]
+#[must_use]
+pub(crate) struct Enqueued<E> {
+    /// The key had no lane: the caller must start its drain task.
+    pub(crate) start: bool,
+    /// The oldest events of the key, removed because its queue went over the
+    /// per-key cap. The caller records them as abandoned.
+    pub(crate) abandoned: Vec<E>,
+}
+
+struct Lane<E> {
+    queue: VecDeque<E>,
+    /// The total weight of `queue`.
+    bytes: usize,
+}
+
+/// One independently locked part of the lanes.
+type Shard<K, E> = Mutex<HashMap<K, Lane<E>>>;
+
+/// Per-key queues. See the [module docs](self).
+pub(crate) struct Lanes<K, E> {
+    shards: Box<[Shard<K, E>]>,
+    hasher: RandomState,
+    /// The most bytes one key may have queued; older events are abandoned
+    /// beyond it. The newest event is always kept.
+    key_cap: usize,
+}
+
+impl<K: Hash + Eq + Clone, E: Weigh> Lanes<K, E> {
+    /// Lanes over `shards` locks (at least one) with a per-key cap of
+    /// `key_cap` bytes.
+    pub(crate) fn new(shards: usize, key_cap: usize) -> Self {
+        Self {
+            shards: (0..shards.max(1)).map(|_| Mutex::default()).collect(),
+            hasher: RandomState::new(),
+            key_cap,
+        }
+    }
+
+    /// Queues `event` on `key`'s lane, creating the lane if the key had none.
+    pub(crate) fn enqueue(&self, key: K, event: E) -> Enqueued<E> {
+        let weight = event.weight();
+        let mut shard = self.shard(&key);
+        let (lane, start) = match shard.entry(key) {
+            Entry::Occupied(entry) => (entry.into_mut(), false),
+            Entry::Vacant(entry) => (
+                entry.insert(Lane {
+                    queue: VecDeque::new(),
+                    bytes: 0,
+                }),
+                true,
+            ),
+        };
+        lane.queue.push_back(event);
+        lane.bytes += weight;
+        let mut abandoned = Vec::new();
+        while lane.bytes > self.key_cap && lane.queue.len() > 1 {
+            if let Some(oldest) = lane.queue.pop_front() {
+                lane.bytes -= oldest.weight();
+                abandoned.push(oldest);
+            }
+        }
+        Enqueued { start, abandoned }
+    }
+
+    /// The next event of `key`, or `None` after retiring its lane. Called
+    /// only by the key's drain task; after `None` the task must stop.
+    pub(crate) fn pop_or_retire(&self, key: &K) -> Option<E> {
+        let mut shard = self.shard(key);
+        let lane = shard.get_mut(key)?;
+        match lane.queue.pop_front() {
+            Some(event) => {
+                lane.bytes -= event.weight();
+                let capacity = lane.queue.capacity();
+                if lane.queue.len() < capacity / 4 && capacity > 64 {
+                    lane.queue.shrink_to(capacity / 2);
+                }
+                Some(event)
+            }
+            None => {
+                shard.remove(key);
+                None
+            }
+        }
+    }
+
+    /// Empties the queue holding the most bytes and returns its events, for
+    /// the backpressure ladder. The lane stays: its drain task still runs and
+    /// retires it. Returns nothing when every queue is empty.
+    pub(crate) fn abandon_heaviest(&self) -> Vec<E> {
+        let mut heaviest: Option<(usize, usize, K)> = None;
+        for (index, shard) in self.shards.iter().enumerate() {
+            let shard = lock(shard);
+            for (key, lane) in shard.iter() {
+                if lane.bytes > heaviest.as_ref().map_or(0, |(bytes, _, _)| *bytes) {
+                    heaviest = Some((lane.bytes, index, key.clone()));
+                }
+            }
+        }
+        let Some((_, index, key)) = heaviest else {
+            return Vec::new();
+        };
+        let mut shard = lock(&self.shards[index]);
+        match shard.get_mut(&key) {
+            Some(lane) => {
+                lane.bytes = 0;
+                std::mem::take(&mut lane.queue).into()
+            }
+            // Retired in between: nothing left to abandon.
+            None => Vec::new(),
+        }
+    }
+
+    /// How many keys have a lane (queued or running).
+    pub(crate) fn active_keys(&self) -> usize {
+        self.shards.iter().map(|shard| lock(shard).len()).sum()
+    }
+
+    /// How many events wait across all keys.
+    pub(crate) fn queued(&self) -> usize {
+        self.shards
+            .iter()
+            .map(|shard| {
+                lock(shard)
+                    .values()
+                    .map(|lane| lane.queue.len())
+                    .sum::<usize>()
+            })
+            .sum()
+    }
+
+    fn shard(&self, key: &K) -> MutexGuard<'_, HashMap<K, Lane<E>>> {
+        // Truncating the hash is fine: it only picks a shard.
+        #[allow(clippy::cast_possible_truncation)]
+        let index = self.hasher.hash_one(key) as usize % self.shards.len();
+        lock(&self.shards[index])
+    }
+}
+
+/// Locks a shard. A panic never happens under these locks (no user code
+/// runs there), but recover from poison anyway rather than spread it.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug, PartialEq, Eq)]
+    struct Event(u32, usize);
+
+    impl Weigh for Event {
+        fn weight(&self) -> usize {
+            self.1
+        }
+    }
+
+    fn lanes() -> Lanes<u8, Event> {
+        Lanes::new(4, 100)
+    }
+
+    #[test]
+    fn the_first_event_of_a_key_starts_its_lane_and_the_rest_queue() {
+        let lanes = lanes();
+        assert!(lanes.enqueue(1, Event(1, 10)).start);
+        assert!(!lanes.enqueue(1, Event(2, 10)).start);
+        assert!(lanes.enqueue(2, Event(3, 10)).start, "another key");
+        assert_eq!((lanes.active_keys(), lanes.queued()), (2, 3));
+        assert_eq!(lanes.pop_or_retire(&1), Some(Event(1, 10)));
+        assert_eq!(lanes.pop_or_retire(&1), Some(Event(2, 10)));
+        // Empty: the lane retires, so the next event starts a new drain task.
+        assert_eq!(lanes.pop_or_retire(&1), None);
+        assert_eq!(lanes.active_keys(), 1);
+        assert!(lanes.enqueue(1, Event(4, 10)).start);
+    }
+
+    #[test]
+    fn a_key_over_its_cap_loses_its_oldest_events_but_never_the_newest() {
+        let lanes = lanes();
+        for n in 0..3 {
+            assert!(lanes.enqueue(1, Event(n, 30)).abandoned.is_empty());
+        }
+        // 4 × 30 bytes > 100: the oldest goes.
+        assert_eq!(lanes.enqueue(1, Event(3, 30)).abandoned, [Event(0, 30)]);
+        assert_eq!(lanes.enqueue(1, Event(4, 30)).abandoned, [Event(1, 30)]);
+        assert_eq!(lanes.queued(), 3);
+        assert_eq!(lanes.pop_or_retire(&1), Some(Event(2, 30)));
+        let huge = lanes.enqueue(2, Event(9, 500));
+        assert!(
+            huge.start && huge.abandoned.is_empty(),
+            "a single event is always kept"
+        );
+    }
+
+    #[test]
+    fn abandoning_the_heaviest_key_keeps_its_lane_running() {
+        let lanes = lanes();
+        let _ = lanes.enqueue(1, Event(1, 10));
+        let _ = lanes.enqueue(2, Event(2, 40));
+        let _ = lanes.enqueue(2, Event(3, 40));
+        assert_eq!(lanes.abandon_heaviest(), [Event(2, 40), Event(3, 40)]);
+        assert_eq!(lanes.active_keys(), 2, "the drain task of key 2 retires it");
+        assert_eq!(lanes.pop_or_retire(&2), None);
+        assert_eq!(lanes.abandon_heaviest(), [Event(1, 10)]);
+        assert_eq!(lanes.abandon_heaviest(), []);
+    }
+}

@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: the keyed executor (`executor::Executor`, with the `gateway`
+  feature). It implements the gateway's `Dispatch`: events with the same key
+  (channel, guild, member) run in Discord's order, different keys run in
+  parallel, a global limit counts only running handlers, and handler panics
+  and timeouts lose only their own event. A key whose queue goes over its
+  byte cap loses its oldest events (counted) instead of growing without bound.
+- `rda-gateway`: `Envelope::new` and `Charge::kib`.
+
 - `rda-rt`: `timer::TimerService`, coarse timers for very many deadlines
   (View timeouts, TTLs, cooldown eviction). Timers live in delay queues on
   one task per CPU core, fire within 250 ms of their deadline, are cancelled

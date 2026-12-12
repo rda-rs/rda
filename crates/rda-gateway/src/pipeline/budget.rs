@@ -246,6 +246,13 @@ pub struct Charge {
     shard: Arc<Counter>,
 }
 
+impl Charge {
+    /// The charged size in KiB (rounded up).
+    pub fn kib(&self) -> u32 {
+        self.kib
+    }
+}
+
 impl Drop for Charge {
     fn drop(&mut self) {
         self.shard.release(self.kib);

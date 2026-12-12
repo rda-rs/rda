@@ -93,6 +93,22 @@ pub struct Envelope {
     pub charge: Option<Charge>,
 }
 
+impl Envelope {
+    /// An envelope for `payload` from `shard`, received at `received_at`,
+    /// without a sequence number, token or budget charge: for events from
+    /// other sources and for tests.
+    pub fn new(shard: u32, received_at: Mono, payload: Payload) -> Self {
+        Self {
+            shard,
+            seq: None,
+            received_at,
+            payload,
+            seq_token: None,
+            charge: None,
+        }
+    }
+}
+
 /// The dispatcher had no room; the envelope is handed back unchanged.
 #[derive(Debug)]
 pub struct Overflow(pub Envelope);

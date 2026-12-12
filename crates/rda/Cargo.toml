@@ -14,7 +14,7 @@ publish = false
 [features]
 default = ["gateway", "cache"]
 cache = ["dep:rda-cache"]
-gateway = ["dep:rda-gateway"]
+gateway = ["dep:rda-gateway", "dep:tokio"]
 test-util = ["rda-rt/test-util"]
 
 [dependencies]
@@ -26,6 +26,12 @@ rda-macros = { workspace = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }
 rda-store = { workspace = true }
+tokio = { workspace = true, optional = true, features = ["macros", "rt", "sync"] }
+
+[dev-dependencies]
+bytes = { workspace = true }
+rda-rt = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time", "test-util"] }
 
 [lints]
 workspace = true
