@@ -11,11 +11,16 @@ use crate::lock::SpecLock;
 use crate::naming;
 use crate::openapi::{Schema, Spec};
 use crate::overrides::Overrides;
+use crate::samples::Sampler;
 use crate::types::{self, Context, Location};
 use crate::unions::{self, UnionDef, Unions};
 
 /// The directory generated model code is written to, relative to the workspace.
 pub const MODEL_OUTPUT: &str = "crates/rda-model/src/generated";
+
+/// The generated round-trip test over schema samples, relative to the
+/// workspace.
+pub const SAMPLES_OUTPUT: &str = "crates/rda-model/tests/schema_samples.rs";
 
 /// Produces every generated file: path relative to the workspace root, and
 /// contents.
@@ -37,6 +42,7 @@ pub fn generate(
 
     let locations = locations(spec, overrides)?;
     let unions = unions::discover(spec, &locations, overrides)?;
+    check_entries(spec, &locations, overrides)?;
     let mut modules: BTreeMap<String, Vec<EnumDef>> = BTreeMap::new();
     let mut struct_modules: BTreeMap<String, Vec<StructDef>> = BTreeMap::new();
     let mut structs_by_name: BTreeMap<String, StructDef> = BTreeMap::new();
@@ -154,9 +160,20 @@ pub fn generate(
         );
     }
 
-    let mod_lines: String = modules
-        .keys()
-        .map(|m| format!("pub(crate) mod {m};\n"))
+    let roots = json_roots(spec, &locations, &unions);
+    files.insert(
+        output.join("from_json.rs"),
+        emit::format_file(emit_from_json(&roots), &header)?,
+    );
+    let sampler = Sampler { spec, overrides };
+    files.insert(
+        PathBuf::from(SAMPLES_OUTPUT),
+        emit::format_file(emit_samples(&roots, &sampler), &header)?,
+    );
+
+    // `from_json` only holds trait impls, so it is private; it sorts first.
+    let mod_lines: String = std::iter::once("mod from_json;\n".to_owned())
+        .chain(modules.keys().map(|m| format!("pub(crate) mod {m};\n")))
         .collect();
     files.insert(
         output.join("mod.rs"),
@@ -166,6 +183,165 @@ pub fn generate(
         ),
     );
     Ok(files)
+}
+
+/// A type an operation returns: (module, Rust name, whether the response is a
+/// list of it), mapped to the schemas it is built from (one for an object,
+/// the variants for a union).
+type Roots = BTreeMap<(String, String, bool), Vec<String>>;
+
+/// The types operations return, which get a `FromJson` impl: objects,
+/// unions and lists of either.
+fn json_roots(spec: &Spec, locations: &BTreeMap<String, Location>, unions: &Unions) -> Roots {
+    let objects: BTreeMap<String, Location> = locations
+        .iter()
+        .filter(|(name, _)| matches!(spec.schemas.get(*name), Some(Schema::Object { .. })))
+        .map(|(name, location)| (name.clone(), location.clone()))
+        .collect();
+    let is_null = |s: &Schema| matches!(s, Schema::Primitive { types, .. } if types == &["null"]);
+    let mut roots = Roots::new();
+    for operation in &spec.operations {
+        for response in &operation.responses {
+            // Peel a nullable wrapper, then an array.
+            let mut schema = response;
+            if let Schema::AnyOf(items) | Schema::OneOf(items) = schema
+                && let [only] = items
+                    .iter()
+                    .filter(|s| !is_null(s))
+                    .collect::<Vec<_>>()
+                    .as_slice()
+            {
+                schema = only;
+            }
+            let (schema, list) = match schema {
+                Schema::Array(items) => (items.as_ref(), true),
+                other => (other, false),
+            };
+            let root = match schema {
+                Schema::Ref(name) => objects.get(name).map(|l| (l.clone(), vec![name.clone()])),
+                other => unions::union_members(other, &objects).and_then(|members| {
+                    unions
+                        .get(&members)
+                        .map(|u| (u.location.clone(), members.clone()))
+                }),
+            };
+            if let Some((location, sources)) = root {
+                roots.insert((location.module, location.name, list), sources);
+            }
+        }
+    }
+    roots
+}
+
+/// Emits the `FromJson` impls for the response roots.
+fn emit_from_json(roots: &Roots) -> proc_macro2::TokenStream {
+    let impls = roots.keys().map(|(module, name, list)| {
+        let module = quote::format_ident!("{module}");
+        let ident = quote::format_ident!("{name}");
+        let (ty, target) = if *list {
+            (
+                quote! { Vec<crate::#module::#ident> },
+                format!("list of {name}"),
+            )
+        } else {
+            (quote! { crate::#module::#ident }, name.clone())
+        };
+        quote! {
+            impl crate::json::FromJson for #ty {
+                fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+                    crate::json::parse(json, #target)
+                }
+            }
+        }
+    });
+    quote! { #( #impls )* }
+}
+
+/// Emits the round-trip test: every response root parses from its samples
+/// and serializes back to the same JSON.
+fn emit_samples(roots: &Roots, sampler: &Sampler<'_>) -> proc_macro2::TokenStream {
+    let tests = roots.iter().map(|((module, name, list), sources)| {
+        let module = quote::format_ident!("{module}");
+        let ident = quote::format_ident!("{name}");
+        let test = quote::format_ident!(
+            "{}{}",
+            naming::snake_case(name),
+            if *list { "_list" } else { "" }
+        );
+        let ty = if *list {
+            quote! { Vec<rda_model::#module::#ident> }
+        } else {
+            quote! { rda_model::#module::#ident }
+        };
+        // Objects: all fields, then required ones only. Unions: each variant.
+        let samples: Vec<serde_json::Value> = match sources.as_slice() {
+            [object] => vec![sampler.object(object, true), sampler.object(object, false)],
+            members => crate::samples::union_samples(sampler, members),
+        };
+        let calls = samples.into_iter().map(|sample| {
+            let sample = if *list {
+                serde_json::Value::Array(vec![sample])
+            } else {
+                sample
+            };
+            let text = proc_macro2::Literal::string(&sample.to_string());
+            quote! { round_trip::<#ty>(#text); }
+        });
+        quote! {
+            #[test]
+            fn #test() {
+                #( #calls )*
+            }
+        }
+    });
+    quote! {
+        //! Round trips of every type a Discord endpoint returns, over samples
+        //! built from the schema: parse, serialize, compare.
+        #![cfg_attr(rustfmt, rustfmt::skip)]
+
+        use rda_model::json::FromJson;
+
+        fn round_trip<T>(json: &str)
+        where
+            T: FromJson + serde_core::Serialize + PartialEq + std::fmt::Debug,
+        {
+            let mut buffer = json.as_bytes().to_vec();
+            let value = T::from_json(&mut buffer).unwrap_or_else(|error| panic!("{error}\n{json}"));
+            let written: serde_json::Value = serde_json::to_value(&value).unwrap();
+            let original: serde_json::Value = serde_json::from_str(json).unwrap();
+            assert_eq!(written, original, "serializing changed the payload");
+            let mut again = serde_json::to_vec(&value).unwrap();
+            assert_eq!(T::from_json(&mut again).unwrap(), value, "parsing the output changed the value");
+        }
+
+        #( #tests )*
+    }
+}
+
+/// Rejects override entries that name schemas or fields that do not exist,
+/// so a renamed schema cannot silently disable a correction.
+fn check_entries(
+    spec: &Spec,
+    locations: &BTreeMap<String, Location>,
+    overrides: &Overrides,
+) -> Result<(), String> {
+    for schema in &overrides.tolerant {
+        if !locations.contains_key(schema) {
+            return Err(format!("[tolerant] `{schema}` is not a generated schema"));
+        }
+    }
+    for entry in &overrides.zero_is_none {
+        let found = entry.split_once('.').is_some_and(|(schema, field)| {
+            matches!(spec.schemas.get(schema), Some(Schema::Object { properties, .. })
+                if properties.iter().any(|(name, _)| name == field))
+        });
+        if !found {
+            return Err(format!(
+                "[zero_is_none] `{entry}` is not a field of a generated schema"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Decides which schemas are generated and where: every enum, and every
@@ -271,6 +447,26 @@ fn struct_def(
                 field: json,
             };
             let (ty, nullable) = types::resolve(field_schema, &ctx)?;
+            let ty = match overrides.custom_type.get(json) {
+                Some(path) => {
+                    let (module, name) = path.split_once("::").ok_or_else(|| {
+                        format!("[custom_type] {json}: write the type as `module::Type`")
+                    })?;
+                    types::RustType::Named {
+                        module: module.to_owned(),
+                        name: name.to_owned(),
+                    }
+                }
+                None => ty,
+            };
+            let zero_is_none = overrides
+                .zero_is_none
+                .contains(&format!("{spec_name}.{json}"));
+            if zero_is_none && !matches!(ty, types::RustType::Id(_)) {
+                return Err(format!(
+                    "[zero_is_none] {spec_name}.{json} is not an ID field"
+                ));
+            }
             let rust = overrides
                 .field_rename
                 .get(json)
@@ -280,8 +476,9 @@ fn struct_def(
                 json: json.clone(),
                 rust,
                 ty,
-                optional: nullable || !required.contains(json),
+                optional: nullable || !required.contains(json) || zero_is_none,
                 description: None,
+                zero_is_none,
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
@@ -290,6 +487,7 @@ fn struct_def(
         spec_name: spec_name.to_owned(),
         description: None,
         fields,
+        tolerant: overrides.tolerant.iter().any(|t| t == spec_name),
     })
 }
 

@@ -29,6 +29,10 @@ pub enum RustType {
     Float,
     /// `RawValue`: untyped JSON, for open-ended fields and unions not typed yet.
     Raw,
+    /// `bool`: whether a key whose only value is `null` was sent. Discord uses
+    /// such keys as flags (`premium_subscriber: null` means "is the Booster
+    /// role").
+    Presence,
     /// A generated type, by module and name.
     Named {
         /// The public module.
@@ -47,6 +51,23 @@ pub enum RustType {
 }
 
 impl RustType {
+    /// Whether the type has a `Default` (empty string, zero, `false`, empty
+    /// collection), so a missing field can fall back to it.
+    pub fn has_default(&self) -> bool {
+        matches!(
+            self,
+            Self::Str
+                | Self::Int
+                | Self::Float
+                | Self::Bool
+                | Self::Raw
+                | Self::Permissions
+                | Self::Presence
+                | Self::Vec(_)
+                | Self::Map(_)
+        )
+    }
+
     /// The type as tokens, with fully qualified paths.
     pub fn tokens(&self) -> TokenStream {
         match self {
@@ -62,6 +83,7 @@ impl RustType {
             Self::Int => quote! { i64 },
             Self::Float => quote! { f64 },
             Self::Raw => quote! { crate::raw::RawValue },
+            Self::Presence => quote! { bool },
             Self::Named { module, name } => {
                 let module = format_ident!("{module}");
                 let name = format_ident!("{name}");
@@ -171,7 +193,10 @@ pub fn resolve(schema: &Schema, ctx: &Context<'_>) -> Result<(RustType, bool), S
                             _ => None,
                         })
                         .collect();
-                    let union = members.and_then(|m| ctx.unions.get(&m));
+                    let union = members.and_then(|mut m| {
+                        m.sort();
+                        ctx.unions.get(&m)
+                    });
                     let ty = union.map_or(RustType::Raw, |u| RustType::Named {
                         module: u.location.module.clone(),
                         name: u.location.name.clone(),
@@ -185,6 +210,9 @@ pub fn resolve(schema: &Schema, ctx: &Context<'_>) -> Result<(RustType, bool), S
             [single] => resolve(single, ctx)?,
             _ => (RustType::Raw, false),
         },
+        // discord: discord-api-docs developers/topics/permissions.mdx, Role Tags
+        // (a `null` value means true; an absent key means false).
+        Schema::Primitive { types, .. } if types == &["null"] => (RustType::Presence, false),
         Schema::Primitive { types, format } => {
             let nullable = types.iter().any(|t| t == "null");
             let non_null: Vec<&str> = types

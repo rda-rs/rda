@@ -42,6 +42,17 @@ pub fn union_members(schema: &Schema, objects: &BTreeMap<String, Location>) -> O
         Schema::Array(inner) => return union_members(inner, objects),
         _ => return None,
     };
+    // A nullable array (`type: [array, null]`) reads as `anyOf: [array, null]`.
+    let is_null = |s: &Schema| matches!(s, Schema::Primitive { types, .. } if types == &["null"]);
+    if let [only] = items
+        .iter()
+        .filter(|s| !is_null(s))
+        .collect::<Vec<_>>()
+        .as_slice()
+        && let Schema::Array(inner) = only
+    {
+        return union_members(inner, objects);
+    }
     let mut members = Vec::new();
     for item in items {
         match item {
@@ -50,11 +61,14 @@ pub fn union_members(schema: &Schema, objects: &BTreeMap<String, Location>) -> O
             _ => return None,
         }
     }
+    // Sorted, so the same set of variants is one union wherever it appears.
+    members.sort();
     (members.len() > 1).then_some(members)
 }
 
-/// Finds every union used by a generated object and names it from
-/// `[union]` in the overrides.
+/// Finds every union used by a generated object or as a whole operation
+/// response, and names it from `[union]` in the overrides (keyed by
+/// `Schema.field` or operation ID).
 ///
 /// # Errors
 ///
@@ -83,6 +97,18 @@ pub fn discover(
             }
         }
     }
+    // Operations whose whole response is a union (`get_channel` returns one
+    // of several channel shapes).
+    for operation in &spec.operations {
+        for response in &operation.responses {
+            if let Some(members) = union_members(response, &objects) {
+                let uses = users.entry(members).or_default();
+                if !uses.contains(&operation.id) {
+                    uses.push(operation.id.clone());
+                }
+            }
+        }
+    }
 
     let mut unions = Unions::new();
     let taken: Vec<&str> = locations.values().map(|l| l.name.as_str()).collect();
@@ -105,7 +131,10 @@ pub fn discover(
                 "union name `{name}` is already used; pick another in [union]"
             ));
         }
-        let module = objects[&members[0]].module.clone();
+        let module = match overrides.union_module.get(name) {
+            Some(module) => module.clone(),
+            None => objects[&members[0]].module.clone(),
+        };
         let location = Location {
             module,
             name: name.clone(),
@@ -132,6 +161,8 @@ pub struct UnionVariant {
     pub values: Vec<Value>,
     /// The variant struct's fields.
     pub fields: Vec<FieldDef>,
+    /// Whether a missing required field falls back to its default.
+    pub tolerant: bool,
 }
 
 /// A union, ready for emission.
@@ -179,7 +210,10 @@ pub fn union_def(
                 "union `{union}`: variant `{member}` is not generated"
             ));
         };
-        let values = fixed_values(spec, member, &discriminator).unwrap_or_default();
+        let mut values = fixed_values(spec, member, &discriminator).unwrap_or_default();
+        if let Some(extra) = overrides.extra_discriminator.get(member) {
+            values.extend(extra.iter().cloned());
+        }
         if values.iter().any(|v| seen.contains(v)) {
             return Err(format!(
                 "union `{union}`: two variants share a discriminator value"
@@ -204,6 +238,7 @@ pub fn union_def(
             },
             values,
             fields: def.fields.clone(),
+            tolerant: def.tolerant,
         });
     }
     Ok(UnionDef {
@@ -340,6 +375,12 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
             }
         }
     }
+    if types.iter().flatten().any(|t| t == &RustType::Presence) {
+        return Err(format!(
+            "union `{}`: presence fields are not supported in unions yet",
+            def.name
+        ));
+    }
     if keys.len() >= usize::from(u16::MAX) {
         return Err(format!("union `{}`: too many fields", def.name));
     }
@@ -369,11 +410,7 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
         let index = u16::try_from(index).map_err(|e| e.to_string())?;
         let variant_name = format_ident!("{}", variant.name);
         let ty = variant.ty.tokens();
-        let values: Vec<TokenStream> = variant
-            .values
-            .iter()
-            .map(value_literal)
-            .collect::<Result<_, _>>()?;
+        let values = value_patterns(&variant.values)?;
         let shown: Vec<String> = variant.values.iter().map(Value::to_string).collect();
         let doc = format!(" `{discriminator}` {}.", shown.join(" or "));
         decl_variants.push(quote! { #[doc = #doc] #variant_name(#ty), });
@@ -396,19 +433,19 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
                 } else {
                     quote! { tag }
                 }
-            } else if shared[key].is_some() {
-                if field.optional {
+            } else {
+                let value = if shared[key].is_some() {
                     quote! { #var }
                 } else {
-                    quote! { #var.ok_or_else(|| #missing)? }
-                }
-            } else {
-                let inner = field.ty.tokens();
-                let parsed = quote! { crate::de::from_raw::<#inner, A::Error>(#var)? };
+                    let inner = field.ty.tokens();
+                    quote! { crate::de::from_raw::<#inner, A::Error>(#var)? }
+                };
                 if field.optional {
-                    parsed
+                    value
+                } else if variant.tolerant && field.ty.has_default() {
+                    quote! { #value.unwrap_or_default() }
                 } else {
-                    quote! { #parsed.ok_or_else(|| #missing)? }
+                    quote! { #value.ok_or_else(|| #missing)? }
                 }
             };
             quote! { #rust: #value, }
@@ -531,6 +568,35 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
     })
 }
 
+/// The `match` patterns for a variant's discriminator values; runs of
+/// consecutive integers become ranges (`10..=12`).
+fn value_patterns(values: &[Value]) -> Result<Vec<TokenStream>, String> {
+    let integers: Option<Vec<i64>> = values.iter().map(Value::as_i64).collect();
+    let Some(mut integers) = integers else {
+        return values.iter().map(value_literal).collect();
+    };
+    integers.sort_unstable();
+    integers.dedup();
+    let mut patterns = Vec::new();
+    let mut index = 0;
+    while index < integers.len() {
+        let start = integers[index];
+        let mut end = start;
+        while index + 1 < integers.len() && integers[index + 1] == end + 1 {
+            index += 1;
+            end = integers[index];
+        }
+        let (first, last) = (Literal::i64_unsuffixed(start), Literal::i64_unsuffixed(end));
+        patterns.push(if start == end {
+            quote! { #first }
+        } else {
+            quote! { #first..=#last }
+        });
+        index += 1;
+    }
+    Ok(patterns)
+}
+
 /// A discriminator value as a `match` pattern.
 fn value_literal(value: &Value) -> Result<TokenStream, String> {
     match value {
@@ -564,6 +630,19 @@ mod tests {
             strip_shared_words("Integration", "PartialIntegration"),
             "Integration"
         );
+    }
+
+    #[test]
+    fn consecutive_values_become_ranges() {
+        let patterns = value_patterns(&[json(12), json(10), json(11), json(15)]).unwrap();
+        let text: Vec<String> = patterns.iter().map(ToString::to_string).collect();
+        assert_eq!(text, ["10 ..= 12", "15"]);
+        let strings = value_patterns(&[Value::String("a".to_owned())]).unwrap();
+        assert_eq!(strings[0].to_string(), "\"a\"");
+    }
+
+    fn json(n: i64) -> Value {
+        Value::from(n)
     }
 
     #[test]

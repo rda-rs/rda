@@ -4,6 +4,32 @@
 # Generated names are part of RDA's public API. Change an entry here only together
 # with a deliberate API change.
 
+# Optional ID fields where Discord sends "0" for none; "0" reads as None.
+# Forum tags without a custom emoji carry `emoji_id: "0"` (seen in the wild;
+# handled the same way by twilight-model's ForumTag).
+zero_is_none = ["ForumTagResponse.emoji_id"]
+
+# Frequently received types where a missing required field falls back to its
+# default (empty string, 0, false, empty list) instead of failing the whole
+# object; fields without a default (IDs, enums, objects) stay required.
+# discord: discord-api-spec issue #49 (required fields that do not arrive).
+tolerant = [
+    "BasicMessageResponse",
+    "EmojiResponse",
+    "GuildChannelResponse",
+    "GuildMemberResponse",
+    "GuildResponse",
+    "GuildRoleResponse",
+    "GuildStickerResponse",
+    "GuildWithCountsResponse",
+    "MessageResponse",
+    "PrivateChannelResponse",
+    "PrivateGroupChannelResponse",
+    "StandardStickerResponse",
+    "ThreadResponse",
+    "UserResponse",
+]
+
 # Type names the automatic cleanup gets wrong. The cleanup strips a `Response` or
 # `Enum` suffix, turns a `Types` suffix into `Type` and writes acronyms as words
 # (`GuildMFALevel` becomes `GuildMfaLevel`); plural names are fixed here.
@@ -50,10 +76,15 @@ source = "discord-api-docs developers/resources/channel.mdx, Channel Types"
 
 # Names of property unions (a `oneOf` of objects, told apart by a field such as
 # `type`), keyed by one `Schema.field` that uses them. Other fields with the
-# same variants share the type. Unions live in the module of their first
-# variant.
+# same variants share the type. Operation IDs name unions that are a whole
+# response. Unions live in the module of their first variant unless
+# [union_module] says otherwise.
 [union]
 "ActionRowComponentResponse.components" = "ActionRowChild"
+"add_group_dm_user" = "DmChannel"
+"get_channel" = "Channel"
+"list_channel_invites" = "Invite"
+"list_guild_integrations" = "Integration"
 "ApplicationCommandResponse.options" = "ApplicationCommandOption"
 "ApplicationCommandSubcommandOptionResponse.options" = "SubcommandOption"
 "ContainerComponentResponse.components" = "ContainerChild"
@@ -71,6 +102,21 @@ source = "discord-api-docs developers/resources/channel.mdx, Channel Types"
 "MessageResponse.stickers" = "Sticker"
 "ModalSubmitInteractionMetadataResponse.triggering_interaction_metadata" = "TriggeringInteractionMetadata"
 "SectionComponentResponse.accessory" = "SectionAccessory"
+
+# Modules for unions that should not live with their first variant.
+[union_module]
+Channel = "channel"
+
+# Discriminator values a union variant accepts beyond what the schema lists.
+[extra_discriminator]
+# discord: discord-api-docs developers/resources/channel.mdx, Channel Types
+# (GUILD_MEDIA is a guild channel; the schema's variant lacks it).
+GuildChannelResponse = [16]
+
+# Hand-written types for fields, by field name: `module::Type`.
+[custom_type]
+# discord: discord-api-docs developers/resources/message.mdx (integer or string).
+nonce = "message::Nonce"
 
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]

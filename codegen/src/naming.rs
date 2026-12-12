@@ -65,9 +65,33 @@ pub fn variant_name(title: &str) -> Result<String, String> {
     }
 }
 
+/// A `snake_case` name from an `UpperCamelCase` one (`GuildMfaLevel` becomes
+/// `guild_mfa_level`).
+pub fn snake_case(name: &str) -> String {
+    let mut out = String::with_capacity(name.len() + 4);
+    for (index, c) in name.chars().enumerate() {
+        if c.is_ascii_uppercase() {
+            if index > 0 {
+                out.push('_');
+            }
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snake_case_names() {
+        assert_eq!(snake_case("GuildMfaLevel"), "guild_mfa_level");
+        assert_eq!(snake_case("OAuth2Scope"), "o_auth2_scope");
+        assert_eq!(snake_case("User"), "user");
+    }
 
     #[test]
     fn type_names() {

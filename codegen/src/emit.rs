@@ -52,6 +52,8 @@ pub struct StructDef {
     pub description: Option<String>,
     /// The fields, in schema order.
     pub fields: Vec<FieldDef>,
+    /// Whether a missing required field falls back to its default.
+    pub tolerant: bool,
 }
 
 /// One field of a [`StructDef`].
@@ -67,6 +69,8 @@ pub struct FieldDef {
     pub optional: bool,
     /// The description, if any.
     pub description: Option<String>,
+    /// Whether `"0"` reads as `None` (optional IDs only).
+    pub zero_is_none: bool,
 }
 
 /// Turns a schema description into a doc sentence: capitalized, with a final
@@ -295,6 +299,29 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
         let local = format_ident!("field_{}", index);
         let json = &field.json;
         let inner = field.ty.tokens();
+        if field.ty == crate::types::RustType::Presence {
+            let field_docs = docs(&format!(
+                "Whether the `{json}` key was sent (Discord sends it as `null` to mean true)."
+            ));
+            field_decls.push(quote! { #field_docs pub #rust: bool, });
+            locals.push(quote! { let mut #local = false; });
+            lookups.push(quote! { #json => #index, });
+            arms.push(quote! {
+                #index => {
+                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                    #local = true;
+                }
+            });
+            inits.push(quote! { #rust: #local, });
+            writes.push(quote! {
+                if self.#rust {
+                    state.serialize_field(#json, &())?;
+                } else {
+                    state.skip_field(#json)?;
+                }
+            });
+            continue;
+        }
         let ty = if field.optional {
             quote! { Option<#inner> }
         } else {
@@ -318,9 +345,19 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
         } else {
             quote! { state.serialize_field(#json, &self.#rust)?; }
         });
-        if field.optional {
+        if field.zero_is_none {
+            arms.push(
+                quote! { #index => #local = map.next_value::<crate::de::ZeroableId<_>>()?.0, },
+            );
+            inits.push(quote! { #rust: #local, });
+        } else if field.optional {
             arms.push(quote! { #index => #local = map.next_value::<Option<#inner>>()?, });
             inits.push(quote! { #rust: #local, });
+        } else if def.tolerant && field.ty.has_default() {
+            // A frequently received type: a missing field must not drop the
+            // whole object.
+            arms.push(quote! { #index => #local = Some(map.next_value()?), });
+            inits.push(quote! { #rust: #local.unwrap_or_default(), });
         } else {
             arms.push(quote! { #index => #local = Some(map.next_value()?), });
             inits.push(quote! {

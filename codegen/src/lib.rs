@@ -20,6 +20,7 @@ pub mod lock;
 pub mod naming;
 pub mod openapi;
 pub mod overrides;
+pub mod samples;
 pub mod types;
 pub mod unions;
 

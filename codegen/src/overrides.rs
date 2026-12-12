@@ -22,6 +22,24 @@ pub struct Overrides {
     /// Names of property unions, keyed by one `Schema.field` that uses them.
     #[serde(default)]
     pub union: BTreeMap<String, String>,
+    /// Modules for unions that should not live with their first variant, by
+    /// union name.
+    #[serde(default)]
+    pub union_module: BTreeMap<String, String>,
+    /// Discriminator values a union variant accepts beyond what the schema
+    /// lists, by variant schema name.
+    #[serde(default)]
+    pub extra_discriminator: BTreeMap<String, Vec<serde_json::Value>>,
+    /// Hand-written types for fields, by field name (`nonce` = `message::Nonce`).
+    #[serde(default)]
+    pub custom_type: BTreeMap<String, String>,
+    /// Optional ID fields where Discord sends `"0"` for none (`Schema.field`).
+    #[serde(default)]
+    pub zero_is_none: Vec<String>,
+    /// Schemas where a missing required field falls back to its default
+    /// instead of failing the object (frequently received types).
+    #[serde(default)]
+    pub tolerant: Vec<String>,
     /// Special types for string fields, by field name.
     #[serde(default)]
     pub field_type: BTreeMap<String, FieldType>,

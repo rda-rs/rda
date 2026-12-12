@@ -69,6 +69,11 @@ jobs:
       - name: Test (all features)
         shell: bash
         run: cargo +stable test --workspace $EXCLUDE --all-features
+      # All features select json-sonic; run the model corpus under the other
+      # JSON backend too.
+      - name: Test model (json-simd)
+        shell: bash
+        run: cargo +stable test -p rda-model --features json-simd
 
   msrv:
     name: Minimum Rust version
