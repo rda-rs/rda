@@ -17,3 +17,7 @@ All crates in the workspace share one version and one changelog.
   `Runtime` trait with `TaskHandle`; the `MaybeSend`/`MaybeSync` bounds for
   native and WebAssembly targets; and the `RetryClass`/`Culprit` error
   classification axes.
+- `rda-model`: typed snowflake IDs (`Id<Marker>` with `UserId`, `GuildId`
+  and others) that accept IDs as strings or numbers and expose their
+  creation time, and `Timestamp`, which parses every ISO 8601 form Discord
+  sends (0 to 9 fractional digits, any offset) and stores milliseconds.

@@ -1,0 +1,413 @@
+//! Snowflake IDs.
+//!
+//! Every Discord resource is identified by a snowflake: a 64-bit number whose top
+//! 42 bits are the creation time in milliseconds since the Discord epoch (the first
+//! second of 2015). RDA wraps them in [`Id<Marker>`](Id), where the marker type
+//! says what kind of resource the ID belongs to. A [`UserId`] and a [`GuildId`] are
+//! therefore different types, and passing one where the other is expected is a
+//! compile error.
+//!
+//! IDs compare and sort by value, which is chronological order of creation.
+
+use std::cmp::Ordering;
+use std::fmt;
+use std::hash::{Hash, Hasher};
+use std::marker::PhantomData;
+use std::num::NonZeroU64;
+use std::str::FromStr;
+
+use rda_base::time::Wall;
+
+/// The Discord epoch, 2015-01-01T00:00:00Z, in Unix milliseconds.
+// discord: developers/reference.mdx, "Snowflake ID Format Structure"
+pub const DISCORD_EPOCH_MILLIS: i64 = 1_420_070_400_000;
+
+/// The number of low bits of a snowflake that are not part of the timestamp.
+// discord: developers/reference.mdx, "Snowflake ID Format Structure" (bits 21..0)
+const TIMESTAMP_SHIFT: u32 = 22;
+
+/// A Discord snowflake ID for a resource of kind `Marker`.
+///
+/// The marker is a zero-sized type from [`marker`] that only exists at compile
+/// time; `Id<UserMarker>` and `Id<GuildMarker>` have the same layout (a
+/// [`NonZeroU64`], so `Option<Id<_>>` is also 8 bytes) but are different types.
+/// Use the aliases such as [`UserId`] and [`ChannelId`] in your code.
+///
+/// # Serialization
+///
+/// Discord sends IDs as strings, so `Id` serializes as a decimal string. It
+/// deserializes from a string or from a JSON number, because Discord echoes IDs
+/// back as numbers in a few cases. Zero is rejected; fields where Discord sends
+/// `"0"` to mean "none" are modelled as `Option<Id<_>>` with a dedicated adapter.
+///
+/// # Examples
+///
+/// ```
+/// use rda_model::id::UserId;
+///
+/// let id: UserId = "80351110224678912".parse().unwrap();
+/// assert_eq!(id.get(), 80351110224678912);
+/// assert_eq!(id.to_string(), "80351110224678912");
+/// // The creation time is encoded in the ID.
+/// assert_eq!(id.created_at().as_unix_millis(), 1_439_227_597_529);
+/// ```
+#[repr(transparent)]
+pub struct Id<Marker> {
+    value: NonZeroU64,
+    // `fn(Marker) -> Marker` keeps `Id` `Send + Sync + Copy` and invariant over the
+    // marker, whatever the marker type is.
+    marker: PhantomData<fn(Marker) -> Marker>,
+}
+
+impl<Marker> Id<Marker> {
+    /// Creates an ID from its numeric value, or `None` if `value` is zero.
+    pub const fn new(value: u64) -> Option<Self> {
+        match NonZeroU64::new(value) {
+            Some(value) => Some(Self::from_nonzero(value)),
+            None => None,
+        }
+    }
+
+    /// Creates an ID from a non-zero value.
+    pub const fn from_nonzero(value: NonZeroU64) -> Self {
+        Self {
+            value,
+            marker: PhantomData,
+        }
+    }
+
+    /// The numeric value.
+    pub const fn get(self) -> u64 {
+        self.value.get()
+    }
+
+    /// The numeric value as a [`NonZeroU64`].
+    pub const fn into_nonzero(self) -> NonZeroU64 {
+        self.value
+    }
+
+    /// Reinterprets the ID as another kind of ID with the same value.
+    ///
+    /// Some Discord resources share IDs: a guild's `@everyone` role has the
+    /// guild's ID, and a thread started from a message has the message's ID. Use
+    /// this for such cases; for anything else a cast is a bug.
+    pub const fn cast<Other>(self) -> Id<Other> {
+        Id::from_nonzero(self.value)
+    }
+
+    /// The time the resource was created, from the timestamp bits of the ID.
+    ///
+    /// The time comes from Discord's clock, so it may differ slightly from the
+    /// local clock.
+    pub const fn created_at(self) -> Wall {
+        // The shifted value has at most 42 bits, so it always fits in an i64.
+        Wall::from_unix_millis((self.value.get() >> TIMESTAMP_SHIFT) as i64 + DISCORD_EPOCH_MILLIS)
+    }
+
+    /// The smallest ID that could have been created at `time`, for paginating by
+    /// time with `before`/`after` parameters.
+    ///
+    /// Returns `None` for times at or before the Discord epoch (where the ID would
+    /// be zero) and for times too far in the future to fit in 42 bits.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_base::time::Wall;
+    /// use rda_model::id::MessageId;
+    ///
+    /// let time = Wall::from_unix_millis(1_439_227_597_529);
+    /// let id = MessageId::from_created_at(time).unwrap();
+    /// assert_eq!(id.created_at(), time);
+    /// ```
+    pub fn from_created_at(time: Wall) -> Option<Self> {
+        // discord: developers/reference.mdx, "(timestamp_ms - DISCORD_EPOCH) << 22"
+        let since_epoch =
+            u64::try_from(time.as_unix_millis().checked_sub(DISCORD_EPOCH_MILLIS)?).ok()?;
+        if since_epoch >> (64 - TIMESTAMP_SHIFT) != 0 {
+            return None;
+        }
+        Self::new(since_epoch << TIMESTAMP_SHIFT)
+    }
+}
+
+// The traits below are implemented by hand: deriving them would require the
+// marker type to implement them too.
+
+impl<Marker> Clone for Id<Marker> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<Marker> Copy for Id<Marker> {}
+
+impl<Marker> PartialEq for Id<Marker> {
+    fn eq(&self, other: &Self) -> bool {
+        self.value == other.value
+    }
+}
+
+impl<Marker> Eq for Id<Marker> {}
+
+impl<Marker> PartialOrd for Id<Marker> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// Orders by value, which is the order of creation.
+impl<Marker> Ord for Id<Marker> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.value.cmp(&other.value)
+    }
+}
+
+impl<Marker> Hash for Id<Marker> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.value.hash(state);
+    }
+}
+
+/// Shows the marker name and the value, for example `Id<UserMarker>(80351110224678912)`.
+impl<Marker> fmt::Debug for Id<Marker> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = std::any::type_name::<Marker>();
+        let short = name.rsplit("::").next().unwrap_or(name);
+        write!(f, "Id<{short}>({})", self.value)
+    }
+}
+
+/// Writes the decimal value.
+impl<Marker> fmt::Display for Id<Marker> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.value, f)
+    }
+}
+
+impl<Marker> From<Id<Marker>> for u64 {
+    fn from(id: Id<Marker>) -> Self {
+        id.get()
+    }
+}
+
+impl<Marker> From<NonZeroU64> for Id<Marker> {
+    fn from(value: NonZeroU64) -> Self {
+        Self::from_nonzero(value)
+    }
+}
+
+/// The error returned when a string is not a valid snowflake ID.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParseIdError {
+    zero: bool,
+}
+
+impl fmt::Display for ParseIdError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.zero {
+            f.write_str("a Discord ID cannot be zero")
+        } else {
+            f.write_str("a Discord ID must be a decimal number between 1 and 18446744073709551615")
+        }
+    }
+}
+
+impl std::error::Error for ParseIdError {}
+
+/// Parses a decimal ID such as `"80351110224678912"`.
+impl<Marker> FromStr for Id<Marker> {
+    type Err = ParseIdError;
+
+    fn from_str(s: &str) -> Result<Self, ParseIdError> {
+        parse_id(s).map(Self::from_nonzero)
+    }
+}
+
+/// The non-generic part of parsing, shared by every marker type.
+fn parse_id(s: &str) -> Result<NonZeroU64, ParseIdError> {
+    // `u64::from_str` also accepts a leading `+`, which is not a valid ID.
+    if !s.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ParseIdError { zero: false });
+    }
+    let value: u64 = s.parse().map_err(|_| ParseIdError { zero: false })?;
+    NonZeroU64::new(value).ok_or(ParseIdError { zero: true })
+}
+
+impl<Marker> serde_core::Serialize for Id<Marker> {
+    fn serialize<S: serde_core::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&self.value)
+    }
+}
+
+impl<'de, Marker> serde_core::Deserialize<'de> for Id<Marker> {
+    fn deserialize<D: serde_core::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer
+            .deserialize_any(IdVisitor)
+            .map(Self::from_nonzero)
+    }
+}
+
+/// Accepts a decimal string or a non-negative integer.
+struct IdVisitor;
+
+impl serde_core::de::Visitor<'_> for IdVisitor {
+    type Value = NonZeroU64;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a Discord ID (a non-zero integer or decimal string)")
+    }
+
+    fn visit_str<E: serde_core::de::Error>(self, value: &str) -> Result<NonZeroU64, E> {
+        parse_id(value).map_err(E::custom)
+    }
+
+    fn visit_u64<E: serde_core::de::Error>(self, value: u64) -> Result<NonZeroU64, E> {
+        NonZeroU64::new(value).ok_or_else(|| E::custom(ParseIdError { zero: true }))
+    }
+
+    fn visit_i64<E: serde_core::de::Error>(self, value: i64) -> Result<NonZeroU64, E> {
+        match u64::try_from(value) {
+            Ok(value) => self.visit_u64(value),
+            Err(_) => Err(E::custom(ParseIdError { zero: false })),
+        }
+    }
+}
+
+pub mod marker {
+    //! Marker types for [`Id`](super::Id).
+    //!
+    //! Markers are never constructed; they only distinguish ID types at compile
+    //! time. The full set is generated from Discord's schema; these are the
+    //! resources the core library refers to directly.
+
+    macro_rules! markers {
+        ($($(#[$doc:meta])* $name:ident;)*) => {
+            $(
+                $(#[$doc])*
+                #[derive(Debug)]
+                #[non_exhaustive]
+                pub struct $name;
+            )*
+        };
+    }
+
+    markers! {
+        /// An application (a bot or an OAuth2 app).
+        ApplicationMarker;
+        /// A file attached to a message.
+        AttachmentMarker;
+        /// A channel, including threads and DMs.
+        ChannelMarker;
+        /// An application command.
+        CommandMarker;
+        /// A custom emoji.
+        EmojiMarker;
+        /// An ID of no particular kind, for values whose kind depends on context.
+        GenericMarker;
+        /// A guild (server).
+        GuildMarker;
+        /// An interaction.
+        InteractionMarker;
+        /// A message.
+        MessageMarker;
+        /// A role.
+        RoleMarker;
+        /// A user.
+        UserMarker;
+        /// A webhook.
+        WebhookMarker;
+    }
+}
+
+use marker::*;
+
+/// The ID of an application.
+pub type ApplicationId = Id<ApplicationMarker>;
+/// The ID of a message attachment.
+pub type AttachmentId = Id<AttachmentMarker>;
+/// The ID of a channel or thread.
+pub type ChannelId = Id<ChannelMarker>;
+/// The ID of an application command.
+pub type CommandId = Id<CommandMarker>;
+/// The ID of a custom emoji.
+pub type EmojiId = Id<EmojiMarker>;
+/// An ID whose kind depends on context.
+pub type GenericId = Id<GenericMarker>;
+/// The ID of a guild.
+pub type GuildId = Id<GuildMarker>;
+/// The ID of an interaction.
+pub type InteractionId = Id<InteractionMarker>;
+/// The ID of a message.
+pub type MessageId = Id<MessageMarker>;
+/// The ID of a role.
+pub type RoleId = Id<RoleMarker>;
+/// The ID of a user.
+pub type UserId = Id<UserMarker>;
+/// The ID of a webhook.
+pub type WebhookId = Id<WebhookMarker>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_has_a_niche() {
+        assert_eq!(size_of::<Option<UserId>>(), 8);
+    }
+
+    #[test]
+    fn parses_and_rejects() {
+        assert_eq!("1".parse::<UserId>().map(Id::get), Ok(1));
+        assert!(
+            "0".parse::<UserId>()
+                .unwrap_err()
+                .to_string()
+                .contains("zero")
+        );
+        assert!("+1".parse::<UserId>().is_err());
+        assert!("".parse::<UserId>().is_err());
+        assert!("18446744073709551616".parse::<UserId>().is_err());
+    }
+
+    #[test]
+    fn serde_accepts_strings_and_numbers() {
+        let id: GuildId = serde_json::from_str("\"308994132968210433\"").unwrap();
+        assert_eq!(
+            serde_json::to_string(&id).unwrap(),
+            "\"308994132968210433\""
+        );
+        // discord: developers/reference.mdx, "ID Serialization" (numbers are possible)
+        let number: UserId = serde_json::from_str("123123").unwrap();
+        assert_eq!(number.get(), 123123);
+        assert!(serde_json::from_str::<UserId>("0").is_err());
+        assert!(serde_json::from_str::<UserId>("-1").is_err());
+        assert!(serde_json::from_str::<UserId>("\"abc\"").is_err());
+    }
+
+    #[test]
+    fn created_at_round_trips() {
+        let id = MessageId::new(175928847299117063).unwrap();
+        // discord: snippets/snowflake.jsx, the worked example ID
+        assert_eq!(id.created_at().as_unix_millis(), 1_462_015_105_796);
+        let floor = MessageId::from_created_at(id.created_at()).unwrap();
+        assert!(floor <= id && floor.created_at() == id.created_at());
+        assert_eq!(
+            MessageId::from_created_at(Wall::from_unix_millis(DISCORD_EPOCH_MILLIS)),
+            None
+        );
+        assert_eq!(
+            MessageId::from_created_at(Wall::from_unix_millis(i64::MAX)),
+            None
+        );
+    }
+
+    #[test]
+    fn debug_names_the_marker() {
+        assert_eq!(
+            format!("{:?}", UserId::new(5).unwrap()),
+            "Id<UserMarker>(5)"
+        );
+        assert_eq!(GuildId::new(7).unwrap().cast::<RoleMarker>().get(), 7);
+    }
+}

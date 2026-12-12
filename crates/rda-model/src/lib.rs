@@ -1,7 +1,15 @@
-//! The Discord API data model: types generated from Discord's OpenAPI schema, IDs, permissions, gateway event payloads and Discord limits.
+//! The Discord API data model.
 //!
-//! This crate is part of RDA and is in early development: it has no public API yet.
+//! `rda-model` holds the types that describe Discord's data: IDs, timestamps,
+//! permissions and, as the code generator grows, every object, request body and
+//! gateway event payload in Discord's API. It has no async runtime and no HTTP
+//! client, so webhook libraries, dashboards and other tools can use it on its own.
+//!
+//! - [`id`]: snowflake IDs, typed per resource ([`UserId`](id::UserId),
+//!   [`GuildId`](id::GuildId), ...).
+//! - [`timestamp`]: [`Timestamp`](timestamp::Timestamp), Discord's ISO 8601 dates.
+//!
+//! Bot authors normally reach these types through the `rda` crate.
 
-// The skeleton links its planned dependencies so the crate graph is built and checked
-// from the start; these lines go away as real code uses the crates.
-use rda_base as _;
+pub mod id;
+pub mod timestamp;
