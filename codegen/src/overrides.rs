@@ -52,6 +52,10 @@ pub struct Overrides {
     /// Which public module each schema belongs to.
     #[serde(default)]
     pub domain: Domains,
+    /// The Rust type names pinned in `names.lock`, by schema name. Not part of
+    /// overrides.toml: loaded from the lock file with [`Overrides::load_lock`].
+    #[serde(skip)]
+    pub locked: BTreeMap<String, String>,
 }
 
 /// A special type for a string field.
@@ -130,7 +134,38 @@ impl DomainRule {
     }
 }
 
+/// The path of the names lock, relative to the workspace.
+pub const NAMES_LOCK: &str = "codegen/names.lock";
+
+/// The format of `names.lock`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NamesLock {
+    #[serde(default)]
+    types: BTreeMap<String, String>,
+}
+
 impl Overrides {
+    /// Reads `names.lock` from the codegen package directory into
+    /// [`locked`](Self::locked). A missing lock is empty (the first run
+    /// creates it).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the lock exists but cannot be read or parsed.
+    pub fn load_lock(&mut self, dir: &Path) -> Result<(), String> {
+        let path = dir.join("names.lock");
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        let lock: NamesLock =
+            toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.locked = lock.types;
+        Ok(())
+    }
+
     /// Reads `overrides.toml` from `dir`.
     ///
     /// # Errors

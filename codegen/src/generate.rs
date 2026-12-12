@@ -201,6 +201,11 @@ pub fn generate(
         emit::format_file(macro_limits, &header)?,
     );
 
+    files.insert(
+        PathBuf::from(crate::overrides::NAMES_LOCK),
+        names_lock(&locations),
+    );
+
     let roots = json_roots(spec, &locations, &unions);
     files.insert(
         output.join("from_json.rs"),
@@ -232,6 +237,20 @@ pub fn generate(
         ),
     );
     Ok(files)
+}
+
+/// The contents of `names.lock`: the Rust name of every generated schema.
+fn names_lock(locations: &BTreeMap<String, Location>) -> String {
+    let mut text = String::from(
+        "# Pinned Rust names of generated types, by schema name. Written by\n\
+         # `cargo run -p rda-codegen -- generate`; a pinned name wins over the derived\n\
+         # one, so the public API keeps its names when Discord renames a schema.\n\
+         # Changing or removing an entry is a breaking change.\n\n[types]\n",
+    );
+    for (schema, location) in locations {
+        text.push_str(&format!("{schema} = \"{}\"\n", location.name));
+    }
+    text
 }
 
 /// A type an operation returns: (module, Rust name, whether the response is a
@@ -423,9 +442,13 @@ fn locations(spec: &Spec, overrides: &Overrides) -> Result<BTreeMap<String, Loca
         if !generated {
             continue;
         }
-        let name = match overrides.rename.get(spec_name) {
-            Some(name) => name.clone(),
-            None => naming::type_name(spec_name),
+        // A deliberate rename wins, then the pinned name, then the derived one.
+        let name = match (
+            overrides.rename.get(spec_name),
+            overrides.locked.get(spec_name),
+        ) {
+            (Some(name), _) | (None, Some(name)) => name.clone(),
+            (None, None) => naming::type_name(spec_name),
         };
         if !names.insert(name.clone()) {
             return Err(format!(
@@ -595,4 +618,36 @@ fn stale_files(root: &Path, files: &BTreeMap<PathBuf, String>) -> Result<Vec<Pat
         }
     }
     Ok(stale)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pinned_names_win_over_derived_ones() {
+        let mut spec = Spec::default();
+        for name in ["ColorResponse", "ShapeResponse"] {
+            spec.schemas.insert(
+                name.to_owned(),
+                Schema::Enum {
+                    base: "integer".to_owned(),
+                    variants: Vec::new(),
+                },
+            );
+        }
+        let mut overrides: Overrides =
+            toml::from_str("[domain.exact]\nColorResponse = \"guild\"\nShapeResponse = \"guild\"\n[rename]\nShapeResponse = \"Form\"\n").unwrap();
+        overrides
+            .locked
+            .insert("ColorResponse".to_owned(), "Colour".to_owned());
+        overrides
+            .locked
+            .insert("ShapeResponse".to_owned(), "Shape".to_owned());
+        let locations = locations(&spec, &overrides).unwrap();
+        assert_eq!(locations["ColorResponse"].name, "Colour");
+        // A deliberate rename in overrides.toml beats the lock.
+        assert_eq!(locations["ShapeResponse"].name, "Form");
+        assert!(names_lock(&locations).contains("ColorResponse = \"Colour\"\n"));
+    }
 }
