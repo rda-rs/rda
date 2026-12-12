@@ -1,0 +1,199 @@
+# Decisions and corrections for the code generator, applied on top of the pinned
+# Discord OpenAPI schema (see spec.lock).
+#
+# Generated names are part of RDA's public API. Change an entry here only together
+# with a deliberate API change.
+
+# Type names the automatic cleanup gets wrong. The cleanup strips a `Response` or
+# `Enum` suffix, turns a `Types` suffix into `Type` and writes acronyms as words
+# (`GuildMFALevel` becomes `GuildMfaLevel`); plural names are fixed here.
+[rename]
+ActionTypes = "ApplicationWebhookEventType"
+AfkTimeouts = "AfkTimeout"
+AvailableLocalesEnum = "Locale"
+ChannelPermissionOverwrites = "PermissionOverwriteType"
+ConnectedAccountProviders = "ConnectedAccountProvider"
+GuildFeatures = "GuildFeature"
+GuildNSFWContentLevel = "GuildNsfwLevel"
+GuildScheduledEventPrivacyLevels = "GuildScheduledEventPrivacyLevel"
+GuildScheduledEventStatuses = "GuildScheduledEventStatus"
+GuildScheduledEventUserResponses = "GuildScheduledEventUserResponse"
+HasOption = "SearchHasOption"
+OAuth2Scopes = "OAuth2Scope"
+PremiumGuildTiers = "PremiumGuildTier"
+RecurrenceRuleFrequencies = "RecurrenceRuleFrequency"
+RecurrenceRuleMonths = "RecurrenceRuleMonth"
+RecurrenceRuleWeekdays = "RecurrenceRuleWeekday"
+SortingMode = "SearchSortingMode"
+SortingOrder = "SearchSortingOrder"
+StageInstancesPrivacyLevels = "StageInstancePrivacyLevel"
+TeamMemberRoles = "TeamMemberRole"
+TeamMembershipStates = "TeamMembershipState"
+VerificationLevels = "VerificationLevel"
+VideoQualityModes = "VideoQualityMode"
+WidgetImageStyles = "WidgetImageStyle"
+
+# Variant names that cannot be derived from the constant's title, keyed by
+# "Schema.TITLE". `Unknown` is reserved for values RDA does not know.
+[variant]
+"EntitlementTenantFulfillmentStatusResponse.UNKNOWN" = "Unspecified"
+
+# Enum constants the schema is missing, with the documentation page that defines
+# them. Generation fails if the schema already has the value, so entries are
+# removed once Discord fixes the schema.
+[[extra_variant]]
+schema = "ChannelTypes"
+title = "GUILD_MEDIA"
+value = 16
+description = "Channel that can only contain threads, similar to GUILD_FORUM channels"
+source = "discord-api-docs developers/resources/channel.mdx, Channel Types"
+
+# The public module each schema belongs to. Exact names win; otherwise the first
+# rule whose prefix matches the schema name applies. A schema that matches
+# nothing is a generation error, so every new type gets a deliberate home.
+[domain.exact]
+ActionTypes = "application"
+ActivityActionTypes = "message"
+AfkTimeouts = "guild"
+AllowedMentionTypes = "message"
+AuthorType = "message"
+AvailableLocalesEnum = "user"
+ConnectedAccountProviders = "user"
+ConnectedAccountVisibility = "user"
+EmbeddedActivityLocationKind = "application"
+HasOption = "message"
+MetadataItemTypes = "application"
+NameplatePalette = "user"
+NewMemberActionType = "guild"
+PurchaseType = "monetization"
+SearchableEmbedType = "message"
+SnowflakeSelectDefaultValueTypes = "component"
+SortingMode = "message"
+SortingOrder = "message"
+TargetUsersJobStatusTypes = "invite"
+VerificationLevels = "guild"
+VideoQualityModes = "channel"
+
+[[domain.rule]]
+prefix = "ApplicationCommand"
+module = "interaction"
+
+[[domain.rule]]
+prefix = "Interaction"
+module = "interaction"
+
+[[domain.rule]]
+prefix = "Application"
+module = "application"
+
+[[domain.rule]]
+prefix = "Automod"
+module = "automod"
+
+[[domain.rule]]
+prefix = "AuditLog"
+module = "audit_log"
+
+[[domain.rule]]
+prefix = "GuildScheduledEvent"
+module = "scheduled_event"
+
+[[domain.rule]]
+prefix = "RecurrenceRule"
+module = "scheduled_event"
+
+[[domain.rule]]
+prefix = "Guild"
+module = "guild"
+
+[[domain.rule]]
+prefix = "Integration"
+module = "guild"
+
+[[domain.rule]]
+prefix = "Onboarding"
+module = "guild"
+
+[[domain.rule]]
+prefix = "Premium"
+module = "user"
+
+[[domain.rule]]
+prefix = "Widget"
+module = "guild"
+
+[[domain.rule]]
+prefix = "Channel"
+module = "channel"
+
+[[domain.rule]]
+prefix = "Thread"
+module = "channel"
+
+[[domain.rule]]
+prefix = "Forum"
+module = "channel"
+
+[[domain.rule]]
+prefix = "Stage"
+module = "channel"
+
+[[domain.rule]]
+prefix = "MessageComponent"
+module = "component"
+
+[[domain.rule]]
+prefix = "Button"
+module = "component"
+
+[[domain.rule]]
+prefix = "TextInput"
+module = "component"
+
+[[domain.rule]]
+prefix = "Message"
+module = "message"
+
+[[domain.rule]]
+prefix = "Poll"
+module = "message"
+
+[[domain.rule]]
+prefix = "Reaction"
+module = "message"
+
+[[domain.rule]]
+prefix = "Sticker"
+module = "message"
+
+[[domain.rule]]
+prefix = "Entitlement"
+module = "monetization"
+
+[[domain.rule]]
+prefix = "SKU"
+module = "monetization"
+
+[[domain.rule]]
+prefix = "Subscription"
+module = "monetization"
+
+[[domain.rule]]
+prefix = "Invite"
+module = "invite"
+
+[[domain.rule]]
+prefix = "Webhook"
+module = "webhook"
+
+[[domain.rule]]
+prefix = "Team"
+module = "application"
+
+[[domain.rule]]
+prefix = "OAuth2"
+module = "oauth"
+
+[[domain.rule]]
+prefix = "User"
+module = "user"

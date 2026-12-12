@@ -9,18 +9,29 @@
 //! 1. [`lock`]: the schema file is pinned by commit and SHA-256 hash.
 //! 2. [`openapi`]: a tolerant reader for the OpenAPI 3.1 subset Discord uses.
 //! 3. [`graph`]: the reference graph between schemas and a structural report.
-//!
-//! Code emission follows in later stages.
+//! 4. [`overrides`] and [`naming`]: naming and placement decisions.
+//! 5. [`emit`] and [`generate`]: Rust code for the model crate, written to
+//!    `crates/rda-model/src/generated/` and committed.
 
+pub mod emit;
+pub mod generate;
 pub mod graph;
 pub mod lock;
+pub mod naming;
 pub mod openapi;
+pub mod overrides;
 
 use std::path::{Path, PathBuf};
 
 /// The directory of this package, which contains `spec.lock` and `spec/`.
 pub fn package_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// The workspace root (the parent of this package's directory).
+pub fn workspace_root() -> PathBuf {
+    let dir = package_dir();
+    dir.parent().map_or(dir.clone(), Path::to_path_buf)
 }
 
 /// Reads `spec.lock` from `dir`, verifies the pinned schema and parses it.
