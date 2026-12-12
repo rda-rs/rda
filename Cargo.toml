@@ -33,6 +33,8 @@ bytes = "1.12.2"
 compact_str = { version = "0.10.0", default-features = false, features = ["std"] }
 pin-project-lite = "0.2.19"
 fastrand = "2.5.0"
+futures-core = { version = "0.3.34", default-features = false }
+futures-sink = { version = "0.3.34", default-features = false }
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 http = "1.6.0"
 js-sys = "0.3.107"
@@ -41,6 +43,7 @@ prettyplease = "0.3.0"
 proc-macro2 = "1.0.107"
 quote = "1.0.47"
 reqwest = { version = "0.13.5", default-features = false }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_core = "1.0.230"
 serde_json = "1.0.157"
@@ -50,6 +53,7 @@ sha2 = "0.11.3"
 subtle = "2.6.1"
 tokio = { version = "1.54.1", default-features = false }
 tokio-util = { version = "0.7.20", default-features = false }
+tokio-websockets = { version = "0.13.4", default-features = false, features = ["client", "fastrand", "aws_lc_rs", "rustls-platform-verifier"] }
 syn = { version = "3.0.10", features = ["full"] }
 toml = "1.2.3"
 wasm-bindgen = "0.2.130"

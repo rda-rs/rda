@@ -188,6 +188,13 @@ impl Session {
         url
     }
 
+    /// Drops the session so the next connection identifies, for when the
+    /// governor decided to identify although a session exists.
+    pub fn forget(&mut self) {
+        self.resumable = None;
+        self.seq.reset();
+    }
+
     /// The socket opened at `now`.
     pub fn on_open(&mut self, now: Mono) {
         self.phase = Phase::AwaitingHello;

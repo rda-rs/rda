@@ -22,7 +22,10 @@ http = ["dep:rda-http"]
 
 [dependencies]
 bytes = { workspace = true }
+fastrand = { workspace = true }
 flate2 = { workspace = true, optional = true }
+futures-core = { workspace = true }
+futures-sink = { workspace = true }
 memchr = { workspace = true }
 rda-base = { workspace = true }
 rda-cache = { workspace = true, optional = true }
@@ -30,9 +33,19 @@ rda-http = { workspace = true, optional = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }
 rda-store = { workspace = true }
+# Only for its `aws_lc_rs` feature: the crypto provider tokio-websockets'
+# TLS uses (and aws-lc's prebuilt assembly, so no NASM is needed).
+rustls = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tokio = { workspace = true, features = ["net", "sync", "macros"] }
+tokio-websockets = { workspace = true }
 zstd = { workspace = true, optional = true }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+rda-rt = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["net", "sync", "macros", "rt-multi-thread", "time"] }
+tokio-websockets = { workspace = true, features = ["server"] }

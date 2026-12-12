@@ -9,3 +9,4 @@ pub mod heartbeat;
 pub mod outbound;
 pub mod peek;
 pub mod session;
+pub mod task;

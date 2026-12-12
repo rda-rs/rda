@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-gateway`: the shard IO task (`shard::task::run`): connects over
+  WebSocket (TLS through rustls with aws-lc-rs), identifies through the
+  identify queue, resumes after drops, heartbeats, decompresses, and reports
+  dispatches and disconnects on a channel without ever blocking the socket.
+  It stops only when cancelled, when the event receiver is gone, or on a
+  fatal close code such as an invalid token.
+
 - `rda-gateway`: the session state machine (`shard::session`): HELLO,
   IDENTIFY and RESUME, READY/RESUMED, opcodes 1, 7, 9 and 11, the HELLO,
   READY and resume-silence timeouts, and which failures keep or end the

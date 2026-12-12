@@ -48,8 +48,11 @@ pub enum Failure {
     CloudflareBan,
     /// No frame arrived for a heartbeat interval, or a write timed out.
     Zombie,
-    /// The compressed stream was corrupt.
+    /// The compressed stream was corrupt, or a control payload was invalid.
     Decompress,
+    /// The event consumer fell behind; the connection is replaced with a
+    /// resume so Discord replays the missed events.
+    Backpressure,
 }
 
 /// What to do next.
@@ -151,9 +154,11 @@ impl Governor {
                 let delay = self.backoff(jitter).max(LONG_BACKOFF);
                 return Self::escalated(resume_or_identify, repeats, delay);
             }
-            Failure::Connect | Failure::Zombie | Failure::Decompress | Failure::Reconnect => {
-                resume_or_identify
-            }
+            Failure::Connect
+            | Failure::Zombie
+            | Failure::Decompress
+            | Failure::Backpressure
+            | Failure::Reconnect => resume_or_identify,
         };
         if let CloseAction::Fatal(_) = base {
             return Plan {

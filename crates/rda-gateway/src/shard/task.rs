@@ -1,0 +1,398 @@
+//! The IO task of one shard: the socket, connected to the session state
+//! machine and the reconnect governor.
+//!
+//! The task never waits on the code that consumes its events: dispatches go
+//! out with `try_send`, and a full channel replaces the connection with a
+//! resume (Discord replays what was missed) instead of blocking the socket
+//! and starving the heartbeat.
+
+use std::future::{Future, poll_fn};
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use bytes::Bytes;
+use futures_core::Stream;
+use futures_sink::Sink;
+use rda_base::rt::BoxFuture;
+use rda_base::time::Clock;
+use rda_rt::tokio::Cancellation;
+use rda_store::identify::{IdentifyError, IdentifyQueue};
+use tokio::net::TcpStream;
+use tokio::sync::mpsc;
+use tokio_websockets::{
+    ClientBuilder, CloseCode, Limits, MaybeTlsStream, Message, WebSocketStream,
+};
+
+use super::close::{CloseAction, FatalReason};
+#[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
+use super::compress::{Decompressor, Inflated, Scheme};
+use super::governor::{Failure, Governor};
+use super::peek::peek;
+use super::session::{Phase, Session, SessionConfig, Step};
+
+type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+/// How long connecting (TCP, TLS and the upgrade) may take.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long one write may block before the connection counts as dead.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long to wait for the close frame to go out.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+/// The largest message accepted by default (after decompression).
+pub const DEFAULT_MAX_MESSAGE: usize = 32 * 1024 * 1024;
+
+/// How to run a shard.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct ShardOptions {
+    /// The session's identity and intents.
+    pub session: SessionConfig,
+    /// The gateway URL from `GET /gateway/bot`, without query.
+    pub gateway_url: String,
+    /// The transport compression; `None` sends uncompressed text frames.
+    #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
+    pub compression: Option<Scheme>,
+    /// Messages larger than this many bytes (decompressed) are dropped.
+    pub max_message: usize,
+}
+
+impl ShardOptions {
+    /// Options with the default compression (zlib-stream when the
+    /// `compress-zlib` feature is on) and the default message limit.
+    pub fn new(session: SessionConfig, gateway_url: impl Into<String>) -> Self {
+        Self {
+            session,
+            gateway_url: gateway_url.into(),
+            #[cfg(feature = "compress-zlib")]
+            compression: Some(Scheme::Zlib),
+            #[cfg(all(not(feature = "compress-zlib"), feature = "compress-zstd"))]
+            compression: None,
+            max_message: DEFAULT_MAX_MESSAGE,
+        }
+    }
+}
+
+/// What the shard reports to its consumer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ShardEvent {
+    /// A dispatch (opcode 0) frame, decompressed, including `READY` and
+    /// `RESUMED`.
+    Dispatch(Bytes),
+    /// The connection ended; `code` is Discord's close code if it sent one.
+    Disconnected {
+        /// The close code, if any.
+        code: Option<u16>,
+        /// Whether the shard will reconnect.
+        will_reconnect: bool,
+    },
+}
+
+/// Why [`run`] returned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ShardExit {
+    /// The cancellation token fired.
+    Cancelled,
+    /// The shard cannot continue without a change by the bot's owner.
+    Fatal(FatalReason),
+    /// The event receiver was dropped.
+    EventsClosed,
+}
+
+/// Runs one shard until it is cancelled or fails for good.
+pub async fn run(
+    options: ShardOptions,
+    clock: Arc<dyn Clock>,
+    identify: Arc<dyn IdentifyQueue>,
+    events: mpsc::Sender<ShardEvent>,
+    cancel: Cancellation,
+) -> ShardExit {
+    let mut shard = Shard {
+        #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
+        compression: options.compression,
+        #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
+        decompressor: match options
+            .compression
+            .map(|scheme| Decompressor::new(scheme, options.max_message))
+        {
+            Some(Ok(decompressor)) => Some(decompressor),
+            _ => None,
+        },
+        number: options.session.shard.number,
+        session: Session::new(options.session),
+        governor: Governor::new(),
+        options_url: options.gateway_url,
+        max_message: options.max_message,
+        clock,
+        identify,
+        events,
+    };
+    loop {
+        let (failure, code) = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return ShardExit::Cancelled,
+            ended = shard.connection(&cancel) => match ended {
+                Ok(ended) => ended,
+                Err(exit) => return exit,
+            },
+        };
+        let now = shard.clock.mono();
+        let can_resume = shard.session.on_close(failure);
+        let plan = shard
+            .governor
+            .on_failure(failure, can_resume, now, fastrand::f64());
+        if plan.action == CloseAction::Identify {
+            shard.session.forget();
+        }
+        let will_reconnect = !matches!(plan.action, CloseAction::Fatal(_));
+        if shard
+            .events
+            .try_send(ShardEvent::Disconnected {
+                code,
+                will_reconnect,
+            })
+            .is_err()
+            && shard.events.is_closed()
+        {
+            return ShardExit::EventsClosed;
+        }
+        if let CloseAction::Fatal(reason) = plan.action {
+            return ShardExit::Fatal(reason);
+        }
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => return ShardExit::Cancelled,
+            () = shard.clock.sleep(plan.delay) => {}
+        }
+    }
+}
+
+struct Shard {
+    session: Session,
+    governor: Governor,
+    #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
+    compression: Option<Scheme>,
+    #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
+    decompressor: Option<Decompressor>,
+    options_url: String,
+    max_message: usize,
+    number: u32,
+    clock: Arc<dyn Clock>,
+    identify: Arc<dyn IdentifyQueue>,
+    events: mpsc::Sender<ShardEvent>,
+}
+
+impl Shard {
+    /// One connection, from connecting to its end. Returns the failure that
+    /// ended it and Discord's close code, or an exit.
+    async fn connection(
+        &mut self,
+        cancel: &Cancellation,
+    ) -> Result<(Failure, Option<u16>), ShardExit> {
+        #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
+        let compress = self
+            .decompressor
+            .as_ref()
+            .and(self.compression)
+            .map(Scheme::query_value);
+        #[cfg(not(any(feature = "compress-zlib", feature = "compress-zstd")))]
+        let compress = None;
+        let url = self.session.url(&self.options_url, compress);
+        let mut socket = match timeout(
+            &*self.clock,
+            CONNECT_TIMEOUT,
+            connect(&url, self.max_message),
+        )
+        .await
+        {
+            Some(Ok(socket)) => socket,
+            Some(Err(failure)) => return Ok((failure, None)),
+            None => return Ok((Failure::Connect, None)),
+        };
+        self.session.on_open(self.clock.mono());
+        #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
+        if let Some(decompressor) = &mut self.decompressor {
+            decompressor.reset();
+        }
+        let mut identify: Option<BoxFuture<'static, Result<(), IdentifyError>>> = None;
+        loop {
+            let wake = self
+                .session
+                .next_wake()
+                .unwrap_or_else(|| self.clock.mono().saturating_add(Duration::from_secs(3600)));
+            let step = tokio::select! {
+                biased;
+                () = cancel.cancelled() => {
+                    close(&*self.clock, &mut socket, 4000).await;
+                    return Err(ShardExit::Cancelled);
+                }
+                result = async { identify.as_mut().expect("guarded").await }, if identify.is_some() => {
+                    identify = None;
+                    match result {
+                        Ok(()) => self.session.identify(self.clock.mono()).map_or(Step::None, Step::Send),
+                        Err(_) => Step::Reconnect { code: 4000, failure: Failure::Connect },
+                    }
+                }
+                message = poll_fn(|cx| Pin::new(&mut socket).poll_next(cx)) => self.on_message(message)?,
+                () = self.clock.sleep_until(wake) => self.session.poll(self.clock.mono()),
+            };
+            match step {
+                Step::None | Step::Dispatch => {}
+                Step::Identify => {
+                    let queue = Arc::clone(&self.identify);
+                    let number = self.number;
+                    identify = Some(Box::pin(async move { queue.acquire(number).await }));
+                }
+                Step::Send(payload) => {
+                    if !send(&*self.clock, &mut socket, Message::text(payload)).await {
+                        return Ok((Failure::Zombie, None));
+                    }
+                }
+                Step::Reconnect { code, failure } => {
+                    if !matches!(failure, Failure::Closed(_)) {
+                        close(&*self.clock, &mut socket, code).await;
+                    }
+                    let received = if let Failure::Closed(code) = failure {
+                        code
+                    } else {
+                        None
+                    };
+                    return Ok((failure, received));
+                }
+            }
+        }
+    }
+
+    /// Handles one socket message; returns the step it causes.
+    fn on_message(
+        &mut self,
+        message: Option<Result<Message, tokio_websockets::Error>>,
+    ) -> Result<Step, ShardExit> {
+        let message = match message {
+            Some(Ok(message)) => message,
+            Some(Err(_)) | None => return Ok(closed(None)),
+        };
+        if let Some((code, _)) = message.as_close() {
+            return Ok(closed(Some(u16::from(code))));
+        }
+        let frame: Bytes = if message.is_binary() {
+            #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
+            match self
+                .decompressor
+                .as_mut()
+                .map(|d| d.push(message.as_payload()))
+            {
+                Some(Ok(Inflated::Message(bytes))) => bytes,
+                Some(Ok(Inflated::Partial | Inflated::Oversized { .. })) => return Ok(Step::None),
+                Some(Err(_)) => {
+                    return Ok(Step::Reconnect {
+                        code: 4000,
+                        failure: Failure::Decompress,
+                    });
+                }
+                None => Bytes::copy_from_slice(message.as_payload()),
+            }
+            #[cfg(not(any(feature = "compress-zlib", feature = "compress-zstd")))]
+            Bytes::copy_from_slice(&message.into_payload())
+        } else if message.is_text() {
+            Bytes::copy_from_slice(&message.into_payload())
+        } else {
+            return Ok(Step::None);
+        };
+        if frame.len() > self.max_message {
+            return Ok(Step::None);
+        }
+        let Ok(envelope) = peek(&frame) else {
+            return Ok(Step::None);
+        };
+        let before = self.session.phase();
+        let now = self.clock.mono();
+        let step = match self
+            .session
+            .on_frame(&frame, &envelope, now, fastrand::f64())
+        {
+            Ok(step) => step,
+            Err(_) => Step::Reconnect {
+                code: 4000,
+                failure: Failure::Decompress,
+            },
+        };
+        if before != Phase::Connected && self.session.phase() == Phase::Connected {
+            self.governor.on_up(now);
+        }
+        if step == Step::Dispatch {
+            match self.events.try_send(ShardEvent::Dispatch(frame)) {
+                Ok(()) => {}
+                Err(mpsc::error::TrySendError::Full(_)) => {
+                    return Ok(Step::Reconnect {
+                        code: 4000,
+                        failure: Failure::Backpressure,
+                    });
+                }
+                Err(mpsc::error::TrySendError::Closed(_)) => return Err(ShardExit::EventsClosed),
+            }
+        }
+        Ok(step)
+    }
+}
+
+fn closed(code: Option<u16>) -> Step {
+    Step::Reconnect {
+        code: 1000,
+        failure: Failure::Closed(code),
+    }
+}
+
+/// Connects to `url`, classifying failures for the governor.
+async fn connect(url: &str, max_message: usize) -> Result<Socket, Failure> {
+    let builder = ClientBuilder::new()
+        .uri(url)
+        .map_err(|_| Failure::Connect)?
+        .limits(Limits::default().max_payload_len(Some(max_message)));
+    match builder.connect().await {
+        Ok((socket, _response)) => Ok(socket),
+        Err(tokio_websockets::Error::Upgrade(
+            tokio_websockets::upgrade::Error::DidNotSwitchProtocols(429),
+        )) => Err(Failure::CloudflareBan),
+        Err(tokio_websockets::Error::Rustls(_)) => Err(Failure::Tls),
+        // tokio-rustls reports handshake failures as InvalidData IO errors.
+        Err(tokio_websockets::Error::Io(error))
+            if error.kind() == std::io::ErrorKind::InvalidData =>
+        {
+            Err(Failure::Tls)
+        }
+        Err(_) => Err(Failure::Connect),
+    }
+}
+
+/// Sends one message and flushes it, within the write timeout. Returns
+/// `false` when the connection is dead. The send is raced against the
+/// timeout only because a timed-out socket is dropped right after.
+async fn send(clock: &dyn Clock, socket: &mut Socket, message: Message) -> bool {
+    let write = async {
+        poll_fn(|cx| Pin::new(&mut *socket).poll_ready(cx)).await?;
+        Pin::new(&mut *socket).start_send(message)?;
+        poll_fn(|cx| Pin::new(&mut *socket).poll_flush(cx)).await
+    };
+    matches!(timeout(clock, WRITE_TIMEOUT, write).await, Some(Ok(())))
+}
+
+/// Sends a close frame with `code`, waiting at most [`CLOSE_TIMEOUT`].
+async fn close(clock: &dyn Clock, socket: &mut Socket, code: u16) {
+    if let Ok(code) = CloseCode::try_from(code) {
+        let _ = timeout(clock, CLOSE_TIMEOUT, async {
+            send(clock, socket, Message::close(Some(code), "")).await
+        })
+        .await;
+    }
+}
+
+/// Runs `future` until it finishes or `duration` passes on `clock`.
+async fn timeout<F: Future>(clock: &dyn Clock, duration: Duration, future: F) -> Option<F::Output> {
+    tokio::select! {
+        output = future => Some(output),
+        () = clock.sleep(duration) => None,
+    }
+}
