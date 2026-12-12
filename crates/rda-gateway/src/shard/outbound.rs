@@ -1,0 +1,223 @@
+//! The outgoing command limit of one connection.
+//!
+//! Discord allows 120 gateway commands per connection in any 60 seconds and
+//! closes the connection (code 4008) when it is exceeded. Heartbeats must
+//! always get through, so part of the window is reserved for them, one slot
+//! for IDENTIFY or RESUME, and two as a margin; user commands (presence,
+//! voice state, member requests) get the rest.
+
+use std::collections::VecDeque;
+use std::fmt;
+use std::time::Duration;
+
+use rda_base::time::Mono;
+
+/// Commands allowed per window and connection.
+// discord: discord-api-docs developers/events/gateway.mdx, "Rate Limiting":
+// 120 gateway events per connection every 60 seconds.
+pub const COMMANDS_PER_WINDOW: u32 = 120;
+
+/// The length of the sliding window.
+pub const WINDOW: Duration = Duration::from_secs(60);
+
+/// The largest payload Discord accepts; a larger one closes the connection
+/// with a decode error.
+// discord: discord-api-docs developers/events/gateway.mdx, "Sending Events":
+// payloads must not exceed 4096 bytes.
+pub const MAX_PAYLOAD: usize = 4096;
+
+/// At most this many heartbeats are reserved, whatever interval the gateway
+/// sends, so a bogus tiny interval cannot starve every other command.
+const MAX_RESERVED_HEARTBEATS: u32 = 10;
+
+/// Slots kept back for IDENTIFY or RESUME.
+const SESSION_RESERVE: u32 = 1;
+
+/// Slots kept back as a margin.
+const MARGIN: u32 = 2;
+
+/// Who is sending, which decides how much of the window it may use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Sender {
+    /// A heartbeat: may use the whole window.
+    Heartbeat,
+    /// IDENTIFY or RESUME: everything except the heartbeat reserve.
+    Session,
+    /// Any other command: the rest.
+    User,
+}
+
+/// A command could not be sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CommandError {
+    /// The serialized command is larger than [`MAX_PAYLOAD`] bytes.
+    PayloadTooLarge {
+        /// Its size in bytes.
+        size: usize,
+    },
+    /// The sender's share of the window is used up until `retry_at`.
+    RateLimited {
+        /// When a slot frees up.
+        retry_at: Mono,
+    },
+}
+
+impl fmt::Display for CommandError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::PayloadTooLarge { size } => write!(
+                f,
+                "the gateway command is {size} bytes, more than Discord's limit of {MAX_PAYLOAD}; send less data per command"
+            ),
+            Self::RateLimited { .. } => f.write_str(
+                "too many gateway commands on this connection; at most 120 per minute are allowed",
+            ),
+        }
+    }
+}
+
+impl std::error::Error for CommandError {}
+
+/// Checks a serialized command against [`MAX_PAYLOAD`].
+///
+/// # Errors
+///
+/// [`CommandError::PayloadTooLarge`] when it is too large.
+pub fn check_size(payload: &[u8]) -> Result<(), CommandError> {
+    if payload.len() > MAX_PAYLOAD {
+        Err(CommandError::PayloadTooLarge {
+            size: payload.len(),
+        })
+    } else {
+        Ok(())
+    }
+}
+
+/// The send times of one connection's recent commands.
+#[derive(Clone, Debug)]
+pub struct Outbound {
+    sent: VecDeque<Mono>,
+    heartbeat_reserve: u32,
+}
+
+impl Outbound {
+    /// A limiter for a connection whose heartbeat interval is `interval`.
+    pub fn new(interval: Duration) -> Self {
+        Self {
+            sent: VecDeque::with_capacity(COMMANDS_PER_WINDOW as usize),
+            heartbeat_reserve: heartbeat_reserve(interval),
+        }
+    }
+
+    /// How many slots `sender` may use in a window.
+    pub fn share(&self, sender: Sender) -> u32 {
+        match sender {
+            Sender::Heartbeat => COMMANDS_PER_WINDOW,
+            Sender::Session => COMMANDS_PER_WINDOW - self.heartbeat_reserve,
+            Sender::User => COMMANDS_PER_WINDOW - self.heartbeat_reserve - SESSION_RESERVE - MARGIN,
+        }
+    }
+
+    /// Takes a slot for `sender` at `now`.
+    ///
+    /// # Errors
+    ///
+    /// [`CommandError::RateLimited`] when its share is used up.
+    pub fn try_acquire(&mut self, sender: Sender, now: Mono) -> Result<(), CommandError> {
+        while let Some(first) = self.sent.front() {
+            if now.saturating_duration_since(*first) >= WINDOW {
+                self.sent.pop_front();
+            } else {
+                break;
+            }
+        }
+        let share = self.share(sender) as usize;
+        if self.sent.len() >= share {
+            // The slot that frees up first for this share.
+            let index = self.sent.len() - share;
+            let retry_at = self.sent[index].saturating_add(WINDOW);
+            return Err(CommandError::RateLimited { retry_at });
+        }
+        self.sent.push_back(now);
+        Ok(())
+    }
+
+    /// Gives back the last slot taken, for a command whose write failed.
+    pub fn refund(&mut self) {
+        self.sent.pop_back();
+    }
+}
+
+fn heartbeat_reserve(interval: Duration) -> u32 {
+    let millis = interval.as_millis().max(1);
+    let per_window = WINDOW.as_millis().div_ceil(millis);
+    u32::try_from(per_window + 1)
+        .unwrap_or(u32::MAX)
+        .min(MAX_RESERVED_HEARTBEATS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(ms: u64) -> Mono {
+        Mono::from_nanos(ms * 1_000_000)
+    }
+
+    #[test]
+    fn shares_follow_the_heartbeat_interval() {
+        let limiter = Outbound::new(Duration::from_millis(41_250));
+        // ceil(60 / 41.25) + 1 = 3 heartbeats reserved.
+        assert_eq!(limiter.share(Sender::Session), 117);
+        assert_eq!(limiter.share(Sender::User), 114);
+        let tiny = Outbound::new(Duration::from_millis(1));
+        assert_eq!(
+            tiny.share(Sender::Session),
+            110,
+            "at most ten heartbeats are reserved"
+        );
+    }
+
+    #[test]
+    fn user_commands_cannot_take_the_reserved_slots() {
+        let mut limiter = Outbound::new(Duration::from_millis(41_250));
+        for i in 0..114 {
+            limiter.try_acquire(Sender::User, at(i)).unwrap();
+        }
+        assert_eq!(
+            limiter.try_acquire(Sender::User, at(200)),
+            Err(CommandError::RateLimited {
+                retry_at: at(60_000)
+            })
+        );
+        limiter.try_acquire(Sender::Session, at(201)).unwrap();
+        for _ in 0..5 {
+            limiter.try_acquire(Sender::Heartbeat, at(202)).unwrap();
+        }
+        assert!(
+            limiter.try_acquire(Sender::Heartbeat, at(203)).is_err(),
+            "120 in total"
+        );
+        // The first command leaves the window after 60 s.
+        limiter.try_acquire(Sender::Heartbeat, at(60_000)).unwrap();
+    }
+
+    #[test]
+    fn refunds_and_size_checks() {
+        let mut limiter = Outbound::new(Duration::from_secs(40));
+        limiter.try_acquire(Sender::User, at(0)).unwrap();
+        limiter.refund();
+        for i in 0..limiter.share(Sender::User) {
+            limiter.try_acquire(Sender::User, at(u64::from(i))).unwrap();
+        }
+        assert!(check_size(&[b'x'; MAX_PAYLOAD]).is_ok());
+        assert_eq!(
+            check_size(&[b'x'; MAX_PAYLOAD + 1]),
+            Err(CommandError::PayloadTooLarge {
+                size: MAX_PAYLOAD + 1
+            })
+        );
+    }
+}

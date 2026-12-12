@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-gateway`: the outgoing command limit (`shard::outbound`): 120 commands
+  per connection in any 60 seconds, with slots reserved for heartbeats and
+  for IDENTIFY/RESUME so user commands can never starve them, and a check of
+  the 4096-byte payload limit.
+
 - `rda-gateway`: the reconnect governor (`shard::governor`): full-jitter
   backoff from 1 s to 60 s, reset after a minute of stable connection;
   repeated failures escalate from resume to identify to a fatal stop, unknown

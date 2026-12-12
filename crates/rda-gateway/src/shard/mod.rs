@@ -6,4 +6,5 @@ pub mod close;
 pub mod compress;
 pub mod governor;
 pub mod heartbeat;
+pub mod outbound;
 pub mod peek;
