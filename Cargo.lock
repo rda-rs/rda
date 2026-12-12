@@ -1067,6 +1067,8 @@ dependencies = [
  "rda-model",
  "rda-rt",
  "rda-store",
+ "serde",
+ "serde_json",
  "zstd",
 ]
 

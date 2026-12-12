@@ -1,0 +1,626 @@
+//! The session state machine of one shard, without IO.
+//!
+//! The IO task feeds it what happens on the socket (opened, a frame arrived,
+//! closed) and the time; it answers with what to send, when to wake up and
+//! when the connection has to be replaced. Keeping the protocol here, apart
+//! from the socket, makes every rule testable with a fake clock.
+
+use std::time::Duration;
+
+use bytes::Bytes;
+use rda_base::time::Mono;
+use rda_model::gateway::Intents;
+use rda_model::secret::Token;
+use serde::Deserialize;
+
+use super::governor::Failure;
+use super::heartbeat::{Beat, Heartbeat, SeqCheck, Sequence};
+use super::outbound::{Outbound, Sender};
+use super::peek::Envelope;
+
+/// The gateway API version RDA speaks.
+pub const API_VERSION: u8 = 10;
+
+/// How long to wait for HELLO after the socket opened.
+const HELLO_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long to wait for READY after IDENTIFY.
+const READY_TIMEOUT: Duration = Duration::from_secs(15);
+/// After RESUME: how long the connection may stay completely silent.
+const RESUME_SILENCE: Duration = Duration::from_secs(15);
+
+/// A shard's position: its ID and the total shard count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ShardId {
+    /// The shard number, `0..total`.
+    pub number: u32,
+    /// The total number of shards.
+    pub total: u32,
+}
+
+/// What a session needs to identify.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct SessionConfig {
+    /// The bot token.
+    pub token: Token,
+    /// The shard this session belongs to.
+    pub shard: ShardId,
+    /// The gateway intents to request.
+    pub intents: Intents,
+    /// Member count above which a guild's offline members are not sent;
+    /// clamped to `50..=250`.
+    pub large_threshold: u16,
+}
+
+impl SessionConfig {
+    /// A configuration with the default large threshold (50).
+    pub fn new(token: Token, shard: ShardId, intents: Intents) -> Self {
+        Self {
+            token,
+            shard,
+            intents,
+            large_threshold: 50,
+        }
+    }
+}
+
+/// Where the connection stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Phase {
+    /// No socket.
+    Disconnected,
+    /// The socket is open; HELLO has not arrived.
+    AwaitingHello,
+    /// HELLO arrived and there is no session: waiting for the identify queue.
+    AwaitingIdentify,
+    /// IDENTIFY was sent; waiting for READY.
+    Identifying,
+    /// RESUME was sent; replayed events are arriving.
+    Resuming,
+    /// READY or RESUMED arrived.
+    Connected,
+}
+
+/// What the IO task has to do after a frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Step {
+    /// Nothing.
+    None,
+    /// Send this payload now (already counted in the command limit).
+    Send(Bytes),
+    /// Wait for the identify queue, then call [`Session::identify`].
+    Identify,
+    /// A dispatch for the pipeline.
+    Dispatch,
+    /// Replace the connection: close with `code` and report `failure` to the
+    /// governor.
+    Reconnect {
+        /// The close code to send.
+        code: u16,
+        /// What to tell the governor.
+        failure: Failure,
+    },
+}
+
+/// A frame that does not follow the protocol (missing or broken `d`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProtocolError(&'static str);
+
+impl std::fmt::Display for ProtocolError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the gateway sent an invalid {} payload", self.0)
+    }
+}
+
+impl std::error::Error for ProtocolError {}
+
+/// A session that can be resumed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Resumable {
+    id: String,
+    url: Option<String>,
+}
+
+/// The session state of one shard.
+#[derive(Debug)]
+pub struct Session {
+    config: SessionConfig,
+    phase: Phase,
+    resumable: Option<Resumable>,
+    seq: Sequence,
+    heartbeat: Option<Heartbeat>,
+    outbound: Option<Outbound>,
+    /// When the current phase times out.
+    deadline: Option<Mono>,
+}
+
+impl Session {
+    /// A session that has never connected.
+    pub fn new(config: SessionConfig) -> Self {
+        Self {
+            config,
+            phase: Phase::Disconnected,
+            resumable: None,
+            seq: Sequence::default(),
+            heartbeat: None,
+            outbound: None,
+            deadline: None,
+        }
+    }
+
+    /// Where the connection stands.
+    pub fn phase(&self) -> Phase {
+        self.phase
+    }
+
+    /// Whether a session to resume exists.
+    pub fn can_resume(&self) -> bool {
+        self.resumable.is_some() && self.seq.last().is_some()
+    }
+
+    /// The last received sequence number.
+    pub fn sequence(&self) -> Option<u64> {
+        self.seq.last()
+    }
+
+    /// The heartbeat round trip, once measured on this connection.
+    pub fn latency(&self) -> Option<Duration> {
+        self.heartbeat.as_ref().and_then(Heartbeat::latency)
+    }
+
+    /// The URL to connect to: the session's resume URL when resuming, `base`
+    /// otherwise, with the version, encoding and `compress` query appended.
+    pub fn url(&self, base: &str, compress: Option<&str>) -> String {
+        let host = match &self.resumable {
+            Some(Resumable { url: Some(url), .. }) if self.can_resume() => url.as_str(),
+            _ => base,
+        };
+        let mut url = format!(
+            "{}/?v={API_VERSION}&encoding=json",
+            host.trim_end_matches('/')
+        );
+        if let Some(compress) = compress {
+            url.push_str("&compress=");
+            url.push_str(compress);
+        }
+        url
+    }
+
+    /// The socket opened at `now`.
+    pub fn on_open(&mut self, now: Mono) {
+        self.phase = Phase::AwaitingHello;
+        self.heartbeat = None;
+        self.outbound = None;
+        self.deadline = Some(now.saturating_add(HELLO_TIMEOUT));
+    }
+
+    /// The connection ended with `failure`. Updates what survives it and
+    /// returns whether a session to resume remains.
+    pub fn on_close(&mut self, failure: Failure) -> bool {
+        self.phase = Phase::Disconnected;
+        self.heartbeat = None;
+        self.outbound = None;
+        self.deadline = None;
+        let ends_session = match failure {
+            Failure::InvalidSession { resumable } => !resumable,
+            Failure::Closed(Some(code)) => {
+                matches!(code, 4007 | 4009)
+                    || (code == 4003 && !self.can_resume())
+                    || (4010..=4014).contains(&code)
+                    || code == 4004
+            }
+            _ => false,
+        };
+        if ends_session {
+            self.resumable = None;
+            self.seq.reset();
+        } else if failure == Failure::Connect
+            && let Some(resumable) = &mut self.resumable
+        {
+            // The resume host may be the problem: retry against the base URL.
+            resumable.url = None;
+        }
+        self.can_resume()
+    }
+
+    /// Handles one gateway frame. `raw` is the whole frame, `envelope` its
+    /// peeked envelope; `jitter` in `[0, 1)` places the first heartbeat.
+    ///
+    /// # Errors
+    ///
+    /// [`ProtocolError`] when a control payload's `d` is unusable; the
+    /// connection should then be replaced.
+    pub fn on_frame(
+        &mut self,
+        raw: &[u8],
+        envelope: &Envelope,
+        now: Mono,
+        jitter: f64,
+    ) -> Result<Step, ProtocolError> {
+        if let Some(heartbeat) = &mut self.heartbeat {
+            heartbeat.on_frame();
+        }
+        if self.phase == Phase::Resuming {
+            self.deadline = Some(now.saturating_add(RESUME_SILENCE));
+        }
+        // discord: discord-api-docs developers/topics/opcodes-and-status-codes.mdx,
+        // "Gateway Opcodes".
+        match envelope.op {
+            0 => Ok(self.on_dispatch(raw, envelope)),
+            1 => Ok(self.heartbeat_payload(now).map_or(Step::None, Step::Send)),
+            7 => Ok(Step::Reconnect {
+                code: 4000,
+                failure: Failure::Reconnect,
+            }),
+            9 => {
+                let resumable = envelope.data(raw) == Some(b"true".as_slice());
+                Ok(Step::Reconnect {
+                    code: if resumable { 4000 } else { 1000 },
+                    failure: Failure::InvalidSession { resumable },
+                })
+            }
+            10 => self.on_hello(raw, envelope, now, jitter),
+            11 => {
+                if let Some(heartbeat) = &mut self.heartbeat {
+                    heartbeat.on_ack(now);
+                }
+                Ok(Step::None)
+            }
+            _ => Ok(Step::None),
+        }
+    }
+
+    fn on_hello(
+        &mut self,
+        raw: &[u8],
+        envelope: &Envelope,
+        now: Mono,
+        jitter: f64,
+    ) -> Result<Step, ProtocolError> {
+        #[derive(Deserialize)]
+        struct Hello {
+            heartbeat_interval: u64,
+        }
+        let hello: Hello = envelope
+            .data(raw)
+            .and_then(|d| serde_json::from_slice(d).ok())
+            .ok_or(ProtocolError("HELLO"))?;
+        let interval = Duration::from_millis(hello.heartbeat_interval.max(1));
+        self.heartbeat = Some(Heartbeat::new(interval, now, jitter));
+        self.outbound = Some(Outbound::new(interval));
+        if self.can_resume() {
+            self.phase = Phase::Resuming;
+            self.deadline = Some(now.saturating_add(RESUME_SILENCE));
+            Ok(self.resume_payload(now).map_or(Step::None, Step::Send))
+        } else {
+            self.phase = Phase::AwaitingIdentify;
+            self.deadline = None;
+            Ok(Step::Identify)
+        }
+    }
+
+    fn on_dispatch(&mut self, raw: &[u8], envelope: &Envelope) -> Step {
+        if let Some(seq) = envelope.seq
+            && self.seq.observe(seq) == SeqCheck::Duplicate
+        {
+            return Step::None;
+        }
+        match envelope.event_name(raw) {
+            Some(b"READY") => {
+                #[derive(Deserialize)]
+                struct Ready {
+                    session_id: String,
+                    resume_gateway_url: String,
+                }
+                if let Some(ready) = envelope
+                    .data(raw)
+                    .and_then(|d| serde_json::from_slice::<Ready>(d).ok())
+                {
+                    self.resumable = Some(Resumable {
+                        id: ready.session_id,
+                        url: Some(ready.resume_gateway_url),
+                    });
+                }
+                self.phase = Phase::Connected;
+                self.deadline = None;
+            }
+            Some(b"RESUMED") => {
+                self.phase = Phase::Connected;
+                self.deadline = None;
+            }
+            _ => {}
+        }
+        Step::Dispatch
+    }
+
+    /// The IDENTIFY payload, once the identify queue let this shard through
+    /// at `now`. `None` while no connection waits for it.
+    pub fn identify(&mut self, now: Mono) -> Option<Bytes> {
+        if self.phase != Phase::AwaitingIdentify {
+            return None;
+        }
+        self.seq.reset();
+        self.resumable = None;
+        self.outbound
+            .as_mut()?
+            .try_acquire(Sender::Session, now)
+            .ok()?;
+        self.phase = Phase::Identifying;
+        self.deadline = Some(now.saturating_add(READY_TIMEOUT));
+        let ShardId { number, total } = self.config.shard;
+        // discord: discord-api-docs developers/events/gateway-events.mdx,
+        // "Identify" and "Identify Connection Properties".
+        let payload = serde_json::json!({
+            "op": 2,
+            "d": {
+                "token": self.config.token.expose_secret(),
+                "properties": { "os": std::env::consts::OS, "browser": "rda", "device": "rda" },
+                "compress": false,
+                "large_threshold": self.config.large_threshold.clamp(50, 250),
+                "shard": [number, total],
+                "intents": self.config.intents.bits(),
+            }
+        });
+        Some(Bytes::from(payload.to_string()))
+    }
+
+    fn resume_payload(&mut self, now: Mono) -> Option<Bytes> {
+        let (Some(resumable), Some(seq)) = (&self.resumable, self.seq.last()) else {
+            return None;
+        };
+        self.outbound
+            .as_mut()?
+            .try_acquire(Sender::Session, now)
+            .ok()?;
+        let payload = serde_json::json!({
+            "op": 6,
+            "d": {
+                "token": self.config.token.expose_secret(),
+                "session_id": resumable.id,
+                "seq": seq,
+            }
+        });
+        Some(Bytes::from(payload.to_string()))
+    }
+
+    /// A heartbeat (scheduled or asked for with op 1) carrying the last
+    /// received sequence number, `null` before the first dispatch.
+    fn heartbeat_payload(&mut self, now: Mono) -> Option<Bytes> {
+        self.outbound
+            .as_mut()?
+            .try_acquire(Sender::Heartbeat, now)
+            .ok()?;
+        let d = self
+            .seq
+            .last()
+            .map_or_else(|| "null".to_owned(), |seq| seq.to_string());
+        Some(Bytes::from(format!(r#"{{"op":1,"d":{d}}}"#)))
+    }
+
+    /// When [`poll`](Self::poll) next has something to do.
+    pub fn next_wake(&self) -> Option<Mono> {
+        let beat = self.heartbeat.as_ref().map(Heartbeat::due);
+        match (beat, self.deadline) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// Runs the timers at `now`: a phase timeout, a due heartbeat or a
+    /// zombie connection.
+    pub fn poll(&mut self, now: Mono) -> Step {
+        if let Some(deadline) = self.deadline
+            && now >= deadline
+        {
+            self.deadline = None;
+            let failure = if self.phase == Phase::Resuming {
+                Failure::Zombie
+            } else {
+                Failure::Connect
+            };
+            return Step::Reconnect {
+                code: 4000,
+                failure,
+            };
+        }
+        let Some(heartbeat) = &mut self.heartbeat else {
+            return Step::None;
+        };
+        match heartbeat.poll(now) {
+            Beat::Wait => Step::None,
+            Beat::Zombie => Step::Reconnect {
+                code: 4000,
+                failure: Failure::Zombie,
+            },
+            Beat::Send => self.heartbeat_payload(now).map_or(Step::None, Step::Send),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::peek::peek;
+    use super::*;
+
+    fn at(ms: u64) -> Mono {
+        Mono::from_nanos(ms * 1_000_000)
+    }
+
+    fn session() -> Session {
+        let token = Token::new("abc.def").unwrap();
+        Session::new(SessionConfig::new(
+            token,
+            ShardId {
+                number: 1,
+                total: 4,
+            },
+            Intents::GUILDS,
+        ))
+    }
+
+    fn feed(session: &mut Session, frame: &str, now: Mono) -> Step {
+        let envelope = peek(frame.as_bytes()).unwrap();
+        session
+            .on_frame(frame.as_bytes(), &envelope, now, 0.0)
+            .unwrap()
+    }
+
+    fn text(step: &Step) -> String {
+        match step {
+            Step::Send(bytes) => String::from_utf8(bytes.to_vec()).unwrap(),
+            other => panic!("expected a send, got {other:?}"),
+        }
+    }
+
+    const HELLO: &str = r#"{"op":10,"s":null,"t":null,"d":{"heartbeat_interval":1000}}"#;
+    const READY: &str = r#"{"op":0,"s":1,"t":"READY","d":{"session_id":"sess","resume_gateway_url":"wss://resume.example","guilds":[]}}"#;
+
+    #[test]
+    fn identify_then_ready_then_resume_after_a_drop() {
+        let mut session = session();
+        assert_eq!(
+            session.url("wss://gateway.example/", Some("zlib-stream")),
+            "wss://gateway.example/?v=10&encoding=json&compress=zlib-stream"
+        );
+        session.on_open(at(0));
+        assert_eq!(feed(&mut session, HELLO, at(10)), Step::Identify);
+        let identify = String::from_utf8(session.identify(at(20)).unwrap().to_vec()).unwrap();
+        assert!(
+            identify.contains(r#""shard":[1,4]"#) && identify.contains(r#""token":"abc.def""#),
+            "{identify}"
+        );
+        assert_eq!(feed(&mut session, READY, at(30)), Step::Dispatch);
+        assert_eq!(session.phase(), Phase::Connected);
+        assert_eq!(text(&session.poll(at(1000))), r#"{"op":1,"d":1}"#);
+
+        assert!(
+            session.on_close(Failure::Closed(None)),
+            "a drop keeps the session"
+        );
+        assert_eq!(
+            session.url("wss://gateway.example", None),
+            "wss://resume.example/?v=10&encoding=json"
+        );
+        session.on_open(at(2000));
+        let resume = text(&feed(&mut session, HELLO, at(2010)));
+        assert!(
+            resume.contains(r#""op":6"#)
+                && resume.contains(r#""session_id":"sess""#)
+                && resume.contains(r#""seq":1"#),
+            "{resume}"
+        );
+        assert_eq!(session.phase(), Phase::Resuming);
+        feed(
+            &mut session,
+            r#"{"op":0,"s":2,"t":"RESUMED","d":{}}"#,
+            at(2020),
+        );
+        assert_eq!(session.phase(), Phase::Connected);
+    }
+
+    #[test]
+    fn invalid_sessions_and_session_ending_codes_forget_the_session() {
+        let mut session = session();
+        session.on_open(at(0));
+        feed(&mut session, HELLO, at(0));
+        session.identify(at(0)).unwrap();
+        feed(&mut session, READY, at(0));
+        assert_eq!(
+            feed(&mut session, r#"{"op":9,"d":false}"#, at(1)),
+            Step::Reconnect {
+                code: 1000,
+                failure: Failure::InvalidSession { resumable: false }
+            }
+        );
+        assert!(!session.on_close(Failure::InvalidSession { resumable: false }));
+        assert_eq!(session.sequence(), None);
+
+        let mut session = self::session();
+        session.on_open(at(0));
+        feed(&mut session, HELLO, at(0));
+        session.identify(at(0)).unwrap();
+        feed(&mut session, READY, at(0));
+        assert!(!session.on_close(Failure::Closed(Some(4009))));
+    }
+
+    #[test]
+    fn connect_failures_drop_only_the_resume_url() {
+        let mut session = session();
+        session.on_open(at(0));
+        feed(&mut session, HELLO, at(0));
+        session.identify(at(0)).unwrap();
+        feed(&mut session, READY, at(0));
+        assert!(session.on_close(Failure::Connect));
+        assert_eq!(
+            session.url("wss://gateway.example", None),
+            "wss://gateway.example/?v=10&encoding=json"
+        );
+    }
+
+    #[test]
+    fn timeouts_and_zombies() {
+        let mut session = session();
+        session.on_open(at(0));
+        assert_eq!(session.next_wake(), Some(at(20_000)));
+        assert_eq!(
+            session.poll(at(20_000)),
+            Step::Reconnect {
+                code: 4000,
+                failure: Failure::Connect
+            },
+            "no HELLO"
+        );
+
+        session.on_open(at(0));
+        feed(&mut session, HELLO, at(0));
+        session.identify(at(0)).unwrap();
+        // The first heartbeat is due at once (jitter 0); READY never comes.
+        assert_eq!(text(&session.poll(at(0))), r#"{"op":1,"d":null}"#);
+        assert_eq!(
+            session.poll(at(1000)),
+            Step::Reconnect {
+                code: 4000,
+                failure: Failure::Zombie
+            }
+        );
+
+        let mut session = self::session();
+        session.on_open(at(0));
+        feed(&mut session, HELLO, at(0));
+        session.identify(at(0)).unwrap();
+        assert_eq!(
+            session.poll(at(15_000)),
+            Step::Reconnect {
+                code: 4000,
+                failure: Failure::Connect
+            },
+            "no READY"
+        );
+    }
+
+    #[test]
+    fn duplicates_are_dropped_and_op_1_is_answered() {
+        let mut session = session();
+        session.on_open(at(0));
+        feed(&mut session, HELLO, at(0));
+        session.identify(at(0)).unwrap();
+        feed(&mut session, READY, at(0));
+        assert_eq!(
+            feed(&mut session, r#"{"op":0,"s":1,"t":"X","d":{}}"#, at(1)),
+            Step::None
+        );
+        assert_eq!(
+            text(&feed(&mut session, r#"{"op":1,"d":null}"#, at(2))),
+            r#"{"op":1,"d":1}"#
+        );
+        assert_eq!(
+            feed(&mut session, r#"{"op":7,"d":null}"#, at(3)),
+            Step::Reconnect {
+                code: 4000,
+                failure: Failure::Reconnect
+            }
+        );
+    }
+}

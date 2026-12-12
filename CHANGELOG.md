@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-gateway`: the session state machine (`shard::session`): HELLO,
+  IDENTIFY and RESUME, READY/RESUMED, opcodes 1, 7, 9 and 11, the HELLO,
+  READY and resume-silence timeouts, and which failures keep or end the
+  session.
+
 - `rda-gateway`: the outgoing command limit (`shard::outbound`): 120 commands
   per connection in any 60 seconds, with slots reserved for heartbeats and
   for IDENTIFY/RESUME so user commands can never starve them, and a check of

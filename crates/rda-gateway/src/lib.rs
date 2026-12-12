@@ -1,7 +1,9 @@
 //! The Discord gateway client: shard connections and sessions, identify pacing, compression, the event processing pipeline and the internal waiter registry.
 //!
-//! This crate is part of RDA and is in early development. So far it has
-//! [`shard::peek`], the scanner that reads a gateway message's envelope.
+//! This crate is part of RDA and is in early development. So far it has the
+//! IO-free building blocks of a shard in [`shard`]: the envelope scanner,
+//! transport decompression, heartbeat, the session state machine, the
+//! reconnect governor and the outgoing command limit.
 
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.
