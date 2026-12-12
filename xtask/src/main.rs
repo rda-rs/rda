@@ -6,12 +6,13 @@
 //!
 //! | Task | What it does |
 //! |---|---|
-//! | `check-layers` | Verifies the crate dependency rules (see `layers.rs`) |
+//! | `check-layers` | Verifies the crate dependency rules (see `layers.rs`) and the layer order inside `rda-model` (see `model_layers.rs`) |
 
 // A command-line tool reports its results on the terminal.
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
 mod layers;
+mod model_layers;
 
 use std::process::{Command, ExitCode};
 
@@ -19,7 +20,7 @@ const USAGE: &str = "\
 usage: cargo xtask <task>
 
 tasks:
-  check-layers   verify the crate dependency rules of the workspace";
+  check-layers   verify the crate dependency rules and the rda-model layer order";
 
 fn main() -> ExitCode {
     let task = std::env::args().nth(1);
@@ -63,6 +64,11 @@ fn check_layers() -> Result<Vec<String>, String> {
     let packages = layers::parse_metadata(&metadata)?;
     let mut violations = layers::check(&packages);
     violations.extend(layers::check_runtime_free(&cargo)?);
+    let model_src = metadata["workspace_root"]
+        .as_str()
+        .map(|root| std::path::Path::new(root).join("crates/rda-model/src"))
+        .ok_or("`cargo metadata` has no workspace root")?;
+    violations.extend(model_layers::check_model(&model_src)?);
     Ok(violations)
 }
 

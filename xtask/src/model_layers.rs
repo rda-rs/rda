@@ -1,0 +1,193 @@
+//! The layer order inside `rda-model`.
+//!
+//! `rda-model` is one crate, but its modules keep a layer order so the crate
+//! can later be split into smaller crates without breaking anything:
+//!
+//! 1. **Core:** hand-written primitives (`id`, `str`, `timestamp`, ...).
+//! 2. **Base:** the central entities and everything they reach (`user`,
+//!    `guild`, `channel`, `message`, `component`, `interaction`,
+//!    `application`). Base modules may use each other.
+//! 3. **Domain groups:** independent areas that use only core and base
+//!    (`automod`, `scheduled_event`, ...). A domain group never uses another
+//!    domain group.
+//! 4. **Glue:** modules that combine domain groups (`audit_log`, `invite`).
+//!
+//! A module may use modules of lower layers; core and base modules may also
+//! use modules of their own layer. The check scans each source file for
+//! `crate::<module>` paths, which is how generated code refers to every type.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+/// A layer of the model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Layer {
+    Core,
+    Base,
+    Domain,
+    Glue,
+}
+
+/// Every module of `rda-model` and its layer. A new module must be added here.
+pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
+    ("de", Layer::Core),
+    ("id", Layer::Core),
+    ("image_hash", Layer::Core),
+    ("json", Layer::Core),
+    ("permissions", Layer::Core),
+    ("raw", Layer::Core),
+    ("secret", Layer::Core),
+    ("str", Layer::Core),
+    ("timestamp", Layer::Core),
+    ("unknown", Layer::Core),
+    ("application", Layer::Base),
+    ("channel", Layer::Base),
+    ("component", Layer::Base),
+    ("guild", Layer::Base),
+    ("interaction", Layer::Base),
+    ("message", Layer::Base),
+    ("user", Layer::Base),
+    ("automod", Layer::Domain),
+    ("gateway", Layer::Domain),
+    ("lobby", Layer::Domain),
+    ("monetization", Layer::Domain),
+    ("oauth", Layer::Domain),
+    ("scheduled_event", Layer::Domain),
+    ("voice", Layer::Domain),
+    ("webhook", Layer::Domain),
+    ("audit_log", Layer::Glue),
+    ("invite", Layer::Glue),
+];
+
+/// Files that tie the crate together and may use every module.
+const CRATE_GLUE: &[&str] = &["lib", "generated/mod", "generated/from_json"];
+
+fn layer_of(module: &str) -> Option<Layer> {
+    MODEL_LAYERS
+        .iter()
+        .find(|(name, _)| *name == module)
+        .map(|(_, layer)| *layer)
+}
+
+/// The modules a source file refers to through `crate::<module>` paths.
+pub(crate) fn referenced_modules(source: &str) -> BTreeSet<String> {
+    source
+        .match_indices("crate::")
+        .map(|(index, prefix)| {
+            source[index + prefix.len()..]
+                .chars()
+                .take_while(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '_')
+                .collect::<String>()
+        })
+        .filter(|module| !module.is_empty() && module != "generated")
+        .collect()
+}
+
+/// Checks one module's references against the layer order. `module` is the
+/// module the file belongs to.
+pub(crate) fn check_module(module: &str, source: &str) -> Vec<String> {
+    let Some(layer) = layer_of(module) else {
+        return vec![format!(
+            "rda-model module `{module}` has no layer; add it to MODEL_LAYERS in xtask"
+        )];
+    };
+    referenced_modules(source)
+        .into_iter()
+        .filter_map(|target| {
+            let Some(target_layer) = layer_of(&target) else {
+                return Some(format!(
+                    "rda-model `{module}` refers to unknown module `{target}`"
+                ));
+            };
+            let allowed = target == module
+                || target_layer < layer
+                || (target_layer == layer && matches!(layer, Layer::Core | Layer::Base));
+            (!allowed).then(|| {
+                format!(
+                    "rda-model `{module}` ({layer:?}) must not use `{target}` ({target_layer:?}); \
+                     move the type to a lower module or this one to a higher layer"
+                )
+            })
+        })
+        .collect()
+}
+
+/// Checks every source file of the crate at `src`.
+pub(crate) fn check_model(src: &Path) -> Result<Vec<String>, String> {
+    let mut violations = Vec::new();
+    for directory in [src.to_path_buf(), src.join("generated"), src.join("raw")] {
+        let entries =
+            std::fs::read_dir(&directory).map_err(|e| format!("{}: {e}", directory.display()))?;
+        for entry in entries {
+            let path = entry
+                .map_err(|e| format!("{}: {e}", directory.display()))?
+                .path();
+            if path.extension().is_none_or(|ext| ext != "rs") {
+                continue;
+            }
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
+            let parent = directory
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
+            // `raw/` is one module; generated files share their domain's name.
+            let (module, key) = match parent {
+                "raw" => ("raw".to_owned(), "raw".to_owned()),
+                "generated" => (stem.to_owned(), format!("generated/{stem}")),
+                _ => (stem.to_owned(), stem.to_owned()),
+            };
+            if CRATE_GLUE.contains(&key.as_str()) {
+                continue;
+            }
+            let source =
+                std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            violations.extend(check_module(&module, &source));
+        }
+    }
+    violations.sort();
+    violations.dedup();
+    Ok(violations)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_module_paths() {
+        let source = "use crate::str::Str; fn f(x: crate::id::Id<crate::id::marker::UserMarker>) {} crate::generated::x";
+        let modules: Vec<String> = referenced_modules(source).into_iter().collect();
+        assert_eq!(modules, ["id", "str"]);
+    }
+
+    #[test]
+    fn lower_and_same_base_layer_are_allowed() {
+        assert!(
+            check_module(
+                "message",
+                "crate::str::Str crate::user::User crate::message::X"
+            )
+            .is_empty()
+        );
+        assert!(check_module("automod", "crate::user::User").is_empty());
+        assert!(check_module("invite", "crate::scheduled_event::ScheduledEvent").is_empty());
+    }
+
+    #[test]
+    fn upward_and_cross_domain_uses_are_reported() {
+        let violations = check_module("guild", "crate::automod::Rule");
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert!(violations[0].contains("must not use `automod`"));
+        assert_eq!(check_module("automod", "crate::webhook::Webhook").len(), 1);
+        assert_eq!(check_module("str", "crate::user::User").len(), 1);
+    }
+
+    #[test]
+    fn unknown_modules_are_reported() {
+        assert_eq!(check_module("new_area", "").len(), 1);
+        assert_eq!(check_module("user", "crate::mystery::X").len(), 1);
+    }
+}
