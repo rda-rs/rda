@@ -26,3 +26,7 @@ All crates in the workspace share one version and one changelog.
 - `rda-model`: `Str`, a compact immutable string that stores short values
   inline, and `ImageHash`, which stores standard CDN hashes in 16 bytes and
   keeps any other value verbatim instead of failing to parse.
+- `rda-model`: `Secret<T>` and the bot `Token`, with a redacted `Debug`, no
+  `Display` or `Serialize`, constant-time equality and zeroing on drop.
+  `Token::new` trims whitespace and a pasted `Bot ` prefix and explains
+  what is wrong with an invalid token without echoing it.

@@ -16,6 +16,8 @@ bitflags = { workspace = true }
 compact_str = { workspace = true }
 rda-base = { workspace = true }
 serde_core = { workspace = true }
+subtle = { workspace = true }
+zeroize = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
