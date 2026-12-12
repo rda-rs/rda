@@ -1584,4 +1584,275 @@ impl DispatchEvent {
             Self::WebhooksUpdate(payload) => Key::Guild(payload.guild_id.cast()),
         }
     }
+    /// The guild the event belongs to, if it belongs to one and the
+    /// payload says which (a message in a DM has none).
+    pub fn guild_id(&self) -> Option<crate::id::GuildId> {
+        match self {
+            Self::ApplicationCommandPermissionsUpdate(payload) => {
+                Some(payload.guild_id.cast())
+            }
+            Self::AutoModerationActionExecution(payload) => Some(payload.guild_id.cast()),
+            Self::AutoModerationRuleCreate(payload) => {
+                match &**payload {
+                    crate::automod::AutoModerationRule::DefaultKeywordList(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::automod::AutoModerationRule::Keyword(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::automod::AutoModerationRule::MlSpam(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::automod::AutoModerationRule::MentionSpam(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::automod::AutoModerationRule::UserProfile(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::automod::AutoModerationRule::Unknown { raw, .. } => {
+                        crate::gateway::raw_id(raw, "guild_id")
+                    }
+                }
+            }
+            Self::AutoModerationRuleDelete(payload) => {
+                match &**payload {
+                    crate::automod::AutoModerationRule::DefaultKeywordList(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::automod::AutoModerationRule::Keyword(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::automod::AutoModerationRule::MlSpam(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::automod::AutoModerationRule::MentionSpam(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::automod::AutoModerationRule::UserProfile(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::automod::AutoModerationRule::Unknown { raw, .. } => {
+                        crate::gateway::raw_id(raw, "guild_id")
+                    }
+                }
+            }
+            Self::AutoModerationRuleUpdate(payload) => {
+                match &**payload {
+                    crate::automod::AutoModerationRule::DefaultKeywordList(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::automod::AutoModerationRule::Keyword(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::automod::AutoModerationRule::MlSpam(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::automod::AutoModerationRule::MentionSpam(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::automod::AutoModerationRule::UserProfile(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::automod::AutoModerationRule::Unknown { raw, .. } => {
+                        crate::gateway::raw_id(raw, "guild_id")
+                    }
+                }
+            }
+            Self::ChannelCreate(payload) => {
+                match &**payload {
+                    crate::channel::Channel::Guild(value) => Some(value.guild_id.cast()),
+                    crate::channel::Channel::Dm(_) => None,
+                    crate::channel::Channel::GroupDm(_) => None,
+                    crate::channel::Channel::Thread(value) => Some(value.guild_id.cast()),
+                    crate::channel::Channel::Unknown { raw, .. } => {
+                        crate::gateway::raw_id(raw, "guild_id")
+                    }
+                }
+            }
+            Self::ChannelDelete(payload) => {
+                match &**payload {
+                    crate::channel::Channel::Guild(value) => Some(value.guild_id.cast()),
+                    crate::channel::Channel::Dm(_) => None,
+                    crate::channel::Channel::GroupDm(_) => None,
+                    crate::channel::Channel::Thread(value) => Some(value.guild_id.cast()),
+                    crate::channel::Channel::Unknown { raw, .. } => {
+                        crate::gateway::raw_id(raw, "guild_id")
+                    }
+                }
+            }
+            Self::ChannelInfo(payload) => Some(payload.guild_id.cast()),
+            Self::ChannelPinsUpdate(payload) => payload.guild_id.map(crate::id::Id::cast),
+            Self::ChannelUpdate(payload) => {
+                match &**payload {
+                    crate::channel::Channel::Guild(value) => Some(value.guild_id.cast()),
+                    crate::channel::Channel::Dm(_) => None,
+                    crate::channel::Channel::GroupDm(_) => None,
+                    crate::channel::Channel::Thread(value) => Some(value.guild_id.cast()),
+                    crate::channel::Channel::Unknown { raw, .. } => {
+                        crate::gateway::raw_id(raw, "guild_id")
+                    }
+                }
+            }
+            Self::EntitlementCreate(payload) => payload.guild_id.map(crate::id::Id::cast),
+            Self::EntitlementDelete(payload) => payload.guild_id.map(crate::id::Id::cast),
+            Self::EntitlementUpdate(payload) => payload.guild_id.map(crate::id::Id::cast),
+            Self::GuildAuditLogEntryCreate(payload) => Some(payload.guild_id.cast()),
+            Self::GuildBanAdd(payload) => Some(payload.guild_id.cast()),
+            Self::GuildBanRemove(payload) => Some(payload.guild_id.cast()),
+            Self::GuildCreate(payload) => Some(payload.id().cast()),
+            Self::GuildDelete(payload) => Some(payload.id.cast()),
+            Self::GuildEmojisUpdate(payload) => Some(payload.guild_id.cast()),
+            Self::GuildIntegrationsUpdate(payload) => Some(payload.guild_id.cast()),
+            Self::GuildMembersChunk(payload) => Some(payload.guild_id.cast()),
+            Self::GuildMemberAdd(payload) => Some(payload.guild_id.cast()),
+            Self::GuildMemberRemove(payload) => Some(payload.guild_id.cast()),
+            Self::GuildMemberUpdate(payload) => Some(payload.guild_id.cast()),
+            Self::GuildRoleCreate(payload) => Some(payload.guild_id.cast()),
+            Self::GuildRoleDelete(payload) => Some(payload.guild_id.cast()),
+            Self::GuildRoleUpdate(payload) => Some(payload.guild_id.cast()),
+            Self::GuildScheduledEventCreate(payload) => {
+                match &**payload {
+                    crate::scheduled_event::AnyScheduledEvent::External(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::scheduled_event::AnyScheduledEvent::StageInstance(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::scheduled_event::AnyScheduledEvent::Voice(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::scheduled_event::AnyScheduledEvent::Unknown { raw, .. } => {
+                        crate::gateway::raw_id(raw, "guild_id")
+                    }
+                }
+            }
+            Self::GuildScheduledEventDelete(payload) => {
+                match &**payload {
+                    crate::scheduled_event::AnyScheduledEvent::External(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::scheduled_event::AnyScheduledEvent::StageInstance(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::scheduled_event::AnyScheduledEvent::Voice(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::scheduled_event::AnyScheduledEvent::Unknown { raw, .. } => {
+                        crate::gateway::raw_id(raw, "guild_id")
+                    }
+                }
+            }
+            Self::GuildScheduledEventUpdate(payload) => {
+                match &**payload {
+                    crate::scheduled_event::AnyScheduledEvent::External(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::scheduled_event::AnyScheduledEvent::StageInstance(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::scheduled_event::AnyScheduledEvent::Voice(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::scheduled_event::AnyScheduledEvent::Unknown { raw, .. } => {
+                        crate::gateway::raw_id(raw, "guild_id")
+                    }
+                }
+            }
+            Self::GuildScheduledEventUserAdd(payload) => Some(payload.guild_id.cast()),
+            Self::GuildScheduledEventUserRemove(payload) => Some(payload.guild_id.cast()),
+            Self::GuildSoundboardSoundsUpdate(payload) => Some(payload.guild_id.cast()),
+            Self::GuildSoundboardSoundCreate(payload) => {
+                payload.guild_id.map(crate::id::Id::cast)
+            }
+            Self::GuildSoundboardSoundDelete(payload) => Some(payload.guild_id.cast()),
+            Self::GuildSoundboardSoundUpdate(payload) => {
+                payload.guild_id.map(crate::id::Id::cast)
+            }
+            Self::GuildStickersUpdate(payload) => Some(payload.guild_id.cast()),
+            Self::GuildUpdate(payload) => Some(payload.id.cast()),
+            Self::IntegrationCreate(payload) => {
+                match &**payload {
+                    crate::gateway::GatewayIntegration::Discord(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::gateway::GatewayIntegration::ExternalConnection(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::gateway::GatewayIntegration::GuildSubscription(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::gateway::GatewayIntegration::Unknown { raw, .. } => {
+                        crate::gateway::raw_id(raw, "guild_id")
+                    }
+                }
+            }
+            Self::IntegrationDelete(payload) => Some(payload.guild_id.cast()),
+            Self::IntegrationUpdate(payload) => {
+                match &**payload {
+                    crate::gateway::GatewayIntegration::Discord(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::gateway::GatewayIntegration::ExternalConnection(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::gateway::GatewayIntegration::GuildSubscription(value) => {
+                        Some(value.guild_id.cast())
+                    }
+                    crate::gateway::GatewayIntegration::Unknown { raw, .. } => {
+                        crate::gateway::raw_id(raw, "guild_id")
+                    }
+                }
+            }
+            Self::InteractionCreate(_) => None,
+            Self::InviteCreate(payload) => payload.guild_id.map(crate::id::Id::cast),
+            Self::InviteDelete(payload) => payload.guild_id.map(crate::id::Id::cast),
+            Self::MessageCreate(payload) => payload.guild_id.map(crate::id::Id::cast),
+            Self::MessageDelete(payload) => payload.guild_id.map(crate::id::Id::cast),
+            Self::MessageDeleteBulk(payload) => payload.guild_id.map(crate::id::Id::cast),
+            Self::MessagePollVoteAdd(payload) => {
+                payload.guild_id.map(crate::id::Id::cast)
+            }
+            Self::MessagePollVoteRemove(payload) => {
+                payload.guild_id.map(crate::id::Id::cast)
+            }
+            Self::MessageReactionAdd(payload) => {
+                payload.guild_id.map(crate::id::Id::cast)
+            }
+            Self::MessageReactionRemove(payload) => {
+                payload.guild_id.map(crate::id::Id::cast)
+            }
+            Self::MessageReactionRemoveAll(payload) => {
+                payload.guild_id.map(crate::id::Id::cast)
+            }
+            Self::MessageReactionRemoveEmoji(payload) => {
+                payload.guild_id.map(crate::id::Id::cast)
+            }
+            Self::MessageUpdate(payload) => payload.guild_id.map(crate::id::Id::cast),
+            Self::PresenceUpdate(payload) => payload.guild_id.map(crate::id::Id::cast),
+            Self::RateLimited(_) => None,
+            Self::Ready(_) => None,
+            Self::Resumed => None,
+            Self::SoundboardSounds(payload) => Some(payload.guild_id.cast()),
+            Self::StageInstanceCreate(payload) => Some(payload.guild_id.cast()),
+            Self::StageInstanceDelete(payload) => Some(payload.guild_id.cast()),
+            Self::StageInstanceUpdate(payload) => Some(payload.guild_id.cast()),
+            Self::SubscriptionCreate(_) => None,
+            Self::SubscriptionDelete(_) => None,
+            Self::SubscriptionUpdate(_) => None,
+            Self::ThreadCreate(payload) => Some(payload.guild_id.cast()),
+            Self::ThreadDelete(payload) => Some(payload.guild_id.cast()),
+            Self::ThreadListSync(payload) => Some(payload.guild_id.cast()),
+            Self::ThreadMembersUpdate(payload) => Some(payload.guild_id.cast()),
+            Self::ThreadMemberUpdate(payload) => Some(payload.guild_id.cast()),
+            Self::ThreadUpdate(payload) => Some(payload.guild_id.cast()),
+            Self::TypingStart(payload) => payload.guild_id.map(crate::id::Id::cast),
+            Self::UserUpdate(_) => None,
+            Self::VoiceChannelEffectSend(payload) => Some(payload.guild_id.cast()),
+            Self::VoiceChannelStartTimeUpdate(payload) => Some(payload.guild_id.cast()),
+            Self::VoiceChannelStatusUpdate(payload) => Some(payload.guild_id.cast()),
+            Self::VoiceServerUpdate(payload) => Some(payload.guild_id.cast()),
+            Self::VoiceStateUpdate(payload) => payload.guild_id.map(crate::id::Id::cast),
+            Self::WebhooksUpdate(payload) => Some(payload.guild_id.cast()),
+        }
+    }
 }

@@ -53,6 +53,7 @@ pub fn emit(events: &Events, spec: &Spec, payloads: &Payloads<'_>) -> Result<Tok
     let mut kind_arms = Vec::new();
     let mut parse_arms = Vec::new();
     let mut key_arms = Vec::new();
+    let mut guild_arms = Vec::new();
     // Sorted by name in byte order, so `from_name` can search `ALL`.
     let mut sorted: Vec<&Event> = events.event.iter().collect();
     sorted.sort_by(|a, b| a.name.cmp(&b.name));
@@ -76,12 +77,15 @@ pub fn emit(events: &Events, spec: &Spec, payloads: &Payloads<'_>) -> Result<Tok
         let payload = payload(event, spec, payloads)?;
         let key =
             key(event, &payload, payloads).map_err(|e| format!("events.toml: {name}: {e}"))?;
+        let guild =
+            guild(event, &payload, payloads).map_err(|e| format!("events.toml: {name}: {e}"))?;
         match &payload {
             Payload::None => {
                 variants.push(quote! { #[doc = #doc] #variant, });
                 kind_arms.push(quote! { Self::#variant => EventKind::#variant, });
                 parse_arms.push(quote! { EventKind::#variant => Self::#variant, });
                 key_arms.push(quote! { Self::#variant => { #key } });
+                guild_arms.push(quote! { Self::#variant => None, });
             }
             Payload::Raw | Payload::Typed(_) | Payload::Custom(_) => {
                 let ty = match &payload {
@@ -116,6 +120,10 @@ pub fn emit(events: &Events, spec: &Spec, payloads: &Payloads<'_>) -> Result<Tok
                     quote! { payload }
                 };
                 key_arms.push(quote! { Self::#variant(#binding) => { #key } });
+                guild_arms.push(match guild {
+                    Some(guild) => quote! { Self::#variant(payload) => #guild, },
+                    None => quote! { Self::#variant(_) => None, },
+                });
             }
         }
     }
@@ -192,6 +200,12 @@ pub fn emit(events: &Events, spec: &Spec, payloads: &Payloads<'_>) -> Result<Tok
             /// in parallel.
             pub fn key(&self) -> Key {
                 match self { #( #key_arms )* }
+            }
+
+            /// The guild the event belongs to, if it belongs to one and the
+            /// payload says which (a message in a DM has none).
+            pub fn guild_id(&self) -> Option<crate::id::GuildId> {
+                match self { #( #guild_arms )* }
             }
         }
     });
@@ -346,6 +360,45 @@ fn key(event: &Event, payload: &Payload, payloads: &Payloads<'_>) -> Result<Toke
     Ok(body)
 }
 
+/// The body of an event's arm in `DispatchEvent::guild_id`, or `None` for an
+/// event without a guild. The field comes from `guild` in events.toml, else
+/// from the first guild-bearing key alternative, else from a top-level
+/// `guild_id` field of the payload.
+fn guild(
+    event: &Event,
+    payload: &Payload,
+    payloads: &Payloads<'_>,
+) -> Result<Option<TokenStream>, String> {
+    let wrap = |(expr, optional): (TokenStream, bool)| {
+        if optional {
+            expr
+        } else {
+            quote! { Some(#expr) }
+        }
+    };
+    if let Some(path) = &event.guild {
+        if path == "none" {
+            return Ok(None);
+        }
+        return id_expr(payload, path, payloads).map(|found| Some(wrap(found)));
+    }
+    for alternative in &event.key {
+        if let Some((kind, fields)) = alternative.split_once(':')
+            && matches!(kind, "guild" | "barrier" | "guild_user")
+        {
+            let path = fields.split(',').next().unwrap_or_default();
+            return id_expr(payload, path, payloads).map(|found| Some(wrap(found)));
+        }
+    }
+    if matches!(payload, Payload::Typed(_)) {
+        // Not every payload has the field; those have no guild.
+        return Ok(lenient_id_expr(payload, "guild_id", payloads)
+            .ok()
+            .map(wrap));
+    }
+    Ok(None)
+}
+
 /// An alternative that always applies must be the last one.
 fn check_last(event: &Event, index: usize) -> Result<(), String> {
     if index + 1 == event.key.len() {
@@ -356,6 +409,51 @@ fn check_last(event: &Event, index: usize) -> Result<(), String> {
             event.key[index]
         ))
     }
+}
+
+/// Like [`id_expr`], but union variants without the field read as `None`
+/// (a DM channel has no guild), and at least one variant must have it.
+fn lenient_id_expr(
+    payload: &Payload,
+    path: &str,
+    payloads: &Payloads<'_>,
+) -> Result<(TokenStream, bool), String> {
+    let Payload::Typed(ty @ RustType::Named { name, .. }) = payload else {
+        return id_expr(payload, path, payloads);
+    };
+    let Some(variants) = payloads.unions.get(name) else {
+        return id_expr(payload, path, payloads);
+    };
+    let union = ty.tokens();
+    let mut arms = Vec::new();
+    let mut found = false;
+    for (variant, fields) in variants {
+        let variant = format_ident!("{variant}");
+        match struct_path(quote! { value }, fields, path, payloads) {
+            Ok((expr, optional)) => {
+                found = true;
+                let expr = if optional {
+                    expr
+                } else {
+                    quote! { Some(#expr) }
+                };
+                arms.push(quote! { #union::#variant(value) => #expr, });
+            }
+            Err(_) => arms.push(quote! { #union::#variant(_) => None, }),
+        }
+    }
+    if !found {
+        return Err(format!("no variant of `{name}` has `{path}`"));
+    }
+    Ok((
+        quote! {
+            match &**payload {
+                #( #arms )*
+                #union::Unknown { raw, .. } => crate::gateway::raw_id(raw, #path),
+            }
+        },
+        true,
+    ))
 }
 
 /// An expression reading the ID at `path` from `payload` (a `&Box<T>`), cast to

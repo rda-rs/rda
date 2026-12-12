@@ -24,8 +24,8 @@
 //! this executor sees) are barriers: they run after the guild's earlier events
 //! finished, and the guild's later events wait for them. A barrier waits at
 //! most 10 seconds for earlier events, then runs anyway. The barrier covers
-//! events keyed by guild or by member; channel-keyed events (messages,
-//! reactions) are not held yet, because their guild is not known here.
+//! events keyed by guild, by member and by a guild channel; DM events and
+//! the low-priority lane are not held.
 //!
 //! Frequent order-insensitive events (presences, typing) go to one
 //! low-priority lane with a small cap: when it is full, its oldest events are
@@ -313,6 +313,15 @@ fn route(inner: &Inner, envelope: &Envelope) -> Route {
         Key::GuildUser(guild, _) => Route::Gated {
             guild,
             barrier: false,
+        },
+        // A guild channel's events wait for the guild's barriers too; DM
+        // channels have no guild and run straight away.
+        key @ Key::Channel(_) => match event.guild_id() {
+            Some(guild) => Route::Gated {
+                guild,
+                barrier: false,
+            },
+            None => Route::Key(key),
         },
         key => Route::Key(key),
     }

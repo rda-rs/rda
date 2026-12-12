@@ -226,15 +226,22 @@ async fn a_guild_delete_waits_for_the_guilds_earlier_events_and_holds_later_ones
     executor.try_dispatch(guild_delete(2)).unwrap();
     executor.try_dispatch(role_delete(3)).unwrap();
     executor.try_dispatch(pins(10, 4)).unwrap();
+    executor
+        .try_dispatch(frame(
+            5,
+            "CHANNEL_PINS_UPDATE",
+            r#"{"guild_id":"5","channel_id":"11","last_pin_timestamp":null}"#,
+        ))
+        .unwrap();
     settle().await;
     assert_eq!(
         *log.lock().unwrap(),
         [4],
-        "only the channel event ran; the delete waits"
+        "only the DM channel event ran; the delete waits, the guild channel event is held"
     );
     gate.notify_one();
     settle().await;
-    assert_eq!(*log.lock().unwrap(), [4, 1, 2, 3]);
+    assert_eq!(*log.lock().unwrap(), [4, 1, 2, 3, 5]);
     assert_eq!(executor.stats().active_keys, 0);
 }
 

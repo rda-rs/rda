@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-model`: `DispatchEvent::guild_id`, the guild a gateway event belongs
+  to (`None` for DMs and events without a guild).
+- `rda`: guild barriers in the executor now also hold events of the guild's
+  channels (messages, reactions, pins, threads); DM events still run at once.
+
 - `rda`: guild barriers in the executor. `GUILD_DELETE` and the first
   `GUILD_CREATE` of a guild run after the guild's earlier guild- and
   member-keyed events finished, and its later events wait for them; a barrier

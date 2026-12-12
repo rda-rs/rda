@@ -22,6 +22,11 @@
 #   low_priority  interaction  shard
 # A field may be a path (`user.id`) or, for a custom payload, a method (`id()`).
 #
+# The event's guild (`DispatchEvent::guild_id`) is read from `guild = "<field>"`
+# if given (`"none"` for no guild), else from the first guild, barrier or
+# guild_user key alternative, else from a top-level `guild_id` field (union
+# variants without it, such as DM channels, have no guild).
+#
 # `payload = "custom:<Type>"` names a hand-written type of rda-model's gateway
 # module with a `from_dispatch` parser; `schema` names the generated schema it
 # is built on. `context` fills a key Discord leaves out of the objects in some

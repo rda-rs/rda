@@ -67,6 +67,9 @@ pub struct Event {
     pub intents: Vec<String>,
     /// The ordering key alternatives, tried in order.
     pub key: Vec<String>,
+    /// The field with the event's guild, when neither a guild key nor a
+    /// top-level `guild_id` names it; `none` for an event with no guild.
+    pub guild: Option<String>,
     /// For a `custom:` payload: the generated schema it is built on.
     pub schema: Option<String>,
     /// A key to fill into nested objects from a top-level field.
