@@ -1,0 +1,8 @@
+# The Discord OpenAPI schema the code generator reads. `rda-codegen check`
+# verifies that the vendored file matches this hash; update all fields together
+# when moving to a newer schema.
+source = "https://github.com/discord/discord-api-spec"
+commit = "a69cfd5c2ff10f1f686c3cb7d5c5150dbe62b35d"
+date = "2026-12-11"
+file = "spec/v10/openapi.json"
+sha256 = "9860da9add3e071889b172d524c92cd5bfdd7ffd1602944cd8e9323429d99f5d"
