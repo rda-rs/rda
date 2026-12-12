@@ -14,6 +14,7 @@
 //!    `crates/rda-model/src/generated/` and committed.
 
 pub mod emit;
+pub mod endpoint_emit;
 pub mod event_emit;
 pub mod events;
 pub mod generate;

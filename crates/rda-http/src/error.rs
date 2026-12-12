@@ -86,6 +86,16 @@ pub enum HttpError {
         /// The underlying failure.
         source: TransportError,
     },
+    /// Discord's successful response did not match the expected model (a
+    /// schema change or a bug); the raw body is kept.
+    Json {
+        /// The route, as `METHOD /template`.
+        route: String,
+        /// The parse error.
+        source: rda_model::json::JsonError,
+        /// The raw response body.
+        body: Bytes,
+    },
     /// Discord answered with an error status.
     Status {
         /// The route, as `METHOD /template`.
@@ -145,6 +155,7 @@ impl fmt::Display for HttpError {
                  only interaction responses are sent until that drops, to avoid a Cloudflare ban"
             ),
             Self::Transport { route, source } => write!(f, "{route}: {source}"),
+            Self::Json { route, source, .. } => write!(f, "{route}: Discord's response could not be read: {source}"),
             Self::Status {
                 route,
                 status,
@@ -166,6 +177,7 @@ impl std::error::Error for HttpError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Transport { source, .. } => Some(source),
+            Self::Json { source, .. } => Some(source),
             _ => None,
         }
     }

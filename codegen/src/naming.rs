@@ -65,6 +65,34 @@ pub fn variant_name(title: &str) -> Result<String, String> {
     }
 }
 
+/// An `UpperCamelCase` name from a `snake_case` one (`list_messages` becomes
+/// `ListMessages`).
+pub fn pascal_case(snake: &str) -> String {
+    snake
+        .split('_')
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let mut chars = word.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_ascii_uppercase().to_string() + chars.as_str()
+            })
+        })
+        .collect()
+}
+
+/// A Rust function or argument name for a `snake_case` API name: keywords get
+/// a suffix (`type` becomes `kind`, others get `_`).
+pub fn value_name(name: &str) -> String {
+    match name {
+        "type" => "kind".to_owned(),
+        "match" | "as" | "async" | "await" | "box" | "const" | "crate" | "dyn" | "enum" | "fn"
+        | "for" | "if" | "impl" | "in" | "loop" | "mod" | "move" | "mut" | "ref" | "return"
+        | "self" | "static" | "struct" | "super" | "trait" | "use" | "where" | "while"
+        | "yield" => format!("{name}_"),
+        other => other.to_owned(),
+    }
+}
+
 /// A `snake_case` name from an `UpperCamelCase` one (`GuildMfaLevel` becomes
 /// `guild_mfa_level`).
 pub fn snake_case(name: &str) -> String {

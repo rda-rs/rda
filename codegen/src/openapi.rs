@@ -47,6 +47,32 @@ pub struct Operation {
     pub request: Vec<Schema>,
     /// The schemas of all response bodies, for every status code and content type.
     pub responses: Vec<Schema>,
+    /// The path and query parameters with their names, in declaration order
+    /// (path-level parameters first).
+    pub params: Vec<Param>,
+    /// The JSON body of the first successful (2xx) response; `None` when the
+    /// success response has no body (204).
+    pub success: Option<Schema>,
+    /// The accepted security alternatives, each a list of scheme names
+    /// (`BotToken`, `OAuth2`); an empty alternative means no authorization.
+    pub security: Vec<Vec<String>>,
+    /// The scopes an `OAuth2` alternative requires.
+    pub scopes: Vec<String>,
+    /// The request body's content types (`application/json`, ...).
+    pub content_types: Vec<String>,
+}
+
+/// A path or query parameter of an operation.
+#[derive(Debug)]
+pub struct Param {
+    /// The parameter's name (`channel_id`, `limit`).
+    pub name: String,
+    /// `path` or `query` (header parameters are skipped).
+    pub location: String,
+    /// Whether the parameter must be given.
+    pub required: bool,
+    /// The parameter's schema.
+    pub schema: Schema,
 }
 
 /// A JSON schema, reduced to the shapes the generator distinguishes.
@@ -162,6 +188,58 @@ impl Spec {
                 {
                     responses.extend(bodies(&response["content"], &context, &mut spec.warnings));
                 }
+                let params = item["parameters"]
+                    .as_array()
+                    .into_iter()
+                    .chain(op["parameters"].as_array())
+                    .flatten()
+                    .filter(|p| matches!(p["in"].as_str(), Some("path" | "query")))
+                    .map(|p| Param {
+                        name: p["name"].as_str().unwrap_or_default().to_owned(),
+                        location: p["in"].as_str().unwrap_or_default().to_owned(),
+                        required: p["required"].as_bool().unwrap_or(false),
+                        schema: read_schema(&p["schema"], &context, &mut spec.warnings),
+                    })
+                    .collect();
+                let mut success = None;
+                if let Some(codes) = op["responses"].as_object() {
+                    for (code, response) in codes {
+                        if code.starts_with('2') && success.is_none() {
+                            success = bodies(&response["content"], &context, &mut spec.warnings)
+                                .into_iter()
+                                .next();
+                        }
+                    }
+                }
+                let mut scopes = Vec::new();
+                let security = op["security"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|alternative| {
+                        alternative
+                            .as_object()
+                            .into_iter()
+                            .flatten()
+                            .map(|(scheme, required)| {
+                                if scheme == "OAuth2" {
+                                    scopes.extend(
+                                        required
+                                            .as_array()
+                                            .into_iter()
+                                            .flatten()
+                                            .filter_map(|s| s.as_str().map(str::to_owned)),
+                                    );
+                                }
+                                scheme.clone()
+                            })
+                            .collect()
+                    })
+                    .collect();
+                let content_types = op["requestBody"]["content"]
+                    .as_object()
+                    .map(|content| content.keys().cloned().collect())
+                    .unwrap_or_default();
                 spec.operations.push(Operation {
                     id,
                     method: method.to_uppercase(),
@@ -169,6 +247,11 @@ impl Spec {
                     parameters,
                     request,
                     responses,
+                    params,
+                    success,
+                    security,
+                    scopes,
+                    content_types,
                 });
             }
         }

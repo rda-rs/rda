@@ -1,0 +1,200 @@
+//! [`Request`]: the awaitable builder every endpoint method returns.
+
+use std::fmt::{self, Write as _};
+use std::future::IntoFuture;
+use std::marker::PhantomData;
+use std::time::Duration;
+
+use rda_base::rt::{BoxFuture, MaybeSend};
+
+use crate::client::{Body, Http, RawResponse};
+use crate::error::HttpError;
+use crate::route::Route;
+
+/// How long a request waits for the rate limit by default.
+pub const DEFAULT_MAX_WAIT: Duration = Duration::from_secs(10);
+
+/// A response type an endpoint can return.
+///
+/// Implemented for every model type a Discord endpoint returns, for `()`
+/// (the body is ignored, as for `204 No Content`) and for [`RawResponse`].
+pub trait FromResponse: Sized {
+    /// Converts a successful response.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HttpError::Json`] when the body does not match the type.
+    fn from_response(route: &Route, response: RawResponse) -> Result<Self, HttpError>;
+}
+
+impl FromResponse for () {
+    fn from_response(_: &Route, _: RawResponse) -> Result<Self, HttpError> {
+        Ok(())
+    }
+}
+
+impl FromResponse for RawResponse {
+    fn from_response(_: &Route, response: RawResponse) -> Result<Self, HttpError> {
+        Ok(response)
+    }
+}
+
+/// Parses a successful response body as JSON; the [`FromResponse`] impl of
+/// every model type, used by generated code.
+///
+/// # Errors
+///
+/// Returns [`HttpError::Json`] with the raw body when it does not match `T`.
+#[doc(hidden)]
+pub fn parse_json<T: rda_model::json::FromJson>(
+    route: &Route,
+    response: RawResponse,
+) -> Result<T, HttpError> {
+    response.model().map_err(|source| HttpError::Json {
+        route: route.to_string(),
+        source,
+        body: response.bytes().clone(),
+    })
+}
+
+/// Joins path pieces into a request path, used by generated endpoint methods
+/// (generated code avoids macros so it stays stable under rustfmt).
+#[doc(hidden)]
+pub fn join(pieces: &[&dyn fmt::Display]) -> String {
+    let mut path = String::new();
+    for piece in pieces {
+        let _ = write!(path, "{piece}");
+    }
+    path
+}
+
+/// A request to Discord, sent when awaited.
+///
+/// Endpoint methods on [`Http`] return one; set options with its methods,
+/// then `.await` it:
+///
+/// ```no_run
+/// # async fn run(http: rda_http::client::Http) -> Result<(), rda_http::error::HttpError> {
+/// use rda_model::id::ChannelId;
+///
+/// let channel = http.get_channel(ChannelId::new(80351110224678912).unwrap()).await?;
+/// # Ok(()) }
+/// ```
+#[must_use = "a request does nothing until it is awaited"]
+pub struct Request<'a, T> {
+    http: &'a Http,
+    route: Route,
+    query: String,
+    body: Option<Body>,
+    max_wait: Duration,
+    output: PhantomData<fn() -> T>,
+}
+
+impl<'a, T> Request<'a, T> {
+    /// A request on `route`, used by generated endpoint methods.
+    #[doc(hidden)]
+    pub fn new(http: &'a Http, route: Route) -> Self {
+        Self {
+            http,
+            route,
+            query: String::new(),
+            body: None,
+            max_wait: DEFAULT_MAX_WAIT,
+            output: PhantomData,
+        }
+    }
+
+    /// Appends a query parameter, used by generated endpoint methods.
+    #[doc(hidden)]
+    pub fn query(mut self, name: &str, value: impl fmt::Display) -> Self {
+        self.query
+            .push(if self.query.is_empty() { '?' } else { '&' });
+        encode(&mut self.query, name);
+        self.query.push('=');
+        encode(&mut self.query, &value.to_string());
+        self
+    }
+
+    /// Sets the body, used by generated endpoint methods.
+    #[doc(hidden)]
+    pub fn body(mut self, body: Body) -> Self {
+        self.body = Some(body);
+        self
+    }
+
+    /// How long to wait for the rate limit before failing with
+    /// [`HttpError::RateLimited`]. Default 10 s; zero never waits.
+    pub fn max_wait(mut self, max_wait: Duration) -> Self {
+        self.max_wait = max_wait;
+        self
+    }
+
+    /// The route this request goes to.
+    pub fn route(&self) -> &Route {
+        &self.route
+    }
+}
+
+impl<'a, T: FromResponse + MaybeSend + 'a> IntoFuture for Request<'a, T> {
+    type Output = Result<T, HttpError>;
+    type IntoFuture = BoxFuture<'a, Result<T, HttpError>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let response = self
+                .http
+                .execute(&self.route, &self.query, self.body, self.max_wait)
+                .await?;
+            T::from_response(&self.route, response)
+        })
+    }
+}
+
+impl<T> fmt::Debug for Request<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Request")
+            .field("route", &self.route)
+            .field("max_wait", &self.max_wait)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Percent-encodes `text` for a path segment or query component: everything
+/// except unreserved characters (RFC 3986).
+pub(crate) fn encode(out: &mut String, text: &str) {
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+}
+
+/// A percent-encoded path segment, used by generated endpoint methods.
+///
+/// `.` and `..` are encoded too, so a value can never step out of its place in
+/// the path.
+#[doc(hidden)]
+pub fn segment(text: &str) -> String {
+    if text == "." || text == ".." {
+        return text.replace('.', "%2E");
+    }
+    let mut out = String::with_capacity(text.len());
+    encode(&mut out, text);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn segments_are_percent_encoded() {
+        assert_eq!(segment("👍"), "%F0%9F%91%8D");
+        assert_eq!(segment("name:123"), "name%3A123");
+        assert_eq!(segment("../a b"), "..%2Fa%20b");
+        assert_eq!(segment("plain-text_1.~"), "plain-text_1.~");
+        assert_eq!(segment(".."), "%2E%2E");
+    }
+}

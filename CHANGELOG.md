@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-http`: endpoint methods on `Http`, generated from Discord's OpenAPI
+  description, for every bot-token operation without a request body (156 so
+  far, such as `get_channel` and `list_messages`). They return awaitable
+  requests; optional query parameters are builder methods
+  (`rda_http::endpoints`). Path segments are percent-encoded, and a response
+  that does not match the model is reported as `HttpError::Json` with the raw
+  body.
+
 - `rda-rt`: the tokio runtime pieces.
   - `RealClock`: monotonic time and timers from tokio, wall time from the OS. A jump detector (`watch`) reports suspends and wall-clock steps over 250 ms to `subscribe_jumps`.
   - `TaskTracker` and `Cancellation`: every task in one tracker and one cancellation tree. `shutdown` cancels them all and waits up to a deadline, then reports tasks that did not stop.

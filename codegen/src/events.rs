@@ -299,6 +299,11 @@ pub fn inject(events: &Events, spec: &mut Spec, overrides: &mut Overrides) -> Re
             parameters: Vec::new(),
             request: Vec::new(),
             responses: vec![response],
+            params: Vec::new(),
+            success: None,
+            security: Vec::new(),
+            scopes: Vec::new(),
+            content_types: Vec::new(),
         });
     }
     Ok(())

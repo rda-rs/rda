@@ -201,6 +201,24 @@ pub fn generate(
         emit::format_file(macro_limits, &header)?,
     );
 
+    let objects = object_locations(spec, &locations);
+    let response_type = |schema: &Schema| {
+        response_root(schema, &objects, &unions).map(|(location, _, list)| {
+            let module = quote::format_ident!("{}", location.module);
+            let name = quote::format_ident!("{}", location.name);
+            if list {
+                quote! { Vec<rda_model::#module::#name> }
+            } else {
+                quote! { rda_model::#module::#name }
+            }
+        })
+    };
+    let endpoints = crate::endpoint_emit::emit(spec, overrides, &response_type)?;
+    files.insert(
+        PathBuf::from(crate::endpoint_emit::OUTPUT),
+        emit::format_file(endpoints.tokens, &header)?,
+    );
+
     files.insert(
         PathBuf::from(crate::overrides::NAMES_LOCK),
         names_lock(&locations),
@@ -261,44 +279,62 @@ type Roots = BTreeMap<(String, String, bool), Vec<String>>;
 /// The types operations return, which get a `FromJson` impl: objects,
 /// unions and lists of either.
 fn json_roots(spec: &Spec, locations: &BTreeMap<String, Location>, unions: &Unions) -> Roots {
-    let objects: BTreeMap<String, Location> = locations
-        .iter()
-        .filter(|(name, _)| matches!(spec.schemas.get(*name), Some(Schema::Object { .. })))
-        .map(|(name, location)| (name.clone(), location.clone()))
-        .collect();
-    let is_null = |s: &Schema| matches!(s, Schema::Primitive { types, .. } if types == &["null"]);
+    let objects = object_locations(spec, locations);
     let mut roots = Roots::new();
     for operation in &spec.operations {
         for response in &operation.responses {
-            // Peel a nullable wrapper, then an array.
-            let mut schema = response;
-            if let Schema::AnyOf(items) | Schema::OneOf(items) = schema
-                && let [only] = items
-                    .iter()
-                    .filter(|s| !is_null(s))
-                    .collect::<Vec<_>>()
-                    .as_slice()
-            {
-                schema = only;
-            }
-            let (schema, list) = match schema {
-                Schema::Array(items) => (items.as_ref(), true),
-                other => (other, false),
-            };
-            let root = match schema {
-                Schema::Ref(name) => objects.get(name).map(|l| (l.clone(), vec![name.clone()])),
-                other => unions::union_members(other, &objects).and_then(|members| {
-                    unions
-                        .get(&members)
-                        .map(|u| (u.location.clone(), members.clone()))
-                }),
-            };
-            if let Some((location, sources)) = root {
+            if let Some((location, sources, list)) = response_root(response, &objects, unions) {
                 roots.insert((location.module, location.name, list), sources);
             }
         }
     }
     roots
+}
+
+/// The locations of the generated object schemas.
+fn object_locations(
+    spec: &Spec,
+    locations: &BTreeMap<String, Location>,
+) -> BTreeMap<String, Location> {
+    locations
+        .iter()
+        .filter(|(name, _)| matches!(spec.schemas.get(*name), Some(Schema::Object { .. })))
+        .map(|(name, location)| (name.clone(), location.clone()))
+        .collect()
+}
+
+/// The generated type a response body parses into: its location, the schemas
+/// it stands for, and whether the body is a list of it.
+fn response_root(
+    response: &Schema,
+    objects: &BTreeMap<String, Location>,
+    unions: &Unions,
+) -> Option<(Location, Vec<String>, bool)> {
+    let is_null = |s: &Schema| matches!(s, Schema::Primitive { types, .. } if types == &["null"]);
+    // Peel a nullable wrapper, then an array.
+    let mut schema = response;
+    if let Schema::AnyOf(items) | Schema::OneOf(items) = schema
+        && let [only] = items
+            .iter()
+            .filter(|s| !is_null(s))
+            .collect::<Vec<_>>()
+            .as_slice()
+    {
+        schema = only;
+    }
+    let (schema, list) = match schema {
+        Schema::Array(items) => (items.as_ref(), true),
+        other => (other, false),
+    };
+    let root = match schema {
+        Schema::Ref(name) => objects.get(name).map(|l| (l.clone(), vec![name.clone()])),
+        other => unions::union_members(other, objects).and_then(|members| {
+            unions
+                .get(&members)
+                .map(|u| (u.location.clone(), members.clone()))
+        }),
+    };
+    root.map(|(location, sources)| (location, sources, list))
 }
 
 /// Emits the `FromJson` impls for the response roots.

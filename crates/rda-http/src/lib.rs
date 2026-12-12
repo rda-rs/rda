@@ -12,9 +12,23 @@
 //! - [`transport`]: [`Transport`](transport::Transport), the layer that sends
 //!   one request, and the default `ReqwestTransport`.
 
+/// The request builders that endpoint methods with optional query parameters
+/// return, such as [`ListMessages`](endpoints::ListMessages) from
+/// [`Http::list_messages`](client::Http::list_messages).
+///
+/// The endpoint methods themselves are on [`Http`](client::Http). Both are
+/// generated from Discord's OpenAPI description: one method per operation that
+/// accepts a bot token, named after the operation (`get_channel`,
+/// `list_messages`). Each returns a request that is sent when awaited; optional
+/// query parameters are builder methods.
+// The generated file is formatted by the code generator, not rustfmt.
+#[rustfmt::skip]
+#[path = "generated/api.rs"]
+pub mod endpoints;
 pub mod client;
 pub mod error;
 pub mod ratelimit;
+pub mod request;
 pub mod route;
 mod sync;
 pub mod transport;

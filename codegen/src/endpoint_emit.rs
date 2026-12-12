@@ -1,0 +1,317 @@
+//! Endpoint methods for `rda-http`: one method on `Http` per operation that
+//! accepts a bot token.
+//!
+//! Each method builds the operation's `rda_http::route::Route` (template, major
+//! parameter, encoded path) and returns `rda_http::request::Request<'_, T>`,
+//! or a generated builder when the operation has optional query parameters.
+//! Operations with a request body follow in a later stage.
+
+use std::collections::BTreeSet;
+
+use proc_macro2::TokenStream;
+use quote::{format_ident, quote};
+
+use crate::naming;
+use crate::openapi::{Operation, Param, Schema, Spec};
+use crate::overrides::Overrides;
+
+/// Where the endpoint methods are written, relative to the workspace.
+pub const OUTPUT: &str = "crates/rda-http/src/generated/api.rs";
+
+/// The Rust type of a response: a model type path, `None` for a body that has
+/// no generated type (parsed as `RawResponse`).
+pub type ResponseType<'a> = dyn Fn(&Schema) -> Option<TokenStream> + 'a;
+
+/// What the emitter produced.
+pub struct Endpoints {
+    /// The `api.rs` file contents.
+    pub tokens: TokenStream,
+    /// How many operations got a method.
+    pub generated: usize,
+    /// Operations left out, with the reason.
+    pub skipped: Vec<String>,
+}
+
+/// Emits the endpoint methods of `spec`.
+///
+/// # Errors
+///
+/// Fails when an operation's path names a parameter it does not declare.
+pub fn emit(
+    spec: &Spec,
+    overrides: &Overrides,
+    response_type: &ResponseType<'_>,
+) -> Result<Endpoints, String> {
+    let mut methods = Vec::new();
+    let mut builders = Vec::new();
+    let mut json_types = BTreeSet::new();
+    let mut skipped = Vec::new();
+    for operation in &spec.operations {
+        if operation.method == "GATEWAY" {
+            continue;
+        }
+        if !operation
+            .security
+            .iter()
+            .any(|alternative| alternative == &["BotToken"])
+        {
+            skipped.push(format!("{}: no bot token authorization", operation.id));
+            continue;
+        }
+        if !operation.content_types.is_empty() {
+            skipped.push(format!("{}: has a request body", operation.id));
+            continue;
+        }
+        let output = match &operation.success {
+            None => quote! { () },
+            Some(schema) => match response_type(schema) {
+                Some(ty) => {
+                    json_types.insert(ty.to_string());
+                    ty
+                }
+                None => quote! { crate::client::RawResponse },
+            },
+        };
+        let (method, builder) = endpoint(operation, overrides, &output)?;
+        methods.push(method);
+        builders.extend(builder);
+    }
+    let generated = methods.len();
+    let json: Vec<TokenStream> = json_types
+        .iter()
+        .map(|ty| ty.parse().map_err(|e| format!("{ty}: {e}")))
+        .collect::<Result<_, _>>()?;
+    let tokens = quote! {
+        #(
+            impl crate::request::FromResponse for #json {
+                fn from_response(
+                    route: &crate::route::Route,
+                    response: crate::client::RawResponse,
+                ) -> Result<Self, crate::error::HttpError> {
+                    crate::request::parse_json(route, response)
+                }
+            }
+        )*
+
+        impl crate::client::Http {
+            #( #methods )*
+        }
+
+        #( #builders )*
+    };
+    Ok(Endpoints {
+        tokens,
+        generated,
+        skipped,
+    })
+}
+
+/// A path parameter's Rust type and the expression that renders it into the
+/// path.
+fn path_param(param: &Param, overrides: &Overrides) -> (TokenStream, TokenStream) {
+    let name = format_ident!("{}", param.name);
+    match &param.schema {
+        Schema::Ref(target) if target == "SnowflakeType" => {
+            let marker = overrides
+                .id_marker
+                .field
+                .get(&param.name)
+                .map_or("Generic", String::as_str);
+            let marker = format_ident!("{marker}Marker");
+            (
+                quote! { rda_model::id::Id<rda_model::id::marker::#marker> },
+                quote! { #name.get() },
+            )
+        }
+        Schema::Primitive { types, .. } if types.iter().any(|t| t == "integer") => {
+            (quote! { u64 }, quote! { #name })
+        }
+        _ => (quote! { &str }, quote! { crate::request::segment(#name) }),
+    }
+}
+
+/// A query parameter's setter argument type and value expression; `None` for
+/// types not supported yet (enums, lists, dates).
+fn query_param(param: &Param) -> Option<(TokenStream, TokenStream, bool)> {
+    let name = format_ident!("{}", naming::value_name(&param.name));
+    Some(match &param.schema {
+        Schema::Ref(target) if target == "SnowflakeType" => (
+            quote! { rda_model::id::Id<M> },
+            quote! { #name.get() },
+            true,
+        ),
+        Schema::Primitive { types, format } if format.is_none() => {
+            match types.first().map(String::as_str) {
+                Some("integer") => (quote! { u64 }, quote! { #name }, false),
+                Some("boolean") => (quote! { bool }, quote! { #name }, false),
+                Some("string") => (quote! { &str }, quote! { #name }, false),
+                _ => return None,
+            }
+        }
+        _ => return None,
+    })
+}
+
+fn endpoint(
+    operation: &Operation,
+    overrides: &Overrides,
+    output: &TokenStream,
+) -> Result<(TokenStream, Option<TokenStream>), String> {
+    let method_name = format_ident!("{}", naming::value_name(&operation.id));
+    let http_method = format_ident!("{}", naming::pascal_case(&operation.method.to_lowercase()));
+    let template = &operation.path;
+
+    // Path: arguments in template order, and the format string.
+    let mut arguments = Vec::new();
+    let mut pieces: Vec<TokenStream> = Vec::new();
+    let mut has_values = false;
+    let mut rest = template.as_str();
+    while let Some(open) = rest.find('{') {
+        let close = rest[open..]
+            .find('}')
+            .map(|i| open + i)
+            .ok_or_else(|| format!("{}: bad path", operation.id))?;
+        let literal = &rest[..open];
+        if !literal.is_empty() {
+            pieces.push(quote! { &#literal });
+        }
+        let name = &rest[open + 1..close];
+        let param = operation
+            .params
+            .iter()
+            .find(|p| p.location == "path" && p.name == name)
+            .ok_or_else(|| format!("{}: path parameter `{name}` is not declared", operation.id))?;
+        let (ty, value) = path_param(param, overrides);
+        let ident = format_ident!("{name}");
+        arguments.push(quote! { #ident: #ty });
+        pieces.push(quote! { &#value });
+        has_values = true;
+        rest = &rest[close + 1..];
+    }
+    if !rest.is_empty() {
+        pieces.push(quote! { &#rest });
+    }
+    let has = |name: &str| {
+        operation
+            .params
+            .iter()
+            .any(|p| p.location == "path" && p.name == name)
+    };
+    let major = if has("channel_id") {
+        quote! { crate::route::Major::Channel(channel_id.get()) }
+    } else if has("guild_id") {
+        quote! { crate::route::Major::Guild(guild_id.get()) }
+    } else if has("webhook_id") {
+        let token = if has("webhook_token") {
+            quote! { Some(webhook_token) }
+        } else {
+            quote! { None }
+        };
+        quote! { crate::route::Major::webhook(webhook_id.get(), #token) }
+    } else if has("interaction_token") && has("application_id") {
+        quote! { crate::route::Major::webhook(application_id.get(), Some(interaction_token)) }
+    } else {
+        quote! { crate::route::Major::None }
+    };
+    let kind = if has("interaction_token") {
+        quote! { crate::route::RouteKind::Interaction }
+    } else {
+        quote! { crate::route::RouteKind::Standard }
+    };
+
+    // Query: required ones are arguments, optional ones builder setters.
+    let mut required = Vec::new();
+    let mut setters = Vec::new();
+    for param in operation.params.iter().filter(|p| p.location == "query") {
+        let Some((ty, value, generic)) = query_param(param) else {
+            continue;
+        };
+        let ident = format_ident!("{}", naming::value_name(&param.name));
+        let key = &param.name;
+        let generics = if generic {
+            quote! { <M> }
+        } else {
+            quote! {}
+        };
+        if param.required && !generic {
+            arguments.push(quote! { #ident: #ty });
+            required.push(quote! { .query(#key, #value) });
+        } else {
+            let doc = format!(" Sets the `{key}` query parameter.");
+            setters.push(quote! {
+                #[doc = #doc]
+                pub fn #ident #generics (mut self, #ident: #ty) -> Self {
+                    self.0 = self.0.query(#key, #value);
+                    self
+                }
+            });
+        }
+    }
+
+    let path = if has_values {
+        quote! { crate::request::join(&[#( #pieces ),*]) }
+    } else {
+        quote! { #template.to_owned() }
+    };
+    let doc = format!(" `{} {template}` (`{}`).", operation.method, operation.id);
+    let request = quote! {
+        crate::request::Request::new(
+            self,
+            crate::route::Route::new(
+                crate::route::Method::#http_method,
+                #template,
+                #major,
+                #kind,
+                #path,
+            ),
+        )
+        #( #required )*
+    };
+    if setters.is_empty() {
+        let method = quote! {
+            #[doc = #doc]
+            pub fn #method_name(&self, #( #arguments ),*) -> crate::request::Request<'_, #output> {
+                #request
+            }
+        };
+        return Ok((method, None));
+    }
+    let builder = format_ident!("{}", naming::pascal_case(&operation.id));
+    let builder_doc = format!(
+        " The request built by [`Http::{}`](crate::client::Http::{}).",
+        operation.id, operation.id
+    );
+    let method = quote! {
+        #[doc = #doc]
+        pub fn #method_name(&self, #( #arguments ),*) -> #builder<'_> {
+            #builder(#request)
+        }
+    };
+    let builder = quote! {
+        #[doc = #builder_doc]
+        #[must_use = "a request does nothing until it is awaited"]
+        #[derive(Debug)]
+        pub struct #builder<'a>(crate::request::Request<'a, #output>);
+
+        impl<'a> #builder<'a> {
+            #( #setters )*
+
+            /// How long to wait for the rate limit (see
+            /// [`Request::max_wait`](crate::request::Request::max_wait)).
+            pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
+                self.0 = self.0.max_wait(max_wait);
+                self
+            }
+        }
+
+        impl<'a> std::future::IntoFuture for #builder<'a> {
+            type Output = Result<#output, crate::error::HttpError>;
+            type IntoFuture = rda_base::rt::BoxFuture<'a, Self::Output>;
+
+            fn into_future(self) -> Self::IntoFuture {
+                self.0.into_future()
+            }
+        }
+    };
+    Ok((method, Some(builder)))
+}

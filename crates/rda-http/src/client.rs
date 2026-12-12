@@ -280,6 +280,18 @@ impl Http {
         body: Option<Body>,
         max_wait: Duration,
     ) -> Result<RawResponse, HttpError> {
+        self.execute(route, "", body, max_wait).await
+    }
+
+    /// [`request`](Self::request) with a query string (`?a=1&b=2`, already
+    /// encoded), used by [`Request`](crate::request::Request).
+    pub(crate) async fn execute(
+        &self,
+        route: &Route,
+        query: &str,
+        body: Option<Body>,
+        max_wait: Duration,
+    ) -> Result<RawResponse, HttpError> {
         let inner = &*self.0;
         let mut attempt = 0;
         loop {
@@ -297,7 +309,7 @@ impl Http {
                         },
                         _ => HttpError::RateLimiterUnavailable,
                     })?;
-            let request = inner.build(route, body.as_ref())?;
+            let request = inner.build(route, query, body.as_ref())?;
             let response = match inner.transport.send(request).await {
                 Ok(response) => response,
                 Err(source) => {
@@ -479,7 +491,7 @@ impl Inner {
     /// status (`None` when no response arrived).
     async fn send_once(&self, route: &Route) -> Option<u16> {
         let permit = self.limiter.acquire(route, VERIFY_HOLD).await.ok()?;
-        let request = self.build(route, None).ok()?;
+        let request = self.build(route, "", None).ok()?;
         let response = self.transport.send(request).await.ok()?;
         let lookup = |name: &str| {
             response
@@ -495,8 +507,13 @@ impl Inner {
         Some(status)
     }
 
-    fn build(&self, route: &Route, body: Option<&Body>) -> Result<http::Request<Bytes>, HttpError> {
-        let url = format!("{}{}", self.base_url, route.path());
+    fn build(
+        &self,
+        route: &Route,
+        query: &str,
+        body: Option<&Body>,
+    ) -> Result<http::Request<Bytes>, HttpError> {
+        let url = format!("{}{}{query}", self.base_url, route.path());
         let mut request = http::Request::builder()
             .method(route.method().as_str())
             .uri(url)
