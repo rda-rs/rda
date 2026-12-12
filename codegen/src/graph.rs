@@ -29,7 +29,7 @@ pub fn references(schema: &Schema, out: &mut BTreeSet<String>) {
                 references(extra, out);
             }
         }
-        Schema::Array(items) => references(items, out),
+        Schema::Array(items) | Schema::Fixed { inner: items, .. } => references(items, out),
         Schema::OneOf(items) | Schema::AnyOf(items) | Schema::AllOf(items) => {
             for item in items {
                 references(item, out);

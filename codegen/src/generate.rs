@@ -12,6 +12,7 @@ use crate::naming;
 use crate::openapi::{Schema, Spec};
 use crate::overrides::Overrides;
 use crate::types::{self, Context, Location};
+use crate::unions::{self, UnionDef, Unions};
 
 /// The directory generated model code is written to, relative to the workspace.
 pub const MODEL_OUTPUT: &str = "crates/rda-model/src/generated";
@@ -35,14 +36,17 @@ pub fn generate(
     );
 
     let locations = locations(spec, overrides)?;
+    let unions = unions::discover(spec, &locations, overrides)?;
     let mut modules: BTreeMap<String, Vec<EnumDef>> = BTreeMap::new();
     let mut struct_modules: BTreeMap<String, Vec<StructDef>> = BTreeMap::new();
+    let mut structs_by_name: BTreeMap<String, StructDef> = BTreeMap::new();
     for (spec_name, schema) in &spec.schemas {
         let Some(Location { module, name }) = locations.get(spec_name).cloned() else {
             continue;
         };
         let Schema::Enum { base, variants } = schema else {
-            let def = struct_def(spec_name, schema, name, &locations, overrides)?;
+            let def = struct_def(spec_name, schema, name, &locations, &unions, overrides)?;
+            structs_by_name.insert(spec_name.clone(), def.clone());
             struct_modules.entry(module).or_default().push(def);
             continue;
         };
@@ -99,9 +103,25 @@ pub fn generate(
         });
     }
 
+    let mut union_modules: BTreeMap<String, Vec<(UnionDef, Vec<String>)>> = BTreeMap::new();
+    for (members, info) in &unions {
+        let def = unions::union_def(
+            spec,
+            members,
+            &info.location,
+            &locations,
+            &structs_by_name,
+            overrides,
+        )?;
+        union_modules
+            .entry(info.location.module.clone())
+            .or_default()
+            .push((def, info.users.clone()));
+    }
+
     let mut files = BTreeMap::new();
     let output = PathBuf::from(MODEL_OUTPUT);
-    for module in struct_modules.keys() {
+    for module in struct_modules.keys().chain(union_modules.keys()) {
         modules.entry(module.clone()).or_default();
     }
     for (module, mut defs) in modules.iter_mut().map(|(m, d)| (m, std::mem::take(d))) {
@@ -122,6 +142,11 @@ pub fn generate(
         }
         for def in &structs {
             tokens.extend(emit::emit_struct(def)?);
+        }
+        let mut module_unions = union_modules.remove(module).unwrap_or_default();
+        module_unions.sort_by(|a, b| a.0.name.cmp(&b.0.name));
+        for (def, users) in &module_unions {
+            tokens.extend(unions::emit_union(def, users)?);
         }
         files.insert(
             output.join(format!("{module}.rs")),
@@ -210,7 +235,7 @@ fn collect_refs<'a>(schema: &'a Schema, out: &mut Vec<&'a str>) {
                 collect_refs(additional, out);
             }
         }
-        Schema::Array(items) => collect_refs(items, out),
+        Schema::Array(items) | Schema::Fixed { inner: items, .. } => collect_refs(items, out),
         Schema::OneOf(items) | Schema::AnyOf(items) | Schema::AllOf(items) => {
             items.iter().for_each(|s| collect_refs(s, out));
         }
@@ -224,6 +249,7 @@ fn struct_def(
     schema: &Schema,
     name: String,
     locations: &BTreeMap<String, Location>,
+    unions: &Unions,
     overrides: &Overrides,
 ) -> Result<StructDef, String> {
     let Schema::Object {
@@ -239,6 +265,7 @@ fn struct_def(
         .map(|(json, field_schema)| {
             let ctx = Context {
                 locations,
+                unions,
                 overrides,
                 owner: spec_name,
                 field: json,

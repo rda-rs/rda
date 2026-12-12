@@ -19,6 +19,9 @@ pub struct Overrides {
     /// Rust field names for JSON keys that cannot be used as they are.
     #[serde(default)]
     pub field_rename: BTreeMap<String, String>,
+    /// Names of property unions, keyed by one `Schema.field` that uses them.
+    #[serde(default)]
+    pub union: BTreeMap<String, String>,
     /// Special types for string fields, by field name.
     #[serde(default)]
     pub field_type: BTreeMap<String, FieldType>,

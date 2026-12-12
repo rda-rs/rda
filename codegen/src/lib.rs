@@ -21,6 +21,7 @@ pub mod naming;
 pub mod openapi;
 pub mod overrides;
 pub mod types;
+pub mod unions;
 
 use std::path::{Path, PathBuf};
 

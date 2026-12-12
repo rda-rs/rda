@@ -1,0 +1,609 @@
+//! Property unions: a `oneOf` of object schemas told apart by a discriminator
+//! field (`type`, `trigger_type`, ...).
+//!
+//! Each union becomes a `#[non_exhaustive]` enum with one variant per object
+//! schema and an `Unknown { kind, raw }` variant. It is parsed in a single pass
+//! by a superset visitor: every field any variant has is read into a local, and
+//! the variant is chosen at the end from the discriminator, which may arrive
+//! anywhere in the object. A field whose type differs between variants is
+//! buffered as raw JSON and parsed once the variant is known. For an unknown
+//! variant, the parsed locals are encoded back so `raw` holds the whole object.
+
+use std::collections::BTreeMap;
+
+use proc_macro2::{Literal, TokenStream};
+use quote::{format_ident, quote};
+use serde_json::Value;
+
+use crate::emit::{FieldDef, StructDef};
+use crate::naming;
+use crate::openapi::{Schema, Spec};
+use crate::overrides::Overrides;
+use crate::types::{Location, RustType};
+
+/// Every union in the generated schemas, by variant schema names.
+pub type Unions = BTreeMap<Vec<String>, UnionInfo>;
+
+/// Where a union lives and which fields use it.
+#[derive(Clone, Debug)]
+pub struct UnionInfo {
+    /// The union's module and Rust name.
+    pub location: Location,
+    /// The `Schema.field` names that use it.
+    pub users: Vec<String>,
+}
+
+/// The variant schema names of a union-typed property, if it is one: a
+/// `oneOf`/`anyOf` (directly or as array items) of at least two references to
+/// generated objects, plus an optional `null`.
+pub fn union_members(schema: &Schema, objects: &BTreeMap<String, Location>) -> Option<Vec<String>> {
+    let items = match schema {
+        Schema::OneOf(items) | Schema::AnyOf(items) => items,
+        Schema::Array(inner) => return union_members(inner, objects),
+        _ => return None,
+    };
+    let mut members = Vec::new();
+    for item in items {
+        match item {
+            Schema::Ref(name) if objects.contains_key(name) => members.push(name.clone()),
+            Schema::Primitive { types, .. } if types == &["null"] => {}
+            _ => return None,
+        }
+    }
+    (members.len() > 1).then_some(members)
+}
+
+/// Finds every union used by a generated object and names it from
+/// `[union]` in the overrides.
+///
+/// # Errors
+///
+/// Fails when a union has no name in the overrides, or a name is used twice.
+pub fn discover(
+    spec: &Spec,
+    locations: &BTreeMap<String, Location>,
+    overrides: &Overrides,
+) -> Result<Unions, String> {
+    let objects: BTreeMap<String, Location> = locations
+        .iter()
+        .filter(|(name, _)| matches!(spec.schemas.get(*name), Some(Schema::Object { .. })))
+        .map(|(name, location)| (name.clone(), location.clone()))
+        .collect();
+    let mut users: BTreeMap<Vec<String>, Vec<String>> = BTreeMap::new();
+    for owner in objects.keys() {
+        let Some(Schema::Object { properties, .. }) = spec.schemas.get(owner) else {
+            continue;
+        };
+        for (field, schema) in properties {
+            if let Some(members) = union_members(schema, &objects) {
+                users
+                    .entry(members)
+                    .or_default()
+                    .push(format!("{owner}.{field}"));
+            }
+        }
+    }
+
+    let mut unions = Unions::new();
+    let taken: Vec<&str> = locations.values().map(|l| l.name.as_str()).collect();
+    for (members, fields) in users {
+        let name = fields
+            .iter()
+            .find_map(|field| overrides.union.get(field))
+            .ok_or_else(|| {
+                format!(
+                    "the union used by {} has no name; add it to [union] in overrides.toml",
+                    fields[0]
+                )
+            })?;
+        if taken.contains(&name.as_str())
+            || unions
+                .values()
+                .any(|u: &UnionInfo| &u.location.name == name)
+        {
+            return Err(format!(
+                "union name `{name}` is already used; pick another in [union]"
+            ));
+        }
+        let module = objects[&members[0]].module.clone();
+        let location = Location {
+            module,
+            name: name.clone(),
+        };
+        unions.insert(
+            members,
+            UnionInfo {
+                location,
+                users: fields,
+            },
+        );
+    }
+    Ok(unions)
+}
+
+/// One variant of a [`UnionDef`].
+#[derive(Debug)]
+pub struct UnionVariant {
+    /// The Rust variant name.
+    pub name: String,
+    /// The variant's struct type.
+    pub ty: RustType,
+    /// The discriminator values that select this variant.
+    pub values: Vec<Value>,
+    /// The variant struct's fields.
+    pub fields: Vec<FieldDef>,
+}
+
+/// A union, ready for emission.
+#[derive(Debug)]
+pub struct UnionDef {
+    /// The Rust type name.
+    pub name: String,
+    /// The JSON key of the discriminator.
+    pub discriminator: String,
+    /// The discriminator's enum type.
+    pub kind: RustType,
+    /// The variants.
+    pub variants: Vec<UnionVariant>,
+}
+
+/// Builds the definition of the union with variant schemas `members`.
+///
+/// `locations` holds every generated schema; `structs` the definitions of the
+/// generated objects, by schema name.
+///
+/// # Errors
+///
+/// Fails when the variants share no discriminator field with disjoint values.
+pub fn union_def(
+    spec: &Spec,
+    members: &[String],
+    location: &Location,
+    locations: &BTreeMap<String, Location>,
+    structs: &BTreeMap<String, StructDef>,
+    overrides: &Overrides,
+) -> Result<UnionDef, String> {
+    let union = &location.name;
+    let (discriminator, enum_name) = discriminator(spec, members)
+        .ok_or_else(|| format!("union `{union}`: its variants share no discriminator field"))?;
+    let enum_location = locations.get(&enum_name).ok_or_else(|| {
+        format!("union `{union}`: discriminator enum `{enum_name}` is not generated")
+    })?;
+
+    let mut variants = Vec::new();
+    let mut seen = Vec::new();
+    for member in members {
+        let (Some(struct_location), Some(def)) = (locations.get(member), structs.get(member))
+        else {
+            return Err(format!(
+                "union `{union}`: variant `{member}` is not generated"
+            ));
+        };
+        let values = fixed_values(spec, member, &discriminator).unwrap_or_default();
+        if values.iter().any(|v| seen.contains(v)) {
+            return Err(format!(
+                "union `{union}`: two variants share a discriminator value"
+            ));
+        }
+        seen.extend(values.iter().cloned());
+        let name = match values.as_slice() {
+            [single] => enum_variant_name(spec, &enum_name, single, overrides)?,
+            _ => None,
+        }
+        .unwrap_or_else(|| strip_shared_words(&struct_location.name, union));
+        if name == "Unknown" || variants.iter().any(|v: &UnionVariant| v.name == name) {
+            return Err(format!(
+                "union `{union}`: variant name `{name}` is used twice"
+            ));
+        }
+        variants.push(UnionVariant {
+            name,
+            ty: RustType::Named {
+                module: struct_location.module.clone(),
+                name: struct_location.name.clone(),
+            },
+            values,
+            fields: def.fields.clone(),
+        });
+    }
+    Ok(UnionDef {
+        name: union.clone(),
+        discriminator,
+        kind: RustType::Named {
+            module: enum_location.module.clone(),
+            name: enum_location.name.clone(),
+        },
+        variants,
+    })
+}
+
+/// A variant name from its struct name, without the words it shares with the
+/// union name at either end (`PartialExternalConnectionIntegration` in
+/// `PartialIntegration` becomes `ExternalConnection`).
+fn strip_shared_words(name: &str, union: &str) -> String {
+    let split = |text: &str| -> Vec<String> {
+        let mut words: Vec<String> = Vec::new();
+        for c in text.chars() {
+            match words.last_mut() {
+                Some(word) if !c.is_ascii_uppercase() => word.push(c),
+                _ => words.push(c.to_string()),
+            }
+        }
+        words
+    };
+    let words = split(name);
+    let union_words = split(union);
+    let front = words
+        .iter()
+        .zip(&union_words)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let back = words
+        .iter()
+        .rev()
+        .zip(union_words.iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    if front + back >= words.len() {
+        return name.to_owned();
+    }
+    words[front..words.len() - back].concat()
+}
+
+/// The field every variant pins to values of one shared enum.
+fn discriminator(spec: &Spec, members: &[String]) -> Option<(String, String)> {
+    let Some(Schema::Object { properties, .. }) = spec.schemas.get(&members[0]) else {
+        return None;
+    };
+    properties.iter().find_map(|(field, schema)| {
+        let enum_name = fixed_enum(schema)?;
+        members[1..]
+            .iter()
+            .all(|member| {
+                let Some(Schema::Object { properties, .. }) = spec.schemas.get(member) else {
+                    return false;
+                };
+                properties.iter().any(|(f, s)| {
+                    f == field && fixed_enum(s).as_deref() == Some(enum_name.as_str())
+                })
+            })
+            .then(|| (field.clone(), enum_name))
+    })
+}
+
+/// The enum a `Fixed` schema restricts, if it wraps a single reference.
+fn fixed_enum(schema: &Schema) -> Option<String> {
+    let Schema::Fixed { inner, .. } = schema else {
+        return None;
+    };
+    match inner.as_ref() {
+        Schema::AllOf(items) => match items.as_slice() {
+            [Schema::Ref(name)] => Some(name.clone()),
+            _ => None,
+        },
+        Schema::Ref(name) => Some(name.clone()),
+        _ => None,
+    }
+}
+
+fn fixed_values(spec: &Spec, member: &str, field: &str) -> Option<Vec<Value>> {
+    let Some(Schema::Object { properties, .. }) = spec.schemas.get(member) else {
+        return None;
+    };
+    properties.iter().find_map(|(f, s)| match s {
+        Schema::Fixed { values, .. } if f == field => Some(values.clone()),
+        _ => None,
+    })
+}
+
+/// The Rust name of the enum variant with `value`, as the enum generator
+/// names it.
+fn enum_variant_name(
+    spec: &Spec,
+    enum_name: &str,
+    value: &Value,
+    overrides: &Overrides,
+) -> Result<Option<String>, String> {
+    let Some(Schema::Enum { variants, .. }) = spec.schemas.get(enum_name) else {
+        return Ok(None);
+    };
+    let Some(title) = variants
+        .iter()
+        .find(|v| &v.value == value)
+        .and_then(|v| v.name.clone())
+    else {
+        return Ok(None);
+    };
+    match overrides.variant.get(&format!("{enum_name}.{title}")) {
+        Some(name) => Ok(Some(name.clone())),
+        None => naming::variant_name(&title).map(Some),
+    }
+}
+
+/// Emits a union enum with its `Serialize` impl and superset `Deserialize`.
+///
+/// # Errors
+///
+/// Fails when the union has more fields than the key index can address.
+pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, String> {
+    // The superset of fields: JSON key, then each variant's type for it.
+    let mut keys: Vec<String> = Vec::new();
+    let mut types: Vec<Vec<RustType>> = Vec::new();
+    for variant in &def.variants {
+        for field in &variant.fields {
+            match keys.iter().position(|k| k == &field.json) {
+                Some(index) => types[index].push(field.ty.clone()),
+                None => {
+                    keys.push(field.json.clone());
+                    types.push(vec![field.ty.clone()]);
+                }
+            }
+        }
+    }
+    if keys.len() >= usize::from(u16::MAX) {
+        return Err(format!("union `{}`: too many fields", def.name));
+    }
+    let local = |index: usize| format_ident!("field_{}", index);
+    // A field with one type in every variant is parsed directly; otherwise it
+    // is buffered as raw JSON until the variant is known.
+    let shared: Vec<Option<&RustType>> = types
+        .iter()
+        .map(|ts| ts.iter().all(|t| t == &ts[0]).then(|| &ts[0]))
+        .collect();
+    let discriminator_index = keys
+        .iter()
+        .position(|k| k == &def.discriminator)
+        .ok_or_else(|| format!("union `{}`: discriminator missing", def.name))?;
+    if shared[discriminator_index].is_none() {
+        return Err(format!("union `{}`: discriminator types differ", def.name));
+    }
+
+    let name = format_ident!("{}", def.name);
+    let kind_ty = def.kind.tokens();
+    let discriminator = &def.discriminator;
+    let mut decl_variants = Vec::new();
+    let mut serialize_arms = Vec::new();
+    let mut dispatch_arms = Vec::new();
+    let mut build_arms = Vec::new();
+    for (index, variant) in def.variants.iter().enumerate() {
+        let index = u16::try_from(index).map_err(|e| e.to_string())?;
+        let variant_name = format_ident!("{}", variant.name);
+        let ty = variant.ty.tokens();
+        let values: Vec<TokenStream> = variant
+            .values
+            .iter()
+            .map(value_literal)
+            .collect::<Result<_, _>>()?;
+        let shown: Vec<String> = variant.values.iter().map(Value::to_string).collect();
+        let doc = format!(" `{discriminator}` {}.", shown.join(" or "));
+        decl_variants.push(quote! { #[doc = #doc] #variant_name(#ty), });
+        serialize_arms.push(quote! { Self::#variant_name(value) => value.serialize(serializer), });
+        if !values.is_empty() {
+            dispatch_arms.push(quote! { #( #values )|* => #index, });
+        }
+        let inits = variant.fields.iter().map(|field| {
+            let key = keys
+                .iter()
+                .position(|k| k == &field.json)
+                .unwrap_or_default();
+            let var = local(key);
+            let rust = format_ident!("{}", field.rust);
+            let json = &field.json;
+            let missing = quote! { serde_core::de::Error::missing_field(#json) };
+            let value = if key == discriminator_index {
+                if field.optional {
+                    quote! { Some(tag) }
+                } else {
+                    quote! { tag }
+                }
+            } else if shared[key].is_some() {
+                if field.optional {
+                    quote! { #var }
+                } else {
+                    quote! { #var.ok_or_else(|| #missing)? }
+                }
+            } else {
+                let inner = field.ty.tokens();
+                let parsed = quote! { crate::de::from_raw::<#inner, A::Error>(#var)? };
+                if field.optional {
+                    parsed
+                } else {
+                    quote! { #parsed.ok_or_else(|| #missing)? }
+                }
+            };
+            quote! { #rust: #value, }
+        });
+        build_arms.push(quote! { #index => #name::#variant_name(#ty { #( #inits )* }), });
+    }
+
+    let mut locals = Vec::new();
+    let mut lookups = Vec::new();
+    let mut read_arms = Vec::new();
+    let mut raw_pushes = Vec::new();
+    for (index, key) in keys.iter().enumerate() {
+        let var = local(index);
+        let position = Literal::u16_suffixed(u16::try_from(index).map_err(|e| e.to_string())?);
+        let ty = shared[index].map_or_else(|| quote! { crate::raw::RawValue }, RustType::tokens);
+        locals.push(quote! { let mut #var: Option<#ty> = None; });
+        lookups.push(quote! { #key => #position, });
+        read_arms.push(quote! { crate::de::UnionKey::Field(#position) => #var = map.next_value::<Option<#ty>>()?, });
+        if index != discriminator_index {
+            raw_pushes.push(quote! {
+                if let Some(value) = &#var {
+                    entries.push((crate::str::Str::new(#key), crate::de::to_raw::<_, A::Error>(value)?));
+                }
+            });
+        }
+    }
+    let kind_var = local(discriminator_index);
+    let capacity = keys.len();
+    let expecting = format!("a Discord {} object", def.name);
+    let summary = format!(
+        " One of several object shapes, told apart by the `{discriminator}` field.\n\n Used by {}. \
+         Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).",
+        users
+            .iter()
+            .map(|u| format!("`{u}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let summary_lines = summary.lines().map(|line| quote! { #[doc = #line] });
+
+    Ok(quote! {
+        #( #summary_lines )*
+        #[derive(Clone, Debug, PartialEq)]
+        #[non_exhaustive]
+        // Variants hold their structs inline so matching needs no `Box`; a few
+        // unions differ a lot in variant size, which is accepted for now.
+        #[allow(clippy::large_enum_variant)]
+        pub enum #name {
+            #( #decl_variants )*
+            /// A shape this version of RDA does not know, or one not expected here.
+            Unknown {
+                /// The discriminator value.
+                kind: #kind_ty,
+                /// The whole object. Fields RDA could parse were encoded back, so
+                /// key order may differ from what Discord sent.
+                raw: crate::raw::RawValue,
+            },
+        }
+
+        impl serde_core::Serialize for #name {
+            fn serialize<S: serde_core::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                match self {
+                    #( #serialize_arms )*
+                    Self::Unknown { raw, .. } => raw.serialize(serializer),
+                }
+            }
+        }
+
+        impl<'de> serde_core::Deserialize<'de> for #name {
+            fn deserialize<D: serde_core::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                fn field(key: &str) -> u16 {
+                    match key {
+                        #( #lookups )*
+                        _ => crate::de::OTHER_FIELD,
+                    }
+                }
+
+                struct Visitor;
+
+                impl<'de> serde_core::de::Visitor<'de> for Visitor {
+                    type Value = #name;
+
+                    fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                        f.write_str(#expecting)
+                    }
+
+                    fn visit_map<A: serde_core::de::MapAccess<'de>>(self, mut map: A) -> Result<#name, A::Error> {
+                        #( #locals )*
+                        let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                        while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))? {
+                            match key {
+                                #( #read_arms )*
+                                crate::de::UnionKey::Field(_) => {
+                                    map.next_value::<serde_core::de::IgnoredAny>()?;
+                                }
+                                crate::de::UnionKey::Other(key) => other.push((key, map.next_value()?)),
+                            }
+                        }
+                        let tag = #kind_var.ok_or_else(|| serde_core::de::Error::missing_field(#discriminator))?;
+                        let variant: u16 = match tag.value() {
+                            #( #dispatch_arms )*
+                            _ => u16::MAX,
+                        };
+                        Ok(match variant {
+                            #( #build_arms )*
+                            _ => {
+                                let mut entries = Vec::with_capacity(#capacity + other.len());
+                                entries.push((crate::str::Str::new(#discriminator), crate::de::to_raw::<_, A::Error>(&tag)?));
+                                #( #raw_pushes )*
+                                entries.extend(other);
+                                #name::Unknown { kind: tag, raw: crate::raw::RawValue::Object(entries) }
+                            }
+                        })
+                    }
+                }
+
+                deserializer.deserialize_map(Visitor)
+            }
+        }
+    })
+}
+
+/// A discriminator value as a `match` pattern.
+fn value_literal(value: &Value) -> Result<TokenStream, String> {
+    match value {
+        Value::Number(n) => n
+            .as_i64()
+            .map(|n| {
+                let literal = Literal::i64_unsuffixed(n);
+                quote! { #literal }
+            })
+            .ok_or_else(|| format!("discriminator value {n} is not an integer")),
+        Value::String(s) => Ok(quote! { #s }),
+        other => Err(format!("unsupported discriminator value {other}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_words_are_stripped() {
+        assert_eq!(
+            strip_shared_words("PartialExternalConnectionIntegration", "PartialIntegration"),
+            "ExternalConnection"
+        );
+        assert_eq!(
+            strip_shared_words("ButtonComponent", "Other"),
+            "ButtonComponent"
+        );
+        assert_eq!(
+            strip_shared_words("Integration", "PartialIntegration"),
+            "Integration"
+        );
+    }
+
+    #[test]
+    fn union_members_need_two_object_refs() {
+        let objects: BTreeMap<String, Location> = ["A", "B"]
+            .into_iter()
+            .map(|n| {
+                (
+                    n.to_owned(),
+                    Location {
+                        module: "m".to_owned(),
+                        name: n.to_owned(),
+                    },
+                )
+            })
+            .collect();
+        let reference = |n: &str| Schema::Ref(n.to_owned());
+        let null = Schema::Primitive {
+            types: vec!["null".to_owned()],
+            format: None,
+        };
+        let union = Schema::OneOf(vec![reference("A"), null, reference("B")]);
+        assert_eq!(
+            union_members(&union, &objects),
+            Some(vec!["A".to_owned(), "B".to_owned()])
+        );
+        assert_eq!(
+            union_members(&Schema::Array(Box::new(union)), &objects).map(|m| m.len()),
+            Some(2)
+        );
+        assert_eq!(
+            union_members(&Schema::OneOf(vec![reference("A")]), &objects),
+            None
+        );
+        assert_eq!(
+            union_members(
+                &Schema::OneOf(vec![reference("A"), reference("C")]),
+                &objects
+            ),
+            None
+        );
+    }
+}

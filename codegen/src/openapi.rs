@@ -78,6 +78,14 @@ pub enum Schema {
     AnyOf(Vec<Schema>),
     /// All of the listed schemas at once (used to extend a referenced schema).
     AllOf(Vec<Schema>),
+    /// A schema restricted to the listed values, such as a union variant's
+    /// discriminator (`{"enum": [2], "allOf": [{"$ref": "MessageComponentTypes"}]}`).
+    Fixed {
+        /// The restricted schema.
+        inner: Box<Schema>,
+        /// The allowed values.
+        values: Vec<Value>,
+    },
     /// A primitive value: `string`, `integer`, `number`, `boolean` or `null`.
     Primitive {
         /// The JSON type names; more than one means a union such as `["string", "null"]`.
@@ -228,7 +236,16 @@ fn read_schema(value: &Value, context: &str, warnings: &mut Vec<String>) -> Sche
             if items.is_empty() {
                 return invalid(format!("{context}: empty `{key}`"), warnings);
             }
-            return make(items);
+            let schema = make(items);
+            // `{"enum": [2], "allOf": [{"$ref": ...}]}` pins a value of a shared
+            // enum; union variants use it to name their discriminator value.
+            return match obj.get("enum").and_then(Value::as_array) {
+                Some(values) if !values.is_empty() => Schema::Fixed {
+                    inner: Box::new(schema),
+                    values: values.clone(),
+                },
+                _ => schema,
+            };
         }
     }
     if obj

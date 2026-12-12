@@ -48,6 +48,30 @@ value = 16
 description = "Channel that can only contain threads, similar to GUILD_FORUM channels"
 source = "discord-api-docs developers/resources/channel.mdx, Channel Types"
 
+# Names of property unions (a `oneOf` of objects, told apart by a field such as
+# `type`), keyed by one `Schema.field` that uses them. Other fields with the
+# same variants share the type. Unions live in the module of their first
+# variant.
+[union]
+"ActionRowComponentResponse.components" = "ActionRowChild"
+"ApplicationCommandResponse.options" = "ApplicationCommandOption"
+"ApplicationCommandSubcommandOptionResponse.options" = "SubcommandOption"
+"ContainerComponentResponse.components" = "ContainerChild"
+"EmbeddedActivityInstance.location" = "ActivityLocation"
+"GuildAuditLogResponse.auto_moderation_rules" = "AutoModerationRule"
+"GuildAuditLogResponse.guild_scheduled_events" = "AnyScheduledEvent"
+"GuildAuditLogResponse.integrations" = "PartialIntegration"
+"GuildAuditLogResponse.webhooks" = "Webhook"
+"GuildJoinRequestResponse.form_responses" = "VerificationFormField"
+"InteractionCallbackResponse.resource" = "InteractionCallbackResource"
+"KeywordRuleResponse.actions" = "AutoModerationAction"
+"MentionableSelectComponentResponse.default_values" = "MentionableDefaultValue"
+"MessageResponse.components" = "MessageComponent"
+"MessageResponse.interaction_metadata" = "InteractionMetadata"
+"MessageResponse.stickers" = "Sticker"
+"ModalSubmitInteractionMetadataResponse.triggering_interaction_metadata" = "TriggeringInteractionMetadata"
+"SectionComponentResponse.accessory" = "SectionAccessory"
+
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]
 type = "kind"

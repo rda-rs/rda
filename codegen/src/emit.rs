@@ -42,7 +42,7 @@ pub struct VariantDef {
 }
 
 /// A generated response struct, ready for emission.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct StructDef {
     /// The Rust type name.
     pub name: String,
@@ -55,7 +55,7 @@ pub struct StructDef {
 }
 
 /// One field of a [`StructDef`].
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct FieldDef {
     /// The JSON key.
     pub json: String,
@@ -260,10 +260,12 @@ pub fn emit_enum(def: &EnumDef) -> Result<TokenStream, String> {
     Ok(tokens)
 }
 
-/// Emits a response struct with a direct, single-pass `Deserialize` impl.
+/// Emits a response struct with direct `Serialize` and single-pass
+/// `Deserialize` impls.
 ///
 /// Field keys are matched by a non-generic lookup function; unknown keys are
-/// skipped. A missing required field is an error naming the field.
+/// skipped. A missing required field is an error naming the field. Serializing
+/// omits `None` fields.
 ///
 /// # Errors
 ///
@@ -282,6 +284,7 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
     let expecting = format!("a Discord {} object", def.name);
 
     let mut field_decls = Vec::new();
+    let mut writes = Vec::new();
     let mut locals = Vec::new();
     let mut arms = Vec::new();
     let mut lookups = Vec::new();
@@ -305,6 +308,16 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
         field_decls.push(quote! { #field_docs pub #rust: #ty, });
         locals.push(quote! { let mut #local: Option<#inner> = None; });
         lookups.push(quote! { #json => #index, });
+        writes.push(if field.optional {
+            quote! {
+                match &self.#rust {
+                    Some(value) => state.serialize_field(#json, value)?,
+                    None => state.skip_field(#json)?,
+                }
+            }
+        } else {
+            quote! { state.serialize_field(#json, &self.#rust)?; }
+        });
         if field.optional {
             arms.push(quote! { #index => #local = map.next_value::<Option<#inner>>()?, });
             inits.push(quote! { #rust: #local, });
@@ -315,6 +328,17 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
             });
         }
     }
+
+    let field_count = def.fields.len();
+    let serialize_body = if def.fields.is_empty() {
+        quote! { serializer.serialize_struct(#spec_name, 0)?.end() }
+    } else {
+        quote! {
+            let mut state = serializer.serialize_struct(#spec_name, #field_count)?;
+            #( #writes )*
+            state.end()
+        }
+    };
 
     // An object without known fields reads by skipping every entry.
     let (key_fn, read_loop) = if def.fields.is_empty() {
@@ -356,6 +380,13 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
         #[non_exhaustive]
         pub struct #name {
             #( #field_decls )*
+        }
+
+        impl serde_core::Serialize for #name {
+            fn serialize<S: serde_core::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                use serde_core::ser::SerializeStruct as _;
+                #serialize_body
+            }
         }
 
         impl<'de> serde_core::Deserialize<'de> for #name {

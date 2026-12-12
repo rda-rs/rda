@@ -100,6 +100,8 @@ pub struct Location {
 pub struct Context<'a> {
     /// Locations of every generated schema.
     pub locations: &'a BTreeMap<String, Location>,
+    /// Every union, by variant schema names.
+    pub unions: &'a crate::unions::Unions,
     /// The overrides.
     pub overrides: &'a Overrides,
     /// The schema that owns the field.
@@ -159,10 +161,26 @@ pub fn resolve(schema: &Schema, ctx: &Context<'_>) -> Result<(RustType, bool), S
                     let (ty, inner_nullable) = resolve(single, ctx)?;
                     (ty, nullable || inner_nullable)
                 }
-                // A union of several shapes; typed unions come in a later stage.
-                _ => (RustType::Raw, nullable),
+                // A union of objects told apart by a discriminator; anything
+                // else (such as a string-or-integer nonce) stays raw JSON.
+                _ => {
+                    let members: Option<Vec<String>> = rest
+                        .iter()
+                        .map(|s| match s {
+                            Schema::Ref(name) => Some(name.clone()),
+                            _ => None,
+                        })
+                        .collect();
+                    let union = members.and_then(|m| ctx.unions.get(&m));
+                    let ty = union.map_or(RustType::Raw, |u| RustType::Named {
+                        module: u.location.module.clone(),
+                        name: u.location.name.clone(),
+                    });
+                    (ty, nullable)
+                }
             }
         }
+        Schema::Fixed { inner, .. } => resolve(inner, ctx)?,
         Schema::AllOf(items) => match items.as_slice() {
             [single] => resolve(single, ctx)?,
             _ => (RustType::Raw, false),
@@ -236,8 +254,10 @@ mod tests {
         )
         .unwrap();
         let locations = BTreeMap::new();
+        let unions = crate::unions::Unions::new();
         let ctx = Context {
             locations: &locations,
+            unions: &unions,
             overrides: &overrides,
             owner: "UserResponse",
             field,
@@ -303,8 +323,10 @@ mod tests {
         let missing = Schema::Ref("NotGenerated".to_owned());
         let overrides = Overrides::default();
         let locations = BTreeMap::new();
+        let unions = crate::unions::Unions::new();
         let ctx = Context {
             locations: &locations,
+            unions: &unions,
             overrides: &overrides,
             owner: "A",
             field: "b",
