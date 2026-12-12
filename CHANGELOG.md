@@ -21,7 +21,7 @@ All crates in the workspace share one version and one changelog.
   and others) that accept IDs as strings or numbers and expose their
   creation time, and `Timestamp`, which parses every ISO 8601 form Discord
   sends (0 to 9 fractional digits, any offset) and stores milliseconds.
-- `rda-model`: `Permissions`, all 52 Discord permission flags as a bit field
+- `rda-model`: `Permissions`, all 52 Discord permission flags as a 128-bit field
   that keeps unknown bits and serializes as Discord's decimal string.
 - `rda-model`: `Str`, a compact immutable string that stores short values
   inline, and `ImageHash`, which stores standard CDN hashes in 16 bytes and

@@ -18,6 +18,10 @@ bitflags::bitflags! {
     /// adds later survives a round trip through RDA unchanged, and
     /// [`bits`](Self::bits) always returns exactly what Discord sent.
     ///
+    /// Discord describes permissions as a variable-length integer. Today the
+    /// highest bit is 52, but the set is stored in 128 bits so that a value of 64
+    /// bits or more never fails to parse.
+    ///
     /// # Serialization
     ///
     /// Discord sends permissions as a decimal string (`"2048"`), so `Permissions`
@@ -33,11 +37,11 @@ bitflags::bitflags! {
     /// assert!(!granted.contains(Permissions::BAN_MEMBERS));
     ///
     /// // Unknown bits from a newer Discord version are preserved.
-    /// let future = Permissions::from_bits_retain(1 << 60 | 0x800);
-    /// assert_eq!(future.bits(), 1 << 60 | 0x800);
+    /// let future = Permissions::from_bits_retain(1 << 70 | 0x800);
+    /// assert_eq!(future.bits(), 1 << 70 | 0x800);
     /// ```
     #[derive(Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
-    pub struct Permissions: u64 {
+    pub struct Permissions: u128 {
         /// Allows creation of instant invites.
         ///
         /// Applies to text, voice, stage channels in overwrites.
@@ -306,17 +310,21 @@ impl serde_core::de::Visitor<'_> for PermissionsVisitor {
             .map(Permissions::from_bits_retain)
             .map_err(|_| {
                 E::custom(format_args!(
-                    "permission set `{value}` has more than 64 bits"
+                    "permission set `{value}` has more than 128 bits"
                 ))
             })
     }
 
     fn visit_u64<E: serde_core::de::Error>(self, value: u64) -> Result<Permissions, E> {
+        Ok(Permissions::from_bits_retain(value.into()))
+    }
+
+    fn visit_u128<E: serde_core::de::Error>(self, value: u128) -> Result<Permissions, E> {
         Ok(Permissions::from_bits_retain(value))
     }
 
     fn visit_i64<E: serde_core::de::Error>(self, value: i64) -> Result<Permissions, E> {
-        u64::try_from(value)
+        u128::try_from(value)
             .map(Permissions::from_bits_retain)
             .map_err(|_| E::custom("a permission set cannot be negative"))
     }
@@ -340,13 +348,15 @@ mod tests {
 
     #[test]
     fn unknown_bits_round_trip() {
-        let json = "\"1152921504606849024\""; // 1 << 60 | 0x800
-        let parsed: Permissions = serde_json::from_str(json).unwrap();
+        let bits: u128 = 1 << 100 | 0x800;
+        let json = format!("\"{bits}\"");
+        let parsed: Permissions = serde_json::from_str(&json).unwrap();
         assert!(parsed.contains(Permissions::SEND_MESSAGES));
+        assert_eq!(parsed.bits(), bits);
         assert_eq!(serde_json::to_string(&parsed).unwrap(), json);
         assert_eq!(
             format!("{parsed:?}"),
-            "Permissions(SEND_MESSAGES | 0x1000000000000000)"
+            "Permissions(SEND_MESSAGES | 0x10000000000000000000000000)"
         );
     }
 
@@ -359,7 +369,12 @@ mod tests {
         assert!(serde_json::from_str::<Permissions>("\"\"").is_err());
         assert!(serde_json::from_str::<Permissions>("\"-8\"").is_err());
         assert!(serde_json::from_str::<Permissions>("-8").is_err());
-        assert!(serde_json::from_str::<Permissions>("\"18446744073709551616\"").is_err());
+        // 2^64 parses; 2^128 does not fit.
+        assert!(serde_json::from_str::<Permissions>("\"18446744073709551616\"").is_ok());
+        assert!(
+            serde_json::from_str::<Permissions>("\"340282366920938463463374607431768211456\"")
+                .is_err()
+        );
         assert_eq!(format!("{:?}", Permissions::empty()), "Permissions(empty)");
     }
 }
