@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-rt`: `timer::TimerService`, coarse timers for very many deadlines
+  (View timeouts, TTLs, cooldown eviction). Timers live in delay queues on
+  one task per CPU core, fire within 250 ms of their deadline, are cancelled
+  by dropping their handle, can be reset, survive panicking callbacks, and
+  `Deadline::Wall` timers are re-evaluated when the clock jumps.
+
 - `rda-gateway`: shards resume at once when the wall clock jumps forward
   (the machine was suspended or the clock was stepped), instead of waiting
   for a missed heartbeat on a connection that is most likely dead. New

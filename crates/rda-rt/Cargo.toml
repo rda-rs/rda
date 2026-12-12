@@ -22,7 +22,7 @@ rda-base = { workspace = true }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 pin-project-lite = { workspace = true }
 tokio = { workspace = true, features = ["rt", "time", "sync"] }
-tokio-util = { workspace = true, features = ["rt"] }
+tokio-util = { workspace = true, features = ["rt", "time"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = { workspace = true }

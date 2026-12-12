@@ -6,17 +6,21 @@
 //!
 //! - [`tokio`](mod@crate::tokio): the real clock with a jump detector, tracked
 //!   tasks with a cancellation tree, and the tokio runtime (native targets).
+//! - [`timer`](mod@crate::timer): [`TimerService`](crate::timer::TimerService),
+//!   coarse timers for very many deadlines (native targets).
 //! - [`test`](mod@crate::test) (feature `test-util`): [`TestClock`](crate::test::TestClock),
 //!   a clock tests move by hand.
 //!
 //! - `wasm` (on `wasm32` only): the JavaScript clock and event loop runtime.
 //!
-//! Timers, TLS
+//! TLS
 //! configuration and the health endpoint follow. Bot authors normally use these
 //! through the `rda` crate.
 
 mod jumps;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod timer;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tokio;
 
