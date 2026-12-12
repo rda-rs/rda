@@ -15,7 +15,7 @@ use bytes::Bytes;
 use futures_core::Stream;
 use futures_sink::Sink;
 use rda_base::rt::BoxFuture;
-use rda_base::time::Clock;
+use rda_base::time::{Clock, Mono};
 use rda_rt::tokio::Cancellation;
 use rda_store::identify::{IdentifyError, IdentifyQueue};
 use tokio::net::TcpStream;
@@ -102,6 +102,8 @@ pub enum ShardEvent {
         /// the event is fully handled (or abandoned). `None` for a dispatch
         /// without a sequence number.
         seq: Option<SeqToken>,
+        /// When the frame was received.
+        received_at: Mono,
     },
     /// The connection ended; `code` is Discord's close code if it sent one.
     Disconnected {
@@ -384,7 +386,12 @@ impl Shard {
                 self.watermark.new_session();
             }
             let seq = envelope.seq.and_then(|seq| self.watermark.issue(seq, now));
-            permit.send(ShardEvent::Dispatch { frame, charge, seq });
+            permit.send(ShardEvent::Dispatch {
+                frame,
+                charge,
+                seq,
+                received_at: now,
+            });
         }
         Ok(step)
     }

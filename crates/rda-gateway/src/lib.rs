@@ -3,7 +3,10 @@
 //! This crate is part of RDA and is in early development. So far it has the
 //! IO-free building blocks of a shard in [`shard`]: the envelope scanner,
 //! transport decompression, heartbeat, the session state machine, the
-//! reconnect governor and the outgoing command limit.
+//! reconnect governor and the outgoing command limit; the shard IO task
+//! ([`shard::task`]); the processing task ([`pipeline::process`]) with the
+//! byte budget and the watermark; and the boundary traits [`dispatch`] and
+//! [`rest`].
 
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.
@@ -16,6 +19,7 @@ use rda_store as _;
 // Linked for its crypto provider feature only.
 use rustls as _;
 
+pub mod dispatch;
 pub mod pipeline;
 pub mod rest;
 pub mod shard;

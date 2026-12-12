@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-gateway`: the `Dispatch` trait (`dispatch`) where parsed events go,
+  with `Envelope` (event, sequence token and budget charge), `Payload`
+  (typed event, unknown raw dispatch, parse error or lifecycle event) and
+  `Overflow`; and the processing task (`pipeline::process`), which parses
+  each frame into its typed event and dispatches in order without waiting:
+  on overflow it asks the dispatcher to abandon its most backed-up key, then
+  holds the event and lets the byte budget push back on the shard.
+  `ShardEvent::Dispatch` now has `received_at`.
+
 - `rda-gateway`: the watermark (`pipeline::watermark`): every dispatch gets a
   `SeqToken` that completes its sequence number exactly once when dropped,
   and the shard's watermark advances over completed numbers, treating gaps

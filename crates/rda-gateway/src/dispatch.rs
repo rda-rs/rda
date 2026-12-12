@@ -1,0 +1,128 @@
+//! [`Dispatch`]: where the processing pipeline hands parsed events.
+//!
+//! The pipeline parses each frame, then offers the result to a [`Dispatch`]
+//! implementation without ever waiting: [`try_dispatch`](Dispatch::try_dispatch)
+//! either takes the event or hands it back as [`Overflow`]. The `rda` crate's
+//! executor implements the trait with its keyed lanes; a standalone gateway
+//! user can implement it over a channel.
+
+use std::fmt;
+
+use bytes::Bytes;
+use rda_base::rt::{MaybeSend, MaybeSync};
+use rda_base::time::Mono;
+use rda_model::gateway::{DispatchEvent, EventKind};
+use rda_model::json::JsonError;
+
+use crate::pipeline::budget::Charge;
+use crate::pipeline::watermark::SeqToken;
+
+/// A dispatch whose `t` this version of RDA does not know (a new Discord
+/// event). Its `d` is handed on unparsed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RawDispatch {
+    /// The event name.
+    pub t: String,
+    /// The raw JSON of `d`.
+    pub d: Bytes,
+}
+
+/// A known dispatch that could not be parsed: Discord sent a shape RDA does
+/// not expect. The event counts as processed; handlers registered for parse
+/// errors can still look at the raw payload.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct EventParseError {
+    /// The event.
+    pub kind: EventKind,
+    /// The raw frame.
+    pub raw: Bytes,
+    /// What went wrong.
+    pub error: JsonError,
+}
+
+/// A connection-level event of a shard, delivered in order with its
+/// dispatches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Lifecycle {
+    /// The connection ended.
+    Disconnected {
+        /// Discord's close code, if it sent one.
+        code: Option<u16>,
+        /// Whether the shard will reconnect.
+        will_reconnect: bool,
+    },
+}
+
+/// What an [`Envelope`] carries.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum Payload {
+    /// A parsed dispatch event.
+    Event(DispatchEvent),
+    /// A dispatch of an unknown type.
+    Unknown(Box<RawDispatch>),
+    /// A known dispatch that failed to parse.
+    ParseError(Box<EventParseError>),
+    /// A connection-level event.
+    Lifecycle(Lifecycle),
+}
+
+/// One event on its way to the handlers.
+///
+/// The envelope holds the event's sequence token and its share of the byte
+/// budget: drop the envelope (or just those) once every handler finished or
+/// gave up on the event, and not before. That completes the sequence number
+/// for the watermark and frees budget for the shard.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct Envelope {
+    /// The shard that received the event.
+    pub shard: u32,
+    /// The dispatch's sequence number, if it has one.
+    pub seq: Option<u64>,
+    /// When the shard task received the frame.
+    pub received_at: Mono,
+    /// The event.
+    pub payload: Payload,
+    /// Completes the sequence number when dropped.
+    pub seq_token: Option<SeqToken>,
+    /// The frame's byte budget charge, released when dropped.
+    pub charge: Option<Charge>,
+}
+
+/// The dispatcher had no room; the envelope is handed back unchanged.
+#[derive(Debug)]
+pub struct Overflow(pub Envelope);
+
+impl fmt::Display for Overflow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the event dispatcher is full; handlers are not keeping up")
+    }
+}
+
+impl std::error::Error for Overflow {}
+
+/// Receives parsed events from the processing pipeline.
+///
+/// Implementations must never block or wait: the pipeline calls these from
+/// its own task, and a wait there stalls every shard it serves.
+pub trait Dispatch: MaybeSend + MaybeSync + 'static {
+    /// Takes `envelope` or hands it back.
+    ///
+    /// # Errors
+    ///
+    /// [`Overflow`] with the envelope when there is no room.
+    fn try_dispatch(&self, envelope: Envelope) -> Result<(), Overflow>;
+
+    /// Frees room by abandoning the queue of the most backed-up key (the
+    /// abandoned events are counted, and their sequence tokens dropped).
+    /// Returns how many events were abandoned; `0` when there is nothing to
+    /// abandon. Called when [`try_dispatch`](Self::try_dispatch) overflowed,
+    /// before the pipeline stops taking frames from its shard.
+    fn abandon_heaviest_key(&self) -> usize {
+        0
+    }
+}
