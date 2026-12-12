@@ -339,6 +339,13 @@ fn endpoint(
                 self.0 = self.0.max_wait(max_wait);
                 self
             }
+
+            /// Sets the request's priority (see
+            /// [`Request::priority`](crate::request::Request::priority)).
+            pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+                self.0 = self.0.priority(priority);
+                self
+            }
         }
 
         impl<'a> std::future::IntoFuture for #builder<'a> {

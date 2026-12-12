@@ -173,3 +173,42 @@ async fn recognized_routes_match_generated_ones() {
     assert!(Route::recognize(Method::Get, "/channels//messages").is_none());
     assert!(Route::recognize(Method::Get, "channels/1").is_none());
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_warning_level_refuses_bulk_requests_first() {
+    use rda_http::client::Priority;
+
+    let transport = Arc::new(Fixed {
+        status: 403,
+        body: r#"{"message": "Missing Access", "code": 50001}"#,
+        seen: Mutex::default(),
+    });
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(transport.clone())
+        .invalid_request_limit(20)
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    let channel = ChannelId::new(1).unwrap();
+    for _ in 0..16 {
+        assert_eq!(
+            http.get_channel(channel).await.unwrap_err().code(),
+            Some(50001)
+        );
+    }
+    let bulk = http
+        .get_channel(channel)
+        .priority(Priority::Bulk)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(bulk, HttpError::InvalidRequestBrake { count: 16 }),
+        "{bulk}"
+    );
+    let realtime = http.get_channel(channel).await.unwrap_err();
+    assert_eq!(realtime.code(), Some(50001), "realtime requests still go");
+    assert_eq!(transport.seen.lock().unwrap().len(), 17);
+}

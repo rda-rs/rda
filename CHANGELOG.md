@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-http`: request priorities (`client::Priority`: `Interaction`,
+  `Realtime`, `Background`, `Bulk`). When requests wait for the global rate
+  limit, interactions go first and the others share each window 60/30/10;
+  near the invalid-request limit, bulk requests are refused first. Set with
+  `.priority(..)` on any request; the default rate-limit wait now depends on
+  the priority (interactions never wait, realtime 10 s, background and bulk
+  60 s).
+
 - `rda-test`: `mock::MockDiscord`, a fake Discord REST API to plug into
   `Http` as its transport. Requests are matched to Discord operations,
   answered with queued or standing `MockResponse`s (JSON, `204`, Discord

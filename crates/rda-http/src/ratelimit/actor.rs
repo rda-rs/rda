@@ -1,6 +1,6 @@
 //! [`RateLimiter`]: one task that hands out permits to send requests.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::future::poll_fn;
 use std::pin::Pin;
@@ -13,6 +13,7 @@ use rda_base::time::{Clock, Mono};
 
 use super::headers::{RateLimitHeaders, TooMany};
 use super::state::{Decision, Limiter};
+use crate::client::Priority;
 use crate::route::{Route, RouteKey, RouteKind};
 use crate::sync::{Mailbox, Sender, oneshot};
 
@@ -59,6 +60,7 @@ enum Message {
     Acquire {
         key: RouteKey,
         kind: RouteKind,
+        priority: Priority,
         max_wait: Duration,
         reply: Sender<Reply>,
     },
@@ -98,6 +100,8 @@ impl RateLimiter {
             clock,
             limiter: Limiter::new(global_per_second),
             queues: HashMap::new(),
+            next_seq: 0,
+            shares: Shares::default(),
             timers: HashMap::new(),
         };
         let handle = runtime.spawn(Box::pin(task.run()));
@@ -106,19 +110,27 @@ impl RateLimiter {
 
     /// Waits for a permit to send a request on `route`.
     ///
-    /// Requests on one route are granted in the order they asked. Dropping the
-    /// returned future before it resolves gives its place up.
+    /// Requests on one route are granted in the order they asked. When
+    /// requests on several routes wait for the global limit, `priority`
+    /// decides who goes first (see [`Priority`]). Dropping the returned future
+    /// before it resolves gives its place up.
     ///
     /// # Errors
     ///
     /// [`AcquireError::RateLimited`] when the permit would come later than
     /// `max_wait` from now (a `max_wait` of zero never waits);
     /// [`AcquireError::Unavailable`] when the limiter task is gone.
-    pub async fn acquire(&self, route: &Route, max_wait: Duration) -> Result<Permit, AcquireError> {
+    pub async fn acquire(
+        &self,
+        route: &Route,
+        priority: Priority,
+        max_wait: Duration,
+    ) -> Result<Permit, AcquireError> {
         let (reply, response) = oneshot();
         let message = Message::Acquire {
             key: route.key(),
             kind: route.kind(),
+            priority,
             max_wait,
             reply,
         };
@@ -191,8 +203,40 @@ impl fmt::Debug for Permit {
 
 struct Waiter {
     kind: RouteKind,
+    priority: Priority,
+    /// Arrival order across all routes, for fairness within a priority.
+    seq: u64,
     deadline: Mono,
     reply: Sender<Reply>,
+}
+
+/// Smooth weighted round robin over the priorities that have waiters: each
+/// pick adds every candidate's weight to its credit, takes the one with the
+/// most credit and charges it the candidates' total, so picks follow the
+/// weights closely even over short runs.
+#[derive(Default)]
+struct Shares {
+    credit: [i64; 3],
+}
+
+impl Shares {
+    /// Picks one of `candidates` (non-interaction priorities).
+    fn pick(&mut self, candidates: &[Priority]) -> Option<Priority> {
+        let index = |p: Priority| match p {
+            Priority::Background => 1,
+            Priority::Bulk => 2,
+            _ => 0,
+        };
+        let total: i64 = candidates.iter().map(|p| i64::from(p.weight())).sum();
+        for &p in candidates {
+            self.credit[index(p)] += i64::from(p.weight());
+        }
+        let chosen = *candidates
+            .iter()
+            .max_by_key(|p| (self.credit[index(**p)], std::cmp::Reverse(**p)))?;
+        self.credit[index(chosen)] -= total;
+        Some(chosen)
+    }
 }
 
 struct Actor {
@@ -200,6 +244,8 @@ struct Actor {
     clock: Arc<dyn Clock>,
     limiter: Limiter,
     queues: HashMap<RouteKey, VecDeque<Waiter>>,
+    next_seq: u64,
+    shares: Shares,
     /// When each waiting route should be looked at again.
     timers: HashMap<RouteKey, Mono>,
 }
@@ -234,11 +280,15 @@ impl Actor {
                 Some(Message::Acquire {
                     key,
                     kind,
+                    priority,
                     max_wait,
                     reply,
                 }) => {
+                    self.next_seq += 1;
                     let waiter = Waiter {
                         kind,
+                        priority,
+                        seq: self.next_seq,
                         deadline: now + max_wait,
                         reply,
                     };
@@ -256,10 +306,10 @@ impl Actor {
                 }
                 None => {}
             }
-            for key in due {
-                self.timers.remove(&key);
-                self.process(key, now);
+            for key in &due {
+                self.timers.remove(key);
             }
+            self.pump(due, now);
             let next = self
                 .timers
                 .values()
@@ -270,11 +320,55 @@ impl Actor {
         }
     }
 
-    /// Grants, rejects or schedules the waiters of `key`, in order.
-    fn process(&mut self, key: RouteKey, now: Mono) {
+    /// Serves the waiters of the `due` routes one grant at a time, so that
+    /// when the global limit runs out mid-way, the grants went by priority:
+    /// interactions first, then the others by weight, oldest first within a
+    /// priority. A route leaves the round once it cannot grant more.
+    fn pump(&mut self, mut due: Vec<RouteKey>, now: Mono) {
+        let mut seen = HashSet::new();
+        due.retain(|key| seen.insert(*key));
+        loop {
+            due.retain(|key| self.queues.contains_key(key));
+            let heads: Vec<(RouteKey, Priority, u64)> = due
+                .iter()
+                .filter_map(|key| {
+                    let waiter = self.queues.get(key)?.front()?;
+                    Some((*key, waiter.priority, waiter.seq))
+                })
+                .collect();
+            let wanted = if heads.iter().any(|(_, p, _)| *p == Priority::Interaction) {
+                Priority::Interaction
+            } else {
+                let mut classes: Vec<Priority> = heads.iter().map(|(_, p, _)| *p).collect();
+                classes.sort_unstable();
+                classes.dedup();
+                match self.shares.pick(&classes) {
+                    Some(priority) => priority,
+                    None => return,
+                }
+            };
+            let Some((key, _, _)) = heads
+                .iter()
+                .filter(|(_, p, _)| *p == wanted)
+                .min_by_key(|(_, _, seq)| *seq)
+                .copied()
+            else {
+                return;
+            };
+            if !self.step(key, now) {
+                due.retain(|other| *other != key);
+            }
+        }
+    }
+
+    /// Grants the first live waiter of `key` if it may go now, rejecting or
+    /// dropping waiters ahead of it that cannot; returns whether one was
+    /// granted. Otherwise schedules the route's next look.
+    fn step(&mut self, key: RouteKey, now: Mono) -> bool {
         let Some(queue) = self.queues.get_mut(&key) else {
-            return;
+            return false;
         };
+        let mut granted = false;
         while let Some(waiter) = queue.front() {
             if waiter.reply.is_closed() {
                 queue.pop_front();
@@ -282,11 +376,15 @@ impl Actor {
             }
             match self.limiter.check(key, waiter.kind, now) {
                 Decision::Go => {
-                    let Some(waiter) = queue.pop_front() else {
+                    if let Some(waiter) = queue.pop_front() {
+                        if waiter.reply.send(Reply::Granted).is_err() {
+                            self.limiter.refund(key, waiter.kind);
+                        } else {
+                            granted = true;
+                        }
+                    }
+                    if granted {
                         break;
-                    };
-                    if waiter.reply.send(Reply::Granted).is_err() {
-                        self.limiter.refund(key, waiter.kind);
                     }
                 }
                 Decision::Until(at) if at > waiter.deadline => {
@@ -312,5 +410,6 @@ impl Actor {
         if queue.is_empty() {
             self.queues.remove(&key);
         }
+        granted
     }
 }

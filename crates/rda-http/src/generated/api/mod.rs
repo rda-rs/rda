@@ -5882,6 +5882,12 @@ impl<'a> ListApplicationCommands<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for ListApplicationCommands<'a> {
     type Output = Result<
@@ -5946,6 +5952,12 @@ impl<'a> GetEntitlements<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for GetEntitlements<'a> {
     type Output = Result<
@@ -5973,6 +5985,12 @@ impl<'a> ListGuildApplicationCommands<'a> {
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
         self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
         self
     }
 }
@@ -6019,6 +6037,12 @@ impl<'a> ListMessages<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for ListMessages<'a> {
     type Output = Result<Vec<rda_model::message::Message>, crate::error::HttpError>;
@@ -6041,6 +6065,12 @@ impl<'a> ListPins<'a> {
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
         self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
         self
     }
 }
@@ -6074,6 +6104,12 @@ impl<'a> ListMessageReactionsByEmoji<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for ListMessageReactionsByEmoji<'a> {
     type Output = Result<Vec<rda_model::user::User>, crate::error::HttpError>;
@@ -6100,6 +6136,12 @@ impl<'a> GetChannelMemberPermissions<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for GetChannelMemberPermissions<'a> {
     type Output = Result<rda_model::guild::Permissions, crate::error::HttpError>;
@@ -6124,6 +6166,12 @@ impl<'a> GetChannelRolePermissions<'a> {
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
         self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
         self
     }
 }
@@ -6155,6 +6203,12 @@ impl<'a> GetAnswerVoters<'a> {
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
         self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
         self
     }
 }
@@ -6193,6 +6247,12 @@ impl<'a> ListThreadMembers<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for ListThreadMembers<'a> {
     type Output = Result<Vec<rda_model::channel::ThreadMember>, crate::error::HttpError>;
@@ -6217,6 +6277,12 @@ impl<'a> GetThreadMember<'a> {
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
         self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
         self
     }
 }
@@ -6245,6 +6311,12 @@ impl<'a> ListPrivateArchivedThreads<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for ListPrivateArchivedThreads<'a> {
     type Output = Result<rda_model::channel::Threads, crate::error::HttpError>;
@@ -6269,6 +6341,12 @@ impl<'a> ListPublicArchivedThreads<'a> {
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
         self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
         self
     }
 }
@@ -6327,6 +6405,12 @@ impl<'a> ThreadSearch<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for ThreadSearch<'a> {
     type Output = Result<rda_model::channel::ThreadSearch, crate::error::HttpError>;
@@ -6358,6 +6442,12 @@ impl<'a> ListMyPrivateArchivedThreads<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for ListMyPrivateArchivedThreads<'a> {
     type Output = Result<rda_model::channel::Threads, crate::error::HttpError>;
@@ -6380,6 +6470,12 @@ impl<'a> GetGuild<'a> {
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
         self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
         self
     }
 }
@@ -6428,6 +6524,12 @@ impl<'a> ListGuildAuditLogEntries<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for ListGuildAuditLogEntries<'a> {
     type Output = Result<rda_model::audit_log::GuildAuditLog, crate::error::HttpError>;
@@ -6464,6 +6566,12 @@ impl<'a> ListGuildBans<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for ListGuildBans<'a> {
     type Output = Result<Vec<rda_model::guild::GuildBan>, crate::error::HttpError>;
@@ -6495,6 +6603,12 @@ impl<'a> ListGuildMembers<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for ListGuildMembers<'a> {
     type Output = Result<Vec<rda_model::guild::GuildMember>, crate::error::HttpError>;
@@ -6519,6 +6633,12 @@ impl<'a> SearchGuildMembers<'a> {
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
         self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
         self
     }
 }
@@ -6585,6 +6705,12 @@ impl<'a> GuildSearch<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for GuildSearch<'a> {
     type Output = Result<rda_model::guild::GuildSearch, crate::error::HttpError>;
@@ -6609,6 +6735,12 @@ impl<'a> PreviewPruneGuild<'a> {
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
         self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
         self
     }
 }
@@ -6647,6 +6779,12 @@ impl<'a> GetGuildJoinRequests<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for GetGuildJoinRequests<'a> {
     type Output = Result<
@@ -6676,6 +6814,12 @@ impl<'a> ListGuildScheduledEvents<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for ListGuildScheduledEvents<'a> {
     type Output = Result<
@@ -6703,6 +6847,12 @@ impl<'a> GetGuildScheduledEvent<'a> {
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
         self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
         self
     }
 }
@@ -6749,6 +6899,12 @@ impl<'a> ListGuildScheduledEventUsers<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for ListGuildScheduledEventUsers<'a> {
     type Output = Result<
@@ -6791,6 +6947,12 @@ impl<'a> ListGuildScheduledEventExceptionUsers<'a> {
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
         self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
         self
     }
 }
@@ -6846,6 +7008,12 @@ impl<'a> InviteResolve<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for InviteResolve<'a> {
     type Output = Result<rda_model::invite::Invite, crate::error::HttpError>;
@@ -6870,6 +7038,12 @@ impl<'a> GetLobbyMessages<'a> {
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
         self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
         self
     }
 }
@@ -6913,6 +7087,12 @@ impl<'a> GetSkuSubscriptions<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for GetSkuSubscriptions<'a> {
     type Output = Result<
@@ -6940,6 +7120,12 @@ impl<'a> GetSkuSubscription<'a> {
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
         self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
         self
     }
 }
@@ -6986,6 +7172,12 @@ impl<'a> ListMyGuilds<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for ListMyGuilds<'a> {
     type Output = Result<Vec<rda_model::guild::MyGuild>, crate::error::HttpError>;
@@ -7015,6 +7207,12 @@ impl<'a> ExecuteGithubCompatibleWebhook<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for ExecuteGithubCompatibleWebhook<'a> {
     type Output = Result<(), crate::error::HttpError>;
@@ -7041,6 +7239,12 @@ impl<'a> GetOriginalWebhookMessage<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for GetOriginalWebhookMessage<'a> {
     type Output = Result<rda_model::message::Message, crate::error::HttpError>;
@@ -7063,6 +7267,12 @@ impl<'a> DeleteOriginalWebhookMessage<'a> {
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
         self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
         self
     }
 }
@@ -7096,6 +7306,12 @@ impl<'a> UpdateOriginalWebhookMessage<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for UpdateOriginalWebhookMessage<'a> {
     type Output = Result<rda_model::message::Message, crate::error::HttpError>;
@@ -7122,6 +7338,12 @@ impl<'a> GetWebhookMessage<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for GetWebhookMessage<'a> {
     type Output = Result<rda_model::message::Message, crate::error::HttpError>;
@@ -7144,6 +7366,12 @@ impl<'a> DeleteWebhookMessage<'a> {
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
         self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
         self
     }
 }
@@ -7177,6 +7405,12 @@ impl<'a> UpdateWebhookMessage<'a> {
         self.0 = self.0.max_wait(max_wait);
         self
     }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
 }
 impl<'a> std::future::IntoFuture for UpdateWebhookMessage<'a> {
     type Output = Result<rda_model::message::Message, crate::error::HttpError>;
@@ -7206,6 +7440,12 @@ impl<'a> ExecuteSlackCompatibleWebhook<'a> {
     /// [`Request::max_wait`](crate::request::Request::max_wait)).
     pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
         self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
         self
     }
 }

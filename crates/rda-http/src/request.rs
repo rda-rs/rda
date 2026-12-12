@@ -7,12 +7,9 @@ use std::time::Duration;
 
 use rda_base::rt::{BoxFuture, MaybeSend};
 
-use crate::client::{Body, Http, RawResponse};
+use crate::client::{Body, Http, Priority, RawResponse};
 use crate::error::HttpError;
 use crate::route::Route;
-
-/// How long a request waits for the rate limit by default.
-pub const DEFAULT_MAX_WAIT: Duration = Duration::from_secs(10);
 
 /// A response type an endpoint can return.
 ///
@@ -87,7 +84,8 @@ pub struct Request<'a, T> {
     query: String,
     body: Option<Body>,
     invalid: Option<String>,
-    max_wait: Duration,
+    priority: Option<Priority>,
+    max_wait: Option<Duration>,
     output: PhantomData<fn() -> T>,
 }
 
@@ -101,7 +99,8 @@ impl<'a, T> Request<'a, T> {
             query: String::new(),
             body: None,
             invalid: None,
-            max_wait: DEFAULT_MAX_WAIT,
+            priority: None,
+            max_wait: None,
             output: PhantomData,
         }
     }
@@ -137,9 +136,18 @@ impl<'a, T> Request<'a, T> {
     }
 
     /// How long to wait for the rate limit before failing with
-    /// [`HttpError::RateLimited`]. Default 10 s; zero never waits.
+    /// [`HttpError::RateLimited`]; zero never waits. The default depends on
+    /// the priority ([`Priority::default_max_wait`]).
     pub fn max_wait(mut self, max_wait: Duration) -> Self {
-        self.max_wait = max_wait;
+        self.max_wait = Some(max_wait);
+        self
+    }
+
+    /// Sets the request's [`Priority`]. The default is
+    /// [`Priority::Interaction`] on interaction-token routes and
+    /// [`Priority::Realtime`] elsewhere.
+    pub fn priority(mut self, priority: Priority) -> Self {
+        self.priority = Some(priority);
         self
     }
 
@@ -161,9 +169,11 @@ impl<'a, T: FromResponse + MaybeSend + 'a> IntoFuture for Request<'a, T> {
                     message,
                 });
             }
+            let priority = self.priority.unwrap_or_else(|| Priority::of(&self.route));
+            let max_wait = self.max_wait.unwrap_or(priority.default_max_wait());
             let response = self
                 .http
-                .execute(&self.route, &self.query, self.body, self.max_wait)
+                .execute(&self.route, &self.query, self.body, priority, max_wait)
                 .await?;
             T::from_response(&self.route, response)
         })

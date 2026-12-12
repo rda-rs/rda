@@ -62,6 +62,66 @@ pub struct Body {
     pub content_type: &'static str,
 }
 
+/// How urgent a request is, which decides who goes first when requests
+/// compete for the global rate limit.
+///
+/// While the global limit has room, every request passes at once whatever its
+/// priority. When requests have to wait for it, [`Interaction`](Self::Interaction)
+/// goes strictly first and the rest share each window by weight:
+/// [`Realtime`](Self::Realtime) 60, [`Background`](Self::Background) 30,
+/// [`Bulk`](Self::Bulk) 10, so bulk work cannot starve replies to users and
+/// still makes progress. The invalid-request brake also uses it: near the
+/// limit, `Bulk` requests are refused first.
+///
+/// Requests on interaction-token routes default to `Interaction`, all others
+/// to `Realtime`; set another with
+/// [`Request::priority`](crate::request::Request::priority).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[non_exhaustive]
+pub enum Priority {
+    /// Interaction callbacks and follow-ups: a user is waiting on a deadline.
+    Interaction,
+    /// Requests made while handling an event, such as replying to a message.
+    Realtime,
+    /// Jobs and periodic work that nobody is waiting on.
+    Background,
+    /// Mass operations such as bulk bans or migrations.
+    Bulk,
+}
+
+impl Priority {
+    /// The share of a contended global window (`Interaction` has none: it
+    /// always goes first).
+    pub const fn weight(self) -> u32 {
+        match self {
+            Self::Interaction => 0,
+            Self::Realtime => 60,
+            Self::Background => 30,
+            Self::Bulk => 10,
+        }
+    }
+
+    /// How long a request of this priority waits for the rate limit unless
+    /// told otherwise: an interaction never waits (its token has a deadline),
+    /// realtime work 10 s, background and bulk work 60 s.
+    pub const fn default_max_wait(self) -> Duration {
+        match self {
+            Self::Interaction => Duration::ZERO,
+            Self::Realtime => Duration::from_secs(10),
+            Self::Background | Self::Bulk => Duration::from_secs(60),
+        }
+    }
+
+    /// The default priority of a request on `route`.
+    pub fn of(route: &Route) -> Self {
+        if route.kind() == RouteKind::Interaction {
+            Self::Interaction
+        } else {
+            Self::Realtime
+        }
+    }
+}
+
 impl Body {
     /// A JSON body.
     pub fn json(bytes: impl Into<Bytes>) -> Self {
@@ -280,7 +340,8 @@ impl Http {
         body: Option<Body>,
         max_wait: Duration,
     ) -> Result<RawResponse, HttpError> {
-        self.execute(route, "", body, max_wait).await
+        self.execute(route, "", body, Priority::of(route), max_wait)
+            .await
     }
 
     /// [`request`](Self::request) with a query string (`?a=1&b=2`, already
@@ -290,25 +351,25 @@ impl Http {
         route: &Route,
         query: &str,
         body: Option<Body>,
+        priority: Priority,
         max_wait: Duration,
     ) -> Result<RawResponse, HttpError> {
         let inner = &*self.0;
         let mut attempt = 0;
         loop {
             attempt += 1;
-            inner.admit(route).await?;
-            let permit =
-                inner
-                    .limiter
-                    .acquire(route, max_wait)
-                    .await
-                    .map_err(|error| match error {
-                        AcquireError::RateLimited { retry_after } => HttpError::RateLimited {
-                            route: route.to_string(),
-                            retry_after,
-                        },
-                        _ => HttpError::RateLimiterUnavailable,
-                    })?;
+            inner.admit(route, priority).await?;
+            let permit = inner
+                .limiter
+                .acquire(route, priority, max_wait)
+                .await
+                .map_err(|error| match error {
+                    AcquireError::RateLimited { retry_after } => HttpError::RateLimited {
+                        route: route.to_string(),
+                        retry_after,
+                    },
+                    _ => HttpError::RateLimiterUnavailable,
+                })?;
             let request = inner.build(route, query, body.as_ref())?;
             let response = match inner.transport.send(request).await {
                 Ok(response) => response,
@@ -400,13 +461,18 @@ impl Inner {
     /// Fails requests that must not be sent: all of them once the token is
     /// invalid, and non-interaction ones under the brake. Holds requests while
     /// a 401 is verified.
-    async fn admit(&self, route: &Route) -> Result<(), HttpError> {
+    async fn admit(&self, route: &Route, priority: Priority) -> Result<(), HttpError> {
         let now = self.clock.mono();
         let waiting = {
             let mut guard = self.lock();
-            if route.kind() != RouteKind::Interaction
-                && guard.invalid.level(now) == BrakeLevel::Brake
-            {
+            // Near the limit, bulk work stops first; at the brake, everything
+            // but interaction responses stops.
+            let refused = match guard.invalid.level(now) {
+                BrakeLevel::Brake => route.kind() != RouteKind::Interaction,
+                BrakeLevel::Warning => priority == Priority::Bulk,
+                _ => false,
+            };
+            if refused {
                 return Err(HttpError::InvalidRequestBrake {
                     count: guard.invalid.count(now),
                 });
@@ -490,7 +556,11 @@ impl Inner {
     /// Sends `route` once, without retries or verification, and returns the
     /// status (`None` when no response arrived).
     async fn send_once(&self, route: &Route) -> Option<u16> {
-        let permit = self.limiter.acquire(route, VERIFY_HOLD).await.ok()?;
+        let permit = self
+            .limiter
+            .acquire(route, Priority::Interaction, VERIFY_HOLD)
+            .await
+            .ok()?;
         let request = self.build(route, "", None).ok()?;
         let response = self.transport.send(request).await.ok()?;
         let lookup = |name: &str| {
