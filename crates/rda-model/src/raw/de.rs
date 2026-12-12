@@ -1,0 +1,128 @@
+//! Reading typed values out of a [`RawValue`].
+//!
+//! `RawValue` implements serde's `Deserializer`, so any model type can be parsed
+//! from it. The model uses this for union fields whose type depends on a
+//! discriminator that may arrive after them.
+
+use serde_core::de::{self, DeserializeSeed, IntoDeserializer, MapAccess, SeqAccess, Visitor};
+
+use super::{RawError, RawValue};
+use crate::str::Str;
+
+impl<'de> de::Deserializer<'de> for RawValue {
+    type Error = RawError;
+
+    fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, RawError> {
+        match self {
+            Self::Null => visitor.visit_unit(),
+            Self::Bool(value) => visitor.visit_bool(value),
+            Self::Int(value) => visitor.visit_i64(value),
+            Self::UInt(value) => visitor.visit_u64(value),
+            Self::Float(value) => visitor.visit_f64(value),
+            Self::String(value) => visitor.visit_str(&value),
+            Self::Array(items) => {
+                let mut access = Seq(items.into_iter());
+                let value = visitor.visit_seq(&mut access)?;
+                match access.0.len() {
+                    0 => Ok(value),
+                    _ => Err(de::Error::custom(
+                        "an array has more elements than expected",
+                    )),
+                }
+            }
+            Self::Object(entries) => visitor.visit_map(Map {
+                entries: entries.into_iter(),
+                value: None,
+            }),
+        }
+    }
+
+    fn deserialize_option<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, RawError> {
+        match self {
+            Self::Null => visitor.visit_none(),
+            other => visitor.visit_some(other),
+        }
+    }
+
+    fn deserialize_newtype_struct<V: Visitor<'de>>(
+        self,
+        _name: &'static str,
+        visitor: V,
+    ) -> Result<V::Value, RawError> {
+        visitor.visit_newtype_struct(self)
+    }
+
+    fn deserialize_enum<V: Visitor<'de>>(
+        self,
+        _name: &'static str,
+        _variants: &'static [&'static str],
+        visitor: V,
+    ) -> Result<V::Value, RawError> {
+        match self {
+            Self::String(value) => visitor.visit_enum(value.as_str().into_deserializer()),
+            _ => Err(de::Error::custom("expected a string for an enum")),
+        }
+    }
+
+    serde_core::forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf
+        unit unit_struct seq tuple tuple_struct map struct identifier ignored_any
+    }
+}
+
+impl IntoDeserializer<'_, RawError> for RawValue {
+    type Deserializer = Self;
+
+    fn into_deserializer(self) -> Self {
+        self
+    }
+}
+
+struct Seq(std::vec::IntoIter<RawValue>);
+
+impl<'de> SeqAccess<'de> for Seq {
+    type Error = RawError;
+
+    fn next_element_seed<T: DeserializeSeed<'de>>(
+        &mut self,
+        seed: T,
+    ) -> Result<Option<T::Value>, RawError> {
+        self.0.next().map(|item| seed.deserialize(item)).transpose()
+    }
+
+    fn size_hint(&self) -> Option<usize> {
+        Some(self.0.len())
+    }
+}
+
+struct Map {
+    entries: std::vec::IntoIter<(Str, RawValue)>,
+    value: Option<RawValue>,
+}
+
+impl<'de> MapAccess<'de> for Map {
+    type Error = RawError;
+
+    fn next_key_seed<K: DeserializeSeed<'de>>(
+        &mut self,
+        seed: K,
+    ) -> Result<Option<K::Value>, RawError> {
+        let Some((key, value)) = self.entries.next() else {
+            return Ok(None);
+        };
+        self.value = Some(value);
+        seed.deserialize(RawValue::String(key)).map(Some)
+    }
+
+    fn next_value_seed<V: DeserializeSeed<'de>>(&mut self, seed: V) -> Result<V::Value, RawError> {
+        let value = self
+            .value
+            .take()
+            .ok_or_else(|| de::Error::custom("a map value was requested before its key"))?;
+        seed.deserialize(value)
+    }
+
+    fn size_hint(&self) -> Option<usize> {
+        Some(self.entries.len())
+    }
+}

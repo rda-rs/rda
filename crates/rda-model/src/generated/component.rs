@@ -406,11 +406,25 @@ impl<'de> serde_core::Deserialize<'de> for TextInputStyleType {
 #[non_exhaustive]
 pub struct ActionRowComponent {
     /// The `components` field.
-    pub components: Vec<crate::raw::RawValue>,
+    pub components: Vec<crate::component::ActionRowChild>,
     /// The `id` field.
     pub id: i64,
     /// The `type` field.
     pub kind: crate::component::MessageComponentType,
+}
+impl serde_core::Serialize for ActionRowComponent {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ActionRowComponentResponse", 3usize)?;
+        state.serialize_field("components", &self.components)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ActionRowComponent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -434,7 +448,7 @@ impl<'de> serde_core::Deserialize<'de> for ActionRowComponent {
                 self,
                 mut map: A,
             ) -> Result<ActionRowComponent, A::Error> {
-                let mut field_0: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_0: Option<Vec<crate::component::ActionRowChild>> = None;
                 let mut field_1: Option<i64> = None;
                 let mut field_2: Option<crate::component::MessageComponentType> = None;
                 while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
@@ -484,6 +498,43 @@ pub struct ButtonComponent {
     pub kind: crate::component::MessageComponentType,
     /// The `url` field.
     pub url: Option<crate::str::Str>,
+}
+impl serde_core::Serialize for ButtonComponent {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("ButtonComponentResponse", 9usize)?;
+        match &self.custom_id {
+            Some(value) => state.serialize_field("custom_id", value)?,
+            None => state.skip_field("custom_id")?,
+        }
+        match &self.disabled {
+            Some(value) => state.serialize_field("disabled", value)?,
+            None => state.skip_field("disabled")?,
+        }
+        match &self.emoji {
+            Some(value) => state.serialize_field("emoji", value)?,
+            None => state.skip_field("emoji")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        match &self.label {
+            Some(value) => state.serialize_field("label", value)?,
+            None => state.skip_field("label")?,
+        }
+        match &self.sku_id {
+            Some(value) => state.serialize_field("sku_id", value)?,
+            None => state.skip_field("sku_id")?,
+        }
+        state.serialize_field("style", &self.style)?;
+        state.serialize_field("type", &self.kind)?;
+        match &self.url {
+            Some(value) => state.serialize_field("url", value)?,
+            None => state.skip_field("url")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ButtonComponent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -576,6 +627,25 @@ pub struct ComponentEmoji {
     /// The `name` field.
     pub name: crate::str::Str,
 }
+impl serde_core::Serialize for ComponentEmoji {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("ComponentEmojiResponse", 3usize)?;
+        match &self.animated {
+            Some(value) => state.serialize_field("animated", value)?,
+            None => state.skip_field("animated")?,
+        }
+        match &self.id {
+            Some(value) => state.serialize_field("id", value)?,
+            None => state.skip_field("id")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for ComponentEmoji {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -634,13 +704,32 @@ pub struct ContainerComponent {
     /// The `accent_color` field.
     pub accent_color: Option<i64>,
     /// The `components` field.
-    pub components: Vec<crate::raw::RawValue>,
+    pub components: Vec<crate::component::ContainerChild>,
     /// The `id` field.
     pub id: i64,
     /// The `spoiler` field.
     pub spoiler: bool,
     /// The `type` field.
     pub kind: crate::component::MessageComponentType,
+}
+impl serde_core::Serialize for ContainerComponent {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ContainerComponentResponse", 5usize)?;
+        match &self.accent_color {
+            Some(value) => state.serialize_field("accent_color", value)?,
+            None => state.skip_field("accent_color")?,
+        }
+        state.serialize_field("components", &self.components)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("spoiler", &self.spoiler)?;
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ContainerComponent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -667,7 +756,7 @@ impl<'de> serde_core::Deserialize<'de> for ContainerComponent {
                 mut map: A,
             ) -> Result<ContainerComponent, A::Error> {
                 let mut field_0: Option<i64> = None;
-                let mut field_1: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_1: Option<Vec<crate::component::ContainerChild>> = None;
                 let mut field_2: Option<i64> = None;
                 let mut field_3: Option<bool> = None;
                 let mut field_4: Option<crate::component::MessageComponentType> = None;
@@ -717,6 +806,28 @@ pub struct FileComponent {
     pub spoiler: bool,
     /// The `type` field.
     pub kind: crate::component::MessageComponentType,
+}
+impl serde_core::Serialize for FileComponent {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("FileComponentResponse", 6usize)?;
+        state.serialize_field("file", &self.file)?;
+        state.serialize_field("id", &self.id)?;
+        match &self.name {
+            Some(value) => state.serialize_field("name", value)?,
+            None => state.skip_field("name")?,
+        }
+        match &self.size {
+            Some(value) => state.serialize_field("size", value)?,
+            None => state.skip_field("size")?,
+        }
+        state.serialize_field("spoiler", &self.spoiler)?;
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for FileComponent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -790,6 +901,20 @@ pub struct MediaGalleryComponent {
     /// The `type` field.
     pub kind: crate::component::MessageComponentType,
 }
+impl serde_core::Serialize for MediaGalleryComponent {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("MediaGalleryComponentResponse", 3usize)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("items", &self.items)?;
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for MediaGalleryComponent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -849,6 +974,22 @@ pub struct MediaGalleryItem {
     /// The `spoiler` field.
     pub spoiler: bool,
 }
+impl serde_core::Serialize for MediaGalleryItem {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("MediaGalleryItemResponse", 3usize)?;
+        match &self.description {
+            Some(value) => state.serialize_field("description", value)?,
+            None => state.skip_field("description")?,
+        }
+        state.serialize_field("media", &self.media)?;
+        state.serialize_field("spoiler", &self.spoiler)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for MediaGalleryItem {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -903,7 +1044,7 @@ pub struct MentionableSelectComponent {
     /// The `custom_id` field.
     pub custom_id: crate::str::Str,
     /// The `default_values` field.
-    pub default_values: Option<Vec<crate::raw::RawValue>>,
+    pub default_values: Option<Vec<crate::component::MentionableDefaultValue>>,
     /// The `disabled` field.
     pub disabled: Option<bool>,
     /// The `id` field.
@@ -916,6 +1057,34 @@ pub struct MentionableSelectComponent {
     pub placeholder: Option<crate::str::Str>,
     /// The `type` field.
     pub kind: crate::component::MessageComponentType,
+}
+impl serde_core::Serialize for MentionableSelectComponent {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("MentionableSelectComponentResponse", 8usize)?;
+        state.serialize_field("custom_id", &self.custom_id)?;
+        match &self.default_values {
+            Some(value) => state.serialize_field("default_values", value)?,
+            None => state.skip_field("default_values")?,
+        }
+        match &self.disabled {
+            Some(value) => state.serialize_field("disabled", value)?,
+            None => state.skip_field("disabled")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("max_values", &self.max_values)?;
+        state.serialize_field("min_values", &self.min_values)?;
+        match &self.placeholder {
+            Some(value) => state.serialize_field("placeholder", value)?,
+            None => state.skip_field("placeholder")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for MentionableSelectComponent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -945,7 +1114,9 @@ impl<'de> serde_core::Deserialize<'de> for MentionableSelectComponent {
                 mut map: A,
             ) -> Result<MentionableSelectComponent, A::Error> {
                 let mut field_0: Option<crate::str::Str> = None;
-                let mut field_1: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_1: Option<
+                    Vec<crate::component::MentionableDefaultValue>,
+                > = None;
                 let mut field_2: Option<bool> = None;
                 let mut field_3: Option<i64> = None;
                 let mut field_4: Option<i64> = None;
@@ -957,7 +1128,9 @@ impl<'de> serde_core::Deserialize<'de> for MentionableSelectComponent {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => {
                             field_1 = map
-                                .next_value::<Option<Vec<crate::raw::RawValue>>>()?;
+                                .next_value::<
+                                    Option<Vec<crate::component::MentionableDefaultValue>>,
+                                >()?;
                         }
                         2u16 => field_2 = map.next_value::<Option<bool>>()?,
                         3u16 => field_3 = Some(map.next_value()?),
@@ -1017,6 +1190,33 @@ pub struct MessageComponentInteractionMetadata {
     pub kind: crate::interaction::InteractionType,
     /// The `user` field.
     pub user: Option<crate::user::User>,
+}
+impl serde_core::Serialize for MessageComponentInteractionMetadata {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("MessageComponentInteractionMetadataResponse", 6usize)?;
+        state
+            .serialize_field(
+                "authorizing_integration_owners",
+                &self.authorizing_integration_owners,
+            )?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("interacted_message_id", &self.interacted_message_id)?;
+        match &self.original_response_message_id {
+            Some(value) => state.serialize_field("original_response_message_id", value)?,
+            None => state.skip_field("original_response_message_id")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        match &self.user {
+            Some(value) => state.serialize_field("user", value)?,
+            None => state.skip_field("user")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for MessageComponentInteractionMetadata {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1120,6 +1320,34 @@ pub struct RoleSelectComponent {
     /// The `type` field.
     pub kind: crate::component::MessageComponentType,
 }
+impl serde_core::Serialize for RoleSelectComponent {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("RoleSelectComponentResponse", 8usize)?;
+        state.serialize_field("custom_id", &self.custom_id)?;
+        match &self.default_values {
+            Some(value) => state.serialize_field("default_values", value)?,
+            None => state.skip_field("default_values")?,
+        }
+        match &self.disabled {
+            Some(value) => state.serialize_field("disabled", value)?,
+            None => state.skip_field("disabled")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("max_values", &self.max_values)?;
+        state.serialize_field("min_values", &self.min_values)?;
+        match &self.placeholder {
+            Some(value) => state.serialize_field("placeholder", value)?,
+            None => state.skip_field("placeholder")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for RoleSelectComponent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -1210,6 +1438,19 @@ pub struct RoleSelectDefaultValue {
     /// The `type` field.
     pub kind: crate::component::SnowflakeSelectDefaultValueType,
 }
+impl serde_core::Serialize for RoleSelectDefaultValue {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("RoleSelectDefaultValueResponse", 2usize)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for RoleSelectDefaultValue {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -1262,13 +1503,27 @@ impl<'de> serde_core::Deserialize<'de> for RoleSelectDefaultValue {
 #[non_exhaustive]
 pub struct SectionComponent {
     /// The `accessory` field.
-    pub accessory: crate::raw::RawValue,
+    pub accessory: crate::component::SectionAccessory,
     /// The `components` field.
     pub components: Vec<crate::component::TextDisplayComponent>,
     /// The `id` field.
     pub id: i64,
     /// The `type` field.
     pub kind: crate::component::MessageComponentType,
+}
+impl serde_core::Serialize for SectionComponent {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("SectionComponentResponse", 4usize)?;
+        state.serialize_field("accessory", &self.accessory)?;
+        state.serialize_field("components", &self.components)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for SectionComponent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1293,7 +1548,7 @@ impl<'de> serde_core::Deserialize<'de> for SectionComponent {
                 self,
                 mut map: A,
             ) -> Result<SectionComponent, A::Error> {
-                let mut field_0: Option<crate::raw::RawValue> = None;
+                let mut field_0: Option<crate::component::SectionAccessory> = None;
                 let mut field_1: Option<Vec<crate::component::TextDisplayComponent>> = None;
                 let mut field_2: Option<i64> = None;
                 let mut field_3: Option<crate::component::MessageComponentType> = None;
@@ -1339,6 +1594,21 @@ pub struct SeparatorComponent {
     pub spacing: crate::component::MessageComponentSeparatorSpacingSize,
     /// The `type` field.
     pub kind: crate::component::MessageComponentType,
+}
+impl serde_core::Serialize for SeparatorComponent {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("SeparatorComponentResponse", 4usize)?;
+        state.serialize_field("divider", &self.divider)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("spacing", &self.spacing)?;
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for SeparatorComponent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1415,6 +1685,31 @@ pub struct StringSelectComponent {
     pub placeholder: Option<crate::str::Str>,
     /// The `type` field.
     pub kind: crate::component::MessageComponentType,
+}
+impl serde_core::Serialize for StringSelectComponent {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("StringSelectComponentResponse", 8usize)?;
+        state.serialize_field("custom_id", &self.custom_id)?;
+        match &self.disabled {
+            Some(value) => state.serialize_field("disabled", value)?,
+            None => state.skip_field("disabled")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("max_values", &self.max_values)?;
+        state.serialize_field("min_values", &self.min_values)?;
+        state.serialize_field("options", &self.options)?;
+        match &self.placeholder {
+            Some(value) => state.serialize_field("placeholder", value)?,
+            None => state.skip_field("placeholder")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for StringSelectComponent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1508,6 +1803,31 @@ pub struct StringSelectOption {
     /// The `value` field.
     pub value: crate::str::Str,
 }
+impl serde_core::Serialize for StringSelectOption {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("StringSelectOptionResponse", 5usize)?;
+        match &self.default {
+            Some(value) => state.serialize_field("default", value)?,
+            None => state.skip_field("default")?,
+        }
+        match &self.description {
+            Some(value) => state.serialize_field("description", value)?,
+            None => state.skip_field("description")?,
+        }
+        match &self.emoji {
+            Some(value) => state.serialize_field("emoji", value)?,
+            None => state.skip_field("emoji")?,
+        }
+        state.serialize_field("label", &self.label)?;
+        state.serialize_field("value", &self.value)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for StringSelectOption {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -1576,6 +1896,20 @@ pub struct TextDisplayComponent {
     pub id: i64,
     /// The `type` field.
     pub kind: crate::component::MessageComponentType,
+}
+impl serde_core::Serialize for TextDisplayComponent {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("TextDisplayComponentResponse", 3usize)?;
+        state.serialize_field("content", &self.content)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for TextDisplayComponent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1649,6 +1983,45 @@ pub struct TextInputComponent {
     pub kind: crate::component::MessageComponentType,
     /// The `value` field.
     pub value: Option<crate::str::Str>,
+}
+impl serde_core::Serialize for TextInputComponent {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("TextInputComponentResponse", 10usize)?;
+        state.serialize_field("custom_id", &self.custom_id)?;
+        state.serialize_field("id", &self.id)?;
+        match &self.label {
+            Some(value) => state.serialize_field("label", value)?,
+            None => state.skip_field("label")?,
+        }
+        match &self.max_length {
+            Some(value) => state.serialize_field("max_length", value)?,
+            None => state.skip_field("max_length")?,
+        }
+        match &self.min_length {
+            Some(value) => state.serialize_field("min_length", value)?,
+            None => state.skip_field("min_length")?,
+        }
+        match &self.placeholder {
+            Some(value) => state.serialize_field("placeholder", value)?,
+            None => state.skip_field("placeholder")?,
+        }
+        match &self.required {
+            Some(value) => state.serialize_field("required", value)?,
+            None => state.skip_field("required")?,
+        }
+        state.serialize_field("style", &self.style)?;
+        state.serialize_field("type", &self.kind)?;
+        match &self.value {
+            Some(value) => state.serialize_field("value", value)?,
+            None => state.skip_field("value")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for TextInputComponent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1746,6 +2119,38 @@ pub struct TextInputFormField {
     /// The `response` field.
     pub response: Option<crate::str::Str>,
 }
+impl serde_core::Serialize for TextInputFormField {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("TextInputFormFieldResponse", 6usize)?;
+        match &self.description {
+            Some(value) => state.serialize_field("description", value)?,
+            None => state.skip_field("description")?,
+        }
+        state.serialize_field("field_type", &self.field_type)?;
+        match &self.label {
+            Some(value) => state.serialize_field("label", value)?,
+            None => state.skip_field("label")?,
+        }
+        match &self.placeholder {
+            Some(value) => state.serialize_field("placeholder", value)?,
+            None => state.skip_field("placeholder")?,
+        }
+        match &self.required {
+            Some(value) => state.serialize_field("required", value)?,
+            None => state.skip_field("required")?,
+        }
+        match &self.response {
+            Some(value) => state.serialize_field("response", value)?,
+            None => state.skip_field("response")?,
+        }
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for TextInputFormField {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -1822,6 +2227,25 @@ pub struct ThumbnailComponent {
     pub spoiler: bool,
     /// The `type` field.
     pub kind: crate::component::MessageComponentType,
+}
+impl serde_core::Serialize for ThumbnailComponent {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ThumbnailComponentResponse", 5usize)?;
+        match &self.description {
+            Some(value) => state.serialize_field("description", value)?,
+            None => state.skip_field("description")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("media", &self.media)?;
+        state.serialize_field("spoiler", &self.spoiler)?;
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ThumbnailComponent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1906,6 +2330,54 @@ pub struct UnfurledMedia {
     pub url: crate::str::Str,
     /// The `width` field.
     pub width: Option<i64>,
+}
+impl serde_core::Serialize for UnfurledMedia {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("UnfurledMediaResponse", 11usize)?;
+        match &self.attachment_id {
+            Some(value) => state.serialize_field("attachment_id", value)?,
+            None => state.skip_field("attachment_id")?,
+        }
+        match &self.content_scan_metadata {
+            Some(value) => state.serialize_field("content_scan_metadata", value)?,
+            None => state.skip_field("content_scan_metadata")?,
+        }
+        match &self.content_type {
+            Some(value) => state.serialize_field("content_type", value)?,
+            None => state.skip_field("content_type")?,
+        }
+        match &self.flags {
+            Some(value) => state.serialize_field("flags", value)?,
+            None => state.skip_field("flags")?,
+        }
+        match &self.height {
+            Some(value) => state.serialize_field("height", value)?,
+            None => state.skip_field("height")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        match &self.placeholder {
+            Some(value) => state.serialize_field("placeholder", value)?,
+            None => state.skip_field("placeholder")?,
+        }
+        match &self.placeholder_version {
+            Some(value) => state.serialize_field("placeholder_version", value)?,
+            None => state.skip_field("placeholder_version")?,
+        }
+        match &self.proxy_url {
+            Some(value) => state.serialize_field("proxy_url", value)?,
+            None => state.skip_field("proxy_url")?,
+        }
+        state.serialize_field("url", &self.url)?;
+        match &self.width {
+            Some(value) => state.serialize_field("width", value)?,
+            None => state.skip_field("width")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for UnfurledMedia {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1995,6 +2467,1651 @@ impl<'de> serde_core::Deserialize<'de> for UnfurledMedia {
                         .ok_or_else(|| serde_core::de::Error::missing_field("url"))?,
                     width: field_10,
                 })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// One of several object shapes, told apart by the `type` field.
+///
+/// Used by `ActionRowComponentResponse.components`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum ActionRowChild {
+    /// `type` 2.
+    Button(crate::component::ButtonComponent),
+    /// `type` 8.
+    ChannelSelect(crate::channel::ChannelSelectComponent),
+    /// `type` 7.
+    MentionableSelect(crate::component::MentionableSelectComponent),
+    /// `type` 6.
+    RoleSelect(crate::component::RoleSelectComponent),
+    /// `type` 3.
+    StringSelect(crate::component::StringSelectComponent),
+    /// `type` 4.
+    TextInput(crate::component::TextInputComponent),
+    /// `type` 5.
+    UserSelect(crate::user::UserSelectComponent),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::component::MessageComponentType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for ActionRowChild {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Button(value) => value.serialize(serializer),
+            Self::ChannelSelect(value) => value.serialize(serializer),
+            Self::MentionableSelect(value) => value.serialize(serializer),
+            Self::RoleSelect(value) => value.serialize(serializer),
+            Self::StringSelect(value) => value.serialize(serializer),
+            Self::TextInput(value) => value.serialize(serializer),
+            Self::UserSelect(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for ActionRowChild {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "custom_id" => 0u16,
+                "disabled" => 1u16,
+                "emoji" => 2u16,
+                "id" => 3u16,
+                "label" => 4u16,
+                "sku_id" => 5u16,
+                "style" => 6u16,
+                "type" => 7u16,
+                "url" => 8u16,
+                "channel_types" => 9u16,
+                "default_values" => 10u16,
+                "max_values" => 11u16,
+                "min_values" => 12u16,
+                "placeholder" => 13u16,
+                "options" => 14u16,
+                "max_length" => 15u16,
+                "min_length" => 16u16,
+                "required" => 17u16,
+                "value" => 18u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ActionRowChild;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ActionRowChild object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ActionRowChild, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<bool> = None;
+                let mut field_2: Option<crate::component::ComponentEmoji> = None;
+                let mut field_3: Option<i64> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<crate::id::Id<crate::id::marker::SkuMarker>> = None;
+                let mut field_6: Option<crate::raw::RawValue> = None;
+                let mut field_7: Option<crate::component::MessageComponentType> = None;
+                let mut field_8: Option<crate::str::Str> = None;
+                let mut field_9: Option<Vec<crate::channel::ChannelType>> = None;
+                let mut field_10: Option<crate::raw::RawValue> = None;
+                let mut field_11: Option<i64> = None;
+                let mut field_12: Option<i64> = None;
+                let mut field_13: Option<crate::str::Str> = None;
+                let mut field_14: Option<Vec<crate::component::StringSelectOption>> = None;
+                let mut field_15: Option<i64> = None;
+                let mut field_16: Option<i64> = None;
+                let mut field_17: Option<bool> = None;
+                let mut field_18: Option<crate::str::Str> = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            field_2 = map
+                                .next_value::<Option<crate::component::ComponentEmoji>>()?;
+                        }
+                        crate::de::UnionKey::Field(3u16) => {
+                            field_3 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(4u16) => {
+                            field_4 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(5u16) => {
+                            field_5 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::SkuMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(6u16) => {
+                            field_6 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        crate::de::UnionKey::Field(7u16) => {
+                            field_7 = map
+                                .next_value::<
+                                    Option<crate::component::MessageComponentType>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(8u16) => {
+                            field_8 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(9u16) => {
+                            field_9 = map
+                                .next_value::<Option<Vec<crate::channel::ChannelType>>>()?;
+                        }
+                        crate::de::UnionKey::Field(10u16) => {
+                            field_10 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        crate::de::UnionKey::Field(11u16) => {
+                            field_11 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(12u16) => {
+                            field_12 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(13u16) => {
+                            field_13 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(14u16) => {
+                            field_14 = map
+                                .next_value::<
+                                    Option<Vec<crate::component::StringSelectOption>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(15u16) => {
+                            field_15 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(16u16) => {
+                            field_16 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(17u16) => {
+                            field_17 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(18u16) => {
+                            field_18 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_7
+                    .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
+                let variant: u16 = match tag.value() {
+                    2 => 0u16,
+                    8 => 1u16,
+                    7 => 2u16,
+                    6 => 3u16,
+                    3 => 4u16,
+                    4 => 5u16,
+                    5 => 6u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            ActionRowChild::Button(crate::component::ButtonComponent {
+                                custom_id: field_0,
+                                disabled: field_1,
+                                emoji: field_2,
+                                id: field_3
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                label: field_4,
+                                sku_id: field_5,
+                                style: crate::de::from_raw::<
+                                    crate::component::ButtonStyleType,
+                                    A::Error,
+                                >(field_6)?
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "style",
+                                    ))?,
+                                kind: tag,
+                                url: field_8,
+                            })
+                        }
+                        1u16 => {
+                            ActionRowChild::ChannelSelect(crate::channel::ChannelSelectComponent {
+                                channel_types: field_9,
+                                custom_id: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "custom_id",
+                                    ))?,
+                                default_values: crate::de::from_raw::<
+                                    Vec<crate::channel::ChannelSelectDefaultValue>,
+                                    A::Error,
+                                >(field_10)?,
+                                disabled: field_1,
+                                id: field_3
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                max_values: field_11
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "max_values",
+                                    ))?,
+                                min_values: field_12
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "min_values",
+                                    ))?,
+                                placeholder: field_13,
+                                kind: tag,
+                            })
+                        }
+                        2u16 => {
+                            ActionRowChild::MentionableSelect(crate::component::MentionableSelectComponent {
+                                custom_id: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "custom_id",
+                                    ))?,
+                                default_values: crate::de::from_raw::<
+                                    Vec<crate::component::MentionableDefaultValue>,
+                                    A::Error,
+                                >(field_10)?,
+                                disabled: field_1,
+                                id: field_3
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                max_values: field_11
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "max_values",
+                                    ))?,
+                                min_values: field_12
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "min_values",
+                                    ))?,
+                                placeholder: field_13,
+                                kind: tag,
+                            })
+                        }
+                        3u16 => {
+                            ActionRowChild::RoleSelect(crate::component::RoleSelectComponent {
+                                custom_id: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "custom_id",
+                                    ))?,
+                                default_values: crate::de::from_raw::<
+                                    Vec<crate::component::RoleSelectDefaultValue>,
+                                    A::Error,
+                                >(field_10)?,
+                                disabled: field_1,
+                                id: field_3
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                max_values: field_11
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "max_values",
+                                    ))?,
+                                min_values: field_12
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "min_values",
+                                    ))?,
+                                placeholder: field_13,
+                                kind: tag,
+                            })
+                        }
+                        4u16 => {
+                            ActionRowChild::StringSelect(crate::component::StringSelectComponent {
+                                custom_id: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "custom_id",
+                                    ))?,
+                                disabled: field_1,
+                                id: field_3
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                max_values: field_11
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "max_values",
+                                    ))?,
+                                min_values: field_12
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "min_values",
+                                    ))?,
+                                options: field_14
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "options",
+                                    ))?,
+                                placeholder: field_13,
+                                kind: tag,
+                            })
+                        }
+                        5u16 => {
+                            ActionRowChild::TextInput(crate::component::TextInputComponent {
+                                custom_id: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "custom_id",
+                                    ))?,
+                                id: field_3
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                label: field_4,
+                                max_length: field_15,
+                                min_length: field_16,
+                                placeholder: field_13,
+                                required: field_17,
+                                style: crate::de::from_raw::<
+                                    crate::component::TextInputStyleType,
+                                    A::Error,
+                                >(field_6)?
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "style",
+                                    ))?,
+                                kind: tag,
+                                value: field_18,
+                            })
+                        }
+                        6u16 => {
+                            ActionRowChild::UserSelect(crate::user::UserSelectComponent {
+                                custom_id: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "custom_id",
+                                    ))?,
+                                default_values: crate::de::from_raw::<
+                                    Vec<crate::user::UserSelectDefaultValue>,
+                                    A::Error,
+                                >(field_10)?,
+                                disabled: field_1,
+                                id: field_3
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                max_values: field_11
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "max_values",
+                                    ))?,
+                                min_values: field_12
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "min_values",
+                                    ))?,
+                                placeholder: field_13,
+                                kind: tag,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(19usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("type"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("custom_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_1 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("disabled"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_2 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("emoji"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_3 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_4 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("label"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_5 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("sku_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_6 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("style"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_8 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("url"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_9 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("channel_types"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_10 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("default_values"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_11 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("max_values"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_12 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("min_values"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_13 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("placeholder"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_14 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("options"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_15 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("max_length"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_16 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("min_length"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_17 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("required"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_18 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("value"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            ActionRowChild::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// One of several object shapes, told apart by the `type` field.
+///
+/// Used by `ContainerComponentResponse.components`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum ContainerChild {
+    /// `type` 1.
+    ActionRow(crate::component::ActionRowComponent),
+    /// `type` 13.
+    File(crate::component::FileComponent),
+    /// `type` 12.
+    MediaGallery(crate::component::MediaGalleryComponent),
+    /// `type` 9.
+    Section(crate::component::SectionComponent),
+    /// `type` 14.
+    Separator(crate::component::SeparatorComponent),
+    /// `type` 10.
+    TextDisplay(crate::component::TextDisplayComponent),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::component::MessageComponentType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for ContainerChild {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::ActionRow(value) => value.serialize(serializer),
+            Self::File(value) => value.serialize(serializer),
+            Self::MediaGallery(value) => value.serialize(serializer),
+            Self::Section(value) => value.serialize(serializer),
+            Self::Separator(value) => value.serialize(serializer),
+            Self::TextDisplay(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for ContainerChild {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "components" => 0u16,
+                "id" => 1u16,
+                "type" => 2u16,
+                "file" => 3u16,
+                "name" => 4u16,
+                "size" => 5u16,
+                "spoiler" => 6u16,
+                "items" => 7u16,
+                "accessory" => 8u16,
+                "divider" => 9u16,
+                "spacing" => 10u16,
+                "content" => 11u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ContainerChild;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ContainerChild object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ContainerChild, A::Error> {
+                let mut field_0: Option<crate::raw::RawValue> = None;
+                let mut field_1: Option<i64> = None;
+                let mut field_2: Option<crate::component::MessageComponentType> = None;
+                let mut field_3: Option<crate::component::UnfurledMedia> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<i64> = None;
+                let mut field_6: Option<bool> = None;
+                let mut field_7: Option<Vec<crate::component::MediaGalleryItem>> = None;
+                let mut field_8: Option<crate::component::SectionAccessory> = None;
+                let mut field_9: Option<bool> = None;
+                let mut field_10: Option<
+                    crate::component::MessageComponentSeparatorSpacingSize,
+                > = None;
+                let mut field_11: Option<crate::str::Str> = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::component::MessageComponentType>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(3u16) => {
+                            field_3 = map
+                                .next_value::<Option<crate::component::UnfurledMedia>>()?;
+                        }
+                        crate::de::UnionKey::Field(4u16) => {
+                            field_4 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(5u16) => {
+                            field_5 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(6u16) => {
+                            field_6 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(7u16) => {
+                            field_7 = map
+                                .next_value::<
+                                    Option<Vec<crate::component::MediaGalleryItem>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(8u16) => {
+                            field_8 = map
+                                .next_value::<Option<crate::component::SectionAccessory>>()?;
+                        }
+                        crate::de::UnionKey::Field(9u16) => {
+                            field_9 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(10u16) => {
+                            field_10 = map
+                                .next_value::<
+                                    Option<
+                                        crate::component::MessageComponentSeparatorSpacingSize,
+                                    >,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(11u16) => {
+                            field_11 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_2
+                    .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
+                let variant: u16 = match tag.value() {
+                    1 => 0u16,
+                    13 => 1u16,
+                    12 => 2u16,
+                    9 => 3u16,
+                    14 => 4u16,
+                    10 => 5u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            ContainerChild::ActionRow(crate::component::ActionRowComponent {
+                                components: crate::de::from_raw::<
+                                    Vec<crate::component::ActionRowChild>,
+                                    A::Error,
+                                >(field_0)?
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "components",
+                                    ))?,
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                kind: tag,
+                            })
+                        }
+                        1u16 => {
+                            ContainerChild::File(crate::component::FileComponent {
+                                file: field_3
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "file",
+                                    ))?,
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                name: field_4,
+                                size: field_5,
+                                spoiler: field_6
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "spoiler",
+                                    ))?,
+                                kind: tag,
+                            })
+                        }
+                        2u16 => {
+                            ContainerChild::MediaGallery(crate::component::MediaGalleryComponent {
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                items: field_7
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "items",
+                                    ))?,
+                                kind: tag,
+                            })
+                        }
+                        3u16 => {
+                            ContainerChild::Section(crate::component::SectionComponent {
+                                accessory: field_8
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "accessory",
+                                    ))?,
+                                components: crate::de::from_raw::<
+                                    Vec<crate::component::TextDisplayComponent>,
+                                    A::Error,
+                                >(field_0)?
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "components",
+                                    ))?,
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                kind: tag,
+                            })
+                        }
+                        4u16 => {
+                            ContainerChild::Separator(crate::component::SeparatorComponent {
+                                divider: field_9
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "divider",
+                                    ))?,
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                spacing: field_10
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "spacing",
+                                    ))?,
+                                kind: tag,
+                            })
+                        }
+                        5u16 => {
+                            ContainerChild::TextDisplay(crate::component::TextDisplayComponent {
+                                content: field_11
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "content",
+                                    ))?,
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                kind: tag,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(12usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("type"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("components"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_1 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_3 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("file"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_4 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("name"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_5 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("size"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_6 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("spoiler"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_7 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("items"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_8 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("accessory"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_9 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("divider"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_10 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("spacing"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_11 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("content"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            ContainerChild::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// One of several object shapes, told apart by the `type` field.
+///
+/// Used by `MentionableSelectComponentResponse.default_values`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum MentionableDefaultValue {
+    /// `type` "role".
+    Role(crate::component::RoleSelectDefaultValue),
+    /// `type` "user".
+    User(crate::user::UserSelectDefaultValue),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::component::SnowflakeSelectDefaultValueType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for MentionableDefaultValue {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Role(value) => value.serialize(serializer),
+            Self::User(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for MentionableDefaultValue {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "id" => 0u16,
+                "type" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = MentionableDefaultValue;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord MentionableDefaultValue object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<MentionableDefaultValue, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_1: Option<
+                    crate::component::SnowflakeSelectDefaultValueType,
+                > = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<crate::component::SnowflakeSelectDefaultValueType>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_1
+                    .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
+                let variant: u16 = match tag.value() {
+                    "role" => 0u16,
+                    "user" => 1u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            MentionableDefaultValue::Role(crate::component::RoleSelectDefaultValue {
+                                id: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                kind: tag,
+                            })
+                        }
+                        1u16 => {
+                            MentionableDefaultValue::User(crate::user::UserSelectDefaultValue {
+                                id: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                kind: tag,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(2usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("type"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            MentionableDefaultValue::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// One of several object shapes, told apart by the `type` field.
+///
+/// Used by `BasicMessageResponse.components`, `MessageResponse.components`, `MinimalContentMessageResponse.components`, `SearchMessageResponse.components`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum MessageComponent {
+    /// `type` 1.
+    ActionRow(crate::component::ActionRowComponent),
+    /// `type` 17.
+    Container(crate::component::ContainerComponent),
+    /// `type` 13.
+    File(crate::component::FileComponent),
+    /// `type` 12.
+    MediaGallery(crate::component::MediaGalleryComponent),
+    /// `type` 9.
+    Section(crate::component::SectionComponent),
+    /// `type` 14.
+    Separator(crate::component::SeparatorComponent),
+    /// `type` 10.
+    TextDisplay(crate::component::TextDisplayComponent),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::component::MessageComponentType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for MessageComponent {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::ActionRow(value) => value.serialize(serializer),
+            Self::Container(value) => value.serialize(serializer),
+            Self::File(value) => value.serialize(serializer),
+            Self::MediaGallery(value) => value.serialize(serializer),
+            Self::Section(value) => value.serialize(serializer),
+            Self::Separator(value) => value.serialize(serializer),
+            Self::TextDisplay(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for MessageComponent {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "components" => 0u16,
+                "id" => 1u16,
+                "type" => 2u16,
+                "accent_color" => 3u16,
+                "spoiler" => 4u16,
+                "file" => 5u16,
+                "name" => 6u16,
+                "size" => 7u16,
+                "items" => 8u16,
+                "accessory" => 9u16,
+                "divider" => 10u16,
+                "spacing" => 11u16,
+                "content" => 12u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = MessageComponent;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord MessageComponent object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<MessageComponent, A::Error> {
+                let mut field_0: Option<crate::raw::RawValue> = None;
+                let mut field_1: Option<i64> = None;
+                let mut field_2: Option<crate::component::MessageComponentType> = None;
+                let mut field_3: Option<i64> = None;
+                let mut field_4: Option<bool> = None;
+                let mut field_5: Option<crate::component::UnfurledMedia> = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<i64> = None;
+                let mut field_8: Option<Vec<crate::component::MediaGalleryItem>> = None;
+                let mut field_9: Option<crate::component::SectionAccessory> = None;
+                let mut field_10: Option<bool> = None;
+                let mut field_11: Option<
+                    crate::component::MessageComponentSeparatorSpacingSize,
+                > = None;
+                let mut field_12: Option<crate::str::Str> = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::component::MessageComponentType>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(3u16) => {
+                            field_3 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(4u16) => {
+                            field_4 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(5u16) => {
+                            field_5 = map
+                                .next_value::<Option<crate::component::UnfurledMedia>>()?;
+                        }
+                        crate::de::UnionKey::Field(6u16) => {
+                            field_6 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(7u16) => {
+                            field_7 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(8u16) => {
+                            field_8 = map
+                                .next_value::<
+                                    Option<Vec<crate::component::MediaGalleryItem>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(9u16) => {
+                            field_9 = map
+                                .next_value::<Option<crate::component::SectionAccessory>>()?;
+                        }
+                        crate::de::UnionKey::Field(10u16) => {
+                            field_10 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(11u16) => {
+                            field_11 = map
+                                .next_value::<
+                                    Option<
+                                        crate::component::MessageComponentSeparatorSpacingSize,
+                                    >,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(12u16) => {
+                            field_12 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_2
+                    .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
+                let variant: u16 = match tag.value() {
+                    1 => 0u16,
+                    17 => 1u16,
+                    13 => 2u16,
+                    12 => 3u16,
+                    9 => 4u16,
+                    14 => 5u16,
+                    10 => 6u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            MessageComponent::ActionRow(crate::component::ActionRowComponent {
+                                components: crate::de::from_raw::<
+                                    Vec<crate::component::ActionRowChild>,
+                                    A::Error,
+                                >(field_0)?
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "components",
+                                    ))?,
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                kind: tag,
+                            })
+                        }
+                        1u16 => {
+                            MessageComponent::Container(crate::component::ContainerComponent {
+                                accent_color: field_3,
+                                components: crate::de::from_raw::<
+                                    Vec<crate::component::ContainerChild>,
+                                    A::Error,
+                                >(field_0)?
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "components",
+                                    ))?,
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                spoiler: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "spoiler",
+                                    ))?,
+                                kind: tag,
+                            })
+                        }
+                        2u16 => {
+                            MessageComponent::File(crate::component::FileComponent {
+                                file: field_5
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "file",
+                                    ))?,
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                name: field_6,
+                                size: field_7,
+                                spoiler: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "spoiler",
+                                    ))?,
+                                kind: tag,
+                            })
+                        }
+                        3u16 => {
+                            MessageComponent::MediaGallery(crate::component::MediaGalleryComponent {
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                items: field_8
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "items",
+                                    ))?,
+                                kind: tag,
+                            })
+                        }
+                        4u16 => {
+                            MessageComponent::Section(crate::component::SectionComponent {
+                                accessory: field_9
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "accessory",
+                                    ))?,
+                                components: crate::de::from_raw::<
+                                    Vec<crate::component::TextDisplayComponent>,
+                                    A::Error,
+                                >(field_0)?
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "components",
+                                    ))?,
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                kind: tag,
+                            })
+                        }
+                        5u16 => {
+                            MessageComponent::Separator(crate::component::SeparatorComponent {
+                                divider: field_10
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "divider",
+                                    ))?,
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                spacing: field_11
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "spacing",
+                                    ))?,
+                                kind: tag,
+                            })
+                        }
+                        6u16 => {
+                            MessageComponent::TextDisplay(crate::component::TextDisplayComponent {
+                                content: field_12
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "content",
+                                    ))?,
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                kind: tag,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(13usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("type"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("components"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_1 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_3 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("accent_color"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_4 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("spoiler"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_5 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("file"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_6 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("name"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_7 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("size"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_8 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("items"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_9 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("accessory"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_10 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("divider"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_11 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("spacing"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_12 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("content"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            MessageComponent::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// One of several object shapes, told apart by the `type` field.
+///
+/// Used by `SectionComponentResponse.accessory`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum SectionAccessory {
+    /// `type` 2.
+    Button(crate::component::ButtonComponent),
+    /// `type` 11.
+    Thumbnail(crate::component::ThumbnailComponent),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::component::MessageComponentType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for SectionAccessory {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Button(value) => value.serialize(serializer),
+            Self::Thumbnail(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for SectionAccessory {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "custom_id" => 0u16,
+                "disabled" => 1u16,
+                "emoji" => 2u16,
+                "id" => 3u16,
+                "label" => 4u16,
+                "sku_id" => 5u16,
+                "style" => 6u16,
+                "type" => 7u16,
+                "url" => 8u16,
+                "description" => 9u16,
+                "media" => 10u16,
+                "spoiler" => 11u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = SectionAccessory;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord SectionAccessory object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<SectionAccessory, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<bool> = None;
+                let mut field_2: Option<crate::component::ComponentEmoji> = None;
+                let mut field_3: Option<i64> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<crate::id::Id<crate::id::marker::SkuMarker>> = None;
+                let mut field_6: Option<crate::component::ButtonStyleType> = None;
+                let mut field_7: Option<crate::component::MessageComponentType> = None;
+                let mut field_8: Option<crate::str::Str> = None;
+                let mut field_9: Option<crate::str::Str> = None;
+                let mut field_10: Option<crate::component::UnfurledMedia> = None;
+                let mut field_11: Option<bool> = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            field_2 = map
+                                .next_value::<Option<crate::component::ComponentEmoji>>()?;
+                        }
+                        crate::de::UnionKey::Field(3u16) => {
+                            field_3 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(4u16) => {
+                            field_4 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(5u16) => {
+                            field_5 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::SkuMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(6u16) => {
+                            field_6 = map
+                                .next_value::<Option<crate::component::ButtonStyleType>>()?;
+                        }
+                        crate::de::UnionKey::Field(7u16) => {
+                            field_7 = map
+                                .next_value::<
+                                    Option<crate::component::MessageComponentType>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(8u16) => {
+                            field_8 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(9u16) => {
+                            field_9 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(10u16) => {
+                            field_10 = map
+                                .next_value::<Option<crate::component::UnfurledMedia>>()?;
+                        }
+                        crate::de::UnionKey::Field(11u16) => {
+                            field_11 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_7
+                    .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
+                let variant: u16 = match tag.value() {
+                    2 => 0u16,
+                    11 => 1u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            SectionAccessory::Button(crate::component::ButtonComponent {
+                                custom_id: field_0,
+                                disabled: field_1,
+                                emoji: field_2,
+                                id: field_3
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                label: field_4,
+                                sku_id: field_5,
+                                style: field_6
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "style",
+                                    ))?,
+                                kind: tag,
+                                url: field_8,
+                            })
+                        }
+                        1u16 => {
+                            SectionAccessory::Thumbnail(crate::component::ThumbnailComponent {
+                                description: field_9,
+                                id: field_3
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                media: field_10
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "media",
+                                    ))?,
+                                spoiler: field_11
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "spoiler",
+                                    ))?,
+                                kind: tag,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(12usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("type"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("custom_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_1 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("disabled"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_2 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("emoji"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_3 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_4 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("label"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_5 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("sku_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_6 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("style"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_8 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("url"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_9 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("description"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_10 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("media"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_11 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("spoiler"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            SectionAccessory::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
             }
         }
         deserializer.deserialize_map(Visitor)

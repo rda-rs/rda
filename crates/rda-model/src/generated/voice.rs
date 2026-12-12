@@ -16,6 +16,21 @@ pub struct VoiceRegion {
     /// The `optimal` field.
     pub optimal: bool,
 }
+impl serde_core::Serialize for VoiceRegion {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("VoiceRegionResponse", 5usize)?;
+        state.serialize_field("custom", &self.custom)?;
+        state.serialize_field("deprecated", &self.deprecated)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("optimal", &self.optimal)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for VoiceRegion {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -106,6 +121,44 @@ pub struct VoiceState {
     pub suppress: bool,
     /// The `user_id` field.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
+}
+impl serde_core::Serialize for VoiceState {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("VoiceStateResponse", 13usize)?;
+        match &self.channel_id {
+            Some(value) => state.serialize_field("channel_id", value)?,
+            None => state.skip_field("channel_id")?,
+        }
+        state.serialize_field("deaf", &self.deaf)?;
+        match &self.guild_id {
+            Some(value) => state.serialize_field("guild_id", value)?,
+            None => state.skip_field("guild_id")?,
+        }
+        match &self.member {
+            Some(value) => state.serialize_field("member", value)?,
+            None => state.skip_field("member")?,
+        }
+        state.serialize_field("mute", &self.mute)?;
+        match &self.request_to_speak_timestamp {
+            Some(value) => state.serialize_field("request_to_speak_timestamp", value)?,
+            None => state.skip_field("request_to_speak_timestamp")?,
+        }
+        state.serialize_field("self_deaf", &self.self_deaf)?;
+        state.serialize_field("self_mute", &self.self_mute)?;
+        match &self.self_stream {
+            Some(value) => state.serialize_field("self_stream", value)?,
+            None => state.skip_field("self_stream")?,
+        }
+        state.serialize_field("self_video", &self.self_video)?;
+        state.serialize_field("session_id", &self.session_id)?;
+        state.serialize_field("suppress", &self.suppress)?;
+        state.serialize_field("user_id", &self.user_id)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for VoiceState {
     fn deserialize<D: serde_core::Deserializer<'de>>(

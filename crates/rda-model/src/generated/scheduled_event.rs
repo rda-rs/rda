@@ -495,6 +495,18 @@ pub struct ByNWeekday {
     /// The `n` field.
     pub n: i64,
 }
+impl serde_core::Serialize for ByNWeekday {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("ByNWeekdayResponse", 2usize)?;
+        state.serialize_field("day", &self.day)?;
+        state.serialize_field("n", &self.n)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for ByNWeekday {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -544,6 +556,18 @@ pub struct EntityMetadataExternal {
     /// The `location` field.
     pub location: crate::str::Str,
 }
+impl serde_core::Serialize for EntityMetadataExternal {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("EntityMetadataExternalResponse", 1usize)?;
+        state.serialize_field("location", &self.location)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for EntityMetadataExternal {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -586,6 +610,15 @@ impl<'de> serde_core::Deserialize<'de> for EntityMetadataExternal {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct EntityMetadataStageInstance {}
+impl serde_core::Serialize for EntityMetadataStageInstance {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        serializer.serialize_struct("EntityMetadataStageInstanceResponse", 0)?.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for EntityMetadataStageInstance {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -617,6 +650,15 @@ impl<'de> serde_core::Deserialize<'de> for EntityMetadataStageInstance {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct EntityMetadataVoice {}
+impl serde_core::Serialize for EntityMetadataVoice {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        serializer.serialize_struct("EntityMetadataVoiceResponse", 0)?.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for EntityMetadataVoice {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -688,6 +730,70 @@ pub struct ExternalScheduledEvent {
     pub user_count: Option<i64>,
     /// The `user_rsvp` field.
     pub user_rsvp: Option<crate::scheduled_event::ScheduledEventUser>,
+}
+impl serde_core::Serialize for ExternalScheduledEvent {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ExternalScheduledEventResponse", 19usize)?;
+        match &self.channel_id {
+            Some(value) => state.serialize_field("channel_id", value)?,
+            None => state.skip_field("channel_id")?,
+        }
+        match &self.creator {
+            Some(value) => state.serialize_field("creator", value)?,
+            None => state.skip_field("creator")?,
+        }
+        match &self.creator_id {
+            Some(value) => state.serialize_field("creator_id", value)?,
+            None => state.skip_field("creator_id")?,
+        }
+        match &self.description {
+            Some(value) => state.serialize_field("description", value)?,
+            None => state.skip_field("description")?,
+        }
+        match &self.entity_id {
+            Some(value) => state.serialize_field("entity_id", value)?,
+            None => state.skip_field("entity_id")?,
+        }
+        state.serialize_field("entity_metadata", &self.entity_metadata)?;
+        state.serialize_field("entity_type", &self.entity_type)?;
+        state.serialize_field("guild_id", &self.guild_id)?;
+        state
+            .serialize_field(
+                "guild_scheduled_event_exceptions",
+                &self.guild_scheduled_event_exceptions,
+            )?;
+        state.serialize_field("id", &self.id)?;
+        match &self.image {
+            Some(value) => state.serialize_field("image", value)?,
+            None => state.skip_field("image")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("privacy_level", &self.privacy_level)?;
+        match &self.recurrence_rule {
+            Some(value) => state.serialize_field("recurrence_rule", value)?,
+            None => state.skip_field("recurrence_rule")?,
+        }
+        match &self.scheduled_end_time {
+            Some(value) => state.serialize_field("scheduled_end_time", value)?,
+            None => state.skip_field("scheduled_end_time")?,
+        }
+        state.serialize_field("scheduled_start_time", &self.scheduled_start_time)?;
+        state.serialize_field("status", &self.status)?;
+        match &self.user_count {
+            Some(value) => state.serialize_field("user_count", value)?,
+            None => state.skip_field("user_count")?,
+        }
+        match &self.user_rsvp {
+            Some(value) => state.serialize_field("user_rsvp", value)?,
+            None => state.skip_field("user_rsvp")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ExternalScheduledEvent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -881,6 +987,28 @@ pub struct GuildScheduledEventException {
     /// The `scheduled_start_time` field.
     pub scheduled_start_time: Option<crate::timestamp::Timestamp>,
 }
+impl serde_core::Serialize for GuildScheduledEventException {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("GuildScheduledEventExceptionResponse", 5usize)?;
+        state.serialize_field("event_exception_id", &self.event_exception_id)?;
+        state.serialize_field("event_id", &self.event_id)?;
+        state.serialize_field("is_canceled", &self.is_canceled)?;
+        match &self.scheduled_end_time {
+            Some(value) => state.serialize_field("scheduled_end_time", value)?,
+            None => state.skip_field("scheduled_end_time")?,
+        }
+        match &self.scheduled_start_time {
+            Some(value) => state.serialize_field("scheduled_start_time", value)?,
+            None => state.skip_field("scheduled_start_time")?,
+        }
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for GuildScheduledEventException {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -977,6 +1105,47 @@ pub struct RecurrenceRule {
     pub interval: i64,
     /// The `start` field.
     pub start: crate::timestamp::Timestamp,
+}
+impl serde_core::Serialize for RecurrenceRule {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("RecurrenceRuleResponse", 10usize)?;
+        match &self.by_month {
+            Some(value) => state.serialize_field("by_month", value)?,
+            None => state.skip_field("by_month")?,
+        }
+        match &self.by_month_day {
+            Some(value) => state.serialize_field("by_month_day", value)?,
+            None => state.skip_field("by_month_day")?,
+        }
+        match &self.by_n_weekday {
+            Some(value) => state.serialize_field("by_n_weekday", value)?,
+            None => state.skip_field("by_n_weekday")?,
+        }
+        match &self.by_weekday {
+            Some(value) => state.serialize_field("by_weekday", value)?,
+            None => state.skip_field("by_weekday")?,
+        }
+        match &self.by_year_day {
+            Some(value) => state.serialize_field("by_year_day", value)?,
+            None => state.skip_field("by_year_day")?,
+        }
+        match &self.count {
+            Some(value) => state.serialize_field("count", value)?,
+            None => state.skip_field("count")?,
+        }
+        match &self.end {
+            Some(value) => state.serialize_field("end", value)?,
+            None => state.skip_field("end")?,
+        }
+        state.serialize_field("frequency", &self.frequency)?;
+        state.serialize_field("interval", &self.interval)?;
+        state.serialize_field("start", &self.start)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for RecurrenceRule {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1124,6 +1293,68 @@ pub struct ScheduledEvent {
     pub user_count: Option<i64>,
     /// The `user_rsvp` field.
     pub user_rsvp: Option<crate::scheduled_event::ScheduledEventUser>,
+}
+impl serde_core::Serialize for ScheduledEvent {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("ScheduledEventResponse", 18usize)?;
+        match &self.channel_id {
+            Some(value) => state.serialize_field("channel_id", value)?,
+            None => state.skip_field("channel_id")?,
+        }
+        match &self.creator {
+            Some(value) => state.serialize_field("creator", value)?,
+            None => state.skip_field("creator")?,
+        }
+        match &self.creator_id {
+            Some(value) => state.serialize_field("creator_id", value)?,
+            None => state.skip_field("creator_id")?,
+        }
+        match &self.description {
+            Some(value) => state.serialize_field("description", value)?,
+            None => state.skip_field("description")?,
+        }
+        match &self.entity_id {
+            Some(value) => state.serialize_field("entity_id", value)?,
+            None => state.skip_field("entity_id")?,
+        }
+        state.serialize_field("entity_type", &self.entity_type)?;
+        state.serialize_field("guild_id", &self.guild_id)?;
+        state
+            .serialize_field(
+                "guild_scheduled_event_exceptions",
+                &self.guild_scheduled_event_exceptions,
+            )?;
+        state.serialize_field("id", &self.id)?;
+        match &self.image {
+            Some(value) => state.serialize_field("image", value)?,
+            None => state.skip_field("image")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("privacy_level", &self.privacy_level)?;
+        match &self.recurrence_rule {
+            Some(value) => state.serialize_field("recurrence_rule", value)?,
+            None => state.skip_field("recurrence_rule")?,
+        }
+        match &self.scheduled_end_time {
+            Some(value) => state.serialize_field("scheduled_end_time", value)?,
+            None => state.skip_field("scheduled_end_time")?,
+        }
+        state.serialize_field("scheduled_start_time", &self.scheduled_start_time)?;
+        state.serialize_field("status", &self.status)?;
+        match &self.user_count {
+            Some(value) => state.serialize_field("user_count", value)?,
+            None => state.skip_field("user_count")?,
+        }
+        match &self.user_rsvp {
+            Some(value) => state.serialize_field("user_rsvp", value)?,
+            None => state.skip_field("user_rsvp")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ScheduledEvent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1312,6 +1543,38 @@ pub struct ScheduledEventUser {
     /// The `user_id` field.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
 }
+impl serde_core::Serialize for ScheduledEventUser {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ScheduledEventUserResponse", 6usize)?;
+        match &self.guild_scheduled_event_exception_id {
+            Some(value) => {
+                state.serialize_field("guild_scheduled_event_exception_id", value)?
+            }
+            None => state.skip_field("guild_scheduled_event_exception_id")?,
+        }
+        state
+            .serialize_field(
+                "guild_scheduled_event_id",
+                &self.guild_scheduled_event_id,
+            )?;
+        match &self.member {
+            Some(value) => state.serialize_field("member", value)?,
+            None => state.skip_field("member")?,
+        }
+        state.serialize_field("response", &self.response)?;
+        match &self.user {
+            Some(value) => state.serialize_field("user", value)?,
+            None => state.skip_field("user")?,
+        }
+        state.serialize_field("user_id", &self.user_id)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for ScheduledEventUser {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -1401,6 +1664,27 @@ pub struct ScheduledEventUserCount {
         crate::str::Str,
         i64,
     >,
+}
+impl serde_core::Serialize for ScheduledEventUserCount {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ScheduledEventUserCountResponse", 2usize)?;
+        state
+            .serialize_field(
+                "guild_scheduled_event_count",
+                &self.guild_scheduled_event_count,
+            )?;
+        state
+            .serialize_field(
+                "guild_scheduled_event_exception_counts",
+                &self.guild_scheduled_event_exception_counts,
+            )?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ScheduledEventUserCount {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1495,6 +1779,73 @@ pub struct VoiceScheduledEvent {
     pub user_count: Option<i64>,
     /// The `user_rsvp` field.
     pub user_rsvp: Option<crate::scheduled_event::ScheduledEventUser>,
+}
+impl serde_core::Serialize for VoiceScheduledEvent {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("VoiceScheduledEventResponse", 19usize)?;
+        match &self.channel_id {
+            Some(value) => state.serialize_field("channel_id", value)?,
+            None => state.skip_field("channel_id")?,
+        }
+        match &self.creator {
+            Some(value) => state.serialize_field("creator", value)?,
+            None => state.skip_field("creator")?,
+        }
+        match &self.creator_id {
+            Some(value) => state.serialize_field("creator_id", value)?,
+            None => state.skip_field("creator_id")?,
+        }
+        match &self.description {
+            Some(value) => state.serialize_field("description", value)?,
+            None => state.skip_field("description")?,
+        }
+        match &self.entity_id {
+            Some(value) => state.serialize_field("entity_id", value)?,
+            None => state.skip_field("entity_id")?,
+        }
+        match &self.entity_metadata {
+            Some(value) => state.serialize_field("entity_metadata", value)?,
+            None => state.skip_field("entity_metadata")?,
+        }
+        state.serialize_field("entity_type", &self.entity_type)?;
+        state.serialize_field("guild_id", &self.guild_id)?;
+        state
+            .serialize_field(
+                "guild_scheduled_event_exceptions",
+                &self.guild_scheduled_event_exceptions,
+            )?;
+        state.serialize_field("id", &self.id)?;
+        match &self.image {
+            Some(value) => state.serialize_field("image", value)?,
+            None => state.skip_field("image")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("privacy_level", &self.privacy_level)?;
+        match &self.recurrence_rule {
+            Some(value) => state.serialize_field("recurrence_rule", value)?,
+            None => state.skip_field("recurrence_rule")?,
+        }
+        match &self.scheduled_end_time {
+            Some(value) => state.serialize_field("scheduled_end_time", value)?,
+            None => state.skip_field("scheduled_end_time")?,
+        }
+        state.serialize_field("scheduled_start_time", &self.scheduled_start_time)?;
+        state.serialize_field("status", &self.status)?;
+        match &self.user_count {
+            Some(value) => state.serialize_field("user_count", value)?,
+            None => state.skip_field("user_count")?,
+        }
+        match &self.user_rsvp {
+            Some(value) => state.serialize_field("user_rsvp", value)?,
+            None => state.skip_field("user_rsvp")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for VoiceScheduledEvent {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1668,6 +2019,519 @@ impl<'de> serde_core::Deserialize<'de> for VoiceScheduledEvent {
                     user_count: field_17,
                     user_rsvp: field_18,
                 })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// One of several object shapes, told apart by the `entity_type` field.
+///
+/// Used by `GuildAuditLogResponse.guild_scheduled_events`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum AnyScheduledEvent {
+    /// `entity_type` 3.
+    External(crate::scheduled_event::ExternalScheduledEvent),
+    /// `entity_type` 1.
+    StageInstance(crate::channel::StageScheduledEvent),
+    /// `entity_type` 2.
+    Voice(crate::scheduled_event::VoiceScheduledEvent),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::scheduled_event::GuildScheduledEventEntityType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for AnyScheduledEvent {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::External(value) => value.serialize(serializer),
+            Self::StageInstance(value) => value.serialize(serializer),
+            Self::Voice(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for AnyScheduledEvent {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "channel_id" => 0u16,
+                "creator" => 1u16,
+                "creator_id" => 2u16,
+                "description" => 3u16,
+                "entity_id" => 4u16,
+                "entity_metadata" => 5u16,
+                "entity_type" => 6u16,
+                "guild_id" => 7u16,
+                "guild_scheduled_event_exceptions" => 8u16,
+                "id" => 9u16,
+                "image" => 10u16,
+                "name" => 11u16,
+                "privacy_level" => 12u16,
+                "recurrence_rule" => 13u16,
+                "scheduled_end_time" => 14u16,
+                "scheduled_start_time" => 15u16,
+                "status" => 16u16,
+                "user_count" => 17u16,
+                "user_rsvp" => 18u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = AnyScheduledEvent;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord AnyScheduledEvent object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<AnyScheduledEvent, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_1: Option<crate::user::User> = None;
+                let mut field_2: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_5: Option<crate::raw::RawValue> = None;
+                let mut field_6: Option<
+                    crate::scheduled_event::GuildScheduledEventEntityType,
+                > = None;
+                let mut field_7: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_8: Option<
+                    Vec<crate::scheduled_event::GuildScheduledEventException>,
+                > = None;
+                let mut field_9: Option<
+                    crate::id::Id<crate::id::marker::ScheduledEventMarker>,
+                > = None;
+                let mut field_10: Option<crate::image_hash::ImageHash> = None;
+                let mut field_11: Option<crate::str::Str> = None;
+                let mut field_12: Option<
+                    crate::scheduled_event::GuildScheduledEventPrivacyLevel,
+                > = None;
+                let mut field_13: Option<crate::scheduled_event::RecurrenceRule> = None;
+                let mut field_14: Option<crate::timestamp::Timestamp> = None;
+                let mut field_15: Option<crate::timestamp::Timestamp> = None;
+                let mut field_16: Option<
+                    crate::scheduled_event::GuildScheduledEventStatus,
+                > = None;
+                let mut field_17: Option<i64> = None;
+                let mut field_18: Option<crate::scheduled_event::ScheduledEventUser> = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map.next_value::<Option<crate::user::User>>()?;
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::UserMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(3u16) => {
+                            field_3 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(4u16) => {
+                            field_4 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(5u16) => {
+                            field_5 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        crate::de::UnionKey::Field(6u16) => {
+                            field_6 = map
+                                .next_value::<
+                                    Option<
+                                        crate::scheduled_event::GuildScheduledEventEntityType,
+                                    >,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(7u16) => {
+                            field_7 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(8u16) => {
+                            field_8 = map
+                                .next_value::<
+                                    Option<
+                                        Vec<crate::scheduled_event::GuildScheduledEventException>,
+                                    >,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(9u16) => {
+                            field_9 = map
+                                .next_value::<
+                                    Option<
+                                        crate::id::Id<crate::id::marker::ScheduledEventMarker>,
+                                    >,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(10u16) => {
+                            field_10 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        crate::de::UnionKey::Field(11u16) => {
+                            field_11 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(12u16) => {
+                            field_12 = map
+                                .next_value::<
+                                    Option<
+                                        crate::scheduled_event::GuildScheduledEventPrivacyLevel,
+                                    >,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(13u16) => {
+                            field_13 = map
+                                .next_value::<
+                                    Option<crate::scheduled_event::RecurrenceRule>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(14u16) => {
+                            field_14 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        crate::de::UnionKey::Field(15u16) => {
+                            field_15 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        crate::de::UnionKey::Field(16u16) => {
+                            field_16 = map
+                                .next_value::<
+                                    Option<crate::scheduled_event::GuildScheduledEventStatus>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(17u16) => {
+                            field_17 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(18u16) => {
+                            field_18 = map
+                                .next_value::<
+                                    Option<crate::scheduled_event::ScheduledEventUser>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_6
+                    .ok_or_else(|| serde_core::de::Error::missing_field("entity_type"))?;
+                let variant: u16 = match tag.value() {
+                    3 => 0u16,
+                    1 => 1u16,
+                    2 => 2u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            AnyScheduledEvent::External(crate::scheduled_event::ExternalScheduledEvent {
+                                channel_id: field_0,
+                                creator: field_1,
+                                creator_id: field_2,
+                                description: field_3,
+                                entity_id: field_4,
+                                entity_metadata: crate::de::from_raw::<
+                                    crate::scheduled_event::EntityMetadataExternal,
+                                    A::Error,
+                                >(field_5)?
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "entity_metadata",
+                                    ))?,
+                                entity_type: tag,
+                                guild_id: field_7
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "guild_id",
+                                    ))?,
+                                guild_scheduled_event_exceptions: field_8
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "guild_scheduled_event_exceptions",
+                                    ))?,
+                                id: field_9
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                image: field_10,
+                                name: field_11
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                privacy_level: field_12
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "privacy_level",
+                                    ))?,
+                                recurrence_rule: field_13,
+                                scheduled_end_time: field_14,
+                                scheduled_start_time: field_15
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "scheduled_start_time",
+                                    ))?,
+                                status: field_16
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "status",
+                                    ))?,
+                                user_count: field_17,
+                                user_rsvp: field_18,
+                            })
+                        }
+                        1u16 => {
+                            AnyScheduledEvent::StageInstance(crate::channel::StageScheduledEvent {
+                                channel_id: field_0,
+                                creator: field_1,
+                                creator_id: field_2,
+                                description: field_3,
+                                entity_id: field_4,
+                                entity_metadata: crate::de::from_raw::<
+                                    crate::scheduled_event::EntityMetadataStageInstance,
+                                    A::Error,
+                                >(field_5)?,
+                                entity_type: tag,
+                                guild_id: field_7
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "guild_id",
+                                    ))?,
+                                guild_scheduled_event_exceptions: field_8
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "guild_scheduled_event_exceptions",
+                                    ))?,
+                                id: field_9
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                image: field_10,
+                                name: field_11
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                privacy_level: field_12
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "privacy_level",
+                                    ))?,
+                                recurrence_rule: field_13,
+                                scheduled_end_time: field_14,
+                                scheduled_start_time: field_15
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "scheduled_start_time",
+                                    ))?,
+                                status: field_16
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "status",
+                                    ))?,
+                                user_count: field_17,
+                                user_rsvp: field_18,
+                            })
+                        }
+                        2u16 => {
+                            AnyScheduledEvent::Voice(crate::scheduled_event::VoiceScheduledEvent {
+                                channel_id: field_0,
+                                creator: field_1,
+                                creator_id: field_2,
+                                description: field_3,
+                                entity_id: field_4,
+                                entity_metadata: crate::de::from_raw::<
+                                    crate::scheduled_event::EntityMetadataVoice,
+                                    A::Error,
+                                >(field_5)?,
+                                entity_type: tag,
+                                guild_id: field_7
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "guild_id",
+                                    ))?,
+                                guild_scheduled_event_exceptions: field_8
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "guild_scheduled_event_exceptions",
+                                    ))?,
+                                id: field_9
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                image: field_10,
+                                name: field_11
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                privacy_level: field_12
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "privacy_level",
+                                    ))?,
+                                recurrence_rule: field_13,
+                                scheduled_end_time: field_14,
+                                scheduled_start_time: field_15
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "scheduled_start_time",
+                                    ))?,
+                                status: field_16
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "status",
+                                    ))?,
+                                user_count: field_17,
+                                user_rsvp: field_18,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(19usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("entity_type"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("channel_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_1 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("creator"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_2 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("creator_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_3 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("description"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_4 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("entity_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_5 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("entity_metadata"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_7 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("guild_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_8 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("guild_scheduled_event_exceptions"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_9 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_10 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("image"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_11 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("name"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_12 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("privacy_level"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_13 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("recurrence_rule"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_14 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("scheduled_end_time"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_15 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("scheduled_start_time"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_16 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("status"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_17 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("user_count"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_18 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("user_rsvp"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            AnyScheduledEvent::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
             }
         }
         deserializer.deserialize_map(Visitor)

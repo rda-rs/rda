@@ -8,6 +8,9 @@ use std::marker::PhantomData;
 
 use serde_core::de::{Error, Visitor};
 
+use crate::raw::RawValue;
+use crate::str::Str;
+
 /// Reads an integer (any JSON number that fits in an `i64`).
 pub(crate) fn int<'de, D: serde_core::Deserializer<'de>>(deserializer: D) -> Result<i64, D::Error> {
     struct IntVisitor;
@@ -89,4 +92,59 @@ impl<'de> serde_core::de::DeserializeSeed<'de> for Key {
 
         deserializer.deserialize_identifier(KeyVisitor(self.0))
     }
+}
+
+/// An object key as a union's superset visitor sees it: a known field index,
+/// or the key itself, kept for the raw object of an unknown variant.
+pub(crate) enum UnionKey {
+    /// A field of some variant.
+    Field(u16),
+    /// A key no variant knows.
+    Other(Str),
+}
+
+/// Reads an object key for a union visitor (see [`UnionKey`]).
+pub(crate) struct UnionKeySeed(pub(crate) fn(&str) -> u16);
+
+impl<'de> serde_core::de::DeserializeSeed<'de> for UnionKeySeed {
+    type Value = UnionKey;
+
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        self,
+        deserializer: D,
+    ) -> Result<UnionKey, D::Error> {
+        struct KeyVisitor(fn(&str) -> u16);
+
+        impl Visitor<'_> for KeyVisitor {
+            type Value = UnionKey;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("an object key")
+            }
+
+            fn visit_str<E: Error>(self, value: &str) -> Result<UnionKey, E> {
+                Ok(match (self.0)(value) {
+                    OTHER_FIELD => UnionKey::Other(Str::new(value)),
+                    index => UnionKey::Field(index),
+                })
+            }
+        }
+
+        deserializer.deserialize_identifier(KeyVisitor(self.0))
+    }
+}
+
+/// Parses a union field that was buffered as raw JSON because its type
+/// differs between variants. `None` stays `None`.
+pub(crate) fn from_raw<T, E>(raw: Option<RawValue>) -> Result<Option<T>, E>
+where
+    T: serde_core::de::DeserializeOwned,
+    E: Error,
+{
+    raw.map(T::deserialize).transpose().map_err(E::custom)
+}
+
+/// Encodes a parsed union field back to raw JSON for an unknown variant.
+pub(crate) fn to_raw<T: serde_core::Serialize, E: Error>(value: &T) -> Result<RawValue, E> {
+    crate::raw::to_raw(value).map_err(E::custom)
 }

@@ -391,6 +391,54 @@ pub struct Entitlement {
     /// The `user_id` field.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
 }
+impl serde_core::Serialize for Entitlement {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("EntitlementResponse", 14usize)?;
+        state.serialize_field("application_id", &self.application_id)?;
+        match &self.consumed {
+            Some(value) => state.serialize_field("consumed", value)?,
+            None => state.skip_field("consumed")?,
+        }
+        state.serialize_field("deleted", &self.deleted)?;
+        match &self.ends_at {
+            Some(value) => state.serialize_field("ends_at", value)?,
+            None => state.skip_field("ends_at")?,
+        }
+        match &self.fulfilled_at {
+            Some(value) => state.serialize_field("fulfilled_at", value)?,
+            None => state.skip_field("fulfilled_at")?,
+        }
+        match &self.fulfillment_status {
+            Some(value) => state.serialize_field("fulfillment_status", value)?,
+            None => state.skip_field("fulfillment_status")?,
+        }
+        match &self.gifter_user_id {
+            Some(value) => state.serialize_field("gifter_user_id", value)?,
+            None => state.skip_field("gifter_user_id")?,
+        }
+        match &self.guild_id {
+            Some(value) => state.serialize_field("guild_id", value)?,
+            None => state.skip_field("guild_id")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        match &self.parent_id {
+            Some(value) => state.serialize_field("parent_id", value)?,
+            None => state.skip_field("parent_id")?,
+        }
+        state.serialize_field("sku_id", &self.sku_id)?;
+        match &self.starts_at {
+            Some(value) => state.serialize_field("starts_at", value)?,
+            None => state.skip_field("starts_at")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.serialize_field("user_id", &self.user_id)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for Entitlement {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -536,6 +584,22 @@ pub struct PurchaseNotification {
     /// The `type` field.
     pub kind: crate::monetization::PurchaseType,
 }
+impl serde_core::Serialize for PurchaseNotification {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("PurchaseNotificationResponse", 2usize)?;
+        match &self.guild_product_purchase {
+            Some(value) => state.serialize_field("guild_product_purchase", value)?,
+            None => state.skip_field("guild_product_purchase")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for PurchaseNotification {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -605,6 +669,35 @@ pub struct Subscription {
     pub status: crate::monetization::SubscriptionResponseStatusType,
     /// The `user_id` field.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
+}
+impl serde_core::Serialize for Subscription {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("SubscriptionResponse", 10usize)?;
+        match &self.canceled_at {
+            Some(value) => state.serialize_field("canceled_at", value)?,
+            None => state.skip_field("canceled_at")?,
+        }
+        match &self.country {
+            Some(value) => state.serialize_field("country", value)?,
+            None => state.skip_field("country")?,
+        }
+        state.serialize_field("current_period_end", &self.current_period_end)?;
+        state.serialize_field("current_period_start", &self.current_period_start)?;
+        state.serialize_field("entitlement_ids", &self.entitlement_ids)?;
+        state.serialize_field("id", &self.id)?;
+        match &self.renewal_sku_ids {
+            Some(value) => state.serialize_field("renewal_sku_ids", value)?,
+            None => state.skip_field("renewal_sku_ids")?,
+        }
+        state.serialize_field("sku_ids", &self.sku_ids)?;
+        state.serialize_field("status", &self.status)?;
+        state.serialize_field("user_id", &self.user_id)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for Subscription {
     fn deserialize<D: serde_core::Deserializer<'de>>(

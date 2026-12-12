@@ -264,6 +264,24 @@ pub struct OAuth2GetAuthorization {
     /// The `user` field.
     pub user: Option<crate::user::User>,
 }
+impl serde_core::Serialize for OAuth2GetAuthorization {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("OAuth2GetAuthorizationResponse", 4usize)?;
+        state.serialize_field("application", &self.application)?;
+        state.serialize_field("expires", &self.expires)?;
+        state.serialize_field("scopes", &self.scopes)?;
+        match &self.user {
+            Some(value) => state.serialize_field("user", value)?,
+            None => state.skip_field("user")?,
+        }
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for OAuth2GetAuthorization {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -325,6 +343,17 @@ pub struct OAuth2GetKeys {
     /// The `keys` field.
     pub keys: Vec<crate::oauth::OAuth2Key>,
 }
+impl serde_core::Serialize for OAuth2GetKeys {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("OAuth2GetKeys", 1usize)?;
+        state.serialize_field("keys", &self.keys)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for OAuth2GetKeys {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -381,6 +410,42 @@ pub struct OAuth2GetOpenIdConnectUserInfo {
     pub preferred_username: Option<crate::str::Str>,
     /// The `sub` field.
     pub sub: crate::str::Str,
+}
+impl serde_core::Serialize for OAuth2GetOpenIdConnectUserInfo {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("OAuth2GetOpenIDConnectUserInfoResponse", 7usize)?;
+        match &self.email {
+            Some(value) => state.serialize_field("email", value)?,
+            None => state.skip_field("email")?,
+        }
+        match &self.email_verified {
+            Some(value) => state.serialize_field("email_verified", value)?,
+            None => state.skip_field("email_verified")?,
+        }
+        match &self.locale {
+            Some(value) => state.serialize_field("locale", value)?,
+            None => state.skip_field("locale")?,
+        }
+        match &self.nickname {
+            Some(value) => state.serialize_field("nickname", value)?,
+            None => state.skip_field("nickname")?,
+        }
+        match &self.picture {
+            Some(value) => state.serialize_field("picture", value)?,
+            None => state.skip_field("picture")?,
+        }
+        match &self.preferred_username {
+            Some(value) => state.serialize_field("preferred_username", value)?,
+            None => state.skip_field("preferred_username")?,
+        }
+        state.serialize_field("sub", &self.sub)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for OAuth2GetOpenIdConnectUserInfo {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -460,6 +525,22 @@ pub struct OAuth2Key {
     pub n: crate::str::Str,
     /// The `use` field.
     pub key_use: crate::str::Str,
+}
+impl serde_core::Serialize for OAuth2Key {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("OAuth2Key", 6usize)?;
+        state.serialize_field("alg", &self.alg)?;
+        state.serialize_field("e", &self.e)?;
+        state.serialize_field("kid", &self.kid)?;
+        state.serialize_field("kty", &self.kty)?;
+        state.serialize_field("n", &self.n)?;
+        state.serialize_field("use", &self.key_use)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for OAuth2Key {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -542,6 +623,33 @@ pub struct ProvisionalToken {
     pub scopes: Option<Vec<crate::str::Str>>,
     /// The `token_type` field.
     pub token_type: crate::str::Str,
+}
+impl serde_core::Serialize for ProvisionalToken {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("ProvisionalTokenResponse", 8usize)?;
+        state.serialize_field("access_token", &self.access_token)?;
+        match &self.expires_at_s {
+            Some(value) => state.serialize_field("expires_at_s", value)?,
+            None => state.skip_field("expires_at_s")?,
+        }
+        state.serialize_field("expires_in", &self.expires_in)?;
+        state.serialize_field("id_token", &self.id_token)?;
+        match &self.refresh_token {
+            Some(value) => state.serialize_field("refresh_token", value)?,
+            None => state.skip_field("refresh_token")?,
+        }
+        state.serialize_field("scope", &self.scope)?;
+        match &self.scopes {
+            Some(value) => state.serialize_field("scopes", value)?,
+            None => state.skip_field("scopes")?,
+        }
+        state.serialize_field("token_type", &self.token_type)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ProvisionalToken {
     fn deserialize<D: serde_core::Deserializer<'de>>(

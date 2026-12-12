@@ -1130,6 +1130,21 @@ pub struct Account {
     /// The `name` field.
     pub name: Option<crate::str::Str>,
 }
+impl serde_core::Serialize for Account {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("AccountResponse", 2usize)?;
+        state.serialize_field("id", &self.id)?;
+        match &self.name {
+            Some(value) => state.serialize_field("name", value)?,
+            None => state.skip_field("name")?,
+        }
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for Account {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -1198,6 +1213,49 @@ pub struct BasicGuildMember {
     pub premium_since: Option<crate::timestamp::Timestamp>,
     /// The `roles` field.
     pub roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+}
+impl serde_core::Serialize for BasicGuildMember {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("BasicGuildMemberResponse", 11usize)?;
+        match &self.avatar {
+            Some(value) => state.serialize_field("avatar", value)?,
+            None => state.skip_field("avatar")?,
+        }
+        match &self.avatar_decoration_data {
+            Some(value) => state.serialize_field("avatar_decoration_data", value)?,
+            None => state.skip_field("avatar_decoration_data")?,
+        }
+        match &self.banner {
+            Some(value) => state.serialize_field("banner", value)?,
+            None => state.skip_field("banner")?,
+        }
+        match &self.collectibles {
+            Some(value) => state.serialize_field("collectibles", value)?,
+            None => state.skip_field("collectibles")?,
+        }
+        match &self.communication_disabled_until {
+            Some(value) => state.serialize_field("communication_disabled_until", value)?,
+            None => state.skip_field("communication_disabled_until")?,
+        }
+        state.serialize_field("flags", &self.flags)?;
+        state.serialize_field("joined_at", &self.joined_at)?;
+        match &self.nick {
+            Some(value) => state.serialize_field("nick", value)?,
+            None => state.skip_field("nick")?,
+        }
+        state.serialize_field("pending", &self.pending)?;
+        match &self.premium_since {
+            Some(value) => state.serialize_field("premium_since", value)?,
+            None => state.skip_field("premium_since")?,
+        }
+        state.serialize_field("roles", &self.roles)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for BasicGuildMember {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1311,6 +1369,18 @@ pub struct BulkBanUsers {
     /// The `failed_users` field.
     pub failed_users: Vec<crate::id::Id<crate::id::marker::UserMarker>>,
 }
+impl serde_core::Serialize for BulkBanUsers {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("BulkBanUsersResponse", 2usize)?;
+        state.serialize_field("banned_users", &self.banned_users)?;
+        state.serialize_field("failed_users", &self.failed_users)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for BulkBanUsers {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -1382,6 +1452,31 @@ pub struct DiscordIntegration {
     pub kind: crate::guild::IntegrationType,
     /// The `user` field.
     pub user: Option<crate::user::User>,
+}
+impl serde_core::Serialize for DiscordIntegration {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("DiscordIntegrationResponse", 8usize)?;
+        state.serialize_field("account", &self.account)?;
+        state.serialize_field("application", &self.application)?;
+        state.serialize_field("enabled", &self.enabled)?;
+        state.serialize_field("id", &self.id)?;
+        match &self.name {
+            Some(value) => state.serialize_field("name", value)?,
+            None => state.skip_field("name")?,
+        }
+        state.serialize_field("scopes", &self.scopes)?;
+        state.serialize_field("type", &self.kind)?;
+        match &self.user {
+            Some(value) => state.serialize_field("user", value)?,
+            None => state.skip_field("user")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for DiscordIntegration {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1478,6 +1573,27 @@ pub struct Emoji {
     pub roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
     /// The `user` field.
     pub user: Option<crate::user::User>,
+}
+impl serde_core::Serialize for Emoji {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("EmojiResponse", 8usize)?;
+        state.serialize_field("animated", &self.animated)?;
+        state.serialize_field("available", &self.available)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("managed", &self.managed)?;
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("require_colons", &self.require_colons)?;
+        state.serialize_field("roles", &self.roles)?;
+        match &self.user {
+            Some(value) => state.serialize_field("user", value)?,
+            None => state.skip_field("user")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for Emoji {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1591,6 +1707,58 @@ pub struct ExternalConnectionIntegration {
     pub kind: crate::guild::IntegrationType,
     /// The `user` field.
     pub user: crate::user::User,
+}
+impl serde_core::Serialize for ExternalConnectionIntegration {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ExternalConnectionIntegrationResponse", 14usize)?;
+        state.serialize_field("account", &self.account)?;
+        match &self.enable_emoticons {
+            Some(value) => state.serialize_field("enable_emoticons", value)?,
+            None => state.skip_field("enable_emoticons")?,
+        }
+        state.serialize_field("enabled", &self.enabled)?;
+        match &self.expire_behavior {
+            Some(value) => state.serialize_field("expire_behavior", value)?,
+            None => state.skip_field("expire_behavior")?,
+        }
+        match &self.expire_grace_period {
+            Some(value) => state.serialize_field("expire_grace_period", value)?,
+            None => state.skip_field("expire_grace_period")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        match &self.name {
+            Some(value) => state.serialize_field("name", value)?,
+            None => state.skip_field("name")?,
+        }
+        match &self.revoked {
+            Some(value) => state.serialize_field("revoked", value)?,
+            None => state.skip_field("revoked")?,
+        }
+        match &self.role_id {
+            Some(value) => state.serialize_field("role_id", value)?,
+            None => state.skip_field("role_id")?,
+        }
+        match &self.subscriber_count {
+            Some(value) => state.serialize_field("subscriber_count", value)?,
+            None => state.skip_field("subscriber_count")?,
+        }
+        match &self.synced_at {
+            Some(value) => state.serialize_field("synced_at", value)?,
+            None => state.skip_field("synced_at")?,
+        }
+        match &self.syncing {
+            Some(value) => state.serialize_field("syncing", value)?,
+            None => state.skip_field("syncing")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.serialize_field("user", &self.user)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ExternalConnectionIntegration {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1798,6 +1966,130 @@ pub struct Guild {
     pub widget_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
     /// The `widget_enabled` field.
     pub widget_enabled: bool,
+}
+impl serde_core::Serialize for Guild {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildResponse", 41usize)?;
+        match &self.afk_channel_id {
+            Some(value) => state.serialize_field("afk_channel_id", value)?,
+            None => state.skip_field("afk_channel_id")?,
+        }
+        state.serialize_field("afk_timeout", &self.afk_timeout)?;
+        match &self.application_id {
+            Some(value) => state.serialize_field("application_id", value)?,
+            None => state.skip_field("application_id")?,
+        }
+        match &self.banner {
+            Some(value) => state.serialize_field("banner", value)?,
+            None => state.skip_field("banner")?,
+        }
+        state
+            .serialize_field(
+                "default_message_notifications",
+                &self.default_message_notifications,
+            )?;
+        match &self.description {
+            Some(value) => state.serialize_field("description", value)?,
+            None => state.skip_field("description")?,
+        }
+        match &self.discovery_splash {
+            Some(value) => state.serialize_field("discovery_splash", value)?,
+            None => state.skip_field("discovery_splash")?,
+        }
+        state.serialize_field("emojis", &self.emojis)?;
+        state.serialize_field("explicit_content_filter", &self.explicit_content_filter)?;
+        state.serialize_field("features", &self.features)?;
+        match &self.home_header {
+            Some(value) => state.serialize_field("home_header", value)?,
+            None => state.skip_field("home_header")?,
+        }
+        match &self.icon {
+            Some(value) => state.serialize_field("icon", value)?,
+            None => state.skip_field("icon")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        match &self.incidents_data {
+            Some(value) => state.serialize_field("incidents_data", value)?,
+            None => state.skip_field("incidents_data")?,
+        }
+        state.serialize_field("max_members", &self.max_members)?;
+        match &self.max_presences {
+            Some(value) => state.serialize_field("max_presences", value)?,
+            None => state.skip_field("max_presences")?,
+        }
+        state
+            .serialize_field(
+                "max_stage_video_channel_users",
+                &self.max_stage_video_channel_users,
+            )?;
+        state.serialize_field("max_video_channel_users", &self.max_video_channel_users)?;
+        state.serialize_field("mfa_level", &self.mfa_level)?;
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("nsfw", &self.nsfw)?;
+        state.serialize_field("nsfw_level", &self.nsfw_level)?;
+        state.serialize_field("owner_id", &self.owner_id)?;
+        state.serialize_field("preferred_locale", &self.preferred_locale)?;
+        state
+            .serialize_field(
+                "premium_progress_bar_enabled",
+                &self.premium_progress_bar_enabled,
+            )?;
+        match &self.premium_progress_bar_enabled_user_updated_at {
+            Some(value) => {
+                state
+                    .serialize_field(
+                        "premium_progress_bar_enabled_user_updated_at",
+                        value,
+                    )?
+            }
+            None => state.skip_field("premium_progress_bar_enabled_user_updated_at")?,
+        }
+        state
+            .serialize_field(
+                "premium_subscription_count",
+                &self.premium_subscription_count,
+            )?;
+        state.serialize_field("premium_tier", &self.premium_tier)?;
+        match &self.public_updates_channel_id {
+            Some(value) => state.serialize_field("public_updates_channel_id", value)?,
+            None => state.skip_field("public_updates_channel_id")?,
+        }
+        state.serialize_field("region", &self.region)?;
+        state.serialize_field("roles", &self.roles)?;
+        match &self.rules_channel_id {
+            Some(value) => state.serialize_field("rules_channel_id", value)?,
+            None => state.skip_field("rules_channel_id")?,
+        }
+        match &self.safety_alerts_channel_id {
+            Some(value) => state.serialize_field("safety_alerts_channel_id", value)?,
+            None => state.skip_field("safety_alerts_channel_id")?,
+        }
+        match &self.splash {
+            Some(value) => state.serialize_field("splash", value)?,
+            None => state.skip_field("splash")?,
+        }
+        state.serialize_field("stickers", &self.stickers)?;
+        state.serialize_field("system_channel_flags", &self.system_channel_flags)?;
+        match &self.system_channel_id {
+            Some(value) => state.serialize_field("system_channel_id", value)?,
+            None => state.skip_field("system_channel_id")?,
+        }
+        match &self.vanity_url_code {
+            Some(value) => state.serialize_field("vanity_url_code", value)?,
+            None => state.skip_field("vanity_url_code")?,
+        }
+        state.serialize_field("verification_level", &self.verification_level)?;
+        match &self.widget_channel_id {
+            Some(value) => state.serialize_field("widget_channel_id", value)?,
+            None => state.skip_field("widget_channel_id")?,
+        }
+        state.serialize_field("widget_enabled", &self.widget_enabled)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for Guild {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -2136,17 +2428,35 @@ pub struct GuildAuditLog {
     /// The `audit_log_entries` field.
     pub audit_log_entries: Vec<crate::audit_log::AuditLogEntry>,
     /// The `auto_moderation_rules` field.
-    pub auto_moderation_rules: Vec<Option<crate::raw::RawValue>>,
+    pub auto_moderation_rules: Vec<Option<crate::automod::AutoModerationRule>>,
     /// The `guild_scheduled_events` field.
-    pub guild_scheduled_events: Vec<crate::raw::RawValue>,
+    pub guild_scheduled_events: Vec<crate::scheduled_event::AnyScheduledEvent>,
     /// The `integrations` field.
-    pub integrations: Vec<crate::raw::RawValue>,
+    pub integrations: Vec<crate::guild::PartialIntegration>,
     /// The `threads` field.
     pub threads: Vec<crate::channel::Thread>,
     /// The `users` field.
     pub users: Vec<crate::user::User>,
     /// The `webhooks` field.
-    pub webhooks: Vec<crate::raw::RawValue>,
+    pub webhooks: Vec<crate::application::Webhook>,
+}
+impl serde_core::Serialize for GuildAuditLog {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildAuditLogResponse", 8usize)?;
+        state.serialize_field("application_commands", &self.application_commands)?;
+        state.serialize_field("audit_log_entries", &self.audit_log_entries)?;
+        state.serialize_field("auto_moderation_rules", &self.auto_moderation_rules)?;
+        state.serialize_field("guild_scheduled_events", &self.guild_scheduled_events)?;
+        state.serialize_field("integrations", &self.integrations)?;
+        state.serialize_field("threads", &self.threads)?;
+        state.serialize_field("users", &self.users)?;
+        state.serialize_field("webhooks", &self.webhooks)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for GuildAuditLog {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -2177,12 +2487,16 @@ impl<'de> serde_core::Deserialize<'de> for GuildAuditLog {
             ) -> Result<GuildAuditLog, A::Error> {
                 let mut field_0: Option<Vec<crate::interaction::ApplicationCommand>> = None;
                 let mut field_1: Option<Vec<crate::audit_log::AuditLogEntry>> = None;
-                let mut field_2: Option<Vec<Option<crate::raw::RawValue>>> = None;
-                let mut field_3: Option<Vec<crate::raw::RawValue>> = None;
-                let mut field_4: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_2: Option<
+                    Vec<Option<crate::automod::AutoModerationRule>>,
+                > = None;
+                let mut field_3: Option<
+                    Vec<crate::scheduled_event::AnyScheduledEvent>,
+                > = None;
+                let mut field_4: Option<Vec<crate::guild::PartialIntegration>> = None;
                 let mut field_5: Option<Vec<crate::channel::Thread>> = None;
                 let mut field_6: Option<Vec<crate::user::User>> = None;
-                let mut field_7: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_7: Option<Vec<crate::application::Webhook>> = None;
                 while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
@@ -2239,6 +2553,21 @@ pub struct GuildBan {
     pub reason: Option<crate::str::Str>,
     /// The `user` field.
     pub user: crate::user::User,
+}
+impl serde_core::Serialize for GuildBan {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildBanResponse", 2usize)?;
+        match &self.reason {
+            Some(value) => state.serialize_field("reason", value)?,
+            None => state.skip_field("reason")?,
+        }
+        state.serialize_field("user", &self.user)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for GuildBan {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -2336,6 +2665,100 @@ pub struct GuildChannel {
     pub user_limit: Option<i64>,
     /// The `video_quality_mode` field.
     pub video_quality_mode: Option<crate::channel::VideoQualityMode>,
+}
+impl serde_core::Serialize for GuildChannel {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildChannelResponse", 25usize)?;
+        match &self.available_tags {
+            Some(value) => state.serialize_field("available_tags", value)?,
+            None => state.skip_field("available_tags")?,
+        }
+        match &self.bitrate {
+            Some(value) => state.serialize_field("bitrate", value)?,
+            None => state.skip_field("bitrate")?,
+        }
+        match &self.default_auto_archive_duration {
+            Some(value) => state.serialize_field("default_auto_archive_duration", value)?,
+            None => state.skip_field("default_auto_archive_duration")?,
+        }
+        match &self.default_forum_layout {
+            Some(value) => state.serialize_field("default_forum_layout", value)?,
+            None => state.skip_field("default_forum_layout")?,
+        }
+        match &self.default_reaction_emoji {
+            Some(value) => state.serialize_field("default_reaction_emoji", value)?,
+            None => state.skip_field("default_reaction_emoji")?,
+        }
+        match &self.default_sort_order {
+            Some(value) => state.serialize_field("default_sort_order", value)?,
+            None => state.skip_field("default_sort_order")?,
+        }
+        match &self.default_tag_setting {
+            Some(value) => state.serialize_field("default_tag_setting", value)?,
+            None => state.skip_field("default_tag_setting")?,
+        }
+        match &self.default_thread_rate_limit_per_user {
+            Some(value) => {
+                state.serialize_field("default_thread_rate_limit_per_user", value)?
+            }
+            None => state.skip_field("default_thread_rate_limit_per_user")?,
+        }
+        state.serialize_field("flags", &self.flags)?;
+        state.serialize_field("guild_id", &self.guild_id)?;
+        state.serialize_field("id", &self.id)?;
+        match &self.last_message_id {
+            Some(value) => state.serialize_field("last_message_id", value)?,
+            None => state.skip_field("last_message_id")?,
+        }
+        match &self.last_pin_timestamp {
+            Some(value) => state.serialize_field("last_pin_timestamp", value)?,
+            None => state.skip_field("last_pin_timestamp")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        match &self.nsfw {
+            Some(value) => state.serialize_field("nsfw", value)?,
+            None => state.skip_field("nsfw")?,
+        }
+        match &self.parent_id {
+            Some(value) => state.serialize_field("parent_id", value)?,
+            None => state.skip_field("parent_id")?,
+        }
+        match &self.permission_overwrites {
+            Some(value) => state.serialize_field("permission_overwrites", value)?,
+            None => state.skip_field("permission_overwrites")?,
+        }
+        match &self.permissions {
+            Some(value) => state.serialize_field("permissions", value)?,
+            None => state.skip_field("permissions")?,
+        }
+        state.serialize_field("position", &self.position)?;
+        match &self.rate_limit_per_user {
+            Some(value) => state.serialize_field("rate_limit_per_user", value)?,
+            None => state.skip_field("rate_limit_per_user")?,
+        }
+        match &self.rtc_region {
+            Some(value) => state.serialize_field("rtc_region", value)?,
+            None => state.skip_field("rtc_region")?,
+        }
+        match &self.topic {
+            Some(value) => state.serialize_field("topic", value)?,
+            None => state.skip_field("topic")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        match &self.user_limit {
+            Some(value) => state.serialize_field("user_limit", value)?,
+            None => state.skip_field("user_limit")?,
+        }
+        match &self.video_quality_mode {
+            Some(value) => state.serialize_field("video_quality_mode", value)?,
+            None => state.skip_field("video_quality_mode")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for GuildChannel {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -2549,6 +2972,20 @@ pub struct GuildChannelLocation {
     /// The `kind` field.
     pub kind: crate::application::EmbeddedActivityLocationKind,
 }
+impl serde_core::Serialize for GuildChannelLocation {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildChannelLocation", 4usize)?;
+        state.serialize_field("channel_id", &self.channel_id)?;
+        state.serialize_field("guild_id", &self.guild_id)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("kind", &self.kind)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for GuildChannelLocation {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -2625,6 +3062,25 @@ pub struct GuildHomeSettings {
     /// The `welcome_message` field.
     pub welcome_message: Option<crate::guild::WelcomeMessage>,
 }
+impl serde_core::Serialize for GuildHomeSettings {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("GuildHomeSettingsResponse", 5usize)?;
+        state.serialize_field("enabled", &self.enabled)?;
+        state.serialize_field("guild_id", &self.guild_id)?;
+        state.serialize_field("new_member_actions", &self.new_member_actions)?;
+        state.serialize_field("resource_channels", &self.resource_channels)?;
+        match &self.welcome_message {
+            Some(value) => state.serialize_field("welcome_message", value)?,
+            None => state.skip_field("welcome_message")?,
+        }
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for GuildHomeSettings {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -2700,6 +3156,25 @@ pub struct GuildIncidentsData {
     /// The `invites_disabled_until` field.
     pub invites_disabled_until: Option<crate::timestamp::Timestamp>,
 }
+impl serde_core::Serialize for GuildIncidentsData {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("GuildIncidentsDataResponse", 2usize)?;
+        match &self.dms_disabled_until {
+            Some(value) => state.serialize_field("dms_disabled_until", value)?,
+            None => state.skip_field("dms_disabled_until")?,
+        }
+        match &self.invites_disabled_until {
+            Some(value) => state.serialize_field("invites_disabled_until", value)?,
+            None => state.skip_field("invites_disabled_until")?,
+        }
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for GuildIncidentsData {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -2771,6 +3246,48 @@ pub struct GuildIncomingWebhook {
     pub url: Option<crate::str::Str>,
     /// The `user` field.
     pub user: Option<crate::user::User>,
+}
+impl serde_core::Serialize for GuildIncomingWebhook {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("GuildIncomingWebhookResponse", 10usize)?;
+        match &self.application_id {
+            Some(value) => state.serialize_field("application_id", value)?,
+            None => state.skip_field("application_id")?,
+        }
+        match &self.avatar {
+            Some(value) => state.serialize_field("avatar", value)?,
+            None => state.skip_field("avatar")?,
+        }
+        match &self.channel_id {
+            Some(value) => state.serialize_field("channel_id", value)?,
+            None => state.skip_field("channel_id")?,
+        }
+        match &self.guild_id {
+            Some(value) => state.serialize_field("guild_id", value)?,
+            None => state.skip_field("guild_id")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("name", &self.name)?;
+        match &self.token {
+            Some(value) => state.serialize_field("token", value)?,
+            None => state.skip_field("token")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        match &self.url {
+            Some(value) => state.serialize_field("url", value)?,
+            None => state.skip_field("url")?,
+        }
+        match &self.user {
+            Some(value) => state.serialize_field("user", value)?,
+            None => state.skip_field("user")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for GuildIncomingWebhook {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -2924,6 +3441,97 @@ pub struct GuildInvite {
     pub kind: crate::invite::InviteType,
     /// The `uses` field.
     pub uses: Option<i64>,
+}
+impl serde_core::Serialize for GuildInvite {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildInviteResponse", 24usize)?;
+        match &self.approximate_member_count {
+            Some(value) => state.serialize_field("approximate_member_count", value)?,
+            None => state.skip_field("approximate_member_count")?,
+        }
+        match &self.approximate_presence_count {
+            Some(value) => state.serialize_field("approximate_presence_count", value)?,
+            None => state.skip_field("approximate_presence_count")?,
+        }
+        state.serialize_field("channel", &self.channel)?;
+        state.serialize_field("code", &self.code)?;
+        match &self.created_at {
+            Some(value) => state.serialize_field("created_at", value)?,
+            None => state.skip_field("created_at")?,
+        }
+        match &self.expires_at {
+            Some(value) => state.serialize_field("expires_at", value)?,
+            None => state.skip_field("expires_at")?,
+        }
+        match &self.flags {
+            Some(value) => state.serialize_field("flags", value)?,
+            None => state.skip_field("flags")?,
+        }
+        state.serialize_field("guild", &self.guild)?;
+        state.serialize_field("guild_id", &self.guild_id)?;
+        match &self.guild_scheduled_event {
+            Some(value) => state.serialize_field("guild_scheduled_event", value)?,
+            None => state.skip_field("guild_scheduled_event")?,
+        }
+        match &self.inviter {
+            Some(value) => state.serialize_field("inviter", value)?,
+            None => state.skip_field("inviter")?,
+        }
+        match &self.is_contact {
+            Some(value) => state.serialize_field("is_contact", value)?,
+            None => state.skip_field("is_contact")?,
+        }
+        match &self.is_nickname_changeable {
+            Some(value) => state.serialize_field("is_nickname_changeable", value)?,
+            None => state.skip_field("is_nickname_changeable")?,
+        }
+        match &self.max_age {
+            Some(value) => state.serialize_field("max_age", value)?,
+            None => state.skip_field("max_age")?,
+        }
+        match &self.max_uses {
+            Some(value) => state.serialize_field("max_uses", value)?,
+            None => state.skip_field("max_uses")?,
+        }
+        match &self.roles {
+            Some(value) => state.serialize_field("roles", value)?,
+            None => state.skip_field("roles")?,
+        }
+        match &self.target_application {
+            Some(value) => state.serialize_field("target_application", value)?,
+            None => state.skip_field("target_application")?,
+        }
+        match &self.target_channel_id {
+            Some(value) => state.serialize_field("target_channel_id", value)?,
+            None => state.skip_field("target_channel_id")?,
+        }
+        match &self.target_message_id {
+            Some(value) => state.serialize_field("target_message_id", value)?,
+            None => state.skip_field("target_message_id")?,
+        }
+        match &self.target_type {
+            Some(value) => state.serialize_field("target_type", value)?,
+            None => state.skip_field("target_type")?,
+        }
+        match &self.target_user {
+            Some(value) => state.serialize_field("target_user", value)?,
+            None => state.skip_field("target_user")?,
+        }
+        match &self.temporary {
+            Some(value) => state.serialize_field("temporary", value)?,
+            None => state.skip_field("temporary")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        match &self.uses {
+            Some(value) => state.serialize_field("uses", value)?,
+            None => state.skip_field("uses")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for GuildInvite {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -3126,6 +3734,45 @@ pub struct GuildJoinRequest {
     /// The `user_id` field.
     pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
 }
+impl serde_core::Serialize for GuildJoinRequest {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("GuildJoinRequestResponse", 10usize)?;
+        match &self.actioned_by_user {
+            Some(value) => state.serialize_field("actioned_by_user", value)?,
+            None => state.skip_field("actioned_by_user")?,
+        }
+        match &self.application_status {
+            Some(value) => state.serialize_field("application_status", value)?,
+            None => state.skip_field("application_status")?,
+        }
+        state.serialize_field("created_at", &self.created_at)?;
+        match &self.form_responses {
+            Some(value) => state.serialize_field("form_responses", value)?,
+            None => state.skip_field("form_responses")?,
+        }
+        state.serialize_field("guild_id", &self.guild_id)?;
+        state.serialize_field("id", &self.id)?;
+        match &self.rejection_reason {
+            Some(value) => state.serialize_field("rejection_reason", value)?,
+            None => state.skip_field("rejection_reason")?,
+        }
+        match &self.reviewed_at {
+            Some(value) => state.serialize_field("reviewed_at", value)?,
+            None => state.skip_field("reviewed_at")?,
+        }
+        match &self.user {
+            Some(value) => state.serialize_field("user", value)?,
+            None => state.skip_field("user")?,
+        }
+        state.serialize_field("user_id", &self.user_id)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for GuildJoinRequest {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -3231,6 +3878,25 @@ pub struct GuildJoinRequestsList {
     /// The `total` field.
     pub total: Option<i64>,
 }
+impl serde_core::Serialize for GuildJoinRequestsList {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("GuildJoinRequestsListResponse", 2usize)?;
+        match &self.guild_join_requests {
+            Some(value) => state.serialize_field("guild_join_requests", value)?,
+            None => state.skip_field("guild_join_requests")?,
+        }
+        match &self.total {
+            Some(value) => state.serialize_field("total", value)?,
+            None => state.skip_field("total")?,
+        }
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for GuildJoinRequestsList {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -3309,6 +3975,51 @@ pub struct GuildMember {
     pub roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
     /// The `user` field.
     pub user: crate::user::User,
+}
+impl serde_core::Serialize for GuildMember {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildMemberResponse", 14usize)?;
+        match &self.avatar {
+            Some(value) => state.serialize_field("avatar", value)?,
+            None => state.skip_field("avatar")?,
+        }
+        match &self.avatar_decoration_data {
+            Some(value) => state.serialize_field("avatar_decoration_data", value)?,
+            None => state.skip_field("avatar_decoration_data")?,
+        }
+        match &self.banner {
+            Some(value) => state.serialize_field("banner", value)?,
+            None => state.skip_field("banner")?,
+        }
+        match &self.collectibles {
+            Some(value) => state.serialize_field("collectibles", value)?,
+            None => state.skip_field("collectibles")?,
+        }
+        match &self.communication_disabled_until {
+            Some(value) => state.serialize_field("communication_disabled_until", value)?,
+            None => state.skip_field("communication_disabled_until")?,
+        }
+        state.serialize_field("deaf", &self.deaf)?;
+        state.serialize_field("flags", &self.flags)?;
+        state.serialize_field("joined_at", &self.joined_at)?;
+        state.serialize_field("mute", &self.mute)?;
+        match &self.nick {
+            Some(value) => state.serialize_field("nick", value)?,
+            None => state.skip_field("nick")?,
+        }
+        state.serialize_field("pending", &self.pending)?;
+        match &self.premium_since {
+            Some(value) => state.serialize_field("premium_since", value)?,
+            None => state.skip_field("premium_since")?,
+        }
+        state.serialize_field("roles", &self.roles)?;
+        state.serialize_field("user", &self.user)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for GuildMember {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -3443,6 +4154,21 @@ pub struct GuildOnboarding {
     /// The `prompts` field.
     pub prompts: Vec<crate::guild::OnboardingPrompt>,
 }
+impl serde_core::Serialize for GuildOnboarding {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildOnboardingResponse", 5usize)?;
+        state.serialize_field("default_channel_ids", &self.default_channel_ids)?;
+        state.serialize_field("enabled", &self.enabled)?;
+        state.serialize_field("guild_id", &self.guild_id)?;
+        state.serialize_field("mode", &self.mode)?;
+        state.serialize_field("prompts", &self.prompts)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for GuildOnboarding {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -3535,6 +4261,51 @@ pub struct GuildPreview {
     pub splash: Option<crate::image_hash::ImageHash>,
     /// The `stickers` field.
     pub stickers: Vec<crate::guild::GuildSticker>,
+}
+impl serde_core::Serialize for GuildPreview {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildPreviewResponse", 12usize)?;
+        state
+            .serialize_field(
+                "approximate_member_count",
+                &self.approximate_member_count,
+            )?;
+        state
+            .serialize_field(
+                "approximate_presence_count",
+                &self.approximate_presence_count,
+            )?;
+        match &self.description {
+            Some(value) => state.serialize_field("description", value)?,
+            None => state.skip_field("description")?,
+        }
+        match &self.discovery_splash {
+            Some(value) => state.serialize_field("discovery_splash", value)?,
+            None => state.skip_field("discovery_splash")?,
+        }
+        state.serialize_field("emojis", &self.emojis)?;
+        state.serialize_field("features", &self.features)?;
+        match &self.home_header {
+            Some(value) => state.serialize_field("home_header", value)?,
+            None => state.skip_field("home_header")?,
+        }
+        match &self.icon {
+            Some(value) => state.serialize_field("icon", value)?,
+            None => state.skip_field("icon")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("name", &self.name)?;
+        match &self.splash {
+            Some(value) => state.serialize_field("splash", value)?,
+            None => state.skip_field("splash")?,
+        }
+        state.serialize_field("stickers", &self.stickers)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for GuildPreview {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -3648,6 +4419,19 @@ pub struct GuildProductPurchase {
     /// The `product_name` field.
     pub product_name: crate::str::Str,
 }
+impl serde_core::Serialize for GuildProductPurchase {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("GuildProductPurchaseResponse", 2usize)?;
+        state.serialize_field("listing_id", &self.listing_id)?;
+        state.serialize_field("product_name", &self.product_name)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for GuildProductPurchase {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -3703,6 +4487,20 @@ impl<'de> serde_core::Deserialize<'de> for GuildProductPurchase {
 pub struct GuildPrune {
     /// The `pruned` field.
     pub pruned: Option<i64>,
+}
+impl serde_core::Serialize for GuildPrune {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildPruneResponse", 1usize)?;
+        match &self.pruned {
+            Some(value) => state.serialize_field("pruned", value)?,
+            None => state.skip_field("pruned")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for GuildPrune {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -3769,6 +4567,38 @@ pub struct GuildRole {
     pub tags: Option<crate::guild::GuildRoleTags>,
     /// The `unicode_emoji` field.
     pub unicode_emoji: Option<crate::str::Str>,
+}
+impl serde_core::Serialize for GuildRole {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildRoleResponse", 13usize)?;
+        state.serialize_field("color", &self.color)?;
+        state.serialize_field("colors", &self.colors)?;
+        state.serialize_field("flags", &self.flags)?;
+        state.serialize_field("hoist", &self.hoist)?;
+        match &self.icon {
+            Some(value) => state.serialize_field("icon", value)?,
+            None => state.skip_field("icon")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("managed", &self.managed)?;
+        state.serialize_field("mentionable", &self.mentionable)?;
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("permissions", &self.permissions)?;
+        state.serialize_field("position", &self.position)?;
+        match &self.tags {
+            Some(value) => state.serialize_field("tags", value)?,
+            None => state.skip_field("tags")?,
+        }
+        match &self.unicode_emoji {
+            Some(value) => state.serialize_field("unicode_emoji", value)?,
+            None => state.skip_field("unicode_emoji")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for GuildRole {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -3888,6 +4718,25 @@ pub struct GuildRoleColors {
     /// The `tertiary_color` field.
     pub tertiary_color: Option<i64>,
 }
+impl serde_core::Serialize for GuildRoleColors {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildRoleColorsResponse", 3usize)?;
+        state.serialize_field("primary_color", &self.primary_color)?;
+        match &self.secondary_color {
+            Some(value) => state.serialize_field("secondary_color", value)?,
+            None => state.skip_field("secondary_color")?,
+        }
+        match &self.tertiary_color {
+            Some(value) => state.serialize_field("tertiary_color", value)?,
+            None => state.skip_field("tertiary_color")?,
+        }
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for GuildRoleColors {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -3952,6 +4801,40 @@ pub struct GuildRoleTags {
     pub premium_subscriber: Option<crate::raw::RawValue>,
     /// The `subscription_listing_id` field.
     pub subscription_listing_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+}
+impl serde_core::Serialize for GuildRoleTags {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildRoleTagsResponse", 6usize)?;
+        match &self.available_for_purchase {
+            Some(value) => state.serialize_field("available_for_purchase", value)?,
+            None => state.skip_field("available_for_purchase")?,
+        }
+        match &self.bot_id {
+            Some(value) => state.serialize_field("bot_id", value)?,
+            None => state.skip_field("bot_id")?,
+        }
+        match &self.guild_connections {
+            Some(value) => state.serialize_field("guild_connections", value)?,
+            None => state.skip_field("guild_connections")?,
+        }
+        match &self.integration_id {
+            Some(value) => state.serialize_field("integration_id", value)?,
+            None => state.skip_field("integration_id")?,
+        }
+        match &self.premium_subscriber {
+            Some(value) => state.serialize_field("premium_subscriber", value)?,
+            None => state.skip_field("premium_subscriber")?,
+        }
+        match &self.subscription_listing_id {
+            Some(value) => state.serialize_field("subscription_listing_id", value)?,
+            None => state.skip_field("subscription_listing_id")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for GuildRoleTags {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -4052,6 +4935,35 @@ pub struct GuildSearch {
     /// The `total_results` field.
     pub total_results: i64,
 }
+impl serde_core::Serialize for GuildSearch {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildSearchResponse", 6usize)?;
+        match &self.documents_indexed {
+            Some(value) => state.serialize_field("documents_indexed", value)?,
+            None => state.skip_field("documents_indexed")?,
+        }
+        state
+            .serialize_field(
+                "doing_deep_historical_index",
+                &self.doing_deep_historical_index,
+            )?;
+        match &self.members {
+            Some(value) => state.serialize_field("members", value)?,
+            None => state.skip_field("members")?,
+        }
+        state.serialize_field("messages", &self.messages)?;
+        match &self.threads {
+            Some(value) => state.serialize_field("threads", value)?,
+            None => state.skip_field("threads")?,
+        }
+        state.serialize_field("total_results", &self.total_results)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for GuildSearch {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -4146,6 +5058,34 @@ pub struct GuildSticker {
     pub kind: crate::message::StickerType,
     /// The `user` field.
     pub user: Option<crate::user::User>,
+}
+impl serde_core::Serialize for GuildSticker {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildStickerResponse", 9usize)?;
+        state.serialize_field("available", &self.available)?;
+        match &self.description {
+            Some(value) => state.serialize_field("description", value)?,
+            None => state.skip_field("description")?,
+        }
+        match &self.format_type {
+            Some(value) => state.serialize_field("format_type", value)?,
+            None => state.skip_field("format_type")?,
+        }
+        state.serialize_field("guild_id", &self.guild_id)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("tags", &self.tags)?;
+        state.serialize_field("type", &self.kind)?;
+        match &self.user {
+            Some(value) => state.serialize_field("user", value)?,
+            None => state.skip_field("user")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for GuildSticker {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -4246,6 +5186,25 @@ pub struct GuildSubscriptionIntegration {
     /// The `type` field.
     pub kind: crate::guild::IntegrationType,
 }
+impl serde_core::Serialize for GuildSubscriptionIntegration {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("GuildSubscriptionIntegrationResponse", 5usize)?;
+        state.serialize_field("account", &self.account)?;
+        state.serialize_field("enabled", &self.enabled)?;
+        state.serialize_field("id", &self.id)?;
+        match &self.name {
+            Some(value) => state.serialize_field("name", value)?,
+            None => state.skip_field("name")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for GuildSubscriptionIntegration {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -4331,6 +5290,36 @@ pub struct GuildTemplate {
     pub updated_at: crate::timestamp::Timestamp,
     /// The `usage_count` field.
     pub usage_count: i64,
+}
+impl serde_core::Serialize for GuildTemplate {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildTemplateResponse", 11usize)?;
+        state.serialize_field("code", &self.code)?;
+        state.serialize_field("created_at", &self.created_at)?;
+        match &self.creator {
+            Some(value) => state.serialize_field("creator", value)?,
+            None => state.skip_field("creator")?,
+        }
+        state.serialize_field("creator_id", &self.creator_id)?;
+        match &self.description {
+            Some(value) => state.serialize_field("description", value)?,
+            None => state.skip_field("description")?,
+        }
+        match &self.is_dirty {
+            Some(value) => state.serialize_field("is_dirty", value)?,
+            None => state.skip_field("is_dirty")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("serialized_source_guild", &self.serialized_source_guild)?;
+        state.serialize_field("source_guild_id", &self.source_guild_id)?;
+        state.serialize_field("updated_at", &self.updated_at)?;
+        state.serialize_field("usage_count", &self.usage_count)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for GuildTemplate {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -4473,6 +5462,78 @@ pub struct GuildTemplateChannel {
     pub kind: crate::channel::ChannelType,
     /// The `user_limit` field.
     pub user_limit: i64,
+}
+impl serde_core::Serialize for GuildTemplateChannel {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("GuildTemplateChannelResponse", 20usize)?;
+        match &self.available_tags {
+            Some(value) => state.serialize_field("available_tags", value)?,
+            None => state.skip_field("available_tags")?,
+        }
+        state.serialize_field("bitrate", &self.bitrate)?;
+        match &self.default_auto_archive_duration {
+            Some(value) => state.serialize_field("default_auto_archive_duration", value)?,
+            None => state.skip_field("default_auto_archive_duration")?,
+        }
+        match &self.default_forum_layout {
+            Some(value) => state.serialize_field("default_forum_layout", value)?,
+            None => state.skip_field("default_forum_layout")?,
+        }
+        match &self.default_reaction_emoji {
+            Some(value) => state.serialize_field("default_reaction_emoji", value)?,
+            None => state.skip_field("default_reaction_emoji")?,
+        }
+        match &self.default_sort_order {
+            Some(value) => state.serialize_field("default_sort_order", value)?,
+            None => state.skip_field("default_sort_order")?,
+        }
+        match &self.default_tag_setting {
+            Some(value) => state.serialize_field("default_tag_setting", value)?,
+            None => state.skip_field("default_tag_setting")?,
+        }
+        match &self.default_thread_rate_limit_per_user {
+            Some(value) => {
+                state.serialize_field("default_thread_rate_limit_per_user", value)?
+            }
+            None => state.skip_field("default_thread_rate_limit_per_user")?,
+        }
+        match &self.id {
+            Some(value) => state.serialize_field("id", value)?,
+            None => state.skip_field("id")?,
+        }
+        match &self.name {
+            Some(value) => state.serialize_field("name", value)?,
+            None => state.skip_field("name")?,
+        }
+        state.serialize_field("nsfw", &self.nsfw)?;
+        match &self.parent_id {
+            Some(value) => state.serialize_field("parent_id", value)?,
+            None => state.skip_field("parent_id")?,
+        }
+        state.serialize_field("permission_overwrites", &self.permission_overwrites)?;
+        match &self.position {
+            Some(value) => state.serialize_field("position", value)?,
+            None => state.skip_field("position")?,
+        }
+        state.serialize_field("rate_limit_per_user", &self.rate_limit_per_user)?;
+        state.serialize_field("template", &self.template)?;
+        match &self.theme_color {
+            Some(value) => state.serialize_field("theme_color", value)?,
+            None => state.skip_field("theme_color")?,
+        }
+        match &self.topic {
+            Some(value) => state.serialize_field("topic", value)?,
+            None => state.skip_field("topic")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.serialize_field("user_limit", &self.user_limit)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for GuildTemplateChannel {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -4652,6 +5713,33 @@ pub struct GuildTemplateChannelTags {
     /// The `name` field.
     pub name: crate::str::Str,
 }
+impl serde_core::Serialize for GuildTemplateChannelTags {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildTemplateChannelTags", 5usize)?;
+        match &self.emoji_id {
+            Some(value) => state.serialize_field("emoji_id", value)?,
+            None => state.skip_field("emoji_id")?,
+        }
+        match &self.emoji_name {
+            Some(value) => state.serialize_field("emoji_name", value)?,
+            None => state.skip_field("emoji_name")?,
+        }
+        match &self.id {
+            Some(value) => state.serialize_field("id", value)?,
+            None => state.skip_field("id")?,
+        }
+        match &self.moderated {
+            Some(value) => state.serialize_field("moderated", value)?,
+            None => state.skip_field("moderated")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for GuildTemplateChannelTags {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -4733,6 +5821,35 @@ pub struct GuildTemplateRole {
     pub permissions: crate::permissions::Permissions,
     /// The `unicode_emoji` field.
     pub unicode_emoji: Option<crate::str::Str>,
+}
+impl serde_core::Serialize for GuildTemplateRole {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("GuildTemplateRoleResponse", 9usize)?;
+        state.serialize_field("color", &self.color)?;
+        match &self.colors {
+            Some(value) => state.serialize_field("colors", value)?,
+            None => state.skip_field("colors")?,
+        }
+        state.serialize_field("hoist", &self.hoist)?;
+        match &self.icon {
+            Some(value) => state.serialize_field("icon", value)?,
+            None => state.skip_field("icon")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("mentionable", &self.mentionable)?;
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("permissions", &self.permissions)?;
+        match &self.unicode_emoji {
+            Some(value) => state.serialize_field("unicode_emoji", value)?,
+            None => state.skip_field("unicode_emoji")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for GuildTemplateRole {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -4832,6 +5949,26 @@ pub struct GuildTemplateRoleColors {
     /// The `tertiary_color` field.
     pub tertiary_color: Option<i64>,
 }
+impl serde_core::Serialize for GuildTemplateRoleColors {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("GuildTemplateRoleColorsResponse", 3usize)?;
+        state.serialize_field("primary_color", &self.primary_color)?;
+        match &self.secondary_color {
+            Some(value) => state.serialize_field("secondary_color", value)?,
+            None => state.skip_field("secondary_color")?,
+        }
+        match &self.tertiary_color {
+            Some(value) => state.serialize_field("tertiary_color", value)?,
+            None => state.skip_field("tertiary_color")?,
+        }
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for GuildTemplateRoleColors {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -4910,6 +6047,46 @@ pub struct GuildTemplateSnapshot {
     pub system_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
     /// The `verification_level` field.
     pub verification_level: crate::guild::VerificationLevel,
+}
+impl serde_core::Serialize for GuildTemplateSnapshot {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("GuildTemplateSnapshotResponse", 13usize)?;
+        match &self.afk_channel_id {
+            Some(value) => state.serialize_field("afk_channel_id", value)?,
+            None => state.skip_field("afk_channel_id")?,
+        }
+        state.serialize_field("afk_timeout", &self.afk_timeout)?;
+        state.serialize_field("channels", &self.channels)?;
+        state
+            .serialize_field(
+                "default_message_notifications",
+                &self.default_message_notifications,
+            )?;
+        match &self.description {
+            Some(value) => state.serialize_field("description", value)?,
+            None => state.skip_field("description")?,
+        }
+        state.serialize_field("explicit_content_filter", &self.explicit_content_filter)?;
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("preferred_locale", &self.preferred_locale)?;
+        match &self.region {
+            Some(value) => state.serialize_field("region", value)?,
+            None => state.skip_field("region")?,
+        }
+        state.serialize_field("roles", &self.roles)?;
+        state.serialize_field("system_channel_flags", &self.system_channel_flags)?;
+        match &self.system_channel_id {
+            Some(value) => state.serialize_field("system_channel_id", value)?,
+            None => state.skip_field("system_channel_id")?,
+        }
+        state.serialize_field("verification_level", &self.verification_level)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for GuildTemplateSnapshot {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -5042,6 +6219,22 @@ pub struct GuildWelcomeScreen {
     /// The `welcome_channels` field.
     pub welcome_channels: Vec<crate::guild::GuildWelcomeScreenChannel>,
 }
+impl serde_core::Serialize for GuildWelcomeScreen {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("GuildWelcomeScreenResponse", 2usize)?;
+        match &self.description {
+            Some(value) => state.serialize_field("description", value)?,
+            None => state.skip_field("description")?,
+        }
+        state.serialize_field("welcome_channels", &self.welcome_channels)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for GuildWelcomeScreen {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -5098,6 +6291,27 @@ pub struct GuildWelcomeScreenChannel {
     pub emoji_id: Option<crate::id::Id<crate::id::marker::EmojiMarker>>,
     /// The `emoji_name` field.
     pub emoji_name: Option<crate::str::Str>,
+}
+impl serde_core::Serialize for GuildWelcomeScreenChannel {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("GuildWelcomeScreenChannelResponse", 4usize)?;
+        state.serialize_field("channel_id", &self.channel_id)?;
+        state.serialize_field("description", &self.description)?;
+        match &self.emoji_id {
+            Some(value) => state.serialize_field("emoji_id", value)?,
+            None => state.skip_field("emoji_id")?,
+        }
+        match &self.emoji_name {
+            Some(value) => state.serialize_field("emoji_name", value)?,
+            None => state.skip_field("emoji_name")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for GuildWelcomeScreenChannel {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -5257,6 +6471,138 @@ pub struct GuildWithCounts {
     pub widget_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
     /// The `widget_enabled` field.
     pub widget_enabled: bool,
+}
+impl serde_core::Serialize for GuildWithCounts {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildWithCountsResponse", 43usize)?;
+        match &self.afk_channel_id {
+            Some(value) => state.serialize_field("afk_channel_id", value)?,
+            None => state.skip_field("afk_channel_id")?,
+        }
+        state.serialize_field("afk_timeout", &self.afk_timeout)?;
+        match &self.application_id {
+            Some(value) => state.serialize_field("application_id", value)?,
+            None => state.skip_field("application_id")?,
+        }
+        match &self.approximate_member_count {
+            Some(value) => state.serialize_field("approximate_member_count", value)?,
+            None => state.skip_field("approximate_member_count")?,
+        }
+        match &self.approximate_presence_count {
+            Some(value) => state.serialize_field("approximate_presence_count", value)?,
+            None => state.skip_field("approximate_presence_count")?,
+        }
+        match &self.banner {
+            Some(value) => state.serialize_field("banner", value)?,
+            None => state.skip_field("banner")?,
+        }
+        state
+            .serialize_field(
+                "default_message_notifications",
+                &self.default_message_notifications,
+            )?;
+        match &self.description {
+            Some(value) => state.serialize_field("description", value)?,
+            None => state.skip_field("description")?,
+        }
+        match &self.discovery_splash {
+            Some(value) => state.serialize_field("discovery_splash", value)?,
+            None => state.skip_field("discovery_splash")?,
+        }
+        state.serialize_field("emojis", &self.emojis)?;
+        state.serialize_field("explicit_content_filter", &self.explicit_content_filter)?;
+        state.serialize_field("features", &self.features)?;
+        match &self.home_header {
+            Some(value) => state.serialize_field("home_header", value)?,
+            None => state.skip_field("home_header")?,
+        }
+        match &self.icon {
+            Some(value) => state.serialize_field("icon", value)?,
+            None => state.skip_field("icon")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        match &self.incidents_data {
+            Some(value) => state.serialize_field("incidents_data", value)?,
+            None => state.skip_field("incidents_data")?,
+        }
+        state.serialize_field("max_members", &self.max_members)?;
+        match &self.max_presences {
+            Some(value) => state.serialize_field("max_presences", value)?,
+            None => state.skip_field("max_presences")?,
+        }
+        state
+            .serialize_field(
+                "max_stage_video_channel_users",
+                &self.max_stage_video_channel_users,
+            )?;
+        state.serialize_field("max_video_channel_users", &self.max_video_channel_users)?;
+        state.serialize_field("mfa_level", &self.mfa_level)?;
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("nsfw", &self.nsfw)?;
+        state.serialize_field("nsfw_level", &self.nsfw_level)?;
+        state.serialize_field("owner_id", &self.owner_id)?;
+        state.serialize_field("preferred_locale", &self.preferred_locale)?;
+        state
+            .serialize_field(
+                "premium_progress_bar_enabled",
+                &self.premium_progress_bar_enabled,
+            )?;
+        match &self.premium_progress_bar_enabled_user_updated_at {
+            Some(value) => {
+                state
+                    .serialize_field(
+                        "premium_progress_bar_enabled_user_updated_at",
+                        value,
+                    )?
+            }
+            None => state.skip_field("premium_progress_bar_enabled_user_updated_at")?,
+        }
+        state
+            .serialize_field(
+                "premium_subscription_count",
+                &self.premium_subscription_count,
+            )?;
+        state.serialize_field("premium_tier", &self.premium_tier)?;
+        match &self.public_updates_channel_id {
+            Some(value) => state.serialize_field("public_updates_channel_id", value)?,
+            None => state.skip_field("public_updates_channel_id")?,
+        }
+        state.serialize_field("region", &self.region)?;
+        state.serialize_field("roles", &self.roles)?;
+        match &self.rules_channel_id {
+            Some(value) => state.serialize_field("rules_channel_id", value)?,
+            None => state.skip_field("rules_channel_id")?,
+        }
+        match &self.safety_alerts_channel_id {
+            Some(value) => state.serialize_field("safety_alerts_channel_id", value)?,
+            None => state.skip_field("safety_alerts_channel_id")?,
+        }
+        match &self.splash {
+            Some(value) => state.serialize_field("splash", value)?,
+            None => state.skip_field("splash")?,
+        }
+        state.serialize_field("stickers", &self.stickers)?;
+        state.serialize_field("system_channel_flags", &self.system_channel_flags)?;
+        match &self.system_channel_id {
+            Some(value) => state.serialize_field("system_channel_id", value)?,
+            None => state.skip_field("system_channel_id")?,
+        }
+        match &self.vanity_url_code {
+            Some(value) => state.serialize_field("vanity_url_code", value)?,
+            None => state.skip_field("vanity_url_code")?,
+        }
+        state.serialize_field("verification_level", &self.verification_level)?;
+        match &self.widget_channel_id {
+            Some(value) => state.serialize_field("widget_channel_id", value)?,
+            None => state.skip_field("widget_channel_id")?,
+        }
+        state.serialize_field("widget_enabled", &self.widget_enabled)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for GuildWithCounts {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -5619,6 +6965,42 @@ pub struct IntegrationApplication {
     /// The `type` field.
     pub kind: Option<crate::application::ApplicationType>,
 }
+impl serde_core::Serialize for IntegrationApplication {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("IntegrationApplicationResponse", 10usize)?;
+        match &self.bot {
+            Some(value) => state.serialize_field("bot", value)?,
+            None => state.skip_field("bot")?,
+        }
+        match &self.cover_image {
+            Some(value) => state.serialize_field("cover_image", value)?,
+            None => state.skip_field("cover_image")?,
+        }
+        state.serialize_field("description", &self.description)?;
+        state.serialize_field("flags", &self.flags)?;
+        state.serialize_field("flags_new", &self.flags_new)?;
+        match &self.icon {
+            Some(value) => state.serialize_field("icon", value)?,
+            None => state.skip_field("icon")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("name", &self.name)?;
+        match &self.primary_sku_id {
+            Some(value) => state.serialize_field("primary_sku_id", value)?,
+            None => state.skip_field("primary_sku_id")?,
+        }
+        match &self.kind {
+            Some(value) => state.serialize_field("type", value)?,
+            None => state.skip_field("type")?,
+        }
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for IntegrationApplication {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -5726,6 +7108,18 @@ pub struct ListGuildSoundboardSounds {
     /// The `items` field.
     pub items: Vec<crate::guild::SoundboardSound>,
 }
+impl serde_core::Serialize for ListGuildSoundboardSounds {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ListGuildSoundboardSoundsResponse", 1usize)?;
+        state.serialize_field("items", &self.items)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for ListGuildSoundboardSounds {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -5780,6 +7174,35 @@ pub struct MultipleChoiceFormField {
     pub required: Option<bool>,
     /// The `response` field.
     pub response: Option<i64>,
+}
+impl serde_core::Serialize for MultipleChoiceFormField {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("MultipleChoiceFormFieldResponse", 6usize)?;
+        state.serialize_field("choices", &self.choices)?;
+        match &self.description {
+            Some(value) => state.serialize_field("description", value)?,
+            None => state.skip_field("description")?,
+        }
+        state.serialize_field("field_type", &self.field_type)?;
+        match &self.label {
+            Some(value) => state.serialize_field("label", value)?,
+            None => state.skip_field("label")?,
+        }
+        match &self.required {
+            Some(value) => state.serialize_field("required", value)?,
+            None => state.skip_field("required")?,
+        }
+        match &self.response {
+            Some(value) => state.serialize_field("response", value)?,
+            None => state.skip_field("response")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for MultipleChoiceFormField {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -5866,6 +7289,37 @@ pub struct MyGuild {
     pub owner: bool,
     /// The `permissions` field.
     pub permissions: crate::permissions::Permissions,
+}
+impl serde_core::Serialize for MyGuild {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("MyGuildResponse", 9usize)?;
+        match &self.approximate_member_count {
+            Some(value) => state.serialize_field("approximate_member_count", value)?,
+            None => state.skip_field("approximate_member_count")?,
+        }
+        match &self.approximate_presence_count {
+            Some(value) => state.serialize_field("approximate_presence_count", value)?,
+            None => state.skip_field("approximate_presence_count")?,
+        }
+        match &self.banner {
+            Some(value) => state.serialize_field("banner", value)?,
+            None => state.skip_field("banner")?,
+        }
+        state.serialize_field("features", &self.features)?;
+        match &self.icon {
+            Some(value) => state.serialize_field("icon", value)?,
+            None => state.skip_field("icon")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("owner", &self.owner)?;
+        state.serialize_field("permissions", &self.permissions)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for MyGuild {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -5968,6 +7422,28 @@ pub struct NewMemberAction {
     /// The `title` field.
     pub title: crate::str::Str,
 }
+impl serde_core::Serialize for NewMemberAction {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("NewMemberActionResponse", 6usize)?;
+        state.serialize_field("action_type", &self.action_type)?;
+        state.serialize_field("channel_id", &self.channel_id)?;
+        state.serialize_field("description", &self.description)?;
+        match &self.emoji {
+            Some(value) => state.serialize_field("emoji", value)?,
+            None => state.skip_field("emoji")?,
+        }
+        match &self.icon {
+            Some(value) => state.serialize_field("icon", value)?,
+            None => state.skip_field("icon")?,
+        }
+        state.serialize_field("title", &self.title)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for NewMemberAction {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -6062,6 +7538,23 @@ pub struct OnboardingPrompt {
     /// The `type` field.
     pub kind: crate::guild::OnboardingPromptType,
 }
+impl serde_core::Serialize for OnboardingPrompt {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("OnboardingPromptResponse", 7usize)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("in_onboarding", &self.in_onboarding)?;
+        state.serialize_field("options", &self.options)?;
+        state.serialize_field("required", &self.required)?;
+        state.serialize_field("single_select", &self.single_select)?;
+        state.serialize_field("title", &self.title)?;
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for OnboardingPrompt {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -6155,6 +7648,23 @@ pub struct OnboardingPromptOption {
     /// The `title` field.
     pub title: crate::str::Str,
 }
+impl serde_core::Serialize for OnboardingPromptOption {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("OnboardingPromptOptionResponse", 6usize)?;
+        state.serialize_field("channel_ids", &self.channel_ids)?;
+        state.serialize_field("description", &self.description)?;
+        state.serialize_field("emoji", &self.emoji)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("role_ids", &self.role_ids)?;
+        state.serialize_field("title", &self.title)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for OnboardingPromptOption {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -6247,6 +7757,38 @@ pub struct ParagraphFormField {
     /// The `response` field.
     pub response: Option<crate::str::Str>,
 }
+impl serde_core::Serialize for ParagraphFormField {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ParagraphFormFieldResponse", 6usize)?;
+        match &self.description {
+            Some(value) => state.serialize_field("description", value)?,
+            None => state.skip_field("description")?,
+        }
+        state.serialize_field("field_type", &self.field_type)?;
+        match &self.label {
+            Some(value) => state.serialize_field("label", value)?,
+            None => state.skip_field("label")?,
+        }
+        match &self.placeholder {
+            Some(value) => state.serialize_field("placeholder", value)?,
+            None => state.skip_field("placeholder")?,
+        }
+        match &self.required {
+            Some(value) => state.serialize_field("required", value)?,
+            None => state.skip_field("required")?,
+        }
+        match &self.response {
+            Some(value) => state.serialize_field("response", value)?,
+            None => state.skip_field("response")?,
+        }
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for ParagraphFormField {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -6324,6 +7866,25 @@ pub struct PartialDiscordIntegration {
     /// The `type` field.
     pub kind: crate::guild::IntegrationType,
 }
+impl serde_core::Serialize for PartialDiscordIntegration {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("PartialDiscordIntegrationResponse", 5usize)?;
+        state.serialize_field("account", &self.account)?;
+        state.serialize_field("application_id", &self.application_id)?;
+        state.serialize_field("id", &self.id)?;
+        match &self.name {
+            Some(value) => state.serialize_field("name", value)?,
+            None => state.skip_field("name")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for PartialDiscordIntegration {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -6400,6 +7961,24 @@ pub struct PartialExternalConnectionIntegration {
     /// The `type` field.
     pub kind: crate::guild::IntegrationType,
 }
+impl serde_core::Serialize for PartialExternalConnectionIntegration {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("PartialExternalConnectionIntegrationResponse", 4usize)?;
+        state.serialize_field("account", &self.account)?;
+        state.serialize_field("id", &self.id)?;
+        match &self.name {
+            Some(value) => state.serialize_field("name", value)?,
+            None => state.skip_field("name")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for PartialExternalConnectionIntegration {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -6467,6 +8046,24 @@ pub struct PartialGuildSubscriptionIntegration {
     /// The `type` field.
     pub kind: crate::guild::IntegrationType,
 }
+impl serde_core::Serialize for PartialGuildSubscriptionIntegration {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("PartialGuildSubscriptionIntegrationResponse", 4usize)?;
+        state.serialize_field("account", &self.account)?;
+        state.serialize_field("id", &self.id)?;
+        match &self.name {
+            Some(value) => state.serialize_field("name", value)?,
+            None => state.skip_field("name")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for PartialGuildSubscriptionIntegration {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -6527,6 +8124,17 @@ impl<'de> serde_core::Deserialize<'de> for PartialGuildSubscriptionIntegration {
 pub struct Permissions {
     /// The `permissions` field.
     pub permissions: crate::permissions::Permissions,
+}
+impl serde_core::Serialize for Permissions {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("PermissionsResponse", 1usize)?;
+        state.serialize_field("permissions", &self.permissions)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for Permissions {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -6602,6 +8210,56 @@ pub struct PrivateGuildMember {
     pub roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
     /// The `user` field.
     pub user: crate::user::User,
+}
+impl serde_core::Serialize for PrivateGuildMember {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("PrivateGuildMemberResponse", 15usize)?;
+        match &self.avatar {
+            Some(value) => state.serialize_field("avatar", value)?,
+            None => state.skip_field("avatar")?,
+        }
+        match &self.avatar_decoration_data {
+            Some(value) => state.serialize_field("avatar_decoration_data", value)?,
+            None => state.skip_field("avatar_decoration_data")?,
+        }
+        match &self.banner {
+            Some(value) => state.serialize_field("banner", value)?,
+            None => state.skip_field("banner")?,
+        }
+        match &self.collectibles {
+            Some(value) => state.serialize_field("collectibles", value)?,
+            None => state.skip_field("collectibles")?,
+        }
+        match &self.communication_disabled_until {
+            Some(value) => state.serialize_field("communication_disabled_until", value)?,
+            None => state.skip_field("communication_disabled_until")?,
+        }
+        state.serialize_field("deaf", &self.deaf)?;
+        state.serialize_field("flags", &self.flags)?;
+        state.serialize_field("joined_at", &self.joined_at)?;
+        state.serialize_field("mute", &self.mute)?;
+        match &self.nick {
+            Some(value) => state.serialize_field("nick", value)?,
+            None => state.skip_field("nick")?,
+        }
+        state.serialize_field("pending", &self.pending)?;
+        match &self.permissions {
+            Some(value) => state.serialize_field("permissions", value)?,
+            None => state.skip_field("permissions")?,
+        }
+        match &self.premium_since {
+            Some(value) => state.serialize_field("premium_since", value)?,
+            None => state.skip_field("premium_since")?,
+        }
+        state.serialize_field("roles", &self.roles)?;
+        state.serialize_field("user", &self.user)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for PrivateGuildMember {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -6743,6 +8401,27 @@ pub struct ResourceChannel {
     /// The `title` field.
     pub title: crate::str::Str,
 }
+impl serde_core::Serialize for ResourceChannel {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("ResourceChannelResponse", 5usize)?;
+        state.serialize_field("channel_id", &self.channel_id)?;
+        state.serialize_field("description", &self.description)?;
+        match &self.emoji {
+            Some(value) => state.serialize_field("emoji", value)?,
+            None => state.skip_field("emoji")?,
+        }
+        match &self.icon {
+            Some(value) => state.serialize_field("icon", value)?,
+            None => state.skip_field("icon")?,
+        }
+        state.serialize_field("title", &self.title)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for ResourceChannel {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -6822,6 +8501,25 @@ pub struct SettingsEmoji {
     /// The `name` field.
     pub name: Option<crate::str::Str>,
 }
+impl serde_core::Serialize for SettingsEmoji {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("SettingsEmojiResponse", 3usize)?;
+        state.serialize_field("animated", &self.animated)?;
+        match &self.id {
+            Some(value) => state.serialize_field("id", value)?,
+            None => state.skip_field("id")?,
+        }
+        match &self.name {
+            Some(value) => state.serialize_field("name", value)?,
+            None => state.skip_field("name")?,
+        }
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for SettingsEmoji {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -6895,6 +8593,36 @@ pub struct SoundboardSound {
     pub user: Option<crate::user::User>,
     /// The `volume` field.
     pub volume: f64,
+}
+impl serde_core::Serialize for SoundboardSound {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("SoundboardSoundResponse", 8usize)?;
+        state.serialize_field("available", &self.available)?;
+        match &self.emoji_id {
+            Some(value) => state.serialize_field("emoji_id", value)?,
+            None => state.skip_field("emoji_id")?,
+        }
+        match &self.emoji_name {
+            Some(value) => state.serialize_field("emoji_name", value)?,
+            None => state.skip_field("emoji_name")?,
+        }
+        match &self.guild_id {
+            Some(value) => state.serialize_field("guild_id", value)?,
+            None => state.skip_field("guild_id")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("sound_id", &self.sound_id)?;
+        match &self.user {
+            Some(value) => state.serialize_field("user", value)?,
+            None => state.skip_field("user")?,
+        }
+        state.serialize_field("volume", &self.volume)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for SoundboardSound {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -6998,6 +8726,34 @@ pub struct TermsFormField {
     /// The `values` field.
     pub values: Vec<crate::str::Str>,
 }
+impl serde_core::Serialize for TermsFormField {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("TermsFormFieldResponse", 6usize)?;
+        match &self.description {
+            Some(value) => state.serialize_field("description", value)?,
+            None => state.skip_field("description")?,
+        }
+        state.serialize_field("field_type", &self.field_type)?;
+        match &self.label {
+            Some(value) => state.serialize_field("label", value)?,
+            None => state.skip_field("label")?,
+        }
+        match &self.required {
+            Some(value) => state.serialize_field("required", value)?,
+            None => state.skip_field("required")?,
+        }
+        match &self.response {
+            Some(value) => state.serialize_field("response", value)?,
+            None => state.skip_field("response")?,
+        }
+        state.serialize_field("values", &self.values)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for TermsFormField {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -7072,6 +8828,25 @@ pub struct VanityUrl {
     /// The `uses` field.
     pub uses: i64,
 }
+impl serde_core::Serialize for VanityUrl {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("VanityURLResponse", 3usize)?;
+        match &self.code {
+            Some(value) => state.serialize_field("code", value)?,
+            None => state.skip_field("code")?,
+        }
+        match &self.error {
+            Some(value) => state.serialize_field("error", value)?,
+            None => state.skip_field("error")?,
+        }
+        state.serialize_field("uses", &self.uses)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for VanityUrl {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -7130,6 +8905,18 @@ pub struct VanityUrlError {
     /// The `message` field.
     pub message: crate::str::Str,
 }
+impl serde_core::Serialize for VanityUrlError {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("VanityURLErrorResponse", 2usize)?;
+        state.serialize_field("code", &self.code)?;
+        state.serialize_field("message", &self.message)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for VanityUrlError {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -7181,6 +8968,18 @@ pub struct WelcomeMessage {
     pub author_ids: Vec<crate::id::Id<crate::id::marker::GenericMarker>>,
     /// The `message` field.
     pub message: crate::str::Str,
+}
+impl serde_core::Serialize for WelcomeMessage {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("WelcomeMessageResponse", 2usize)?;
+        state.serialize_field("author_ids", &self.author_ids)?;
+        state.serialize_field("message", &self.message)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for WelcomeMessage {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -7245,6 +9044,25 @@ pub struct Widget {
     pub name: crate::str::Str,
     /// The `presence_count` field.
     pub presence_count: i64,
+}
+impl serde_core::Serialize for Widget {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("WidgetResponse", 6usize)?;
+        state.serialize_field("channels", &self.channels)?;
+        state.serialize_field("id", &self.id)?;
+        match &self.instant_invite {
+            Some(value) => state.serialize_field("instant_invite", value)?,
+            None => state.skip_field("instant_invite")?,
+        }
+        state.serialize_field("members", &self.members)?;
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("presence_count", &self.presence_count)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for Widget {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -7321,6 +9139,17 @@ pub struct WidgetActivity {
     /// The `name` field.
     pub name: crate::str::Str,
 }
+impl serde_core::Serialize for WidgetActivity {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("WidgetActivity", 1usize)?;
+        state.serialize_field("name", &self.name)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for WidgetActivity {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -7369,6 +9198,19 @@ pub struct WidgetChannel {
     pub name: crate::str::Str,
     /// The `position` field.
     pub position: i64,
+}
+impl serde_core::Serialize for WidgetChannel {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("WidgetChannel", 3usize)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("position", &self.position)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for WidgetChannel {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -7450,6 +9292,53 @@ pub struct WidgetMember {
     pub suppress: Option<bool>,
     /// The `username` field.
     pub username: crate::str::Str,
+}
+impl serde_core::Serialize for WidgetMember {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("WidgetMember", 13usize)?;
+        match &self.activity {
+            Some(value) => state.serialize_field("activity", value)?,
+            None => state.skip_field("activity")?,
+        }
+        match &self.avatar {
+            Some(value) => state.serialize_field("avatar", value)?,
+            None => state.skip_field("avatar")?,
+        }
+        state.serialize_field("avatar_url", &self.avatar_url)?;
+        match &self.channel_id {
+            Some(value) => state.serialize_field("channel_id", value)?,
+            None => state.skip_field("channel_id")?,
+        }
+        match &self.deaf {
+            Some(value) => state.serialize_field("deaf", value)?,
+            None => state.skip_field("deaf")?,
+        }
+        state.serialize_field("discriminator", &self.discriminator)?;
+        state.serialize_field("id", &self.id)?;
+        match &self.mute {
+            Some(value) => state.serialize_field("mute", value)?,
+            None => state.skip_field("mute")?,
+        }
+        match &self.self_deaf {
+            Some(value) => state.serialize_field("self_deaf", value)?,
+            None => state.skip_field("self_deaf")?,
+        }
+        match &self.self_mute {
+            Some(value) => state.serialize_field("self_mute", value)?,
+            None => state.skip_field("self_mute")?,
+        }
+        state.serialize_field("status", &self.status)?;
+        match &self.suppress {
+            Some(value) => state.serialize_field("suppress", value)?,
+            None => state.skip_field("suppress")?,
+        }
+        state.serialize_field("username", &self.username)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for WidgetMember {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -7566,6 +9455,21 @@ pub struct WidgetSettings {
     /// The `enabled` field.
     pub enabled: bool,
 }
+impl serde_core::Serialize for WidgetSettings {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("WidgetSettingsResponse", 2usize)?;
+        match &self.channel_id {
+            Some(value) => state.serialize_field("channel_id", value)?,
+            None => state.skip_field("channel_id")?,
+        }
+        state.serialize_field("enabled", &self.enabled)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for WidgetSettings {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -7610,6 +9514,661 @@ impl<'de> serde_core::Deserialize<'de> for WidgetSettings {
                     enabled: field_1
                         .ok_or_else(|| serde_core::de::Error::missing_field("enabled"))?,
                 })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// One of several object shapes, told apart by the `kind` field.
+///
+/// Used by `EmbeddedActivityInstance.location`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum ActivityLocation {
+    /// `kind` "gc".
+    GuildChannel(crate::guild::GuildChannelLocation),
+    /// `kind` "pc".
+    PrivateChannel(crate::channel::PrivateChannelLocation),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::application::EmbeddedActivityLocationKind,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for ActivityLocation {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::GuildChannel(value) => value.serialize(serializer),
+            Self::PrivateChannel(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for ActivityLocation {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "channel_id" => 0u16,
+                "guild_id" => 1u16,
+                "id" => 2u16,
+                "kind" => 3u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ActivityLocation;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ActivityLocation object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ActivityLocation, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_1: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<
+                    crate::application::EmbeddedActivityLocationKind,
+                > = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            field_2 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(3u16) => {
+                            field_3 = map
+                                .next_value::<
+                                    Option<crate::application::EmbeddedActivityLocationKind>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_3
+                    .ok_or_else(|| serde_core::de::Error::missing_field("kind"))?;
+                let variant: u16 = match tag.value() {
+                    "gc" => 0u16,
+                    "pc" => 1u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            ActivityLocation::GuildChannel(crate::guild::GuildChannelLocation {
+                                channel_id: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "channel_id",
+                                    ))?,
+                                guild_id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "guild_id",
+                                    ))?,
+                                id: field_2
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                kind: tag,
+                            })
+                        }
+                        1u16 => {
+                            ActivityLocation::PrivateChannel(crate::channel::PrivateChannelLocation {
+                                channel_id: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "channel_id",
+                                    ))?,
+                                id: field_2
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                kind: tag,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(4usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("kind"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("channel_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_1 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("guild_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_2 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            ActivityLocation::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// One of several object shapes, told apart by the `type` field.
+///
+/// Used by `GuildAuditLogResponse.integrations`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum PartialIntegration {
+    /// `type` "discord".
+    Discord(crate::guild::PartialDiscordIntegration),
+    /// `type` "twitch" or "youtube".
+    ExternalConnection(crate::guild::PartialExternalConnectionIntegration),
+    /// `type` "guild_subscription".
+    GuildSubscription(crate::guild::PartialGuildSubscriptionIntegration),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::guild::IntegrationType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for PartialIntegration {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Discord(value) => value.serialize(serializer),
+            Self::ExternalConnection(value) => value.serialize(serializer),
+            Self::GuildSubscription(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for PartialIntegration {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "account" => 0u16,
+                "application_id" => 1u16,
+                "id" => 2u16,
+                "name" => 3u16,
+                "type" => 4u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = PartialIntegration;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord PartialIntegration object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<PartialIntegration, A::Error> {
+                let mut field_0: Option<crate::guild::Account> = None;
+                let mut field_1: Option<
+                    crate::id::Id<crate::id::marker::ApplicationMarker>,
+                > = None;
+                let mut field_2: Option<
+                    crate::id::Id<crate::id::marker::IntegrationMarker>,
+                > = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<crate::guild::IntegrationType> = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map.next_value::<Option<crate::guild::Account>>()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::IntegrationMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(3u16) => {
+                            field_3 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(4u16) => {
+                            field_4 = map
+                                .next_value::<Option<crate::guild::IntegrationType>>()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_4
+                    .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
+                let variant: u16 = match tag.value() {
+                    "discord" => 0u16,
+                    "twitch" | "youtube" => 1u16,
+                    "guild_subscription" => 2u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            PartialIntegration::Discord(crate::guild::PartialDiscordIntegration {
+                                account: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "account",
+                                    ))?,
+                                application_id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "application_id",
+                                    ))?,
+                                id: field_2
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                name: field_3,
+                                kind: tag,
+                            })
+                        }
+                        1u16 => {
+                            PartialIntegration::ExternalConnection(crate::guild::PartialExternalConnectionIntegration {
+                                account: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "account",
+                                    ))?,
+                                id: field_2
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                name: field_3,
+                                kind: tag,
+                            })
+                        }
+                        2u16 => {
+                            PartialIntegration::GuildSubscription(crate::guild::PartialGuildSubscriptionIntegration {
+                                account: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "account",
+                                    ))?,
+                                id: field_2
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                name: field_3,
+                                kind: tag,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(5usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("type"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("account"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_1 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("application_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_2 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_3 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("name"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            PartialIntegration::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// One of several object shapes, told apart by the `type` field.
+///
+/// Used by `BasicMessageResponse.stickers`, `MessageResponse.stickers`, `MinimalContentMessageResponse.stickers`, `SearchMessageResponse.stickers`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum Sticker {
+    /// `type` 2.
+    Guild(crate::guild::GuildSticker),
+    /// `type` 1.
+    Standard(crate::message::StandardSticker),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::message::StickerType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for Sticker {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Guild(value) => value.serialize(serializer),
+            Self::Standard(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for Sticker {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "available" => 0u16,
+                "description" => 1u16,
+                "format_type" => 2u16,
+                "guild_id" => 3u16,
+                "id" => 4u16,
+                "name" => 5u16,
+                "tags" => 6u16,
+                "type" => 7u16,
+                "user" => 8u16,
+                "pack_id" => 9u16,
+                "sort_value" => 10u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = Sticker;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord Sticker object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Sticker, A::Error> {
+                let mut field_0: Option<bool> = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                let mut field_2: Option<crate::message::StickerFormatType> = None;
+                let mut field_3: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_4: Option<
+                    crate::id::Id<crate::id::marker::StickerMarker>,
+                > = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<crate::message::StickerType> = None;
+                let mut field_8: Option<crate::user::User> = None;
+                let mut field_9: Option<
+                    crate::id::Id<crate::id::marker::StickerPackMarker>,
+                > = None;
+                let mut field_10: Option<i64> = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            field_2 = map
+                                .next_value::<Option<crate::message::StickerFormatType>>()?;
+                        }
+                        crate::de::UnionKey::Field(3u16) => {
+                            field_3 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(4u16) => {
+                            field_4 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::StickerMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(5u16) => {
+                            field_5 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(6u16) => {
+                            field_6 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(7u16) => {
+                            field_7 = map
+                                .next_value::<Option<crate::message::StickerType>>()?;
+                        }
+                        crate::de::UnionKey::Field(8u16) => {
+                            field_8 = map.next_value::<Option<crate::user::User>>()?;
+                        }
+                        crate::de::UnionKey::Field(9u16) => {
+                            field_9 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::StickerPackMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(10u16) => {
+                            field_10 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_7
+                    .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
+                let variant: u16 = match tag.value() {
+                    2 => 0u16,
+                    1 => 1u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            Sticker::Guild(crate::guild::GuildSticker {
+                                available: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "available",
+                                    ))?,
+                                description: field_1,
+                                format_type: field_2,
+                                guild_id: field_3
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "guild_id",
+                                    ))?,
+                                id: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                name: field_5
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                tags: field_6
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "tags",
+                                    ))?,
+                                kind: tag,
+                                user: field_8,
+                            })
+                        }
+                        1u16 => {
+                            Sticker::Standard(crate::message::StandardSticker {
+                                description: field_1,
+                                format_type: field_2,
+                                id: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                name: field_5
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                pack_id: field_9
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "pack_id",
+                                    ))?,
+                                sort_value: field_10
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "sort_value",
+                                    ))?,
+                                tags: field_6
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "tags",
+                                    ))?,
+                                kind: tag,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(11usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("type"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("available"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_1 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("description"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_2 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("format_type"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_3 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("guild_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_4 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_5 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("name"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_6 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("tags"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_8 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("user"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_9 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("pack_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_10 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("sort_value"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            Sticker::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
             }
         }
         deserializer.deserialize_map(Visitor)

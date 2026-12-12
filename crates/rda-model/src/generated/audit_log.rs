@@ -529,6 +529,38 @@ pub struct AuditLogEntry {
     /// The `user_id` field.
     pub user_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
 }
+impl serde_core::Serialize for AuditLogEntry {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("AuditLogEntryResponse", 7usize)?;
+        state.serialize_field("action_type", &self.action_type)?;
+        match &self.changes {
+            Some(value) => state.serialize_field("changes", value)?,
+            None => state.skip_field("changes")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        match &self.options {
+            Some(value) => state.serialize_field("options", value)?,
+            None => state.skip_field("options")?,
+        }
+        match &self.reason {
+            Some(value) => state.serialize_field("reason", value)?,
+            None => state.skip_field("reason")?,
+        }
+        match &self.target_id {
+            Some(value) => state.serialize_field("target_id", value)?,
+            None => state.skip_field("target_id")?,
+        }
+        match &self.user_id {
+            Some(value) => state.serialize_field("user_id", value)?,
+            None => state.skip_field("user_id")?,
+        }
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for AuditLogEntry {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -632,6 +664,29 @@ pub struct AuditLogObjectChange {
     pub new_value: Option<crate::raw::RawValue>,
     /// The `old_value` field.
     pub old_value: Option<crate::raw::RawValue>,
+}
+impl serde_core::Serialize for AuditLogObjectChange {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("AuditLogObjectChangeResponse", 3usize)?;
+        match &self.key {
+            Some(value) => state.serialize_field("key", value)?,
+            None => state.skip_field("key")?,
+        }
+        match &self.new_value {
+            Some(value) => state.serialize_field("new_value", value)?,
+            None => state.skip_field("new_value")?,
+        }
+        match &self.old_value {
+            Some(value) => state.serialize_field("old_value", value)?,
+            None => state.skip_field("old_value")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for AuditLogObjectChange {
     fn deserialize<D: serde_core::Deserializer<'de>>(

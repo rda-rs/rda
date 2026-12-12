@@ -1,0 +1,105 @@
+//! Parsing of generated unions: variant choice, discriminators that arrive
+//! late, unknown shapes kept whole, and round trips.
+
+use rda_model::component::{
+    ActionRowChild, ButtonStyleType, MessageComponent, MessageComponentType,
+};
+use rda_model::guild::PartialIntegration;
+use rda_model::raw::RawValue;
+
+#[test]
+fn variant_is_chosen_by_type_even_when_it_comes_last() {
+    let component: MessageComponent = serde_json::from_str(
+        r#"{
+            "id": 1,
+            "components": [
+                {"style": 1, "custom_id": "click", "label": "Click", "id": 2, "type": 2}
+            ],
+            "type": 1
+        }"#,
+    )
+    .unwrap();
+    let MessageComponent::ActionRow(row) = component else {
+        panic!("expected an action row, got {component:?}");
+    };
+    assert_eq!(row.id, 1);
+    let [ActionRowChild::Button(button)] = row.components.as_slice() else {
+        panic!("expected one button, got {:?}", row.components);
+    };
+    assert_eq!(button.style, ButtonStyleType::Primary);
+    assert_eq!(button.custom_id.as_deref(), Some("click"));
+}
+
+#[test]
+fn unknown_type_keeps_the_whole_object() {
+    let text = r#"{"type": 99, "id": 7, "content": "hi", "future_field": [1, 2]}"#;
+    let component: MessageComponent = serde_json::from_str(text).unwrap();
+    let MessageComponent::Unknown { kind, raw } = &component else {
+        panic!("expected Unknown, got {component:?}");
+    };
+    assert_eq!(kind.value(), 99);
+    // Fields known from other variants were encoded back, unknown ones kept.
+    assert_eq!(raw.get("id").and_then(RawValue::as_i64), Some(7));
+    assert_eq!(raw.get("content").and_then(RawValue::as_str), Some("hi"));
+    assert!(raw.get("future_field").is_some());
+    // Serializing writes the raw object back.
+    let back: serde_json::Value = serde_json::to_value(&component).unwrap();
+    let original: serde_json::Value = serde_json::from_str(text).unwrap();
+    assert_eq!(back, original);
+}
+
+#[test]
+fn known_type_in_the_wrong_place_is_unknown() {
+    // A container (17) is a message component, but not an action row child.
+    let child: ActionRowChild =
+        serde_json::from_str(r#"{"type": 17, "id": 1, "components": []}"#).unwrap();
+    let ActionRowChild::Unknown { kind, .. } = child else {
+        panic!("expected Unknown, got {child:?}");
+    };
+    assert_eq!(kind, MessageComponentType::Container);
+}
+
+#[test]
+fn field_types_that_differ_between_variants_parse_per_variant() {
+    // `style` is a button style for buttons and a text input style for text
+    // inputs; it is parsed once the variant is known.
+    let child: ActionRowChild = serde_json::from_str(
+        r#"{"style": 2, "type": 4, "id": 3, "custom_id": "name", "label": "Name"}"#,
+    )
+    .unwrap();
+    let ActionRowChild::TextInput(input) = child else {
+        panic!("expected a text input, got {child:?}");
+    };
+    assert_eq!(input.style.value(), 2);
+}
+
+#[test]
+fn missing_discriminator_or_required_field_is_an_error() {
+    assert!(serde_json::from_str::<MessageComponent>(r#"{"id": 1}"#).is_err());
+    let error = serde_json::from_str::<MessageComponent>(r#"{"type": 10, "id": 1}"#).unwrap_err();
+    assert!(error.to_string().contains("content"), "{error}");
+}
+
+#[test]
+fn string_discriminators_with_several_values() {
+    let integration: PartialIntegration = serde_json::from_str(
+        r#"{"id": "1", "type": "youtube", "name": "channel", "account": {"id": "a", "name": "b"}}"#,
+    )
+    .unwrap();
+    assert!(
+        matches!(integration, PartialIntegration::ExternalConnection(_)),
+        "{integration:?}"
+    );
+}
+
+#[test]
+fn known_variants_round_trip() {
+    let text = r#"{"type":10,"id":5,"content":"hello"}"#;
+    let component: MessageComponent = serde_json::from_str(text).unwrap();
+    assert!(matches!(component, MessageComponent::TextDisplay(_)));
+    let back: serde_json::Value = serde_json::to_value(&component).unwrap();
+    assert_eq!(
+        back,
+        serde_json::from_str::<serde_json::Value>(text).unwrap()
+    );
+}

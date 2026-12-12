@@ -10,6 +10,38 @@ use std::fmt;
 
 use crate::str::Str;
 
+mod de;
+mod ser;
+
+pub(crate) use ser::to_raw;
+
+/// An error converting between a [`RawValue`] and a typed value.
+///
+/// Returned when a `RawValue` is deserialized into a type whose shape it does
+/// not match (for example, a string where an integer is expected).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RawError(Str);
+
+impl fmt::Display for RawError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for RawError {}
+
+impl serde_core::de::Error for RawError {
+    fn custom<T: fmt::Display>(message: T) -> Self {
+        Self(Str::from(message.to_string()))
+    }
+}
+
+impl serde_core::ser::Error for RawError {
+    fn custom<T: fmt::Display>(message: T) -> Self {
+        Self(Str::from(message.to_string()))
+    }
+}
+
 /// An owned JSON value.
 ///
 /// Objects keep their keys in the order they arrived. Numbers that fit in an
@@ -23,6 +55,19 @@ use crate::str::Str;
 /// let value: RawValue = serde_json::from_str(r#"{"type": 1, "tags": ["a"]}"#).unwrap();
 /// assert_eq!(value.get("type").and_then(RawValue::as_i64), Some(1));
 /// assert_eq!(serde_json::to_string(&value).unwrap(), r#"{"type":1,"tags":["a"]}"#);
+/// ```
+///
+/// `RawValue` is also a serde `Deserializer`, so a typed value can be read out
+/// of it, for example from the `raw` object of an unknown union variant:
+///
+/// ```
+/// use rda_model::raw::RawValue;
+/// use serde_core::Deserialize;
+///
+/// let value: RawValue = serde_json::from_str(r#"{"id": "80351110224678912"}"#).unwrap();
+/// let id = value.get("id").cloned().unwrap();
+/// let id = rda_model::id::UserId::deserialize(id).unwrap();
+/// assert_eq!(id.get(), 80351110224678912);
 /// ```
 #[derive(Clone, Debug, PartialEq, Default)]
 #[non_exhaustive]
@@ -196,5 +241,26 @@ mod tests {
         assert_eq!(value.get("s").and_then(RawValue::as_str), Some("x"));
         assert!(value.get("n").is_some_and(RawValue::is_null));
         assert_eq!(value.get("missing"), None);
+    }
+
+    #[test]
+    fn typed_values_convert_both_ways() {
+        use serde_core::Deserialize;
+
+        let text = r#"{"id":"41771983423143936","name":"x","tags":[1,2],"nothing":null}"#;
+        let value: RawValue = serde_json::from_str(text).unwrap();
+        let back = to_raw(&value).unwrap();
+        assert_eq!(back, value);
+        let id = crate::id::RoleId::deserialize(value.get("id").cloned().unwrap()).unwrap();
+        assert_eq!(id.get(), 41_771_983_423_143_936);
+        assert_eq!(
+            to_raw(&id).unwrap(),
+            RawValue::String(Str::new("41771983423143936"))
+        );
+        let tags = Vec::<i64>::deserialize(value.get("tags").cloned().unwrap()).unwrap();
+        assert_eq!(tags, [1, 2]);
+        let nothing = Option::<i64>::deserialize(RawValue::Null).unwrap();
+        assert_eq!(nothing, None);
+        assert!(i64::deserialize(RawValue::String(Str::new("1"))).is_err());
     }
 }

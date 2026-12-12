@@ -69,6 +69,19 @@ pub struct WebhookSourceChannel {
     /// The `name` field.
     pub name: crate::str::Str,
 }
+impl serde_core::Serialize for WebhookSourceChannel {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("WebhookSourceChannelResponse", 2usize)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("name", &self.name)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for WebhookSourceChannel {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -124,6 +137,23 @@ pub struct WebhookSourceGuild {
     pub id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// The `name` field.
     pub name: crate::str::Str,
+}
+impl serde_core::Serialize for WebhookSourceGuild {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("WebhookSourceGuildResponse", 3usize)?;
+        match &self.icon {
+            Some(value) => state.serialize_field("icon", value)?,
+            None => state.skip_field("icon")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("name", &self.name)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for WebhookSourceGuild {
     fn deserialize<D: serde_core::Deserializer<'de>>(

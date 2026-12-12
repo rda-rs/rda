@@ -1080,6 +1080,18 @@ pub struct ActivitiesAttachment {
     /// The `attachment` field.
     pub attachment: crate::message::Attachment,
 }
+impl serde_core::Serialize for ActivitiesAttachment {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ActivitiesAttachmentResponse", 1usize)?;
+        state.serialize_field("attachment", &self.attachment)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for ActivitiesAttachment {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -1179,6 +1191,98 @@ pub struct Application {
     pub verify_key: crate::str::Str,
     /// The `vibegrations_project_id` field.
     pub vibegrations_project_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+}
+impl serde_core::Serialize for Application {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("ApplicationResponse", 25usize)?;
+        match &self.bot {
+            Some(value) => state.serialize_field("bot", value)?,
+            None => state.skip_field("bot")?,
+        }
+        match &self.bot_public {
+            Some(value) => state.serialize_field("bot_public", value)?,
+            None => state.skip_field("bot_public")?,
+        }
+        match &self.bot_require_code_grant {
+            Some(value) => state.serialize_field("bot_require_code_grant", value)?,
+            None => state.skip_field("bot_require_code_grant")?,
+        }
+        match &self.conjure_project_id {
+            Some(value) => state.serialize_field("conjure_project_id", value)?,
+            None => state.skip_field("conjure_project_id")?,
+        }
+        match &self.cover_image {
+            Some(value) => state.serialize_field("cover_image", value)?,
+            None => state.skip_field("cover_image")?,
+        }
+        match &self.custom_install_url {
+            Some(value) => state.serialize_field("custom_install_url", value)?,
+            None => state.skip_field("custom_install_url")?,
+        }
+        state.serialize_field("description", &self.description)?;
+        state.serialize_field("flags", &self.flags)?;
+        state.serialize_field("flags_new", &self.flags_new)?;
+        match &self.guild_id {
+            Some(value) => state.serialize_field("guild_id", value)?,
+            None => state.skip_field("guild_id")?,
+        }
+        match &self.icon {
+            Some(value) => state.serialize_field("icon", value)?,
+            None => state.skip_field("icon")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        match &self.install_params {
+            Some(value) => state.serialize_field("install_params", value)?,
+            None => state.skip_field("install_params")?,
+        }
+        match &self.integration_types_config {
+            Some(value) => state.serialize_field("integration_types_config", value)?,
+            None => state.skip_field("integration_types_config")?,
+        }
+        match &self.max_participants {
+            Some(value) => state.serialize_field("max_participants", value)?,
+            None => state.skip_field("max_participants")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        match &self.primary_sku_id {
+            Some(value) => state.serialize_field("primary_sku_id", value)?,
+            None => state.skip_field("primary_sku_id")?,
+        }
+        match &self.privacy_policy_url {
+            Some(value) => state.serialize_field("privacy_policy_url", value)?,
+            None => state.skip_field("privacy_policy_url")?,
+        }
+        match &self.rpc_origins {
+            Some(value) => state.serialize_field("rpc_origins", value)?,
+            None => state.skip_field("rpc_origins")?,
+        }
+        match &self.slug {
+            Some(value) => state.serialize_field("slug", value)?,
+            None => state.skip_field("slug")?,
+        }
+        match &self.tags {
+            Some(value) => state.serialize_field("tags", value)?,
+            None => state.skip_field("tags")?,
+        }
+        match &self.terms_of_service_url {
+            Some(value) => state.serialize_field("terms_of_service_url", value)?,
+            None => state.skip_field("terms_of_service_url")?,
+        }
+        match &self.kind {
+            Some(value) => state.serialize_field("type", value)?,
+            None => state.skip_field("type")?,
+        }
+        state.serialize_field("verify_key", &self.verify_key)?;
+        match &self.vibegrations_project_id {
+            Some(value) => state.serialize_field("vibegrations_project_id", value)?,
+            None => state.skip_field("vibegrations_project_id")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for Application {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1409,6 +1513,40 @@ pub struct ApplicationIncomingWebhook {
     /// The `user` field.
     pub user: Option<crate::user::User>,
 }
+impl serde_core::Serialize for ApplicationIncomingWebhook {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ApplicationIncomingWebhookResponse", 8usize)?;
+        match &self.application_id {
+            Some(value) => state.serialize_field("application_id", value)?,
+            None => state.skip_field("application_id")?,
+        }
+        match &self.avatar {
+            Some(value) => state.serialize_field("avatar", value)?,
+            None => state.skip_field("avatar")?,
+        }
+        match &self.channel_id {
+            Some(value) => state.serialize_field("channel_id", value)?,
+            None => state.skip_field("channel_id")?,
+        }
+        match &self.guild_id {
+            Some(value) => state.serialize_field("guild_id", value)?,
+            None => state.skip_field("guild_id")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("type", &self.kind)?;
+        match &self.user {
+            Some(value) => state.serialize_field("user", value)?,
+            None => state.skip_field("user")?,
+        }
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for ApplicationIncomingWebhook {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -1510,6 +1648,24 @@ pub struct ApplicationIntegrationTypeConfiguration {
         crate::application::ApplicationOAuth2InstallParams,
     >,
 }
+impl serde_core::Serialize for ApplicationIntegrationTypeConfiguration {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct(
+                "ApplicationIntegrationTypeConfigurationResponse",
+                1usize,
+            )?;
+        match &self.oauth2_install_params {
+            Some(value) => state.serialize_field("oauth2_install_params", value)?,
+            None => state.skip_field("oauth2_install_params")?,
+        }
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for ApplicationIntegrationTypeConfiguration {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -1562,6 +1718,19 @@ pub struct ApplicationOAuth2InstallParams {
     pub permissions: crate::permissions::Permissions,
     /// The `scopes` field.
     pub scopes: Vec<crate::oauth::OAuth2Scope>,
+}
+impl serde_core::Serialize for ApplicationOAuth2InstallParams {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ApplicationOAuth2InstallParamsResponse", 2usize)?;
+        state.serialize_field("permissions", &self.permissions)?;
+        state.serialize_field("scopes", &self.scopes)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ApplicationOAuth2InstallParams {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1628,6 +1797,29 @@ pub struct ApplicationRoleConnectionsMetadataItem {
     >,
     /// The `type` field.
     pub kind: crate::application::MetadataItemType,
+}
+impl serde_core::Serialize for ApplicationRoleConnectionsMetadataItem {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ApplicationRoleConnectionsMetadataItemResponse", 6usize)?;
+        state.serialize_field("description", &self.description)?;
+        match &self.description_localizations {
+            Some(value) => state.serialize_field("description_localizations", value)?,
+            None => state.skip_field("description_localizations")?,
+        }
+        state.serialize_field("key", &self.key)?;
+        state.serialize_field("name", &self.name)?;
+        match &self.name_localizations {
+            Some(value) => state.serialize_field("name_localizations", value)?,
+            None => state.skip_field("name_localizations")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ApplicationRoleConnectionsMetadataItem {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1721,6 +1913,29 @@ pub struct ApplicationUserRoleConnection {
     /// The `platform_username` field.
     pub platform_username: Option<crate::str::Str>,
 }
+impl serde_core::Serialize for ApplicationUserRoleConnection {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ApplicationUserRoleConnectionResponse", 3usize)?;
+        match &self.metadata {
+            Some(value) => state.serialize_field("metadata", value)?,
+            None => state.skip_field("metadata")?,
+        }
+        match &self.platform_name {
+            Some(value) => state.serialize_field("platform_name", value)?,
+            None => state.skip_field("platform_name")?,
+        }
+        match &self.platform_username {
+            Some(value) => state.serialize_field("platform_username", value)?,
+            None => state.skip_field("platform_username")?,
+        }
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for ApplicationUserRoleConnection {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -1799,6 +2014,42 @@ pub struct BasicApplicationResponseWithBot {
     pub primary_sku_id: Option<crate::id::Id<crate::id::marker::SkuMarker>>,
     /// The `type` field.
     pub kind: Option<crate::application::ApplicationType>,
+}
+impl serde_core::Serialize for BasicApplicationResponseWithBot {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("BasicApplicationResponseWithBot", 10usize)?;
+        match &self.bot {
+            Some(value) => state.serialize_field("bot", value)?,
+            None => state.skip_field("bot")?,
+        }
+        match &self.cover_image {
+            Some(value) => state.serialize_field("cover_image", value)?,
+            None => state.skip_field("cover_image")?,
+        }
+        state.serialize_field("description", &self.description)?;
+        state.serialize_field("flags", &self.flags)?;
+        state.serialize_field("flags_new", &self.flags_new)?;
+        match &self.icon {
+            Some(value) => state.serialize_field("icon", value)?,
+            None => state.skip_field("icon")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("name", &self.name)?;
+        match &self.primary_sku_id {
+            Some(value) => state.serialize_field("primary_sku_id", value)?,
+            None => state.skip_field("primary_sku_id")?,
+        }
+        match &self.kind {
+            Some(value) => state.serialize_field("type", value)?,
+            None => state.skip_field("type")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for BasicApplicationResponseWithBot {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1906,6 +2157,18 @@ impl<'de> serde_core::Deserialize<'de> for BasicApplicationResponseWithBot {
 pub struct ListApplicationEmojis {
     /// The `items` field.
     pub items: Vec<crate::guild::Emoji>,
+}
+impl serde_core::Serialize for ListApplicationEmojis {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ListApplicationEmojisResponse", 1usize)?;
+        state.serialize_field("items", &self.items)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ListApplicationEmojis {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -2034,6 +2297,140 @@ pub struct PrivateApplication {
     pub verify_key: crate::str::Str,
     /// The `vibegrations_project_id` field.
     pub vibegrations_project_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+}
+impl serde_core::Serialize for PrivateApplication {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("PrivateApplicationResponse", 38usize)?;
+        state.serialize_field("approximate_guild_count", &self.approximate_guild_count)?;
+        state
+            .serialize_field(
+                "approximate_user_authorization_count",
+                &self.approximate_user_authorization_count,
+            )?;
+        state
+            .serialize_field(
+                "approximate_user_install_count",
+                &self.approximate_user_install_count,
+            )?;
+        match &self.bot {
+            Some(value) => state.serialize_field("bot", value)?,
+            None => state.skip_field("bot")?,
+        }
+        match &self.bot_public {
+            Some(value) => state.serialize_field("bot_public", value)?,
+            None => state.skip_field("bot_public")?,
+        }
+        match &self.bot_require_code_grant {
+            Some(value) => state.serialize_field("bot_require_code_grant", value)?,
+            None => state.skip_field("bot_require_code_grant")?,
+        }
+        match &self.conjure_project_id {
+            Some(value) => state.serialize_field("conjure_project_id", value)?,
+            None => state.skip_field("conjure_project_id")?,
+        }
+        match &self.cover_image {
+            Some(value) => state.serialize_field("cover_image", value)?,
+            None => state.skip_field("cover_image")?,
+        }
+        match &self.custom_install_url {
+            Some(value) => state.serialize_field("custom_install_url", value)?,
+            None => state.skip_field("custom_install_url")?,
+        }
+        state.serialize_field("description", &self.description)?;
+        state.serialize_field("eligible_oauth2_scopes", &self.eligible_oauth2_scopes)?;
+        match &self.event_webhooks_status {
+            Some(value) => state.serialize_field("event_webhooks_status", value)?,
+            None => state.skip_field("event_webhooks_status")?,
+        }
+        match &self.event_webhooks_types {
+            Some(value) => state.serialize_field("event_webhooks_types", value)?,
+            None => state.skip_field("event_webhooks_types")?,
+        }
+        match &self.event_webhooks_url {
+            Some(value) => state.serialize_field("event_webhooks_url", value)?,
+            None => state.skip_field("event_webhooks_url")?,
+        }
+        state.serialize_field("explicit_content_filter", &self.explicit_content_filter)?;
+        state.serialize_field("flags", &self.flags)?;
+        state.serialize_field("flags_new", &self.flags_new)?;
+        match &self.guild_id {
+            Some(value) => state.serialize_field("guild_id", value)?,
+            None => state.skip_field("guild_id")?,
+        }
+        match &self.icon {
+            Some(value) => state.serialize_field("icon", value)?,
+            None => state.skip_field("icon")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        match &self.install_params {
+            Some(value) => state.serialize_field("install_params", value)?,
+            None => state.skip_field("install_params")?,
+        }
+        match &self.integration_types_config {
+            Some(value) => state.serialize_field("integration_types_config", value)?,
+            None => state.skip_field("integration_types_config")?,
+        }
+        match &self.interactions_endpoint_url {
+            Some(value) => state.serialize_field("interactions_endpoint_url", value)?,
+            None => state.skip_field("interactions_endpoint_url")?,
+        }
+        match &self.max_participants {
+            Some(value) => state.serialize_field("max_participants", value)?,
+            None => state.skip_field("max_participants")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("owner", &self.owner)?;
+        match &self.primary_sku_id {
+            Some(value) => state.serialize_field("primary_sku_id", value)?,
+            None => state.skip_field("primary_sku_id")?,
+        }
+        match &self.privacy_policy_url {
+            Some(value) => state.serialize_field("privacy_policy_url", value)?,
+            None => state.skip_field("privacy_policy_url")?,
+        }
+        state.serialize_field("redirect_uris", &self.redirect_uris)?;
+        match &self.role_connections_verification_url {
+            Some(value) => {
+                state.serialize_field("role_connections_verification_url", value)?
+            }
+            None => state.skip_field("role_connections_verification_url")?,
+        }
+        match &self.rpc_origins {
+            Some(value) => state.serialize_field("rpc_origins", value)?,
+            None => state.skip_field("rpc_origins")?,
+        }
+        match &self.slug {
+            Some(value) => state.serialize_field("slug", value)?,
+            None => state.skip_field("slug")?,
+        }
+        match &self.tags {
+            Some(value) => state.serialize_field("tags", value)?,
+            None => state.skip_field("tags")?,
+        }
+        match &self.team {
+            Some(value) => state.serialize_field("team", value)?,
+            None => state.skip_field("team")?,
+        }
+        match &self.terms_of_service_url {
+            Some(value) => state.serialize_field("terms_of_service_url", value)?,
+            None => state.skip_field("terms_of_service_url")?,
+        }
+        match &self.kind {
+            Some(value) => state.serialize_field("type", value)?,
+            None => state.skip_field("type")?,
+        }
+        state.serialize_field("verify_key", &self.verify_key)?;
+        match &self.vibegrations_project_id {
+            Some(value) => state.serialize_field("vibegrations_project_id", value)?,
+            None => state.skip_field("vibegrations_project_id")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for PrivateApplication {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -2350,6 +2747,24 @@ pub struct Team {
     /// The `owner_user_id` field.
     pub owner_user_id: crate::id::Id<crate::id::marker::UserMarker>,
 }
+impl serde_core::Serialize for Team {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("TeamResponse", 5usize)?;
+        match &self.icon {
+            Some(value) => state.serialize_field("icon", value)?,
+            None => state.skip_field("icon")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("members", &self.members)?;
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("owner_user_id", &self.owner_user_id)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for Team {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -2427,6 +2842,21 @@ pub struct TeamMember {
     /// The `user` field.
     pub user: crate::user::User,
 }
+impl serde_core::Serialize for TeamMember {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("TeamMemberResponse", 5usize)?;
+        state.serialize_field("membership_state", &self.membership_state)?;
+        state.serialize_field("permissions", &self.permissions)?;
+        state.serialize_field("role", &self.role)?;
+        state.serialize_field("team_id", &self.team_id)?;
+        state.serialize_field("user", &self.user)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for TeamMember {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -2484,6 +2914,315 @@ impl<'de> serde_core::Deserialize<'de> for TeamMember {
                     user: field_4
                         .ok_or_else(|| serde_core::de::Error::missing_field("user"))?,
                 })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// One of several object shapes, told apart by the `type` field.
+///
+/// Used by `GuildAuditLogResponse.webhooks`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum Webhook {
+    /// `type` 3.
+    ApplicationIncoming(crate::application::ApplicationIncomingWebhook),
+    /// `type` 2.
+    ChannelFollower(crate::channel::ChannelFollowerWebhook),
+    /// `type` 1.
+    GuildIncoming(crate::guild::GuildIncomingWebhook),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::webhook::WebhookType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for Webhook {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::ApplicationIncoming(value) => value.serialize(serializer),
+            Self::ChannelFollower(value) => value.serialize(serializer),
+            Self::GuildIncoming(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for Webhook {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "application_id" => 0u16,
+                "avatar" => 1u16,
+                "channel_id" => 2u16,
+                "guild_id" => 3u16,
+                "id" => 4u16,
+                "name" => 5u16,
+                "type" => 6u16,
+                "user" => 7u16,
+                "source_channel" => 8u16,
+                "source_guild" => 9u16,
+                "token" => 10u16,
+                "url" => 11u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = Webhook;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord Webhook object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Webhook, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::ApplicationMarker>,
+                > = None;
+                let mut field_1: Option<crate::image_hash::ImageHash> = None;
+                let mut field_2: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_3: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_4: Option<
+                    crate::id::Id<crate::id::marker::WebhookMarker>,
+                > = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<crate::webhook::WebhookType> = None;
+                let mut field_7: Option<crate::user::User> = None;
+                let mut field_8: Option<crate::webhook::WebhookSourceChannel> = None;
+                let mut field_9: Option<crate::webhook::WebhookSourceGuild> = None;
+                let mut field_10: Option<crate::str::Str> = None;
+                let mut field_11: Option<crate::str::Str> = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(3u16) => {
+                            field_3 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(4u16) => {
+                            field_4 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::WebhookMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(5u16) => {
+                            field_5 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(6u16) => {
+                            field_6 = map
+                                .next_value::<Option<crate::webhook::WebhookType>>()?;
+                        }
+                        crate::de::UnionKey::Field(7u16) => {
+                            field_7 = map.next_value::<Option<crate::user::User>>()?;
+                        }
+                        crate::de::UnionKey::Field(8u16) => {
+                            field_8 = map
+                                .next_value::<
+                                    Option<crate::webhook::WebhookSourceChannel>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(9u16) => {
+                            field_9 = map
+                                .next_value::<Option<crate::webhook::WebhookSourceGuild>>()?;
+                        }
+                        crate::de::UnionKey::Field(10u16) => {
+                            field_10 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(11u16) => {
+                            field_11 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_6
+                    .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
+                let variant: u16 = match tag.value() {
+                    3 => 0u16,
+                    2 => 1u16,
+                    1 => 2u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            Webhook::ApplicationIncoming(crate::application::ApplicationIncomingWebhook {
+                                application_id: field_0,
+                                avatar: field_1,
+                                channel_id: field_2,
+                                guild_id: field_3,
+                                id: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                name: field_5
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                kind: tag,
+                                user: field_7,
+                            })
+                        }
+                        1u16 => {
+                            Webhook::ChannelFollower(crate::channel::ChannelFollowerWebhook {
+                                application_id: field_0,
+                                avatar: field_1,
+                                channel_id: field_2,
+                                guild_id: field_3,
+                                id: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                name: field_5
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                source_channel: field_8,
+                                source_guild: field_9,
+                                kind: tag,
+                                user: field_7,
+                            })
+                        }
+                        2u16 => {
+                            Webhook::GuildIncoming(crate::guild::GuildIncomingWebhook {
+                                application_id: field_0,
+                                avatar: field_1,
+                                channel_id: field_2,
+                                guild_id: field_3,
+                                id: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                name: field_5
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                token: field_10,
+                                kind: tag,
+                                url: field_11,
+                                user: field_7,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(12usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("type"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("application_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_1 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("avatar"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_2 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("channel_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_3 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("guild_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_4 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_5 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("name"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_7 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("user"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_8 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("source_channel"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_9 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("source_guild"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_10 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("token"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_11 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("url"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            Webhook::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
             }
         }
         deserializer.deserialize_map(Visitor)

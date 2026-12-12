@@ -8,6 +8,17 @@ pub struct Gateway {
     /// The `url` field.
     pub url: crate::str::Str,
 }
+impl serde_core::Serialize for Gateway {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GatewayResponse", 1usize)?;
+        state.serialize_field("url", &self.url)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for Gateway {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -56,6 +67,19 @@ pub struct GatewayBot {
     pub shards: i64,
     /// The `url` field.
     pub url: crate::str::Str,
+}
+impl serde_core::Serialize for GatewayBot {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GatewayBotResponse", 3usize)?;
+        state.serialize_field("session_start_limit", &self.session_start_limit)?;
+        state.serialize_field("shards", &self.shards)?;
+        state.serialize_field("url", &self.url)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for GatewayBot {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -119,6 +143,21 @@ pub struct GatewayBotSessionStartLimit {
     pub reset_after: i64,
     /// The `total` field.
     pub total: i64,
+}
+impl serde_core::Serialize for GatewayBotSessionStartLimit {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("GatewayBotSessionStartLimitResponse", 4usize)?;
+        state.serialize_field("max_concurrency", &self.max_concurrency)?;
+        state.serialize_field("remaining", &self.remaining)?;
+        state.serialize_field("reset_after", &self.reset_after)?;
+        state.serialize_field("total", &self.total)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for GatewayBotSessionStartLimit {
     fn deserialize<D: serde_core::Deserializer<'de>>(

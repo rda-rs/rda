@@ -40,7 +40,11 @@ All crates in the workspace share one version and one changelog.
   `GuildRole`, `Message`, ...), with typed IDs (`UserId`, `GuildId`, ...),
   timestamps, image hashes and permissions. Unknown fields are skipped, absent
   or `null` optional fields are `None`, and a missing required field is an
-  error naming it. Fields with several possible shapes are `RawValue` for now.
+  error naming it. All model types also implement `Serialize`.
+- `rda-model`: 18 unions of object shapes (`MessageComponent`, `Sticker`,
+  `AutoModerationAction`, ...), told apart by their `type`-like field. A shape
+  this version does not know parses as `Unknown { kind, raw }` with the whole
+  object, so new Discord features never fail the surrounding payload.
 - `rda-model`: `RawValue`, an owned JSON value for data the model does not
-  type, and ID kinds for attachments, commands, entitlements, lobbies, SKUs,
+  type (it can be deserialized into any model type), and ID kinds for attachments, commands, entitlements, lobbies, SKUs,
   subscriptions, tags and more.

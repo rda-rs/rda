@@ -517,6 +517,18 @@ pub struct ActivityInstanceCallback {
     /// The `id` field.
     pub id: crate::str::Str,
 }
+impl serde_core::Serialize for ActivityInstanceCallback {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ActivityInstanceCallbackResponse", 1usize)?;
+        state.serialize_field("id", &self.id)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for ActivityInstanceCallback {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -594,11 +606,76 @@ pub struct ApplicationCommand {
     /// The `nsfw` field.
     pub nsfw: Option<bool>,
     /// The `options` field.
-    pub options: Option<Vec<crate::raw::RawValue>>,
+    pub options: Option<Vec<crate::interaction::ApplicationCommandOption>>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandType,
     /// The `version` field.
     pub version: crate::id::Id<crate::id::marker::GenericMarker>,
+}
+impl serde_core::Serialize for ApplicationCommand {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ApplicationCommandResponse", 18usize)?;
+        state.serialize_field("application_id", &self.application_id)?;
+        match &self.contexts {
+            Some(value) => state.serialize_field("contexts", value)?,
+            None => state.skip_field("contexts")?,
+        }
+        match &self.default_member_permissions {
+            Some(value) => state.serialize_field("default_member_permissions", value)?,
+            None => state.skip_field("default_member_permissions")?,
+        }
+        state.serialize_field("description", &self.description)?;
+        match &self.description_localizations {
+            Some(value) => state.serialize_field("description_localizations", value)?,
+            None => state.skip_field("description_localizations")?,
+        }
+        match &self.description_localized {
+            Some(value) => state.serialize_field("description_localized", value)?,
+            None => state.skip_field("description_localized")?,
+        }
+        match &self.dm_permission {
+            Some(value) => state.serialize_field("dm_permission", value)?,
+            None => state.skip_field("dm_permission")?,
+        }
+        match &self.guild_id {
+            Some(value) => state.serialize_field("guild_id", value)?,
+            None => state.skip_field("guild_id")?,
+        }
+        match &self.handler {
+            Some(value) => state.serialize_field("handler", value)?,
+            None => state.skip_field("handler")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        match &self.integration_types {
+            Some(value) => state.serialize_field("integration_types", value)?,
+            None => state.skip_field("integration_types")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        match &self.name_localizations {
+            Some(value) => state.serialize_field("name_localizations", value)?,
+            None => state.skip_field("name_localizations")?,
+        }
+        match &self.name_localized {
+            Some(value) => state.serialize_field("name_localized", value)?,
+            None => state.skip_field("name_localized")?,
+        }
+        match &self.nsfw {
+            Some(value) => state.serialize_field("nsfw", value)?,
+            None => state.skip_field("nsfw")?,
+        }
+        match &self.options {
+            Some(value) => state.serialize_field("options", value)?,
+            None => state.skip_field("options")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.serialize_field("version", &self.version)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ApplicationCommand {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -664,7 +741,9 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommand {
                 > = None;
                 let mut field_13: Option<crate::str::Str> = None;
                 let mut field_14: Option<bool> = None;
-                let mut field_15: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_15: Option<
+                    Vec<crate::interaction::ApplicationCommandOption>,
+                > = None;
                 let mut field_16: Option<crate::interaction::ApplicationCommandType> = None;
                 let mut field_17: Option<
                     crate::id::Id<crate::id::marker::GenericMarker>,
@@ -725,7 +804,9 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommand {
                         14u16 => field_14 = map.next_value::<Option<bool>>()?,
                         15u16 => {
                             field_15 = map
-                                .next_value::<Option<Vec<crate::raw::RawValue>>>()?;
+                                .next_value::<
+                                    Option<Vec<crate::interaction::ApplicationCommandOption>>,
+                                >()?;
                         }
                         16u16 => field_16 = Some(map.next_value()?),
                         17u16 => field_17 = Some(map.next_value()?),
@@ -795,6 +876,44 @@ pub struct ApplicationCommandAttachmentOption {
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl serde_core::Serialize for ApplicationCommandAttachmentOption {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ApplicationCommandAttachmentOptionResponse", 9usize)?;
+        state.serialize_field("description", &self.description)?;
+        match &self.description_localizations {
+            Some(value) => state.serialize_field("description_localizations", value)?,
+            None => state.skip_field("description_localizations")?,
+        }
+        match &self.description_localized {
+            Some(value) => state.serialize_field("description_localized", value)?,
+            None => state.skip_field("description_localized")?,
+        }
+        match &self.file_types {
+            Some(value) => state.serialize_field("file_types", value)?,
+            None => state.skip_field("file_types")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        match &self.name_localizations {
+            Some(value) => state.serialize_field("name_localizations", value)?,
+            None => state.skip_field("name_localizations")?,
+        }
+        match &self.name_localized {
+            Some(value) => state.serialize_field("name_localized", value)?,
+            None => state.skip_field("name_localized")?,
+        }
+        match &self.required {
+            Some(value) => state.serialize_field("required", value)?,
+            None => state.skip_field("required")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ApplicationCommandAttachmentOption {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -917,6 +1036,40 @@ pub struct ApplicationCommandBooleanOption {
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
 }
+impl serde_core::Serialize for ApplicationCommandBooleanOption {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ApplicationCommandBooleanOptionResponse", 8usize)?;
+        state.serialize_field("description", &self.description)?;
+        match &self.description_localizations {
+            Some(value) => state.serialize_field("description_localizations", value)?,
+            None => state.skip_field("description_localizations")?,
+        }
+        match &self.description_localized {
+            Some(value) => state.serialize_field("description_localized", value)?,
+            None => state.skip_field("description_localized")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        match &self.name_localizations {
+            Some(value) => state.serialize_field("name_localizations", value)?,
+            None => state.skip_field("name_localizations")?,
+        }
+        match &self.name_localized {
+            Some(value) => state.serialize_field("name_localized", value)?,
+            None => state.skip_field("name_localized")?,
+        }
+        match &self.required {
+            Some(value) => state.serialize_field("required", value)?,
+            None => state.skip_field("required")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for ApplicationCommandBooleanOption {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -1033,6 +1186,44 @@ pub struct ApplicationCommandChannelOption {
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl serde_core::Serialize for ApplicationCommandChannelOption {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ApplicationCommandChannelOptionResponse", 9usize)?;
+        match &self.channel_types {
+            Some(value) => state.serialize_field("channel_types", value)?,
+            None => state.skip_field("channel_types")?,
+        }
+        state.serialize_field("description", &self.description)?;
+        match &self.description_localizations {
+            Some(value) => state.serialize_field("description_localizations", value)?,
+            None => state.skip_field("description_localizations")?,
+        }
+        match &self.description_localized {
+            Some(value) => state.serialize_field("description_localized", value)?,
+            None => state.skip_field("description_localized")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        match &self.name_localizations {
+            Some(value) => state.serialize_field("name_localizations", value)?,
+            None => state.skip_field("name_localizations")?,
+        }
+        match &self.name_localized {
+            Some(value) => state.serialize_field("name_localized", value)?,
+            None => state.skip_field("name_localized")?,
+        }
+        match &self.required {
+            Some(value) => state.serialize_field("required", value)?,
+            None => state.skip_field("required")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ApplicationCommandChannelOption {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1163,6 +1354,56 @@ pub struct ApplicationCommandIntegerOption {
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl serde_core::Serialize for ApplicationCommandIntegerOption {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ApplicationCommandIntegerOptionResponse", 12usize)?;
+        match &self.autocomplete {
+            Some(value) => state.serialize_field("autocomplete", value)?,
+            None => state.skip_field("autocomplete")?,
+        }
+        match &self.choices {
+            Some(value) => state.serialize_field("choices", value)?,
+            None => state.skip_field("choices")?,
+        }
+        state.serialize_field("description", &self.description)?;
+        match &self.description_localizations {
+            Some(value) => state.serialize_field("description_localizations", value)?,
+            None => state.skip_field("description_localizations")?,
+        }
+        match &self.description_localized {
+            Some(value) => state.serialize_field("description_localized", value)?,
+            None => state.skip_field("description_localized")?,
+        }
+        match &self.max_value {
+            Some(value) => state.serialize_field("max_value", value)?,
+            None => state.skip_field("max_value")?,
+        }
+        match &self.min_value {
+            Some(value) => state.serialize_field("min_value", value)?,
+            None => state.skip_field("min_value")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        match &self.name_localizations {
+            Some(value) => state.serialize_field("name_localizations", value)?,
+            None => state.skip_field("name_localizations")?,
+        }
+        match &self.name_localized {
+            Some(value) => state.serialize_field("name_localized", value)?,
+            None => state.skip_field("name_localized")?,
+        }
+        match &self.required {
+            Some(value) => state.serialize_field("required", value)?,
+            None => state.skip_field("required")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ApplicationCommandIntegerOption {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1305,6 +1546,40 @@ pub struct ApplicationCommandInteractionMetadata {
     /// The `user` field.
     pub user: Option<crate::user::User>,
 }
+impl serde_core::Serialize for ApplicationCommandInteractionMetadata {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ApplicationCommandInteractionMetadataResponse", 7usize)?;
+        state
+            .serialize_field(
+                "authorizing_integration_owners",
+                &self.authorizing_integration_owners,
+            )?;
+        state.serialize_field("id", &self.id)?;
+        match &self.original_response_message_id {
+            Some(value) => state.serialize_field("original_response_message_id", value)?,
+            None => state.skip_field("original_response_message_id")?,
+        }
+        match &self.target_message_id {
+            Some(value) => state.serialize_field("target_message_id", value)?,
+            None => state.skip_field("target_message_id")?,
+        }
+        match &self.target_user {
+            Some(value) => state.serialize_field("target_user", value)?,
+            None => state.skip_field("target_user")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        match &self.user {
+            Some(value) => state.serialize_field("user", value)?,
+            None => state.skip_field("user")?,
+        }
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for ApplicationCommandInteractionMetadata {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -1416,6 +1691,40 @@ pub struct ApplicationCommandMentionableOption {
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl serde_core::Serialize for ApplicationCommandMentionableOption {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ApplicationCommandMentionableOptionResponse", 8usize)?;
+        state.serialize_field("description", &self.description)?;
+        match &self.description_localizations {
+            Some(value) => state.serialize_field("description_localizations", value)?,
+            None => state.skip_field("description_localizations")?,
+        }
+        match &self.description_localized {
+            Some(value) => state.serialize_field("description_localized", value)?,
+            None => state.skip_field("description_localized")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        match &self.name_localizations {
+            Some(value) => state.serialize_field("name_localizations", value)?,
+            None => state.skip_field("name_localizations")?,
+        }
+        match &self.name_localized {
+            Some(value) => state.serialize_field("name_localized", value)?,
+            None => state.skip_field("name_localized")?,
+        }
+        match &self.required {
+            Some(value) => state.serialize_field("required", value)?,
+            None => state.skip_field("required")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ApplicationCommandMentionableOption {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1539,6 +1848,56 @@ pub struct ApplicationCommandNumberOption {
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl serde_core::Serialize for ApplicationCommandNumberOption {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ApplicationCommandNumberOptionResponse", 12usize)?;
+        match &self.autocomplete {
+            Some(value) => state.serialize_field("autocomplete", value)?,
+            None => state.skip_field("autocomplete")?,
+        }
+        match &self.choices {
+            Some(value) => state.serialize_field("choices", value)?,
+            None => state.skip_field("choices")?,
+        }
+        state.serialize_field("description", &self.description)?;
+        match &self.description_localizations {
+            Some(value) => state.serialize_field("description_localizations", value)?,
+            None => state.skip_field("description_localizations")?,
+        }
+        match &self.description_localized {
+            Some(value) => state.serialize_field("description_localized", value)?,
+            None => state.skip_field("description_localized")?,
+        }
+        match &self.max_value {
+            Some(value) => state.serialize_field("max_value", value)?,
+            None => state.skip_field("max_value")?,
+        }
+        match &self.min_value {
+            Some(value) => state.serialize_field("min_value", value)?,
+            None => state.skip_field("min_value")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        match &self.name_localizations {
+            Some(value) => state.serialize_field("name_localizations", value)?,
+            None => state.skip_field("name_localizations")?,
+        }
+        match &self.name_localized {
+            Some(value) => state.serialize_field("name_localized", value)?,
+            None => state.skip_field("name_localized")?,
+        }
+        match &self.required {
+            Some(value) => state.serialize_field("required", value)?,
+            None => state.skip_field("required")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ApplicationCommandNumberOption {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1672,6 +2031,27 @@ pub struct ApplicationCommandOptionIntegerChoice {
     /// The `value` field.
     pub value: i64,
 }
+impl serde_core::Serialize for ApplicationCommandOptionIntegerChoice {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ApplicationCommandOptionIntegerChoiceResponse", 4usize)?;
+        state.serialize_field("name", &self.name)?;
+        match &self.name_localizations {
+            Some(value) => state.serialize_field("name_localizations", value)?,
+            None => state.skip_field("name_localizations")?,
+        }
+        match &self.name_localized {
+            Some(value) => state.serialize_field("name_localized", value)?,
+            None => state.skip_field("name_localized")?,
+        }
+        state.serialize_field("value", &self.value)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOptionIntegerChoice {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -1747,6 +2127,27 @@ pub struct ApplicationCommandOptionNumberChoice {
     /// The `value` field.
     pub value: f64,
 }
+impl serde_core::Serialize for ApplicationCommandOptionNumberChoice {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ApplicationCommandOptionNumberChoiceResponse", 4usize)?;
+        state.serialize_field("name", &self.name)?;
+        match &self.name_localizations {
+            Some(value) => state.serialize_field("name_localizations", value)?,
+            None => state.skip_field("name_localizations")?,
+        }
+        match &self.name_localized {
+            Some(value) => state.serialize_field("name_localized", value)?,
+            None => state.skip_field("name_localized")?,
+        }
+        state.serialize_field("value", &self.value)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOptionNumberChoice {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -1821,6 +2222,27 @@ pub struct ApplicationCommandOptionStringChoice {
     pub name_localized: Option<crate::str::Str>,
     /// The `value` field.
     pub value: crate::str::Str,
+}
+impl serde_core::Serialize for ApplicationCommandOptionStringChoice {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ApplicationCommandOptionStringChoiceResponse", 4usize)?;
+        state.serialize_field("name", &self.name)?;
+        match &self.name_localizations {
+            Some(value) => state.serialize_field("name_localizations", value)?,
+            None => state.skip_field("name_localizations")?,
+        }
+        match &self.name_localized {
+            Some(value) => state.serialize_field("name_localized", value)?,
+            None => state.skip_field("name_localized")?,
+        }
+        state.serialize_field("value", &self.value)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOptionStringChoice {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -1906,6 +2328,40 @@ pub struct ApplicationCommandRoleOption {
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl serde_core::Serialize for ApplicationCommandRoleOption {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ApplicationCommandRoleOptionResponse", 8usize)?;
+        state.serialize_field("description", &self.description)?;
+        match &self.description_localizations {
+            Some(value) => state.serialize_field("description_localizations", value)?,
+            None => state.skip_field("description_localizations")?,
+        }
+        match &self.description_localized {
+            Some(value) => state.serialize_field("description_localized", value)?,
+            None => state.skip_field("description_localized")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        match &self.name_localizations {
+            Some(value) => state.serialize_field("name_localizations", value)?,
+            None => state.skip_field("name_localizations")?,
+        }
+        match &self.name_localized {
+            Some(value) => state.serialize_field("name_localized", value)?,
+            None => state.skip_field("name_localized")?,
+        }
+        match &self.required {
+            Some(value) => state.serialize_field("required", value)?,
+            None => state.skip_field("required")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ApplicationCommandRoleOption {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -2029,6 +2485,56 @@ pub struct ApplicationCommandStringOption {
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl serde_core::Serialize for ApplicationCommandStringOption {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ApplicationCommandStringOptionResponse", 12usize)?;
+        match &self.autocomplete {
+            Some(value) => state.serialize_field("autocomplete", value)?,
+            None => state.skip_field("autocomplete")?,
+        }
+        match &self.choices {
+            Some(value) => state.serialize_field("choices", value)?,
+            None => state.skip_field("choices")?,
+        }
+        state.serialize_field("description", &self.description)?;
+        match &self.description_localizations {
+            Some(value) => state.serialize_field("description_localizations", value)?,
+            None => state.skip_field("description_localizations")?,
+        }
+        match &self.description_localized {
+            Some(value) => state.serialize_field("description_localized", value)?,
+            None => state.skip_field("description_localized")?,
+        }
+        match &self.max_length {
+            Some(value) => state.serialize_field("max_length", value)?,
+            None => state.skip_field("max_length")?,
+        }
+        match &self.min_length {
+            Some(value) => state.serialize_field("min_length", value)?,
+            None => state.skip_field("min_length")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        match &self.name_localizations {
+            Some(value) => state.serialize_field("name_localizations", value)?,
+            None => state.skip_field("name_localizations")?,
+        }
+        match &self.name_localized {
+            Some(value) => state.serialize_field("name_localized", value)?,
+            None => state.skip_field("name_localized")?,
+        }
+        match &self.required {
+            Some(value) => state.serialize_field("required", value)?,
+            None => state.skip_field("required")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ApplicationCommandStringOption {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -2174,6 +2680,47 @@ pub struct ApplicationCommandSubcommandGroupOption {
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
 }
+impl serde_core::Serialize for ApplicationCommandSubcommandGroupOption {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct(
+                "ApplicationCommandSubcommandGroupOptionResponse",
+                9usize,
+            )?;
+        state.serialize_field("description", &self.description)?;
+        match &self.description_localizations {
+            Some(value) => state.serialize_field("description_localizations", value)?,
+            None => state.skip_field("description_localizations")?,
+        }
+        match &self.description_localized {
+            Some(value) => state.serialize_field("description_localized", value)?,
+            None => state.skip_field("description_localized")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        match &self.name_localizations {
+            Some(value) => state.serialize_field("name_localizations", value)?,
+            None => state.skip_field("name_localizations")?,
+        }
+        match &self.name_localized {
+            Some(value) => state.serialize_field("name_localized", value)?,
+            None => state.skip_field("name_localized")?,
+        }
+        match &self.options {
+            Some(value) => state.serialize_field("options", value)?,
+            None => state.skip_field("options")?,
+        }
+        match &self.required {
+            Some(value) => state.serialize_field("required", value)?,
+            None => state.skip_field("required")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for ApplicationCommandSubcommandGroupOption {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -2298,11 +2845,49 @@ pub struct ApplicationCommandSubcommandOption {
     /// The `name_localized` field.
     pub name_localized: Option<crate::str::Str>,
     /// The `options` field.
-    pub options: Option<Vec<crate::raw::RawValue>>,
+    pub options: Option<Vec<crate::interaction::SubcommandOption>>,
     /// The `required` field.
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl serde_core::Serialize for ApplicationCommandSubcommandOption {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ApplicationCommandSubcommandOptionResponse", 9usize)?;
+        state.serialize_field("description", &self.description)?;
+        match &self.description_localizations {
+            Some(value) => state.serialize_field("description_localizations", value)?,
+            None => state.skip_field("description_localizations")?,
+        }
+        match &self.description_localized {
+            Some(value) => state.serialize_field("description_localized", value)?,
+            None => state.skip_field("description_localized")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        match &self.name_localizations {
+            Some(value) => state.serialize_field("name_localizations", value)?,
+            None => state.skip_field("name_localizations")?,
+        }
+        match &self.name_localized {
+            Some(value) => state.serialize_field("name_localized", value)?,
+            None => state.skip_field("name_localized")?,
+        }
+        match &self.options {
+            Some(value) => state.serialize_field("options", value)?,
+            None => state.skip_field("options")?,
+        }
+        match &self.required {
+            Some(value) => state.serialize_field("required", value)?,
+            None => state.skip_field("required")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ApplicationCommandSubcommandOption {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -2342,7 +2927,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandSubcommandOption {
                     std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
                 > = None;
                 let mut field_5: Option<crate::str::Str> = None;
-                let mut field_6: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_6: Option<Vec<crate::interaction::SubcommandOption>> = None;
                 let mut field_7: Option<bool> = None;
                 let mut field_8: Option<
                     crate::interaction::ApplicationCommandOptionType,
@@ -2371,7 +2956,9 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandSubcommandOption {
                         5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
                         6u16 => {
                             field_6 = map
-                                .next_value::<Option<Vec<crate::raw::RawValue>>>()?;
+                                .next_value::<
+                                    Option<Vec<crate::interaction::SubcommandOption>>,
+                                >()?;
                         }
                         7u16 => field_7 = map.next_value::<Option<bool>>()?,
                         8u16 => field_8 = Some(map.next_value()?),
@@ -2425,6 +3012,40 @@ pub struct ApplicationCommandUserOption {
     pub required: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl serde_core::Serialize for ApplicationCommandUserOption {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ApplicationCommandUserOptionResponse", 8usize)?;
+        state.serialize_field("description", &self.description)?;
+        match &self.description_localizations {
+            Some(value) => state.serialize_field("description_localizations", value)?,
+            None => state.skip_field("description_localizations")?,
+        }
+        match &self.description_localized {
+            Some(value) => state.serialize_field("description_localized", value)?,
+            None => state.skip_field("description_localized")?,
+        }
+        state.serialize_field("name", &self.name)?;
+        match &self.name_localizations {
+            Some(value) => state.serialize_field("name_localizations", value)?,
+            None => state.skip_field("name_localizations")?,
+        }
+        match &self.name_localized {
+            Some(value) => state.serialize_field("name_localized", value)?,
+            None => state.skip_field("name_localized")?,
+        }
+        match &self.required {
+            Some(value) => state.serialize_field("required", value)?,
+            None => state.skip_field("required")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ApplicationCommandUserOption {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -2527,6 +3148,20 @@ pub struct CommandPermission {
     /// The `type` field.
     pub kind: crate::interaction::ApplicationCommandPermissionType,
 }
+impl serde_core::Serialize for CommandPermission {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("CommandPermissionResponse", 3usize)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("permission", &self.permission)?;
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for CommandPermission {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -2593,6 +3228,21 @@ pub struct CommandPermissions {
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
     /// The `permissions` field.
     pub permissions: Vec<crate::interaction::CommandPermission>,
+}
+impl serde_core::Serialize for CommandPermissions {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("CommandPermissionsResponse", 4usize)?;
+        state.serialize_field("application_id", &self.application_id)?;
+        state.serialize_field("guild_id", &self.guild_id)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("permissions", &self.permissions)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for CommandPermissions {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -2666,6 +3316,19 @@ pub struct CreateMessageInteractionCallback {
     /// The `type` field.
     pub kind: crate::interaction::InteractionCallbackType,
 }
+impl serde_core::Serialize for CreateMessageInteractionCallback {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("CreateMessageInteractionCallbackResponse", 2usize)?;
+        state.serialize_field("message", &self.message)?;
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for CreateMessageInteractionCallback {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -2720,9 +3383,24 @@ pub struct EmbeddedActivityInstance {
     /// The `launch_id` field.
     pub launch_id: crate::str::Str,
     /// The `location` field.
-    pub location: crate::raw::RawValue,
+    pub location: crate::guild::ActivityLocation,
     /// The `users` field.
     pub users: Vec<crate::id::Id<crate::id::marker::GenericMarker>>,
+}
+impl serde_core::Serialize for EmbeddedActivityInstance {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("EmbeddedActivityInstance", 5usize)?;
+        state.serialize_field("application_id", &self.application_id)?;
+        state.serialize_field("instance_id", &self.instance_id)?;
+        state.serialize_field("launch_id", &self.launch_id)?;
+        state.serialize_field("location", &self.location)?;
+        state.serialize_field("users", &self.users)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for EmbeddedActivityInstance {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -2753,7 +3431,7 @@ impl<'de> serde_core::Deserialize<'de> for EmbeddedActivityInstance {
                 > = None;
                 let mut field_1: Option<crate::str::Str> = None;
                 let mut field_2: Option<crate::str::Str> = None;
-                let mut field_3: Option<crate::raw::RawValue> = None;
+                let mut field_3: Option<crate::guild::ActivityLocation> = None;
                 let mut field_4: Option<
                     Vec<crate::id::Id<crate::id::marker::GenericMarker>>,
                 > = None;
@@ -2814,6 +3492,42 @@ pub struct Interaction {
     pub response_message_loading: Option<bool>,
     /// The `type` field.
     pub kind: crate::interaction::InteractionType,
+}
+impl serde_core::Serialize for Interaction {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("InteractionResponse", 8usize)?;
+        match &self.activity_instance_id {
+            Some(value) => state.serialize_field("activity_instance_id", value)?,
+            None => state.skip_field("activity_instance_id")?,
+        }
+        match &self.channel_id {
+            Some(value) => state.serialize_field("channel_id", value)?,
+            None => state.skip_field("channel_id")?,
+        }
+        match &self.guild_id {
+            Some(value) => state.serialize_field("guild_id", value)?,
+            None => state.skip_field("guild_id")?,
+        }
+        state.serialize_field("id", &self.id)?;
+        match &self.response_message_ephemeral {
+            Some(value) => state.serialize_field("response_message_ephemeral", value)?,
+            None => state.skip_field("response_message_ephemeral")?,
+        }
+        match &self.response_message_id {
+            Some(value) => state.serialize_field("response_message_id", value)?,
+            None => state.skip_field("response_message_id")?,
+        }
+        match &self.response_message_loading {
+            Some(value) => state.serialize_field("response_message_loading", value)?,
+            None => state.skip_field("response_message_loading")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for Interaction {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -2910,7 +3624,23 @@ pub struct InteractionCallback {
     /// The `interaction` field.
     pub interaction: crate::interaction::Interaction,
     /// The `resource` field.
-    pub resource: Option<crate::raw::RawValue>,
+    pub resource: Option<crate::interaction::InteractionCallbackResource>,
+}
+impl serde_core::Serialize for InteractionCallback {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("InteractionCallbackResponse", 2usize)?;
+        state.serialize_field("interaction", &self.interaction)?;
+        match &self.resource {
+            Some(value) => state.serialize_field("resource", value)?,
+            None => state.skip_field("resource")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for InteractionCallback {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -2934,12 +3664,17 @@ impl<'de> serde_core::Deserialize<'de> for InteractionCallback {
                 mut map: A,
             ) -> Result<InteractionCallback, A::Error> {
                 let mut field_0: Option<crate::interaction::Interaction> = None;
-                let mut field_1: Option<crate::raw::RawValue> = None;
+                let mut field_1: Option<
+                    crate::interaction::InteractionCallbackResource,
+                > = None;
                 while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
                         1u16 => {
-                            field_1 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            field_1 = map
+                                .next_value::<
+                                    Option<crate::interaction::InteractionCallbackResource>,
+                                >()?;
                         }
                         _ => {
                             map.next_value::<serde_core::de::IgnoredAny>()?;
@@ -2966,6 +3701,19 @@ pub struct LaunchActivityInteractionCallback {
     pub activity_instance: crate::interaction::ActivityInstanceCallback,
     /// The `type` field.
     pub kind: crate::interaction::InteractionCallbackType,
+}
+impl serde_core::Serialize for LaunchActivityInteractionCallback {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("LaunchActivityInteractionCallbackResponse", 2usize)?;
+        state.serialize_field("activity_instance", &self.activity_instance)?;
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for LaunchActivityInteractionCallback {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -3028,11 +3776,42 @@ pub struct ModalSubmitInteractionMetadata {
         crate::id::Id<crate::id::marker::MessageMarker>,
     >,
     /// The `triggering_interaction_metadata` field.
-    pub triggering_interaction_metadata: crate::raw::RawValue,
+    pub triggering_interaction_metadata: crate::interaction::TriggeringInteractionMetadata,
     /// The `type` field.
     pub kind: crate::interaction::InteractionType,
     /// The `user` field.
     pub user: Option<crate::user::User>,
+}
+impl serde_core::Serialize for ModalSubmitInteractionMetadata {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("ModalSubmitInteractionMetadataResponse", 6usize)?;
+        state
+            .serialize_field(
+                "authorizing_integration_owners",
+                &self.authorizing_integration_owners,
+            )?;
+        state.serialize_field("id", &self.id)?;
+        match &self.original_response_message_id {
+            Some(value) => state.serialize_field("original_response_message_id", value)?,
+            None => state.skip_field("original_response_message_id")?,
+        }
+        state
+            .serialize_field(
+                "triggering_interaction_metadata",
+                &self.triggering_interaction_metadata,
+            )?;
+        state.serialize_field("type", &self.kind)?;
+        match &self.user {
+            Some(value) => state.serialize_field("user", value)?,
+            None => state.skip_field("user")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ModalSubmitInteractionMetadata {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -3071,7 +3850,9 @@ impl<'de> serde_core::Deserialize<'de> for ModalSubmitInteractionMetadata {
                 let mut field_2: Option<
                     crate::id::Id<crate::id::marker::MessageMarker>,
                 > = None;
-                let mut field_3: Option<crate::raw::RawValue> = None;
+                let mut field_3: Option<
+                    crate::interaction::TriggeringInteractionMetadata,
+                > = None;
                 let mut field_4: Option<crate::interaction::InteractionType> = None;
                 let mut field_5: Option<crate::user::User> = None;
                 while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
@@ -3131,6 +3912,32 @@ pub struct ResolvedObjects {
     >,
     /// The `users` field.
     pub users: Option<std::collections::BTreeMap<crate::str::Str, crate::user::User>>,
+}
+impl serde_core::Serialize for ResolvedObjects {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("ResolvedObjectsResponse", 4usize)?;
+        match &self.channels {
+            Some(value) => state.serialize_field("channels", value)?,
+            None => state.skip_field("channels")?,
+        }
+        match &self.members {
+            Some(value) => state.serialize_field("members", value)?,
+            None => state.skip_field("members")?,
+        }
+        match &self.roles {
+            Some(value) => state.serialize_field("roles", value)?,
+            None => state.skip_field("roles")?,
+        }
+        match &self.users {
+            Some(value) => state.serialize_field("users", value)?,
+            None => state.skip_field("users")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for ResolvedObjects {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -3241,6 +4048,19 @@ pub struct UpdateMessageInteractionCallback {
     /// The `type` field.
     pub kind: crate::interaction::InteractionCallbackType,
 }
+impl serde_core::Serialize for UpdateMessageInteractionCallback {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("UpdateMessageInteractionCallbackResponse", 2usize)?;
+        state.serialize_field("message", &self.message)?;
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for UpdateMessageInteractionCallback {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -3279,6 +4099,1797 @@ impl<'de> serde_core::Deserialize<'de> for UpdateMessageInteractionCallback {
                     kind: field_1
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
                 })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// One of several object shapes, told apart by the `type` field.
+///
+/// Used by `ApplicationCommandResponse.options`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum ApplicationCommandOption {
+    /// `type` 11.
+    Attachment(crate::interaction::ApplicationCommandAttachmentOption),
+    /// `type` 5.
+    Boolean(crate::interaction::ApplicationCommandBooleanOption),
+    /// `type` 7.
+    Channel(crate::interaction::ApplicationCommandChannelOption),
+    /// `type` 4.
+    Integer(crate::interaction::ApplicationCommandIntegerOption),
+    /// `type` 9.
+    Mentionable(crate::interaction::ApplicationCommandMentionableOption),
+    /// `type` 10.
+    Number(crate::interaction::ApplicationCommandNumberOption),
+    /// `type` 8.
+    Role(crate::interaction::ApplicationCommandRoleOption),
+    /// `type` 3.
+    String(crate::interaction::ApplicationCommandStringOption),
+    /// `type` 2.
+    SubCommandGroup(crate::interaction::ApplicationCommandSubcommandGroupOption),
+    /// `type` 1.
+    SubCommand(crate::interaction::ApplicationCommandSubcommandOption),
+    /// `type` 6.
+    User(crate::interaction::ApplicationCommandUserOption),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::interaction::ApplicationCommandOptionType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for ApplicationCommandOption {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Attachment(value) => value.serialize(serializer),
+            Self::Boolean(value) => value.serialize(serializer),
+            Self::Channel(value) => value.serialize(serializer),
+            Self::Integer(value) => value.serialize(serializer),
+            Self::Mentionable(value) => value.serialize(serializer),
+            Self::Number(value) => value.serialize(serializer),
+            Self::Role(value) => value.serialize(serializer),
+            Self::String(value) => value.serialize(serializer),
+            Self::SubCommandGroup(value) => value.serialize(serializer),
+            Self::SubCommand(value) => value.serialize(serializer),
+            Self::User(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOption {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "description" => 0u16,
+                "description_localizations" => 1u16,
+                "description_localized" => 2u16,
+                "file_types" => 3u16,
+                "name" => 4u16,
+                "name_localizations" => 5u16,
+                "name_localized" => 6u16,
+                "required" => 7u16,
+                "type" => 8u16,
+                "channel_types" => 9u16,
+                "autocomplete" => 10u16,
+                "choices" => 11u16,
+                "max_value" => 12u16,
+                "min_value" => 13u16,
+                "max_length" => 14u16,
+                "min_length" => 15u16,
+                "options" => 16u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ApplicationCommandOption;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationCommandOption object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ApplicationCommandOption, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<Vec<crate::str::Str>> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<bool> = None;
+                let mut field_8: Option<
+                    crate::interaction::ApplicationCommandOptionType,
+                > = None;
+                let mut field_9: Option<Vec<crate::channel::ChannelType>> = None;
+                let mut field_10: Option<bool> = None;
+                let mut field_11: Option<crate::raw::RawValue> = None;
+                let mut field_12: Option<crate::raw::RawValue> = None;
+                let mut field_13: Option<crate::raw::RawValue> = None;
+                let mut field_14: Option<i64> = None;
+                let mut field_15: Option<i64> = None;
+                let mut field_16: Option<crate::raw::RawValue> = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            field_2 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(3u16) => {
+                            field_3 = map.next_value::<Option<Vec<crate::str::Str>>>()?;
+                        }
+                        crate::de::UnionKey::Field(4u16) => {
+                            field_4 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(5u16) => {
+                            field_5 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(6u16) => {
+                            field_6 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(7u16) => {
+                            field_7 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(8u16) => {
+                            field_8 = map
+                                .next_value::<
+                                    Option<crate::interaction::ApplicationCommandOptionType>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(9u16) => {
+                            field_9 = map
+                                .next_value::<Option<Vec<crate::channel::ChannelType>>>()?;
+                        }
+                        crate::de::UnionKey::Field(10u16) => {
+                            field_10 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(11u16) => {
+                            field_11 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        crate::de::UnionKey::Field(12u16) => {
+                            field_12 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        crate::de::UnionKey::Field(13u16) => {
+                            field_13 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        crate::de::UnionKey::Field(14u16) => {
+                            field_14 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(15u16) => {
+                            field_15 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(16u16) => {
+                            field_16 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_8
+                    .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
+                let variant: u16 = match tag.value() {
+                    11 => 0u16,
+                    5 => 1u16,
+                    7 => 2u16,
+                    4 => 3u16,
+                    9 => 4u16,
+                    10 => 5u16,
+                    8 => 6u16,
+                    3 => 7u16,
+                    2 => 8u16,
+                    1 => 9u16,
+                    6 => 10u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            ApplicationCommandOption::Attachment(crate::interaction::ApplicationCommandAttachmentOption {
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                file_types: field_3,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        1u16 => {
+                            ApplicationCommandOption::Boolean(crate::interaction::ApplicationCommandBooleanOption {
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        2u16 => {
+                            ApplicationCommandOption::Channel(crate::interaction::ApplicationCommandChannelOption {
+                                channel_types: field_9,
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        3u16 => {
+                            ApplicationCommandOption::Integer(crate::interaction::ApplicationCommandIntegerOption {
+                                autocomplete: field_10,
+                                choices: crate::de::from_raw::<
+                                    Vec<
+                                        crate::interaction::ApplicationCommandOptionIntegerChoice,
+                                    >,
+                                    A::Error,
+                                >(field_11)?,
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                max_value: crate::de::from_raw::<i64, A::Error>(field_12)?,
+                                min_value: crate::de::from_raw::<i64, A::Error>(field_13)?,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        4u16 => {
+                            ApplicationCommandOption::Mentionable(crate::interaction::ApplicationCommandMentionableOption {
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        5u16 => {
+                            ApplicationCommandOption::Number(crate::interaction::ApplicationCommandNumberOption {
+                                autocomplete: field_10,
+                                choices: crate::de::from_raw::<
+                                    Vec<
+                                        crate::interaction::ApplicationCommandOptionNumberChoice,
+                                    >,
+                                    A::Error,
+                                >(field_11)?,
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                max_value: crate::de::from_raw::<f64, A::Error>(field_12)?,
+                                min_value: crate::de::from_raw::<f64, A::Error>(field_13)?,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        6u16 => {
+                            ApplicationCommandOption::Role(crate::interaction::ApplicationCommandRoleOption {
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        7u16 => {
+                            ApplicationCommandOption::String(crate::interaction::ApplicationCommandStringOption {
+                                autocomplete: field_10,
+                                choices: crate::de::from_raw::<
+                                    Vec<
+                                        crate::interaction::ApplicationCommandOptionStringChoice,
+                                    >,
+                                    A::Error,
+                                >(field_11)?,
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                max_length: field_14,
+                                min_length: field_15,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        8u16 => {
+                            ApplicationCommandOption::SubCommandGroup(crate::interaction::ApplicationCommandSubcommandGroupOption {
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                options: crate::de::from_raw::<
+                                    Vec<crate::interaction::ApplicationCommandSubcommandOption>,
+                                    A::Error,
+                                >(field_16)?,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        9u16 => {
+                            ApplicationCommandOption::SubCommand(crate::interaction::ApplicationCommandSubcommandOption {
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                options: crate::de::from_raw::<
+                                    Vec<crate::interaction::SubcommandOption>,
+                                    A::Error,
+                                >(field_16)?,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        10u16 => {
+                            ApplicationCommandOption::User(crate::interaction::ApplicationCommandUserOption {
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(17usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("type"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("description"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_1 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("description_localizations"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_2 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("description_localized"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_3 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("file_types"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_4 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("name"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_5 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("name_localizations"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_6 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("name_localized"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_7 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("required"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_9 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("channel_types"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_10 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("autocomplete"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_11 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("choices"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_12 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("max_value"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_13 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("min_value"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_14 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("max_length"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_15 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("min_length"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_16 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("options"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            ApplicationCommandOption::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// One of several object shapes, told apart by the `type` field.
+///
+/// Used by `InteractionCallbackResponse.resource`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum InteractionCallbackResource {
+    /// `type` 4.
+    ChannelMessageWithSource(crate::interaction::CreateMessageInteractionCallback),
+    /// `type` 12.
+    LaunchActivity(crate::interaction::LaunchActivityInteractionCallback),
+    /// `type` 7.
+    UpdateMessage(crate::interaction::UpdateMessageInteractionCallback),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::interaction::InteractionCallbackType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for InteractionCallbackResource {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::ChannelMessageWithSource(value) => value.serialize(serializer),
+            Self::LaunchActivity(value) => value.serialize(serializer),
+            Self::UpdateMessage(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for InteractionCallbackResource {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "message" => 0u16,
+                "type" => 1u16,
+                "activity_instance" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = InteractionCallbackResource;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord InteractionCallbackResource object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<InteractionCallbackResource, A::Error> {
+                let mut field_0: Option<crate::message::Message> = None;
+                let mut field_1: Option<crate::interaction::InteractionCallbackType> = None;
+                let mut field_2: Option<crate::interaction::ActivityInstanceCallback> = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map
+                                .next_value::<Option<crate::message::Message>>()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<crate::interaction::InteractionCallbackType>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::interaction::ActivityInstanceCallback>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_1
+                    .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
+                let variant: u16 = match tag.value() {
+                    4 => 0u16,
+                    12 => 1u16,
+                    7 => 2u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            InteractionCallbackResource::ChannelMessageWithSource(crate::interaction::CreateMessageInteractionCallback {
+                                message: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "message",
+                                    ))?,
+                                kind: tag,
+                            })
+                        }
+                        1u16 => {
+                            InteractionCallbackResource::LaunchActivity(crate::interaction::LaunchActivityInteractionCallback {
+                                activity_instance: field_2
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "activity_instance",
+                                    ))?,
+                                kind: tag,
+                            })
+                        }
+                        2u16 => {
+                            InteractionCallbackResource::UpdateMessage(crate::interaction::UpdateMessageInteractionCallback {
+                                message: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "message",
+                                    ))?,
+                                kind: tag,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(3usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("type"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("message"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_2 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("activity_instance"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            InteractionCallbackResource::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// One of several object shapes, told apart by the `type` field.
+///
+/// Used by `BasicMessageResponse.interaction_metadata`, `MessageResponse.interaction_metadata`, `SearchMessageResponse.interaction_metadata`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum InteractionMetadata {
+    /// `type` 2.
+    ApplicationCommand(crate::interaction::ApplicationCommandInteractionMetadata),
+    /// `type` 3.
+    MessageComponent(crate::component::MessageComponentInteractionMetadata),
+    /// `type` 5.
+    ModalSubmit(crate::interaction::ModalSubmitInteractionMetadata),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::interaction::InteractionType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for InteractionMetadata {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::ApplicationCommand(value) => value.serialize(serializer),
+            Self::MessageComponent(value) => value.serialize(serializer),
+            Self::ModalSubmit(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for InteractionMetadata {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "authorizing_integration_owners" => 0u16,
+                "id" => 1u16,
+                "original_response_message_id" => 2u16,
+                "target_message_id" => 3u16,
+                "target_user" => 4u16,
+                "type" => 5u16,
+                "user" => 6u16,
+                "interacted_message_id" => 7u16,
+                "triggering_interaction_metadata" => 8u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = InteractionMetadata;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord InteractionMetadata object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<InteractionMetadata, A::Error> {
+                let mut field_0: Option<
+                    std::collections::BTreeMap<
+                        crate::str::Str,
+                        crate::id::Id<crate::id::marker::GenericMarker>,
+                    >,
+                > = None;
+                let mut field_1: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_2: Option<
+                    crate::id::Id<crate::id::marker::MessageMarker>,
+                > = None;
+                let mut field_3: Option<
+                    crate::id::Id<crate::id::marker::MessageMarker>,
+                > = None;
+                let mut field_4: Option<crate::user::User> = None;
+                let mut field_5: Option<crate::interaction::InteractionType> = None;
+                let mut field_6: Option<crate::user::User> = None;
+                let mut field_7: Option<
+                    crate::id::Id<crate::id::marker::MessageMarker>,
+                > = None;
+                let mut field_8: Option<
+                    crate::interaction::TriggeringInteractionMetadata,
+                > = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<
+                                            crate::str::Str,
+                                            crate::id::Id<crate::id::marker::GenericMarker>,
+                                        >,
+                                    >,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(3u16) => {
+                            field_3 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(4u16) => {
+                            field_4 = map.next_value::<Option<crate::user::User>>()?;
+                        }
+                        crate::de::UnionKey::Field(5u16) => {
+                            field_5 = map
+                                .next_value::<
+                                    Option<crate::interaction::InteractionType>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(6u16) => {
+                            field_6 = map.next_value::<Option<crate::user::User>>()?;
+                        }
+                        crate::de::UnionKey::Field(7u16) => {
+                            field_7 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(8u16) => {
+                            field_8 = map
+                                .next_value::<
+                                    Option<crate::interaction::TriggeringInteractionMetadata>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_5
+                    .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
+                let variant: u16 = match tag.value() {
+                    2 => 0u16,
+                    3 => 1u16,
+                    5 => 2u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            InteractionMetadata::ApplicationCommand(crate::interaction::ApplicationCommandInteractionMetadata {
+                                authorizing_integration_owners: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "authorizing_integration_owners",
+                                    ))?,
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                original_response_message_id: field_2,
+                                target_message_id: field_3,
+                                target_user: field_4,
+                                kind: tag,
+                                user: field_6,
+                            })
+                        }
+                        1u16 => {
+                            InteractionMetadata::MessageComponent(crate::component::MessageComponentInteractionMetadata {
+                                authorizing_integration_owners: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "authorizing_integration_owners",
+                                    ))?,
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                interacted_message_id: field_7
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "interacted_message_id",
+                                    ))?,
+                                original_response_message_id: field_2,
+                                kind: tag,
+                                user: field_6,
+                            })
+                        }
+                        2u16 => {
+                            InteractionMetadata::ModalSubmit(crate::interaction::ModalSubmitInteractionMetadata {
+                                authorizing_integration_owners: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "authorizing_integration_owners",
+                                    ))?,
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                original_response_message_id: field_2,
+                                triggering_interaction_metadata: field_8
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "triggering_interaction_metadata",
+                                    ))?,
+                                kind: tag,
+                                user: field_6,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(9usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("type"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("authorizing_integration_owners"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_1 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_2 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("original_response_message_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_3 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("target_message_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_4 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("target_user"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_6 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("user"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_7 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("interacted_message_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_8 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("triggering_interaction_metadata"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            InteractionMetadata::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// One of several object shapes, told apart by the `type` field.
+///
+/// Used by `ApplicationCommandSubcommandOptionResponse.options`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum SubcommandOption {
+    /// `type` 11.
+    Attachment(crate::interaction::ApplicationCommandAttachmentOption),
+    /// `type` 5.
+    Boolean(crate::interaction::ApplicationCommandBooleanOption),
+    /// `type` 7.
+    Channel(crate::interaction::ApplicationCommandChannelOption),
+    /// `type` 4.
+    Integer(crate::interaction::ApplicationCommandIntegerOption),
+    /// `type` 9.
+    Mentionable(crate::interaction::ApplicationCommandMentionableOption),
+    /// `type` 10.
+    Number(crate::interaction::ApplicationCommandNumberOption),
+    /// `type` 8.
+    Role(crate::interaction::ApplicationCommandRoleOption),
+    /// `type` 3.
+    String(crate::interaction::ApplicationCommandStringOption),
+    /// `type` 6.
+    User(crate::interaction::ApplicationCommandUserOption),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::interaction::ApplicationCommandOptionType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for SubcommandOption {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Attachment(value) => value.serialize(serializer),
+            Self::Boolean(value) => value.serialize(serializer),
+            Self::Channel(value) => value.serialize(serializer),
+            Self::Integer(value) => value.serialize(serializer),
+            Self::Mentionable(value) => value.serialize(serializer),
+            Self::Number(value) => value.serialize(serializer),
+            Self::Role(value) => value.serialize(serializer),
+            Self::String(value) => value.serialize(serializer),
+            Self::User(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for SubcommandOption {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "description" => 0u16,
+                "description_localizations" => 1u16,
+                "description_localized" => 2u16,
+                "file_types" => 3u16,
+                "name" => 4u16,
+                "name_localizations" => 5u16,
+                "name_localized" => 6u16,
+                "required" => 7u16,
+                "type" => 8u16,
+                "channel_types" => 9u16,
+                "autocomplete" => 10u16,
+                "choices" => 11u16,
+                "max_value" => 12u16,
+                "min_value" => 13u16,
+                "max_length" => 14u16,
+                "min_length" => 15u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = SubcommandOption;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord SubcommandOption object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<SubcommandOption, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<Vec<crate::str::Str>> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<bool> = None;
+                let mut field_8: Option<
+                    crate::interaction::ApplicationCommandOptionType,
+                > = None;
+                let mut field_9: Option<Vec<crate::channel::ChannelType>> = None;
+                let mut field_10: Option<bool> = None;
+                let mut field_11: Option<crate::raw::RawValue> = None;
+                let mut field_12: Option<crate::raw::RawValue> = None;
+                let mut field_13: Option<crate::raw::RawValue> = None;
+                let mut field_14: Option<i64> = None;
+                let mut field_15: Option<i64> = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            field_2 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(3u16) => {
+                            field_3 = map.next_value::<Option<Vec<crate::str::Str>>>()?;
+                        }
+                        crate::de::UnionKey::Field(4u16) => {
+                            field_4 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(5u16) => {
+                            field_5 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(6u16) => {
+                            field_6 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(7u16) => {
+                            field_7 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(8u16) => {
+                            field_8 = map
+                                .next_value::<
+                                    Option<crate::interaction::ApplicationCommandOptionType>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(9u16) => {
+                            field_9 = map
+                                .next_value::<Option<Vec<crate::channel::ChannelType>>>()?;
+                        }
+                        crate::de::UnionKey::Field(10u16) => {
+                            field_10 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(11u16) => {
+                            field_11 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        crate::de::UnionKey::Field(12u16) => {
+                            field_12 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        crate::de::UnionKey::Field(13u16) => {
+                            field_13 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        crate::de::UnionKey::Field(14u16) => {
+                            field_14 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(15u16) => {
+                            field_15 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_8
+                    .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
+                let variant: u16 = match tag.value() {
+                    11 => 0u16,
+                    5 => 1u16,
+                    7 => 2u16,
+                    4 => 3u16,
+                    9 => 4u16,
+                    10 => 5u16,
+                    8 => 6u16,
+                    3 => 7u16,
+                    6 => 8u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            SubcommandOption::Attachment(crate::interaction::ApplicationCommandAttachmentOption {
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                file_types: field_3,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        1u16 => {
+                            SubcommandOption::Boolean(crate::interaction::ApplicationCommandBooleanOption {
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        2u16 => {
+                            SubcommandOption::Channel(crate::interaction::ApplicationCommandChannelOption {
+                                channel_types: field_9,
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        3u16 => {
+                            SubcommandOption::Integer(crate::interaction::ApplicationCommandIntegerOption {
+                                autocomplete: field_10,
+                                choices: crate::de::from_raw::<
+                                    Vec<
+                                        crate::interaction::ApplicationCommandOptionIntegerChoice,
+                                    >,
+                                    A::Error,
+                                >(field_11)?,
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                max_value: crate::de::from_raw::<i64, A::Error>(field_12)?,
+                                min_value: crate::de::from_raw::<i64, A::Error>(field_13)?,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        4u16 => {
+                            SubcommandOption::Mentionable(crate::interaction::ApplicationCommandMentionableOption {
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        5u16 => {
+                            SubcommandOption::Number(crate::interaction::ApplicationCommandNumberOption {
+                                autocomplete: field_10,
+                                choices: crate::de::from_raw::<
+                                    Vec<
+                                        crate::interaction::ApplicationCommandOptionNumberChoice,
+                                    >,
+                                    A::Error,
+                                >(field_11)?,
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                max_value: crate::de::from_raw::<f64, A::Error>(field_12)?,
+                                min_value: crate::de::from_raw::<f64, A::Error>(field_13)?,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        6u16 => {
+                            SubcommandOption::Role(crate::interaction::ApplicationCommandRoleOption {
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        7u16 => {
+                            SubcommandOption::String(crate::interaction::ApplicationCommandStringOption {
+                                autocomplete: field_10,
+                                choices: crate::de::from_raw::<
+                                    Vec<
+                                        crate::interaction::ApplicationCommandOptionStringChoice,
+                                    >,
+                                    A::Error,
+                                >(field_11)?,
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                max_length: field_14,
+                                min_length: field_15,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        8u16 => {
+                            SubcommandOption::User(crate::interaction::ApplicationCommandUserOption {
+                                description: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "description",
+                                    ))?,
+                                description_localizations: field_1,
+                                description_localized: field_2,
+                                name: field_4
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "name",
+                                    ))?,
+                                name_localizations: field_5,
+                                name_localized: field_6,
+                                required: field_7,
+                                kind: tag,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(16usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("type"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("description"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_1 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("description_localizations"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_2 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("description_localized"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_3 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("file_types"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_4 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("name"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_5 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("name_localizations"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_6 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("name_localized"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_7 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("required"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_9 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("channel_types"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_10 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("autocomplete"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_11 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("choices"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_12 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("max_value"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_13 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("min_value"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_14 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("max_length"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_15 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("min_length"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            SubcommandOption::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// One of several object shapes, told apart by the `type` field.
+///
+/// Used by `ModalSubmitInteractionMetadataResponse.triggering_interaction_metadata`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum TriggeringInteractionMetadata {
+    /// `type` 2.
+    ApplicationCommand(crate::interaction::ApplicationCommandInteractionMetadata),
+    /// `type` 3.
+    MessageComponent(crate::component::MessageComponentInteractionMetadata),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::interaction::InteractionType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for TriggeringInteractionMetadata {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::ApplicationCommand(value) => value.serialize(serializer),
+            Self::MessageComponent(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for TriggeringInteractionMetadata {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "authorizing_integration_owners" => 0u16,
+                "id" => 1u16,
+                "original_response_message_id" => 2u16,
+                "target_message_id" => 3u16,
+                "target_user" => 4u16,
+                "type" => 5u16,
+                "user" => 6u16,
+                "interacted_message_id" => 7u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = TriggeringInteractionMetadata;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord TriggeringInteractionMetadata object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<TriggeringInteractionMetadata, A::Error> {
+                let mut field_0: Option<
+                    std::collections::BTreeMap<
+                        crate::str::Str,
+                        crate::id::Id<crate::id::marker::GenericMarker>,
+                    >,
+                > = None;
+                let mut field_1: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_2: Option<
+                    crate::id::Id<crate::id::marker::MessageMarker>,
+                > = None;
+                let mut field_3: Option<
+                    crate::id::Id<crate::id::marker::MessageMarker>,
+                > = None;
+                let mut field_4: Option<crate::user::User> = None;
+                let mut field_5: Option<crate::interaction::InteractionType> = None;
+                let mut field_6: Option<crate::user::User> = None;
+                let mut field_7: Option<
+                    crate::id::Id<crate::id::marker::MessageMarker>,
+                > = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<
+                                            crate::str::Str,
+                                            crate::id::Id<crate::id::marker::GenericMarker>,
+                                        >,
+                                    >,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(3u16) => {
+                            field_3 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(4u16) => {
+                            field_4 = map.next_value::<Option<crate::user::User>>()?;
+                        }
+                        crate::de::UnionKey::Field(5u16) => {
+                            field_5 = map
+                                .next_value::<
+                                    Option<crate::interaction::InteractionType>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(6u16) => {
+                            field_6 = map.next_value::<Option<crate::user::User>>()?;
+                        }
+                        crate::de::UnionKey::Field(7u16) => {
+                            field_7 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_5
+                    .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
+                let variant: u16 = match tag.value() {
+                    2 => 0u16,
+                    3 => 1u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            TriggeringInteractionMetadata::ApplicationCommand(crate::interaction::ApplicationCommandInteractionMetadata {
+                                authorizing_integration_owners: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "authorizing_integration_owners",
+                                    ))?,
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                original_response_message_id: field_2,
+                                target_message_id: field_3,
+                                target_user: field_4,
+                                kind: tag,
+                                user: field_6,
+                            })
+                        }
+                        1u16 => {
+                            TriggeringInteractionMetadata::MessageComponent(crate::component::MessageComponentInteractionMetadata {
+                                authorizing_integration_owners: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "authorizing_integration_owners",
+                                    ))?,
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                interacted_message_id: field_7
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "interacted_message_id",
+                                    ))?,
+                                original_response_message_id: field_2,
+                                kind: tag,
+                                user: field_6,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(8usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("type"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("authorizing_integration_owners"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_1 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_2 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("original_response_message_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_3 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("target_message_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_4 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("target_user"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_6 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("user"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_7 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("interacted_message_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            TriggeringInteractionMetadata::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
             }
         }
         deserializer.deserialize_map(Visitor)

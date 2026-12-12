@@ -20,6 +20,32 @@ pub struct Lobby {
     /// The `override_event_webhooks_url` field.
     pub override_event_webhooks_url: Option<crate::str::Str>,
 }
+impl serde_core::Serialize for Lobby {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("LobbyResponse", 7usize)?;
+        state.serialize_field("application_id", &self.application_id)?;
+        state.serialize_field("flags", &self.flags)?;
+        state.serialize_field("id", &self.id)?;
+        match &self.linked_channel {
+            Some(value) => state.serialize_field("linked_channel", value)?,
+            None => state.skip_field("linked_channel")?,
+        }
+        state.serialize_field("members", &self.members)?;
+        match &self.metadata {
+            Some(value) => state.serialize_field("metadata", value)?,
+            None => state.skip_field("metadata")?,
+        }
+        match &self.override_event_webhooks_url {
+            Some(value) => state.serialize_field("override_event_webhooks_url", value)?,
+            None => state.skip_field("override_event_webhooks_url")?,
+        }
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for Lobby {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -108,6 +134,17 @@ pub struct LobbyGuildInvite {
     /// The `code` field.
     pub code: crate::str::Str,
 }
+impl serde_core::Serialize for LobbyGuildInvite {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("LobbyGuildInviteResponse", 1usize)?;
+        state.serialize_field("code", &self.code)?;
+        state.end()
+    }
+}
 impl<'de> serde_core::Deserialize<'de> for LobbyGuildInvite {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
@@ -158,6 +195,26 @@ pub struct LobbyMember {
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
     /// The `metadata` field.
     pub metadata: Option<std::collections::BTreeMap<crate::str::Str, crate::str::Str>>,
+}
+impl serde_core::Serialize for LobbyMember {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("LobbyMemberResponse", 4usize)?;
+        match &self.additional_name {
+            Some(value) => state.serialize_field("additional_name", value)?,
+            None => state.skip_field("additional_name")?,
+        }
+        state.serialize_field("flags", &self.flags)?;
+        state.serialize_field("id", &self.id)?;
+        match &self.metadata {
+            Some(value) => state.serialize_field("metadata", value)?,
+            None => state.skip_field("metadata")?,
+        }
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for LobbyMember {
     fn deserialize<D: serde_core::Deserializer<'de>>(
@@ -249,6 +306,39 @@ pub struct LobbyMessage {
     >,
     /// The `type` field.
     pub kind: crate::message::MessageType,
+}
+impl serde_core::Serialize for LobbyMessage {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("LobbyMessageResponse", 11usize)?;
+        match &self.application_id {
+            Some(value) => state.serialize_field("application_id", value)?,
+            None => state.skip_field("application_id")?,
+        }
+        state.serialize_field("author", &self.author)?;
+        state.serialize_field("channel_id", &self.channel_id)?;
+        state.serialize_field("content", &self.content)?;
+        state.serialize_field("flags", &self.flags)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("lobby_id", &self.lobby_id)?;
+        match &self.lobby_member {
+            Some(value) => state.serialize_field("lobby_member", value)?,
+            None => state.skip_field("lobby_member")?,
+        }
+        match &self.metadata {
+            Some(value) => state.serialize_field("metadata", value)?,
+            None => state.skip_field("metadata")?,
+        }
+        match &self.moderation_metadata {
+            Some(value) => state.serialize_field("moderation_metadata", value)?,
+            None => state.skip_field("moderation_metadata")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
 }
 impl<'de> serde_core::Deserialize<'de> for LobbyMessage {
     fn deserialize<D: serde_core::Deserializer<'de>>(
