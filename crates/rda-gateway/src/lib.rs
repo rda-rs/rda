@@ -23,3 +23,4 @@ pub mod dispatch;
 pub mod pipeline;
 pub mod rest;
 pub mod shard;
+pub mod waiter;

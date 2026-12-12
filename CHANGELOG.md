@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-gateway`: the waiter registry (`waiter`), where code waiting for a
+  gateway event or an interaction registers and is fed before any handler
+  lane. Waiters are indexed by message, channel, user, guild or custom ID,
+  registered at once, always have a timeout (at most 15 minutes), end on
+  drop, never block delivery (a full waiter ends with `Overflow`), run their
+  filters outside the lock and survive a panicking filter. Shared items reach
+  every matching waiter; exclusive items (interactions) one, or come back.
+  Total and per-user caps return `CapacityExceeded`.
+
 - `rda-gateway`: the interaction channel (`shard::interaction`). With
   `ShardOptions::interactions` set, the shard task routes `INTERACTION_CREATE`
   frames, recognized before parsing, to a count-bounded channel outside the
