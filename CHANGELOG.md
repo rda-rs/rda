@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-http`: `Route::recognize`, which maps a raw method and path to the
+  route of the Discord operation it targets (template, major parameter,
+  kind), so raw requests share the rate limit buckets of generated methods.
+
 - `rda-http`: request body types in `rda_http::api` (221 so far, such as
   `MessageCreateRequest`), with a `new` constructor for the required fields
   and setters for the rest; fields of edit requests that can be cleared use

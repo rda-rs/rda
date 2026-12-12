@@ -145,3 +145,31 @@ async fn edit_bodies_tell_cleared_fields_from_untouched_ones() {
     assert_eq!(seen[0].0, "PATCH");
     assert_eq!(seen[0].2.as_ref(), br#"{"icon":null,"name":"x"}"#);
 }
+
+#[tokio::test(start_paused = true)]
+async fn recognized_routes_match_generated_ones() {
+    use rda_http::route::{Method, Route, RouteKind};
+
+    let (http, _transport) = client(204, "");
+    let generated =
+        http.add_my_message_reaction(ChannelId::new(1).unwrap(), MessageId::new(2).unwrap(), "👍");
+    let recognized = Route::recognize(
+        Method::Put,
+        "/channels/1/messages/2/reactions/%F0%9F%91%8D/@me",
+    )
+    .unwrap();
+    assert_eq!(recognized.key(), generated.route().key());
+
+    let me = Route::recognize(Method::Get, "/users/@me?with_counts=true").unwrap();
+    assert_eq!(me.template(), "/users/@me");
+    let other = Route::recognize(Method::Get, "/users/80351110224678912").unwrap();
+    assert_eq!(other.template(), "/users/{user_id}");
+
+    let callback =
+        Route::recognize(Method::Post, "/interactions/5/aW50ZXJhY3Rpb24/callback").unwrap();
+    assert_eq!(callback.kind(), RouteKind::Interaction);
+
+    assert!(Route::recognize(Method::Get, "/no/such/route").is_none());
+    assert!(Route::recognize(Method::Get, "/channels//messages").is_none());
+    assert!(Route::recognize(Method::Get, "channels/1").is_none());
+}

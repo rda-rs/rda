@@ -151,6 +151,90 @@ impl Route {
         }
     }
 
+    /// Maps a raw request to the route of the Discord operation it targets,
+    /// for requests that do not come from a generated method (a REST proxy, a
+    /// mock server, a raw request).
+    ///
+    /// `path` is the part after the API base (`/channels/1/messages/2`); a
+    /// query string is ignored. Literal segments must match exactly and every
+    /// parameter segment must be non-empty; when several templates match, the
+    /// one with the most literal segments wins (`/users/@me` over
+    /// `/users/{user_id}`). The major parameter and the route kind are derived
+    /// as for generated methods, so a recognized request shares their rate
+    /// limit bucket.
+    ///
+    /// Returns `None` for an unknown path or method, and for a path with
+    /// empty, `.` or `..` segments.
+    ///
+    /// ```
+    /// use rda_http::route::{Major, Method, Route};
+    ///
+    /// let route = Route::recognize(Method::Delete, "/channels/7/messages/9").unwrap();
+    /// assert_eq!(route.template(), "/channels/{channel_id}/messages/{message_id}");
+    /// assert_eq!(route.major(), Major::Channel(7));
+    /// assert!(Route::recognize(Method::Get, "/channels/../users").is_none());
+    /// ```
+    pub fn recognize(method: Method, path: &str) -> Option<Self> {
+        let path = path.split_once('?').map_or(path, |(path, _)| path);
+        let segments: Vec<&str> = path.strip_prefix('/')?.split('/').collect();
+        if segments
+            .iter()
+            .any(|s| s.is_empty() || *s == "." || *s == "..")
+        {
+            return None;
+        }
+        let mut best: Option<(&'static str, usize)> = None;
+        for &(candidate, template) in crate::api::ROUTES {
+            if candidate != method {
+                continue;
+            }
+            let parts = template.trim_start_matches('/').split('/');
+            if parts.clone().count() != segments.len() {
+                continue;
+            }
+            let mut literals = 0;
+            let matches = parts.zip(&segments).all(|(part, segment)| {
+                if part.starts_with('{') {
+                    true
+                } else {
+                    literals += 1;
+                    part == *segment
+                }
+            });
+            if matches && best.is_none_or(|(_, most)| literals > most) {
+                best = Some((template, literals));
+            }
+        }
+        let (template, _) = best?;
+        let parameter = |name: &str| {
+            let wanted = format!("{{{name}}}");
+            template
+                .trim_start_matches('/')
+                .split('/')
+                .position(|part| part == wanted)
+                .map(|index| segments[index])
+        };
+        let id = |name: &str| parameter(name).and_then(|value| value.parse::<u64>().ok());
+        let interaction_token = parameter("interaction_token");
+        let major = if let Some(channel) = id("channel_id") {
+            Major::Channel(channel)
+        } else if let Some(guild) = id("guild_id") {
+            Major::Guild(guild)
+        } else if let Some(webhook) = id("webhook_id") {
+            Major::webhook(webhook, parameter("webhook_token"))
+        } else if let (Some(application), Some(token)) = (id("application_id"), interaction_token) {
+            Major::webhook(application, Some(token))
+        } else {
+            Major::None
+        };
+        let kind = if interaction_token.is_some() {
+            RouteKind::Interaction
+        } else {
+            RouteKind::Standard
+        };
+        Some(Self::new(method, template, major, kind, path.to_owned()))
+    }
+
     /// The HTTP method.
     pub fn method(&self) -> Method {
         self.key.method

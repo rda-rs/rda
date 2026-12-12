@@ -92,6 +92,15 @@ pub fn emit(
         builders.extend(builder);
     }
     let generated = methods.len();
+    let routes = spec
+        .operations
+        .iter()
+        .filter(|operation| operation.method != "GATEWAY")
+        .map(|operation| {
+            let method = format_ident!("{}", naming::pascal_case(&operation.method.to_lowercase()));
+            let template = &operation.path;
+            quote! { (crate::route::Method::#method, #template), }
+        });
     let json: Vec<TokenStream> = json_types
         .iter()
         .map(|ty| ty.parse().map_err(|e| format!("{ty}: {e}")))
@@ -107,6 +116,12 @@ pub fn emit(
                 }
             }
         )*
+
+        /// Every operation's method and path template, for
+        /// [`Route::recognize`](crate::route::Route::recognize).
+        pub(crate) static ROUTES: &[(crate::route::Method, &str)] = &[
+            #( #routes )*
+        ];
 
         impl crate::client::Http {
             #( #methods )*
