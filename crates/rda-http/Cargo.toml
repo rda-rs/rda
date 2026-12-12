@@ -16,6 +16,7 @@ rda-base = { workspace = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }
 bytes = { workspace = true }
+fastrand = { workspace = true }
 http = { workspace = true }
 
 # The HTTP client behind `ReqwestTransport`. Its types never appear in the

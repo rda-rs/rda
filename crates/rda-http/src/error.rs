@@ -1,0 +1,171 @@
+//! [`HttpError`]: why a REST request failed.
+
+use std::fmt;
+use std::time::Duration;
+
+use bytes::Bytes;
+
+use crate::transport::TransportError;
+
+/// The error body Discord sends with most 4xx responses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DiscordError {
+    /// Discord's JSON error code (for example 10003, "Unknown Channel"); 0
+    /// when the body had none.
+    pub code: u32,
+    /// Discord's error message.
+    pub message: String,
+}
+
+impl DiscordError {
+    /// Reads `code` and `message` from a JSON error body; `None` when the body
+    /// is not such an object.
+    // discord: discord-api-docs topics/opcodes-and-status-codes.mdx (JSON Error Codes)
+    pub fn parse(body: &[u8]) -> Option<Self> {
+        use rda_model::json::FromJson as _;
+        use rda_model::raw::RawValue;
+
+        let mut buffer = body.to_vec();
+        let value = RawValue::from_json(&mut buffer).ok()?;
+        let code = value
+            .get("code")
+            .and_then(RawValue::as_i64)
+            .and_then(|code| u32::try_from(code).ok());
+        let message = value
+            .get("message")
+            .and_then(RawValue::as_str)
+            .map(str::to_owned);
+        if code.is_none() && message.is_none() {
+            return None;
+        }
+        Some(Self {
+            code: code.unwrap_or(0),
+            message: message.unwrap_or_default(),
+        })
+    }
+}
+
+/// Why a REST request failed.
+///
+/// Every variant names the route by its template only; tokens in the path
+/// never reach an error.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum HttpError {
+    /// The request would have waited longer than its `max_wait` for the rate
+    /// limit, or kept hitting 429s.
+    RateLimited {
+        /// The route, as `METHOD /template`.
+        route: String,
+        /// When the request could go.
+        retry_after: Duration,
+    },
+    /// Cloudflare is blocking this IP after too many invalid requests; nothing
+    /// but interaction responses should be sent until `retry_after` has passed.
+    CloudflareBan {
+        /// How long the block lasts.
+        retry_after: Duration,
+    },
+    /// The rate limiter is not running (the client is shutting down).
+    RateLimiterUnavailable,
+    /// The request could not be exchanged with Discord.
+    Transport {
+        /// The route, as `METHOD /template`.
+        route: String,
+        /// The underlying failure.
+        source: TransportError,
+    },
+    /// Discord answered with an error status.
+    Status {
+        /// The route, as `METHOD /template`.
+        route: String,
+        /// The HTTP status code.
+        status: u16,
+        /// Discord's error code and message, if the body had them.
+        error: Option<DiscordError>,
+        /// The raw response body.
+        body: Bytes,
+    },
+}
+
+impl HttpError {
+    /// The HTTP status of a [`Status`](Self::Status) error.
+    pub fn status(&self) -> Option<u16> {
+        match self {
+            Self::Status { status, .. } => Some(*status),
+            _ => None,
+        }
+    }
+
+    /// Discord's JSON error code, if Discord sent one.
+    pub fn code(&self) -> Option<u32> {
+        match self {
+            Self::Status {
+                error: Some(error), ..
+            } => Some(error.code),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for HttpError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::RateLimited { route, retry_after } => {
+                write!(
+                    f,
+                    "{route} is rate limited for another {retry_after:?}; retry later"
+                )
+            }
+            Self::CloudflareBan { retry_after } => write!(
+                f,
+                "Cloudflare blocked this IP for {retry_after:?} after too many invalid requests \
+                 (401, 403 or 429); fix the failing requests before sending more"
+            ),
+            Self::RateLimiterUnavailable => {
+                f.write_str("the REST client is shutting down; the request was not sent")
+            }
+            Self::Transport { route, source } => write!(f, "{route}: {source}"),
+            Self::Status {
+                route,
+                status,
+                error: Some(error),
+                ..
+            } => {
+                write!(
+                    f,
+                    "{route} failed with HTTP {status}: {} (code {})",
+                    error.message, error.code
+                )
+            }
+            Self::Status { route, status, .. } => write!(f, "{route} failed with HTTP {status}"),
+        }
+    }
+}
+
+impl std::error::Error for HttpError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Transport { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discord_error_bodies_are_read_best_effort() {
+        let error =
+            DiscordError::parse(br#"{"message": "Unknown Channel", "code": 10003}"#).unwrap();
+        assert_eq!(
+            (error.code, error.message.as_str()),
+            (10003, "Unknown Channel")
+        );
+        assert_eq!(DiscordError::parse(b"<html>"), None);
+        assert_eq!(DiscordError::parse(b"{}"), None);
+    }
+}

@@ -32,6 +32,7 @@ bitflags = "2.13.2"
 bytes = "1.12.2"
 compact_str = { version = "0.10.0", default-features = false, features = ["std"] }
 pin-project-lite = "0.2.19"
+fastrand = "2.5.0"
 http = "1.6.0"
 js-sys = "0.3.107"
 prettyplease = "0.3.0"

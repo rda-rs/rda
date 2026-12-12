@@ -1,0 +1,195 @@
+//! The Http client against a scripted in-memory transport.
+
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use bytes::Bytes;
+use rda_base::rt::BoxFuture;
+use rda_base::time::{Clock, Wall, secs};
+use rda_http::client::{Body, Http};
+use rda_http::error::HttpError;
+use rda_http::route::{Major, Method, Route, RouteKind};
+use rda_http::transport::{Transport, TransportError, TransportErrorKind};
+use rda_model::secret::Token;
+use rda_rt::test::TestClock;
+use rda_rt::tokio::{TaskTracker, TokioRuntime};
+
+type Reply = Result<http::Response<Bytes>, TransportError>;
+
+/// Answers requests from a script and records what it was sent.
+#[derive(Default)]
+struct Script {
+    replies: Mutex<VecDeque<Reply>>,
+    seen: Mutex<Vec<http::Request<Bytes>>>,
+}
+
+impl Script {
+    fn new(replies: impl IntoIterator<Item = Reply>) -> Arc<Self> {
+        Arc::new(Self {
+            replies: Mutex::new(replies.into_iter().collect()),
+            seen: Mutex::default(),
+        })
+    }
+}
+
+impl Transport for Script {
+    fn send(&self, request: http::Request<Bytes>) -> BoxFuture<'static, Reply> {
+        self.seen.lock().unwrap().push(request);
+        let reply = self
+            .replies
+            .lock()
+            .unwrap()
+            .pop_front()
+            .expect("an unscripted request");
+        Box::pin(async move { reply })
+    }
+}
+
+fn response(status: u16, headers: &[(&str, &str)], body: &'static str) -> Reply {
+    let mut builder = http::Response::builder().status(status);
+    for (name, value) in headers {
+        builder = builder.header(*name, *value);
+    }
+    Ok(builder.body(Bytes::from_static(body.as_bytes())).unwrap())
+}
+
+fn client(script: &Arc<Script>) -> (Http, TestClock) {
+    let clock = TestClock::new(Wall::from_unix_millis(0));
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .base_url("https://discord.test/api/v10/")
+        .transport(script.clone())
+        .build(&runtime, Arc::new(clock.clone()))
+        .unwrap();
+    (http, clock)
+}
+
+fn route(method: Method, kind: RouteKind) -> Route {
+    Route::new(
+        method,
+        "/channels/{channel_id}/messages",
+        Major::Channel(1),
+        kind,
+        "/channels/1/messages".to_owned(),
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn requests_carry_url_authorization_and_user_agent() {
+    let script = Script::new([response(200, &[], r#"{"id": 7}"#), response(204, &[], "")]);
+    let (http, _clock) = client(&script);
+    let reply = http
+        .request(
+            &route(Method::Post, RouteKind::Standard),
+            Some(Body::json(&b"{}"[..])),
+            secs(1),
+        )
+        .await
+        .unwrap();
+    let value = reply.model::<rda_model::raw::RawValue>().unwrap();
+    assert_eq!(value.get("id").and_then(|id| id.as_i64()), Some(7));
+    http.request(&route(Method::Get, RouteKind::Webhook), None, secs(1))
+        .await
+        .unwrap();
+    let seen = script.seen.lock().unwrap();
+    assert_eq!(
+        seen[0].uri(),
+        "https://discord.test/api/v10/channels/1/messages"
+    );
+    assert_eq!(seen[0].headers()["authorization"], "Bot abc.def");
+    assert!(seen[0].headers()["authorization"].is_sensitive());
+    assert_eq!(seen[0].headers()["content-type"], "application/json");
+    assert!(
+        seen[0].headers()["user-agent"]
+            .to_str()
+            .unwrap()
+            .starts_with("DiscordBot (")
+    );
+    assert!(
+        !seen[1].headers().contains_key("authorization"),
+        "webhook routes carry no bot token"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_bucket_429_is_retried_after_its_wait() {
+    let limited = [
+        ("x-ratelimit-bucket", "abc"),
+        ("x-ratelimit-limit", "5"),
+        ("x-ratelimit-remaining", "0"),
+        ("x-ratelimit-reset-after", "2"),
+        ("via", "1.1 google"),
+    ];
+    let script = Script::new([
+        response(429, &limited, r#"{"retry_after": 2}"#),
+        response(200, &[], "{}"),
+    ]);
+    let (http, clock) = client(&script);
+    let start = clock.mono();
+    http.request(&route(Method::Post, RouteKind::Standard), None, secs(5))
+        .await
+        .unwrap();
+    assert_eq!(clock.mono() - start, secs(2));
+    assert_eq!(script.seen.lock().unwrap().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn server_errors_are_retried_only_for_idempotent_methods() {
+    let script = Script::new([
+        response(502, &[], ""),
+        response(200, &[], "{}"),
+        response(502, &[], ""),
+    ]);
+    let (http, _clock) = client(&script);
+    http.request(&route(Method::Get, RouteKind::Standard), None, secs(1))
+        .await
+        .unwrap();
+    let error = http
+        .request(&route(Method::Post, RouteKind::Standard), None, secs(1))
+        .await
+        .unwrap_err();
+    assert_eq!(error.status(), Some(502));
+}
+
+#[tokio::test(start_paused = true)]
+async fn connection_errors_are_retried_for_idempotent_methods() {
+    let failed = || Err(TransportError::new(TransportErrorKind::Connect, None));
+    let script = Script::new([failed(), failed(), failed()]);
+    let (http, _clock) = client(&script);
+    let error = http
+        .request(&route(Method::Delete, RouteKind::Standard), None, secs(1))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, HttpError::Transport { .. }), "{error}");
+    assert_eq!(
+        script.seen.lock().unwrap().len(),
+        3,
+        "three attempts in all"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn cloudflare_bans_and_discord_errors_are_reported() {
+    let script = Script::new([
+        response(429, &[("cf-ray", "1"), ("retry-after", "600")], "<html>"),
+        response(404, &[], r#"{"message": "Unknown Channel", "code": 10003}"#),
+    ]);
+    let (http, _clock) = client(&script);
+    let ban = http
+        .request(&route(Method::Get, RouteKind::Standard), None, secs(1))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(ban, HttpError::CloudflareBan { retry_after } if retry_after == Duration::from_secs(600))
+    );
+    let missing = http
+        .request(&route(Method::Get, RouteKind::Standard), None, secs(1))
+        .await
+        .unwrap_err();
+    assert_eq!((missing.status(), missing.code()), (Some(404), Some(10003)));
+    assert_eq!(
+        missing.to_string(),
+        "GET /channels/{channel_id}/messages failed with HTTP 404: Unknown Channel (code 10003)"
+    );
+}

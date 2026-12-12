@@ -3,6 +3,8 @@
 //!
 //! This crate is in early development. Available so far:
 //!
+//! - [`client`]: [`Http`](client::Http), the bot's REST client.
+//! - [`error`](mod@error): the [`HttpError`](error::HttpError) type.
 //! - [`route`]: [`Route`](route::Route), the method, template, major parameter
 //!   and secret path of one request.
 //! - [`ratelimit`]: the [`RateLimiter`](ratelimit::RateLimiter), rate limit
@@ -10,6 +12,8 @@
 //! - [`transport`]: [`Transport`](transport::Transport), the layer that sends
 //!   one request, and the default `ReqwestTransport`.
 
+pub mod client;
+pub mod error;
 pub mod ratelimit;
 pub mod route;
 mod sync;

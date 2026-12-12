@@ -25,6 +25,11 @@ All crates in the workspace share one version and one changelog.
   - It applies the global limit (50/s by default) and releases waiters in order, with one timer per route.
   - A request that would wait longer than its `max_wait` fails with `RateLimited`. A request dropped before its turn gives its slot back.
   - It runs on any `Runtime` and `Clock`.
+- `rda-http`: `client::Http`, the bot's REST client.
+  - Every request gets a rate limiter permit, and the bot token as a sensitive header on ordinary routes.
+  - 429s are retried after their wait, up to three attempts; a Cloudflare ban fails at once.
+  - Network errors and 5xx responses are retried with jittered backoff, for idempotent methods only.
+  - Responses stay raw until `model::<T>()` parses them. `error::HttpError` carries Discord's error code and message.
 - `rda-http`: the `transport::Transport` trait, the layer that sends one request.
 - `rda-http`: `ReqwestTransport`, the default transport.
   - HTTP/2 over rustls with the platform certificate verifier, and pooled connections.
