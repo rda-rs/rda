@@ -69,6 +69,16 @@ pub enum HttpError {
     },
     /// The rate limiter is not running (the client is shutting down).
     RateLimiterUnavailable,
+    /// Discord rejected the bot token (a 401, confirmed by `GET /users/@me`).
+    /// No further requests are sent; the bot must stop and get a valid token.
+    Unauthorized,
+    /// So many requests failed with 401, 403 or 429 in the last ten minutes
+    /// that only interaction responses are sent, to stay clear of a
+    /// Cloudflare ban.
+    InvalidRequestBrake {
+        /// Invalid requests in the last ten minutes.
+        count: u32,
+    },
     /// The request could not be exchanged with Discord.
     Transport {
         /// The route, as `METHOD /template`.
@@ -126,6 +136,14 @@ impl fmt::Display for HttpError {
             Self::RateLimiterUnavailable => {
                 f.write_str("the REST client is shutting down; the request was not sent")
             }
+            Self::Unauthorized => f.write_str(
+                "Discord rejected the bot token; reset it in the Developer Portal and restart the bot",
+            ),
+            Self::InvalidRequestBrake { count } => write!(
+                f,
+                "{count} requests failed with 401, 403 or 429 in the last ten minutes; \
+                 only interaction responses are sent until that drops, to avoid a Cloudflare ban"
+            ),
             Self::Transport { route, source } => write!(f, "{route}: {source}"),
             Self::Status {
                 route,

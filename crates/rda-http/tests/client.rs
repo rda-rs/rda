@@ -193,3 +193,73 @@ async fn cloudflare_bans_and_discord_errors_are_reported() {
         "GET /channels/{channel_id}/messages failed with HTTP 404: Unknown Channel (code 10003)"
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_401_confirmed_by_users_me_stops_all_bot_requests() {
+    let script = Script::new([
+        response(401, &[], r#"{"message": "401: Unauthorized", "code": 0}"#),
+        response(401, &[], ""),
+    ]);
+    let (http, _clock) = client(&script);
+    let error = http
+        .request(&route(Method::Get, RouteKind::Standard), None, secs(1))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, HttpError::Unauthorized), "{error}");
+    let again = http
+        .request(&route(Method::Get, RouteKind::Standard), None, secs(1))
+        .await
+        .unwrap_err();
+    assert!(matches!(again, HttpError::Unauthorized));
+    let seen = script.seen.lock().unwrap();
+    assert_eq!(seen.len(), 2, "the later request was not sent");
+    assert_eq!(seen[1].uri().path(), "/api/v10/users/@me");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_401_on_one_route_with_a_working_token_fails_only_that_request() {
+    let script = Script::new([
+        response(401, &[], ""),
+        response(200, &[], "{}"),
+        response(200, &[], "{}"),
+    ]);
+    let (http, _clock) = client(&script);
+    let error = http
+        .request(&route(Method::Get, RouteKind::Standard), None, secs(1))
+        .await
+        .unwrap_err();
+    assert_eq!(error.status(), Some(401));
+    http.request(&route(Method::Get, RouteKind::Standard), None, secs(1))
+        .await
+        .unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_brake_stops_requests_near_the_invalid_request_limit() {
+    let script = Script::new(
+        (0..19).map(|_| response(403, &[], r#"{"message": "Missing Access", "code": 50001}"#)),
+    );
+    let clock = TestClock::new(Wall::from_unix_millis(0));
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(script.clone())
+        .invalid_request_limit(20)
+        .build(&runtime, Arc::new(clock.clone()))
+        .unwrap();
+    for _ in 0..19 {
+        let error = http
+            .request(&route(Method::Get, RouteKind::Standard), None, secs(1))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), Some(50001));
+    }
+    let braked = http
+        .request(&route(Method::Get, RouteKind::Standard), None, secs(1))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(braked, HttpError::InvalidRequestBrake { count: 19 }),
+        "{braked}"
+    );
+    assert_eq!(http.brake_level(), rda_http::ratelimit::BrakeLevel::Brake);
+}

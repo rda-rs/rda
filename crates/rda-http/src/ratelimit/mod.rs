@@ -1,9 +1,12 @@
 //! Rate limiting: the [`RateLimiter`] task, Discord's headers and 429
-//! classification. The invalid request brakes and 401 verification follow.
+//! classification, and the invalid request brakes.
 
 mod actor;
+mod brakes;
 mod headers;
 mod state;
 
 pub use actor::{AcquireError, DEFAULT_GLOBAL_PER_SECOND, Permit, RateLimiter};
+pub(crate) use brakes::InvalidRequests;
+pub use brakes::{BrakeLevel, INVALID_REQUEST_LIMIT};
 pub use headers::{RateLimitHeaders, Scope, TooMany, TooManyKind, classify_429};

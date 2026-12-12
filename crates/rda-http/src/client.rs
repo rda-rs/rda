@@ -1,7 +1,10 @@
 //! [`Http`]: the bot's REST client.
 
 use std::fmt;
-use std::sync::Arc;
+use std::future::poll_fn;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::Poll;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -13,10 +16,11 @@ use rda_model::secret::Token;
 
 use crate::error::{DiscordError, HttpError};
 use crate::ratelimit::{
-    AcquireError, DEFAULT_GLOBAL_PER_SECOND, RateLimitHeaders, RateLimiter, TooManyKind,
-    classify_429,
+    AcquireError, BrakeLevel, DEFAULT_GLOBAL_PER_SECOND, INVALID_REQUEST_LIMIT, InvalidRequests,
+    RateLimitHeaders, RateLimiter, TooManyKind, classify_429,
 };
-use crate::route::{Route, RouteKind};
+use crate::route::{Major, Method, Route, RouteKind};
+use crate::sync::{Sender, oneshot};
 use crate::transport::{Transport, TransportError, TransportErrorKind};
 
 /// The Discord API version this client speaks.
@@ -31,6 +35,23 @@ const MAX_ATTEMPTS: u32 = 3;
 
 /// The first retry backoff; it doubles with each further retry.
 const BASE_BACKOFF: Duration = Duration::from_millis(500);
+
+/// How long requests are held while a 401 is being verified.
+const VERIFY_HOLD: Duration = Duration::from_secs(2);
+
+/// Whether the bot token is known to work.
+enum Auth {
+    Valid,
+    /// A 401 is being checked; these wait for the answer.
+    Verifying(Vec<Sender<bool>>),
+    Invalid,
+}
+
+/// Token state and the invalid request counter.
+struct Guard {
+    auth: Auth,
+    invalid: InvalidRequests,
+}
 
 /// A request body with its content type.
 #[derive(Clone, Debug)]
@@ -94,9 +115,18 @@ pub struct HttpBuilder {
     global_per_second: u32,
     transport: Option<Arc<dyn Transport>>,
     user_agent_suffix: Option<String>,
+    invalid_request_limit: u32,
 }
 
 impl HttpBuilder {
+    /// Lowers the number of invalid requests (401, 403, 429) per ten minutes
+    /// the brakes allow, from Discord's 10,000. Use it when several processes
+    /// share one IP address, giving each its share.
+    pub fn invalid_request_limit(mut self, limit: u32) -> Self {
+        self.invalid_request_limit = limit.min(INVALID_REQUEST_LIMIT);
+        self
+    }
+
     /// Sends requests to `url` instead of Discord, for example a REST proxy.
     /// Give it without a trailing slash, including the API version path.
     pub fn base_url(mut self, url: impl Into<String>) -> Self {
@@ -166,6 +196,10 @@ impl HttpBuilder {
             transport,
             limiter,
             clock,
+            guard: Mutex::new(Guard {
+                auth: Auth::Valid,
+                invalid: InvalidRequests::new(self.invalid_request_limit),
+            }),
         };
         Ok((Http(Arc::new(inner)), task))
     }
@@ -193,6 +227,7 @@ struct Inner {
     transport: Arc<dyn Transport>,
     limiter: RateLimiter,
     clock: Arc<dyn Clock>,
+    guard: Mutex<Guard>,
 }
 
 /// The bot's REST client: authorization, rate limits and retries for every
@@ -206,6 +241,15 @@ struct Inner {
 ///   three attempts in all; a Cloudflare ban fails at once.
 /// - Network errors and 5xx responses are retried only for idempotent methods
 ///   (`GET`, `PUT`, `DELETE`), with jittered exponential backoff.
+/// - 401, 403 and 429 responses (except shared 429s) are counted over ten
+///   minutes. At 95 % of Discord's limit of 10,000 only interaction routes are
+///   sent ([`HttpError::InvalidRequestBrake`]), so the bot never gets its IP
+///   banned by Cloudflare.
+/// - A 401 on a bot-token route does not stop the bot at once: requests are
+///   held up to two seconds while `GET /users/@me` checks the token. If that
+///   fails too, the token is invalid and every later request fails with
+///   [`HttpError::Unauthorized`] without being sent; otherwise only the one
+///   request fails.
 #[derive(Clone)]
 pub struct Http(Arc<Inner>);
 
@@ -218,6 +262,7 @@ impl Http {
             global_per_second: DEFAULT_GLOBAL_PER_SECOND,
             transport: None,
             user_agent_suffix: None,
+            invalid_request_limit: INVALID_REQUEST_LIMIT,
         }
     }
 
@@ -239,6 +284,7 @@ impl Http {
         let mut attempt = 0;
         loop {
             attempt += 1;
+            inner.admit(route).await?;
             let permit =
                 inner
                     .limiter
@@ -277,6 +323,9 @@ impl Http {
             let status = parts.status.as_u16();
             if status == 429 {
                 let too_many = classify_429(lookup, &bytes);
+                if too_many.is_invalid_request() {
+                    inner.record_invalid();
+                }
                 permit.complete(headers, Some(too_many));
                 if too_many.kind == TooManyKind::Cloudflare {
                     return Err(HttpError::CloudflareBan {
@@ -292,6 +341,12 @@ impl Http {
                 });
             }
             permit.complete(headers, None);
+            if status == 401 || status == 403 {
+                inner.record_invalid();
+            }
+            if status == 401 && route.kind() == RouteKind::Standard && !inner.verify().await {
+                return Err(HttpError::Unauthorized);
+            }
             if parts.status.is_success() {
                 return Ok(RawResponse {
                     status,
@@ -311,9 +366,135 @@ impl Http {
             });
         }
     }
+
+    /// How close the client is to Discord's invalid request limit.
+    pub fn brake_level(&self) -> BrakeLevel {
+        let now = self.0.clock.mono();
+        self.0.lock().invalid.level(now)
+    }
 }
 
 impl Inner {
+    fn lock(&self) -> MutexGuard<'_, Guard> {
+        // Updates are single assignments; a poisoned lock holds consistent state.
+        self.guard.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn record_invalid(&self) {
+        let now = self.clock.mono();
+        self.lock().invalid.record(now);
+    }
+
+    /// Fails requests that must not be sent: all of them once the token is
+    /// invalid, and non-interaction ones under the brake. Holds requests while
+    /// a 401 is verified.
+    async fn admit(&self, route: &Route) -> Result<(), HttpError> {
+        let now = self.clock.mono();
+        let waiting = {
+            let mut guard = self.lock();
+            if route.kind() != RouteKind::Interaction
+                && guard.invalid.level(now) == BrakeLevel::Brake
+            {
+                return Err(HttpError::InvalidRequestBrake {
+                    count: guard.invalid.count(now),
+                });
+            }
+            match &mut guard.auth {
+                Auth::Invalid if route.kind() == RouteKind::Standard => {
+                    return Err(HttpError::Unauthorized);
+                }
+                Auth::Verifying(waiters) if route.kind() == RouteKind::Standard => {
+                    let (sender, receiver) = oneshot();
+                    waiters.push(sender);
+                    Some(receiver)
+                }
+                _ => None,
+            }
+        };
+        if let Some(mut receiver) = waiting {
+            let mut hold = self.clock.sleep(VERIFY_HOLD);
+            let verdict = poll_fn(|cx| {
+                if let Poll::Ready(verdict) = Pin::new(&mut receiver).poll(cx) {
+                    return Poll::Ready(verdict);
+                }
+                Pin::new(&mut hold).poll(cx).map(|()| Some(true))
+            })
+            .await;
+            if verdict == Some(false) {
+                return Err(HttpError::Unauthorized);
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks the token after a 401 with `GET /users/@me`, once for all
+    /// concurrent callers. Returns whether the token works.
+    async fn verify(&self) -> bool {
+        let receiver = {
+            let mut guard = self.lock();
+            match &mut guard.auth {
+                Auth::Invalid => return false,
+                Auth::Verifying(waiters) => {
+                    let (sender, receiver) = oneshot();
+                    waiters.push(sender);
+                    Some(receiver)
+                }
+                Auth::Valid => {
+                    guard.auth = Auth::Verifying(Vec::new());
+                    None
+                }
+            }
+        };
+        if let Some(receiver) = receiver {
+            return receiver.await.unwrap_or(true);
+        }
+        let me = Route::new(
+            Method::Get,
+            "/users/@me",
+            Major::None,
+            RouteKind::Standard,
+            "/users/@me".to_owned(),
+        );
+        // Only a second 401 proves the token invalid; anything inconclusive
+        // (a network error, a 5xx) keeps it.
+        let valid = self.send_once(&me).await != Some(401);
+        let waiters = {
+            let mut guard = self.lock();
+            let previous = std::mem::replace(
+                &mut guard.auth,
+                if valid { Auth::Valid } else { Auth::Invalid },
+            );
+            match previous {
+                Auth::Verifying(waiters) => waiters,
+                _ => Vec::new(),
+            }
+        };
+        for waiter in waiters {
+            let _ = waiter.send(valid);
+        }
+        valid
+    }
+
+    /// Sends `route` once, without retries or verification, and returns the
+    /// status (`None` when no response arrived).
+    async fn send_once(&self, route: &Route) -> Option<u16> {
+        let permit = self.limiter.acquire(route, VERIFY_HOLD).await.ok()?;
+        let request = self.build(route, None).ok()?;
+        let response = self.transport.send(request).await.ok()?;
+        let lookup = |name: &str| {
+            response
+                .headers()
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+        };
+        permit.complete(RateLimitHeaders::parse(lookup), None);
+        let status = response.status().as_u16();
+        if status == 401 || status == 403 {
+            self.record_invalid();
+        }
+        Some(status)
+    }
+
     fn build(&self, route: &Route, body: Option<&Body>) -> Result<http::Request<Bytes>, HttpError> {
         let url = format!("{}{}", self.base_url, route.path());
         let mut request = http::Request::builder()

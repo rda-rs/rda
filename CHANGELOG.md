@@ -25,6 +25,13 @@ All crates in the workspace share one version and one changelog.
   - It applies the global limit (50/s by default) and releases waiters in order, with one timer per route.
   - A request that would wait longer than its `max_wait` fails with `RateLimited`. A request dropped before its turn gives its slot back.
   - It runs on any `Runtime` and `Clock`.
+- `rda-http`: invalid request brakes.
+  - `Http` counts 401, 403 and non-shared 429 responses over ten minutes.
+  - At 95 % of Discord's limit of 10,000 it sends only interaction responses (`HttpError::InvalidRequestBrake`).
+  - `brake_level()` reports the current level; `invalid_request_limit` lowers the limit for processes that share an IP.
+- `rda-http`: 401 verification. A 401 on a bot-token route is checked with `GET /users/@me` while other requests wait up to 2 s.
+  - Only a confirmed invalid token stops further requests (`HttpError::Unauthorized`).
+  - Otherwise just that request fails.
 - `rda-http`: `client::Http`, the bot's REST client.
   - Every request gets a rate limiter permit, and the bot token as a sensitive header on ordinary routes.
   - 429s are retried after their wait, up to three attempts; a Cloudflare ban fails at once.
