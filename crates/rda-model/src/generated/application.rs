@@ -963,6 +963,254 @@ impl<'de> serde_core::Deserialize<'de> for MetadataItemType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+/// Discord's `OAuth2Scopes` values.
+///
+/// Values this version of RDA does not know are kept in
+/// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum OAuth2Scope {
+    /// Allows /users/@me without email.
+    ///
+    /// Discord value: `"identify"`.
+    Identify,
+    /// Enables /users/@me to return an email.
+    ///
+    /// Discord value: `"email"`.
+    Email,
+    /// Allows /users/@me/connections to return linked third-party accounts.
+    ///
+    /// Discord value: `"connections"`.
+    Connections,
+    /// Allows /users/@me/guilds to return basic information about all of a user's guilds.
+    ///
+    /// Discord value: `"guilds"`.
+    Guilds,
+    /// Allows /guilds/{guild.id}/members/{user.id} to be used for joining users to a guild.
+    ///
+    /// Discord value: `"guilds.join"`.
+    GuildsJoin,
+    /// Allows /users/@me/guilds/{guild.id}/member to return a user's member information in a guild.
+    ///
+    /// Discord value: `"guilds.members.read"`.
+    GuildsMembersRead,
+    /// Allows your app to join users to a group dm.
+    ///
+    /// Discord value: `"gdm.join"`.
+    GdmJoin,
+    /// For oauth2 bots, this puts the bot in the user's selected guild by default.
+    ///
+    /// Discord value: `"bot"`.
+    Bot,
+    /// For local rpc server access, this allows you to control a user's local Discord client - requires Discord approval.
+    ///
+    /// Discord value: `"rpc"`.
+    Rpc,
+    /// For local rpc server access, this allows you to receive notifications pushed out to the user - requires Discord approval.
+    ///
+    /// Discord value: `"rpc.notifications.read"`.
+    RpcNotificationsRead,
+    /// For local rpc server access, this allows you to read a user's voice settings and listen for voice events - requires Discord approval.
+    ///
+    /// Discord value: `"rpc.voice.read"`.
+    RpcVoiceRead,
+    /// For local rpc server access, this allows you to update a user's voice settings - requires Discord approval.
+    ///
+    /// Discord value: `"rpc.voice.write"`.
+    RpcVoiceWrite,
+    /// For local rpc server access, this allows you to read a user's video status - requires Discord approval.
+    ///
+    /// Discord value: `"rpc.video.read"`.
+    RpcVideoRead,
+    /// For local rpc server access, this allows you to update a user's video settings - requires Discord approval.
+    ///
+    /// Discord value: `"rpc.video.write"`.
+    RpcVideoWrite,
+    /// For local rpc server access, this allows you to read a user's screenshare status- requires Discord approval.
+    ///
+    /// Discord value: `"rpc.screenshare.read"`.
+    RpcScreenshareRead,
+    /// For local rpc server access, this allows you to update a user's screenshare settings- requires Discord approval.
+    ///
+    /// Discord value: `"rpc.screenshare.write"`.
+    RpcScreenshareWrite,
+    /// For local rpc server access, this allows you to update a user's activity - requires Discord approval.
+    ///
+    /// Discord value: `"rpc.activities.write"`.
+    RpcActivitiesWrite,
+    /// This generates a webhook that is returned in the oauth token response for authorization code grants.
+    ///
+    /// Discord value: `"webhook.incoming"`.
+    WebhookIncoming,
+    /// For local rpc server api access, this allows you to read messages from all client channels (otherwise restricted to channels/guilds your app creates).
+    ///
+    /// Discord value: `"messages.read"`.
+    MessagesRead,
+    /// Allows your app to upload/update builds for a user's applications - requires Discord approval.
+    ///
+    /// Discord value: `"applications.builds.upload"`.
+    ApplicationsBuildsUpload,
+    /// Allows your app to read build data for a user's applications.
+    ///
+    /// Discord value: `"applications.builds.read"`.
+    ApplicationsBuildsRead,
+    /// Allows your app to use commands in a guild.
+    ///
+    /// Discord value: `"applications.commands"`.
+    ApplicationsCommands,
+    /// Allows your app to update permissions for its commands in a guild a user has permissions to.
+    ///
+    /// Discord value: `"applications.commands.permissions.update"`.
+    ApplicationsCommandsPermissionsUpdate,
+    /// Allows your app to update its commands using a Bearer token - client credentials grant only.
+    ///
+    /// Discord value: `"applications.commands.update"`.
+    ApplicationsCommandsUpdate,
+    /// Allows your app to read and update store data (SKUs, store listings, achievements, etc.) for a user's applications.
+    ///
+    /// Discord value: `"applications.store.update"`.
+    ApplicationsStoreUpdate,
+    /// Allows your app to read entitlements for a user's applications.
+    ///
+    /// Discord value: `"applications.entitlements"`.
+    ApplicationsEntitlements,
+    /// Allows your app to fetch data from a user's "Now Playing/Recently Played" list - requires Discord approval.
+    ///
+    /// Discord value: `"activities.read"`.
+    ActivitiesRead,
+    /// Allows your app to update a user's activity - requires Discord approval (NOT REQUIRED FOR GAMESDK ACTIVITY MANAGER).
+    ///
+    /// Discord value: `"activities.write"`.
+    ActivitiesWrite,
+    /// Allows your app to send activity invites - requires Discord approval (NOT REQUIRED FOR GAMESDK ACTIVITY MANAGER).
+    ///
+    /// Discord value: `"activities.invites.write"`.
+    ActivitiesInvitesWrite,
+    /// Allows your app to know a user's friends and implicit relationships - requires Discord approval.
+    ///
+    /// Discord value: `"relationships.read"`.
+    RelationshipsRead,
+    /// Allows your app to connect to voice on user's behalf and see all the voice members - requires Discord approval.
+    ///
+    /// Discord value: `"voice"`.
+    Voice,
+    /// Allows your app to see information about the user's DMs and group DMs - requires Discord approval.
+    ///
+    /// Discord value: `"dm_channels.read"`.
+    DmChannelsRead,
+    /// Allows your app to update a user's connection and metadata for the app.
+    ///
+    /// Discord value: `"role_connections.write"`.
+    RoleConnectionsWrite,
+    /// For OpenID Connect, this allows your app to receive user id and basic profile information.
+    ///
+    /// Discord value: `"openid"`.
+    Openid,
+    /// A value this version of RDA does not know.
+    Unknown(UnknownValue<Str>),
+}
+impl OAuth2Scope {
+    /// The raw value Discord uses for this variant.
+    pub fn value(&self) -> &str {
+        match self {
+            Self::Identify => "identify",
+            Self::Email => "email",
+            Self::Connections => "connections",
+            Self::Guilds => "guilds",
+            Self::GuildsJoin => "guilds.join",
+            Self::GuildsMembersRead => "guilds.members.read",
+            Self::GdmJoin => "gdm.join",
+            Self::Bot => "bot",
+            Self::Rpc => "rpc",
+            Self::RpcNotificationsRead => "rpc.notifications.read",
+            Self::RpcVoiceRead => "rpc.voice.read",
+            Self::RpcVoiceWrite => "rpc.voice.write",
+            Self::RpcVideoRead => "rpc.video.read",
+            Self::RpcVideoWrite => "rpc.video.write",
+            Self::RpcScreenshareRead => "rpc.screenshare.read",
+            Self::RpcScreenshareWrite => "rpc.screenshare.write",
+            Self::RpcActivitiesWrite => "rpc.activities.write",
+            Self::WebhookIncoming => "webhook.incoming",
+            Self::MessagesRead => "messages.read",
+            Self::ApplicationsBuildsUpload => "applications.builds.upload",
+            Self::ApplicationsBuildsRead => "applications.builds.read",
+            Self::ApplicationsCommands => "applications.commands",
+            Self::ApplicationsCommandsPermissionsUpdate => {
+                "applications.commands.permissions.update"
+            }
+            Self::ApplicationsCommandsUpdate => "applications.commands.update",
+            Self::ApplicationsStoreUpdate => "applications.store.update",
+            Self::ApplicationsEntitlements => "applications.entitlements",
+            Self::ActivitiesRead => "activities.read",
+            Self::ActivitiesWrite => "activities.write",
+            Self::ActivitiesInvitesWrite => "activities.invites.write",
+            Self::RelationshipsRead => "relationships.read",
+            Self::Voice => "voice",
+            Self::DmChannelsRead => "dm_channels.read",
+            Self::RoleConnectionsWrite => "role_connections.write",
+            Self::Openid => "openid",
+            Self::Unknown(value) => value.get(),
+        }
+    }
+    /// The variant for a raw value; unknown values become
+    /// [`Unknown`](Self::Unknown).
+    pub fn from_value(value: &str) -> Self {
+        match value {
+            "identify" => Self::Identify,
+            "email" => Self::Email,
+            "connections" => Self::Connections,
+            "guilds" => Self::Guilds,
+            "guilds.join" => Self::GuildsJoin,
+            "guilds.members.read" => Self::GuildsMembersRead,
+            "gdm.join" => Self::GdmJoin,
+            "bot" => Self::Bot,
+            "rpc" => Self::Rpc,
+            "rpc.notifications.read" => Self::RpcNotificationsRead,
+            "rpc.voice.read" => Self::RpcVoiceRead,
+            "rpc.voice.write" => Self::RpcVoiceWrite,
+            "rpc.video.read" => Self::RpcVideoRead,
+            "rpc.video.write" => Self::RpcVideoWrite,
+            "rpc.screenshare.read" => Self::RpcScreenshareRead,
+            "rpc.screenshare.write" => Self::RpcScreenshareWrite,
+            "rpc.activities.write" => Self::RpcActivitiesWrite,
+            "webhook.incoming" => Self::WebhookIncoming,
+            "messages.read" => Self::MessagesRead,
+            "applications.builds.upload" => Self::ApplicationsBuildsUpload,
+            "applications.builds.read" => Self::ApplicationsBuildsRead,
+            "applications.commands" => Self::ApplicationsCommands,
+            "applications.commands.permissions.update" => {
+                Self::ApplicationsCommandsPermissionsUpdate
+            }
+            "applications.commands.update" => Self::ApplicationsCommandsUpdate,
+            "applications.store.update" => Self::ApplicationsStoreUpdate,
+            "applications.entitlements" => Self::ApplicationsEntitlements,
+            "activities.read" => Self::ActivitiesRead,
+            "activities.write" => Self::ActivitiesWrite,
+            "activities.invites.write" => Self::ActivitiesInvitesWrite,
+            "relationships.read" => Self::RelationshipsRead,
+            "voice" => Self::Voice,
+            "dm_channels.read" => Self::DmChannelsRead,
+            "role_connections.write" => Self::RoleConnectionsWrite,
+            "openid" => Self::Openid,
+            other => Self::Unknown(UnknownValue::new(Str::new(other))),
+        }
+    }
+}
+impl serde_core::Serialize for OAuth2Scope {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.value())
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for OAuth2Scope {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        crate::de::string(deserializer, Self::from_value)
+    }
+}
 /// Discord's `TeamMemberRoles` values.
 ///
 /// Values this version of RDA does not know are kept in
@@ -1492,153 +1740,6 @@ impl<'de> serde_core::Deserialize<'de> for Application {
         deserializer.deserialize_map(Visitor)
     }
 }
-/// Discord's `ApplicationIncomingWebhookResponse` object.
-#[derive(Clone, Debug, PartialEq)]
-#[non_exhaustive]
-pub struct ApplicationIncomingWebhook {
-    /// The `application_id` field.
-    pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-    /// The `avatar` field.
-    pub avatar: Option<crate::image_hash::ImageHash>,
-    /// The `channel_id` field.
-    pub channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `guild_id` field.
-    pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-    /// The `id` field.
-    pub id: crate::id::Id<crate::id::marker::WebhookMarker>,
-    /// The `name` field.
-    pub name: crate::str::Str,
-    /// The `type` field.
-    pub kind: crate::webhook::WebhookType,
-    /// The `user` field.
-    pub user: Option<crate::user::User>,
-}
-impl serde_core::Serialize for ApplicationIncomingWebhook {
-    fn serialize<S: serde_core::Serializer>(
-        &self,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeStruct as _;
-        let mut state = serializer
-            .serialize_struct("ApplicationIncomingWebhookResponse", 8usize)?;
-        match &self.application_id {
-            Some(value) => state.serialize_field("application_id", value)?,
-            None => state.skip_field("application_id")?,
-        }
-        match &self.avatar {
-            Some(value) => state.serialize_field("avatar", value)?,
-            None => state.skip_field("avatar")?,
-        }
-        match &self.channel_id {
-            Some(value) => state.serialize_field("channel_id", value)?,
-            None => state.skip_field("channel_id")?,
-        }
-        match &self.guild_id {
-            Some(value) => state.serialize_field("guild_id", value)?,
-            None => state.skip_field("guild_id")?,
-        }
-        state.serialize_field("id", &self.id)?;
-        state.serialize_field("name", &self.name)?;
-        state.serialize_field("type", &self.kind)?;
-        match &self.user {
-            Some(value) => state.serialize_field("user", value)?,
-            None => state.skip_field("user")?,
-        }
-        state.end()
-    }
-}
-impl<'de> serde_core::Deserialize<'de> for ApplicationIncomingWebhook {
-    fn deserialize<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Self, D::Error> {
-        fn field(key: &str) -> u16 {
-            match key {
-                "application_id" => 0u16,
-                "avatar" => 1u16,
-                "channel_id" => 2u16,
-                "guild_id" => 3u16,
-                "id" => 4u16,
-                "name" => 5u16,
-                "type" => 6u16,
-                "user" => 7u16,
-                _ => crate::de::OTHER_FIELD,
-            }
-        }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
-            type Value = ApplicationIncomingWebhook;
-            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.write_str("a Discord ApplicationIncomingWebhook object")
-            }
-            fn visit_map<A: serde_core::de::MapAccess<'de>>(
-                self,
-                mut map: A,
-            ) -> Result<ApplicationIncomingWebhook, A::Error> {
-                let mut field_0: Option<
-                    crate::id::Id<crate::id::marker::ApplicationMarker>,
-                > = None;
-                let mut field_1: Option<crate::image_hash::ImageHash> = None;
-                let mut field_2: Option<
-                    crate::id::Id<crate::id::marker::ChannelMarker>,
-                > = None;
-                let mut field_3: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
-                let mut field_4: Option<
-                    crate::id::Id<crate::id::marker::WebhookMarker>,
-                > = None;
-                let mut field_5: Option<crate::str::Str> = None;
-                let mut field_6: Option<crate::webhook::WebhookType> = None;
-                let mut field_7: Option<crate::user::User> = None;
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
-                    match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-                                >()?;
-                        }
-                        1u16 => {
-                            field_1 = map
-                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
-                        }
-                        2u16 => {
-                            field_2 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-                                >()?;
-                        }
-                        3u16 => {
-                            field_3 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-                                >()?;
-                        }
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = Some(map.next_value()?),
-                        6u16 => field_6 = Some(map.next_value()?),
-                        7u16 => field_7 = map.next_value::<Option<crate::user::User>>()?,
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
-                    }
-                }
-                Ok(ApplicationIncomingWebhook {
-                    application_id: field_0,
-                    avatar: field_1,
-                    channel_id: field_2,
-                    guild_id: field_3,
-                    id: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    name: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
-                    kind: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    user: field_7,
-                })
-            }
-        }
-        deserializer.deserialize_map(Visitor)
-    }
-}
 /// Discord's `ApplicationIntegrationTypeConfigurationResponse` object.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -1717,7 +1818,7 @@ pub struct ApplicationOAuth2InstallParams {
     /// The `permissions` field.
     pub permissions: crate::permissions::Permissions,
     /// The `scopes` field.
-    pub scopes: Vec<crate::oauth::OAuth2Scope>,
+    pub scopes: Vec<crate::application::OAuth2Scope>,
 }
 impl serde_core::Serialize for ApplicationOAuth2InstallParams {
     fn serialize<S: serde_core::Serializer>(
@@ -1754,7 +1855,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationOAuth2InstallParams {
                 mut map: A,
             ) -> Result<ApplicationOAuth2InstallParams, A::Error> {
                 let mut field_0: Option<crate::permissions::Permissions> = None;
-                let mut field_1: Option<Vec<crate::oauth::OAuth2Scope>> = None;
+                let mut field_1: Option<Vec<crate::application::OAuth2Scope>> = None;
                 while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
                     match key {
                         0u16 => field_0 = Some(map.next_value()?),
@@ -2233,7 +2334,7 @@ pub struct PrivateApplication {
     /// The `description` field.
     pub description: crate::str::Str,
     /// The `eligible_oauth2_scopes` field.
-    pub eligible_oauth2_scopes: Vec<crate::oauth::OAuth2Scope>,
+    pub eligible_oauth2_scopes: Vec<crate::application::OAuth2Scope>,
     /// The `event_webhooks_status` field.
     pub event_webhooks_status: Option<
         crate::application::ApplicationEventWebhooksStatus,
@@ -2501,7 +2602,7 @@ impl<'de> serde_core::Deserialize<'de> for PrivateApplication {
                 let mut field_7: Option<crate::image_hash::ImageHash> = None;
                 let mut field_8: Option<crate::str::Str> = None;
                 let mut field_9: Option<crate::str::Str> = None;
-                let mut field_10: Option<Vec<crate::oauth::OAuth2Scope>> = None;
+                let mut field_10: Option<Vec<crate::application::OAuth2Scope>> = None;
                 let mut field_11: Option<
                     crate::application::ApplicationEventWebhooksStatus,
                 > = None;
@@ -2914,315 +3015,6 @@ impl<'de> serde_core::Deserialize<'de> for TeamMember {
                     user: field_4
                         .ok_or_else(|| serde_core::de::Error::missing_field("user"))?,
                 })
-            }
-        }
-        deserializer.deserialize_map(Visitor)
-    }
-}
-/// One of several object shapes, told apart by the `type` field.
-///
-/// Used by `GuildAuditLogResponse.webhooks`, `list_channel_webhooks`, `get_guild_webhooks`, `get_webhook`, `update_webhook`, `get_webhook_by_token`, `update_webhook_by_token`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
-#[derive(Clone, Debug, PartialEq)]
-#[non_exhaustive]
-#[allow(clippy::large_enum_variant)]
-pub enum Webhook {
-    /// `type` 3.
-    ApplicationIncoming(crate::application::ApplicationIncomingWebhook),
-    /// `type` 2.
-    ChannelFollower(crate::channel::ChannelFollowerWebhook),
-    /// `type` 1.
-    GuildIncoming(crate::guild::GuildIncomingWebhook),
-    /// A shape this version of RDA does not know, or one not expected here.
-    Unknown {
-        /// The discriminator value.
-        kind: crate::webhook::WebhookType,
-        /// The whole object. Fields RDA could parse were encoded back, so
-        /// key order may differ from what Discord sent.
-        raw: crate::raw::RawValue,
-    },
-}
-impl serde_core::Serialize for Webhook {
-    fn serialize<S: serde_core::Serializer>(
-        &self,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        match self {
-            Self::ApplicationIncoming(value) => value.serialize(serializer),
-            Self::ChannelFollower(value) => value.serialize(serializer),
-            Self::GuildIncoming(value) => value.serialize(serializer),
-            Self::Unknown { raw, .. } => raw.serialize(serializer),
-        }
-    }
-}
-impl<'de> serde_core::Deserialize<'de> for Webhook {
-    fn deserialize<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Self, D::Error> {
-        fn field(key: &str) -> u16 {
-            match key {
-                "application_id" => 0u16,
-                "avatar" => 1u16,
-                "channel_id" => 2u16,
-                "guild_id" => 3u16,
-                "id" => 4u16,
-                "name" => 5u16,
-                "type" => 6u16,
-                "user" => 7u16,
-                "source_channel" => 8u16,
-                "source_guild" => 9u16,
-                "token" => 10u16,
-                "url" => 11u16,
-                _ => crate::de::OTHER_FIELD,
-            }
-        }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
-            type Value = Webhook;
-            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.write_str("a Discord Webhook object")
-            }
-            fn visit_map<A: serde_core::de::MapAccess<'de>>(
-                self,
-                mut map: A,
-            ) -> Result<Webhook, A::Error> {
-                let mut field_0: Option<
-                    crate::id::Id<crate::id::marker::ApplicationMarker>,
-                > = None;
-                let mut field_1: Option<crate::image_hash::ImageHash> = None;
-                let mut field_2: Option<
-                    crate::id::Id<crate::id::marker::ChannelMarker>,
-                > = None;
-                let mut field_3: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
-                let mut field_4: Option<
-                    crate::id::Id<crate::id::marker::WebhookMarker>,
-                > = None;
-                let mut field_5: Option<crate::str::Str> = None;
-                let mut field_6: Option<crate::webhook::WebhookType> = None;
-                let mut field_7: Option<crate::user::User> = None;
-                let mut field_8: Option<crate::webhook::WebhookSourceChannel> = None;
-                let mut field_9: Option<crate::webhook::WebhookSourceGuild> = None;
-                let mut field_10: Option<crate::str::Str> = None;
-                let mut field_11: Option<crate::str::Str> = None;
-                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
-                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
-                {
-                    match key {
-                        crate::de::UnionKey::Field(0u16) => {
-                            field_0 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-                                >()?;
-                        }
-                        crate::de::UnionKey::Field(1u16) => {
-                            field_1 = map
-                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
-                        }
-                        crate::de::UnionKey::Field(2u16) => {
-                            field_2 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-                                >()?;
-                        }
-                        crate::de::UnionKey::Field(3u16) => {
-                            field_3 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
-                                >()?;
-                        }
-                        crate::de::UnionKey::Field(4u16) => {
-                            field_4 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::WebhookMarker>>,
-                                >()?;
-                        }
-                        crate::de::UnionKey::Field(5u16) => {
-                            field_5 = map.next_value::<Option<crate::str::Str>>()?;
-                        }
-                        crate::de::UnionKey::Field(6u16) => {
-                            field_6 = map
-                                .next_value::<Option<crate::webhook::WebhookType>>()?;
-                        }
-                        crate::de::UnionKey::Field(7u16) => {
-                            field_7 = map.next_value::<Option<crate::user::User>>()?;
-                        }
-                        crate::de::UnionKey::Field(8u16) => {
-                            field_8 = map
-                                .next_value::<
-                                    Option<crate::webhook::WebhookSourceChannel>,
-                                >()?;
-                        }
-                        crate::de::UnionKey::Field(9u16) => {
-                            field_9 = map
-                                .next_value::<Option<crate::webhook::WebhookSourceGuild>>()?;
-                        }
-                        crate::de::UnionKey::Field(10u16) => {
-                            field_10 = map.next_value::<Option<crate::str::Str>>()?;
-                        }
-                        crate::de::UnionKey::Field(11u16) => {
-                            field_11 = map.next_value::<Option<crate::str::Str>>()?;
-                        }
-                        crate::de::UnionKey::Field(_) => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
-                        crate::de::UnionKey::Other(key) => {
-                            other.push((key, map.next_value()?))
-                        }
-                    }
-                }
-                let tag = field_6
-                    .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
-                let variant: u16 = match tag.value() {
-                    3 => 0u16,
-                    2 => 1u16,
-                    1 => 2u16,
-                    _ => u16::MAX,
-                };
-                Ok(
-                    match variant {
-                        0u16 => {
-                            Webhook::ApplicationIncoming(crate::application::ApplicationIncomingWebhook {
-                                application_id: field_0,
-                                avatar: field_1,
-                                channel_id: field_2,
-                                guild_id: field_3,
-                                id: field_4
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                name: field_5
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "name",
-                                    ))?,
-                                kind: tag,
-                                user: field_7,
-                            })
-                        }
-                        1u16 => {
-                            Webhook::ChannelFollower(crate::channel::ChannelFollowerWebhook {
-                                application_id: field_0,
-                                avatar: field_1,
-                                channel_id: field_2,
-                                guild_id: field_3,
-                                id: field_4
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                name: field_5
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "name",
-                                    ))?,
-                                source_channel: field_8,
-                                source_guild: field_9,
-                                kind: tag,
-                                user: field_7,
-                            })
-                        }
-                        2u16 => {
-                            Webhook::GuildIncoming(crate::guild::GuildIncomingWebhook {
-                                application_id: field_0,
-                                avatar: field_1,
-                                channel_id: field_2,
-                                guild_id: field_3,
-                                id: field_4
-                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                name: field_5
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "name",
-                                    ))?,
-                                token: field_10,
-                                kind: tag,
-                                url: field_11,
-                                user: field_7,
-                            })
-                        }
-                        _ => {
-                            let mut entries = Vec::with_capacity(12usize + other.len());
-                            entries
-                                .push((
-                                    crate::str::Str::new("type"),
-                                    crate::de::to_raw::<_, A::Error>(&tag)?,
-                                ));
-                            if let Some(value) = &field_0 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("application_id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_1 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("avatar"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_2 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("channel_id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_3 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("guild_id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_4 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("id"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_5 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("name"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_7 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("user"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_8 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("source_channel"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_9 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("source_guild"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_10 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("token"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            if let Some(value) = &field_11 {
-                                entries
-                                    .push((
-                                        crate::str::Str::new("url"),
-                                        crate::de::to_raw::<_, A::Error>(value)?,
-                                    ));
-                            }
-                            entries.extend(other);
-                            Webhook::Unknown {
-                                kind: tag,
-                                raw: crate::raw::RawValue::Object(entries),
-                            }
-                        }
-                    },
-                )
             }
         }
         deserializer.deserialize_map(Visitor)

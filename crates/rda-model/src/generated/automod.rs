@@ -1493,6 +1493,231 @@ impl<'de> serde_core::Deserialize<'de> for QuarantineUserActionMetadata {
         deserializer.deserialize_map(Visitor)
     }
 }
+/// Discord's `UserCommunicationDisabledActionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct UserCommunicationDisabledAction {
+    /// The `metadata` field.
+    pub metadata: crate::user::UserCommunicationDisabledActionMetadata,
+    /// The `type` field.
+    pub kind: crate::automod::AutomodActionType,
+}
+impl serde_core::Serialize for UserCommunicationDisabledAction {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("UserCommunicationDisabledActionResponse", 2usize)?;
+        state.serialize_field("metadata", &self.metadata)?;
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for UserCommunicationDisabledAction {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "metadata" => 0u16,
+                "type" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = UserCommunicationDisabledAction;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord UserCommunicationDisabledAction object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<UserCommunicationDisabledAction, A::Error> {
+                let mut field_0: Option<
+                    crate::user::UserCommunicationDisabledActionMetadata,
+                > = None;
+                let mut field_1: Option<crate::automod::AutomodActionType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(UserCommunicationDisabledAction {
+                    metadata: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "metadata",
+                        ))?,
+                    kind: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `UserProfileRuleResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct UserProfileRule {
+    /// The `actions` field.
+    pub actions: Vec<crate::automod::AutoModerationAction>,
+    /// The `creator_id` field.
+    pub creator_id: crate::id::Id<crate::id::marker::UserMarker>,
+    /// The `enabled` field.
+    pub enabled: bool,
+    /// The `event_type` field.
+    pub event_type: crate::automod::AutomodEventType,
+    /// The `exempt_channels` field.
+    pub exempt_channels: Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `exempt_roles` field.
+    pub exempt_roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+    /// The `guild_id` field.
+    pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `trigger_metadata` field.
+    pub trigger_metadata: crate::user::UserProfileMetadata,
+    /// The `trigger_type` field.
+    pub trigger_type: crate::automod::AutomodTriggerType,
+}
+impl serde_core::Serialize for UserProfileRule {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("UserProfileRuleResponse", 11usize)?;
+        state.serialize_field("actions", &self.actions)?;
+        state.serialize_field("creator_id", &self.creator_id)?;
+        state.serialize_field("enabled", &self.enabled)?;
+        state.serialize_field("event_type", &self.event_type)?;
+        state.serialize_field("exempt_channels", &self.exempt_channels)?;
+        state.serialize_field("exempt_roles", &self.exempt_roles)?;
+        state.serialize_field("guild_id", &self.guild_id)?;
+        state.serialize_field("id", &self.id)?;
+        state.serialize_field("name", &self.name)?;
+        state.serialize_field("trigger_metadata", &self.trigger_metadata)?;
+        state.serialize_field("trigger_type", &self.trigger_type)?;
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for UserProfileRule {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "actions" => 0u16,
+                "creator_id" => 1u16,
+                "enabled" => 2u16,
+                "event_type" => 3u16,
+                "exempt_channels" => 4u16,
+                "exempt_roles" => 5u16,
+                "guild_id" => 6u16,
+                "id" => 7u16,
+                "name" => 8u16,
+                "trigger_metadata" => 9u16,
+                "trigger_type" => 10u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = UserProfileRule;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord UserProfileRule object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<UserProfileRule, A::Error> {
+                let mut field_0: Option<Vec<crate::automod::AutoModerationAction>> = None;
+                let mut field_1: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
+                let mut field_2: Option<bool> = None;
+                let mut field_3: Option<crate::automod::AutomodEventType> = None;
+                let mut field_4: Option<
+                    Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                > = None;
+                let mut field_5: Option<
+                    Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+                > = None;
+                let mut field_6: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_7: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_8: Option<crate::str::Str> = None;
+                let mut field_9: Option<crate::user::UserProfileMetadata> = None;
+                let mut field_10: Option<crate::automod::AutomodTriggerType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => field_9 = Some(map.next_value()?),
+                        10u16 => field_10 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(UserProfileRule {
+                    actions: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("actions"))?,
+                    creator_id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "creator_id",
+                        ))?,
+                    enabled: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("enabled"))?,
+                    event_type: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "event_type",
+                        ))?,
+                    exempt_channels: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "exempt_channels",
+                        ))?,
+                    exempt_roles: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "exempt_roles",
+                        ))?,
+                    guild_id: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "guild_id",
+                        ))?,
+                    id: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    trigger_metadata: field_9
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "trigger_metadata",
+                        ))?,
+                    trigger_type: field_10
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "trigger_type",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
 /// One of several object shapes, told apart by the `type` field.
 ///
 /// Used by `DefaultKeywordRuleResponse.actions`, `KeywordRuleResponse.actions`, `MLSpamRuleResponse.actions`, `MentionSpamRuleResponse.actions`, `UserProfileRuleResponse.actions`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
@@ -1507,7 +1732,7 @@ pub enum AutoModerationAction {
     /// `type` 4.
     QuarantineUser(crate::automod::QuarantineUserAction),
     /// `type` 3.
-    UserCommunicationDisabled(crate::user::UserCommunicationDisabledAction),
+    UserCommunicationDisabled(crate::automod::UserCommunicationDisabledAction),
     /// A shape this version of RDA does not know, or one not expected here.
     Unknown {
         /// The discriminator value.
@@ -1621,7 +1846,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationAction {
                             })
                         }
                         3u16 => {
-                            AutoModerationAction::UserCommunicationDisabled(crate::user::UserCommunicationDisabledAction {
+                            AutoModerationAction::UserCommunicationDisabled(crate::automod::UserCommunicationDisabledAction {
                                 metadata: crate::de::from_raw::<
                                     crate::user::UserCommunicationDisabledActionMetadata,
                                     A::Error,
@@ -1675,7 +1900,7 @@ pub enum AutoModerationRule {
     /// `trigger_type` 5.
     MentionSpam(crate::automod::MentionSpamRule),
     /// `trigger_type` 6.
-    UserProfile(crate::user::UserProfileRule),
+    UserProfile(crate::automod::UserProfileRule),
     /// A shape this version of RDA does not know, or one not expected here.
     Unknown {
         /// The discriminator value.
@@ -2018,7 +2243,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationRule {
                             })
                         }
                         4u16 => {
-                            AutoModerationRule::UserProfile(crate::user::UserProfileRule {
+                            AutoModerationRule::UserProfile(crate::automod::UserProfileRule {
                                 actions: field_0
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "actions",

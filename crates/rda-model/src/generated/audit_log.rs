@@ -737,3 +737,129 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogObjectChange {
         deserializer.deserialize_map(Visitor)
     }
 }
+/// Discord's `GuildAuditLogResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildAuditLog {
+    /// The `application_commands` field.
+    pub application_commands: Vec<crate::interaction::ApplicationCommand>,
+    /// The `audit_log_entries` field.
+    pub audit_log_entries: Vec<crate::audit_log::AuditLogEntry>,
+    /// The `auto_moderation_rules` field.
+    pub auto_moderation_rules: Vec<Option<crate::automod::AutoModerationRule>>,
+    /// The `guild_scheduled_events` field.
+    pub guild_scheduled_events: Vec<crate::scheduled_event::AnyScheduledEvent>,
+    /// The `integrations` field.
+    pub integrations: Vec<crate::guild::PartialIntegration>,
+    /// The `threads` field.
+    pub threads: Vec<crate::channel::Thread>,
+    /// The `users` field.
+    pub users: Vec<crate::user::User>,
+    /// The `webhooks` field.
+    pub webhooks: Vec<crate::webhook::Webhook>,
+}
+impl serde_core::Serialize for GuildAuditLog {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildAuditLogResponse", 8usize)?;
+        state.serialize_field("application_commands", &self.application_commands)?;
+        state.serialize_field("audit_log_entries", &self.audit_log_entries)?;
+        state.serialize_field("auto_moderation_rules", &self.auto_moderation_rules)?;
+        state.serialize_field("guild_scheduled_events", &self.guild_scheduled_events)?;
+        state.serialize_field("integrations", &self.integrations)?;
+        state.serialize_field("threads", &self.threads)?;
+        state.serialize_field("users", &self.users)?;
+        state.serialize_field("webhooks", &self.webhooks)?;
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for GuildAuditLog {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "application_commands" => 0u16,
+                "audit_log_entries" => 1u16,
+                "auto_moderation_rules" => 2u16,
+                "guild_scheduled_events" => 3u16,
+                "integrations" => 4u16,
+                "threads" => 5u16,
+                "users" => 6u16,
+                "webhooks" => 7u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildAuditLog;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildAuditLog object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildAuditLog, A::Error> {
+                let mut field_0: Option<Vec<crate::interaction::ApplicationCommand>> = None;
+                let mut field_1: Option<Vec<crate::audit_log::AuditLogEntry>> = None;
+                let mut field_2: Option<
+                    Vec<Option<crate::automod::AutoModerationRule>>,
+                > = None;
+                let mut field_3: Option<
+                    Vec<crate::scheduled_event::AnyScheduledEvent>,
+                > = None;
+                let mut field_4: Option<Vec<crate::guild::PartialIntegration>> = None;
+                let mut field_5: Option<Vec<crate::channel::Thread>> = None;
+                let mut field_6: Option<Vec<crate::user::User>> = None;
+                let mut field_7: Option<Vec<crate::webhook::Webhook>> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildAuditLog {
+                    application_commands: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "application_commands",
+                        ))?,
+                    audit_log_entries: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "audit_log_entries",
+                        ))?,
+                    auto_moderation_rules: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "auto_moderation_rules",
+                        ))?,
+                    guild_scheduled_events: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "guild_scheduled_events",
+                        ))?,
+                    integrations: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "integrations",
+                        ))?,
+                    threads: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("threads"))?,
+                    users: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field("users"))?,
+                    webhooks: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("webhooks"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}

@@ -177,7 +177,7 @@ mod tests {
     #[test]
     fn errors_name_the_type_but_not_the_document() {
         let mut json = br#"{"secret": "do-not-log"}"#.to_vec();
-        let error = parse::<crate::user::User>(&mut json, "User").unwrap_err();
+        let error = parse::<Vec<i64>>(&mut json, "User").unwrap_err();
         assert_eq!(error.target(), "User");
         let text = error.to_string();
         assert!(text.contains("User"), "{text}");

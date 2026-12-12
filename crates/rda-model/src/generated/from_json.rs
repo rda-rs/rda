@@ -27,14 +27,9 @@ impl crate::json::FromJson for crate::application::PrivateApplication {
         crate::json::parse(json, "PrivateApplication")
     }
 }
-impl crate::json::FromJson for crate::application::Webhook {
+impl crate::json::FromJson for crate::audit_log::GuildAuditLog {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Webhook")
-    }
-}
-impl crate::json::FromJson for Vec<crate::application::Webhook> {
-    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "list of Webhook")
+        crate::json::parse(json, "GuildAuditLog")
     }
 }
 impl crate::json::FromJson for crate::automod::AutoModerationRule {
@@ -137,11 +132,6 @@ impl crate::json::FromJson for crate::guild::Guild {
         crate::json::parse(json, "Guild")
     }
 }
-impl crate::json::FromJson for crate::guild::GuildAuditLog {
-    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildAuditLog")
-    }
-}
 impl crate::json::FromJson for crate::guild::GuildBan {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
         crate::json::parse(json, "GuildBan")
@@ -165,11 +155,6 @@ impl crate::json::FromJson for crate::guild::GuildHomeSettings {
 impl crate::json::FromJson for crate::guild::GuildIncidentsData {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
         crate::json::parse(json, "GuildIncidentsData")
-    }
-}
-impl crate::json::FromJson for crate::guild::GuildIncomingWebhook {
-    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildIncomingWebhook")
     }
 }
 impl crate::json::FromJson for crate::guild::GuildJoinRequest {
@@ -515,5 +500,20 @@ impl crate::json::FromJson for Vec<crate::voice::VoiceRegion> {
 impl crate::json::FromJson for crate::voice::VoiceState {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
         crate::json::parse(json, "VoiceState")
+    }
+}
+impl crate::json::FromJson for crate::webhook::GuildIncomingWebhook {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "GuildIncomingWebhook")
+    }
+}
+impl crate::json::FromJson for crate::webhook::Webhook {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "Webhook")
+    }
+}
+impl crate::json::FromJson for Vec<crate::webhook::Webhook> {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "list of Webhook")
     }
 }

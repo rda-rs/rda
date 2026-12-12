@@ -483,6 +483,326 @@ impl<'de> serde_core::Deserialize<'de> for GroupDmInvite {
         deserializer.deserialize_map(Visitor)
     }
 }
+/// Discord's `GuildInviteResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildInvite {
+    /// The `approximate_member_count` field.
+    pub approximate_member_count: Option<i64>,
+    /// The `approximate_presence_count` field.
+    pub approximate_presence_count: Option<i64>,
+    /// The `channel` field.
+    pub channel: crate::invite::InviteChannel,
+    /// The `code` field.
+    pub code: crate::str::Str,
+    /// The `created_at` field.
+    pub created_at: Option<crate::timestamp::Timestamp>,
+    /// The `expires_at` field.
+    pub expires_at: Option<crate::timestamp::Timestamp>,
+    /// The `flags` field.
+    pub flags: Option<i64>,
+    /// The `guild` field.
+    pub guild: crate::invite::InviteGuild,
+    /// The `guild_id` field.
+    pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `guild_scheduled_event` field.
+    pub guild_scheduled_event: Option<crate::scheduled_event::ScheduledEvent>,
+    /// The `inviter` field.
+    pub inviter: Option<crate::user::User>,
+    /// The `is_contact` field.
+    pub is_contact: Option<bool>,
+    /// The `is_nickname_changeable` field.
+    pub is_nickname_changeable: Option<bool>,
+    /// The `max_age` field.
+    pub max_age: Option<i64>,
+    /// The `max_uses` field.
+    pub max_uses: Option<i64>,
+    /// The `roles` field.
+    pub roles: Option<Vec<crate::invite::InviteGuildRole>>,
+    /// The `target_application` field.
+    pub target_application: Option<crate::invite::InviteApplication>,
+    /// The `target_channel_id` field.
+    pub target_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `target_message_id` field.
+    pub target_message_id: Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+    /// The `target_type` field.
+    pub target_type: Option<crate::invite::InviteTargetType>,
+    /// The `target_user` field.
+    pub target_user: Option<crate::user::User>,
+    /// The `temporary` field.
+    pub temporary: Option<bool>,
+    /// The `type` field.
+    pub kind: crate::invite::InviteType,
+    /// The `uses` field.
+    pub uses: Option<i64>,
+}
+impl serde_core::Serialize for GuildInvite {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer.serialize_struct("GuildInviteResponse", 24usize)?;
+        match &self.approximate_member_count {
+            Some(value) => state.serialize_field("approximate_member_count", value)?,
+            None => state.skip_field("approximate_member_count")?,
+        }
+        match &self.approximate_presence_count {
+            Some(value) => state.serialize_field("approximate_presence_count", value)?,
+            None => state.skip_field("approximate_presence_count")?,
+        }
+        state.serialize_field("channel", &self.channel)?;
+        state.serialize_field("code", &self.code)?;
+        match &self.created_at {
+            Some(value) => state.serialize_field("created_at", value)?,
+            None => state.skip_field("created_at")?,
+        }
+        match &self.expires_at {
+            Some(value) => state.serialize_field("expires_at", value)?,
+            None => state.skip_field("expires_at")?,
+        }
+        match &self.flags {
+            Some(value) => state.serialize_field("flags", value)?,
+            None => state.skip_field("flags")?,
+        }
+        state.serialize_field("guild", &self.guild)?;
+        state.serialize_field("guild_id", &self.guild_id)?;
+        match &self.guild_scheduled_event {
+            Some(value) => state.serialize_field("guild_scheduled_event", value)?,
+            None => state.skip_field("guild_scheduled_event")?,
+        }
+        match &self.inviter {
+            Some(value) => state.serialize_field("inviter", value)?,
+            None => state.skip_field("inviter")?,
+        }
+        match &self.is_contact {
+            Some(value) => state.serialize_field("is_contact", value)?,
+            None => state.skip_field("is_contact")?,
+        }
+        match &self.is_nickname_changeable {
+            Some(value) => state.serialize_field("is_nickname_changeable", value)?,
+            None => state.skip_field("is_nickname_changeable")?,
+        }
+        match &self.max_age {
+            Some(value) => state.serialize_field("max_age", value)?,
+            None => state.skip_field("max_age")?,
+        }
+        match &self.max_uses {
+            Some(value) => state.serialize_field("max_uses", value)?,
+            None => state.skip_field("max_uses")?,
+        }
+        match &self.roles {
+            Some(value) => state.serialize_field("roles", value)?,
+            None => state.skip_field("roles")?,
+        }
+        match &self.target_application {
+            Some(value) => state.serialize_field("target_application", value)?,
+            None => state.skip_field("target_application")?,
+        }
+        match &self.target_channel_id {
+            Some(value) => state.serialize_field("target_channel_id", value)?,
+            None => state.skip_field("target_channel_id")?,
+        }
+        match &self.target_message_id {
+            Some(value) => state.serialize_field("target_message_id", value)?,
+            None => state.skip_field("target_message_id")?,
+        }
+        match &self.target_type {
+            Some(value) => state.serialize_field("target_type", value)?,
+            None => state.skip_field("target_type")?,
+        }
+        match &self.target_user {
+            Some(value) => state.serialize_field("target_user", value)?,
+            None => state.skip_field("target_user")?,
+        }
+        match &self.temporary {
+            Some(value) => state.serialize_field("temporary", value)?,
+            None => state.skip_field("temporary")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        match &self.uses {
+            Some(value) => state.serialize_field("uses", value)?,
+            None => state.skip_field("uses")?,
+        }
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for GuildInvite {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "approximate_member_count" => 0u16,
+                "approximate_presence_count" => 1u16,
+                "channel" => 2u16,
+                "code" => 3u16,
+                "created_at" => 4u16,
+                "expires_at" => 5u16,
+                "flags" => 6u16,
+                "guild" => 7u16,
+                "guild_id" => 8u16,
+                "guild_scheduled_event" => 9u16,
+                "inviter" => 10u16,
+                "is_contact" => 11u16,
+                "is_nickname_changeable" => 12u16,
+                "max_age" => 13u16,
+                "max_uses" => 14u16,
+                "roles" => 15u16,
+                "target_application" => 16u16,
+                "target_channel_id" => 17u16,
+                "target_message_id" => 18u16,
+                "target_type" => 19u16,
+                "target_user" => 20u16,
+                "temporary" => 21u16,
+                "type" => 22u16,
+                "uses" => 23u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildInvite;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildInvite object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildInvite, A::Error> {
+                let mut field_0: Option<i64> = None;
+                let mut field_1: Option<i64> = None;
+                let mut field_2: Option<crate::invite::InviteChannel> = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<crate::timestamp::Timestamp> = None;
+                let mut field_5: Option<crate::timestamp::Timestamp> = None;
+                let mut field_6: Option<i64> = None;
+                let mut field_7: Option<crate::invite::InviteGuild> = None;
+                let mut field_8: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_9: Option<crate::scheduled_event::ScheduledEvent> = None;
+                let mut field_10: Option<crate::user::User> = None;
+                let mut field_11: Option<bool> = None;
+                let mut field_12: Option<bool> = None;
+                let mut field_13: Option<i64> = None;
+                let mut field_14: Option<i64> = None;
+                let mut field_15: Option<Vec<crate::invite::InviteGuildRole>> = None;
+                let mut field_16: Option<crate::invite::InviteApplication> = None;
+                let mut field_17: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_18: Option<
+                    crate::id::Id<crate::id::marker::MessageMarker>,
+                > = None;
+                let mut field_19: Option<crate::invite::InviteTargetType> = None;
+                let mut field_20: Option<crate::user::User> = None;
+                let mut field_21: Option<bool> = None;
+                let mut field_22: Option<crate::invite::InviteType> = None;
+                let mut field_23: Option<i64> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<i64>>()?,
+                        1u16 => field_1 = map.next_value::<Option<i64>>()?,
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        5u16 => {
+                            field_5 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        6u16 => field_6 = map.next_value::<Option<i64>>()?,
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => {
+                            field_9 = map
+                                .next_value::<
+                                    Option<crate::scheduled_event::ScheduledEvent>,
+                                >()?;
+                        }
+                        10u16 => {
+                            field_10 = map.next_value::<Option<crate::user::User>>()?;
+                        }
+                        11u16 => field_11 = map.next_value::<Option<bool>>()?,
+                        12u16 => field_12 = map.next_value::<Option<bool>>()?,
+                        13u16 => field_13 = map.next_value::<Option<i64>>()?,
+                        14u16 => field_14 = map.next_value::<Option<i64>>()?,
+                        15u16 => {
+                            field_15 = map
+                                .next_value::<
+                                    Option<Vec<crate::invite::InviteGuildRole>>,
+                                >()?;
+                        }
+                        16u16 => {
+                            field_16 = map
+                                .next_value::<Option<crate::invite::InviteApplication>>()?;
+                        }
+                        17u16 => {
+                            field_17 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        18u16 => {
+                            field_18 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+                                >()?;
+                        }
+                        19u16 => {
+                            field_19 = map
+                                .next_value::<Option<crate::invite::InviteTargetType>>()?;
+                        }
+                        20u16 => {
+                            field_20 = map.next_value::<Option<crate::user::User>>()?;
+                        }
+                        21u16 => field_21 = map.next_value::<Option<bool>>()?,
+                        22u16 => field_22 = Some(map.next_value()?),
+                        23u16 => field_23 = map.next_value::<Option<i64>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildInvite {
+                    approximate_member_count: field_0,
+                    approximate_presence_count: field_1,
+                    channel: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("channel"))?,
+                    code: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("code"))?,
+                    created_at: field_4,
+                    expires_at: field_5,
+                    flags: field_6,
+                    guild: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("guild"))?,
+                    guild_id: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "guild_id",
+                        ))?,
+                    guild_scheduled_event: field_9,
+                    inviter: field_10,
+                    is_contact: field_11,
+                    is_nickname_changeable: field_12,
+                    max_age: field_13,
+                    max_uses: field_14,
+                    roles: field_15,
+                    target_application: field_16,
+                    target_channel_id: field_17,
+                    target_message_id: field_18,
+                    target_type: field_19,
+                    target_user: field_20,
+                    temporary: field_21,
+                    kind: field_22
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    uses: field_23,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
 /// Discord's `InviteApplicationResponse` object.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -1470,7 +1790,7 @@ pub enum Invite {
     /// `type` 1.
     GroupDm(crate::invite::GroupDmInvite),
     /// `type` 0.
-    Guild(crate::guild::GuildInvite),
+    Guild(crate::invite::GuildInvite),
     /// A shape this version of RDA does not know, or one not expected here.
     Unknown {
         /// The discriminator value.
@@ -1725,7 +2045,7 @@ impl<'de> serde_core::Deserialize<'de> for Invite {
                             })
                         }
                         2u16 => {
-                            Invite::Guild(crate::guild::GuildInvite {
+                            Invite::Guild(crate::invite::GuildInvite {
                                 approximate_member_count: field_12,
                                 approximate_presence_count: field_13,
                                 channel: field_0

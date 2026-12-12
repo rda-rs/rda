@@ -631,6 +631,52 @@ impl<'de> serde_core::Deserialize<'de> for PollLayoutType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+/// Discord's `PurchaseType` values.
+///
+/// Values this version of RDA does not know are kept in
+/// [`Unknown`](Self::Unknown), so new Discord values never fail to parse.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum PurchaseType {
+    /// The `GUILD_PRODUCT` value.
+    ///
+    /// Discord value: `0`.
+    GuildProduct,
+    /// A value this version of RDA does not know.
+    Unknown(UnknownValue<i64>),
+}
+impl PurchaseType {
+    /// The raw value Discord uses for this variant.
+    pub const fn value(self) -> i64 {
+        match self {
+            Self::GuildProduct => 0,
+            Self::Unknown(value) => *value.get(),
+        }
+    }
+    /// The variant for a raw value; unknown values become
+    /// [`Unknown`](Self::Unknown).
+    pub fn from_value(value: i64) -> Self {
+        match value {
+            0 => Self::GuildProduct,
+            other => Self::Unknown(UnknownValue::new(other)),
+        }
+    }
+}
+impl serde_core::Serialize for PurchaseType {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_i64(self.value())
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for PurchaseType {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        crate::de::int(deserializer).map(Self::from_value)
+    }
+}
 /// Discord's `ReactionTypes` values.
 ///
 /// Values this version of RDA does not know are kept in
@@ -1422,7 +1468,7 @@ pub struct BasicMessage {
     /// The `position` field.
     pub position: Option<i64>,
     /// The `purchase_notification` field.
-    pub purchase_notification: Option<crate::monetization::PurchaseNotification>,
+    pub purchase_notification: Option<crate::message::PurchaseNotification>,
     /// The `resolved` field.
     pub resolved: Option<crate::interaction::ResolvedObjects>,
     /// The `role_subscription_data` field.
@@ -1655,7 +1701,7 @@ impl<'de> serde_core::Deserialize<'de> for BasicMessage {
                 let mut field_24: Option<bool> = None;
                 let mut field_25: Option<crate::message::Poll> = None;
                 let mut field_26: Option<i64> = None;
-                let mut field_27: Option<crate::monetization::PurchaseNotification> = None;
+                let mut field_27: Option<crate::message::PurchaseNotification> = None;
                 let mut field_28: Option<crate::interaction::ResolvedObjects> = None;
                 let mut field_29: Option<crate::message::MessageRoleSubscriptionData> = None;
                 let mut field_30: Option<crate::message::CustomClientTheme> = None;
@@ -1747,7 +1793,7 @@ impl<'de> serde_core::Deserialize<'de> for BasicMessage {
                         27u16 => {
                             field_27 = map
                                 .next_value::<
-                                    Option<crate::monetization::PurchaseNotification>,
+                                    Option<crate::message::PurchaseNotification>,
                                 >()?;
                         }
                         28u16 => {
@@ -2053,7 +2099,7 @@ pub struct Message {
     /// The `position` field.
     pub position: Option<i64>,
     /// The `purchase_notification` field.
-    pub purchase_notification: Option<crate::monetization::PurchaseNotification>,
+    pub purchase_notification: Option<crate::message::PurchaseNotification>,
     /// The `reactions` field.
     pub reactions: Option<Vec<crate::message::MessageReaction>>,
     /// The `referenced_message` field.
@@ -2300,7 +2346,7 @@ impl<'de> serde_core::Deserialize<'de> for Message {
                 let mut field_24: Option<bool> = None;
                 let mut field_25: Option<crate::message::Poll> = None;
                 let mut field_26: Option<i64> = None;
-                let mut field_27: Option<crate::monetization::PurchaseNotification> = None;
+                let mut field_27: Option<crate::message::PurchaseNotification> = None;
                 let mut field_28: Option<Vec<crate::message::MessageReaction>> = None;
                 let mut field_29: Option<crate::message::BasicMessage> = None;
                 let mut field_30: Option<crate::interaction::ResolvedObjects> = None;
@@ -2394,7 +2440,7 @@ impl<'de> serde_core::Deserialize<'de> for Message {
                         27u16 => {
                             field_27 = map
                                 .next_value::<
-                                    Option<crate::monetization::PurchaseNotification>,
+                                    Option<crate::message::PurchaseNotification>,
                                 >()?;
                         }
                         28u16 => {
@@ -5364,6 +5410,76 @@ impl<'de> serde_core::Deserialize<'de> for PollResultsEntry {
         deserializer.deserialize_map(Visitor)
     }
 }
+/// Discord's `PurchaseNotificationResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct PurchaseNotification {
+    /// The `guild_product_purchase` field.
+    pub guild_product_purchase: Option<crate::guild::GuildProductPurchase>,
+    /// The `type` field.
+    pub kind: crate::message::PurchaseType,
+}
+impl serde_core::Serialize for PurchaseNotification {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeStruct as _;
+        let mut state = serializer
+            .serialize_struct("PurchaseNotificationResponse", 2usize)?;
+        match &self.guild_product_purchase {
+            Some(value) => state.serialize_field("guild_product_purchase", value)?,
+            None => state.skip_field("guild_product_purchase")?,
+        }
+        state.serialize_field("type", &self.kind)?;
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for PurchaseNotification {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "guild_product_purchase" => 0u16,
+                "type" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = PurchaseNotification;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord PurchaseNotification object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<PurchaseNotification, A::Error> {
+                let mut field_0: Option<crate::guild::GuildProductPurchase> = None;
+                let mut field_1: Option<crate::message::PurchaseType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<Option<crate::guild::GuildProductPurchase>>()?;
+                        }
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(PurchaseNotification {
+                    guild_product_purchase: field_0,
+                    kind: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
 /// Discord's `SearchIndexNotReadyResponse` object.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -5514,7 +5630,7 @@ pub struct SearchMessage {
     /// The `position` field.
     pub position: Option<i64>,
     /// The `purchase_notification` field.
-    pub purchase_notification: Option<crate::monetization::PurchaseNotification>,
+    pub purchase_notification: Option<crate::message::PurchaseNotification>,
     /// The `reactions` field.
     pub reactions: Option<Vec<crate::message::MessageReaction>>,
     /// The `referenced_message` field.
@@ -5792,7 +5908,7 @@ impl<'de> serde_core::Deserialize<'de> for SearchMessage {
                 let mut field_27: Option<bool> = None;
                 let mut field_28: Option<crate::message::Poll> = None;
                 let mut field_29: Option<i64> = None;
-                let mut field_30: Option<crate::monetization::PurchaseNotification> = None;
+                let mut field_30: Option<crate::message::PurchaseNotification> = None;
                 let mut field_31: Option<Vec<crate::message::MessageReaction>> = None;
                 let mut field_32: Option<crate::message::BasicMessage> = None;
                 let mut field_33: Option<crate::interaction::ResolvedObjects> = None;
@@ -5896,7 +6012,7 @@ impl<'de> serde_core::Deserialize<'de> for SearchMessage {
                         30u16 => {
                             field_30 = map
                                 .next_value::<
-                                    Option<crate::monetization::PurchaseNotification>,
+                                    Option<crate::message::PurchaseNotification>,
                                 >()?;
                         }
                         31u16 => {
