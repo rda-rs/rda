@@ -7,6 +7,7 @@ pub mod compress;
 pub mod governor;
 pub mod heartbeat;
 pub mod identify;
+pub mod interaction;
 pub mod outbound;
 pub mod peek;
 pub mod session;

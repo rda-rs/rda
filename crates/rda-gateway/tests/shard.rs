@@ -10,6 +10,7 @@ use futures_sink::Sink;
 use rda_base::time::Clock;
 use rda_gateway::pipeline::budget::ByteBudget;
 use rda_gateway::shard::close::FatalReason;
+use rda_gateway::shard::interaction;
 use rda_gateway::shard::session::{SessionConfig, ShardId};
 use rda_gateway::shard::task::{self, ShardEvent, ShardExit, ShardOptions};
 use rda_model::gateway::Intents;
@@ -254,6 +255,58 @@ async fn a_full_budget_closes_and_resumes_after_the_consumer_caught_up() {
     assert!(
         resume.contains(r#""op":6"#) && resume.contains(r#""seq":3"#),
         "{resume}"
+    );
+    harness.cancel.cancel();
+}
+
+#[tokio::test]
+async fn interactions_bypass_the_event_channel_and_are_shed_when_their_channel_is_full() {
+    let (interactions, mut interaction_frames) = interaction::channel(1);
+    let shed = interactions.clone();
+    let mut harness = start_with(move |options| options.interactions = Some(interactions)).await;
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    receive(&mut server).await;
+    let ready = r#"{"op":0,"s":1,"t":"READY","d":{"session_id":"abc","resume_gateway_url":"","guilds":[]}}"#;
+    send(&mut server, Message::text(ready)).await;
+    for seq in 2..=3 {
+        let interaction = format!(r#"{{"op":0,"s":{seq},"t":"INTERACTION_CREATE","d":{{}}}}"#);
+        send(&mut server, Message::text(interaction)).await;
+    }
+    send(
+        &mut server,
+        Message::text(r#"{"op":0,"s":4,"t":"X","d":{}}"#),
+    )
+    .await;
+
+    let mut seqs = Vec::new();
+    while seqs.len() < 2 {
+        match timeout(LIMIT, harness.events.recv())
+            .await
+            .unwrap()
+            .unwrap()
+        {
+            ShardEvent::Dispatch { seq, .. } => seqs.push(seq.map(|token| token.seq())),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    assert_eq!(
+        seqs,
+        [Some(1), Some(4)],
+        "interactions do not use the event channel"
+    );
+    let first = timeout(LIMIT, interaction_frames.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (first.shard, first.seq.as_ref().map(|token| token.seq())),
+        (0, Some(2))
+    );
+    assert_eq!(
+        shed.shed(),
+        1,
+        "the second interaction found the channel full"
     );
     harness.cancel.cancel();
 }

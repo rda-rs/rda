@@ -28,6 +28,7 @@ use super::close::{CloseAction, FatalReason};
 #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
 use super::compress::{Decompressor, Inflated, Scheme};
 use super::governor::{Failure, Governor};
+use super::interaction::{InteractionFrame, InteractionSender};
 use super::peek::peek;
 use super::session::{Phase, Session, SessionConfig, Step};
 use crate::pipeline::budget::{self, Charge, ShardBudget};
@@ -67,6 +68,10 @@ pub struct ShardOptions {
     ///
     /// [`ByteBudget`]: crate::pipeline::budget::ByteBudget
     pub budget: ShardBudget,
+    /// Where `INTERACTION_CREATE` frames go, apart from the byte budget and
+    /// the event channel. `None` (the default) sends them down the event
+    /// channel like any other dispatch.
+    pub interactions: Option<InteractionSender>,
 }
 
 impl ShardOptions {
@@ -82,6 +87,7 @@ impl ShardOptions {
             compression: None,
             max_message: DEFAULT_MAX_MESSAGE,
             budget: budget::standalone(DEFAULT_MAX_MESSAGE),
+            interactions: None,
         }
     }
 }
@@ -151,6 +157,7 @@ pub async fn run(
         options_url: options.gateway_url,
         max_message: options.max_message,
         budget: options.budget,
+        interactions: options.interactions,
         watermark: Watermark::new(DEFAULT_RING_SLOTS),
         clock,
         identify,
@@ -216,6 +223,7 @@ struct Shard {
     options_url: String,
     max_message: usize,
     budget: ShardBudget,
+    interactions: Option<InteractionSender>,
     watermark: Watermark,
     number: u32,
     clock: Arc<dyn Clock>,
@@ -348,21 +356,38 @@ impl Shard {
         };
         // A dispatch must find room before the session records its sequence
         // number: a frame dropped after that would be skipped by the resume.
-        let room = if envelope.op == 0 {
-            let backpressure = Ok(Step::Reconnect {
-                code: 4000,
-                failure: Failure::Backpressure,
-            });
-            let Ok(charge) = self.budget.try_charge(frame.len()) else {
-                return backpressure;
-            };
-            match self.events.try_reserve() {
-                Ok(permit) => Some((permit, charge)),
-                Err(mpsc::error::TrySendError::Full(())) => return backpressure,
-                Err(mpsc::error::TrySendError::Closed(())) => return Err(ShardExit::EventsClosed),
+        let is_interaction = envelope.op == 0
+            && envelope.event_name(&frame) == Some(b"INTERACTION_CREATE".as_slice());
+        let room = match (envelope.op, is_interaction, &self.interactions) {
+            // Interactions bypass the byte budget; a full channel sheds the
+            // frame (counted) rather than stalling the shard, and a closed
+            // one falls back to the event channel.
+            (0, true, Some(interactions)) if !interactions.sender().is_closed() => {
+                match interactions.sender().try_reserve() {
+                    Ok(permit) => Room::Interaction(Some(permit)),
+                    Err(_) => {
+                        interactions.count_shed();
+                        Room::Interaction(None)
+                    }
+                }
             }
-        } else {
-            None
+            (0, ..) => {
+                let backpressure = Ok(Step::Reconnect {
+                    code: 4000,
+                    failure: Failure::Backpressure,
+                });
+                let Ok(charge) = self.budget.try_charge(frame.len()) else {
+                    return backpressure;
+                };
+                match self.events.try_reserve() {
+                    Ok(permit) => Room::Event(permit, charge),
+                    Err(mpsc::error::TrySendError::Full(())) => return backpressure,
+                    Err(mpsc::error::TrySendError::Closed(())) => {
+                        return Err(ShardExit::EventsClosed);
+                    }
+                }
+            }
+            _ => Room::None,
         };
         let before = self.session.phase();
         let now = self.clock.mono();
@@ -379,22 +404,41 @@ impl Shard {
         if before != Phase::Connected && self.session.phase() == Phase::Connected {
             self.governor.on_up(now);
         }
-        if step == Step::Dispatch
-            && let Some((permit, charge)) = room
-        {
+        if step == Step::Dispatch {
             if envelope.event_name(&frame) == Some(b"READY".as_slice()) {
                 self.watermark.new_session();
             }
             let seq = envelope.seq.and_then(|seq| self.watermark.issue(seq, now));
-            permit.send(ShardEvent::Dispatch {
-                frame,
-                charge,
-                seq,
-                received_at: now,
-            });
+            match room {
+                Room::Event(permit, charge) => permit.send(ShardEvent::Dispatch {
+                    frame,
+                    charge,
+                    seq,
+                    received_at: now,
+                }),
+                Room::Interaction(Some(permit)) => permit.send(InteractionFrame {
+                    shard: self.number,
+                    frame,
+                    received_at: now,
+                    seq,
+                }),
+                // Shed: dropping the token completes the sequence number.
+                Room::Interaction(None) | Room::None => drop(seq),
+            }
         }
         Ok(step)
     }
+}
+
+/// Where an accepted dispatch goes, decided before the session records its
+/// sequence number.
+enum Room<'a> {
+    /// Not a dispatch.
+    None,
+    /// The event channel, with the frame's budget charge.
+    Event(mpsc::Permit<'a, ShardEvent>, Charge),
+    /// The interaction channel; `None` when the frame was shed.
+    Interaction(Option<mpsc::Permit<'a, InteractionFrame>>),
 }
 
 fn closed(code: Option<u16>) -> Step {

@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-gateway`: the interaction channel (`shard::interaction`). With
+  `ShardOptions::interactions` set, the shard task routes `INTERACTION_CREATE`
+  frames, recognized before parsing, to a count-bounded channel outside the
+  byte budget, so an interaction never waits behind other events. A full
+  channel drops the frame and counts it (`InteractionSender::shed`).
+
 - `rda-gateway`: the `Dispatch` trait (`dispatch`) where parsed events go,
   with `Envelope` (event, sequence token and budget charge), `Payload`
   (typed event, unknown raw dispatch, parse error or lifecycle event) and
