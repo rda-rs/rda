@@ -160,6 +160,15 @@ impl TaskTracker {
         TaskHandle::new(Abort(self.tracker.spawn(future).abort_handle()))
     }
 
+    /// Starts `future` as a tracked task and returns tokio's own handle, for
+    /// code in this crate that awaits the result.
+    pub(crate) fn spawn_join<F>(&self, future: F) -> tokio::task::JoinHandle<()>
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        self.tracker.spawn(future)
+    }
+
     /// Runs blocking `work` on tokio's blocking thread pool as a tracked task.
     ///
     /// # Panics

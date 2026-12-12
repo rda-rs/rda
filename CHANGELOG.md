@@ -14,6 +14,7 @@ All crates in the workspace share one version and one changelog.
   - `RealClock`: monotonic time and timers from tokio, wall time from the OS. A jump detector (`watch`) reports suspends and wall-clock steps over 250 ms to `subscribe_jumps`.
   - `TaskTracker` and `Cancellation`: every task in one tracker and one cancellation tree. `shutdown` cancels them all and waits up to a deadline, then reports tasks that did not stop.
   - `TokioRuntime`: the `Runtime` that spawns into a tracker.
+- `rda-rt`: `Supervised` runs a long-running task and restarts it after a panic. It waits with exponential backoff, reports each panic to an `on_panic` hook, and stops on normal return or cancellation.
 - `rda-rt`: `TestClock` (feature `test-util`).
   - Monotonic time is tokio's paused time, so `advance` moves the clock and every timer together.
   - Wall time is set by the test; `jump_wall` and `suspend` simulate NTP steps and system suspend, and report the jumps at once.

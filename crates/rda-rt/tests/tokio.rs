@@ -78,3 +78,43 @@ async fn the_detector_runs_until_cancelled_without_false_jumps() {
     assert_eq!(clock.epoch().get(), 0);
     tracker.shutdown(&clock, secs(1)).await.unwrap();
 }
+
+#[tokio::test(start_paused = true)]
+async fn supervised_tasks_restart_after_panics_with_backoff() {
+    use std::sync::Mutex;
+    use std::sync::atomic::AtomicU32;
+
+    let tracker = TaskTracker::new();
+    let clock = Arc::new(RealClock::new());
+    let runs = Arc::new(AtomicU32::new(0));
+    let reports = Arc::new(Mutex::new(Vec::new()));
+    let (counter, seen) = (runs.clone(), reports.clone());
+    let _handle = rda_rt::tokio::Supervised::new("worker")
+        .backoff(Duration::from_millis(100), secs(1))
+        .on_panic(move |report| {
+            seen.lock()
+                .unwrap()
+                .push((report.panics, report.restart_in, report.message.clone()))
+        })
+        .spawn(&tracker, clock.clone(), move |cancellation| {
+            let run = counter.fetch_add(1, Ordering::SeqCst);
+            async move {
+                assert!(run >= 2, "run {run} failed");
+                cancellation.cancelled().await;
+            }
+        });
+    clock.sleep(secs(1)).await;
+    assert_eq!(runs.load(Ordering::SeqCst), 3);
+    let reports = reports.lock().unwrap().clone();
+    assert_eq!(reports.len(), 2);
+    assert_eq!(
+        (reports[0].0, reports[0].1),
+        (1, Duration::from_millis(100))
+    );
+    assert_eq!(
+        (reports[1].0, reports[1].1),
+        (2, Duration::from_millis(200))
+    );
+    assert!(reports[0].2.contains("run 0 failed"), "{:?}", reports[0].2);
+    tracker.shutdown(&*clock, secs(1)).await.unwrap();
+}
