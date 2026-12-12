@@ -31,6 +31,7 @@ rda-store = { path = "crates/rda-store", version = "=0.0.0" }
 bitflags = "2.13.2"
 compact_str = { version = "0.10.0", default-features = false, features = ["std"] }
 pin-project-lite = "0.2.19"
+js-sys = "0.3.107"
 prettyplease = "0.3.0"
 proc-macro2 = "1.0.107"
 quote = "1.0.47"
@@ -45,6 +46,8 @@ tokio = { version = "1.54.1", default-features = false }
 tokio-util = { version = "0.7.20", default-features = false }
 syn = { version = "3.0.10", features = ["full"] }
 toml = "1.2.3"
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4.80"
 zeroize = "1.9.2"
 
 [workspace.lints.rust]

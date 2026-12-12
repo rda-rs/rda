@@ -9,11 +9,12 @@
 //! - [`test`](mod@crate::test) (feature `test-util`): [`TestClock`](crate::test::TestClock),
 //!   a clock tests move by hand.
 //!
-//! The wasm implementation, task supervision, timers, TLS
+//! - `wasm` (on `wasm32` only): the JavaScript clock and event loop runtime.
+//!
+//! Timers, TLS
 //! configuration and the health endpoint follow. Bot authors normally use these
 //! through the `rda` crate.
 
-#[cfg(not(target_arch = "wasm32"))]
 mod jumps;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -21,3 +22,6 @@ pub mod tokio;
 
 #[cfg(all(feature = "test-util", not(target_arch = "wasm32")))]
 pub mod test;
+
+#[cfg(target_arch = "wasm32")]
+pub mod wasm;

@@ -25,6 +25,9 @@ All crates in the workspace share one version and one changelog.
   - It applies the global limit (50/s by default) and releases waiters in order, with one timer per route.
   - A request that would wait longer than its `max_wait` fails with `RateLimited`. A request dropped before its turn gives its slot back.
   - It runs on any `Runtime` and `Clock`.
+- `rda-rt`: on `wasm32`, `WasmClock` and `WasmRuntime`.
+  - `WasmClock`: `performance.now()`, `Date.now()` and `setTimeout`.
+  - `WasmRuntime`: spawns abortable tasks on the JavaScript event loop.
 - `rda-rt`: `Supervised` runs a long-running task and restarts it after a panic. It waits with exponential backoff, reports each panic to an `on_panic` hook, and stops on normal return or cancellation.
 - `rda-rt`: `TestClock` (feature `test-util`).
   - Monotonic time is tokio's paused time, so `advance` moves the clock and every timer together.

@@ -13,6 +13,10 @@ use rda_base::time::{ClockEpoch, ClockJump, ClockJumps, JumpKind, JumpSource};
 
 /// How many past jumps are kept for subscribers that have not polled yet. A
 /// subscriber that falls further behind skips to the oldest kept jump.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(dead_code, reason = "no jump detector on wasm yet")
+)]
 const HISTORY: usize = 16;
 
 #[derive(Default)]
@@ -39,6 +43,10 @@ impl JumpHub {
     }
 
     /// Records a jump: increments the epoch and wakes every subscriber.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(dead_code, reason = "no jump detector on wasm yet")
+    )]
     pub(crate) fn record(&self, kind: JumpKind, by: Duration) -> ClockJump {
         let mut state = self.lock();
         state.epoch = state.epoch.next();
