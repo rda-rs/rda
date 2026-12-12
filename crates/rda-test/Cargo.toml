@@ -14,7 +14,15 @@ publish = false
 [features]
 default = ["gateway", "cache"]
 cache = ["dep:rda-cache", "rda/cache"]
-gateway = ["dep:rda-gateway", "rda/gateway"]
+gateway = [
+    "dep:rda-gateway",
+    "rda/gateway",
+    "dep:flate2",
+    "dep:futures-core",
+    "dep:futures-sink",
+    "dep:tokio",
+    "dep:tokio-websockets",
+]
 
 [dependencies]
 rda = { workspace = true, features = ["test-util"] }
@@ -26,10 +34,17 @@ rda-gateway = { workspace = true, optional = true }
 rda-http = { workspace = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }
+flate2 = { workspace = true, optional = true }
+futures-core = { workspace = true, optional = true }
+futures-sink = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, features = ["net"] }
+tokio-websockets = { workspace = true, optional = true, features = ["server"] }
 
 [dev-dependencies]
 rda-rt = { workspace = true, features = ["test-util"] }
-tokio = { workspace = true, features = ["rt", "time", "macros", "test-util"] }
+tokio = { workspace = true, features = ["rt", "time", "macros", "test-util", "sync", "net"] }
+rda-gateway = { workspace = true, features = ["compress-zlib"] }
+rda-store = { workspace = true }
 
 [lints]
 workspace = true

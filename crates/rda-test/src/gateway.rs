@@ -1,0 +1,310 @@
+//! [`FakeGateway`]: a local WebSocket server that plays the Discord gateway,
+//! for testing shards, resumes and reconnects without a network.
+//!
+//! The test drives each connection by hand: send HELLO, read what the shard
+//! sent, answer with READY and dispatches, ask for a reconnect, close with a
+//! code. Heartbeats are acknowledged automatically, so a test only sees the
+//! frames it cares about. When the shard connects with
+//! `compress=zlib-stream`, everything sent to it is zlib-compressed the way
+//! Discord does it (one stream per connection, a sync flush per message).
+//!
+//! The fake has no timeouts of its own; wrap the calls in your test's
+//! timeout.
+//!
+//! # Examples
+//!
+//! ```no_run
+//! # async fn example() -> std::io::Result<()> {
+//! use rda_test::gateway::FakeGateway;
+//!
+//! let gateway = FakeGateway::start().await?;
+//! // Point the shard at gateway.url(), then:
+//! let mut connection = gateway.accept().await?;
+//! connection.hello(45_000).await?;
+//! let identify = connection.expect_op(2).await?;
+//! assert!(identify.contains("\"intents\""));
+//! connection.ready("session", "ws://unused.invalid").await?;
+//! connection.dispatch("MESSAGE_CREATE", r#"{"id":"1"}"#).await?;
+//! # Ok(())
+//! # }
+//! ```
+
+use std::future::poll_fn;
+use std::io::{self, Write as _};
+use std::pin::Pin;
+
+use flate2::write::ZlibEncoder;
+use futures_core::Stream;
+use futures_sink::Sink;
+use rda_gateway::shard::peek::peek;
+use tokio::net::{TcpListener, TcpStream};
+use tokio_websockets::{CloseCode, Message, ServerBuilder, WebSocketStream};
+
+/// A fake Discord gateway listening on a local port.
+#[derive(Debug)]
+pub struct FakeGateway {
+    listener: TcpListener,
+    url: String,
+}
+
+impl FakeGateway {
+    /// Starts listening on a free port of `127.0.0.1`.
+    ///
+    /// # Errors
+    ///
+    /// When no local port can be bound.
+    pub async fn start() -> io::Result<Self> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("ws://{}", listener.local_addr()?);
+        Ok(Self { listener, url })
+    }
+
+    /// The URL to give the shard as its gateway URL.
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    /// Waits for the next shard connection and completes the WebSocket
+    /// handshake.
+    ///
+    /// # Errors
+    ///
+    /// When accepting or the handshake fails.
+    pub async fn accept(&self) -> io::Result<Connection> {
+        let (stream, _) = self.listener.accept().await?;
+        let (request, socket) = ServerBuilder::new()
+            .accept(stream)
+            .await
+            .map_err(io::Error::other)?;
+        let query = request.uri().query().unwrap_or_default();
+        let zlib = query.split('&').any(|pair| pair == "compress=zlib-stream");
+        Ok(Connection {
+            socket,
+            zlib: zlib.then(|| ZlibEncoder::new(Vec::new(), flate2::Compression::default())),
+            query: query.to_owned(),
+            seq: 0,
+        })
+    }
+}
+
+/// One shard connection to the [`FakeGateway`].
+pub struct Connection {
+    socket: WebSocketStream<TcpStream>,
+    zlib: Option<ZlibEncoder<Vec<u8>>>,
+    query: String,
+    seq: u64,
+}
+
+impl std::fmt::Debug for Connection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Connection")
+            .field("query", &self.query)
+            .field("seq", &self.seq)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What the shard did next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Received {
+    /// A gateway payload with opcode `op` (heartbeats excluded; those are
+    /// acknowledged automatically).
+    Payload {
+        /// The opcode.
+        op: u8,
+        /// The whole JSON text.
+        text: String,
+    },
+    /// The shard closed the connection with `code`, if it sent one.
+    Closed(Option<u16>),
+}
+
+impl Connection {
+    /// The query string the shard connected with (`v=10&encoding=json...`).
+    pub fn query(&self) -> &str {
+        &self.query
+    }
+
+    /// Whether the shard asked for zlib-stream compression.
+    pub fn is_compressed(&self) -> bool {
+        self.zlib.is_some()
+    }
+
+    /// The sequence number of the last dispatch sent.
+    pub fn seq(&self) -> u64 {
+        self.seq
+    }
+
+    /// Sets the sequence number the next dispatch follows, for example to
+    /// continue a session on a resumed connection.
+    pub fn set_seq(&mut self, seq: u64) {
+        self.seq = seq;
+    }
+
+    /// Sends HELLO with a heartbeat interval of `interval_ms`.
+    ///
+    /// # Errors
+    ///
+    /// When the connection is gone.
+    pub async fn hello(&mut self, interval_ms: u64) -> io::Result<()> {
+        self.send_raw(&format!(
+            r#"{{"op":10,"s":null,"t":null,"d":{{"heartbeat_interval":{interval_ms}}}}}"#
+        ))
+        .await
+    }
+
+    /// Sends READY for `session_id` with `resume_url` as the resume gateway
+    /// URL, as the first dispatch of a new session (sequence number 1).
+    ///
+    /// # Errors
+    ///
+    /// When the connection is gone.
+    pub async fn ready(&mut self, session_id: &str, resume_url: &str) -> io::Result<u64> {
+        self.seq = 0;
+        let d = format!(
+            r#"{{"v":10,"session_id":"{session_id}","resume_gateway_url":"{resume_url}","guilds":[],"user":{{"id":"1","username":"bot","discriminator":"0","global_name":null,"avatar":null}},"application":{{"id":"1","flags":0}},"shard":[0,1]}}"#
+        );
+        self.dispatch("READY", &d).await
+    }
+
+    /// Sends a dispatch `t` with payload `d` (JSON) and the next sequence
+    /// number, which it returns.
+    ///
+    /// # Errors
+    ///
+    /// When the connection is gone.
+    pub async fn dispatch(&mut self, t: &str, d: &str) -> io::Result<u64> {
+        self.seq += 1;
+        let seq = self.seq;
+        self.send_raw(&format!(r#"{{"op":0,"s":{seq},"t":"{t}","d":{d}}}"#))
+            .await?;
+        Ok(seq)
+    }
+
+    /// Asks the shard to reconnect (opcode 7).
+    ///
+    /// # Errors
+    ///
+    /// When the connection is gone.
+    pub async fn request_reconnect(&mut self) -> io::Result<()> {
+        self.send_raw(r#"{"op":7,"s":null,"t":null,"d":null}"#)
+            .await
+    }
+
+    /// Invalidates the session (opcode 9).
+    ///
+    /// # Errors
+    ///
+    /// When the connection is gone.
+    pub async fn invalid_session(&mut self, resumable: bool) -> io::Result<()> {
+        self.send_raw(&format!(r#"{{"op":9,"s":null,"t":null,"d":{resumable}}}"#))
+            .await
+    }
+
+    /// Closes the connection with `code` and `reason`.
+    ///
+    /// # Errors
+    ///
+    /// When the connection is gone or `code` is not a valid close code.
+    pub async fn close(&mut self, code: u16, reason: &str) -> io::Result<()> {
+        let code = CloseCode::try_from(code).map_err(io::Error::other)?;
+        self.send(Message::close(Some(code), reason)).await
+    }
+
+    /// Sends a JSON text as one gateway message (compressed if the shard
+    /// asked for it).
+    ///
+    /// # Errors
+    ///
+    /// When the connection is gone.
+    pub async fn send_raw(&mut self, json: &str) -> io::Result<()> {
+        let message = match &mut self.zlib {
+            Some(zlib) => Message::binary(compress(zlib, json.as_bytes())?),
+            None => Message::text(json.to_owned()),
+        };
+        self.send(message).await
+    }
+
+    /// The next thing the shard did, answering heartbeats along the way.
+    ///
+    /// # Errors
+    ///
+    /// When the connection fails, or the shard sent a frame that is not a
+    /// gateway payload.
+    pub async fn recv(&mut self) -> io::Result<Received> {
+        loop {
+            let message = poll_fn(|cx| Pin::new(&mut self.socket).poll_next(cx)).await;
+            let message = match message {
+                None => return Ok(Received::Closed(None)),
+                Some(message) => message.map_err(io::Error::other)?,
+            };
+            if let Some((code, _)) = message.as_close() {
+                return Ok(Received::Closed(Some(u16::from(code))));
+            }
+            let Some(text) = message.as_text() else {
+                continue;
+            };
+            let op = peek(text.as_bytes()).map_err(io::Error::other)?.op;
+            if op == 1 {
+                self.send_raw(r#"{"op":11,"s":null,"t":null,"d":null}"#)
+                    .await?;
+                continue;
+            }
+            return Ok(Received::Payload {
+                op,
+                text: text.to_owned(),
+            });
+        }
+    }
+
+    /// Reads until the shard sends opcode `op` and returns its JSON text.
+    ///
+    /// # Errors
+    ///
+    /// When the connection fails or closes first, or the shard sends a
+    /// different opcode.
+    pub async fn expect_op(&mut self, op: u8) -> io::Result<String> {
+        match self.recv().await? {
+            Received::Payload { op: got, text } if got == op => Ok(text),
+            other => Err(io::Error::other(format!(
+                "expected opcode {op}, got {other:?}"
+            ))),
+        }
+    }
+
+    /// Reads until the shard closes the connection and returns its close
+    /// code.
+    ///
+    /// # Errors
+    ///
+    /// When the connection fails.
+    pub async fn expect_close(&mut self) -> io::Result<Option<u16>> {
+        loop {
+            if let Received::Closed(code) = self.recv().await? {
+                return Ok(code);
+            }
+        }
+    }
+
+    async fn send(&mut self, message: Message) -> io::Result<()> {
+        let socket = &mut self.socket;
+        poll_fn(|cx| Pin::new(&mut *socket).poll_ready(cx))
+            .await
+            .map_err(io::Error::other)?;
+        Pin::new(&mut *socket)
+            .start_send(message)
+            .map_err(io::Error::other)?;
+        poll_fn(|cx| Pin::new(&mut *socket).poll_flush(cx))
+            .await
+            .map_err(io::Error::other)
+    }
+}
+
+/// Compresses one message on the connection's zlib stream, ending it with a
+/// sync flush (`00 00 FF FF`) like Discord.
+fn compress(zlib: &mut ZlibEncoder<Vec<u8>>, input: &[u8]) -> io::Result<Vec<u8>> {
+    zlib.write_all(input)?;
+    zlib.flush()?;
+    Ok(std::mem::take(zlib.get_mut()))
+}

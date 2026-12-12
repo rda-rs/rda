@@ -1,0 +1,148 @@
+//! A real shard against the fake gateway, with zlib-stream compression.
+#![cfg(feature = "gateway")]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use rda_base::time::Clock;
+use rda_gateway::shard::session::{SessionConfig, ShardId};
+use rda_gateway::shard::task::{self, ShardEvent, ShardExit, ShardOptions};
+use rda_model::gateway::Intents;
+use rda_model::secret::Token;
+use rda_rt::tokio::{Cancellation, RealClock};
+use rda_store::identify::{IdentifyQueue, MemoryIdentifyQueue};
+use rda_test::gateway::FakeGateway;
+use tokio::sync::mpsc;
+use tokio::time::timeout;
+
+const LIMIT: Duration = Duration::from_secs(10);
+
+struct Shard {
+    events: mpsc::Receiver<ShardEvent>,
+    cancel: Cancellation,
+    task: tokio::task::JoinHandle<ShardExit>,
+}
+
+fn spawn(gateway: &FakeGateway) -> Shard {
+    let token = Token::new("test-token").unwrap();
+    let session = SessionConfig::new(
+        token,
+        ShardId {
+            number: 0,
+            total: 1,
+        },
+        Intents::GUILDS,
+    );
+    // Default options: zlib-stream compression.
+    let options = ShardOptions::new(session, gateway.url());
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(Arc::clone(&clock), 1));
+    let (sender, events) = mpsc::channel(16);
+    let cancel = Cancellation::new();
+    let task = tokio::spawn(task::run(options, clock, queue, sender, cancel.clone()));
+    Shard {
+        events,
+        cancel,
+        task,
+    }
+}
+
+async fn next_dispatch(shard: &mut Shard) -> String {
+    loop {
+        match timeout(LIMIT, shard.events.recv()).await.unwrap().unwrap() {
+            ShardEvent::Dispatch { frame, .. } => {
+                return String::from_utf8(frame.to_vec()).unwrap();
+            }
+            _ => continue,
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_compressed_session_survives_a_reconnect_request() {
+    let gateway = FakeGateway::start().await.unwrap();
+    let mut shard = spawn(&gateway);
+
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    assert!(connection.is_compressed(), "query: {}", connection.query());
+    connection.hello(45_000).await.unwrap();
+    let identify = timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(identify.contains("test-token"));
+    // The resume URL points back at the fake.
+    connection.ready("session-1", gateway.url()).await.unwrap();
+    connection
+        .dispatch("MESSAGE_CREATE", r#"{"id":"10"}"#)
+        .await
+        .unwrap();
+    assert!(next_dispatch(&mut shard).await.contains(r#""t":"READY""#));
+    assert!(
+        next_dispatch(&mut shard).await.contains(r#""id":"10""#),
+        "decompressed in order"
+    );
+
+    connection.request_reconnect().await.unwrap();
+    assert_eq!(
+        timeout(LIMIT, connection.expect_close())
+            .await
+            .unwrap()
+            .unwrap(),
+        Some(4000)
+    );
+
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    assert!(
+        connection.is_compressed(),
+        "a resumed connection uses a fresh stream"
+    );
+    connection.hello(45_000).await.unwrap();
+    let resume = timeout(LIMIT, connection.expect_op(6))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        resume.contains(r#""session_id":"session-1""#) && resume.contains(r#""seq":2"#),
+        "{resume}"
+    );
+    connection.set_seq(2);
+    connection.dispatch("RESUMED", "{}").await.unwrap();
+    assert!(next_dispatch(&mut shard).await.contains("RESUMED"));
+
+    shard.cancel.cancel();
+    assert_eq!(
+        timeout(LIMIT, shard.task).await.unwrap().unwrap(),
+        ShardExit::Cancelled
+    );
+}
+
+#[tokio::test]
+async fn an_invalid_session_makes_the_shard_identify_again() {
+    let gateway = FakeGateway::start().await.unwrap();
+    let shard = spawn(&gateway);
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    connection.ready("session-1", gateway.url()).await.unwrap();
+    connection.invalid_session(false).await.unwrap();
+    assert_eq!(
+        timeout(LIMIT, connection.expect_close())
+            .await
+            .unwrap()
+            .unwrap(),
+        Some(1000)
+    );
+
+    // After 1-5 s the shard starts a new session.
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    shard.cancel.cancel();
+}

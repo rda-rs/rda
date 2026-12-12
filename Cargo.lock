@@ -1189,6 +1189,9 @@ name = "rda-test"
 version = "0.0.0"
 dependencies = [
  "bytes",
+ "flate2",
+ "futures-core",
+ "futures-sink",
  "http",
  "rda",
  "rda-base",
@@ -1197,7 +1200,9 @@ dependencies = [
  "rda-http",
  "rda-model",
  "rda-rt",
+ "rda-store",
  "tokio",
+ "tokio-websockets",
 ]
 
 [[package]]

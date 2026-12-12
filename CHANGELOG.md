@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-test`: `gateway::FakeGateway` (with the `gateway` feature), a local
+  WebSocket server that plays the Discord gateway: send HELLO, READY,
+  dispatches, reconnect requests, invalid sessions and close codes, read what
+  the shard sent, with heartbeats acknowledged automatically and zlib-stream
+  compression when the shard asks for it.
+
 - `rda-gateway`: the waiter registry (`waiter`), where code waiting for a
   gateway event or an interaction registers and is fed before any handler
   lane. Waiters are indexed by message, channel, user, guild or custom ID,
