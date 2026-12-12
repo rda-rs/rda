@@ -20,6 +20,11 @@ allow = [
 ]
 confidence-threshold = 0.93
 unused-allowed-license = "allow"
+# Mozilla's root certificate data, used by the TLS certificate verifier, is
+# published under a permissive data license. Allowed for that crate only.
+exceptions = [
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
+]
 
 [licenses.private]
 # Unpublished workspace crates are skipped here; their license is set once in
