@@ -76,6 +76,10 @@ All crates in the workspace share one version and one changelog.
   threads, voice states and presences inside it, and threads in
   `THREAD_LIST_SYNC`, always have `guild_id` set: RDA fills it while parsing
   where Discord leaves it out.
+- `rda-model`: `limits`, Discord's maximum lengths and counts (message
+  content, embeds, components, modals, commands), mostly read from Discord's
+  OpenAPI schema; values where the schema and the docs disagree are marked
+  provisional.
 - `rda-model`: `RawValue`, an owned JSON value for data the model does not
   type (it can be deserialized into any model type), and ID kinds for attachments, commands, entitlements, lobbies, SKUs,
   subscriptions, tags and more.

@@ -10,6 +10,8 @@
 //! - [`image_hash`]: [`ImageHash`](image_hash::ImageHash), CDN image hashes.
 //! - [`json`]: [`FromJson`](json::FromJson), the parsing entry point, and the
 //!   JSON backend selected by the `json-simd` / `json-sonic` features.
+//! - [`limits`]: Discord's maximum lengths and counts (message content, embeds,
+//!   components, commands).
 //! - [`permissions`]: [`Permissions`](permissions::Permissions), the permission
 //!   bit field.
 //! - [`raw`]: [`RawValue`](raw::RawValue), an owned JSON value for untyped data.
@@ -43,6 +45,7 @@ pub mod image_hash;
 pub mod interaction;
 pub mod invite;
 pub mod json;
+pub mod limits;
 pub mod lobby;
 pub mod message;
 pub mod monetization;

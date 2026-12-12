@@ -37,6 +37,7 @@ pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
     ("id", Layer::Core),
     ("image_hash", Layer::Core),
     ("json", Layer::Core),
+    ("limits", Layer::Core),
     ("permissions", Layer::Core),
     ("raw", Layer::Core),
     ("secret", Layer::Core),

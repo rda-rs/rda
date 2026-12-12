@@ -14,6 +14,7 @@ pub(crate) mod gateway_events;
 pub(crate) mod guild;
 pub(crate) mod interaction;
 pub(crate) mod invite;
+pub(crate) mod limits;
 pub(crate) mod lobby;
 pub(crate) mod message;
 pub(crate) mod monetization;
