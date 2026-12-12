@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-store`: `identify::IdentifyQueue`, which paces gateway IDENTIFY to one
+  per bucket every five seconds, and `MemoryIdentifyQueue` for single-process
+  bots. Dropping a wait gives up its place without holding up the line.
+
 - `rda-http`: request priorities (`client::Priority`: `Interaction`,
   `Realtime`, `Background`, `Bulk`). When requests wait for the global rate
   limit, interactions go first and the others share each window 60/30/10;

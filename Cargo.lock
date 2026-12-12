@@ -1152,6 +1152,8 @@ name = "rda-store"
 version = "0.0.0"
 dependencies = [
  "rda-base",
+ "rda-rt",
+ "tokio",
 ]
 
 [[package]]
