@@ -1960,7 +1960,7 @@ pub struct Guild {
     /// The `nsfw_level` field.
     pub nsfw_level: crate::guild::GuildNsfwLevel,
     /// The `owner_id` field.
-    pub owner_id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub owner_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// The `preferred_locale` field.
     pub preferred_locale: crate::user::Locale,
     /// The `premium_progress_bar_enabled` field.
@@ -2204,9 +2204,7 @@ impl<'de> serde_core::Deserialize<'de> for Guild {
                 let mut field_19: Option<crate::str::Str> = None;
                 let mut field_20: Option<bool> = None;
                 let mut field_21: Option<crate::guild::GuildNsfwLevel> = None;
-                let mut field_22: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
-                > = None;
+                let mut field_22: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut field_23: Option<crate::user::Locale> = None;
                 let mut field_24: Option<bool> = None;
                 let mut field_25: Option<crate::timestamp::Timestamp> = None;
@@ -2526,7 +2524,7 @@ pub struct GuildChannel {
     /// The `nsfw` field.
     pub nsfw: Option<bool>,
     /// The `parent_id` field.
-    pub parent_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+    pub parent_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
     /// The `permission_overwrites` field.
     pub permission_overwrites: Option<Vec<crate::channel::ChannelPermissionOverwrite>>,
     /// The `permissions` field.
@@ -2693,7 +2691,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildChannel {
                 let mut field_13: Option<crate::str::Str> = None;
                 let mut field_14: Option<bool> = None;
                 let mut field_15: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
                 let mut field_16: Option<
                     Vec<crate::channel::ChannelPermissionOverwrite>,
@@ -2761,7 +2759,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildChannel {
                         15u16 => {
                             field_15 = map
                                 .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
                                 >()?;
                         }
                         16u16 => {
@@ -4962,7 +4960,7 @@ pub struct GuildTemplateChannel {
     /// The `nsfw` field.
     pub nsfw: bool,
     /// The `parent_id` field.
-    pub parent_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+    pub parent_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
     /// The `permission_overwrites` field.
     pub permission_overwrites: Vec<crate::channel::ChannelPermissionOverwrite>,
     /// The `position` field.
@@ -5097,7 +5095,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildTemplateChannel {
                 let mut field_9: Option<crate::str::Str> = None;
                 let mut field_10: Option<bool> = None;
                 let mut field_11: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
                 let mut field_12: Option<
                     Vec<crate::channel::ChannelPermissionOverwrite>,
@@ -5154,7 +5152,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildTemplateChannel {
                         11u16 => {
                             field_11 = map
                                 .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
                                 >()?;
                         }
                         12u16 => field_12 = Some(map.next_value()?),
@@ -5992,7 +5990,7 @@ pub struct GuildWithCounts {
     /// The `nsfw_level` field.
     pub nsfw_level: crate::guild::GuildNsfwLevel,
     /// The `owner_id` field.
-    pub owner_id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub owner_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// The `preferred_locale` field.
     pub preferred_locale: crate::user::Locale,
     /// The `premium_progress_bar_enabled` field.
@@ -6246,9 +6244,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildWithCounts {
                 let mut field_21: Option<crate::str::Str> = None;
                 let mut field_22: Option<bool> = None;
                 let mut field_23: Option<crate::guild::GuildNsfwLevel> = None;
-                let mut field_24: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
-                > = None;
+                let mut field_24: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut field_25: Option<crate::user::Locale> = None;
                 let mut field_26: Option<bool> = None;
                 let mut field_27: Option<crate::timestamp::Timestamp> = None;
@@ -10040,7 +10036,7 @@ impl<'de> serde_core::Deserialize<'de> for PartialIntegration {
 }
 /// One of several object shapes, told apart by the `type` field.
 ///
-/// Used by `BasicMessageResponse.stickers`, `MessageResponse.stickers`, `MinimalContentMessageResponse.stickers`, `SearchMessageResponse.stickers`, `get_sticker`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Used by `BasicMessageResponse.stickers`, `MessageCreate.stickers`, `MessageResponse.stickers`, `MinimalContentMessageResponse.stickers`, `SearchMessageResponse.stickers`, `get_sticker`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]

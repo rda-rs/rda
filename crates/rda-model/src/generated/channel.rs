@@ -1004,9 +1004,9 @@ pub struct CreatedThread {
     /// The `name` field.
     pub name: crate::str::Str,
     /// The `owner_id` field.
-    pub owner_id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub owner_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// The `parent_id` field.
-    pub parent_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+    pub parent_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
     /// The `permissions` field.
     pub permissions: Option<crate::permissions::Permissions>,
     /// The `rate_limit_per_user` field.
@@ -1144,11 +1144,9 @@ impl<'de> serde_core::Deserialize<'de> for CreatedThread {
                 let mut field_8: Option<i64> = None;
                 let mut field_9: Option<i64> = None;
                 let mut field_10: Option<crate::str::Str> = None;
-                let mut field_11: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
-                > = None;
+                let mut field_11: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut field_12: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
                 let mut field_13: Option<crate::permissions::Permissions> = None;
                 let mut field_14: Option<i64> = None;
@@ -1194,7 +1192,7 @@ impl<'de> serde_core::Deserialize<'de> for CreatedThread {
                         12u16 => {
                             field_12 = map
                                 .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
                                 >()?;
                         }
                         13u16 => {
@@ -1683,7 +1681,7 @@ pub struct PrivateGroupChannel {
     /// The `name` field.
     pub name: Option<crate::str::Str>,
     /// The `owner_id` field.
-    pub owner_id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub owner_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// The `recipients` field.
     pub recipients: Vec<crate::user::User>,
     /// The `type` field.
@@ -1776,9 +1774,7 @@ impl<'de> serde_core::Deserialize<'de> for PrivateGroupChannel {
                 let mut field_5: Option<crate::timestamp::Timestamp> = None;
                 let mut field_6: Option<bool> = None;
                 let mut field_7: Option<crate::str::Str> = None;
-                let mut field_8: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
-                > = None;
+                let mut field_8: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut field_9: Option<Vec<crate::user::User>> = None;
                 let mut field_10: Option<crate::channel::ChannelType> = None;
                 let mut extra = crate::de::Extra::default();
@@ -2007,9 +2003,9 @@ pub struct Thread {
     /// The `name` field.
     pub name: crate::str::Str,
     /// The `owner_id` field.
-    pub owner_id: crate::id::Id<crate::id::marker::GenericMarker>,
+    pub owner_id: crate::id::Id<crate::id::marker::UserMarker>,
     /// The `parent_id` field.
-    pub parent_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+    pub parent_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
     /// The `permissions` field.
     pub permissions: Option<crate::permissions::Permissions>,
     /// The `rate_limit_per_user` field.
@@ -2147,11 +2143,9 @@ impl<'de> serde_core::Deserialize<'de> for Thread {
                 let mut field_8: Option<i64> = None;
                 let mut field_9: Option<i64> = None;
                 let mut field_10: Option<crate::str::Str> = None;
-                let mut field_11: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
-                > = None;
+                let mut field_11: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut field_12: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
                 let mut field_13: Option<crate::permissions::Permissions> = None;
                 let mut field_14: Option<i64> = None;
@@ -2197,7 +2191,7 @@ impl<'de> serde_core::Deserialize<'de> for Thread {
                         12u16 => {
                             field_12 = map
                                 .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
                                 >()?;
                         }
                         13u16 => {
@@ -2748,7 +2742,7 @@ impl<'de> serde_core::Deserialize<'de> for TypingIndicator {
 }
 /// One of several object shapes, told apart by the `type` field.
 ///
-/// Used by `get_channel`, `delete_channel`, `update_channel`, `list_guild_channels`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Used by `GuildCreate.channels`, `get_channel`, `delete_channel`, `update_channel`, `list_guild_channels`, `gateway union:Channel`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -2859,7 +2853,7 @@ impl<'de> serde_core::Deserialize<'de> for Channel {
                 let mut field_13: Option<crate::str::Str> = None;
                 let mut field_14: Option<bool> = None;
                 let mut field_15: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
                 let mut field_16: Option<
                     Vec<crate::channel::ChannelPermissionOverwrite>,
@@ -2878,9 +2872,7 @@ impl<'de> serde_core::Deserialize<'de> for Channel {
                 > = None;
                 let mut field_27: Option<crate::image_hash::ImageHash> = None;
                 let mut field_28: Option<bool> = None;
-                let mut field_29: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
-                > = None;
+                let mut field_29: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut field_30: Option<
                     Vec<crate::id::Id<crate::id::marker::TagMarker>>,
                 > = None;
@@ -2963,7 +2955,7 @@ impl<'de> serde_core::Deserialize<'de> for Channel {
                         crate::de::UnionKey::Field(15u16) => {
                             field_15 = map
                                 .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
                                 >()?;
                         }
                         crate::de::UnionKey::Field(16u16) => {
@@ -3019,7 +3011,7 @@ impl<'de> serde_core::Deserialize<'de> for Channel {
                         crate::de::UnionKey::Field(29u16) => {
                             field_29 = map
                                 .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+                                    Option<crate::id::Id<crate::id::marker::UserMarker>>,
                                 >()?;
                         }
                         crate::de::UnionKey::Field(30u16) => {
@@ -3509,9 +3501,7 @@ impl<'de> serde_core::Deserialize<'de> for DmChannel {
                 let mut field_7: Option<crate::image_hash::ImageHash> = None;
                 let mut field_8: Option<bool> = None;
                 let mut field_9: Option<crate::str::Str> = None;
-                let mut field_10: Option<
-                    crate::id::Id<crate::id::marker::GenericMarker>,
-                > = None;
+                let mut field_10: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
                 while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
                 {
@@ -3561,7 +3551,7 @@ impl<'de> serde_core::Deserialize<'de> for DmChannel {
                         crate::de::UnionKey::Field(10u16) => {
                             field_10 = map
                                 .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+                                    Option<crate::id::Id<crate::id::marker::UserMarker>>,
                                 >()?;
                         }
                         crate::de::UnionKey::Field(_) => {

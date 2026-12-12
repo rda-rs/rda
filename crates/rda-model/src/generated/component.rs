@@ -3662,7 +3662,7 @@ impl<'de> serde_core::Deserialize<'de> for MentionableDefaultValue {
 }
 /// One of several object shapes, told apart by the `type` field.
 ///
-/// Used by `BasicMessageResponse.components`, `MessageResponse.components`, `MinimalContentMessageResponse.components`, `SearchMessageResponse.components`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Used by `BasicMessageResponse.components`, `MessageCreate.components`, `MessageResponse.components`, `MinimalContentMessageResponse.components`, `SearchMessageResponse.components`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]

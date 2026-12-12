@@ -313,6 +313,43 @@ fn typing_indicator() {
     round_trip::<rda_model::channel::TypingIndicator>("{}");
 }
 #[test]
+fn auto_moderation_action_execution() {
+    round_trip::<
+        rda_model::gateway::AutoModerationActionExecution,
+    >(
+        "{\"action\":{\"metadata\":{\"custom_message\":\"text\"},\"type\":1},\"alert_system_message_id\":\"175928847299117063\",\"channel_id\":\"175928847299117063\",\"content\":\"text\",\"guild_id\":\"175928847299117063\",\"matched_content\":\"text\",\"matched_keyword\":\"text\",\"message_id\":\"175928847299117063\",\"rule_id\":\"175928847299117063\",\"rule_trigger_type\":1,\"user_id\":\"175928847299117063\"}",
+    );
+    round_trip::<
+        rda_model::gateway::AutoModerationActionExecution,
+    >(
+        "{\"action\":{\"metadata\":{},\"type\":1},\"content\":\"text\",\"guild_id\":\"175928847299117063\",\"matched_content\":\"text\",\"matched_keyword\":\"text\",\"rule_id\":\"175928847299117063\",\"rule_trigger_type\":1,\"user_id\":\"175928847299117063\"}",
+    );
+}
+#[test]
+fn channel_info() {
+    round_trip::<
+        rda_model::gateway::ChannelInfo,
+    >(
+        "{\"channels\":[{\"id\":\"175928847299117063\",\"status\":\"text\",\"voice_start_time\":1}],\"guild_id\":\"175928847299117063\"}",
+    );
+    round_trip::<
+        rda_model::gateway::ChannelInfo,
+    >(
+        "{\"channels\":[{\"id\":\"175928847299117063\"}],\"guild_id\":\"175928847299117063\"}",
+    );
+}
+#[test]
+fn channel_pins_update() {
+    round_trip::<
+        rda_model::gateway::ChannelPinsUpdate,
+    >(
+        "{\"channel_id\":\"175928847299117063\",\"guild_id\":\"175928847299117063\",\"last_pin_timestamp\":\"2026-01-02T03:04:05.678+00:00\"}",
+    );
+    round_trip::<
+        rda_model::gateway::ChannelPinsUpdate,
+    >("{\"channel_id\":\"175928847299117063\"}");
+}
+#[test]
 fn gateway() {
     round_trip::<rda_model::gateway::Gateway>("{\"url\":\"https://example.com/\"}");
     round_trip::<rda_model::gateway::Gateway>("{\"url\":\"https://example.com/\"}");
@@ -329,6 +366,515 @@ fn gateway_bot() {
     >(
         "{\"session_start_limit\":{\"max_concurrency\":1,\"remaining\":1,\"reset_after\":1,\"total\":1},\"shards\":1,\"url\":\"https://example.com/\"}",
     );
+}
+#[test]
+fn gateway_integration() {
+    round_trip::<
+        rda_model::gateway::GatewayIntegration,
+    >(
+        "{\"account\":{\"id\":\"text\",\"name\":\"text\"},\"application\":{\"bot\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"},\"cover_image\":\"a_0123456789abcdef0123456789abcdef\",\"description\":\"text\",\"flags\":1,\"flags_new\":\"text\",\"icon\":\"a_0123456789abcdef0123456789abcdef\",\"id\":\"175928847299117063\",\"name\":\"text\",\"primary_sku_id\":\"175928847299117063\",\"type\":4},\"enabled\":true,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"name\":\"text\",\"scopes\":[\"applications.commands\"],\"type\":\"discord\",\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}}",
+    );
+    round_trip::<
+        rda_model::gateway::GatewayIntegration,
+    >(
+        "{\"account\":{\"id\":\"text\",\"name\":\"text\"},\"enable_emoticons\":true,\"enabled\":true,\"expire_behavior\":0,\"expire_grace_period\":1,\"guild_id\":\"175928847299117063\",\"id\":\"text\",\"name\":\"text\",\"revoked\":true,\"role_id\":\"175928847299117063\",\"subscriber_count\":1,\"synced_at\":\"2026-01-02T03:04:05.678+00:00\",\"syncing\":true,\"type\":\"twitch\",\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}}",
+    );
+    round_trip::<
+        rda_model::gateway::GatewayIntegration,
+    >(
+        "{\"account\":{\"id\":\"text\",\"name\":\"text\"},\"enabled\":true,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"name\":\"text\",\"type\":\"guild_subscription\"}",
+    );
+}
+#[test]
+fn guild_audit_log_entry_create() {
+    round_trip::<
+        rda_model::gateway::GuildAuditLogEntryCreate,
+    >(
+        "{\"action_type\":1,\"changes\":[{\"key\":\"text\",\"new_value\":\"text\",\"old_value\":\"text\"}],\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"options\":{\"key\":\"text\"},\"reason\":\"text\",\"target_id\":\"175928847299117063\",\"user_id\":\"175928847299117063\"}",
+    );
+    round_trip::<
+        rda_model::gateway::GuildAuditLogEntryCreate,
+    >(
+        "{\"action_type\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"target_id\":\"175928847299117063\",\"user_id\":\"175928847299117063\"}",
+    );
+}
+#[test]
+fn guild_ban_event() {
+    round_trip::<
+        rda_model::gateway::GuildBanEvent,
+    >(
+        "{\"guild_id\":\"175928847299117063\",\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}}",
+    );
+    round_trip::<
+        rda_model::gateway::GuildBanEvent,
+    >(
+        "{\"guild_id\":\"175928847299117063\",\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}}",
+    );
+}
+#[test]
+fn guild_create() {
+    round_trip::<
+        rda_model::gateway::GuildCreate,
+    >(
+        "{\"afk_channel_id\":\"175928847299117063\",\"afk_timeout\":60,\"application_id\":\"175928847299117063\",\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"channels\":[{\"available_tags\":[{\"emoji_id\":\"175928847299117063\",\"emoji_name\":\"text\",\"id\":\"175928847299117063\",\"moderated\":true,\"name\":\"text\"}],\"bitrate\":1,\"default_auto_archive_duration\":60,\"default_forum_layout\":0,\"default_reaction_emoji\":{\"emoji_id\":\"175928847299117063\",\"emoji_name\":\"text\"},\"default_sort_order\":0,\"default_tag_setting\":\"match_all\",\"default_thread_rate_limit_per_user\":1,\"flags\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"last_message_id\":\"175928847299117063\",\"last_pin_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"name\":\"text\",\"nsfw\":true,\"parent_id\":\"175928847299117063\",\"permission_overwrites\":[{\"allow\":\"8\",\"deny\":\"8\",\"id\":\"175928847299117063\",\"type\":0}],\"permissions\":\"8\",\"position\":1,\"rate_limit_per_user\":1,\"rtc_region\":\"text\",\"topic\":\"text\",\"type\":0,\"user_limit\":1,\"video_quality_mode\":1}],\"default_message_notifications\":0,\"description\":\"text\",\"discovery_splash\":\"a_0123456789abcdef0123456789abcdef\",\"emojis\":[{\"animated\":true,\"available\":true,\"id\":\"175928847299117063\",\"managed\":true,\"name\":\"text\",\"require_colons\":true,\"roles\":[\"175928847299117063\"],\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}}],\"explicit_content_filter\":0,\"features\":[\"ANIMATED_BANNER\"],\"guild_scheduled_events\":[{\"channel_id\":\"175928847299117063\",\"creator\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"},\"creator_id\":\"175928847299117063\",\"description\":\"text\",\"entity_id\":\"175928847299117063\",\"entity_metadata\":{\"location\":\"text\"},\"entity_type\":3,\"guild_id\":\"175928847299117063\",\"guild_scheduled_event_exceptions\":[{\"event_exception_id\":\"175928847299117063\",\"event_id\":\"175928847299117063\",\"is_canceled\":true,\"scheduled_end_time\":\"2026-01-02T03:04:05.678+00:00\",\"scheduled_start_time\":\"2026-01-02T03:04:05.678+00:00\"}],\"id\":\"175928847299117063\",\"image\":\"a_0123456789abcdef0123456789abcdef\",\"name\":\"text\",\"privacy_level\":2,\"recurrence_rule\":{\"by_month\":[],\"by_month_day\":[],\"by_n_weekday\":[],\"by_weekday\":[],\"by_year_day\":[],\"count\":1,\"end\":\"2026-01-02T03:04:05.678+00:00\",\"frequency\":3,\"interval\":1,\"start\":\"2026-01-02T03:04:05.678+00:00\"},\"scheduled_end_time\":\"2026-01-02T03:04:05.678+00:00\",\"scheduled_start_time\":\"2026-01-02T03:04:05.678+00:00\",\"status\":1,\"user_count\":1,\"user_rsvp\":{\"guild_scheduled_event_exception_id\":\"175928847299117063\",\"guild_scheduled_event_id\":\"175928847299117063\",\"member\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[],\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}},\"response\":0,\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"},\"user_id\":\"175928847299117063\"}}],\"home_header\":\"text\",\"icon\":\"a_0123456789abcdef0123456789abcdef\",\"id\":\"175928847299117063\",\"incidents_data\":{\"dms_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"invites_disabled_until\":\"2026-01-02T03:04:05.678+00:00\"},\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"large\":true,\"max_members\":1,\"max_presences\":1,\"max_stage_video_channel_users\":1,\"max_video_channel_users\":1,\"member_count\":1,\"members\":[{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[\"175928847299117063\"],\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}}],\"mfa_level\":0,\"name\":\"text\",\"nsfw\":true,\"nsfw_level\":0,\"owner_id\":\"175928847299117063\",\"preferred_locale\":\"ar\",\"premium_progress_bar_enabled\":true,\"premium_progress_bar_enabled_user_updated_at\":\"2026-01-02T03:04:05.678+00:00\",\"premium_subscription_count\":1,\"premium_tier\":0,\"presences\":[{\"activities\":[{\"created_at\":1,\"name\":\"text\",\"type\":0}],\"client_status\":{\"desktop\":\"online\",\"mobile\":\"online\",\"vr\":\"online\",\"web\":\"online\"},\"guild_id\":\"175928847299117063\",\"status\":\"online\",\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"discriminator\":\"text\",\"global_name\":\"text\",\"id\":\"175928847299117063\",\"username\":\"text\"}}],\"public_updates_channel_id\":\"175928847299117063\",\"region\":\"text\",\"roles\":[{\"color\":1,\"colors\":{\"primary_color\":1,\"secondary_color\":1,\"tertiary_color\":1},\"flags\":1,\"hoist\":true,\"icon\":\"a_0123456789abcdef0123456789abcdef\",\"id\":\"175928847299117063\",\"managed\":true,\"mentionable\":true,\"name\":\"text\",\"permissions\":\"8\",\"position\":1,\"tags\":{\"available_for_purchase\":null,\"bot_id\":\"175928847299117063\",\"guild_connections\":null,\"integration_id\":\"175928847299117063\",\"premium_subscriber\":null,\"subscription_listing_id\":\"175928847299117063\"},\"unicode_emoji\":\"text\"}],\"rules_channel_id\":\"175928847299117063\",\"safety_alerts_channel_id\":\"175928847299117063\",\"soundboard_sounds\":[{\"available\":true,\"emoji_id\":\"175928847299117063\",\"emoji_name\":\"text\",\"guild_id\":\"175928847299117063\",\"name\":\"text\",\"sound_id\":\"175928847299117063\",\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"},\"volume\":1.5}],\"splash\":\"a_0123456789abcdef0123456789abcdef\",\"stage_instances\":[{\"channel_id\":\"175928847299117063\",\"discoverable_disabled\":true,\"guild_id\":\"175928847299117063\",\"guild_scheduled_event_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"privacy_level\":1,\"topic\":\"text\"}],\"stickers\":[{\"available\":true,\"description\":\"text\",\"format_type\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"name\":\"text\",\"tags\":\"text\",\"type\":2,\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}}],\"system_channel_flags\":1,\"system_channel_id\":\"175928847299117063\",\"threads\":[{\"applied_tags\":[\"175928847299117063\"],\"bitrate\":1,\"flags\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"last_message_id\":\"175928847299117063\",\"last_pin_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"member\":{\"flags\":1,\"id\":\"175928847299117063\",\"join_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"member\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[],\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}},\"user_id\":\"175928847299117063\"},\"member_count\":1,\"message_count\":1,\"name\":\"text\",\"owner_id\":\"175928847299117063\",\"parent_id\":\"175928847299117063\",\"permissions\":\"8\",\"rate_limit_per_user\":1,\"rtc_region\":\"text\",\"thread_metadata\":{\"archive_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"archived\":true,\"auto_archive_duration\":60,\"create_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"invitable\":true,\"locked\":true},\"total_message_sent\":1,\"type\":10,\"user_limit\":1,\"video_quality_mode\":1}],\"unavailable\":true,\"vanity_url_code\":\"text\",\"verification_level\":0,\"voice_states\":[{\"channel_id\":\"175928847299117063\",\"deaf\":true,\"guild_id\":\"175928847299117063\",\"member\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[],\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}},\"mute\":true,\"request_to_speak_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"self_deaf\":true,\"self_mute\":true,\"self_stream\":true,\"self_video\":true,\"session_id\":\"text\",\"suppress\":true,\"user_id\":\"175928847299117063\"}],\"widget_channel_id\":\"175928847299117063\",\"widget_enabled\":true}",
+    );
+    round_trip::<
+        rda_model::gateway::GuildCreate,
+    >(
+        "{\"afk_channel_id\":\"175928847299117063\",\"afk_timeout\":60,\"application_id\":\"175928847299117063\",\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"channels\":[{\"flags\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"name\":\"text\",\"position\":1,\"type\":0}],\"default_message_notifications\":0,\"description\":\"text\",\"discovery_splash\":\"a_0123456789abcdef0123456789abcdef\",\"emojis\":[{\"animated\":true,\"available\":true,\"id\":\"175928847299117063\",\"managed\":true,\"name\":\"text\",\"require_colons\":true,\"roles\":[\"175928847299117063\"]}],\"explicit_content_filter\":0,\"features\":[\"ANIMATED_BANNER\"],\"guild_scheduled_events\":[{\"channel_id\":\"175928847299117063\",\"creator_id\":\"175928847299117063\",\"description\":\"text\",\"entity_id\":\"175928847299117063\",\"entity_metadata\":{\"location\":\"text\"},\"entity_type\":3,\"guild_id\":\"175928847299117063\",\"guild_scheduled_event_exceptions\":[{\"event_exception_id\":\"175928847299117063\",\"event_id\":\"175928847299117063\",\"is_canceled\":true,\"scheduled_end_time\":\"2026-01-02T03:04:05.678+00:00\",\"scheduled_start_time\":\"2026-01-02T03:04:05.678+00:00\"}],\"id\":\"175928847299117063\",\"image\":\"a_0123456789abcdef0123456789abcdef\",\"name\":\"text\",\"privacy_level\":2,\"recurrence_rule\":{\"by_month\":[],\"by_month_day\":[],\"by_n_weekday\":[],\"by_weekday\":[],\"frequency\":3,\"interval\":1,\"start\":\"2026-01-02T03:04:05.678+00:00\"},\"scheduled_end_time\":\"2026-01-02T03:04:05.678+00:00\",\"scheduled_start_time\":\"2026-01-02T03:04:05.678+00:00\",\"status\":1}],\"home_header\":\"text\",\"icon\":\"a_0123456789abcdef0123456789abcdef\",\"id\":\"175928847299117063\",\"incidents_data\":{\"dms_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"invites_disabled_until\":\"2026-01-02T03:04:05.678+00:00\"},\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"large\":true,\"max_members\":1,\"max_presences\":1,\"max_stage_video_channel_users\":1,\"max_video_channel_users\":1,\"member_count\":1,\"members\":[{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[\"175928847299117063\"],\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}}],\"mfa_level\":0,\"name\":\"text\",\"nsfw\":true,\"nsfw_level\":0,\"owner_id\":\"175928847299117063\",\"preferred_locale\":\"ar\",\"premium_progress_bar_enabled\":true,\"premium_subscription_count\":1,\"premium_tier\":0,\"presences\":[{\"user\":{\"id\":\"175928847299117063\"}}],\"public_updates_channel_id\":\"175928847299117063\",\"region\":\"text\",\"roles\":[{\"color\":1,\"colors\":{\"primary_color\":1,\"secondary_color\":1,\"tertiary_color\":1},\"flags\":1,\"hoist\":true,\"icon\":\"a_0123456789abcdef0123456789abcdef\",\"id\":\"175928847299117063\",\"managed\":true,\"mentionable\":true,\"name\":\"text\",\"permissions\":\"8\",\"position\":1,\"unicode_emoji\":\"text\"}],\"rules_channel_id\":\"175928847299117063\",\"safety_alerts_channel_id\":\"175928847299117063\",\"soundboard_sounds\":[{\"available\":true,\"emoji_id\":\"175928847299117063\",\"emoji_name\":\"text\",\"name\":\"text\",\"sound_id\":\"175928847299117063\",\"volume\":1.5}],\"splash\":\"a_0123456789abcdef0123456789abcdef\",\"stage_instances\":[{\"channel_id\":\"175928847299117063\",\"discoverable_disabled\":true,\"guild_id\":\"175928847299117063\",\"guild_scheduled_event_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"privacy_level\":1,\"topic\":\"text\"}],\"stickers\":[{\"available\":true,\"description\":\"text\",\"format_type\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"name\":\"text\",\"tags\":\"text\",\"type\":2}],\"system_channel_flags\":1,\"system_channel_id\":\"175928847299117063\",\"threads\":[{\"flags\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"member_count\":1,\"message_count\":1,\"name\":\"text\",\"owner_id\":\"175928847299117063\",\"thread_metadata\":{\"archive_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"archived\":true,\"auto_archive_duration\":60,\"locked\":true},\"total_message_sent\":1,\"type\":10}],\"vanity_url_code\":\"text\",\"verification_level\":0,\"voice_states\":[{\"channel_id\":\"175928847299117063\",\"deaf\":true,\"guild_id\":\"175928847299117063\",\"mute\":true,\"request_to_speak_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"self_deaf\":true,\"self_mute\":true,\"self_stream\":true,\"self_video\":true,\"session_id\":\"text\",\"suppress\":true,\"user_id\":\"175928847299117063\"}],\"widget_channel_id\":\"175928847299117063\",\"widget_enabled\":true}",
+    );
+}
+#[test]
+fn guild_emojis_update() {
+    round_trip::<
+        rda_model::gateway::GuildEmojisUpdate,
+    >(
+        "{\"emojis\":[{\"animated\":true,\"available\":true,\"id\":\"175928847299117063\",\"managed\":true,\"name\":\"text\",\"require_colons\":true,\"roles\":[\"175928847299117063\"],\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}}],\"guild_id\":\"175928847299117063\"}",
+    );
+    round_trip::<
+        rda_model::gateway::GuildEmojisUpdate,
+    >(
+        "{\"emojis\":[{\"animated\":true,\"available\":true,\"id\":\"175928847299117063\",\"managed\":true,\"name\":\"text\",\"require_colons\":true,\"roles\":[\"175928847299117063\"]}],\"guild_id\":\"175928847299117063\"}",
+    );
+}
+#[test]
+fn guild_integrations_update() {
+    round_trip::<
+        rda_model::gateway::GuildIntegrationsUpdate,
+    >("{\"guild_id\":\"175928847299117063\"}");
+    round_trip::<
+        rda_model::gateway::GuildIntegrationsUpdate,
+    >("{\"guild_id\":\"175928847299117063\"}");
+}
+#[test]
+fn guild_member_add() {
+    round_trip::<
+        rda_model::gateway::GuildMemberAdd,
+    >(
+        "{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"guild_id\":\"175928847299117063\",\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[\"175928847299117063\"],\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}}",
+    );
+    round_trip::<
+        rda_model::gateway::GuildMemberAdd,
+    >(
+        "{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"guild_id\":\"175928847299117063\",\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[\"175928847299117063\"],\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}}",
+    );
+}
+#[test]
+fn guild_member_remove() {
+    round_trip::<
+        rda_model::gateway::GuildMemberRemove,
+    >(
+        "{\"guild_id\":\"175928847299117063\",\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}}",
+    );
+    round_trip::<
+        rda_model::gateway::GuildMemberRemove,
+    >(
+        "{\"guild_id\":\"175928847299117063\",\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}}",
+    );
+}
+#[test]
+fn guild_member_update() {
+    round_trip::<
+        rda_model::gateway::GuildMemberUpdate,
+    >(
+        "{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"guild_id\":\"175928847299117063\",\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[\"175928847299117063\"],\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}}",
+    );
+    round_trip::<
+        rda_model::gateway::GuildMemberUpdate,
+    >(
+        "{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"guild_id\":\"175928847299117063\",\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[\"175928847299117063\"],\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}}",
+    );
+}
+#[test]
+fn guild_members_chunk() {
+    round_trip::<
+        rda_model::gateway::GuildMembersChunk,
+    >(
+        "{\"chunk_count\":1,\"chunk_index\":1,\"guild_id\":\"175928847299117063\",\"members\":[{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[\"175928847299117063\"],\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}}],\"nonce\":\"text\",\"not_found\":[\"text\"],\"presences\":[{\"activities\":[{\"created_at\":1,\"name\":\"text\",\"type\":0}],\"client_status\":{\"desktop\":\"online\",\"mobile\":\"online\",\"vr\":\"online\",\"web\":\"online\"},\"guild_id\":\"175928847299117063\",\"status\":\"online\",\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"discriminator\":\"text\",\"global_name\":\"text\",\"id\":\"175928847299117063\",\"username\":\"text\"}}]}",
+    );
+    round_trip::<
+        rda_model::gateway::GuildMembersChunk,
+    >(
+        "{\"chunk_count\":1,\"chunk_index\":1,\"guild_id\":\"175928847299117063\",\"members\":[{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[\"175928847299117063\"],\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}}]}",
+    );
+}
+#[test]
+fn guild_role_delete() {
+    round_trip::<
+        rda_model::gateway::GuildRoleDelete,
+    >("{\"guild_id\":\"175928847299117063\",\"role_id\":\"175928847299117063\"}");
+    round_trip::<
+        rda_model::gateway::GuildRoleDelete,
+    >("{\"guild_id\":\"175928847299117063\",\"role_id\":\"175928847299117063\"}");
+}
+#[test]
+fn guild_role_event() {
+    round_trip::<
+        rda_model::gateway::GuildRoleEvent,
+    >(
+        "{\"guild_id\":\"175928847299117063\",\"role\":{\"color\":1,\"colors\":{\"primary_color\":1,\"secondary_color\":1,\"tertiary_color\":1},\"flags\":1,\"hoist\":true,\"icon\":\"a_0123456789abcdef0123456789abcdef\",\"id\":\"175928847299117063\",\"managed\":true,\"mentionable\":true,\"name\":\"text\",\"permissions\":\"8\",\"position\":1,\"tags\":{\"available_for_purchase\":null,\"bot_id\":\"175928847299117063\",\"guild_connections\":null,\"integration_id\":\"175928847299117063\",\"premium_subscriber\":null,\"subscription_listing_id\":\"175928847299117063\"},\"unicode_emoji\":\"text\"}}",
+    );
+    round_trip::<
+        rda_model::gateway::GuildRoleEvent,
+    >(
+        "{\"guild_id\":\"175928847299117063\",\"role\":{\"color\":1,\"colors\":{\"primary_color\":1,\"secondary_color\":1,\"tertiary_color\":1},\"flags\":1,\"hoist\":true,\"icon\":\"a_0123456789abcdef0123456789abcdef\",\"id\":\"175928847299117063\",\"managed\":true,\"mentionable\":true,\"name\":\"text\",\"permissions\":\"8\",\"position\":1,\"unicode_emoji\":\"text\"}}",
+    );
+}
+#[test]
+fn guild_scheduled_event_user() {
+    round_trip::<
+        rda_model::gateway::GuildScheduledEventUser,
+    >(
+        "{\"guild_id\":\"175928847299117063\",\"guild_scheduled_event_id\":\"175928847299117063\",\"user_id\":\"175928847299117063\"}",
+    );
+    round_trip::<
+        rda_model::gateway::GuildScheduledEventUser,
+    >(
+        "{\"guild_id\":\"175928847299117063\",\"guild_scheduled_event_id\":\"175928847299117063\",\"user_id\":\"175928847299117063\"}",
+    );
+}
+#[test]
+fn guild_soundboard_sound_delete() {
+    round_trip::<
+        rda_model::gateway::GuildSoundboardSoundDelete,
+    >("{\"guild_id\":\"175928847299117063\",\"sound_id\":\"175928847299117063\"}");
+    round_trip::<
+        rda_model::gateway::GuildSoundboardSoundDelete,
+    >("{\"guild_id\":\"175928847299117063\",\"sound_id\":\"175928847299117063\"}");
+}
+#[test]
+fn guild_soundboard_sounds() {
+    round_trip::<
+        rda_model::gateway::GuildSoundboardSounds,
+    >(
+        "{\"guild_id\":\"175928847299117063\",\"soundboard_sounds\":[{\"available\":true,\"emoji_id\":\"175928847299117063\",\"emoji_name\":\"text\",\"guild_id\":\"175928847299117063\",\"name\":\"text\",\"sound_id\":\"175928847299117063\",\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"},\"volume\":1.5}]}",
+    );
+    round_trip::<
+        rda_model::gateway::GuildSoundboardSounds,
+    >(
+        "{\"guild_id\":\"175928847299117063\",\"soundboard_sounds\":[{\"available\":true,\"emoji_id\":\"175928847299117063\",\"emoji_name\":\"text\",\"name\":\"text\",\"sound_id\":\"175928847299117063\",\"volume\":1.5}]}",
+    );
+}
+#[test]
+fn guild_stickers_update() {
+    round_trip::<
+        rda_model::gateway::GuildStickersUpdate,
+    >(
+        "{\"guild_id\":\"175928847299117063\",\"stickers\":[{\"available\":true,\"description\":\"text\",\"format_type\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"name\":\"text\",\"tags\":\"text\",\"type\":2,\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}}]}",
+    );
+    round_trip::<
+        rda_model::gateway::GuildStickersUpdate,
+    >(
+        "{\"guild_id\":\"175928847299117063\",\"stickers\":[{\"available\":true,\"description\":\"text\",\"format_type\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"name\":\"text\",\"tags\":\"text\",\"type\":2}]}",
+    );
+}
+#[test]
+fn integration_delete() {
+    round_trip::<
+        rda_model::gateway::IntegrationDelete,
+    >(
+        "{\"application_id\":\"175928847299117063\",\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\"}",
+    );
+    round_trip::<
+        rda_model::gateway::IntegrationDelete,
+    >("{\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\"}");
+}
+#[test]
+fn invite_create() {
+    round_trip::<
+        rda_model::gateway::InviteCreate,
+    >(
+        "{\"channel_id\":\"175928847299117063\",\"code\":\"text\",\"created_at\":\"2026-01-02T03:04:05.678+00:00\",\"expires_at\":\"2026-01-02T03:04:05.678+00:00\",\"guild_id\":\"175928847299117063\",\"inviter\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"},\"max_age\":1,\"max_uses\":1,\"role_ids\":[\"175928847299117063\"],\"target_application\":\"text\",\"target_type\":1,\"target_user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"},\"temporary\":true,\"uses\":1}",
+    );
+    round_trip::<
+        rda_model::gateway::InviteCreate,
+    >(
+        "{\"channel_id\":\"175928847299117063\",\"code\":\"text\",\"created_at\":\"2026-01-02T03:04:05.678+00:00\",\"expires_at\":\"2026-01-02T03:04:05.678+00:00\",\"max_age\":1,\"max_uses\":1,\"temporary\":true,\"uses\":1}",
+    );
+}
+#[test]
+fn invite_delete() {
+    round_trip::<
+        rda_model::gateway::InviteDelete,
+    >(
+        "{\"channel_id\":\"175928847299117063\",\"code\":\"text\",\"guild_id\":\"175928847299117063\"}",
+    );
+    round_trip::<
+        rda_model::gateway::InviteDelete,
+    >("{\"channel_id\":\"175928847299117063\",\"code\":\"text\"}");
+}
+#[test]
+fn message_create() {
+    round_trip::<
+        rda_model::gateway::MessageCreate,
+    >(
+        "{\"activity\":{\"party_id\":\"text\",\"type\":1},\"actor\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"},\"application\":{\"bot\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"},\"cover_image\":\"a_0123456789abcdef0123456789abcdef\",\"description\":\"text\",\"flags\":1,\"flags_new\":\"text\",\"icon\":\"a_0123456789abcdef0123456789abcdef\",\"id\":\"175928847299117063\",\"name\":\"text\",\"primary_sku_id\":\"175928847299117063\",\"type\":4},\"application_id\":\"175928847299117063\",\"attachments\":[{\"application\":{\"bot\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"},\"bot_public\":true,\"bot_require_code_grant\":true,\"conjure_project_id\":\"175928847299117063\",\"cover_image\":\"a_0123456789abcdef0123456789abcdef\",\"custom_install_url\":\"https://example.com/\",\"description\":\"text\",\"flags\":1,\"flags_new\":\"text\",\"guild_id\":\"175928847299117063\",\"icon\":\"a_0123456789abcdef0123456789abcdef\",\"id\":\"175928847299117063\",\"install_params\":{\"permissions\":\"8\",\"scopes\":[]},\"integration_types_config\":{\"key\":{}},\"max_participants\":1,\"name\":\"text\",\"primary_sku_id\":\"175928847299117063\",\"privacy_policy_url\":\"https://example.com/\",\"rpc_origins\":[],\"slug\":\"text\",\"tags\":[],\"terms_of_service_url\":\"https://example.com/\",\"type\":4,\"verify_key\":\"text\",\"vibegrations_project_id\":\"175928847299117063\"},\"clip_created_at\":\"2026-01-02T03:04:05.678+00:00\",\"clip_participants\":[{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}],\"content_type\":\"text\",\"description\":\"text\",\"duration_secs\":1.5,\"ephemeral\":true,\"filename\":\"text\",\"flags\":1,\"height\":1,\"id\":\"175928847299117063\",\"placeholder\":\"text\",\"placeholder_version\":1,\"proxy_url\":\"https://example.com/\",\"size\":1,\"title\":\"text\",\"url\":\"https://example.com/\",\"waveform\":\"text\",\"width\":1}],\"author\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"},\"call\":{\"ended_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"participants\":[\"175928847299117063\"]},\"channel_id\":\"175928847299117063\",\"channel_type\":1,\"components\":[{\"components\":[{\"id\":1,\"style\":1,\"type\":2}],\"id\":1,\"type\":1}],\"content\":\"text\",\"edited_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"embeds\":[{\"audio\":{\"content_type\":\"text\",\"description\":\"text\",\"proxy_url\":\"https://example.com/\",\"url\":\"text\"},\"author\":{\"icon_url\":\"text\",\"name\":\"text\",\"proxy_icon_url\":\"https://example.com/\",\"url\":\"text\"},\"color\":1,\"components\":[{\"accent_color\":1,\"components\":[],\"id\":1,\"spoiler\":true,\"type\":17}],\"description\":\"text\",\"fields\":[{\"inline\":true,\"name\":\"text\",\"value\":\"text\"}],\"flags\":1,\"footer\":{\"icon_url\":\"text\",\"proxy_icon_url\":\"https://example.com/\",\"text\":\"text\"},\"image\":{\"content_type\":\"text\",\"description\":\"text\",\"flags\":1,\"height\":1,\"placeholder\":\"text\",\"placeholder_version\":1,\"proxy_url\":\"https://example.com/\",\"url\":\"text\",\"width\":1},\"provider\":{\"name\":\"text\",\"url\":\"https://example.com/\"},\"thumbnail\":{\"content_type\":\"text\",\"description\":\"text\",\"flags\":1,\"height\":1,\"placeholder\":\"text\",\"placeholder_version\":1,\"proxy_url\":\"https://example.com/\",\"url\":\"text\",\"width\":1},\"timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"title\":\"text\",\"type\":\"text\",\"url\":\"https://example.com/\",\"video\":{\"content_type\":\"text\",\"description\":\"text\",\"flags\":1,\"height\":1,\"placeholder\":\"text\",\"placeholder_version\":1,\"proxy_url\":\"https://example.com/\",\"url\":\"text\",\"width\":1}}],\"flags\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"interaction\":{\"id\":\"175928847299117063\",\"name\":\"text\",\"name_localized\":\"text\",\"type\":1,\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}},\"interaction_metadata\":{\"authorizing_integration_owners\":{\"key\":\"175928847299117063\"},\"id\":\"175928847299117063\",\"original_response_message_id\":\"175928847299117063\",\"target_message_id\":\"175928847299117063\",\"target_user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"},\"type\":2,\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}},\"lobby_member\":{\"additional_name\":\"text\"},\"member\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[\"175928847299117063\"]},\"mention_channels\":[{\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"name\":\"text\",\"type\":1}],\"mention_everyone\":true,\"mention_roles\":[\"175928847299117063\"],\"mentions\":[{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"member\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[]},\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}],\"message_reference\":{\"channel_id\":\"175928847299117063\",\"guild_id\":\"175928847299117063\",\"message_id\":\"175928847299117063\",\"type\":0},\"message_snapshots\":[{\"message\":{\"attachments\":[],\"components\":[],\"content\":\"text\",\"edited_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"embeds\":[],\"flags\":1,\"mention_roles\":[],\"mentions\":[],\"sticker_items\":[],\"stickers\":[],\"timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"type\":0}}],\"nonce\":1,\"pinned\":true,\"poll\":{\"allow_multiselect\":true,\"answers\":[{\"answer_id\":1,\"poll_media\":{}}],\"expiry\":\"2026-01-02T03:04:05.678+00:00\",\"layout_type\":1,\"question\":{\"emoji\":{\"id\":\"175928847299117063\",\"name\":\"text\"},\"text\":\"text\"},\"results\":{\"answer_counts\":[{\"count\":1,\"id\":1,\"me_voted\":true}],\"is_finalized\":true}},\"position\":1,\"purchase_notification\":{\"guild_product_purchase\":{\"listing_id\":\"175928847299117063\",\"product_name\":\"text\"},\"type\":0},\"reactions\":[{\"burst_colors\":[\"text\"],\"count\":1,\"count_details\":{\"burst\":1,\"normal\":1},\"emoji\":{\"animated\":true,\"id\":\"175928847299117063\",\"name\":\"text\"},\"me\":true,\"me_burst\":true}],\"referenced_message\":{\"activity\":{\"party_id\":\"text\",\"type\":1},\"actor\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"},\"application\":{\"bot\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"},\"cover_image\":\"a_0123456789abcdef0123456789abcdef\",\"description\":\"text\",\"flags\":1,\"flags_new\":\"text\",\"icon\":\"a_0123456789abcdef0123456789abcdef\",\"id\":\"175928847299117063\",\"name\":\"text\",\"primary_sku_id\":\"175928847299117063\",\"type\":4},\"application_id\":\"175928847299117063\",\"attachments\":[{\"application\":{\"description\":\"text\",\"flags\":1,\"flags_new\":\"text\",\"icon\":\"a_0123456789abcdef0123456789abcdef\",\"id\":\"175928847299117063\",\"name\":\"text\",\"type\":4,\"verify_key\":\"text\"},\"clip_created_at\":\"2026-01-02T03:04:05.678+00:00\",\"clip_participants\":[],\"content_type\":\"text\",\"description\":\"text\",\"duration_secs\":1.5,\"ephemeral\":true,\"filename\":\"text\",\"flags\":1,\"height\":1,\"id\":\"175928847299117063\",\"placeholder\":\"text\",\"placeholder_version\":1,\"proxy_url\":\"https://example.com/\",\"size\":1,\"title\":\"text\",\"url\":\"https://example.com/\",\"waveform\":\"text\",\"width\":1}],\"author\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"},\"call\":{\"ended_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"participants\":[\"175928847299117063\"]},\"channel_id\":\"175928847299117063\",\"components\":[{\"components\":[],\"id\":1,\"type\":1}],\"content\":\"text\",\"edited_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"embeds\":[{\"audio\":{},\"author\":{\"name\":\"text\"},\"color\":1,\"components\":[],\"description\":\"text\",\"fields\":[],\"flags\":1,\"footer\":{\"text\":\"text\"},\"image\":{},\"provider\":{\"name\":\"text\"},\"thumbnail\":{},\"timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"title\":\"text\",\"type\":\"text\",\"url\":\"https://example.com/\",\"video\":{}}],\"flags\":1,\"id\":\"175928847299117063\",\"interaction\":{\"id\":\"175928847299117063\",\"name\":\"text\",\"name_localized\":\"text\",\"type\":1,\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}},\"interaction_metadata\":{\"authorizing_integration_owners\":{\"key\":\"175928847299117063\"},\"id\":\"175928847299117063\",\"original_response_message_id\":\"175928847299117063\",\"target_message_id\":\"175928847299117063\",\"target_user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"},\"type\":2,\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}},\"lobby_member\":{\"additional_name\":\"text\"},\"mention_channels\":[{\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"name\":\"text\",\"type\":1}],\"mention_everyone\":true,\"mention_roles\":[\"175928847299117063\"],\"mentions\":[{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}],\"message_reference\":{\"channel_id\":\"175928847299117063\",\"guild_id\":\"175928847299117063\",\"message_id\":\"175928847299117063\",\"type\":0},\"message_snapshots\":[{\"message\":{\"attachments\":[],\"components\":[],\"content\":\"text\",\"edited_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"embeds\":[],\"flags\":1,\"mention_roles\":[],\"mentions\":[],\"timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"type\":0}}],\"nonce\":1,\"pinned\":true,\"poll\":{\"allow_multiselect\":true,\"answers\":[{\"answer_id\":1,\"poll_media\":{}}],\"expiry\":\"2026-01-02T03:04:05.678+00:00\",\"layout_type\":1,\"question\":{},\"results\":{\"answer_counts\":[],\"is_finalized\":true}},\"position\":1,\"purchase_notification\":{\"guild_product_purchase\":{\"listing_id\":\"175928847299117063\",\"product_name\":\"text\"},\"type\":0},\"resolved\":{\"channels\":{\"key\":{\"flags\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"name\":\"text\",\"position\":1,\"type\":0}},\"members\":{\"key\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[]}},\"roles\":{\"key\":{\"color\":1,\"colors\":{\"primary_color\":1,\"secondary_color\":1,\"tertiary_color\":1},\"flags\":1,\"hoist\":true,\"icon\":\"a_0123456789abcdef0123456789abcdef\",\"id\":\"175928847299117063\",\"managed\":true,\"mentionable\":true,\"name\":\"text\",\"permissions\":\"8\",\"position\":1,\"unicode_emoji\":\"text\"}},\"users\":{\"key\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}}},\"role_subscription_data\":{\"is_renewal\":true,\"role_subscription_listing_id\":\"175928847299117063\",\"tier_name\":\"text\",\"total_months_subscribed\":1},\"shared_client_theme\":{\"base_mix\":1,\"base_theme\":0,\"colors\":[\"text\"],\"gradient_angle\":1},\"sticker_items\":[{\"format_type\":1,\"id\":\"175928847299117063\",\"name\":\"text\"}],\"stickers\":[{\"available\":true,\"description\":\"text\",\"format_type\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"name\":\"text\",\"tags\":\"text\",\"type\":2,\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}}],\"thread\":{\"applied_tags\":[\"175928847299117063\"],\"bitrate\":1,\"flags\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"last_message_id\":\"175928847299117063\",\"last_pin_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"member\":{\"flags\":1,\"id\":\"175928847299117063\",\"join_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"user_id\":\"175928847299117063\"},\"member_count\":1,\"message_count\":1,\"name\":\"text\",\"owner_id\":\"175928847299117063\",\"parent_id\":\"175928847299117063\",\"permissions\":\"8\",\"rate_limit_per_user\":1,\"rtc_region\":\"text\",\"thread_metadata\":{\"archive_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"archived\":true,\"auto_archive_duration\":60,\"locked\":true},\"total_message_sent\":1,\"type\":10,\"user_limit\":1,\"video_quality_mode\":1},\"timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"tts\":true,\"type\":0,\"webhook_id\":\"175928847299117063\"},\"resolved\":{\"channels\":{\"key\":{\"available_tags\":[],\"bitrate\":1,\"default_auto_archive_duration\":60,\"default_forum_layout\":0,\"default_reaction_emoji\":{\"emoji_id\":\"175928847299117063\",\"emoji_name\":\"text\"},\"default_sort_order\":0,\"default_tag_setting\":\"match_all\",\"default_thread_rate_limit_per_user\":1,\"flags\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"last_message_id\":\"175928847299117063\",\"last_pin_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"name\":\"text\",\"nsfw\":true,\"parent_id\":\"175928847299117063\",\"permission_overwrites\":[],\"permissions\":\"8\",\"position\":1,\"rate_limit_per_user\":1,\"rtc_region\":\"text\",\"topic\":\"text\",\"type\":0,\"user_limit\":1,\"video_quality_mode\":1}},\"members\":{\"key\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[]}},\"roles\":{\"key\":{\"color\":1,\"colors\":{\"primary_color\":1,\"secondary_color\":1,\"tertiary_color\":1},\"flags\":1,\"hoist\":true,\"icon\":\"a_0123456789abcdef0123456789abcdef\",\"id\":\"175928847299117063\",\"managed\":true,\"mentionable\":true,\"name\":\"text\",\"permissions\":\"8\",\"position\":1,\"tags\":{},\"unicode_emoji\":\"text\"}},\"users\":{\"key\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}}},\"role_subscription_data\":{\"is_renewal\":true,\"role_subscription_listing_id\":\"175928847299117063\",\"tier_name\":\"text\",\"total_months_subscribed\":1},\"shared_client_theme\":{\"base_mix\":1,\"base_theme\":0,\"colors\":[\"text\"],\"gradient_angle\":1},\"sticker_items\":[{\"format_type\":1,\"id\":\"175928847299117063\",\"name\":\"text\"}],\"stickers\":[{\"available\":true,\"description\":\"text\",\"format_type\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"name\":\"text\",\"tags\":\"text\",\"type\":2,\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}}],\"thread\":{\"applied_tags\":[\"175928847299117063\"],\"bitrate\":1,\"flags\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"last_message_id\":\"175928847299117063\",\"last_pin_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"member\":{\"flags\":1,\"id\":\"175928847299117063\",\"join_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"member\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[],\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}},\"user_id\":\"175928847299117063\"},\"member_count\":1,\"message_count\":1,\"name\":\"text\",\"owner_id\":\"175928847299117063\",\"parent_id\":\"175928847299117063\",\"permissions\":\"8\",\"rate_limit_per_user\":1,\"rtc_region\":\"text\",\"thread_metadata\":{\"archive_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"archived\":true,\"auto_archive_duration\":60,\"create_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"invitable\":true,\"locked\":true},\"total_message_sent\":1,\"type\":10,\"user_limit\":1,\"video_quality_mode\":1},\"timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"tts\":true,\"type\":0,\"webhook_id\":\"175928847299117063\"}",
+    );
+    round_trip::<
+        rda_model::gateway::MessageCreate,
+    >(
+        "{\"attachments\":[{\"filename\":\"text\",\"id\":\"175928847299117063\",\"proxy_url\":\"https://example.com/\",\"size\":1,\"url\":\"https://example.com/\"}],\"author\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"},\"channel_id\":\"175928847299117063\",\"components\":[{\"components\":[{\"id\":1,\"style\":1,\"type\":2}],\"id\":1,\"type\":1}],\"content\":\"text\",\"edited_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"embeds\":[{\"type\":\"text\"}],\"flags\":1,\"id\":\"175928847299117063\",\"mention_everyone\":true,\"mention_roles\":[\"175928847299117063\"],\"mentions\":[{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}],\"pinned\":true,\"timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"tts\":true,\"type\":0}",
+    );
+}
+#[test]
+fn message_delete() {
+    round_trip::<
+        rda_model::gateway::MessageDelete,
+    >(
+        "{\"channel_id\":\"175928847299117063\",\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\"}",
+    );
+    round_trip::<
+        rda_model::gateway::MessageDelete,
+    >("{\"channel_id\":\"175928847299117063\",\"id\":\"175928847299117063\"}");
+}
+#[test]
+fn message_delete_bulk() {
+    round_trip::<
+        rda_model::gateway::MessageDeleteBulk,
+    >(
+        "{\"channel_id\":\"175928847299117063\",\"guild_id\":\"175928847299117063\",\"ids\":[\"175928847299117063\"]}",
+    );
+    round_trip::<
+        rda_model::gateway::MessageDeleteBulk,
+    >("{\"channel_id\":\"175928847299117063\",\"ids\":[\"175928847299117063\"]}");
+}
+#[test]
+fn message_poll_vote() {
+    round_trip::<
+        rda_model::gateway::MessagePollVote,
+    >(
+        "{\"answer_id\":1,\"channel_id\":\"175928847299117063\",\"guild_id\":\"175928847299117063\",\"message_id\":\"175928847299117063\",\"user_id\":\"175928847299117063\"}",
+    );
+    round_trip::<
+        rda_model::gateway::MessagePollVote,
+    >(
+        "{\"answer_id\":1,\"channel_id\":\"175928847299117063\",\"message_id\":\"175928847299117063\",\"user_id\":\"175928847299117063\"}",
+    );
+}
+#[test]
+fn message_reaction_add() {
+    round_trip::<
+        rda_model::gateway::MessageReactionAdd,
+    >(
+        "{\"burst\":true,\"burst_colors\":[\"text\"],\"channel_id\":\"175928847299117063\",\"emoji\":{\"animated\":true,\"id\":\"175928847299117063\",\"name\":\"text\"},\"guild_id\":\"175928847299117063\",\"member\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[\"175928847299117063\"],\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}},\"message_author_id\":\"175928847299117063\",\"message_id\":\"175928847299117063\",\"type\":0,\"user_id\":\"175928847299117063\"}",
+    );
+    round_trip::<
+        rda_model::gateway::MessageReactionAdd,
+    >(
+        "{\"burst\":true,\"channel_id\":\"175928847299117063\",\"emoji\":{\"id\":\"175928847299117063\",\"name\":\"text\"},\"message_id\":\"175928847299117063\",\"type\":0,\"user_id\":\"175928847299117063\"}",
+    );
+}
+#[test]
+fn message_reaction_remove() {
+    round_trip::<
+        rda_model::gateway::MessageReactionRemove,
+    >(
+        "{\"burst\":true,\"channel_id\":\"175928847299117063\",\"emoji\":{\"animated\":true,\"id\":\"175928847299117063\",\"name\":\"text\"},\"guild_id\":\"175928847299117063\",\"message_id\":\"175928847299117063\",\"type\":0,\"user_id\":\"175928847299117063\"}",
+    );
+    round_trip::<
+        rda_model::gateway::MessageReactionRemove,
+    >(
+        "{\"burst\":true,\"channel_id\":\"175928847299117063\",\"emoji\":{\"id\":\"175928847299117063\",\"name\":\"text\"},\"message_id\":\"175928847299117063\",\"type\":0,\"user_id\":\"175928847299117063\"}",
+    );
+}
+#[test]
+fn message_reaction_remove_all() {
+    round_trip::<
+        rda_model::gateway::MessageReactionRemoveAll,
+    >(
+        "{\"channel_id\":\"175928847299117063\",\"guild_id\":\"175928847299117063\",\"message_id\":\"175928847299117063\"}",
+    );
+    round_trip::<
+        rda_model::gateway::MessageReactionRemoveAll,
+    >("{\"channel_id\":\"175928847299117063\",\"message_id\":\"175928847299117063\"}");
+}
+#[test]
+fn message_reaction_remove_emoji() {
+    round_trip::<
+        rda_model::gateway::MessageReactionRemoveEmoji,
+    >(
+        "{\"channel_id\":\"175928847299117063\",\"emoji\":{\"animated\":true,\"id\":\"175928847299117063\",\"name\":\"text\"},\"guild_id\":\"175928847299117063\",\"message_id\":\"175928847299117063\"}",
+    );
+    round_trip::<
+        rda_model::gateway::MessageReactionRemoveEmoji,
+    >(
+        "{\"channel_id\":\"175928847299117063\",\"emoji\":{\"id\":\"175928847299117063\",\"name\":\"text\"},\"message_id\":\"175928847299117063\"}",
+    );
+}
+#[test]
+fn presence() {
+    round_trip::<
+        rda_model::gateway::Presence,
+    >(
+        "{\"activities\":[{\"application_id\":\"175928847299117063\",\"assets\":{\"invite_cover_image\":\"text\",\"large_image\":\"text\",\"large_text\":\"text\",\"large_url\":\"text\",\"small_image\":\"text\",\"small_text\":\"text\",\"small_url\":\"text\"},\"buttons\":[\"text\"],\"created_at\":1,\"details\":\"text\",\"details_url\":\"text\",\"emoji\":{\"animated\":true,\"id\":\"175928847299117063\",\"name\":\"text\"},\"flags\":1,\"id\":\"text\",\"instance\":true,\"name\":\"text\",\"party\":{\"id\":\"text\",\"size\":[]},\"platform\":\"text\",\"secrets\":{\"join\":\"text\",\"match\":\"text\",\"spectate\":\"text\"},\"session_id\":\"text\",\"state\":\"text\",\"state_url\":\"text\",\"status_display_type\":1,\"sync_id\":\"text\",\"timestamps\":{\"end\":1,\"start\":1},\"type\":0,\"url\":\"text\"}],\"client_status\":{\"desktop\":\"online\",\"mobile\":\"online\",\"vr\":\"online\",\"web\":\"online\"},\"guild_id\":\"175928847299117063\",\"status\":\"online\",\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"discriminator\":\"text\",\"global_name\":\"text\",\"id\":\"175928847299117063\",\"username\":\"text\"}}",
+    );
+    round_trip::<
+        rda_model::gateway::Presence,
+    >("{\"user\":{\"id\":\"175928847299117063\"}}");
+}
+#[test]
+fn rate_limited() {
+    round_trip::<
+        rda_model::gateway::RateLimited,
+    >("{\"meta\":\"text\",\"opcode\":1,\"retry_after\":1.5}");
+    round_trip::<
+        rda_model::gateway::RateLimited,
+    >("{\"meta\":\"text\",\"opcode\":1,\"retry_after\":1.5}");
+}
+#[test]
+fn ready() {
+    round_trip::<
+        rda_model::gateway::Ready,
+    >(
+        "{\"application\":{\"flags\":1,\"id\":\"175928847299117063\"},\"guilds\":[{\"id\":\"175928847299117063\",\"unavailable\":true}],\"resume_gateway_url\":\"text\",\"session_id\":\"text\",\"shard\":[1],\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"},\"v\":1}",
+    );
+    round_trip::<
+        rda_model::gateway::Ready,
+    >(
+        "{\"application\":{\"flags\":1,\"id\":\"175928847299117063\"},\"guilds\":[{\"id\":\"175928847299117063\"}],\"resume_gateway_url\":\"text\",\"session_id\":\"text\",\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"},\"v\":1}",
+    );
+}
+#[test]
+fn thread_create() {
+    round_trip::<
+        rda_model::gateway::ThreadCreate,
+    >(
+        "{\"applied_tags\":[\"175928847299117063\"],\"bitrate\":1,\"flags\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"last_message_id\":\"175928847299117063\",\"last_pin_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"member\":{\"flags\":1,\"id\":\"175928847299117063\",\"join_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"member\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[\"175928847299117063\"],\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}},\"user_id\":\"175928847299117063\"},\"member_count\":1,\"message_count\":1,\"name\":\"text\",\"newly_created\":true,\"owner_id\":\"175928847299117063\",\"parent_id\":\"175928847299117063\",\"permissions\":\"8\",\"rate_limit_per_user\":1,\"rtc_region\":\"text\",\"thread_metadata\":{\"archive_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"archived\":true,\"auto_archive_duration\":60,\"create_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"invitable\":true,\"locked\":true},\"total_message_sent\":1,\"type\":10,\"user_limit\":1,\"video_quality_mode\":1}",
+    );
+    round_trip::<
+        rda_model::gateway::ThreadCreate,
+    >(
+        "{\"flags\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"member_count\":1,\"message_count\":1,\"name\":\"text\",\"owner_id\":\"175928847299117063\",\"thread_metadata\":{\"archive_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"archived\":true,\"auto_archive_duration\":60,\"locked\":true},\"total_message_sent\":1,\"type\":10}",
+    );
+}
+#[test]
+fn thread_delete() {
+    round_trip::<
+        rda_model::gateway::ThreadDelete,
+    >(
+        "{\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"parent_id\":\"175928847299117063\",\"type\":1}",
+    );
+    round_trip::<
+        rda_model::gateway::ThreadDelete,
+    >(
+        "{\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"parent_id\":\"175928847299117063\",\"type\":1}",
+    );
+}
+#[test]
+fn thread_list_sync() {
+    round_trip::<
+        rda_model::gateway::ThreadListSync,
+    >(
+        "{\"channel_ids\":[\"175928847299117063\"],\"guild_id\":\"175928847299117063\",\"members\":[{\"flags\":1,\"id\":\"175928847299117063\",\"join_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"member\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[],\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}},\"user_id\":\"175928847299117063\"}],\"threads\":[{\"applied_tags\":[\"175928847299117063\"],\"bitrate\":1,\"flags\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"last_message_id\":\"175928847299117063\",\"last_pin_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"member\":{\"flags\":1,\"id\":\"175928847299117063\",\"join_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"member\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[],\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}},\"user_id\":\"175928847299117063\"},\"member_count\":1,\"message_count\":1,\"name\":\"text\",\"owner_id\":\"175928847299117063\",\"parent_id\":\"175928847299117063\",\"permissions\":\"8\",\"rate_limit_per_user\":1,\"rtc_region\":\"text\",\"thread_metadata\":{\"archive_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"archived\":true,\"auto_archive_duration\":60,\"create_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"invitable\":true,\"locked\":true},\"total_message_sent\":1,\"type\":10,\"user_limit\":1,\"video_quality_mode\":1}]}",
+    );
+    round_trip::<
+        rda_model::gateway::ThreadListSync,
+    >(
+        "{\"guild_id\":\"175928847299117063\",\"members\":[{\"flags\":1,\"id\":\"175928847299117063\",\"join_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"user_id\":\"175928847299117063\"}],\"threads\":[{\"flags\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"member_count\":1,\"message_count\":1,\"name\":\"text\",\"owner_id\":\"175928847299117063\",\"thread_metadata\":{\"archive_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"archived\":true,\"auto_archive_duration\":60,\"locked\":true},\"total_message_sent\":1,\"type\":10}]}",
+    );
+}
+#[test]
+fn thread_member_update() {
+    round_trip::<
+        rda_model::gateway::ThreadMemberUpdate,
+    >(
+        "{\"flags\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"join_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"member\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[\"175928847299117063\"],\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}},\"user_id\":\"175928847299117063\"}",
+    );
+    round_trip::<
+        rda_model::gateway::ThreadMemberUpdate,
+    >(
+        "{\"flags\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"join_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"user_id\":\"175928847299117063\"}",
+    );
+}
+#[test]
+fn thread_members_update() {
+    round_trip::<
+        rda_model::gateway::ThreadMembersUpdate,
+    >(
+        "{\"added_members\":[{\"flags\":1,\"id\":\"175928847299117063\",\"join_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"member\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[],\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}},\"presence\":{\"activities\":[],\"client_status\":{},\"guild_id\":\"175928847299117063\",\"status\":\"online\",\"user\":{\"id\":\"175928847299117063\"}},\"user_id\":\"175928847299117063\"}],\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"member_count\":1,\"removed_member_ids\":[\"175928847299117063\"]}",
+    );
+    round_trip::<
+        rda_model::gateway::ThreadMembersUpdate,
+    >(
+        "{\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"member_count\":1}",
+    );
+}
+#[test]
+fn typing_start() {
+    round_trip::<
+        rda_model::gateway::TypingStart,
+    >(
+        "{\"channel_id\":\"175928847299117063\",\"guild_id\":\"175928847299117063\",\"member\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[\"175928847299117063\"],\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}},\"timestamp\":1,\"user_id\":\"175928847299117063\"}",
+    );
+    round_trip::<
+        rda_model::gateway::TypingStart,
+    >(
+        "{\"channel_id\":\"175928847299117063\",\"timestamp\":1,\"user_id\":\"175928847299117063\"}",
+    );
+}
+#[test]
+fn unavailable_guild() {
+    round_trip::<
+        rda_model::gateway::UnavailableGuild,
+    >("{\"id\":\"175928847299117063\",\"unavailable\":true}");
+    round_trip::<
+        rda_model::gateway::UnavailableGuild,
+    >("{\"id\":\"175928847299117063\"}");
+}
+#[test]
+fn voice_channel_effect_send() {
+    round_trip::<
+        rda_model::gateway::VoiceChannelEffectSend,
+    >(
+        "{\"animation_id\":1,\"animation_type\":1,\"channel_id\":\"175928847299117063\",\"emoji\":{\"animated\":true,\"available\":true,\"id\":\"175928847299117063\",\"managed\":true,\"name\":\"text\",\"require_colons\":true,\"roles\":[\"175928847299117063\"],\"user\":{\"accent_color\":1,\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"bot\":true,\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"system\":true,\"username\":\"text\"}},\"guild_id\":\"175928847299117063\",\"sound_id\":\"text\",\"sound_volume\":1.5,\"user_id\":\"175928847299117063\"}",
+    );
+    round_trip::<
+        rda_model::gateway::VoiceChannelEffectSend,
+    >(
+        "{\"channel_id\":\"175928847299117063\",\"guild_id\":\"175928847299117063\",\"user_id\":\"175928847299117063\"}",
+    );
+}
+#[test]
+fn voice_channel_start_time_update() {
+    round_trip::<
+        rda_model::gateway::VoiceChannelStartTimeUpdate,
+    >(
+        "{\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"voice_start_time\":1}",
+    );
+    round_trip::<
+        rda_model::gateway::VoiceChannelStartTimeUpdate,
+    >("{\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\"}");
+}
+#[test]
+fn voice_channel_status_update() {
+    round_trip::<
+        rda_model::gateway::VoiceChannelStatusUpdate,
+    >(
+        "{\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"status\":\"text\"}",
+    );
+    round_trip::<
+        rda_model::gateway::VoiceChannelStatusUpdate,
+    >(
+        "{\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"status\":\"text\"}",
+    );
+}
+#[test]
+fn voice_server_update() {
+    round_trip::<
+        rda_model::gateway::VoiceServerUpdate,
+    >("{\"endpoint\":\"text\",\"guild_id\":\"175928847299117063\",\"token\":\"text\"}");
+    round_trip::<
+        rda_model::gateway::VoiceServerUpdate,
+    >("{\"endpoint\":\"text\",\"guild_id\":\"175928847299117063\",\"token\":\"text\"}");
+}
+#[test]
+fn webhooks_update() {
+    round_trip::<
+        rda_model::gateway::WebhooksUpdate,
+    >("{\"channel_id\":\"175928847299117063\",\"guild_id\":\"175928847299117063\"}");
+    round_trip::<
+        rda_model::gateway::WebhooksUpdate,
+    >("{\"channel_id\":\"175928847299117063\",\"guild_id\":\"175928847299117063\"}");
 }
 #[test]
 fn bulk_ban_users() {

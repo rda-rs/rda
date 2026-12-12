@@ -102,6 +102,21 @@ impl crate::json::FromJson for crate::channel::TypingIndicator {
         crate::json::parse(json, "TypingIndicator")
     }
 }
+impl crate::json::FromJson for crate::gateway::AutoModerationActionExecution {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "AutoModerationActionExecution")
+    }
+}
+impl crate::json::FromJson for crate::gateway::ChannelInfo {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "ChannelInfo")
+    }
+}
+impl crate::json::FromJson for crate::gateway::ChannelPinsUpdate {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "ChannelPinsUpdate")
+    }
+}
 impl crate::json::FromJson for crate::gateway::Gateway {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
         crate::json::parse(json, "Gateway")
@@ -110,6 +125,216 @@ impl crate::json::FromJson for crate::gateway::Gateway {
 impl crate::json::FromJson for crate::gateway::GatewayBot {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
         crate::json::parse(json, "GatewayBot")
+    }
+}
+impl crate::json::FromJson for crate::gateway::GatewayIntegration {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "GatewayIntegration")
+    }
+}
+impl crate::json::FromJson for crate::gateway::GuildAuditLogEntryCreate {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "GuildAuditLogEntryCreate")
+    }
+}
+impl crate::json::FromJson for crate::gateway::GuildBanEvent {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "GuildBanEvent")
+    }
+}
+impl crate::json::FromJson for crate::gateway::GuildCreate {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "GuildCreate")
+    }
+}
+impl crate::json::FromJson for crate::gateway::GuildEmojisUpdate {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "GuildEmojisUpdate")
+    }
+}
+impl crate::json::FromJson for crate::gateway::GuildIntegrationsUpdate {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "GuildIntegrationsUpdate")
+    }
+}
+impl crate::json::FromJson for crate::gateway::GuildMemberAdd {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "GuildMemberAdd")
+    }
+}
+impl crate::json::FromJson for crate::gateway::GuildMemberRemove {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "GuildMemberRemove")
+    }
+}
+impl crate::json::FromJson for crate::gateway::GuildMemberUpdate {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "GuildMemberUpdate")
+    }
+}
+impl crate::json::FromJson for crate::gateway::GuildMembersChunk {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "GuildMembersChunk")
+    }
+}
+impl crate::json::FromJson for crate::gateway::GuildRoleDelete {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "GuildRoleDelete")
+    }
+}
+impl crate::json::FromJson for crate::gateway::GuildRoleEvent {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "GuildRoleEvent")
+    }
+}
+impl crate::json::FromJson for crate::gateway::GuildScheduledEventUser {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "GuildScheduledEventUser")
+    }
+}
+impl crate::json::FromJson for crate::gateway::GuildSoundboardSoundDelete {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "GuildSoundboardSoundDelete")
+    }
+}
+impl crate::json::FromJson for crate::gateway::GuildSoundboardSounds {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "GuildSoundboardSounds")
+    }
+}
+impl crate::json::FromJson for crate::gateway::GuildStickersUpdate {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "GuildStickersUpdate")
+    }
+}
+impl crate::json::FromJson for crate::gateway::IntegrationDelete {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "IntegrationDelete")
+    }
+}
+impl crate::json::FromJson for crate::gateway::InviteCreate {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "InviteCreate")
+    }
+}
+impl crate::json::FromJson for crate::gateway::InviteDelete {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "InviteDelete")
+    }
+}
+impl crate::json::FromJson for crate::gateway::MessageCreate {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "MessageCreate")
+    }
+}
+impl crate::json::FromJson for crate::gateway::MessageDelete {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "MessageDelete")
+    }
+}
+impl crate::json::FromJson for crate::gateway::MessageDeleteBulk {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "MessageDeleteBulk")
+    }
+}
+impl crate::json::FromJson for crate::gateway::MessagePollVote {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "MessagePollVote")
+    }
+}
+impl crate::json::FromJson for crate::gateway::MessageReactionAdd {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "MessageReactionAdd")
+    }
+}
+impl crate::json::FromJson for crate::gateway::MessageReactionRemove {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "MessageReactionRemove")
+    }
+}
+impl crate::json::FromJson for crate::gateway::MessageReactionRemoveAll {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "MessageReactionRemoveAll")
+    }
+}
+impl crate::json::FromJson for crate::gateway::MessageReactionRemoveEmoji {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "MessageReactionRemoveEmoji")
+    }
+}
+impl crate::json::FromJson for crate::gateway::Presence {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "Presence")
+    }
+}
+impl crate::json::FromJson for crate::gateway::RateLimited {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "RateLimited")
+    }
+}
+impl crate::json::FromJson for crate::gateway::Ready {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "Ready")
+    }
+}
+impl crate::json::FromJson for crate::gateway::ThreadCreate {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "ThreadCreate")
+    }
+}
+impl crate::json::FromJson for crate::gateway::ThreadDelete {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "ThreadDelete")
+    }
+}
+impl crate::json::FromJson for crate::gateway::ThreadListSync {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "ThreadListSync")
+    }
+}
+impl crate::json::FromJson for crate::gateway::ThreadMemberUpdate {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "ThreadMemberUpdate")
+    }
+}
+impl crate::json::FromJson for crate::gateway::ThreadMembersUpdate {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "ThreadMembersUpdate")
+    }
+}
+impl crate::json::FromJson for crate::gateway::TypingStart {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "TypingStart")
+    }
+}
+impl crate::json::FromJson for crate::gateway::UnavailableGuild {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "UnavailableGuild")
+    }
+}
+impl crate::json::FromJson for crate::gateway::VoiceChannelEffectSend {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "VoiceChannelEffectSend")
+    }
+}
+impl crate::json::FromJson for crate::gateway::VoiceChannelStartTimeUpdate {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "VoiceChannelStartTimeUpdate")
+    }
+}
+impl crate::json::FromJson for crate::gateway::VoiceChannelStatusUpdate {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "VoiceChannelStatusUpdate")
+    }
+}
+impl crate::json::FromJson for crate::gateway::VoiceServerUpdate {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "VoiceServerUpdate")
+    }
+}
+impl crate::json::FromJson for crate::gateway::WebhooksUpdate {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "WebhooksUpdate")
     }
 }
 impl crate::json::FromJson for crate::guild::BulkBanUsers {

@@ -63,6 +63,14 @@ All crates in the workspace share one version and one changelog.
   this version of RDA has no field for (`raw::RawObject`). It is filled only
   with the new `retain-unknown` feature and written back on serialization;
   without the feature it is always `None` and costs nothing to parse.
+- `rda-model`: gateway dispatch events. `gateway::EventKind` names all 79
+  events, `DispatchEvent::from_json` parses a payload into a typed (boxed)
+  value, and `DispatchEvent::key` gives its ordering `Key` (channel, guild,
+  guild and user, user, barrier, low priority, interaction, shard).
+  `Intents` has all 21 intent bits, the two older aliases and `PRIVILEGED`;
+  `EventKind::intents` tells which intents deliver an event. Payload structs
+  such as `MessageCreate`, `GuildCreate`, `Presence` and `Ready` live in
+  `gateway`. `INTERACTION_CREATE` is raw JSON until interactions are typed.
 - `rda-model`: `RawValue`, an owned JSON value for data the model does not
   type (it can be deserialized into any model type), and ID kinds for attachments, commands, entitlements, lobbies, SKUs,
   subscriptions, tags and more.

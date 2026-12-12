@@ -10,6 +10,7 @@ pub(crate) mod automod;
 pub(crate) mod channel;
 pub(crate) mod component;
 pub(crate) mod gateway;
+pub(crate) mod gateway_events;
 pub(crate) mod guild;
 pub(crate) mod interaction;
 pub(crate) mod invite;
