@@ -1121,3 +1121,6497 @@ impl<'de> serde_core::Deserialize<'de> for WidgetUserDiscriminator {
         crate::de::string(deserializer, Self::from_value)
     }
 }
+/// Discord's `AccountResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Account {
+    /// The `id` field.
+    pub id: crate::str::Str,
+    /// The `name` field.
+    pub name: Option<crate::str::Str>,
+}
+impl<'de> serde_core::Deserialize<'de> for Account {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "id" => 0u16,
+                "name" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = Account;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord Account object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Account, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = map.next_value::<Option<crate::str::Str>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(Account {
+                    id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_1,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `BasicGuildMemberResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct BasicGuildMember {
+    /// The `avatar` field.
+    pub avatar: Option<crate::image_hash::ImageHash>,
+    /// The `avatar_decoration_data` field.
+    pub avatar_decoration_data: Option<crate::user::UserAvatarDecoration>,
+    /// The `banner` field.
+    pub banner: Option<crate::image_hash::ImageHash>,
+    /// The `collectibles` field.
+    pub collectibles: Option<crate::user::UserCollectibles>,
+    /// The `communication_disabled_until` field.
+    pub communication_disabled_until: Option<crate::timestamp::Timestamp>,
+    /// The `flags` field.
+    pub flags: i64,
+    /// The `joined_at` field.
+    pub joined_at: crate::timestamp::Timestamp,
+    /// The `nick` field.
+    pub nick: Option<crate::str::Str>,
+    /// The `pending` field.
+    pub pending: bool,
+    /// The `premium_since` field.
+    pub premium_since: Option<crate::timestamp::Timestamp>,
+    /// The `roles` field.
+    pub roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+}
+impl<'de> serde_core::Deserialize<'de> for BasicGuildMember {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "avatar" => 0u16,
+                "avatar_decoration_data" => 1u16,
+                "banner" => 2u16,
+                "collectibles" => 3u16,
+                "communication_disabled_until" => 4u16,
+                "flags" => 5u16,
+                "joined_at" => 6u16,
+                "nick" => 7u16,
+                "pending" => 8u16,
+                "premium_since" => 9u16,
+                "roles" => 10u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = BasicGuildMember;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord BasicGuildMember object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<BasicGuildMember, A::Error> {
+                let mut field_0: Option<crate::image_hash::ImageHash> = None;
+                let mut field_1: Option<crate::user::UserAvatarDecoration> = None;
+                let mut field_2: Option<crate::image_hash::ImageHash> = None;
+                let mut field_3: Option<crate::user::UserCollectibles> = None;
+                let mut field_4: Option<crate::timestamp::Timestamp> = None;
+                let mut field_5: Option<i64> = None;
+                let mut field_6: Option<crate::timestamp::Timestamp> = None;
+                let mut field_7: Option<crate::str::Str> = None;
+                let mut field_8: Option<bool> = None;
+                let mut field_9: Option<crate::timestamp::Timestamp> = None;
+                let mut field_10: Option<
+                    Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<Option<crate::user::UserAvatarDecoration>>()?;
+                        }
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<Option<crate::user::UserCollectibles>>()?;
+                        }
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = map.next_value::<Option<crate::str::Str>>()?,
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => {
+                            field_9 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        10u16 => field_10 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(BasicGuildMember {
+                    avatar: field_0,
+                    avatar_decoration_data: field_1,
+                    banner: field_2,
+                    collectibles: field_3,
+                    communication_disabled_until: field_4,
+                    flags: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
+                    joined_at: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "joined_at",
+                        ))?,
+                    nick: field_7,
+                    pending: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field("pending"))?,
+                    premium_since: field_9,
+                    roles: field_10
+                        .ok_or_else(|| serde_core::de::Error::missing_field("roles"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `BulkBanUsersResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct BulkBanUsers {
+    /// The `banned_users` field.
+    pub banned_users: Vec<crate::id::Id<crate::id::marker::UserMarker>>,
+    /// The `failed_users` field.
+    pub failed_users: Vec<crate::id::Id<crate::id::marker::UserMarker>>,
+}
+impl<'de> serde_core::Deserialize<'de> for BulkBanUsers {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "banned_users" => 0u16,
+                "failed_users" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = BulkBanUsers;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord BulkBanUsers object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<BulkBanUsers, A::Error> {
+                let mut field_0: Option<
+                    Vec<crate::id::Id<crate::id::marker::UserMarker>>,
+                > = None;
+                let mut field_1: Option<
+                    Vec<crate::id::Id<crate::id::marker::UserMarker>>,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(BulkBanUsers {
+                    banned_users: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "banned_users",
+                        ))?,
+                    failed_users: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "failed_users",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `DiscordIntegrationResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct DiscordIntegration {
+    /// The `account` field.
+    pub account: crate::guild::Account,
+    /// The `application` field.
+    pub application: crate::guild::IntegrationApplication,
+    /// The `enabled` field.
+    pub enabled: bool,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::IntegrationMarker>,
+    /// The `name` field.
+    pub name: Option<crate::str::Str>,
+    /// The `scopes` field.
+    pub scopes: Vec<crate::oauth::OAuth2Scope>,
+    /// The `type` field.
+    pub kind: crate::guild::IntegrationType,
+    /// The `user` field.
+    pub user: Option<crate::user::User>,
+}
+impl<'de> serde_core::Deserialize<'de> for DiscordIntegration {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "account" => 0u16,
+                "application" => 1u16,
+                "enabled" => 2u16,
+                "id" => 3u16,
+                "name" => 4u16,
+                "scopes" => 5u16,
+                "type" => 6u16,
+                "user" => 7u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = DiscordIntegration;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord DiscordIntegration object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<DiscordIntegration, A::Error> {
+                let mut field_0: Option<crate::guild::Account> = None;
+                let mut field_1: Option<crate::guild::IntegrationApplication> = None;
+                let mut field_2: Option<bool> = None;
+                let mut field_3: Option<
+                    crate::id::Id<crate::id::marker::IntegrationMarker>,
+                > = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<Vec<crate::oauth::OAuth2Scope>> = None;
+                let mut field_6: Option<crate::guild::IntegrationType> = None;
+                let mut field_7: Option<crate::user::User> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = map.next_value::<Option<crate::user::User>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(DiscordIntegration {
+                    account: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("account"))?,
+                    application: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "application",
+                        ))?,
+                    enabled: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("enabled"))?,
+                    id: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_4,
+                    scopes: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("scopes"))?,
+                    kind: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    user: field_7,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `EmojiResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Emoji {
+    /// The `animated` field.
+    pub animated: bool,
+    /// The `available` field.
+    pub available: bool,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::EmojiMarker>,
+    /// The `managed` field.
+    pub managed: bool,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `require_colons` field.
+    pub require_colons: bool,
+    /// The `roles` field.
+    pub roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+    /// The `user` field.
+    pub user: Option<crate::user::User>,
+}
+impl<'de> serde_core::Deserialize<'de> for Emoji {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "animated" => 0u16,
+                "available" => 1u16,
+                "id" => 2u16,
+                "managed" => 3u16,
+                "name" => 4u16,
+                "require_colons" => 5u16,
+                "roles" => 6u16,
+                "user" => 7u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = Emoji;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord Emoji object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Emoji, A::Error> {
+                let mut field_0: Option<bool> = None;
+                let mut field_1: Option<bool> = None;
+                let mut field_2: Option<crate::id::Id<crate::id::marker::EmojiMarker>> = None;
+                let mut field_3: Option<bool> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<bool> = None;
+                let mut field_6: Option<
+                    Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+                > = None;
+                let mut field_7: Option<crate::user::User> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = map.next_value::<Option<crate::user::User>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(Emoji {
+                    animated: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "animated",
+                        ))?,
+                    available: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "available",
+                        ))?,
+                    id: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    managed: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("managed"))?,
+                    name: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    require_colons: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "require_colons",
+                        ))?,
+                    roles: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field("roles"))?,
+                    user: field_7,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ExternalConnectionIntegrationResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ExternalConnectionIntegration {
+    /// The `account` field.
+    pub account: crate::guild::Account,
+    /// The `enable_emoticons` field.
+    pub enable_emoticons: Option<bool>,
+    /// The `enabled` field.
+    pub enabled: bool,
+    /// The `expire_behavior` field.
+    pub expire_behavior: Option<crate::guild::IntegrationExpireBehaviorType>,
+    /// The `expire_grace_period` field.
+    pub expire_grace_period: Option<crate::guild::IntegrationExpireGracePeriodType>,
+    /// The `id` field.
+    pub id: crate::str::Str,
+    /// The `name` field.
+    pub name: Option<crate::str::Str>,
+    /// The `revoked` field.
+    pub revoked: Option<bool>,
+    /// The `role_id` field.
+    pub role_id: Option<crate::id::Id<crate::id::marker::RoleMarker>>,
+    /// The `subscriber_count` field.
+    pub subscriber_count: Option<i64>,
+    /// The `synced_at` field.
+    pub synced_at: Option<crate::timestamp::Timestamp>,
+    /// The `syncing` field.
+    pub syncing: Option<bool>,
+    /// The `type` field.
+    pub kind: crate::guild::IntegrationType,
+    /// The `user` field.
+    pub user: crate::user::User,
+}
+impl<'de> serde_core::Deserialize<'de> for ExternalConnectionIntegration {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "account" => 0u16,
+                "enable_emoticons" => 1u16,
+                "enabled" => 2u16,
+                "expire_behavior" => 3u16,
+                "expire_grace_period" => 4u16,
+                "id" => 5u16,
+                "name" => 6u16,
+                "revoked" => 7u16,
+                "role_id" => 8u16,
+                "subscriber_count" => 9u16,
+                "synced_at" => 10u16,
+                "syncing" => 11u16,
+                "type" => 12u16,
+                "user" => 13u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ExternalConnectionIntegration;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ExternalConnectionIntegration object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ExternalConnectionIntegration, A::Error> {
+                let mut field_0: Option<crate::guild::Account> = None;
+                let mut field_1: Option<bool> = None;
+                let mut field_2: Option<bool> = None;
+                let mut field_3: Option<crate::guild::IntegrationExpireBehaviorType> = None;
+                let mut field_4: Option<
+                    crate::guild::IntegrationExpireGracePeriodType,
+                > = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<bool> = None;
+                let mut field_8: Option<crate::id::Id<crate::id::marker::RoleMarker>> = None;
+                let mut field_9: Option<i64> = None;
+                let mut field_10: Option<crate::timestamp::Timestamp> = None;
+                let mut field_11: Option<bool> = None;
+                let mut field_12: Option<crate::guild::IntegrationType> = None;
+                let mut field_13: Option<crate::user::User> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = map.next_value::<Option<bool>>()?,
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<
+                                    Option<crate::guild::IntegrationExpireBehaviorType>,
+                                >()?;
+                        }
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<
+                                    Option<crate::guild::IntegrationExpireGracePeriodType>,
+                                >()?;
+                        }
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = map.next_value::<Option<crate::str::Str>>()?,
+                        7u16 => field_7 = map.next_value::<Option<bool>>()?,
+                        8u16 => {
+                            field_8 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::RoleMarker>>,
+                                >()?;
+                        }
+                        9u16 => field_9 = map.next_value::<Option<i64>>()?,
+                        10u16 => {
+                            field_10 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        11u16 => field_11 = map.next_value::<Option<bool>>()?,
+                        12u16 => field_12 = Some(map.next_value()?),
+                        13u16 => field_13 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ExternalConnectionIntegration {
+                    account: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("account"))?,
+                    enable_emoticons: field_1,
+                    enabled: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("enabled"))?,
+                    expire_behavior: field_3,
+                    expire_grace_period: field_4,
+                    id: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_6,
+                    revoked: field_7,
+                    role_id: field_8,
+                    subscriber_count: field_9,
+                    synced_at: field_10,
+                    syncing: field_11,
+                    kind: field_12
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    user: field_13
+                        .ok_or_else(|| serde_core::de::Error::missing_field("user"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Guild {
+    /// The `afk_channel_id` field.
+    pub afk_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `afk_timeout` field.
+    pub afk_timeout: crate::guild::AfkTimeout,
+    /// The `application_id` field.
+    pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
+    /// The `banner` field.
+    pub banner: Option<crate::image_hash::ImageHash>,
+    /// The `default_message_notifications` field.
+    pub default_message_notifications: crate::user::UserNotificationSettings,
+    /// The `description` field.
+    pub description: Option<crate::str::Str>,
+    /// The `discovery_splash` field.
+    pub discovery_splash: Option<crate::image_hash::ImageHash>,
+    /// The `emojis` field.
+    pub emojis: Vec<crate::guild::Emoji>,
+    /// The `explicit_content_filter` field.
+    pub explicit_content_filter: crate::guild::GuildExplicitContentFilterType,
+    /// The `features` field.
+    pub features: Vec<crate::guild::GuildFeature>,
+    /// The `home_header` field.
+    pub home_header: Option<crate::str::Str>,
+    /// The `icon` field.
+    pub icon: Option<crate::image_hash::ImageHash>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `incidents_data` field.
+    pub incidents_data: Option<crate::guild::GuildIncidentsData>,
+    /// The `max_members` field.
+    pub max_members: i64,
+    /// The `max_presences` field.
+    pub max_presences: Option<i64>,
+    /// The `max_stage_video_channel_users` field.
+    pub max_stage_video_channel_users: i64,
+    /// The `max_video_channel_users` field.
+    pub max_video_channel_users: i64,
+    /// The `mfa_level` field.
+    pub mfa_level: crate::guild::GuildMfaLevel,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `nsfw` field.
+    pub nsfw: bool,
+    /// The `nsfw_level` field.
+    pub nsfw_level: crate::guild::GuildNsfwLevel,
+    /// The `owner_id` field.
+    pub owner_id: crate::id::Id<crate::id::marker::GenericMarker>,
+    /// The `preferred_locale` field.
+    pub preferred_locale: crate::user::Locale,
+    /// The `premium_progress_bar_enabled` field.
+    pub premium_progress_bar_enabled: bool,
+    /// The `premium_progress_bar_enabled_user_updated_at` field.
+    pub premium_progress_bar_enabled_user_updated_at: Option<
+        crate::timestamp::Timestamp,
+    >,
+    /// The `premium_subscription_count` field.
+    pub premium_subscription_count: i64,
+    /// The `premium_tier` field.
+    pub premium_tier: crate::user::PremiumGuildTier,
+    /// The `public_updates_channel_id` field.
+    pub public_updates_channel_id: Option<
+        crate::id::Id<crate::id::marker::ChannelMarker>,
+    >,
+    /// The `region` field.
+    pub region: crate::str::Str,
+    /// The `roles` field.
+    pub roles: Vec<crate::guild::GuildRole>,
+    /// The `rules_channel_id` field.
+    pub rules_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `safety_alerts_channel_id` field.
+    pub safety_alerts_channel_id: Option<
+        crate::id::Id<crate::id::marker::ChannelMarker>,
+    >,
+    /// The `splash` field.
+    pub splash: Option<crate::image_hash::ImageHash>,
+    /// The `stickers` field.
+    pub stickers: Vec<crate::guild::GuildSticker>,
+    /// The `system_channel_flags` field.
+    pub system_channel_flags: i64,
+    /// The `system_channel_id` field.
+    pub system_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `vanity_url_code` field.
+    pub vanity_url_code: Option<crate::str::Str>,
+    /// The `verification_level` field.
+    pub verification_level: crate::guild::VerificationLevel,
+    /// The `widget_channel_id` field.
+    pub widget_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `widget_enabled` field.
+    pub widget_enabled: bool,
+}
+impl<'de> serde_core::Deserialize<'de> for Guild {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "afk_channel_id" => 0u16,
+                "afk_timeout" => 1u16,
+                "application_id" => 2u16,
+                "banner" => 3u16,
+                "default_message_notifications" => 4u16,
+                "description" => 5u16,
+                "discovery_splash" => 6u16,
+                "emojis" => 7u16,
+                "explicit_content_filter" => 8u16,
+                "features" => 9u16,
+                "home_header" => 10u16,
+                "icon" => 11u16,
+                "id" => 12u16,
+                "incidents_data" => 13u16,
+                "max_members" => 14u16,
+                "max_presences" => 15u16,
+                "max_stage_video_channel_users" => 16u16,
+                "max_video_channel_users" => 17u16,
+                "mfa_level" => 18u16,
+                "name" => 19u16,
+                "nsfw" => 20u16,
+                "nsfw_level" => 21u16,
+                "owner_id" => 22u16,
+                "preferred_locale" => 23u16,
+                "premium_progress_bar_enabled" => 24u16,
+                "premium_progress_bar_enabled_user_updated_at" => 25u16,
+                "premium_subscription_count" => 26u16,
+                "premium_tier" => 27u16,
+                "public_updates_channel_id" => 28u16,
+                "region" => 29u16,
+                "roles" => 30u16,
+                "rules_channel_id" => 31u16,
+                "safety_alerts_channel_id" => 32u16,
+                "splash" => 33u16,
+                "stickers" => 34u16,
+                "system_channel_flags" => 35u16,
+                "system_channel_id" => 36u16,
+                "vanity_url_code" => 37u16,
+                "verification_level" => 38u16,
+                "widget_channel_id" => 39u16,
+                "widget_enabled" => 40u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = Guild;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord Guild object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Guild, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_1: Option<crate::guild::AfkTimeout> = None;
+                let mut field_2: Option<
+                    crate::id::Id<crate::id::marker::ApplicationMarker>,
+                > = None;
+                let mut field_3: Option<crate::image_hash::ImageHash> = None;
+                let mut field_4: Option<crate::user::UserNotificationSettings> = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<crate::image_hash::ImageHash> = None;
+                let mut field_7: Option<Vec<crate::guild::Emoji>> = None;
+                let mut field_8: Option<crate::guild::GuildExplicitContentFilterType> = None;
+                let mut field_9: Option<Vec<crate::guild::GuildFeature>> = None;
+                let mut field_10: Option<crate::str::Str> = None;
+                let mut field_11: Option<crate::image_hash::ImageHash> = None;
+                let mut field_12: Option<
+                    crate::id::Id<crate::id::marker::GuildMarker>,
+                > = None;
+                let mut field_13: Option<crate::guild::GuildIncidentsData> = None;
+                let mut field_14: Option<i64> = None;
+                let mut field_15: Option<i64> = None;
+                let mut field_16: Option<i64> = None;
+                let mut field_17: Option<i64> = None;
+                let mut field_18: Option<crate::guild::GuildMfaLevel> = None;
+                let mut field_19: Option<crate::str::Str> = None;
+                let mut field_20: Option<bool> = None;
+                let mut field_21: Option<crate::guild::GuildNsfwLevel> = None;
+                let mut field_22: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_23: Option<crate::user::Locale> = None;
+                let mut field_24: Option<bool> = None;
+                let mut field_25: Option<crate::timestamp::Timestamp> = None;
+                let mut field_26: Option<i64> = None;
+                let mut field_27: Option<crate::user::PremiumGuildTier> = None;
+                let mut field_28: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_29: Option<crate::str::Str> = None;
+                let mut field_30: Option<Vec<crate::guild::GuildRole>> = None;
+                let mut field_31: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_32: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_33: Option<crate::image_hash::ImageHash> = None;
+                let mut field_34: Option<Vec<crate::guild::GuildSticker>> = None;
+                let mut field_35: Option<i64> = None;
+                let mut field_36: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_37: Option<crate::str::Str> = None;
+                let mut field_38: Option<crate::guild::VerificationLevel> = None;
+                let mut field_39: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_40: Option<bool> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
+                                >()?;
+                        }
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
+                        6u16 => {
+                            field_6 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => field_9 = Some(map.next_value()?),
+                        10u16 => field_10 = map.next_value::<Option<crate::str::Str>>()?,
+                        11u16 => {
+                            field_11 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        12u16 => field_12 = Some(map.next_value()?),
+                        13u16 => {
+                            field_13 = map
+                                .next_value::<Option<crate::guild::GuildIncidentsData>>()?;
+                        }
+                        14u16 => field_14 = Some(map.next_value()?),
+                        15u16 => field_15 = map.next_value::<Option<i64>>()?,
+                        16u16 => field_16 = Some(map.next_value()?),
+                        17u16 => field_17 = Some(map.next_value()?),
+                        18u16 => field_18 = Some(map.next_value()?),
+                        19u16 => field_19 = Some(map.next_value()?),
+                        20u16 => field_20 = Some(map.next_value()?),
+                        21u16 => field_21 = Some(map.next_value()?),
+                        22u16 => field_22 = Some(map.next_value()?),
+                        23u16 => field_23 = Some(map.next_value()?),
+                        24u16 => field_24 = Some(map.next_value()?),
+                        25u16 => {
+                            field_25 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        26u16 => field_26 = Some(map.next_value()?),
+                        27u16 => field_27 = Some(map.next_value()?),
+                        28u16 => {
+                            field_28 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        29u16 => field_29 = Some(map.next_value()?),
+                        30u16 => field_30 = Some(map.next_value()?),
+                        31u16 => {
+                            field_31 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        32u16 => {
+                            field_32 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        33u16 => {
+                            field_33 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        34u16 => field_34 = Some(map.next_value()?),
+                        35u16 => field_35 = Some(map.next_value()?),
+                        36u16 => {
+                            field_36 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        37u16 => field_37 = map.next_value::<Option<crate::str::Str>>()?,
+                        38u16 => field_38 = Some(map.next_value()?),
+                        39u16 => {
+                            field_39 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        40u16 => field_40 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(Guild {
+                    afk_channel_id: field_0,
+                    afk_timeout: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "afk_timeout",
+                        ))?,
+                    application_id: field_2,
+                    banner: field_3,
+                    default_message_notifications: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "default_message_notifications",
+                        ))?,
+                    description: field_5,
+                    discovery_splash: field_6,
+                    emojis: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("emojis"))?,
+                    explicit_content_filter: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "explicit_content_filter",
+                        ))?,
+                    features: field_9
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "features",
+                        ))?,
+                    home_header: field_10,
+                    icon: field_11,
+                    id: field_12
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    incidents_data: field_13,
+                    max_members: field_14
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "max_members",
+                        ))?,
+                    max_presences: field_15,
+                    max_stage_video_channel_users: field_16
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "max_stage_video_channel_users",
+                        ))?,
+                    max_video_channel_users: field_17
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "max_video_channel_users",
+                        ))?,
+                    mfa_level: field_18
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "mfa_level",
+                        ))?,
+                    name: field_19
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    nsfw: field_20
+                        .ok_or_else(|| serde_core::de::Error::missing_field("nsfw"))?,
+                    nsfw_level: field_21
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "nsfw_level",
+                        ))?,
+                    owner_id: field_22
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "owner_id",
+                        ))?,
+                    preferred_locale: field_23
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "preferred_locale",
+                        ))?,
+                    premium_progress_bar_enabled: field_24
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "premium_progress_bar_enabled",
+                        ))?,
+                    premium_progress_bar_enabled_user_updated_at: field_25,
+                    premium_subscription_count: field_26
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "premium_subscription_count",
+                        ))?,
+                    premium_tier: field_27
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "premium_tier",
+                        ))?,
+                    public_updates_channel_id: field_28,
+                    region: field_29
+                        .ok_or_else(|| serde_core::de::Error::missing_field("region"))?,
+                    roles: field_30
+                        .ok_or_else(|| serde_core::de::Error::missing_field("roles"))?,
+                    rules_channel_id: field_31,
+                    safety_alerts_channel_id: field_32,
+                    splash: field_33,
+                    stickers: field_34
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "stickers",
+                        ))?,
+                    system_channel_flags: field_35
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "system_channel_flags",
+                        ))?,
+                    system_channel_id: field_36,
+                    vanity_url_code: field_37,
+                    verification_level: field_38
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "verification_level",
+                        ))?,
+                    widget_channel_id: field_39,
+                    widget_enabled: field_40
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "widget_enabled",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildAuditLogResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildAuditLog {
+    /// The `application_commands` field.
+    pub application_commands: Vec<crate::interaction::ApplicationCommand>,
+    /// The `audit_log_entries` field.
+    pub audit_log_entries: Vec<crate::audit_log::AuditLogEntry>,
+    /// The `auto_moderation_rules` field.
+    pub auto_moderation_rules: Vec<Option<crate::raw::RawValue>>,
+    /// The `guild_scheduled_events` field.
+    pub guild_scheduled_events: Vec<crate::raw::RawValue>,
+    /// The `integrations` field.
+    pub integrations: Vec<crate::raw::RawValue>,
+    /// The `threads` field.
+    pub threads: Vec<crate::channel::Thread>,
+    /// The `users` field.
+    pub users: Vec<crate::user::User>,
+    /// The `webhooks` field.
+    pub webhooks: Vec<crate::raw::RawValue>,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildAuditLog {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "application_commands" => 0u16,
+                "audit_log_entries" => 1u16,
+                "auto_moderation_rules" => 2u16,
+                "guild_scheduled_events" => 3u16,
+                "integrations" => 4u16,
+                "threads" => 5u16,
+                "users" => 6u16,
+                "webhooks" => 7u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildAuditLog;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildAuditLog object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildAuditLog, A::Error> {
+                let mut field_0: Option<Vec<crate::interaction::ApplicationCommand>> = None;
+                let mut field_1: Option<Vec<crate::audit_log::AuditLogEntry>> = None;
+                let mut field_2: Option<Vec<Option<crate::raw::RawValue>>> = None;
+                let mut field_3: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_4: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_5: Option<Vec<crate::channel::Thread>> = None;
+                let mut field_6: Option<Vec<crate::user::User>> = None;
+                let mut field_7: Option<Vec<crate::raw::RawValue>> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildAuditLog {
+                    application_commands: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "application_commands",
+                        ))?,
+                    audit_log_entries: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "audit_log_entries",
+                        ))?,
+                    auto_moderation_rules: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "auto_moderation_rules",
+                        ))?,
+                    guild_scheduled_events: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "guild_scheduled_events",
+                        ))?,
+                    integrations: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "integrations",
+                        ))?,
+                    threads: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("threads"))?,
+                    users: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field("users"))?,
+                    webhooks: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("webhooks"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildBanResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildBan {
+    /// The `reason` field.
+    pub reason: Option<crate::str::Str>,
+    /// The `user` field.
+    pub user: crate::user::User,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildBan {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "reason" => 0u16,
+                "user" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildBan;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildBan object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildBan, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<crate::user::User> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildBan {
+                    reason: field_0,
+                    user: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("user"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildChannelResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildChannel {
+    /// The `available_tags` field.
+    pub available_tags: Option<Vec<crate::channel::ForumTag>>,
+    /// The `bitrate` field.
+    pub bitrate: Option<i64>,
+    /// The `default_auto_archive_duration` field.
+    pub default_auto_archive_duration: Option<crate::channel::ThreadAutoArchiveDuration>,
+    /// The `default_forum_layout` field.
+    pub default_forum_layout: Option<crate::channel::ForumLayout>,
+    /// The `default_reaction_emoji` field.
+    pub default_reaction_emoji: Option<crate::channel::DefaultReactionEmoji>,
+    /// The `default_sort_order` field.
+    pub default_sort_order: Option<crate::channel::ThreadSortOrder>,
+    /// The `default_tag_setting` field.
+    pub default_tag_setting: Option<crate::channel::ThreadSearchTagSetting>,
+    /// The `default_thread_rate_limit_per_user` field.
+    pub default_thread_rate_limit_per_user: Option<i64>,
+    /// The `flags` field.
+    pub flags: i64,
+    /// The `guild_id` field.
+    pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
+    /// The `last_message_id` field.
+    pub last_message_id: Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+    /// The `last_pin_timestamp` field.
+    pub last_pin_timestamp: Option<crate::timestamp::Timestamp>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `nsfw` field.
+    pub nsfw: Option<bool>,
+    /// The `parent_id` field.
+    pub parent_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+    /// The `permission_overwrites` field.
+    pub permission_overwrites: Option<Vec<crate::channel::ChannelPermissionOverwrite>>,
+    /// The `permissions` field.
+    pub permissions: Option<crate::permissions::Permissions>,
+    /// The `position` field.
+    pub position: i64,
+    /// The `rate_limit_per_user` field.
+    pub rate_limit_per_user: Option<i64>,
+    /// The `rtc_region` field.
+    pub rtc_region: Option<crate::str::Str>,
+    /// The `topic` field.
+    pub topic: Option<crate::str::Str>,
+    /// The `type` field.
+    pub kind: crate::channel::ChannelType,
+    /// The `user_limit` field.
+    pub user_limit: Option<i64>,
+    /// The `video_quality_mode` field.
+    pub video_quality_mode: Option<crate::channel::VideoQualityMode>,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildChannel {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "available_tags" => 0u16,
+                "bitrate" => 1u16,
+                "default_auto_archive_duration" => 2u16,
+                "default_forum_layout" => 3u16,
+                "default_reaction_emoji" => 4u16,
+                "default_sort_order" => 5u16,
+                "default_tag_setting" => 6u16,
+                "default_thread_rate_limit_per_user" => 7u16,
+                "flags" => 8u16,
+                "guild_id" => 9u16,
+                "id" => 10u16,
+                "last_message_id" => 11u16,
+                "last_pin_timestamp" => 12u16,
+                "name" => 13u16,
+                "nsfw" => 14u16,
+                "parent_id" => 15u16,
+                "permission_overwrites" => 16u16,
+                "permissions" => 17u16,
+                "position" => 18u16,
+                "rate_limit_per_user" => 19u16,
+                "rtc_region" => 20u16,
+                "topic" => 21u16,
+                "type" => 22u16,
+                "user_limit" => 23u16,
+                "video_quality_mode" => 24u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildChannel;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildChannel object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildChannel, A::Error> {
+                let mut field_0: Option<Vec<crate::channel::ForumTag>> = None;
+                let mut field_1: Option<i64> = None;
+                let mut field_2: Option<crate::channel::ThreadAutoArchiveDuration> = None;
+                let mut field_3: Option<crate::channel::ForumLayout> = None;
+                let mut field_4: Option<crate::channel::DefaultReactionEmoji> = None;
+                let mut field_5: Option<crate::channel::ThreadSortOrder> = None;
+                let mut field_6: Option<crate::channel::ThreadSearchTagSetting> = None;
+                let mut field_7: Option<i64> = None;
+                let mut field_8: Option<i64> = None;
+                let mut field_9: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_10: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_11: Option<
+                    crate::id::Id<crate::id::marker::MessageMarker>,
+                > = None;
+                let mut field_12: Option<crate::timestamp::Timestamp> = None;
+                let mut field_13: Option<crate::str::Str> = None;
+                let mut field_14: Option<bool> = None;
+                let mut field_15: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_16: Option<
+                    Vec<crate::channel::ChannelPermissionOverwrite>,
+                > = None;
+                let mut field_17: Option<crate::permissions::Permissions> = None;
+                let mut field_18: Option<i64> = None;
+                let mut field_19: Option<i64> = None;
+                let mut field_20: Option<crate::str::Str> = None;
+                let mut field_21: Option<crate::str::Str> = None;
+                let mut field_22: Option<crate::channel::ChannelType> = None;
+                let mut field_23: Option<i64> = None;
+                let mut field_24: Option<crate::channel::VideoQualityMode> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<Option<Vec<crate::channel::ForumTag>>>()?;
+                        }
+                        1u16 => field_1 = map.next_value::<Option<i64>>()?,
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::channel::ThreadAutoArchiveDuration>,
+                                >()?;
+                        }
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<Option<crate::channel::ForumLayout>>()?;
+                        }
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<
+                                    Option<crate::channel::DefaultReactionEmoji>,
+                                >()?;
+                        }
+                        5u16 => {
+                            field_5 = map
+                                .next_value::<Option<crate::channel::ThreadSortOrder>>()?;
+                        }
+                        6u16 => {
+                            field_6 = map
+                                .next_value::<
+                                    Option<crate::channel::ThreadSearchTagSetting>,
+                                >()?;
+                        }
+                        7u16 => field_7 = map.next_value::<Option<i64>>()?,
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => field_9 = Some(map.next_value()?),
+                        10u16 => field_10 = Some(map.next_value()?),
+                        11u16 => {
+                            field_11 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+                                >()?;
+                        }
+                        12u16 => {
+                            field_12 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        13u16 => field_13 = Some(map.next_value()?),
+                        14u16 => field_14 = map.next_value::<Option<bool>>()?,
+                        15u16 => {
+                            field_15 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+                                >()?;
+                        }
+                        16u16 => {
+                            field_16 = map
+                                .next_value::<
+                                    Option<Vec<crate::channel::ChannelPermissionOverwrite>>,
+                                >()?;
+                        }
+                        17u16 => {
+                            field_17 = map
+                                .next_value::<Option<crate::permissions::Permissions>>()?;
+                        }
+                        18u16 => field_18 = Some(map.next_value()?),
+                        19u16 => field_19 = map.next_value::<Option<i64>>()?,
+                        20u16 => field_20 = map.next_value::<Option<crate::str::Str>>()?,
+                        21u16 => field_21 = map.next_value::<Option<crate::str::Str>>()?,
+                        22u16 => field_22 = Some(map.next_value()?),
+                        23u16 => field_23 = map.next_value::<Option<i64>>()?,
+                        24u16 => {
+                            field_24 = map
+                                .next_value::<Option<crate::channel::VideoQualityMode>>()?;
+                        }
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildChannel {
+                    available_tags: field_0,
+                    bitrate: field_1,
+                    default_auto_archive_duration: field_2,
+                    default_forum_layout: field_3,
+                    default_reaction_emoji: field_4,
+                    default_sort_order: field_5,
+                    default_tag_setting: field_6,
+                    default_thread_rate_limit_per_user: field_7,
+                    flags: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
+                    guild_id: field_9
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "guild_id",
+                        ))?,
+                    id: field_10
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    last_message_id: field_11,
+                    last_pin_timestamp: field_12,
+                    name: field_13
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    nsfw: field_14,
+                    parent_id: field_15,
+                    permission_overwrites: field_16,
+                    permissions: field_17,
+                    position: field_18
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "position",
+                        ))?,
+                    rate_limit_per_user: field_19,
+                    rtc_region: field_20,
+                    topic: field_21,
+                    kind: field_22
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    user_limit: field_23,
+                    video_quality_mode: field_24,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildChannelLocation` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildChannelLocation {
+    /// The `channel_id` field.
+    pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
+    /// The `guild_id` field.
+    pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `id` field.
+    pub id: crate::str::Str,
+    /// The `kind` field.
+    pub kind: crate::application::EmbeddedActivityLocationKind,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildChannelLocation {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "channel_id" => 0u16,
+                "guild_id" => 1u16,
+                "id" => 2u16,
+                "kind" => 3u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildChannelLocation;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildChannelLocation object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildChannelLocation, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_1: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<
+                    crate::application::EmbeddedActivityLocationKind,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildChannelLocation {
+                    channel_id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "channel_id",
+                        ))?,
+                    guild_id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "guild_id",
+                        ))?,
+                    id: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    kind: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("kind"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildHomeSettingsResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildHomeSettings {
+    /// The `enabled` field.
+    pub enabled: bool,
+    /// The `guild_id` field.
+    pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `new_member_actions` field.
+    pub new_member_actions: Vec<crate::guild::NewMemberAction>,
+    /// The `resource_channels` field.
+    pub resource_channels: Vec<crate::guild::ResourceChannel>,
+    /// The `welcome_message` field.
+    pub welcome_message: Option<crate::guild::WelcomeMessage>,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildHomeSettings {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "enabled" => 0u16,
+                "guild_id" => 1u16,
+                "new_member_actions" => 2u16,
+                "resource_channels" => 3u16,
+                "welcome_message" => 4u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildHomeSettings;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildHomeSettings object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildHomeSettings, A::Error> {
+                let mut field_0: Option<bool> = None;
+                let mut field_1: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_2: Option<Vec<crate::guild::NewMemberAction>> = None;
+                let mut field_3: Option<Vec<crate::guild::ResourceChannel>> = None;
+                let mut field_4: Option<crate::guild::WelcomeMessage> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<Option<crate::guild::WelcomeMessage>>()?;
+                        }
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildHomeSettings {
+                    enabled: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("enabled"))?,
+                    guild_id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "guild_id",
+                        ))?,
+                    new_member_actions: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "new_member_actions",
+                        ))?,
+                    resource_channels: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "resource_channels",
+                        ))?,
+                    welcome_message: field_4,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildIncidentsDataResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildIncidentsData {
+    /// The `dms_disabled_until` field.
+    pub dms_disabled_until: Option<crate::timestamp::Timestamp>,
+    /// The `invites_disabled_until` field.
+    pub invites_disabled_until: Option<crate::timestamp::Timestamp>,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildIncidentsData {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "dms_disabled_until" => 0u16,
+                "invites_disabled_until" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildIncidentsData;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildIncidentsData object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildIncidentsData, A::Error> {
+                let mut field_0: Option<crate::timestamp::Timestamp> = None;
+                let mut field_1: Option<crate::timestamp::Timestamp> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildIncidentsData {
+                    dms_disabled_until: field_0,
+                    invites_disabled_until: field_1,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildIncomingWebhookResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildIncomingWebhook {
+    /// The `application_id` field.
+    pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
+    /// The `avatar` field.
+    pub avatar: Option<crate::image_hash::ImageHash>,
+    /// The `channel_id` field.
+    pub channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `guild_id` field.
+    pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::WebhookMarker>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `token` field.
+    pub token: Option<crate::str::Str>,
+    /// The `type` field.
+    pub kind: crate::webhook::WebhookType,
+    /// The `url` field.
+    pub url: Option<crate::str::Str>,
+    /// The `user` field.
+    pub user: Option<crate::user::User>,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildIncomingWebhook {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "application_id" => 0u16,
+                "avatar" => 1u16,
+                "channel_id" => 2u16,
+                "guild_id" => 3u16,
+                "id" => 4u16,
+                "name" => 5u16,
+                "token" => 6u16,
+                "type" => 7u16,
+                "url" => 8u16,
+                "user" => 9u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildIncomingWebhook;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildIncomingWebhook object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildIncomingWebhook, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::ApplicationMarker>,
+                > = None;
+                let mut field_1: Option<crate::image_hash::ImageHash> = None;
+                let mut field_2: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_3: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_4: Option<
+                    crate::id::Id<crate::id::marker::WebhookMarker>,
+                > = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<crate::webhook::WebhookType> = None;
+                let mut field_8: Option<crate::str::Str> = None;
+                let mut field_9: Option<crate::user::User> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
+                                >()?;
+                        }
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
+                                >()?;
+                        }
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = map.next_value::<Option<crate::str::Str>>()?,
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = map.next_value::<Option<crate::str::Str>>()?,
+                        9u16 => field_9 = map.next_value::<Option<crate::user::User>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildIncomingWebhook {
+                    application_id: field_0,
+                    avatar: field_1,
+                    channel_id: field_2,
+                    guild_id: field_3,
+                    id: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    token: field_6,
+                    kind: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    url: field_8,
+                    user: field_9,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildInviteResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildInvite {
+    /// The `approximate_member_count` field.
+    pub approximate_member_count: Option<i64>,
+    /// The `approximate_presence_count` field.
+    pub approximate_presence_count: Option<i64>,
+    /// The `channel` field.
+    pub channel: crate::invite::InviteChannel,
+    /// The `code` field.
+    pub code: crate::str::Str,
+    /// The `created_at` field.
+    pub created_at: Option<crate::timestamp::Timestamp>,
+    /// The `expires_at` field.
+    pub expires_at: Option<crate::timestamp::Timestamp>,
+    /// The `flags` field.
+    pub flags: Option<i64>,
+    /// The `guild` field.
+    pub guild: crate::invite::InviteGuild,
+    /// The `guild_id` field.
+    pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `guild_scheduled_event` field.
+    pub guild_scheduled_event: Option<crate::scheduled_event::ScheduledEvent>,
+    /// The `inviter` field.
+    pub inviter: Option<crate::user::User>,
+    /// The `is_contact` field.
+    pub is_contact: Option<bool>,
+    /// The `is_nickname_changeable` field.
+    pub is_nickname_changeable: Option<bool>,
+    /// The `max_age` field.
+    pub max_age: Option<i64>,
+    /// The `max_uses` field.
+    pub max_uses: Option<i64>,
+    /// The `roles` field.
+    pub roles: Option<Vec<crate::invite::InviteGuildRole>>,
+    /// The `target_application` field.
+    pub target_application: Option<crate::invite::InviteApplication>,
+    /// The `target_channel_id` field.
+    pub target_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `target_message_id` field.
+    pub target_message_id: Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+    /// The `target_type` field.
+    pub target_type: Option<crate::invite::InviteTargetType>,
+    /// The `target_user` field.
+    pub target_user: Option<crate::user::User>,
+    /// The `temporary` field.
+    pub temporary: Option<bool>,
+    /// The `type` field.
+    pub kind: crate::invite::InviteType,
+    /// The `uses` field.
+    pub uses: Option<i64>,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildInvite {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "approximate_member_count" => 0u16,
+                "approximate_presence_count" => 1u16,
+                "channel" => 2u16,
+                "code" => 3u16,
+                "created_at" => 4u16,
+                "expires_at" => 5u16,
+                "flags" => 6u16,
+                "guild" => 7u16,
+                "guild_id" => 8u16,
+                "guild_scheduled_event" => 9u16,
+                "inviter" => 10u16,
+                "is_contact" => 11u16,
+                "is_nickname_changeable" => 12u16,
+                "max_age" => 13u16,
+                "max_uses" => 14u16,
+                "roles" => 15u16,
+                "target_application" => 16u16,
+                "target_channel_id" => 17u16,
+                "target_message_id" => 18u16,
+                "target_type" => 19u16,
+                "target_user" => 20u16,
+                "temporary" => 21u16,
+                "type" => 22u16,
+                "uses" => 23u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildInvite;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildInvite object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildInvite, A::Error> {
+                let mut field_0: Option<i64> = None;
+                let mut field_1: Option<i64> = None;
+                let mut field_2: Option<crate::invite::InviteChannel> = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<crate::timestamp::Timestamp> = None;
+                let mut field_5: Option<crate::timestamp::Timestamp> = None;
+                let mut field_6: Option<i64> = None;
+                let mut field_7: Option<crate::invite::InviteGuild> = None;
+                let mut field_8: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_9: Option<crate::scheduled_event::ScheduledEvent> = None;
+                let mut field_10: Option<crate::user::User> = None;
+                let mut field_11: Option<bool> = None;
+                let mut field_12: Option<bool> = None;
+                let mut field_13: Option<i64> = None;
+                let mut field_14: Option<i64> = None;
+                let mut field_15: Option<Vec<crate::invite::InviteGuildRole>> = None;
+                let mut field_16: Option<crate::invite::InviteApplication> = None;
+                let mut field_17: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_18: Option<
+                    crate::id::Id<crate::id::marker::MessageMarker>,
+                > = None;
+                let mut field_19: Option<crate::invite::InviteTargetType> = None;
+                let mut field_20: Option<crate::user::User> = None;
+                let mut field_21: Option<bool> = None;
+                let mut field_22: Option<crate::invite::InviteType> = None;
+                let mut field_23: Option<i64> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<i64>>()?,
+                        1u16 => field_1 = map.next_value::<Option<i64>>()?,
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        5u16 => {
+                            field_5 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        6u16 => field_6 = map.next_value::<Option<i64>>()?,
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => {
+                            field_9 = map
+                                .next_value::<
+                                    Option<crate::scheduled_event::ScheduledEvent>,
+                                >()?;
+                        }
+                        10u16 => {
+                            field_10 = map.next_value::<Option<crate::user::User>>()?;
+                        }
+                        11u16 => field_11 = map.next_value::<Option<bool>>()?,
+                        12u16 => field_12 = map.next_value::<Option<bool>>()?,
+                        13u16 => field_13 = map.next_value::<Option<i64>>()?,
+                        14u16 => field_14 = map.next_value::<Option<i64>>()?,
+                        15u16 => {
+                            field_15 = map
+                                .next_value::<
+                                    Option<Vec<crate::invite::InviteGuildRole>>,
+                                >()?;
+                        }
+                        16u16 => {
+                            field_16 = map
+                                .next_value::<Option<crate::invite::InviteApplication>>()?;
+                        }
+                        17u16 => {
+                            field_17 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        18u16 => {
+                            field_18 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+                                >()?;
+                        }
+                        19u16 => {
+                            field_19 = map
+                                .next_value::<Option<crate::invite::InviteTargetType>>()?;
+                        }
+                        20u16 => {
+                            field_20 = map.next_value::<Option<crate::user::User>>()?;
+                        }
+                        21u16 => field_21 = map.next_value::<Option<bool>>()?,
+                        22u16 => field_22 = Some(map.next_value()?),
+                        23u16 => field_23 = map.next_value::<Option<i64>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildInvite {
+                    approximate_member_count: field_0,
+                    approximate_presence_count: field_1,
+                    channel: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("channel"))?,
+                    code: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("code"))?,
+                    created_at: field_4,
+                    expires_at: field_5,
+                    flags: field_6,
+                    guild: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("guild"))?,
+                    guild_id: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "guild_id",
+                        ))?,
+                    guild_scheduled_event: field_9,
+                    inviter: field_10,
+                    is_contact: field_11,
+                    is_nickname_changeable: field_12,
+                    max_age: field_13,
+                    max_uses: field_14,
+                    roles: field_15,
+                    target_application: field_16,
+                    target_channel_id: field_17,
+                    target_message_id: field_18,
+                    target_type: field_19,
+                    target_user: field_20,
+                    temporary: field_21,
+                    kind: field_22
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    uses: field_23,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildJoinRequestResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildJoinRequest {
+    /// The `actioned_by_user` field.
+    pub actioned_by_user: Option<crate::user::User>,
+    /// The `application_status` field.
+    pub application_status: Option<crate::guild::GuildJoinRequestApplicationStatus>,
+    /// The `created_at` field.
+    pub created_at: crate::timestamp::Timestamp,
+    /// The `form_responses` field.
+    pub form_responses: Option<Vec<crate::raw::RawValue>>,
+    /// The `guild_id` field.
+    pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    /// The `rejection_reason` field.
+    pub rejection_reason: Option<crate::str::Str>,
+    /// The `reviewed_at` field.
+    pub reviewed_at: Option<crate::timestamp::Timestamp>,
+    /// The `user` field.
+    pub user: Option<crate::user::User>,
+    /// The `user_id` field.
+    pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildJoinRequest {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "actioned_by_user" => 0u16,
+                "application_status" => 1u16,
+                "created_at" => 2u16,
+                "form_responses" => 3u16,
+                "guild_id" => 4u16,
+                "id" => 5u16,
+                "rejection_reason" => 6u16,
+                "reviewed_at" => 7u16,
+                "user" => 8u16,
+                "user_id" => 9u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildJoinRequest;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildJoinRequest object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildJoinRequest, A::Error> {
+                let mut field_0: Option<crate::user::User> = None;
+                let mut field_1: Option<
+                    crate::guild::GuildJoinRequestApplicationStatus,
+                > = None;
+                let mut field_2: Option<crate::timestamp::Timestamp> = None;
+                let mut field_3: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_4: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_5: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<crate::timestamp::Timestamp> = None;
+                let mut field_8: Option<crate::user::User> = None;
+                let mut field_9: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<crate::user::User>>()?,
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<crate::guild::GuildJoinRequestApplicationStatus>,
+                                >()?;
+                        }
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<Option<Vec<crate::raw::RawValue>>>()?;
+                        }
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = map.next_value::<Option<crate::str::Str>>()?,
+                        7u16 => {
+                            field_7 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        8u16 => field_8 = map.next_value::<Option<crate::user::User>>()?,
+                        9u16 => field_9 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildJoinRequest {
+                    actioned_by_user: field_0,
+                    application_status: field_1,
+                    created_at: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "created_at",
+                        ))?,
+                    form_responses: field_3,
+                    guild_id: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "guild_id",
+                        ))?,
+                    id: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    rejection_reason: field_6,
+                    reviewed_at: field_7,
+                    user: field_8,
+                    user_id: field_9
+                        .ok_or_else(|| serde_core::de::Error::missing_field("user_id"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildJoinRequestsListResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildJoinRequestsList {
+    /// The `guild_join_requests` field.
+    pub guild_join_requests: Option<Vec<crate::guild::GuildJoinRequest>>,
+    /// The `total` field.
+    pub total: Option<i64>,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildJoinRequestsList {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "guild_join_requests" => 0u16,
+                "total" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildJoinRequestsList;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildJoinRequestsList object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildJoinRequestsList, A::Error> {
+                let mut field_0: Option<Vec<crate::guild::GuildJoinRequest>> = None;
+                let mut field_1: Option<i64> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<
+                                    Option<Vec<crate::guild::GuildJoinRequest>>,
+                                >()?;
+                        }
+                        1u16 => field_1 = map.next_value::<Option<i64>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildJoinRequestsList {
+                    guild_join_requests: field_0,
+                    total: field_1,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildMemberResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildMember {
+    /// The `avatar` field.
+    pub avatar: Option<crate::image_hash::ImageHash>,
+    /// The `avatar_decoration_data` field.
+    pub avatar_decoration_data: Option<crate::user::UserAvatarDecoration>,
+    /// The `banner` field.
+    pub banner: Option<crate::image_hash::ImageHash>,
+    /// The `collectibles` field.
+    pub collectibles: Option<crate::user::UserCollectibles>,
+    /// The `communication_disabled_until` field.
+    pub communication_disabled_until: Option<crate::timestamp::Timestamp>,
+    /// The `deaf` field.
+    pub deaf: bool,
+    /// The `flags` field.
+    pub flags: i64,
+    /// The `joined_at` field.
+    pub joined_at: crate::timestamp::Timestamp,
+    /// The `mute` field.
+    pub mute: bool,
+    /// The `nick` field.
+    pub nick: Option<crate::str::Str>,
+    /// The `pending` field.
+    pub pending: bool,
+    /// The `premium_since` field.
+    pub premium_since: Option<crate::timestamp::Timestamp>,
+    /// The `roles` field.
+    pub roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+    /// The `user` field.
+    pub user: crate::user::User,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildMember {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "avatar" => 0u16,
+                "avatar_decoration_data" => 1u16,
+                "banner" => 2u16,
+                "collectibles" => 3u16,
+                "communication_disabled_until" => 4u16,
+                "deaf" => 5u16,
+                "flags" => 6u16,
+                "joined_at" => 7u16,
+                "mute" => 8u16,
+                "nick" => 9u16,
+                "pending" => 10u16,
+                "premium_since" => 11u16,
+                "roles" => 12u16,
+                "user" => 13u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildMember;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildMember object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildMember, A::Error> {
+                let mut field_0: Option<crate::image_hash::ImageHash> = None;
+                let mut field_1: Option<crate::user::UserAvatarDecoration> = None;
+                let mut field_2: Option<crate::image_hash::ImageHash> = None;
+                let mut field_3: Option<crate::user::UserCollectibles> = None;
+                let mut field_4: Option<crate::timestamp::Timestamp> = None;
+                let mut field_5: Option<bool> = None;
+                let mut field_6: Option<i64> = None;
+                let mut field_7: Option<crate::timestamp::Timestamp> = None;
+                let mut field_8: Option<bool> = None;
+                let mut field_9: Option<crate::str::Str> = None;
+                let mut field_10: Option<bool> = None;
+                let mut field_11: Option<crate::timestamp::Timestamp> = None;
+                let mut field_12: Option<
+                    Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+                > = None;
+                let mut field_13: Option<crate::user::User> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<Option<crate::user::UserAvatarDecoration>>()?;
+                        }
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<Option<crate::user::UserCollectibles>>()?;
+                        }
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => field_9 = map.next_value::<Option<crate::str::Str>>()?,
+                        10u16 => field_10 = Some(map.next_value()?),
+                        11u16 => {
+                            field_11 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        12u16 => field_12 = Some(map.next_value()?),
+                        13u16 => field_13 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildMember {
+                    avatar: field_0,
+                    avatar_decoration_data: field_1,
+                    banner: field_2,
+                    collectibles: field_3,
+                    communication_disabled_until: field_4,
+                    deaf: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("deaf"))?,
+                    flags: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
+                    joined_at: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "joined_at",
+                        ))?,
+                    mute: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field("mute"))?,
+                    nick: field_9,
+                    pending: field_10
+                        .ok_or_else(|| serde_core::de::Error::missing_field("pending"))?,
+                    premium_since: field_11,
+                    roles: field_12
+                        .ok_or_else(|| serde_core::de::Error::missing_field("roles"))?,
+                    user: field_13
+                        .ok_or_else(|| serde_core::de::Error::missing_field("user"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildOnboardingResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildOnboarding {
+    /// The `default_channel_ids` field.
+    pub default_channel_ids: Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `enabled` field.
+    pub enabled: bool,
+    /// The `guild_id` field.
+    pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `mode` field.
+    pub mode: crate::guild::GuildOnboardingMode,
+    /// The `prompts` field.
+    pub prompts: Vec<crate::guild::OnboardingPrompt>,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildOnboarding {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "default_channel_ids" => 0u16,
+                "enabled" => 1u16,
+                "guild_id" => 2u16,
+                "mode" => 3u16,
+                "prompts" => 4u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildOnboarding;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildOnboarding object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildOnboarding, A::Error> {
+                let mut field_0: Option<
+                    Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                > = None;
+                let mut field_1: Option<bool> = None;
+                let mut field_2: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_3: Option<crate::guild::GuildOnboardingMode> = None;
+                let mut field_4: Option<Vec<crate::guild::OnboardingPrompt>> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildOnboarding {
+                    default_channel_ids: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "default_channel_ids",
+                        ))?,
+                    enabled: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("enabled"))?,
+                    guild_id: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "guild_id",
+                        ))?,
+                    mode: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("mode"))?,
+                    prompts: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("prompts"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildPreviewResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildPreview {
+    /// The `approximate_member_count` field.
+    pub approximate_member_count: i64,
+    /// The `approximate_presence_count` field.
+    pub approximate_presence_count: i64,
+    /// The `description` field.
+    pub description: Option<crate::str::Str>,
+    /// The `discovery_splash` field.
+    pub discovery_splash: Option<crate::image_hash::ImageHash>,
+    /// The `emojis` field.
+    pub emojis: Vec<crate::guild::Emoji>,
+    /// The `features` field.
+    pub features: Vec<crate::guild::GuildFeature>,
+    /// The `home_header` field.
+    pub home_header: Option<crate::str::Str>,
+    /// The `icon` field.
+    pub icon: Option<crate::image_hash::ImageHash>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `splash` field.
+    pub splash: Option<crate::image_hash::ImageHash>,
+    /// The `stickers` field.
+    pub stickers: Vec<crate::guild::GuildSticker>,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildPreview {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "approximate_member_count" => 0u16,
+                "approximate_presence_count" => 1u16,
+                "description" => 2u16,
+                "discovery_splash" => 3u16,
+                "emojis" => 4u16,
+                "features" => 5u16,
+                "home_header" => 6u16,
+                "icon" => 7u16,
+                "id" => 8u16,
+                "name" => 9u16,
+                "splash" => 10u16,
+                "stickers" => 11u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildPreview;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildPreview object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildPreview, A::Error> {
+                let mut field_0: Option<i64> = None;
+                let mut field_1: Option<i64> = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<crate::image_hash::ImageHash> = None;
+                let mut field_4: Option<Vec<crate::guild::Emoji>> = None;
+                let mut field_5: Option<Vec<crate::guild::GuildFeature>> = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<crate::image_hash::ImageHash> = None;
+                let mut field_8: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_9: Option<crate::str::Str> = None;
+                let mut field_10: Option<crate::image_hash::ImageHash> = None;
+                let mut field_11: Option<Vec<crate::guild::GuildSticker>> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = map.next_value::<Option<crate::str::Str>>()?,
+                        7u16 => {
+                            field_7 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => field_9 = Some(map.next_value()?),
+                        10u16 => {
+                            field_10 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        11u16 => field_11 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildPreview {
+                    approximate_member_count: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "approximate_member_count",
+                        ))?,
+                    approximate_presence_count: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "approximate_presence_count",
+                        ))?,
+                    description: field_2,
+                    discovery_splash: field_3,
+                    emojis: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("emojis"))?,
+                    features: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "features",
+                        ))?,
+                    home_header: field_6,
+                    icon: field_7,
+                    id: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_9
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    splash: field_10,
+                    stickers: field_11
+                        .ok_or_else(|| serde_core::de::Error::missing_field("stickers"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildProductPurchaseResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildProductPurchase {
+    /// The `listing_id` field.
+    pub listing_id: crate::id::Id<crate::id::marker::GenericMarker>,
+    /// The `product_name` field.
+    pub product_name: crate::str::Str,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildProductPurchase {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "listing_id" => 0u16,
+                "product_name" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildProductPurchase;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildProductPurchase object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildProductPurchase, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildProductPurchase {
+                    listing_id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "listing_id",
+                        ))?,
+                    product_name: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "product_name",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildPruneResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildPrune {
+    /// The `pruned` field.
+    pub pruned: Option<i64>,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildPrune {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "pruned" => 0u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildPrune;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildPrune object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildPrune, A::Error> {
+                let mut field_0: Option<i64> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<i64>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildPrune { pruned: field_0 })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildRoleResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildRole {
+    /// The `color` field.
+    pub color: i64,
+    /// The `colors` field.
+    pub colors: crate::guild::GuildRoleColors,
+    /// The `flags` field.
+    pub flags: i64,
+    /// The `hoist` field.
+    pub hoist: bool,
+    /// The `icon` field.
+    pub icon: Option<crate::image_hash::ImageHash>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::RoleMarker>,
+    /// The `managed` field.
+    pub managed: bool,
+    /// The `mentionable` field.
+    pub mentionable: bool,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `permissions` field.
+    pub permissions: crate::permissions::Permissions,
+    /// The `position` field.
+    pub position: i64,
+    /// The `tags` field.
+    pub tags: Option<crate::guild::GuildRoleTags>,
+    /// The `unicode_emoji` field.
+    pub unicode_emoji: Option<crate::str::Str>,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildRole {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "color" => 0u16,
+                "colors" => 1u16,
+                "flags" => 2u16,
+                "hoist" => 3u16,
+                "icon" => 4u16,
+                "id" => 5u16,
+                "managed" => 6u16,
+                "mentionable" => 7u16,
+                "name" => 8u16,
+                "permissions" => 9u16,
+                "position" => 10u16,
+                "tags" => 11u16,
+                "unicode_emoji" => 12u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildRole;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildRole object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildRole, A::Error> {
+                let mut field_0: Option<i64> = None;
+                let mut field_1: Option<crate::guild::GuildRoleColors> = None;
+                let mut field_2: Option<i64> = None;
+                let mut field_3: Option<bool> = None;
+                let mut field_4: Option<crate::image_hash::ImageHash> = None;
+                let mut field_5: Option<crate::id::Id<crate::id::marker::RoleMarker>> = None;
+                let mut field_6: Option<bool> = None;
+                let mut field_7: Option<bool> = None;
+                let mut field_8: Option<crate::str::Str> = None;
+                let mut field_9: Option<crate::permissions::Permissions> = None;
+                let mut field_10: Option<i64> = None;
+                let mut field_11: Option<crate::guild::GuildRoleTags> = None;
+                let mut field_12: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => field_9 = Some(map.next_value()?),
+                        10u16 => field_10 = Some(map.next_value()?),
+                        11u16 => {
+                            field_11 = map
+                                .next_value::<Option<crate::guild::GuildRoleTags>>()?;
+                        }
+                        12u16 => field_12 = map.next_value::<Option<crate::str::Str>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildRole {
+                    color: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("color"))?,
+                    colors: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("colors"))?,
+                    flags: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
+                    hoist: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("hoist"))?,
+                    icon: field_4,
+                    id: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    managed: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field("managed"))?,
+                    mentionable: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "mentionable",
+                        ))?,
+                    name: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    permissions: field_9
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "permissions",
+                        ))?,
+                    position: field_10
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "position",
+                        ))?,
+                    tags: field_11,
+                    unicode_emoji: field_12,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildRoleColorsResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildRoleColors {
+    /// The `primary_color` field.
+    pub primary_color: i64,
+    /// The `secondary_color` field.
+    pub secondary_color: Option<i64>,
+    /// The `tertiary_color` field.
+    pub tertiary_color: Option<i64>,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildRoleColors {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "primary_color" => 0u16,
+                "secondary_color" => 1u16,
+                "tertiary_color" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildRoleColors;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildRoleColors object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildRoleColors, A::Error> {
+                let mut field_0: Option<i64> = None;
+                let mut field_1: Option<i64> = None;
+                let mut field_2: Option<i64> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = map.next_value::<Option<i64>>()?,
+                        2u16 => field_2 = map.next_value::<Option<i64>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildRoleColors {
+                    primary_color: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "primary_color",
+                        ))?,
+                    secondary_color: field_1,
+                    tertiary_color: field_2,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildRoleTagsResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildRoleTags {
+    /// The `available_for_purchase` field.
+    pub available_for_purchase: Option<crate::raw::RawValue>,
+    /// The `bot_id` field.
+    pub bot_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
+    /// The `guild_connections` field.
+    pub guild_connections: Option<crate::raw::RawValue>,
+    /// The `integration_id` field.
+    pub integration_id: Option<crate::id::Id<crate::id::marker::IntegrationMarker>>,
+    /// The `premium_subscriber` field.
+    pub premium_subscriber: Option<crate::raw::RawValue>,
+    /// The `subscription_listing_id` field.
+    pub subscription_listing_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildRoleTags {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "available_for_purchase" => 0u16,
+                "bot_id" => 1u16,
+                "guild_connections" => 2u16,
+                "integration_id" => 3u16,
+                "premium_subscriber" => 4u16,
+                "subscription_listing_id" => 5u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildRoleTags;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildRoleTags object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildRoleTags, A::Error> {
+                let mut field_0: Option<crate::raw::RawValue> = None;
+                let mut field_1: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
+                let mut field_2: Option<crate::raw::RawValue> = None;
+                let mut field_3: Option<
+                    crate::id::Id<crate::id::marker::IntegrationMarker>,
+                > = None;
+                let mut field_4: Option<crate::raw::RawValue> = None;
+                let mut field_5: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::UserMarker>>,
+                                >()?;
+                        }
+                        2u16 => {
+                            field_2 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::IntegrationMarker>>,
+                                >()?;
+                        }
+                        4u16 => {
+                            field_4 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        5u16 => {
+                            field_5 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+                                >()?;
+                        }
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildRoleTags {
+                    available_for_purchase: field_0,
+                    bot_id: field_1,
+                    guild_connections: field_2,
+                    integration_id: field_3,
+                    premium_subscriber: field_4,
+                    subscription_listing_id: field_5,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildSearchResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildSearch {
+    /// The `documents_indexed` field.
+    pub documents_indexed: Option<i64>,
+    /// The `doing_deep_historical_index` field.
+    pub doing_deep_historical_index: bool,
+    /// The `members` field.
+    pub members: Option<Vec<crate::channel::ThreadMember>>,
+    /// The `messages` field.
+    pub messages: Vec<Vec<crate::message::SearchMessage>>,
+    /// The `threads` field.
+    pub threads: Option<Vec<crate::channel::Thread>>,
+    /// The `total_results` field.
+    pub total_results: i64,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildSearch {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "documents_indexed" => 0u16,
+                "doing_deep_historical_index" => 1u16,
+                "members" => 2u16,
+                "messages" => 3u16,
+                "threads" => 4u16,
+                "total_results" => 5u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildSearch;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildSearch object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildSearch, A::Error> {
+                let mut field_0: Option<i64> = None;
+                let mut field_1: Option<bool> = None;
+                let mut field_2: Option<Vec<crate::channel::ThreadMember>> = None;
+                let mut field_3: Option<Vec<Vec<crate::message::SearchMessage>>> = None;
+                let mut field_4: Option<Vec<crate::channel::Thread>> = None;
+                let mut field_5: Option<i64> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<i64>>()?,
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<Option<Vec<crate::channel::ThreadMember>>>()?;
+                        }
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<Option<Vec<crate::channel::Thread>>>()?;
+                        }
+                        5u16 => field_5 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildSearch {
+                    documents_indexed: field_0,
+                    doing_deep_historical_index: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "doing_deep_historical_index",
+                        ))?,
+                    members: field_2,
+                    messages: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "messages",
+                        ))?,
+                    threads: field_4,
+                    total_results: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "total_results",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildStickerResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildSticker {
+    /// The `available` field.
+    pub available: bool,
+    /// The `description` field.
+    pub description: Option<crate::str::Str>,
+    /// The `format_type` field.
+    pub format_type: Option<crate::message::StickerFormatType>,
+    /// The `guild_id` field.
+    pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::StickerMarker>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `tags` field.
+    pub tags: crate::str::Str,
+    /// The `type` field.
+    pub kind: crate::message::StickerType,
+    /// The `user` field.
+    pub user: Option<crate::user::User>,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildSticker {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "available" => 0u16,
+                "description" => 1u16,
+                "format_type" => 2u16,
+                "guild_id" => 3u16,
+                "id" => 4u16,
+                "name" => 5u16,
+                "tags" => 6u16,
+                "type" => 7u16,
+                "user" => 8u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildSticker;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildSticker object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildSticker, A::Error> {
+                let mut field_0: Option<bool> = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                let mut field_2: Option<crate::message::StickerFormatType> = None;
+                let mut field_3: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_4: Option<
+                    crate::id::Id<crate::id::marker::StickerMarker>,
+                > = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<crate::message::StickerType> = None;
+                let mut field_8: Option<crate::user::User> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = map.next_value::<Option<crate::str::Str>>()?,
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<Option<crate::message::StickerFormatType>>()?;
+                        }
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = map.next_value::<Option<crate::user::User>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildSticker {
+                    available: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "available",
+                        ))?,
+                    description: field_1,
+                    format_type: field_2,
+                    guild_id: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "guild_id",
+                        ))?,
+                    id: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    tags: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field("tags"))?,
+                    kind: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    user: field_8,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildSubscriptionIntegrationResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildSubscriptionIntegration {
+    /// The `account` field.
+    pub account: crate::guild::Account,
+    /// The `enabled` field.
+    pub enabled: bool,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::IntegrationMarker>,
+    /// The `name` field.
+    pub name: Option<crate::str::Str>,
+    /// The `type` field.
+    pub kind: crate::guild::IntegrationType,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildSubscriptionIntegration {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "account" => 0u16,
+                "enabled" => 1u16,
+                "id" => 2u16,
+                "name" => 3u16,
+                "type" => 4u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildSubscriptionIntegration;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildSubscriptionIntegration object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildSubscriptionIntegration, A::Error> {
+                let mut field_0: Option<crate::guild::Account> = None;
+                let mut field_1: Option<bool> = None;
+                let mut field_2: Option<
+                    crate::id::Id<crate::id::marker::IntegrationMarker>,
+                > = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<crate::guild::IntegrationType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = map.next_value::<Option<crate::str::Str>>()?,
+                        4u16 => field_4 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildSubscriptionIntegration {
+                    account: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("account"))?,
+                    enabled: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("enabled"))?,
+                    id: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_3,
+                    kind: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildTemplateResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildTemplate {
+    /// The `code` field.
+    pub code: crate::str::Str,
+    /// The `created_at` field.
+    pub created_at: crate::timestamp::Timestamp,
+    /// The `creator` field.
+    pub creator: Option<crate::user::User>,
+    /// The `creator_id` field.
+    pub creator_id: crate::id::Id<crate::id::marker::UserMarker>,
+    /// The `description` field.
+    pub description: Option<crate::str::Str>,
+    /// The `is_dirty` field.
+    pub is_dirty: Option<bool>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `serialized_source_guild` field.
+    pub serialized_source_guild: crate::guild::GuildTemplateSnapshot,
+    /// The `source_guild_id` field.
+    pub source_guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `updated_at` field.
+    pub updated_at: crate::timestamp::Timestamp,
+    /// The `usage_count` field.
+    pub usage_count: i64,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildTemplate {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "code" => 0u16,
+                "created_at" => 1u16,
+                "creator" => 2u16,
+                "creator_id" => 3u16,
+                "description" => 4u16,
+                "is_dirty" => 5u16,
+                "name" => 6u16,
+                "serialized_source_guild" => 7u16,
+                "source_guild_id" => 8u16,
+                "updated_at" => 9u16,
+                "usage_count" => 10u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildTemplate;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildTemplate object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildTemplate, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<crate::timestamp::Timestamp> = None;
+                let mut field_2: Option<crate::user::User> = None;
+                let mut field_3: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<bool> = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<crate::guild::GuildTemplateSnapshot> = None;
+                let mut field_8: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_9: Option<crate::timestamp::Timestamp> = None;
+                let mut field_10: Option<i64> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = map.next_value::<Option<crate::user::User>>()?,
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
+                        5u16 => field_5 = map.next_value::<Option<bool>>()?,
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => field_9 = Some(map.next_value()?),
+                        10u16 => field_10 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildTemplate {
+                    code: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("code"))?,
+                    created_at: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "created_at",
+                        ))?,
+                    creator: field_2,
+                    creator_id: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "creator_id",
+                        ))?,
+                    description: field_4,
+                    is_dirty: field_5,
+                    name: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    serialized_source_guild: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "serialized_source_guild",
+                        ))?,
+                    source_guild_id: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "source_guild_id",
+                        ))?,
+                    updated_at: field_9
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "updated_at",
+                        ))?,
+                    usage_count: field_10
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "usage_count",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildTemplateChannelResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildTemplateChannel {
+    /// The `available_tags` field.
+    pub available_tags: Option<Vec<crate::guild::GuildTemplateChannelTags>>,
+    /// The `bitrate` field.
+    pub bitrate: i64,
+    /// The `default_auto_archive_duration` field.
+    pub default_auto_archive_duration: Option<crate::channel::ThreadAutoArchiveDuration>,
+    /// The `default_forum_layout` field.
+    pub default_forum_layout: Option<crate::channel::ForumLayout>,
+    /// The `default_reaction_emoji` field.
+    pub default_reaction_emoji: Option<crate::channel::DefaultReactionEmoji>,
+    /// The `default_sort_order` field.
+    pub default_sort_order: Option<crate::channel::ThreadSortOrder>,
+    /// The `default_tag_setting` field.
+    pub default_tag_setting: Option<crate::channel::ThreadSearchTagSetting>,
+    /// The `default_thread_rate_limit_per_user` field.
+    pub default_thread_rate_limit_per_user: Option<i64>,
+    /// The `id` field.
+    pub id: Option<i64>,
+    /// The `name` field.
+    pub name: Option<crate::str::Str>,
+    /// The `nsfw` field.
+    pub nsfw: bool,
+    /// The `parent_id` field.
+    pub parent_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+    /// The `permission_overwrites` field.
+    pub permission_overwrites: Vec<crate::channel::ChannelPermissionOverwrite>,
+    /// The `position` field.
+    pub position: Option<i64>,
+    /// The `rate_limit_per_user` field.
+    pub rate_limit_per_user: i64,
+    /// The `template` field.
+    pub template: crate::str::Str,
+    /// The `theme_color` field.
+    pub theme_color: Option<i64>,
+    /// The `topic` field.
+    pub topic: Option<crate::str::Str>,
+    /// The `type` field.
+    pub kind: crate::channel::ChannelType,
+    /// The `user_limit` field.
+    pub user_limit: i64,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildTemplateChannel {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "available_tags" => 0u16,
+                "bitrate" => 1u16,
+                "default_auto_archive_duration" => 2u16,
+                "default_forum_layout" => 3u16,
+                "default_reaction_emoji" => 4u16,
+                "default_sort_order" => 5u16,
+                "default_tag_setting" => 6u16,
+                "default_thread_rate_limit_per_user" => 7u16,
+                "id" => 8u16,
+                "name" => 9u16,
+                "nsfw" => 10u16,
+                "parent_id" => 11u16,
+                "permission_overwrites" => 12u16,
+                "position" => 13u16,
+                "rate_limit_per_user" => 14u16,
+                "template" => 15u16,
+                "theme_color" => 16u16,
+                "topic" => 17u16,
+                "type" => 18u16,
+                "user_limit" => 19u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildTemplateChannel;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildTemplateChannel object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildTemplateChannel, A::Error> {
+                let mut field_0: Option<Vec<crate::guild::GuildTemplateChannelTags>> = None;
+                let mut field_1: Option<i64> = None;
+                let mut field_2: Option<crate::channel::ThreadAutoArchiveDuration> = None;
+                let mut field_3: Option<crate::channel::ForumLayout> = None;
+                let mut field_4: Option<crate::channel::DefaultReactionEmoji> = None;
+                let mut field_5: Option<crate::channel::ThreadSortOrder> = None;
+                let mut field_6: Option<crate::channel::ThreadSearchTagSetting> = None;
+                let mut field_7: Option<i64> = None;
+                let mut field_8: Option<i64> = None;
+                let mut field_9: Option<crate::str::Str> = None;
+                let mut field_10: Option<bool> = None;
+                let mut field_11: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_12: Option<
+                    Vec<crate::channel::ChannelPermissionOverwrite>,
+                > = None;
+                let mut field_13: Option<i64> = None;
+                let mut field_14: Option<i64> = None;
+                let mut field_15: Option<crate::str::Str> = None;
+                let mut field_16: Option<i64> = None;
+                let mut field_17: Option<crate::str::Str> = None;
+                let mut field_18: Option<crate::channel::ChannelType> = None;
+                let mut field_19: Option<i64> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<
+                                    Option<Vec<crate::guild::GuildTemplateChannelTags>>,
+                                >()?;
+                        }
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::channel::ThreadAutoArchiveDuration>,
+                                >()?;
+                        }
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<Option<crate::channel::ForumLayout>>()?;
+                        }
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<
+                                    Option<crate::channel::DefaultReactionEmoji>,
+                                >()?;
+                        }
+                        5u16 => {
+                            field_5 = map
+                                .next_value::<Option<crate::channel::ThreadSortOrder>>()?;
+                        }
+                        6u16 => {
+                            field_6 = map
+                                .next_value::<
+                                    Option<crate::channel::ThreadSearchTagSetting>,
+                                >()?;
+                        }
+                        7u16 => field_7 = map.next_value::<Option<i64>>()?,
+                        8u16 => field_8 = map.next_value::<Option<i64>>()?,
+                        9u16 => field_9 = map.next_value::<Option<crate::str::Str>>()?,
+                        10u16 => field_10 = Some(map.next_value()?),
+                        11u16 => {
+                            field_11 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+                                >()?;
+                        }
+                        12u16 => field_12 = Some(map.next_value()?),
+                        13u16 => field_13 = map.next_value::<Option<i64>>()?,
+                        14u16 => field_14 = Some(map.next_value()?),
+                        15u16 => field_15 = Some(map.next_value()?),
+                        16u16 => field_16 = map.next_value::<Option<i64>>()?,
+                        17u16 => field_17 = map.next_value::<Option<crate::str::Str>>()?,
+                        18u16 => field_18 = Some(map.next_value()?),
+                        19u16 => field_19 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildTemplateChannel {
+                    available_tags: field_0,
+                    bitrate: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("bitrate"))?,
+                    default_auto_archive_duration: field_2,
+                    default_forum_layout: field_3,
+                    default_reaction_emoji: field_4,
+                    default_sort_order: field_5,
+                    default_tag_setting: field_6,
+                    default_thread_rate_limit_per_user: field_7,
+                    id: field_8,
+                    name: field_9,
+                    nsfw: field_10
+                        .ok_or_else(|| serde_core::de::Error::missing_field("nsfw"))?,
+                    parent_id: field_11,
+                    permission_overwrites: field_12
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "permission_overwrites",
+                        ))?,
+                    position: field_13,
+                    rate_limit_per_user: field_14
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "rate_limit_per_user",
+                        ))?,
+                    template: field_15
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "template",
+                        ))?,
+                    theme_color: field_16,
+                    topic: field_17,
+                    kind: field_18
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    user_limit: field_19
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "user_limit",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildTemplateChannelTags` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildTemplateChannelTags {
+    /// The `emoji_id` field.
+    pub emoji_id: Option<crate::id::Id<crate::id::marker::EmojiMarker>>,
+    /// The `emoji_name` field.
+    pub emoji_name: Option<crate::str::Str>,
+    /// The `id` field.
+    pub id: Option<i64>,
+    /// The `moderated` field.
+    pub moderated: Option<bool>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildTemplateChannelTags {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "emoji_id" => 0u16,
+                "emoji_name" => 1u16,
+                "id" => 2u16,
+                "moderated" => 3u16,
+                "name" => 4u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildTemplateChannelTags;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildTemplateChannelTags object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildTemplateChannelTags, A::Error> {
+                let mut field_0: Option<crate::id::Id<crate::id::marker::EmojiMarker>> = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                let mut field_2: Option<i64> = None;
+                let mut field_3: Option<bool> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::EmojiMarker>>,
+                                >()?;
+                        }
+                        1u16 => field_1 = map.next_value::<Option<crate::str::Str>>()?,
+                        2u16 => field_2 = map.next_value::<Option<i64>>()?,
+                        3u16 => field_3 = map.next_value::<Option<bool>>()?,
+                        4u16 => field_4 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildTemplateChannelTags {
+                    emoji_id: field_0,
+                    emoji_name: field_1,
+                    id: field_2,
+                    moderated: field_3,
+                    name: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildTemplateRoleResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildTemplateRole {
+    /// The `color` field.
+    pub color: i64,
+    /// The `colors` field.
+    pub colors: Option<crate::guild::GuildTemplateRoleColors>,
+    /// The `hoist` field.
+    pub hoist: bool,
+    /// The `icon` field.
+    pub icon: Option<crate::image_hash::ImageHash>,
+    /// The `id` field.
+    pub id: i64,
+    /// The `mentionable` field.
+    pub mentionable: bool,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `permissions` field.
+    pub permissions: crate::permissions::Permissions,
+    /// The `unicode_emoji` field.
+    pub unicode_emoji: Option<crate::str::Str>,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildTemplateRole {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "color" => 0u16,
+                "colors" => 1u16,
+                "hoist" => 2u16,
+                "icon" => 3u16,
+                "id" => 4u16,
+                "mentionable" => 5u16,
+                "name" => 6u16,
+                "permissions" => 7u16,
+                "unicode_emoji" => 8u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildTemplateRole;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildTemplateRole object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildTemplateRole, A::Error> {
+                let mut field_0: Option<i64> = None;
+                let mut field_1: Option<crate::guild::GuildTemplateRoleColors> = None;
+                let mut field_2: Option<bool> = None;
+                let mut field_3: Option<crate::image_hash::ImageHash> = None;
+                let mut field_4: Option<i64> = None;
+                let mut field_5: Option<bool> = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<crate::permissions::Permissions> = None;
+                let mut field_8: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<crate::guild::GuildTemplateRoleColors>,
+                                >()?;
+                        }
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = map.next_value::<Option<crate::str::Str>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildTemplateRole {
+                    color: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("color"))?,
+                    colors: field_1,
+                    hoist: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("hoist"))?,
+                    icon: field_3,
+                    id: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    mentionable: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "mentionable",
+                        ))?,
+                    name: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    permissions: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "permissions",
+                        ))?,
+                    unicode_emoji: field_8,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildTemplateRoleColorsResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildTemplateRoleColors {
+    /// The `primary_color` field.
+    pub primary_color: i64,
+    /// The `secondary_color` field.
+    pub secondary_color: Option<i64>,
+    /// The `tertiary_color` field.
+    pub tertiary_color: Option<i64>,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildTemplateRoleColors {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "primary_color" => 0u16,
+                "secondary_color" => 1u16,
+                "tertiary_color" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildTemplateRoleColors;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildTemplateRoleColors object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildTemplateRoleColors, A::Error> {
+                let mut field_0: Option<i64> = None;
+                let mut field_1: Option<i64> = None;
+                let mut field_2: Option<i64> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = map.next_value::<Option<i64>>()?,
+                        2u16 => field_2 = map.next_value::<Option<i64>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildTemplateRoleColors {
+                    primary_color: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "primary_color",
+                        ))?,
+                    secondary_color: field_1,
+                    tertiary_color: field_2,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildTemplateSnapshotResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildTemplateSnapshot {
+    /// The `afk_channel_id` field.
+    pub afk_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `afk_timeout` field.
+    pub afk_timeout: crate::guild::AfkTimeout,
+    /// The `channels` field.
+    pub channels: Vec<crate::guild::GuildTemplateChannel>,
+    /// The `default_message_notifications` field.
+    pub default_message_notifications: crate::user::UserNotificationSettings,
+    /// The `description` field.
+    pub description: Option<crate::str::Str>,
+    /// The `explicit_content_filter` field.
+    pub explicit_content_filter: crate::guild::GuildExplicitContentFilterType,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `preferred_locale` field.
+    pub preferred_locale: crate::user::Locale,
+    /// The `region` field.
+    pub region: Option<crate::str::Str>,
+    /// The `roles` field.
+    pub roles: Vec<crate::guild::GuildTemplateRole>,
+    /// The `system_channel_flags` field.
+    pub system_channel_flags: i64,
+    /// The `system_channel_id` field.
+    pub system_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `verification_level` field.
+    pub verification_level: crate::guild::VerificationLevel,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildTemplateSnapshot {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "afk_channel_id" => 0u16,
+                "afk_timeout" => 1u16,
+                "channels" => 2u16,
+                "default_message_notifications" => 3u16,
+                "description" => 4u16,
+                "explicit_content_filter" => 5u16,
+                "name" => 6u16,
+                "preferred_locale" => 7u16,
+                "region" => 8u16,
+                "roles" => 9u16,
+                "system_channel_flags" => 10u16,
+                "system_channel_id" => 11u16,
+                "verification_level" => 12u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildTemplateSnapshot;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildTemplateSnapshot object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildTemplateSnapshot, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_1: Option<crate::guild::AfkTimeout> = None;
+                let mut field_2: Option<Vec<crate::guild::GuildTemplateChannel>> = None;
+                let mut field_3: Option<crate::user::UserNotificationSettings> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<crate::guild::GuildExplicitContentFilterType> = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<crate::user::Locale> = None;
+                let mut field_8: Option<crate::str::Str> = None;
+                let mut field_9: Option<Vec<crate::guild::GuildTemplateRole>> = None;
+                let mut field_10: Option<i64> = None;
+                let mut field_11: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_12: Option<crate::guild::VerificationLevel> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = map.next_value::<Option<crate::str::Str>>()?,
+                        9u16 => field_9 = Some(map.next_value()?),
+                        10u16 => field_10 = Some(map.next_value()?),
+                        11u16 => {
+                            field_11 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        12u16 => field_12 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildTemplateSnapshot {
+                    afk_channel_id: field_0,
+                    afk_timeout: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "afk_timeout",
+                        ))?,
+                    channels: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "channels",
+                        ))?,
+                    default_message_notifications: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "default_message_notifications",
+                        ))?,
+                    description: field_4,
+                    explicit_content_filter: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "explicit_content_filter",
+                        ))?,
+                    name: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    preferred_locale: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "preferred_locale",
+                        ))?,
+                    region: field_8,
+                    roles: field_9
+                        .ok_or_else(|| serde_core::de::Error::missing_field("roles"))?,
+                    system_channel_flags: field_10
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "system_channel_flags",
+                        ))?,
+                    system_channel_id: field_11,
+                    verification_level: field_12
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "verification_level",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildWelcomeScreenResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildWelcomeScreen {
+    /// The `description` field.
+    pub description: Option<crate::str::Str>,
+    /// The `welcome_channels` field.
+    pub welcome_channels: Vec<crate::guild::GuildWelcomeScreenChannel>,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildWelcomeScreen {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "description" => 0u16,
+                "welcome_channels" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildWelcomeScreen;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildWelcomeScreen object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildWelcomeScreen, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<Vec<crate::guild::GuildWelcomeScreenChannel>> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildWelcomeScreen {
+                    description: field_0,
+                    welcome_channels: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "welcome_channels",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildWelcomeScreenChannelResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildWelcomeScreenChannel {
+    /// The `channel_id` field.
+    pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
+    /// The `description` field.
+    pub description: crate::str::Str,
+    /// The `emoji_id` field.
+    pub emoji_id: Option<crate::id::Id<crate::id::marker::EmojiMarker>>,
+    /// The `emoji_name` field.
+    pub emoji_name: Option<crate::str::Str>,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildWelcomeScreenChannel {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "channel_id" => 0u16,
+                "description" => 1u16,
+                "emoji_id" => 2u16,
+                "emoji_name" => 3u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildWelcomeScreenChannel;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildWelcomeScreenChannel object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildWelcomeScreenChannel, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                let mut field_2: Option<crate::id::Id<crate::id::marker::EmojiMarker>> = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::EmojiMarker>>,
+                                >()?;
+                        }
+                        3u16 => field_3 = map.next_value::<Option<crate::str::Str>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildWelcomeScreenChannel {
+                    channel_id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "channel_id",
+                        ))?,
+                    description: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "description",
+                        ))?,
+                    emoji_id: field_2,
+                    emoji_name: field_3,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `GuildWithCountsResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct GuildWithCounts {
+    /// The `afk_channel_id` field.
+    pub afk_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `afk_timeout` field.
+    pub afk_timeout: crate::guild::AfkTimeout,
+    /// The `application_id` field.
+    pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
+    /// The `approximate_member_count` field.
+    pub approximate_member_count: Option<i64>,
+    /// The `approximate_presence_count` field.
+    pub approximate_presence_count: Option<i64>,
+    /// The `banner` field.
+    pub banner: Option<crate::image_hash::ImageHash>,
+    /// The `default_message_notifications` field.
+    pub default_message_notifications: crate::user::UserNotificationSettings,
+    /// The `description` field.
+    pub description: Option<crate::str::Str>,
+    /// The `discovery_splash` field.
+    pub discovery_splash: Option<crate::image_hash::ImageHash>,
+    /// The `emojis` field.
+    pub emojis: Vec<crate::guild::Emoji>,
+    /// The `explicit_content_filter` field.
+    pub explicit_content_filter: crate::guild::GuildExplicitContentFilterType,
+    /// The `features` field.
+    pub features: Vec<crate::guild::GuildFeature>,
+    /// The `home_header` field.
+    pub home_header: Option<crate::str::Str>,
+    /// The `icon` field.
+    pub icon: Option<crate::image_hash::ImageHash>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `incidents_data` field.
+    pub incidents_data: Option<crate::guild::GuildIncidentsData>,
+    /// The `max_members` field.
+    pub max_members: i64,
+    /// The `max_presences` field.
+    pub max_presences: Option<i64>,
+    /// The `max_stage_video_channel_users` field.
+    pub max_stage_video_channel_users: i64,
+    /// The `max_video_channel_users` field.
+    pub max_video_channel_users: i64,
+    /// The `mfa_level` field.
+    pub mfa_level: crate::guild::GuildMfaLevel,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `nsfw` field.
+    pub nsfw: bool,
+    /// The `nsfw_level` field.
+    pub nsfw_level: crate::guild::GuildNsfwLevel,
+    /// The `owner_id` field.
+    pub owner_id: crate::id::Id<crate::id::marker::GenericMarker>,
+    /// The `preferred_locale` field.
+    pub preferred_locale: crate::user::Locale,
+    /// The `premium_progress_bar_enabled` field.
+    pub premium_progress_bar_enabled: bool,
+    /// The `premium_progress_bar_enabled_user_updated_at` field.
+    pub premium_progress_bar_enabled_user_updated_at: Option<
+        crate::timestamp::Timestamp,
+    >,
+    /// The `premium_subscription_count` field.
+    pub premium_subscription_count: i64,
+    /// The `premium_tier` field.
+    pub premium_tier: crate::user::PremiumGuildTier,
+    /// The `public_updates_channel_id` field.
+    pub public_updates_channel_id: Option<
+        crate::id::Id<crate::id::marker::ChannelMarker>,
+    >,
+    /// The `region` field.
+    pub region: crate::str::Str,
+    /// The `roles` field.
+    pub roles: Vec<crate::guild::GuildRole>,
+    /// The `rules_channel_id` field.
+    pub rules_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `safety_alerts_channel_id` field.
+    pub safety_alerts_channel_id: Option<
+        crate::id::Id<crate::id::marker::ChannelMarker>,
+    >,
+    /// The `splash` field.
+    pub splash: Option<crate::image_hash::ImageHash>,
+    /// The `stickers` field.
+    pub stickers: Vec<crate::guild::GuildSticker>,
+    /// The `system_channel_flags` field.
+    pub system_channel_flags: i64,
+    /// The `system_channel_id` field.
+    pub system_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `vanity_url_code` field.
+    pub vanity_url_code: Option<crate::str::Str>,
+    /// The `verification_level` field.
+    pub verification_level: crate::guild::VerificationLevel,
+    /// The `widget_channel_id` field.
+    pub widget_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `widget_enabled` field.
+    pub widget_enabled: bool,
+}
+impl<'de> serde_core::Deserialize<'de> for GuildWithCounts {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "afk_channel_id" => 0u16,
+                "afk_timeout" => 1u16,
+                "application_id" => 2u16,
+                "approximate_member_count" => 3u16,
+                "approximate_presence_count" => 4u16,
+                "banner" => 5u16,
+                "default_message_notifications" => 6u16,
+                "description" => 7u16,
+                "discovery_splash" => 8u16,
+                "emojis" => 9u16,
+                "explicit_content_filter" => 10u16,
+                "features" => 11u16,
+                "home_header" => 12u16,
+                "icon" => 13u16,
+                "id" => 14u16,
+                "incidents_data" => 15u16,
+                "max_members" => 16u16,
+                "max_presences" => 17u16,
+                "max_stage_video_channel_users" => 18u16,
+                "max_video_channel_users" => 19u16,
+                "mfa_level" => 20u16,
+                "name" => 21u16,
+                "nsfw" => 22u16,
+                "nsfw_level" => 23u16,
+                "owner_id" => 24u16,
+                "preferred_locale" => 25u16,
+                "premium_progress_bar_enabled" => 26u16,
+                "premium_progress_bar_enabled_user_updated_at" => 27u16,
+                "premium_subscription_count" => 28u16,
+                "premium_tier" => 29u16,
+                "public_updates_channel_id" => 30u16,
+                "region" => 31u16,
+                "roles" => 32u16,
+                "rules_channel_id" => 33u16,
+                "safety_alerts_channel_id" => 34u16,
+                "splash" => 35u16,
+                "stickers" => 36u16,
+                "system_channel_flags" => 37u16,
+                "system_channel_id" => 38u16,
+                "vanity_url_code" => 39u16,
+                "verification_level" => 40u16,
+                "widget_channel_id" => 41u16,
+                "widget_enabled" => 42u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = GuildWithCounts;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord GuildWithCounts object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GuildWithCounts, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_1: Option<crate::guild::AfkTimeout> = None;
+                let mut field_2: Option<
+                    crate::id::Id<crate::id::marker::ApplicationMarker>,
+                > = None;
+                let mut field_3: Option<i64> = None;
+                let mut field_4: Option<i64> = None;
+                let mut field_5: Option<crate::image_hash::ImageHash> = None;
+                let mut field_6: Option<crate::user::UserNotificationSettings> = None;
+                let mut field_7: Option<crate::str::Str> = None;
+                let mut field_8: Option<crate::image_hash::ImageHash> = None;
+                let mut field_9: Option<Vec<crate::guild::Emoji>> = None;
+                let mut field_10: Option<crate::guild::GuildExplicitContentFilterType> = None;
+                let mut field_11: Option<Vec<crate::guild::GuildFeature>> = None;
+                let mut field_12: Option<crate::str::Str> = None;
+                let mut field_13: Option<crate::image_hash::ImageHash> = None;
+                let mut field_14: Option<
+                    crate::id::Id<crate::id::marker::GuildMarker>,
+                > = None;
+                let mut field_15: Option<crate::guild::GuildIncidentsData> = None;
+                let mut field_16: Option<i64> = None;
+                let mut field_17: Option<i64> = None;
+                let mut field_18: Option<i64> = None;
+                let mut field_19: Option<i64> = None;
+                let mut field_20: Option<crate::guild::GuildMfaLevel> = None;
+                let mut field_21: Option<crate::str::Str> = None;
+                let mut field_22: Option<bool> = None;
+                let mut field_23: Option<crate::guild::GuildNsfwLevel> = None;
+                let mut field_24: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_25: Option<crate::user::Locale> = None;
+                let mut field_26: Option<bool> = None;
+                let mut field_27: Option<crate::timestamp::Timestamp> = None;
+                let mut field_28: Option<i64> = None;
+                let mut field_29: Option<crate::user::PremiumGuildTier> = None;
+                let mut field_30: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_31: Option<crate::str::Str> = None;
+                let mut field_32: Option<Vec<crate::guild::GuildRole>> = None;
+                let mut field_33: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_34: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_35: Option<crate::image_hash::ImageHash> = None;
+                let mut field_36: Option<Vec<crate::guild::GuildSticker>> = None;
+                let mut field_37: Option<i64> = None;
+                let mut field_38: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_39: Option<crate::str::Str> = None;
+                let mut field_40: Option<crate::guild::VerificationLevel> = None;
+                let mut field_41: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_42: Option<bool> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
+                                >()?;
+                        }
+                        3u16 => field_3 = map.next_value::<Option<i64>>()?,
+                        4u16 => field_4 = map.next_value::<Option<i64>>()?,
+                        5u16 => {
+                            field_5 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = map.next_value::<Option<crate::str::Str>>()?,
+                        8u16 => {
+                            field_8 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        9u16 => field_9 = Some(map.next_value()?),
+                        10u16 => field_10 = Some(map.next_value()?),
+                        11u16 => field_11 = Some(map.next_value()?),
+                        12u16 => field_12 = map.next_value::<Option<crate::str::Str>>()?,
+                        13u16 => {
+                            field_13 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        14u16 => field_14 = Some(map.next_value()?),
+                        15u16 => {
+                            field_15 = map
+                                .next_value::<Option<crate::guild::GuildIncidentsData>>()?;
+                        }
+                        16u16 => field_16 = Some(map.next_value()?),
+                        17u16 => field_17 = map.next_value::<Option<i64>>()?,
+                        18u16 => field_18 = Some(map.next_value()?),
+                        19u16 => field_19 = Some(map.next_value()?),
+                        20u16 => field_20 = Some(map.next_value()?),
+                        21u16 => field_21 = Some(map.next_value()?),
+                        22u16 => field_22 = Some(map.next_value()?),
+                        23u16 => field_23 = Some(map.next_value()?),
+                        24u16 => field_24 = Some(map.next_value()?),
+                        25u16 => field_25 = Some(map.next_value()?),
+                        26u16 => field_26 = Some(map.next_value()?),
+                        27u16 => {
+                            field_27 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        28u16 => field_28 = Some(map.next_value()?),
+                        29u16 => field_29 = Some(map.next_value()?),
+                        30u16 => {
+                            field_30 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        31u16 => field_31 = Some(map.next_value()?),
+                        32u16 => field_32 = Some(map.next_value()?),
+                        33u16 => {
+                            field_33 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        34u16 => {
+                            field_34 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        35u16 => {
+                            field_35 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        36u16 => field_36 = Some(map.next_value()?),
+                        37u16 => field_37 = Some(map.next_value()?),
+                        38u16 => {
+                            field_38 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        39u16 => field_39 = map.next_value::<Option<crate::str::Str>>()?,
+                        40u16 => field_40 = Some(map.next_value()?),
+                        41u16 => {
+                            field_41 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        42u16 => field_42 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(GuildWithCounts {
+                    afk_channel_id: field_0,
+                    afk_timeout: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "afk_timeout",
+                        ))?,
+                    application_id: field_2,
+                    approximate_member_count: field_3,
+                    approximate_presence_count: field_4,
+                    banner: field_5,
+                    default_message_notifications: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "default_message_notifications",
+                        ))?,
+                    description: field_7,
+                    discovery_splash: field_8,
+                    emojis: field_9
+                        .ok_or_else(|| serde_core::de::Error::missing_field("emojis"))?,
+                    explicit_content_filter: field_10
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "explicit_content_filter",
+                        ))?,
+                    features: field_11
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "features",
+                        ))?,
+                    home_header: field_12,
+                    icon: field_13,
+                    id: field_14
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    incidents_data: field_15,
+                    max_members: field_16
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "max_members",
+                        ))?,
+                    max_presences: field_17,
+                    max_stage_video_channel_users: field_18
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "max_stage_video_channel_users",
+                        ))?,
+                    max_video_channel_users: field_19
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "max_video_channel_users",
+                        ))?,
+                    mfa_level: field_20
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "mfa_level",
+                        ))?,
+                    name: field_21
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    nsfw: field_22
+                        .ok_or_else(|| serde_core::de::Error::missing_field("nsfw"))?,
+                    nsfw_level: field_23
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "nsfw_level",
+                        ))?,
+                    owner_id: field_24
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "owner_id",
+                        ))?,
+                    preferred_locale: field_25
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "preferred_locale",
+                        ))?,
+                    premium_progress_bar_enabled: field_26
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "premium_progress_bar_enabled",
+                        ))?,
+                    premium_progress_bar_enabled_user_updated_at: field_27,
+                    premium_subscription_count: field_28
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "premium_subscription_count",
+                        ))?,
+                    premium_tier: field_29
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "premium_tier",
+                        ))?,
+                    public_updates_channel_id: field_30,
+                    region: field_31
+                        .ok_or_else(|| serde_core::de::Error::missing_field("region"))?,
+                    roles: field_32
+                        .ok_or_else(|| serde_core::de::Error::missing_field("roles"))?,
+                    rules_channel_id: field_33,
+                    safety_alerts_channel_id: field_34,
+                    splash: field_35,
+                    stickers: field_36
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "stickers",
+                        ))?,
+                    system_channel_flags: field_37
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "system_channel_flags",
+                        ))?,
+                    system_channel_id: field_38,
+                    vanity_url_code: field_39,
+                    verification_level: field_40
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "verification_level",
+                        ))?,
+                    widget_channel_id: field_41,
+                    widget_enabled: field_42
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "widget_enabled",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `IntegrationApplicationResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct IntegrationApplication {
+    /// The `bot` field.
+    pub bot: Option<crate::user::User>,
+    /// The `cover_image` field.
+    pub cover_image: Option<crate::image_hash::ImageHash>,
+    /// The `description` field.
+    pub description: crate::str::Str,
+    /// The `flags` field.
+    pub flags: i64,
+    /// The `flags_new` field.
+    pub flags_new: crate::str::Str,
+    /// The `icon` field.
+    pub icon: Option<crate::image_hash::ImageHash>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::ApplicationMarker>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `primary_sku_id` field.
+    pub primary_sku_id: Option<crate::id::Id<crate::id::marker::SkuMarker>>,
+    /// The `type` field.
+    pub kind: Option<crate::application::ApplicationType>,
+}
+impl<'de> serde_core::Deserialize<'de> for IntegrationApplication {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "bot" => 0u16,
+                "cover_image" => 1u16,
+                "description" => 2u16,
+                "flags" => 3u16,
+                "flags_new" => 4u16,
+                "icon" => 5u16,
+                "id" => 6u16,
+                "name" => 7u16,
+                "primary_sku_id" => 8u16,
+                "type" => 9u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = IntegrationApplication;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord IntegrationApplication object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<IntegrationApplication, A::Error> {
+                let mut field_0: Option<crate::user::User> = None;
+                let mut field_1: Option<crate::image_hash::ImageHash> = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<i64> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<crate::image_hash::ImageHash> = None;
+                let mut field_6: Option<
+                    crate::id::Id<crate::id::marker::ApplicationMarker>,
+                > = None;
+                let mut field_7: Option<crate::str::Str> = None;
+                let mut field_8: Option<crate::id::Id<crate::id::marker::SkuMarker>> = None;
+                let mut field_9: Option<crate::application::ApplicationType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<crate::user::User>>()?,
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => {
+                            field_5 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => {
+                            field_8 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::SkuMarker>>,
+                                >()?;
+                        }
+                        9u16 => {
+                            field_9 = map
+                                .next_value::<
+                                    Option<crate::application::ApplicationType>,
+                                >()?;
+                        }
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(IntegrationApplication {
+                    bot: field_0,
+                    cover_image: field_1,
+                    description: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "description",
+                        ))?,
+                    flags: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
+                    flags_new: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "flags_new",
+                        ))?,
+                    icon: field_5,
+                    id: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    primary_sku_id: field_8,
+                    kind: field_9,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ListGuildSoundboardSoundsResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ListGuildSoundboardSounds {
+    /// The `items` field.
+    pub items: Vec<crate::guild::SoundboardSound>,
+}
+impl<'de> serde_core::Deserialize<'de> for ListGuildSoundboardSounds {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "items" => 0u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ListGuildSoundboardSounds;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ListGuildSoundboardSounds object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ListGuildSoundboardSounds, A::Error> {
+                let mut field_0: Option<Vec<crate::guild::SoundboardSound>> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ListGuildSoundboardSounds {
+                    items: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("items"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `MultipleChoiceFormFieldResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct MultipleChoiceFormField {
+    /// The `choices` field.
+    pub choices: Vec<crate::str::Str>,
+    /// The `description` field.
+    pub description: Option<crate::str::Str>,
+    /// The `field_type` field.
+    pub field_type: crate::guild::GuildMemberVerificationFormFieldType,
+    /// The `label` field.
+    pub label: Option<crate::str::Str>,
+    /// The `required` field.
+    pub required: Option<bool>,
+    /// The `response` field.
+    pub response: Option<i64>,
+}
+impl<'de> serde_core::Deserialize<'de> for MultipleChoiceFormField {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "choices" => 0u16,
+                "description" => 1u16,
+                "field_type" => 2u16,
+                "label" => 3u16,
+                "required" => 4u16,
+                "response" => 5u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = MultipleChoiceFormField;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord MultipleChoiceFormField object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<MultipleChoiceFormField, A::Error> {
+                let mut field_0: Option<Vec<crate::str::Str>> = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                let mut field_2: Option<
+                    crate::guild::GuildMemberVerificationFormFieldType,
+                > = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<bool> = None;
+                let mut field_5: Option<i64> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = map.next_value::<Option<crate::str::Str>>()?,
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = map.next_value::<Option<crate::str::Str>>()?,
+                        4u16 => field_4 = map.next_value::<Option<bool>>()?,
+                        5u16 => field_5 = map.next_value::<Option<i64>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(MultipleChoiceFormField {
+                    choices: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("choices"))?,
+                    description: field_1,
+                    field_type: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "field_type",
+                        ))?,
+                    label: field_3,
+                    required: field_4,
+                    response: field_5,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `MyGuildResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct MyGuild {
+    /// The `approximate_member_count` field.
+    pub approximate_member_count: Option<i64>,
+    /// The `approximate_presence_count` field.
+    pub approximate_presence_count: Option<i64>,
+    /// The `banner` field.
+    pub banner: Option<crate::image_hash::ImageHash>,
+    /// The `features` field.
+    pub features: Vec<crate::guild::GuildFeature>,
+    /// The `icon` field.
+    pub icon: Option<crate::image_hash::ImageHash>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `owner` field.
+    pub owner: bool,
+    /// The `permissions` field.
+    pub permissions: crate::permissions::Permissions,
+}
+impl<'de> serde_core::Deserialize<'de> for MyGuild {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "approximate_member_count" => 0u16,
+                "approximate_presence_count" => 1u16,
+                "banner" => 2u16,
+                "features" => 3u16,
+                "icon" => 4u16,
+                "id" => 5u16,
+                "name" => 6u16,
+                "owner" => 7u16,
+                "permissions" => 8u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = MyGuild;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord MyGuild object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<MyGuild, A::Error> {
+                let mut field_0: Option<i64> = None;
+                let mut field_1: Option<i64> = None;
+                let mut field_2: Option<crate::image_hash::ImageHash> = None;
+                let mut field_3: Option<Vec<crate::guild::GuildFeature>> = None;
+                let mut field_4: Option<crate::image_hash::ImageHash> = None;
+                let mut field_5: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<bool> = None;
+                let mut field_8: Option<crate::permissions::Permissions> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<i64>>()?,
+                        1u16 => field_1 = map.next_value::<Option<i64>>()?,
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(MyGuild {
+                    approximate_member_count: field_0,
+                    approximate_presence_count: field_1,
+                    banner: field_2,
+                    features: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "features",
+                        ))?,
+                    icon: field_4,
+                    id: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    owner: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("owner"))?,
+                    permissions: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "permissions",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `NewMemberActionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct NewMemberAction {
+    /// The `action_type` field.
+    pub action_type: crate::guild::NewMemberActionType,
+    /// The `channel_id` field.
+    pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
+    /// The `description` field.
+    pub description: crate::str::Str,
+    /// The `emoji` field.
+    pub emoji: Option<crate::guild::SettingsEmoji>,
+    /// The `icon` field.
+    pub icon: Option<crate::image_hash::ImageHash>,
+    /// The `title` field.
+    pub title: crate::str::Str,
+}
+impl<'de> serde_core::Deserialize<'de> for NewMemberAction {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "action_type" => 0u16,
+                "channel_id" => 1u16,
+                "description" => 2u16,
+                "emoji" => 3u16,
+                "icon" => 4u16,
+                "title" => 5u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = NewMemberAction;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord NewMemberAction object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<NewMemberAction, A::Error> {
+                let mut field_0: Option<crate::guild::NewMemberActionType> = None;
+                let mut field_1: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<crate::guild::SettingsEmoji> = None;
+                let mut field_4: Option<crate::image_hash::ImageHash> = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<Option<crate::guild::SettingsEmoji>>()?;
+                        }
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        5u16 => field_5 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(NewMemberAction {
+                    action_type: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "action_type",
+                        ))?,
+                    channel_id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "channel_id",
+                        ))?,
+                    description: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "description",
+                        ))?,
+                    emoji: field_3,
+                    icon: field_4,
+                    title: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("title"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `OnboardingPromptResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct OnboardingPrompt {
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    /// The `in_onboarding` field.
+    pub in_onboarding: bool,
+    /// The `options` field.
+    pub options: Vec<crate::guild::OnboardingPromptOption>,
+    /// The `required` field.
+    pub required: bool,
+    /// The `single_select` field.
+    pub single_select: bool,
+    /// The `title` field.
+    pub title: crate::str::Str,
+    /// The `type` field.
+    pub kind: crate::guild::OnboardingPromptType,
+}
+impl<'de> serde_core::Deserialize<'de> for OnboardingPrompt {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "id" => 0u16,
+                "in_onboarding" => 1u16,
+                "options" => 2u16,
+                "required" => 3u16,
+                "single_select" => 4u16,
+                "title" => 5u16,
+                "type" => 6u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = OnboardingPrompt;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord OnboardingPrompt object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<OnboardingPrompt, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_1: Option<bool> = None;
+                let mut field_2: Option<Vec<crate::guild::OnboardingPromptOption>> = None;
+                let mut field_3: Option<bool> = None;
+                let mut field_4: Option<bool> = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<crate::guild::OnboardingPromptType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(OnboardingPrompt {
+                    id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    in_onboarding: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "in_onboarding",
+                        ))?,
+                    options: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("options"))?,
+                    required: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "required",
+                        ))?,
+                    single_select: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "single_select",
+                        ))?,
+                    title: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("title"))?,
+                    kind: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `OnboardingPromptOptionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct OnboardingPromptOption {
+    /// The `channel_ids` field.
+    pub channel_ids: Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `description` field.
+    pub description: crate::str::Str,
+    /// The `emoji` field.
+    pub emoji: crate::guild::SettingsEmoji,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    /// The `role_ids` field.
+    pub role_ids: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+    /// The `title` field.
+    pub title: crate::str::Str,
+}
+impl<'de> serde_core::Deserialize<'de> for OnboardingPromptOption {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "channel_ids" => 0u16,
+                "description" => 1u16,
+                "emoji" => 2u16,
+                "id" => 3u16,
+                "role_ids" => 4u16,
+                "title" => 5u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = OnboardingPromptOption;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord OnboardingPromptOption object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<OnboardingPromptOption, A::Error> {
+                let mut field_0: Option<
+                    Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                > = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                let mut field_2: Option<crate::guild::SettingsEmoji> = None;
+                let mut field_3: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_4: Option<
+                    Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+                > = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(OnboardingPromptOption {
+                    channel_ids: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "channel_ids",
+                        ))?,
+                    description: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "description",
+                        ))?,
+                    emoji: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("emoji"))?,
+                    id: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    role_ids: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "role_ids",
+                        ))?,
+                    title: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("title"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ParagraphFormFieldResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ParagraphFormField {
+    /// The `description` field.
+    pub description: Option<crate::str::Str>,
+    /// The `field_type` field.
+    pub field_type: crate::guild::GuildMemberVerificationFormFieldType,
+    /// The `label` field.
+    pub label: Option<crate::str::Str>,
+    /// The `placeholder` field.
+    pub placeholder: Option<crate::str::Str>,
+    /// The `required` field.
+    pub required: Option<bool>,
+    /// The `response` field.
+    pub response: Option<crate::str::Str>,
+}
+impl<'de> serde_core::Deserialize<'de> for ParagraphFormField {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "description" => 0u16,
+                "field_type" => 1u16,
+                "label" => 2u16,
+                "placeholder" => 3u16,
+                "required" => 4u16,
+                "response" => 5u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ParagraphFormField;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ParagraphFormField object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ParagraphFormField, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    crate::guild::GuildMemberVerificationFormFieldType,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<bool> = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => field_3 = map.next_value::<Option<crate::str::Str>>()?,
+                        4u16 => field_4 = map.next_value::<Option<bool>>()?,
+                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ParagraphFormField {
+                    description: field_0,
+                    field_type: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "field_type",
+                        ))?,
+                    label: field_2,
+                    placeholder: field_3,
+                    required: field_4,
+                    response: field_5,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `PartialDiscordIntegrationResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct PartialDiscordIntegration {
+    /// The `account` field.
+    pub account: crate::guild::Account,
+    /// The `application_id` field.
+    pub application_id: crate::id::Id<crate::id::marker::ApplicationMarker>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::IntegrationMarker>,
+    /// The `name` field.
+    pub name: Option<crate::str::Str>,
+    /// The `type` field.
+    pub kind: crate::guild::IntegrationType,
+}
+impl<'de> serde_core::Deserialize<'de> for PartialDiscordIntegration {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "account" => 0u16,
+                "application_id" => 1u16,
+                "id" => 2u16,
+                "name" => 3u16,
+                "type" => 4u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = PartialDiscordIntegration;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord PartialDiscordIntegration object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<PartialDiscordIntegration, A::Error> {
+                let mut field_0: Option<crate::guild::Account> = None;
+                let mut field_1: Option<
+                    crate::id::Id<crate::id::marker::ApplicationMarker>,
+                > = None;
+                let mut field_2: Option<
+                    crate::id::Id<crate::id::marker::IntegrationMarker>,
+                > = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<crate::guild::IntegrationType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = map.next_value::<Option<crate::str::Str>>()?,
+                        4u16 => field_4 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(PartialDiscordIntegration {
+                    account: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("account"))?,
+                    application_id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "application_id",
+                        ))?,
+                    id: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_3,
+                    kind: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `PartialExternalConnectionIntegrationResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct PartialExternalConnectionIntegration {
+    /// The `account` field.
+    pub account: crate::guild::Account,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::IntegrationMarker>,
+    /// The `name` field.
+    pub name: Option<crate::str::Str>,
+    /// The `type` field.
+    pub kind: crate::guild::IntegrationType,
+}
+impl<'de> serde_core::Deserialize<'de> for PartialExternalConnectionIntegration {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "account" => 0u16,
+                "id" => 1u16,
+                "name" => 2u16,
+                "type" => 3u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = PartialExternalConnectionIntegration;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord PartialExternalConnectionIntegration object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<PartialExternalConnectionIntegration, A::Error> {
+                let mut field_0: Option<crate::guild::Account> = None;
+                let mut field_1: Option<
+                    crate::id::Id<crate::id::marker::IntegrationMarker>,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<crate::guild::IntegrationType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => field_3 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(PartialExternalConnectionIntegration {
+                    account: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("account"))?,
+                    id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_2,
+                    kind: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `PartialGuildSubscriptionIntegrationResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct PartialGuildSubscriptionIntegration {
+    /// The `account` field.
+    pub account: crate::guild::Account,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::IntegrationMarker>,
+    /// The `name` field.
+    pub name: Option<crate::str::Str>,
+    /// The `type` field.
+    pub kind: crate::guild::IntegrationType,
+}
+impl<'de> serde_core::Deserialize<'de> for PartialGuildSubscriptionIntegration {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "account" => 0u16,
+                "id" => 1u16,
+                "name" => 2u16,
+                "type" => 3u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = PartialGuildSubscriptionIntegration;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord PartialGuildSubscriptionIntegration object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<PartialGuildSubscriptionIntegration, A::Error> {
+                let mut field_0: Option<crate::guild::Account> = None;
+                let mut field_1: Option<
+                    crate::id::Id<crate::id::marker::IntegrationMarker>,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<crate::guild::IntegrationType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => field_3 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(PartialGuildSubscriptionIntegration {
+                    account: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("account"))?,
+                    id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_2,
+                    kind: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `PermissionsResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Permissions {
+    /// The `permissions` field.
+    pub permissions: crate::permissions::Permissions,
+}
+impl<'de> serde_core::Deserialize<'de> for Permissions {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "permissions" => 0u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = Permissions;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord Permissions object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Permissions, A::Error> {
+                let mut field_0: Option<crate::permissions::Permissions> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(Permissions {
+                    permissions: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "permissions",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `PrivateGuildMemberResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct PrivateGuildMember {
+    /// The `avatar` field.
+    pub avatar: Option<crate::image_hash::ImageHash>,
+    /// The `avatar_decoration_data` field.
+    pub avatar_decoration_data: Option<crate::user::UserAvatarDecoration>,
+    /// The `banner` field.
+    pub banner: Option<crate::image_hash::ImageHash>,
+    /// The `collectibles` field.
+    pub collectibles: Option<crate::user::UserCollectibles>,
+    /// The `communication_disabled_until` field.
+    pub communication_disabled_until: Option<crate::timestamp::Timestamp>,
+    /// The `deaf` field.
+    pub deaf: bool,
+    /// The `flags` field.
+    pub flags: i64,
+    /// The `joined_at` field.
+    pub joined_at: crate::timestamp::Timestamp,
+    /// The `mute` field.
+    pub mute: bool,
+    /// The `nick` field.
+    pub nick: Option<crate::str::Str>,
+    /// The `pending` field.
+    pub pending: bool,
+    /// The `permissions` field.
+    pub permissions: Option<crate::permissions::Permissions>,
+    /// The `premium_since` field.
+    pub premium_since: Option<crate::timestamp::Timestamp>,
+    /// The `roles` field.
+    pub roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+    /// The `user` field.
+    pub user: crate::user::User,
+}
+impl<'de> serde_core::Deserialize<'de> for PrivateGuildMember {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "avatar" => 0u16,
+                "avatar_decoration_data" => 1u16,
+                "banner" => 2u16,
+                "collectibles" => 3u16,
+                "communication_disabled_until" => 4u16,
+                "deaf" => 5u16,
+                "flags" => 6u16,
+                "joined_at" => 7u16,
+                "mute" => 8u16,
+                "nick" => 9u16,
+                "pending" => 10u16,
+                "permissions" => 11u16,
+                "premium_since" => 12u16,
+                "roles" => 13u16,
+                "user" => 14u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = PrivateGuildMember;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord PrivateGuildMember object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<PrivateGuildMember, A::Error> {
+                let mut field_0: Option<crate::image_hash::ImageHash> = None;
+                let mut field_1: Option<crate::user::UserAvatarDecoration> = None;
+                let mut field_2: Option<crate::image_hash::ImageHash> = None;
+                let mut field_3: Option<crate::user::UserCollectibles> = None;
+                let mut field_4: Option<crate::timestamp::Timestamp> = None;
+                let mut field_5: Option<bool> = None;
+                let mut field_6: Option<i64> = None;
+                let mut field_7: Option<crate::timestamp::Timestamp> = None;
+                let mut field_8: Option<bool> = None;
+                let mut field_9: Option<crate::str::Str> = None;
+                let mut field_10: Option<bool> = None;
+                let mut field_11: Option<crate::permissions::Permissions> = None;
+                let mut field_12: Option<crate::timestamp::Timestamp> = None;
+                let mut field_13: Option<
+                    Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+                > = None;
+                let mut field_14: Option<crate::user::User> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<Option<crate::user::UserAvatarDecoration>>()?;
+                        }
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<Option<crate::user::UserCollectibles>>()?;
+                        }
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => field_9 = map.next_value::<Option<crate::str::Str>>()?,
+                        10u16 => field_10 = Some(map.next_value()?),
+                        11u16 => {
+                            field_11 = map
+                                .next_value::<Option<crate::permissions::Permissions>>()?;
+                        }
+                        12u16 => {
+                            field_12 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        13u16 => field_13 = Some(map.next_value()?),
+                        14u16 => field_14 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(PrivateGuildMember {
+                    avatar: field_0,
+                    avatar_decoration_data: field_1,
+                    banner: field_2,
+                    collectibles: field_3,
+                    communication_disabled_until: field_4,
+                    deaf: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("deaf"))?,
+                    flags: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
+                    joined_at: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "joined_at",
+                        ))?,
+                    mute: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field("mute"))?,
+                    nick: field_9,
+                    pending: field_10
+                        .ok_or_else(|| serde_core::de::Error::missing_field("pending"))?,
+                    permissions: field_11,
+                    premium_since: field_12,
+                    roles: field_13
+                        .ok_or_else(|| serde_core::de::Error::missing_field("roles"))?,
+                    user: field_14
+                        .ok_or_else(|| serde_core::de::Error::missing_field("user"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ResourceChannelResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ResourceChannel {
+    /// The `channel_id` field.
+    pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
+    /// The `description` field.
+    pub description: crate::str::Str,
+    /// The `emoji` field.
+    pub emoji: Option<crate::guild::SettingsEmoji>,
+    /// The `icon` field.
+    pub icon: Option<crate::image_hash::ImageHash>,
+    /// The `title` field.
+    pub title: crate::str::Str,
+}
+impl<'de> serde_core::Deserialize<'de> for ResourceChannel {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "channel_id" => 0u16,
+                "description" => 1u16,
+                "emoji" => 2u16,
+                "icon" => 3u16,
+                "title" => 4u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ResourceChannel;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ResourceChannel object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ResourceChannel, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                let mut field_2: Option<crate::guild::SettingsEmoji> = None;
+                let mut field_3: Option<crate::image_hash::ImageHash> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<Option<crate::guild::SettingsEmoji>>()?;
+                        }
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        4u16 => field_4 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ResourceChannel {
+                    channel_id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "channel_id",
+                        ))?,
+                    description: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "description",
+                        ))?,
+                    emoji: field_2,
+                    icon: field_3,
+                    title: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("title"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `SettingsEmojiResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct SettingsEmoji {
+    /// The `animated` field.
+    pub animated: bool,
+    /// The `id` field.
+    pub id: Option<crate::id::Id<crate::id::marker::EmojiMarker>>,
+    /// The `name` field.
+    pub name: Option<crate::str::Str>,
+}
+impl<'de> serde_core::Deserialize<'de> for SettingsEmoji {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "animated" => 0u16,
+                "id" => 1u16,
+                "name" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = SettingsEmoji;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord SettingsEmoji object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<SettingsEmoji, A::Error> {
+                let mut field_0: Option<bool> = None;
+                let mut field_1: Option<crate::id::Id<crate::id::marker::EmojiMarker>> = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::EmojiMarker>>,
+                                >()?;
+                        }
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(SettingsEmoji {
+                    animated: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "animated",
+                        ))?,
+                    id: field_1,
+                    name: field_2,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `SoundboardSoundResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct SoundboardSound {
+    /// The `available` field.
+    pub available: bool,
+    /// The `emoji_id` field.
+    pub emoji_id: Option<crate::id::Id<crate::id::marker::EmojiMarker>>,
+    /// The `emoji_name` field.
+    pub emoji_name: Option<crate::str::Str>,
+    /// The `guild_id` field.
+    pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `sound_id` field.
+    pub sound_id: crate::id::Id<crate::id::marker::SoundboardSoundMarker>,
+    /// The `user` field.
+    pub user: Option<crate::user::User>,
+    /// The `volume` field.
+    pub volume: f64,
+}
+impl<'de> serde_core::Deserialize<'de> for SoundboardSound {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "available" => 0u16,
+                "emoji_id" => 1u16,
+                "emoji_name" => 2u16,
+                "guild_id" => 3u16,
+                "name" => 4u16,
+                "sound_id" => 5u16,
+                "user" => 6u16,
+                "volume" => 7u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = SoundboardSound;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord SoundboardSound object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<SoundboardSound, A::Error> {
+                let mut field_0: Option<bool> = None;
+                let mut field_1: Option<crate::id::Id<crate::id::marker::EmojiMarker>> = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<
+                    crate::id::Id<crate::id::marker::SoundboardSoundMarker>,
+                > = None;
+                let mut field_6: Option<crate::user::User> = None;
+                let mut field_7: Option<f64> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::EmojiMarker>>,
+                                >()?;
+                        }
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
+                                >()?;
+                        }
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = map.next_value::<Option<crate::user::User>>()?,
+                        7u16 => field_7 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(SoundboardSound {
+                    available: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "available",
+                        ))?,
+                    emoji_id: field_1,
+                    emoji_name: field_2,
+                    guild_id: field_3,
+                    name: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    sound_id: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "sound_id",
+                        ))?,
+                    user: field_6,
+                    volume: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("volume"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `TermsFormFieldResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct TermsFormField {
+    /// The `description` field.
+    pub description: Option<crate::str::Str>,
+    /// The `field_type` field.
+    pub field_type: crate::guild::GuildMemberVerificationFormFieldType,
+    /// The `label` field.
+    pub label: Option<crate::str::Str>,
+    /// The `required` field.
+    pub required: Option<bool>,
+    /// The `response` field.
+    pub response: Option<bool>,
+    /// The `values` field.
+    pub values: Vec<crate::str::Str>,
+}
+impl<'de> serde_core::Deserialize<'de> for TermsFormField {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "description" => 0u16,
+                "field_type" => 1u16,
+                "label" => 2u16,
+                "required" => 3u16,
+                "response" => 4u16,
+                "values" => 5u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = TermsFormField;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord TermsFormField object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<TermsFormField, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    crate::guild::GuildMemberVerificationFormFieldType,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<bool> = None;
+                let mut field_4: Option<bool> = None;
+                let mut field_5: Option<Vec<crate::str::Str>> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => field_3 = map.next_value::<Option<bool>>()?,
+                        4u16 => field_4 = map.next_value::<Option<bool>>()?,
+                        5u16 => field_5 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(TermsFormField {
+                    description: field_0,
+                    field_type: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "field_type",
+                        ))?,
+                    label: field_2,
+                    required: field_3,
+                    response: field_4,
+                    values: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("values"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `VanityURLResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct VanityUrl {
+    /// The `code` field.
+    pub code: Option<crate::str::Str>,
+    /// The `error` field.
+    pub error: Option<crate::guild::VanityUrlError>,
+    /// The `uses` field.
+    pub uses: i64,
+}
+impl<'de> serde_core::Deserialize<'de> for VanityUrl {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "code" => 0u16,
+                "error" => 1u16,
+                "uses" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = VanityUrl;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord VanityUrl object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<VanityUrl, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<crate::guild::VanityUrlError> = None;
+                let mut field_2: Option<i64> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<Option<crate::guild::VanityUrlError>>()?;
+                        }
+                        2u16 => field_2 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(VanityUrl {
+                    code: field_0,
+                    error: field_1,
+                    uses: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("uses"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `VanityURLErrorResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct VanityUrlError {
+    /// The `code` field.
+    pub code: i64,
+    /// The `message` field.
+    pub message: crate::str::Str,
+}
+impl<'de> serde_core::Deserialize<'de> for VanityUrlError {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "code" => 0u16,
+                "message" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = VanityUrlError;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord VanityUrlError object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<VanityUrlError, A::Error> {
+                let mut field_0: Option<i64> = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(VanityUrlError {
+                    code: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("code"))?,
+                    message: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("message"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `WelcomeMessageResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct WelcomeMessage {
+    /// The `author_ids` field.
+    pub author_ids: Vec<crate::id::Id<crate::id::marker::GenericMarker>>,
+    /// The `message` field.
+    pub message: crate::str::Str,
+}
+impl<'de> serde_core::Deserialize<'de> for WelcomeMessage {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "author_ids" => 0u16,
+                "message" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = WelcomeMessage;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord WelcomeMessage object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<WelcomeMessage, A::Error> {
+                let mut field_0: Option<
+                    Vec<crate::id::Id<crate::id::marker::GenericMarker>>,
+                > = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(WelcomeMessage {
+                    author_ids: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "author_ids",
+                        ))?,
+                    message: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("message"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `WidgetResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Widget {
+    /// The `channels` field.
+    pub channels: Vec<crate::guild::WidgetChannel>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    /// The `instant_invite` field.
+    pub instant_invite: Option<crate::str::Str>,
+    /// The `members` field.
+    pub members: Vec<crate::guild::WidgetMember>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `presence_count` field.
+    pub presence_count: i64,
+}
+impl<'de> serde_core::Deserialize<'de> for Widget {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "channels" => 0u16,
+                "id" => 1u16,
+                "instant_invite" => 2u16,
+                "members" => 3u16,
+                "name" => 4u16,
+                "presence_count" => 5u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = Widget;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord Widget object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Widget, A::Error> {
+                let mut field_0: Option<Vec<crate::guild::WidgetChannel>> = None;
+                let mut field_1: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<Vec<crate::guild::WidgetMember>> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<i64> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(Widget {
+                    channels: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "channels",
+                        ))?,
+                    id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    instant_invite: field_2,
+                    members: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("members"))?,
+                    name: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    presence_count: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "presence_count",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `WidgetActivity` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct WidgetActivity {
+    /// The `name` field.
+    pub name: crate::str::Str,
+}
+impl<'de> serde_core::Deserialize<'de> for WidgetActivity {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "name" => 0u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = WidgetActivity;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord WidgetActivity object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<WidgetActivity, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(WidgetActivity {
+                    name: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `WidgetChannel` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct WidgetChannel {
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `position` field.
+    pub position: i64,
+}
+impl<'de> serde_core::Deserialize<'de> for WidgetChannel {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "id" => 0u16,
+                "name" => 1u16,
+                "position" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = WidgetChannel;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord WidgetChannel object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<WidgetChannel, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                let mut field_2: Option<i64> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(WidgetChannel {
+                    id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    position: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("position"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `WidgetMember` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct WidgetMember {
+    /// The `activity` field.
+    pub activity: Option<crate::guild::WidgetActivity>,
+    /// The `avatar` field.
+    pub avatar: Option<crate::raw::RawValue>,
+    /// The `avatar_url` field.
+    pub avatar_url: crate::str::Str,
+    /// The `channel_id` field.
+    pub channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `deaf` field.
+    pub deaf: Option<bool>,
+    /// The `discriminator` field.
+    pub discriminator: crate::guild::WidgetUserDiscriminator,
+    /// The `id` field.
+    pub id: crate::str::Str,
+    /// The `mute` field.
+    pub mute: Option<bool>,
+    /// The `self_deaf` field.
+    pub self_deaf: Option<bool>,
+    /// The `self_mute` field.
+    pub self_mute: Option<bool>,
+    /// The `status` field.
+    pub status: crate::str::Str,
+    /// The `suppress` field.
+    pub suppress: Option<bool>,
+    /// The `username` field.
+    pub username: crate::str::Str,
+}
+impl<'de> serde_core::Deserialize<'de> for WidgetMember {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "activity" => 0u16,
+                "avatar" => 1u16,
+                "avatar_url" => 2u16,
+                "channel_id" => 3u16,
+                "deaf" => 4u16,
+                "discriminator" => 5u16,
+                "id" => 6u16,
+                "mute" => 7u16,
+                "self_deaf" => 8u16,
+                "self_mute" => 9u16,
+                "status" => 10u16,
+                "suppress" => 11u16,
+                "username" => 12u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = WidgetMember;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord WidgetMember object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<WidgetMember, A::Error> {
+                let mut field_0: Option<crate::guild::WidgetActivity> = None;
+                let mut field_1: Option<crate::raw::RawValue> = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_4: Option<bool> = None;
+                let mut field_5: Option<crate::guild::WidgetUserDiscriminator> = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<bool> = None;
+                let mut field_8: Option<bool> = None;
+                let mut field_9: Option<bool> = None;
+                let mut field_10: Option<crate::str::Str> = None;
+                let mut field_11: Option<bool> = None;
+                let mut field_12: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<Option<crate::guild::WidgetActivity>>()?;
+                        }
+                        1u16 => {
+                            field_1 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        4u16 => field_4 = map.next_value::<Option<bool>>()?,
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = map.next_value::<Option<bool>>()?,
+                        8u16 => field_8 = map.next_value::<Option<bool>>()?,
+                        9u16 => field_9 = map.next_value::<Option<bool>>()?,
+                        10u16 => field_10 = Some(map.next_value()?),
+                        11u16 => field_11 = map.next_value::<Option<bool>>()?,
+                        12u16 => field_12 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(WidgetMember {
+                    activity: field_0,
+                    avatar: field_1,
+                    avatar_url: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "avatar_url",
+                        ))?,
+                    channel_id: field_3,
+                    deaf: field_4,
+                    discriminator: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "discriminator",
+                        ))?,
+                    id: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    mute: field_7,
+                    self_deaf: field_8,
+                    self_mute: field_9,
+                    status: field_10
+                        .ok_or_else(|| serde_core::de::Error::missing_field("status"))?,
+                    suppress: field_11,
+                    username: field_12
+                        .ok_or_else(|| serde_core::de::Error::missing_field("username"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `WidgetSettingsResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct WidgetSettings {
+    /// The `channel_id` field.
+    pub channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `enabled` field.
+    pub enabled: bool,
+}
+impl<'de> serde_core::Deserialize<'de> for WidgetSettings {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "channel_id" => 0u16,
+                "enabled" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = WidgetSettings;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord WidgetSettings object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<WidgetSettings, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_1: Option<bool> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(WidgetSettings {
+                    channel_id: field_0,
+                    enabled: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("enabled"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}

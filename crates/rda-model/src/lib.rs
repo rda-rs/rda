@@ -10,6 +10,7 @@
 //! - [`image_hash`]: [`ImageHash`](image_hash::ImageHash), CDN image hashes.
 //! - [`permissions`]: [`Permissions`](permissions::Permissions), the permission
 //!   bit field.
+//! - [`raw`]: [`RawValue`](raw::RawValue), an owned JSON value for untyped data.
 //! - [`secret`]: [`Secret`](secret::Secret) and the bot [`Token`](secret::Token),
 //!   which never show up in logs.
 //! - [`str`](mod@str): [`Str`](str::Str), the compact immutable string.
@@ -32,19 +33,23 @@ pub mod audit_log;
 pub mod automod;
 pub mod channel;
 pub mod component;
+pub mod gateway;
 pub mod guild;
 pub mod id;
 pub mod image_hash;
 pub mod interaction;
 pub mod invite;
+pub mod lobby;
 pub mod message;
 pub mod monetization;
 pub mod oauth;
 pub mod permissions;
+pub mod raw;
 pub mod scheduled_event;
 pub mod secret;
 pub mod str;
 pub mod timestamp;
 pub mod unknown;
 pub mod user;
+pub mod voice;
 pub mod webhook;

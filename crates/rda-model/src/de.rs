@@ -54,3 +54,39 @@ where
 
     deserializer.deserialize_str(StrVisitor(convert, PhantomData))
 }
+
+/// The index [`Key`] yields for a field the type does not know.
+pub(crate) const OTHER_FIELD: u16 = u16::MAX;
+
+/// Reads an object key and maps it to a field index with a type's own,
+/// non-generic lookup function (`OTHER_FIELD` for unknown keys).
+pub(crate) struct Key(pub(crate) fn(&str) -> u16);
+
+impl<'de> serde_core::de::DeserializeSeed<'de> for Key {
+    type Value = u16;
+
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        self,
+        deserializer: D,
+    ) -> Result<u16, D::Error> {
+        struct KeyVisitor(fn(&str) -> u16);
+
+        impl Visitor<'_> for KeyVisitor {
+            type Value = u16;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("an object key")
+            }
+
+            fn visit_str<E: Error>(self, value: &str) -> Result<u16, E> {
+                Ok((self.0)(value))
+            }
+
+            fn visit_bytes<E: Error>(self, value: &[u8]) -> Result<u16, E> {
+                Ok(std::str::from_utf8(value).map_or(OTHER_FIELD, self.0))
+            }
+        }
+
+        deserializer.deserialize_identifier(KeyVisitor(self.0))
+    }
+}

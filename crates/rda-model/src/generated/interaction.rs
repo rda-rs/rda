@@ -510,3 +510,2777 @@ impl<'de> serde_core::Deserialize<'de> for InteractionType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+/// Discord's `ActivityInstanceCallbackResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ActivityInstanceCallback {
+    /// The `id` field.
+    pub id: crate::str::Str,
+}
+impl<'de> serde_core::Deserialize<'de> for ActivityInstanceCallback {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "id" => 0u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ActivityInstanceCallback;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ActivityInstanceCallback object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ActivityInstanceCallback, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ActivityInstanceCallback {
+                    id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ApplicationCommandResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationCommand {
+    /// The `application_id` field.
+    pub application_id: crate::id::Id<crate::id::marker::ApplicationMarker>,
+    /// The `contexts` field.
+    pub contexts: Option<Vec<crate::interaction::InteractionContextType>>,
+    /// The `default_member_permissions` field.
+    pub default_member_permissions: Option<crate::permissions::Permissions>,
+    /// The `description` field.
+    pub description: crate::str::Str,
+    /// The `description_localizations` field.
+    pub description_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `description_localized` field.
+    pub description_localized: Option<crate::str::Str>,
+    /// The `dm_permission` field.
+    pub dm_permission: Option<bool>,
+    /// The `guild_id` field.
+    pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
+    /// The `handler` field.
+    pub handler: Option<crate::interaction::ApplicationCommandHandler>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::CommandMarker>,
+    /// The `integration_types` field.
+    pub integration_types: Option<Vec<crate::application::ApplicationIntegrationType>>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `name_localizations` field.
+    pub name_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `name_localized` field.
+    pub name_localized: Option<crate::str::Str>,
+    /// The `nsfw` field.
+    pub nsfw: Option<bool>,
+    /// The `options` field.
+    pub options: Option<Vec<crate::raw::RawValue>>,
+    /// The `type` field.
+    pub kind: crate::interaction::ApplicationCommandType,
+    /// The `version` field.
+    pub version: crate::id::Id<crate::id::marker::GenericMarker>,
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationCommand {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "application_id" => 0u16,
+                "contexts" => 1u16,
+                "default_member_permissions" => 2u16,
+                "description" => 3u16,
+                "description_localizations" => 4u16,
+                "description_localized" => 5u16,
+                "dm_permission" => 6u16,
+                "guild_id" => 7u16,
+                "handler" => 8u16,
+                "id" => 9u16,
+                "integration_types" => 10u16,
+                "name" => 11u16,
+                "name_localizations" => 12u16,
+                "name_localized" => 13u16,
+                "nsfw" => 14u16,
+                "options" => 15u16,
+                "type" => 16u16,
+                "version" => 17u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ApplicationCommand;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationCommand object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ApplicationCommand, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::ApplicationMarker>,
+                > = None;
+                let mut field_1: Option<
+                    Vec<crate::interaction::InteractionContextType>,
+                > = None;
+                let mut field_2: Option<crate::permissions::Permissions> = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<bool> = None;
+                let mut field_7: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_8: Option<crate::interaction::ApplicationCommandHandler> = None;
+                let mut field_9: Option<
+                    crate::id::Id<crate::id::marker::CommandMarker>,
+                > = None;
+                let mut field_10: Option<
+                    Vec<crate::application::ApplicationIntegrationType>,
+                > = None;
+                let mut field_11: Option<crate::str::Str> = None;
+                let mut field_12: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_13: Option<crate::str::Str> = None;
+                let mut field_14: Option<bool> = None;
+                let mut field_15: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_16: Option<crate::interaction::ApplicationCommandType> = None;
+                let mut field_17: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<Vec<crate::interaction::InteractionContextType>>,
+                                >()?;
+                        }
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<Option<crate::permissions::Permissions>>()?;
+                        }
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
+                        6u16 => field_6 = map.next_value::<Option<bool>>()?,
+                        7u16 => {
+                            field_7 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
+                                >()?;
+                        }
+                        8u16 => {
+                            field_8 = map
+                                .next_value::<
+                                    Option<crate::interaction::ApplicationCommandHandler>,
+                                >()?;
+                        }
+                        9u16 => field_9 = Some(map.next_value()?),
+                        10u16 => {
+                            field_10 = map
+                                .next_value::<
+                                    Option<Vec<crate::application::ApplicationIntegrationType>>,
+                                >()?;
+                        }
+                        11u16 => field_11 = Some(map.next_value()?),
+                        12u16 => {
+                            field_12 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        13u16 => field_13 = map.next_value::<Option<crate::str::Str>>()?,
+                        14u16 => field_14 = map.next_value::<Option<bool>>()?,
+                        15u16 => {
+                            field_15 = map
+                                .next_value::<Option<Vec<crate::raw::RawValue>>>()?;
+                        }
+                        16u16 => field_16 = Some(map.next_value()?),
+                        17u16 => field_17 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ApplicationCommand {
+                    application_id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "application_id",
+                        ))?,
+                    contexts: field_1,
+                    default_member_permissions: field_2,
+                    description: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "description",
+                        ))?,
+                    description_localizations: field_4,
+                    description_localized: field_5,
+                    dm_permission: field_6,
+                    guild_id: field_7,
+                    handler: field_8,
+                    id: field_9
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    integration_types: field_10,
+                    name: field_11
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name_localizations: field_12,
+                    name_localized: field_13,
+                    nsfw: field_14,
+                    options: field_15,
+                    kind: field_16
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    version: field_17
+                        .ok_or_else(|| serde_core::de::Error::missing_field("version"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ApplicationCommandAttachmentOptionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationCommandAttachmentOption {
+    /// The `description` field.
+    pub description: crate::str::Str,
+    /// The `description_localizations` field.
+    pub description_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `description_localized` field.
+    pub description_localized: Option<crate::str::Str>,
+    /// The `file_types` field.
+    pub file_types: Option<Vec<crate::str::Str>>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `name_localizations` field.
+    pub name_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `name_localized` field.
+    pub name_localized: Option<crate::str::Str>,
+    /// The `required` field.
+    pub required: Option<bool>,
+    /// The `type` field.
+    pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationCommandAttachmentOption {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "description" => 0u16,
+                "description_localizations" => 1u16,
+                "description_localized" => 2u16,
+                "file_types" => 3u16,
+                "name" => 4u16,
+                "name_localizations" => 5u16,
+                "name_localized" => 6u16,
+                "required" => 7u16,
+                "type" => 8u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ApplicationCommandAttachmentOption;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationCommandAttachmentOption object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ApplicationCommandAttachmentOption, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<Vec<crate::str::Str>> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<bool> = None;
+                let mut field_8: Option<
+                    crate::interaction::ApplicationCommandOptionType,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => {
+                            field_3 = map.next_value::<Option<Vec<crate::str::Str>>>()?;
+                        }
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => {
+                            field_5 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        6u16 => field_6 = map.next_value::<Option<crate::str::Str>>()?,
+                        7u16 => field_7 = map.next_value::<Option<bool>>()?,
+                        8u16 => field_8 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ApplicationCommandAttachmentOption {
+                    description: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "description",
+                        ))?,
+                    description_localizations: field_1,
+                    description_localized: field_2,
+                    file_types: field_3,
+                    name: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name_localizations: field_5,
+                    name_localized: field_6,
+                    required: field_7,
+                    kind: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ApplicationCommandBooleanOptionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationCommandBooleanOption {
+    /// The `description` field.
+    pub description: crate::str::Str,
+    /// The `description_localizations` field.
+    pub description_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `description_localized` field.
+    pub description_localized: Option<crate::str::Str>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `name_localizations` field.
+    pub name_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `name_localized` field.
+    pub name_localized: Option<crate::str::Str>,
+    /// The `required` field.
+    pub required: Option<bool>,
+    /// The `type` field.
+    pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationCommandBooleanOption {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "description" => 0u16,
+                "description_localizations" => 1u16,
+                "description_localized" => 2u16,
+                "name" => 3u16,
+                "name_localizations" => 4u16,
+                "name_localized" => 5u16,
+                "required" => 6u16,
+                "type" => 7u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ApplicationCommandBooleanOption;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationCommandBooleanOption object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ApplicationCommandBooleanOption, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<bool> = None;
+                let mut field_7: Option<
+                    crate::interaction::ApplicationCommandOptionType,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
+                        6u16 => field_6 = map.next_value::<Option<bool>>()?,
+                        7u16 => field_7 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ApplicationCommandBooleanOption {
+                    description: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "description",
+                        ))?,
+                    description_localizations: field_1,
+                    description_localized: field_2,
+                    name: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name_localizations: field_4,
+                    name_localized: field_5,
+                    required: field_6,
+                    kind: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ApplicationCommandChannelOptionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationCommandChannelOption {
+    /// The `channel_types` field.
+    pub channel_types: Option<Vec<crate::channel::ChannelType>>,
+    /// The `description` field.
+    pub description: crate::str::Str,
+    /// The `description_localizations` field.
+    pub description_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `description_localized` field.
+    pub description_localized: Option<crate::str::Str>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `name_localizations` field.
+    pub name_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `name_localized` field.
+    pub name_localized: Option<crate::str::Str>,
+    /// The `required` field.
+    pub required: Option<bool>,
+    /// The `type` field.
+    pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationCommandChannelOption {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "channel_types" => 0u16,
+                "description" => 1u16,
+                "description_localizations" => 2u16,
+                "description_localized" => 3u16,
+                "name" => 4u16,
+                "name_localizations" => 5u16,
+                "name_localized" => 6u16,
+                "required" => 7u16,
+                "type" => 8u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ApplicationCommandChannelOption;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationCommandChannelOption object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ApplicationCommandChannelOption, A::Error> {
+                let mut field_0: Option<Vec<crate::channel::ChannelType>> = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                let mut field_2: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<bool> = None;
+                let mut field_8: Option<
+                    crate::interaction::ApplicationCommandOptionType,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<Option<Vec<crate::channel::ChannelType>>>()?;
+                        }
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        3u16 => field_3 = map.next_value::<Option<crate::str::Str>>()?,
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => {
+                            field_5 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        6u16 => field_6 = map.next_value::<Option<crate::str::Str>>()?,
+                        7u16 => field_7 = map.next_value::<Option<bool>>()?,
+                        8u16 => field_8 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ApplicationCommandChannelOption {
+                    channel_types: field_0,
+                    description: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "description",
+                        ))?,
+                    description_localizations: field_2,
+                    description_localized: field_3,
+                    name: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name_localizations: field_5,
+                    name_localized: field_6,
+                    required: field_7,
+                    kind: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ApplicationCommandIntegerOptionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationCommandIntegerOption {
+    /// The `autocomplete` field.
+    pub autocomplete: Option<bool>,
+    /// The `choices` field.
+    pub choices: Option<Vec<crate::interaction::ApplicationCommandOptionIntegerChoice>>,
+    /// The `description` field.
+    pub description: crate::str::Str,
+    /// The `description_localizations` field.
+    pub description_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `description_localized` field.
+    pub description_localized: Option<crate::str::Str>,
+    /// The `max_value` field.
+    pub max_value: Option<i64>,
+    /// The `min_value` field.
+    pub min_value: Option<i64>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `name_localizations` field.
+    pub name_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `name_localized` field.
+    pub name_localized: Option<crate::str::Str>,
+    /// The `required` field.
+    pub required: Option<bool>,
+    /// The `type` field.
+    pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationCommandIntegerOption {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "autocomplete" => 0u16,
+                "choices" => 1u16,
+                "description" => 2u16,
+                "description_localizations" => 3u16,
+                "description_localized" => 4u16,
+                "max_value" => 5u16,
+                "min_value" => 6u16,
+                "name" => 7u16,
+                "name_localizations" => 8u16,
+                "name_localized" => 9u16,
+                "required" => 10u16,
+                "type" => 11u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ApplicationCommandIntegerOption;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationCommandIntegerOption object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ApplicationCommandIntegerOption, A::Error> {
+                let mut field_0: Option<bool> = None;
+                let mut field_1: Option<
+                    Vec<crate::interaction::ApplicationCommandOptionIntegerChoice>,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<i64> = None;
+                let mut field_6: Option<i64> = None;
+                let mut field_7: Option<crate::str::Str> = None;
+                let mut field_8: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_9: Option<crate::str::Str> = None;
+                let mut field_10: Option<bool> = None;
+                let mut field_11: Option<
+                    crate::interaction::ApplicationCommandOptionType,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<bool>>()?,
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<
+                                        Vec<
+                                            crate::interaction::ApplicationCommandOptionIntegerChoice,
+                                        >,
+                                    >,
+                                >()?;
+                        }
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
+                        5u16 => field_5 = map.next_value::<Option<i64>>()?,
+                        6u16 => field_6 = map.next_value::<Option<i64>>()?,
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => {
+                            field_8 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        9u16 => field_9 = map.next_value::<Option<crate::str::Str>>()?,
+                        10u16 => field_10 = map.next_value::<Option<bool>>()?,
+                        11u16 => field_11 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ApplicationCommandIntegerOption {
+                    autocomplete: field_0,
+                    choices: field_1,
+                    description: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "description",
+                        ))?,
+                    description_localizations: field_3,
+                    description_localized: field_4,
+                    max_value: field_5,
+                    min_value: field_6,
+                    name: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name_localizations: field_8,
+                    name_localized: field_9,
+                    required: field_10,
+                    kind: field_11
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ApplicationCommandInteractionMetadataResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationCommandInteractionMetadata {
+    /// The `authorizing_integration_owners` field.
+    pub authorizing_integration_owners: std::collections::BTreeMap<
+        crate::str::Str,
+        crate::id::Id<crate::id::marker::GenericMarker>,
+    >,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    /// The `original_response_message_id` field.
+    pub original_response_message_id: Option<
+        crate::id::Id<crate::id::marker::MessageMarker>,
+    >,
+    /// The `target_message_id` field.
+    pub target_message_id: Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+    /// The `target_user` field.
+    pub target_user: Option<crate::user::User>,
+    /// The `type` field.
+    pub kind: crate::interaction::InteractionType,
+    /// The `user` field.
+    pub user: Option<crate::user::User>,
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationCommandInteractionMetadata {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "authorizing_integration_owners" => 0u16,
+                "id" => 1u16,
+                "original_response_message_id" => 2u16,
+                "target_message_id" => 3u16,
+                "target_user" => 4u16,
+                "type" => 5u16,
+                "user" => 6u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ApplicationCommandInteractionMetadata;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationCommandInteractionMetadata object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ApplicationCommandInteractionMetadata, A::Error> {
+                let mut field_0: Option<
+                    std::collections::BTreeMap<
+                        crate::str::Str,
+                        crate::id::Id<crate::id::marker::GenericMarker>,
+                    >,
+                > = None;
+                let mut field_1: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_2: Option<
+                    crate::id::Id<crate::id::marker::MessageMarker>,
+                > = None;
+                let mut field_3: Option<
+                    crate::id::Id<crate::id::marker::MessageMarker>,
+                > = None;
+                let mut field_4: Option<crate::user::User> = None;
+                let mut field_5: Option<crate::interaction::InteractionType> = None;
+                let mut field_6: Option<crate::user::User> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+                                >()?;
+                        }
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+                                >()?;
+                        }
+                        4u16 => field_4 = map.next_value::<Option<crate::user::User>>()?,
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = map.next_value::<Option<crate::user::User>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ApplicationCommandInteractionMetadata {
+                    authorizing_integration_owners: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "authorizing_integration_owners",
+                        ))?,
+                    id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    original_response_message_id: field_2,
+                    target_message_id: field_3,
+                    target_user: field_4,
+                    kind: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    user: field_6,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ApplicationCommandMentionableOptionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationCommandMentionableOption {
+    /// The `description` field.
+    pub description: crate::str::Str,
+    /// The `description_localizations` field.
+    pub description_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `description_localized` field.
+    pub description_localized: Option<crate::str::Str>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `name_localizations` field.
+    pub name_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `name_localized` field.
+    pub name_localized: Option<crate::str::Str>,
+    /// The `required` field.
+    pub required: Option<bool>,
+    /// The `type` field.
+    pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationCommandMentionableOption {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "description" => 0u16,
+                "description_localizations" => 1u16,
+                "description_localized" => 2u16,
+                "name" => 3u16,
+                "name_localizations" => 4u16,
+                "name_localized" => 5u16,
+                "required" => 6u16,
+                "type" => 7u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ApplicationCommandMentionableOption;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationCommandMentionableOption object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ApplicationCommandMentionableOption, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<bool> = None;
+                let mut field_7: Option<
+                    crate::interaction::ApplicationCommandOptionType,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
+                        6u16 => field_6 = map.next_value::<Option<bool>>()?,
+                        7u16 => field_7 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ApplicationCommandMentionableOption {
+                    description: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "description",
+                        ))?,
+                    description_localizations: field_1,
+                    description_localized: field_2,
+                    name: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name_localizations: field_4,
+                    name_localized: field_5,
+                    required: field_6,
+                    kind: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ApplicationCommandNumberOptionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationCommandNumberOption {
+    /// The `autocomplete` field.
+    pub autocomplete: Option<bool>,
+    /// The `choices` field.
+    pub choices: Option<Vec<crate::interaction::ApplicationCommandOptionNumberChoice>>,
+    /// The `description` field.
+    pub description: crate::str::Str,
+    /// The `description_localizations` field.
+    pub description_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `description_localized` field.
+    pub description_localized: Option<crate::str::Str>,
+    /// The `max_value` field.
+    pub max_value: Option<f64>,
+    /// The `min_value` field.
+    pub min_value: Option<f64>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `name_localizations` field.
+    pub name_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `name_localized` field.
+    pub name_localized: Option<crate::str::Str>,
+    /// The `required` field.
+    pub required: Option<bool>,
+    /// The `type` field.
+    pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationCommandNumberOption {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "autocomplete" => 0u16,
+                "choices" => 1u16,
+                "description" => 2u16,
+                "description_localizations" => 3u16,
+                "description_localized" => 4u16,
+                "max_value" => 5u16,
+                "min_value" => 6u16,
+                "name" => 7u16,
+                "name_localizations" => 8u16,
+                "name_localized" => 9u16,
+                "required" => 10u16,
+                "type" => 11u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ApplicationCommandNumberOption;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationCommandNumberOption object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ApplicationCommandNumberOption, A::Error> {
+                let mut field_0: Option<bool> = None;
+                let mut field_1: Option<
+                    Vec<crate::interaction::ApplicationCommandOptionNumberChoice>,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<f64> = None;
+                let mut field_6: Option<f64> = None;
+                let mut field_7: Option<crate::str::Str> = None;
+                let mut field_8: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_9: Option<crate::str::Str> = None;
+                let mut field_10: Option<bool> = None;
+                let mut field_11: Option<
+                    crate::interaction::ApplicationCommandOptionType,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<bool>>()?,
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<
+                                        Vec<
+                                            crate::interaction::ApplicationCommandOptionNumberChoice,
+                                        >,
+                                    >,
+                                >()?;
+                        }
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
+                        5u16 => field_5 = map.next_value::<Option<f64>>()?,
+                        6u16 => field_6 = map.next_value::<Option<f64>>()?,
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => {
+                            field_8 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        9u16 => field_9 = map.next_value::<Option<crate::str::Str>>()?,
+                        10u16 => field_10 = map.next_value::<Option<bool>>()?,
+                        11u16 => field_11 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ApplicationCommandNumberOption {
+                    autocomplete: field_0,
+                    choices: field_1,
+                    description: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "description",
+                        ))?,
+                    description_localizations: field_3,
+                    description_localized: field_4,
+                    max_value: field_5,
+                    min_value: field_6,
+                    name: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name_localizations: field_8,
+                    name_localized: field_9,
+                    required: field_10,
+                    kind: field_11
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ApplicationCommandOptionIntegerChoiceResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationCommandOptionIntegerChoice {
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `name_localizations` field.
+    pub name_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `name_localized` field.
+    pub name_localized: Option<crate::str::Str>,
+    /// The `value` field.
+    pub value: i64,
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOptionIntegerChoice {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "name" => 0u16,
+                "name_localizations" => 1u16,
+                "name_localized" => 2u16,
+                "value" => 3u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ApplicationCommandOptionIntegerChoice;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationCommandOptionIntegerChoice object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ApplicationCommandOptionIntegerChoice, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<i64> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => field_3 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ApplicationCommandOptionIntegerChoice {
+                    name: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name_localizations: field_1,
+                    name_localized: field_2,
+                    value: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("value"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ApplicationCommandOptionNumberChoiceResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationCommandOptionNumberChoice {
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `name_localizations` field.
+    pub name_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `name_localized` field.
+    pub name_localized: Option<crate::str::Str>,
+    /// The `value` field.
+    pub value: f64,
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOptionNumberChoice {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "name" => 0u16,
+                "name_localizations" => 1u16,
+                "name_localized" => 2u16,
+                "value" => 3u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ApplicationCommandOptionNumberChoice;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationCommandOptionNumberChoice object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ApplicationCommandOptionNumberChoice, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<f64> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => field_3 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ApplicationCommandOptionNumberChoice {
+                    name: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name_localizations: field_1,
+                    name_localized: field_2,
+                    value: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("value"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ApplicationCommandOptionStringChoiceResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationCommandOptionStringChoice {
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `name_localizations` field.
+    pub name_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `name_localized` field.
+    pub name_localized: Option<crate::str::Str>,
+    /// The `value` field.
+    pub value: crate::str::Str,
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationCommandOptionStringChoice {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "name" => 0u16,
+                "name_localizations" => 1u16,
+                "name_localized" => 2u16,
+                "value" => 3u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ApplicationCommandOptionStringChoice;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationCommandOptionStringChoice object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ApplicationCommandOptionStringChoice, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => field_3 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ApplicationCommandOptionStringChoice {
+                    name: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name_localizations: field_1,
+                    name_localized: field_2,
+                    value: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("value"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ApplicationCommandRoleOptionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationCommandRoleOption {
+    /// The `description` field.
+    pub description: crate::str::Str,
+    /// The `description_localizations` field.
+    pub description_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `description_localized` field.
+    pub description_localized: Option<crate::str::Str>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `name_localizations` field.
+    pub name_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `name_localized` field.
+    pub name_localized: Option<crate::str::Str>,
+    /// The `required` field.
+    pub required: Option<bool>,
+    /// The `type` field.
+    pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationCommandRoleOption {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "description" => 0u16,
+                "description_localizations" => 1u16,
+                "description_localized" => 2u16,
+                "name" => 3u16,
+                "name_localizations" => 4u16,
+                "name_localized" => 5u16,
+                "required" => 6u16,
+                "type" => 7u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ApplicationCommandRoleOption;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationCommandRoleOption object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ApplicationCommandRoleOption, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<bool> = None;
+                let mut field_7: Option<
+                    crate::interaction::ApplicationCommandOptionType,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
+                        6u16 => field_6 = map.next_value::<Option<bool>>()?,
+                        7u16 => field_7 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ApplicationCommandRoleOption {
+                    description: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "description",
+                        ))?,
+                    description_localizations: field_1,
+                    description_localized: field_2,
+                    name: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name_localizations: field_4,
+                    name_localized: field_5,
+                    required: field_6,
+                    kind: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ApplicationCommandStringOptionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationCommandStringOption {
+    /// The `autocomplete` field.
+    pub autocomplete: Option<bool>,
+    /// The `choices` field.
+    pub choices: Option<Vec<crate::interaction::ApplicationCommandOptionStringChoice>>,
+    /// The `description` field.
+    pub description: crate::str::Str,
+    /// The `description_localizations` field.
+    pub description_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `description_localized` field.
+    pub description_localized: Option<crate::str::Str>,
+    /// The `max_length` field.
+    pub max_length: Option<i64>,
+    /// The `min_length` field.
+    pub min_length: Option<i64>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `name_localizations` field.
+    pub name_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `name_localized` field.
+    pub name_localized: Option<crate::str::Str>,
+    /// The `required` field.
+    pub required: Option<bool>,
+    /// The `type` field.
+    pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationCommandStringOption {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "autocomplete" => 0u16,
+                "choices" => 1u16,
+                "description" => 2u16,
+                "description_localizations" => 3u16,
+                "description_localized" => 4u16,
+                "max_length" => 5u16,
+                "min_length" => 6u16,
+                "name" => 7u16,
+                "name_localizations" => 8u16,
+                "name_localized" => 9u16,
+                "required" => 10u16,
+                "type" => 11u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ApplicationCommandStringOption;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationCommandStringOption object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ApplicationCommandStringOption, A::Error> {
+                let mut field_0: Option<bool> = None;
+                let mut field_1: Option<
+                    Vec<crate::interaction::ApplicationCommandOptionStringChoice>,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<i64> = None;
+                let mut field_6: Option<i64> = None;
+                let mut field_7: Option<crate::str::Str> = None;
+                let mut field_8: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_9: Option<crate::str::Str> = None;
+                let mut field_10: Option<bool> = None;
+                let mut field_11: Option<
+                    crate::interaction::ApplicationCommandOptionType,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<bool>>()?,
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<
+                                        Vec<
+                                            crate::interaction::ApplicationCommandOptionStringChoice,
+                                        >,
+                                    >,
+                                >()?;
+                        }
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
+                        5u16 => field_5 = map.next_value::<Option<i64>>()?,
+                        6u16 => field_6 = map.next_value::<Option<i64>>()?,
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => {
+                            field_8 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        9u16 => field_9 = map.next_value::<Option<crate::str::Str>>()?,
+                        10u16 => field_10 = map.next_value::<Option<bool>>()?,
+                        11u16 => field_11 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ApplicationCommandStringOption {
+                    autocomplete: field_0,
+                    choices: field_1,
+                    description: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "description",
+                        ))?,
+                    description_localizations: field_3,
+                    description_localized: field_4,
+                    max_length: field_5,
+                    min_length: field_6,
+                    name: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name_localizations: field_8,
+                    name_localized: field_9,
+                    required: field_10,
+                    kind: field_11
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ApplicationCommandSubcommandGroupOptionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationCommandSubcommandGroupOption {
+    /// The `description` field.
+    pub description: crate::str::Str,
+    /// The `description_localizations` field.
+    pub description_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `description_localized` field.
+    pub description_localized: Option<crate::str::Str>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `name_localizations` field.
+    pub name_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `name_localized` field.
+    pub name_localized: Option<crate::str::Str>,
+    /// The `options` field.
+    pub options: Option<Vec<crate::interaction::ApplicationCommandSubcommandOption>>,
+    /// The `required` field.
+    pub required: Option<bool>,
+    /// The `type` field.
+    pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationCommandSubcommandGroupOption {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "description" => 0u16,
+                "description_localizations" => 1u16,
+                "description_localized" => 2u16,
+                "name" => 3u16,
+                "name_localizations" => 4u16,
+                "name_localized" => 5u16,
+                "options" => 6u16,
+                "required" => 7u16,
+                "type" => 8u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ApplicationCommandSubcommandGroupOption;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationCommandSubcommandGroupOption object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ApplicationCommandSubcommandGroupOption, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<
+                    Vec<crate::interaction::ApplicationCommandSubcommandOption>,
+                > = None;
+                let mut field_7: Option<bool> = None;
+                let mut field_8: Option<
+                    crate::interaction::ApplicationCommandOptionType,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
+                        6u16 => {
+                            field_6 = map
+                                .next_value::<
+                                    Option<
+                                        Vec<crate::interaction::ApplicationCommandSubcommandOption>,
+                                    >,
+                                >()?;
+                        }
+                        7u16 => field_7 = map.next_value::<Option<bool>>()?,
+                        8u16 => field_8 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ApplicationCommandSubcommandGroupOption {
+                    description: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "description",
+                        ))?,
+                    description_localizations: field_1,
+                    description_localized: field_2,
+                    name: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name_localizations: field_4,
+                    name_localized: field_5,
+                    options: field_6,
+                    required: field_7,
+                    kind: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ApplicationCommandSubcommandOptionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationCommandSubcommandOption {
+    /// The `description` field.
+    pub description: crate::str::Str,
+    /// The `description_localizations` field.
+    pub description_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `description_localized` field.
+    pub description_localized: Option<crate::str::Str>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `name_localizations` field.
+    pub name_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `name_localized` field.
+    pub name_localized: Option<crate::str::Str>,
+    /// The `options` field.
+    pub options: Option<Vec<crate::raw::RawValue>>,
+    /// The `required` field.
+    pub required: Option<bool>,
+    /// The `type` field.
+    pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationCommandSubcommandOption {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "description" => 0u16,
+                "description_localizations" => 1u16,
+                "description_localized" => 2u16,
+                "name" => 3u16,
+                "name_localizations" => 4u16,
+                "name_localized" => 5u16,
+                "options" => 6u16,
+                "required" => 7u16,
+                "type" => 8u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ApplicationCommandSubcommandOption;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationCommandSubcommandOption object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ApplicationCommandSubcommandOption, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_7: Option<bool> = None;
+                let mut field_8: Option<
+                    crate::interaction::ApplicationCommandOptionType,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
+                        6u16 => {
+                            field_6 = map
+                                .next_value::<Option<Vec<crate::raw::RawValue>>>()?;
+                        }
+                        7u16 => field_7 = map.next_value::<Option<bool>>()?,
+                        8u16 => field_8 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ApplicationCommandSubcommandOption {
+                    description: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "description",
+                        ))?,
+                    description_localizations: field_1,
+                    description_localized: field_2,
+                    name: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name_localizations: field_4,
+                    name_localized: field_5,
+                    options: field_6,
+                    required: field_7,
+                    kind: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ApplicationCommandUserOptionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ApplicationCommandUserOption {
+    /// The `description` field.
+    pub description: crate::str::Str,
+    /// The `description_localizations` field.
+    pub description_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `description_localized` field.
+    pub description_localized: Option<crate::str::Str>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `name_localizations` field.
+    pub name_localizations: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+    >,
+    /// The `name_localized` field.
+    pub name_localized: Option<crate::str::Str>,
+    /// The `required` field.
+    pub required: Option<bool>,
+    /// The `type` field.
+    pub kind: crate::interaction::ApplicationCommandOptionType,
+}
+impl<'de> serde_core::Deserialize<'de> for ApplicationCommandUserOption {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "description" => 0u16,
+                "description_localizations" => 1u16,
+                "description_localized" => 2u16,
+                "name" => 3u16,
+                "name_localizations" => 4u16,
+                "name_localized" => 5u16,
+                "required" => 6u16,
+                "type" => 7u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ApplicationCommandUserOption;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ApplicationCommandUserOption object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ApplicationCommandUserOption, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<bool> = None;
+                let mut field_7: Option<
+                    crate::interaction::ApplicationCommandOptionType,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
+                        6u16 => field_6 = map.next_value::<Option<bool>>()?,
+                        7u16 => field_7 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ApplicationCommandUserOption {
+                    description: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "description",
+                        ))?,
+                    description_localizations: field_1,
+                    description_localized: field_2,
+                    name: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name_localizations: field_4,
+                    name_localized: field_5,
+                    required: field_6,
+                    kind: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `CommandPermissionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct CommandPermission {
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    /// The `permission` field.
+    pub permission: bool,
+    /// The `type` field.
+    pub kind: crate::interaction::ApplicationCommandPermissionType,
+}
+impl<'de> serde_core::Deserialize<'de> for CommandPermission {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "id" => 0u16,
+                "permission" => 1u16,
+                "type" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = CommandPermission;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord CommandPermission object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<CommandPermission, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_1: Option<bool> = None;
+                let mut field_2: Option<
+                    crate::interaction::ApplicationCommandPermissionType,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(CommandPermission {
+                    id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    permission: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "permission",
+                        ))?,
+                    kind: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `CommandPermissionsResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct CommandPermissions {
+    /// The `application_id` field.
+    pub application_id: crate::id::Id<crate::id::marker::ApplicationMarker>,
+    /// The `guild_id` field.
+    pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    /// The `permissions` field.
+    pub permissions: Vec<crate::interaction::CommandPermission>,
+}
+impl<'de> serde_core::Deserialize<'de> for CommandPermissions {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "application_id" => 0u16,
+                "guild_id" => 1u16,
+                "id" => 2u16,
+                "permissions" => 3u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = CommandPermissions;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord CommandPermissions object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<CommandPermissions, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::ApplicationMarker>,
+                > = None;
+                let mut field_1: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_2: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_3: Option<Vec<crate::interaction::CommandPermission>> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(CommandPermissions {
+                    application_id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "application_id",
+                        ))?,
+                    guild_id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "guild_id",
+                        ))?,
+                    id: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    permissions: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "permissions",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `CreateMessageInteractionCallbackResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct CreateMessageInteractionCallback {
+    /// The `message` field.
+    pub message: crate::message::Message,
+    /// The `type` field.
+    pub kind: crate::interaction::InteractionCallbackType,
+}
+impl<'de> serde_core::Deserialize<'de> for CreateMessageInteractionCallback {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "message" => 0u16,
+                "type" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = CreateMessageInteractionCallback;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord CreateMessageInteractionCallback object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<CreateMessageInteractionCallback, A::Error> {
+                let mut field_0: Option<crate::message::Message> = None;
+                let mut field_1: Option<crate::interaction::InteractionCallbackType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(CreateMessageInteractionCallback {
+                    message: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("message"))?,
+                    kind: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `EmbeddedActivityInstance` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct EmbeddedActivityInstance {
+    /// The `application_id` field.
+    pub application_id: crate::id::Id<crate::id::marker::ApplicationMarker>,
+    /// The `instance_id` field.
+    pub instance_id: crate::str::Str,
+    /// The `launch_id` field.
+    pub launch_id: crate::str::Str,
+    /// The `location` field.
+    pub location: crate::raw::RawValue,
+    /// The `users` field.
+    pub users: Vec<crate::id::Id<crate::id::marker::GenericMarker>>,
+}
+impl<'de> serde_core::Deserialize<'de> for EmbeddedActivityInstance {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "application_id" => 0u16,
+                "instance_id" => 1u16,
+                "launch_id" => 2u16,
+                "location" => 3u16,
+                "users" => 4u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = EmbeddedActivityInstance;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord EmbeddedActivityInstance object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<EmbeddedActivityInstance, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::ApplicationMarker>,
+                > = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<crate::raw::RawValue> = None;
+                let mut field_4: Option<
+                    Vec<crate::id::Id<crate::id::marker::GenericMarker>>,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(EmbeddedActivityInstance {
+                    application_id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "application_id",
+                        ))?,
+                    instance_id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "instance_id",
+                        ))?,
+                    launch_id: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "launch_id",
+                        ))?,
+                    location: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "location",
+                        ))?,
+                    users: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("users"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `InteractionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Interaction {
+    /// The `activity_instance_id` field.
+    pub activity_instance_id: Option<crate::str::Str>,
+    /// The `channel_id` field.
+    pub channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `guild_id` field.
+    pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::InteractionMarker>,
+    /// The `response_message_ephemeral` field.
+    pub response_message_ephemeral: Option<bool>,
+    /// The `response_message_id` field.
+    pub response_message_id: Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+    /// The `response_message_loading` field.
+    pub response_message_loading: Option<bool>,
+    /// The `type` field.
+    pub kind: crate::interaction::InteractionType,
+}
+impl<'de> serde_core::Deserialize<'de> for Interaction {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "activity_instance_id" => 0u16,
+                "channel_id" => 1u16,
+                "guild_id" => 2u16,
+                "id" => 3u16,
+                "response_message_ephemeral" => 4u16,
+                "response_message_id" => 5u16,
+                "response_message_loading" => 6u16,
+                "type" => 7u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = Interaction;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord Interaction object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Interaction, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_2: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_3: Option<
+                    crate::id::Id<crate::id::marker::InteractionMarker>,
+                > = None;
+                let mut field_4: Option<bool> = None;
+                let mut field_5: Option<
+                    crate::id::Id<crate::id::marker::MessageMarker>,
+                > = None;
+                let mut field_6: Option<bool> = None;
+                let mut field_7: Option<crate::interaction::InteractionType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
+                                >()?;
+                        }
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = map.next_value::<Option<bool>>()?,
+                        5u16 => {
+                            field_5 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+                                >()?;
+                        }
+                        6u16 => field_6 = map.next_value::<Option<bool>>()?,
+                        7u16 => field_7 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(Interaction {
+                    activity_instance_id: field_0,
+                    channel_id: field_1,
+                    guild_id: field_2,
+                    id: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    response_message_ephemeral: field_4,
+                    response_message_id: field_5,
+                    response_message_loading: field_6,
+                    kind: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `InteractionCallbackResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct InteractionCallback {
+    /// The `interaction` field.
+    pub interaction: crate::interaction::Interaction,
+    /// The `resource` field.
+    pub resource: Option<crate::raw::RawValue>,
+}
+impl<'de> serde_core::Deserialize<'de> for InteractionCallback {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "interaction" => 0u16,
+                "resource" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = InteractionCallback;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord InteractionCallback object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<InteractionCallback, A::Error> {
+                let mut field_0: Option<crate::interaction::Interaction> = None;
+                let mut field_1: Option<crate::raw::RawValue> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(InteractionCallback {
+                    interaction: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "interaction",
+                        ))?,
+                    resource: field_1,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `LaunchActivityInteractionCallbackResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct LaunchActivityInteractionCallback {
+    /// The `activity_instance` field.
+    pub activity_instance: crate::interaction::ActivityInstanceCallback,
+    /// The `type` field.
+    pub kind: crate::interaction::InteractionCallbackType,
+}
+impl<'de> serde_core::Deserialize<'de> for LaunchActivityInteractionCallback {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "activity_instance" => 0u16,
+                "type" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = LaunchActivityInteractionCallback;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord LaunchActivityInteractionCallback object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<LaunchActivityInteractionCallback, A::Error> {
+                let mut field_0: Option<crate::interaction::ActivityInstanceCallback> = None;
+                let mut field_1: Option<crate::interaction::InteractionCallbackType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(LaunchActivityInteractionCallback {
+                    activity_instance: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "activity_instance",
+                        ))?,
+                    kind: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ModalSubmitInteractionMetadataResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ModalSubmitInteractionMetadata {
+    /// The `authorizing_integration_owners` field.
+    pub authorizing_integration_owners: std::collections::BTreeMap<
+        crate::str::Str,
+        crate::id::Id<crate::id::marker::GenericMarker>,
+    >,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    /// The `original_response_message_id` field.
+    pub original_response_message_id: Option<
+        crate::id::Id<crate::id::marker::MessageMarker>,
+    >,
+    /// The `triggering_interaction_metadata` field.
+    pub triggering_interaction_metadata: crate::raw::RawValue,
+    /// The `type` field.
+    pub kind: crate::interaction::InteractionType,
+    /// The `user` field.
+    pub user: Option<crate::user::User>,
+}
+impl<'de> serde_core::Deserialize<'de> for ModalSubmitInteractionMetadata {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "authorizing_integration_owners" => 0u16,
+                "id" => 1u16,
+                "original_response_message_id" => 2u16,
+                "triggering_interaction_metadata" => 3u16,
+                "type" => 4u16,
+                "user" => 5u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ModalSubmitInteractionMetadata;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ModalSubmitInteractionMetadata object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ModalSubmitInteractionMetadata, A::Error> {
+                let mut field_0: Option<
+                    std::collections::BTreeMap<
+                        crate::str::Str,
+                        crate::id::Id<crate::id::marker::GenericMarker>,
+                    >,
+                > = None;
+                let mut field_1: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_2: Option<
+                    crate::id::Id<crate::id::marker::MessageMarker>,
+                > = None;
+                let mut field_3: Option<crate::raw::RawValue> = None;
+                let mut field_4: Option<crate::interaction::InteractionType> = None;
+                let mut field_5: Option<crate::user::User> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+                                >()?;
+                        }
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = map.next_value::<Option<crate::user::User>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ModalSubmitInteractionMetadata {
+                    authorizing_integration_owners: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "authorizing_integration_owners",
+                        ))?,
+                    id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    original_response_message_id: field_2,
+                    triggering_interaction_metadata: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "triggering_interaction_metadata",
+                        ))?,
+                    kind: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    user: field_5,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ResolvedObjectsResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ResolvedObjects {
+    /// The `channels` field.
+    pub channels: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::raw::RawValue>,
+    >,
+    /// The `members` field.
+    pub members: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::guild::BasicGuildMember>,
+    >,
+    /// The `roles` field.
+    pub roles: Option<
+        std::collections::BTreeMap<crate::str::Str, crate::guild::GuildRole>,
+    >,
+    /// The `users` field.
+    pub users: Option<std::collections::BTreeMap<crate::str::Str, crate::user::User>>,
+}
+impl<'de> serde_core::Deserialize<'de> for ResolvedObjects {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "channels" => 0u16,
+                "members" => 1u16,
+                "roles" => 2u16,
+                "users" => 3u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ResolvedObjects;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ResolvedObjects object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ResolvedObjects, A::Error> {
+                let mut field_0: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::raw::RawValue>,
+                > = None;
+                let mut field_1: Option<
+                    std::collections::BTreeMap<
+                        crate::str::Str,
+                        crate::guild::BasicGuildMember,
+                    >,
+                > = None;
+                let mut field_2: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::guild::GuildRole>,
+                > = None;
+                let mut field_3: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::user::User>,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<
+                                            crate::str::Str,
+                                            crate::raw::RawValue,
+                                        >,
+                                    >,
+                                >()?;
+                        }
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<
+                                            crate::str::Str,
+                                            crate::guild::BasicGuildMember,
+                                        >,
+                                    >,
+                                >()?;
+                        }
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<
+                                            crate::str::Str,
+                                            crate::guild::GuildRole,
+                                        >,
+                                    >,
+                                >()?;
+                        }
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<
+                                            crate::str::Str,
+                                            crate::user::User,
+                                        >,
+                                    >,
+                                >()?;
+                        }
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ResolvedObjects {
+                    channels: field_0,
+                    members: field_1,
+                    roles: field_2,
+                    users: field_3,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `UpdateMessageInteractionCallbackResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct UpdateMessageInteractionCallback {
+    /// The `message` field.
+    pub message: crate::message::Message,
+    /// The `type` field.
+    pub kind: crate::interaction::InteractionCallbackType,
+}
+impl<'de> serde_core::Deserialize<'de> for UpdateMessageInteractionCallback {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "message" => 0u16,
+                "type" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = UpdateMessageInteractionCallback;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord UpdateMessageInteractionCallback object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<UpdateMessageInteractionCallback, A::Error> {
+                let mut field_0: Option<crate::message::Message> = None;
+                let mut field_1: Option<crate::interaction::InteractionCallbackType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(UpdateMessageInteractionCallback {
+                    message: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("message"))?,
+                    kind: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}

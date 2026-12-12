@@ -401,3 +401,1602 @@ impl<'de> serde_core::Deserialize<'de> for TextInputStyleType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+/// Discord's `ActionRowComponentResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ActionRowComponent {
+    /// The `components` field.
+    pub components: Vec<crate::raw::RawValue>,
+    /// The `id` field.
+    pub id: i64,
+    /// The `type` field.
+    pub kind: crate::component::MessageComponentType,
+}
+impl<'de> serde_core::Deserialize<'de> for ActionRowComponent {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "components" => 0u16,
+                "id" => 1u16,
+                "type" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ActionRowComponent;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ActionRowComponent object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ActionRowComponent, A::Error> {
+                let mut field_0: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_1: Option<i64> = None;
+                let mut field_2: Option<crate::component::MessageComponentType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ActionRowComponent {
+                    components: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "components",
+                        ))?,
+                    id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    kind: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ButtonComponentResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ButtonComponent {
+    /// The `custom_id` field.
+    pub custom_id: Option<crate::str::Str>,
+    /// The `disabled` field.
+    pub disabled: Option<bool>,
+    /// The `emoji` field.
+    pub emoji: Option<crate::component::ComponentEmoji>,
+    /// The `id` field.
+    pub id: i64,
+    /// The `label` field.
+    pub label: Option<crate::str::Str>,
+    /// The `sku_id` field.
+    pub sku_id: Option<crate::id::Id<crate::id::marker::SkuMarker>>,
+    /// The `style` field.
+    pub style: crate::component::ButtonStyleType,
+    /// The `type` field.
+    pub kind: crate::component::MessageComponentType,
+    /// The `url` field.
+    pub url: Option<crate::str::Str>,
+}
+impl<'de> serde_core::Deserialize<'de> for ButtonComponent {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "custom_id" => 0u16,
+                "disabled" => 1u16,
+                "emoji" => 2u16,
+                "id" => 3u16,
+                "label" => 4u16,
+                "sku_id" => 5u16,
+                "style" => 6u16,
+                "type" => 7u16,
+                "url" => 8u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ButtonComponent;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ButtonComponent object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ButtonComponent, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<bool> = None;
+                let mut field_2: Option<crate::component::ComponentEmoji> = None;
+                let mut field_3: Option<i64> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<crate::id::Id<crate::id::marker::SkuMarker>> = None;
+                let mut field_6: Option<crate::component::ButtonStyleType> = None;
+                let mut field_7: Option<crate::component::MessageComponentType> = None;
+                let mut field_8: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
+                        1u16 => field_1 = map.next_value::<Option<bool>>()?,
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<Option<crate::component::ComponentEmoji>>()?;
+                        }
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
+                        5u16 => {
+                            field_5 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::SkuMarker>>,
+                                >()?;
+                        }
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = map.next_value::<Option<crate::str::Str>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ButtonComponent {
+                    custom_id: field_0,
+                    disabled: field_1,
+                    emoji: field_2,
+                    id: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    label: field_4,
+                    sku_id: field_5,
+                    style: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field("style"))?,
+                    kind: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    url: field_8,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ComponentEmojiResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ComponentEmoji {
+    /// The `animated` field.
+    pub animated: Option<bool>,
+    /// The `id` field.
+    pub id: Option<crate::id::Id<crate::id::marker::EmojiMarker>>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+}
+impl<'de> serde_core::Deserialize<'de> for ComponentEmoji {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "animated" => 0u16,
+                "id" => 1u16,
+                "name" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ComponentEmoji;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ComponentEmoji object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ComponentEmoji, A::Error> {
+                let mut field_0: Option<bool> = None;
+                let mut field_1: Option<crate::id::Id<crate::id::marker::EmojiMarker>> = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<bool>>()?,
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::EmojiMarker>>,
+                                >()?;
+                        }
+                        2u16 => field_2 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ComponentEmoji {
+                    animated: field_0,
+                    id: field_1,
+                    name: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ContainerComponentResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ContainerComponent {
+    /// The `accent_color` field.
+    pub accent_color: Option<i64>,
+    /// The `components` field.
+    pub components: Vec<crate::raw::RawValue>,
+    /// The `id` field.
+    pub id: i64,
+    /// The `spoiler` field.
+    pub spoiler: bool,
+    /// The `type` field.
+    pub kind: crate::component::MessageComponentType,
+}
+impl<'de> serde_core::Deserialize<'de> for ContainerComponent {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "accent_color" => 0u16,
+                "components" => 1u16,
+                "id" => 2u16,
+                "spoiler" => 3u16,
+                "type" => 4u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ContainerComponent;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ContainerComponent object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ContainerComponent, A::Error> {
+                let mut field_0: Option<i64> = None;
+                let mut field_1: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_2: Option<i64> = None;
+                let mut field_3: Option<bool> = None;
+                let mut field_4: Option<crate::component::MessageComponentType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<i64>>()?,
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ContainerComponent {
+                    accent_color: field_0,
+                    components: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "components",
+                        ))?,
+                    id: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    spoiler: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("spoiler"))?,
+                    kind: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `FileComponentResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct FileComponent {
+    /// The `file` field.
+    pub file: crate::component::UnfurledMedia,
+    /// The `id` field.
+    pub id: i64,
+    /// The `name` field.
+    pub name: Option<crate::str::Str>,
+    /// The `size` field.
+    pub size: Option<i64>,
+    /// The `spoiler` field.
+    pub spoiler: bool,
+    /// The `type` field.
+    pub kind: crate::component::MessageComponentType,
+}
+impl<'de> serde_core::Deserialize<'de> for FileComponent {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "file" => 0u16,
+                "id" => 1u16,
+                "name" => 2u16,
+                "size" => 3u16,
+                "spoiler" => 4u16,
+                "type" => 5u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = FileComponent;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord FileComponent object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<FileComponent, A::Error> {
+                let mut field_0: Option<crate::component::UnfurledMedia> = None;
+                let mut field_1: Option<i64> = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<i64> = None;
+                let mut field_4: Option<bool> = None;
+                let mut field_5: Option<crate::component::MessageComponentType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => field_3 = map.next_value::<Option<i64>>()?,
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(FileComponent {
+                    file: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("file"))?,
+                    id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_2,
+                    size: field_3,
+                    spoiler: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("spoiler"))?,
+                    kind: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `MediaGalleryComponentResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct MediaGalleryComponent {
+    /// The `id` field.
+    pub id: i64,
+    /// The `items` field.
+    pub items: Vec<crate::component::MediaGalleryItem>,
+    /// The `type` field.
+    pub kind: crate::component::MessageComponentType,
+}
+impl<'de> serde_core::Deserialize<'de> for MediaGalleryComponent {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "id" => 0u16,
+                "items" => 1u16,
+                "type" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = MediaGalleryComponent;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord MediaGalleryComponent object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<MediaGalleryComponent, A::Error> {
+                let mut field_0: Option<i64> = None;
+                let mut field_1: Option<Vec<crate::component::MediaGalleryItem>> = None;
+                let mut field_2: Option<crate::component::MessageComponentType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(MediaGalleryComponent {
+                    id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    items: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("items"))?,
+                    kind: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `MediaGalleryItemResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct MediaGalleryItem {
+    /// The `description` field.
+    pub description: Option<crate::str::Str>,
+    /// The `media` field.
+    pub media: crate::component::UnfurledMedia,
+    /// The `spoiler` field.
+    pub spoiler: bool,
+}
+impl<'de> serde_core::Deserialize<'de> for MediaGalleryItem {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "description" => 0u16,
+                "media" => 1u16,
+                "spoiler" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = MediaGalleryItem;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord MediaGalleryItem object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<MediaGalleryItem, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<crate::component::UnfurledMedia> = None;
+                let mut field_2: Option<bool> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(MediaGalleryItem {
+                    description: field_0,
+                    media: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("media"))?,
+                    spoiler: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("spoiler"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `MentionableSelectComponentResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct MentionableSelectComponent {
+    /// The `custom_id` field.
+    pub custom_id: crate::str::Str,
+    /// The `default_values` field.
+    pub default_values: Option<Vec<crate::raw::RawValue>>,
+    /// The `disabled` field.
+    pub disabled: Option<bool>,
+    /// The `id` field.
+    pub id: i64,
+    /// The `max_values` field.
+    pub max_values: i64,
+    /// The `min_values` field.
+    pub min_values: i64,
+    /// The `placeholder` field.
+    pub placeholder: Option<crate::str::Str>,
+    /// The `type` field.
+    pub kind: crate::component::MessageComponentType,
+}
+impl<'de> serde_core::Deserialize<'de> for MentionableSelectComponent {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "custom_id" => 0u16,
+                "default_values" => 1u16,
+                "disabled" => 2u16,
+                "id" => 3u16,
+                "max_values" => 4u16,
+                "min_values" => 5u16,
+                "placeholder" => 6u16,
+                "type" => 7u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = MentionableSelectComponent;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord MentionableSelectComponent object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<MentionableSelectComponent, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_2: Option<bool> = None;
+                let mut field_3: Option<i64> = None;
+                let mut field_4: Option<i64> = None;
+                let mut field_5: Option<i64> = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<crate::component::MessageComponentType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<Option<Vec<crate::raw::RawValue>>>()?;
+                        }
+                        2u16 => field_2 = map.next_value::<Option<bool>>()?,
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = map.next_value::<Option<crate::str::Str>>()?,
+                        7u16 => field_7 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(MentionableSelectComponent {
+                    custom_id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "custom_id",
+                        ))?,
+                    default_values: field_1,
+                    disabled: field_2,
+                    id: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    max_values: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "max_values",
+                        ))?,
+                    min_values: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "min_values",
+                        ))?,
+                    placeholder: field_6,
+                    kind: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `MessageComponentInteractionMetadataResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct MessageComponentInteractionMetadata {
+    /// The `authorizing_integration_owners` field.
+    pub authorizing_integration_owners: std::collections::BTreeMap<
+        crate::str::Str,
+        crate::id::Id<crate::id::marker::GenericMarker>,
+    >,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    /// The `interacted_message_id` field.
+    pub interacted_message_id: crate::id::Id<crate::id::marker::MessageMarker>,
+    /// The `original_response_message_id` field.
+    pub original_response_message_id: Option<
+        crate::id::Id<crate::id::marker::MessageMarker>,
+    >,
+    /// The `type` field.
+    pub kind: crate::interaction::InteractionType,
+    /// The `user` field.
+    pub user: Option<crate::user::User>,
+}
+impl<'de> serde_core::Deserialize<'de> for MessageComponentInteractionMetadata {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "authorizing_integration_owners" => 0u16,
+                "id" => 1u16,
+                "interacted_message_id" => 2u16,
+                "original_response_message_id" => 3u16,
+                "type" => 4u16,
+                "user" => 5u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = MessageComponentInteractionMetadata;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord MessageComponentInteractionMetadata object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<MessageComponentInteractionMetadata, A::Error> {
+                let mut field_0: Option<
+                    std::collections::BTreeMap<
+                        crate::str::Str,
+                        crate::id::Id<crate::id::marker::GenericMarker>,
+                    >,
+                > = None;
+                let mut field_1: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_2: Option<
+                    crate::id::Id<crate::id::marker::MessageMarker>,
+                > = None;
+                let mut field_3: Option<
+                    crate::id::Id<crate::id::marker::MessageMarker>,
+                > = None;
+                let mut field_4: Option<crate::interaction::InteractionType> = None;
+                let mut field_5: Option<crate::user::User> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+                                >()?;
+                        }
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = map.next_value::<Option<crate::user::User>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(MessageComponentInteractionMetadata {
+                    authorizing_integration_owners: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "authorizing_integration_owners",
+                        ))?,
+                    id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    interacted_message_id: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "interacted_message_id",
+                        ))?,
+                    original_response_message_id: field_3,
+                    kind: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    user: field_5,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `RoleSelectComponentResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct RoleSelectComponent {
+    /// The `custom_id` field.
+    pub custom_id: crate::str::Str,
+    /// The `default_values` field.
+    pub default_values: Option<Vec<crate::component::RoleSelectDefaultValue>>,
+    /// The `disabled` field.
+    pub disabled: Option<bool>,
+    /// The `id` field.
+    pub id: i64,
+    /// The `max_values` field.
+    pub max_values: i64,
+    /// The `min_values` field.
+    pub min_values: i64,
+    /// The `placeholder` field.
+    pub placeholder: Option<crate::str::Str>,
+    /// The `type` field.
+    pub kind: crate::component::MessageComponentType,
+}
+impl<'de> serde_core::Deserialize<'de> for RoleSelectComponent {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "custom_id" => 0u16,
+                "default_values" => 1u16,
+                "disabled" => 2u16,
+                "id" => 3u16,
+                "max_values" => 4u16,
+                "min_values" => 5u16,
+                "placeholder" => 6u16,
+                "type" => 7u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = RoleSelectComponent;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord RoleSelectComponent object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<RoleSelectComponent, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<Vec<crate::component::RoleSelectDefaultValue>> = None;
+                let mut field_2: Option<bool> = None;
+                let mut field_3: Option<i64> = None;
+                let mut field_4: Option<i64> = None;
+                let mut field_5: Option<i64> = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<crate::component::MessageComponentType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<Vec<crate::component::RoleSelectDefaultValue>>,
+                                >()?;
+                        }
+                        2u16 => field_2 = map.next_value::<Option<bool>>()?,
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = map.next_value::<Option<crate::str::Str>>()?,
+                        7u16 => field_7 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(RoleSelectComponent {
+                    custom_id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "custom_id",
+                        ))?,
+                    default_values: field_1,
+                    disabled: field_2,
+                    id: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    max_values: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "max_values",
+                        ))?,
+                    min_values: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "min_values",
+                        ))?,
+                    placeholder: field_6,
+                    kind: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `RoleSelectDefaultValueResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct RoleSelectDefaultValue {
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    /// The `type` field.
+    pub kind: crate::component::SnowflakeSelectDefaultValueType,
+}
+impl<'de> serde_core::Deserialize<'de> for RoleSelectDefaultValue {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "id" => 0u16,
+                "type" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = RoleSelectDefaultValue;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord RoleSelectDefaultValue object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<RoleSelectDefaultValue, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_1: Option<
+                    crate::component::SnowflakeSelectDefaultValueType,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(RoleSelectDefaultValue {
+                    id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    kind: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `SectionComponentResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct SectionComponent {
+    /// The `accessory` field.
+    pub accessory: crate::raw::RawValue,
+    /// The `components` field.
+    pub components: Vec<crate::component::TextDisplayComponent>,
+    /// The `id` field.
+    pub id: i64,
+    /// The `type` field.
+    pub kind: crate::component::MessageComponentType,
+}
+impl<'de> serde_core::Deserialize<'de> for SectionComponent {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "accessory" => 0u16,
+                "components" => 1u16,
+                "id" => 2u16,
+                "type" => 3u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = SectionComponent;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord SectionComponent object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<SectionComponent, A::Error> {
+                let mut field_0: Option<crate::raw::RawValue> = None;
+                let mut field_1: Option<Vec<crate::component::TextDisplayComponent>> = None;
+                let mut field_2: Option<i64> = None;
+                let mut field_3: Option<crate::component::MessageComponentType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(SectionComponent {
+                    accessory: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "accessory",
+                        ))?,
+                    components: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "components",
+                        ))?,
+                    id: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    kind: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `SeparatorComponentResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct SeparatorComponent {
+    /// The `divider` field.
+    pub divider: bool,
+    /// The `id` field.
+    pub id: i64,
+    /// The `spacing` field.
+    pub spacing: crate::component::MessageComponentSeparatorSpacingSize,
+    /// The `type` field.
+    pub kind: crate::component::MessageComponentType,
+}
+impl<'de> serde_core::Deserialize<'de> for SeparatorComponent {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "divider" => 0u16,
+                "id" => 1u16,
+                "spacing" => 2u16,
+                "type" => 3u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = SeparatorComponent;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord SeparatorComponent object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<SeparatorComponent, A::Error> {
+                let mut field_0: Option<bool> = None;
+                let mut field_1: Option<i64> = None;
+                let mut field_2: Option<
+                    crate::component::MessageComponentSeparatorSpacingSize,
+                > = None;
+                let mut field_3: Option<crate::component::MessageComponentType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(SeparatorComponent {
+                    divider: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("divider"))?,
+                    id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    spacing: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("spacing"))?,
+                    kind: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `StringSelectComponentResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct StringSelectComponent {
+    /// The `custom_id` field.
+    pub custom_id: crate::str::Str,
+    /// The `disabled` field.
+    pub disabled: Option<bool>,
+    /// The `id` field.
+    pub id: i64,
+    /// The `max_values` field.
+    pub max_values: i64,
+    /// The `min_values` field.
+    pub min_values: i64,
+    /// The `options` field.
+    pub options: Vec<crate::component::StringSelectOption>,
+    /// The `placeholder` field.
+    pub placeholder: Option<crate::str::Str>,
+    /// The `type` field.
+    pub kind: crate::component::MessageComponentType,
+}
+impl<'de> serde_core::Deserialize<'de> for StringSelectComponent {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "custom_id" => 0u16,
+                "disabled" => 1u16,
+                "id" => 2u16,
+                "max_values" => 3u16,
+                "min_values" => 4u16,
+                "options" => 5u16,
+                "placeholder" => 6u16,
+                "type" => 7u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = StringSelectComponent;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord StringSelectComponent object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<StringSelectComponent, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<bool> = None;
+                let mut field_2: Option<i64> = None;
+                let mut field_3: Option<i64> = None;
+                let mut field_4: Option<i64> = None;
+                let mut field_5: Option<Vec<crate::component::StringSelectOption>> = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<crate::component::MessageComponentType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = map.next_value::<Option<bool>>()?,
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = map.next_value::<Option<crate::str::Str>>()?,
+                        7u16 => field_7 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(StringSelectComponent {
+                    custom_id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "custom_id",
+                        ))?,
+                    disabled: field_1,
+                    id: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    max_values: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "max_values",
+                        ))?,
+                    min_values: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "min_values",
+                        ))?,
+                    options: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("options"))?,
+                    placeholder: field_6,
+                    kind: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `StringSelectOptionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct StringSelectOption {
+    /// The `default` field.
+    pub default: Option<bool>,
+    /// The `description` field.
+    pub description: Option<crate::str::Str>,
+    /// The `emoji` field.
+    pub emoji: Option<crate::component::ComponentEmoji>,
+    /// The `label` field.
+    pub label: crate::str::Str,
+    /// The `value` field.
+    pub value: crate::str::Str,
+}
+impl<'de> serde_core::Deserialize<'de> for StringSelectOption {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "default" => 0u16,
+                "description" => 1u16,
+                "emoji" => 2u16,
+                "label" => 3u16,
+                "value" => 4u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = StringSelectOption;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord StringSelectOption object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<StringSelectOption, A::Error> {
+                let mut field_0: Option<bool> = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                let mut field_2: Option<crate::component::ComponentEmoji> = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<bool>>()?,
+                        1u16 => field_1 = map.next_value::<Option<crate::str::Str>>()?,
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<Option<crate::component::ComponentEmoji>>()?;
+                        }
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(StringSelectOption {
+                    default: field_0,
+                    description: field_1,
+                    emoji: field_2,
+                    label: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("label"))?,
+                    value: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("value"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `TextDisplayComponentResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct TextDisplayComponent {
+    /// The `content` field.
+    pub content: crate::str::Str,
+    /// The `id` field.
+    pub id: i64,
+    /// The `type` field.
+    pub kind: crate::component::MessageComponentType,
+}
+impl<'de> serde_core::Deserialize<'de> for TextDisplayComponent {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "content" => 0u16,
+                "id" => 1u16,
+                "type" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = TextDisplayComponent;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord TextDisplayComponent object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<TextDisplayComponent, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<i64> = None;
+                let mut field_2: Option<crate::component::MessageComponentType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(TextDisplayComponent {
+                    content: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("content"))?,
+                    id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    kind: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `TextInputComponentResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct TextInputComponent {
+    /// The `custom_id` field.
+    pub custom_id: crate::str::Str,
+    /// The `id` field.
+    pub id: i64,
+    /// The `label` field.
+    pub label: Option<crate::str::Str>,
+    /// The `max_length` field.
+    pub max_length: Option<i64>,
+    /// The `min_length` field.
+    pub min_length: Option<i64>,
+    /// The `placeholder` field.
+    pub placeholder: Option<crate::str::Str>,
+    /// The `required` field.
+    pub required: Option<bool>,
+    /// The `style` field.
+    pub style: crate::component::TextInputStyleType,
+    /// The `type` field.
+    pub kind: crate::component::MessageComponentType,
+    /// The `value` field.
+    pub value: Option<crate::str::Str>,
+}
+impl<'de> serde_core::Deserialize<'de> for TextInputComponent {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "custom_id" => 0u16,
+                "id" => 1u16,
+                "label" => 2u16,
+                "max_length" => 3u16,
+                "min_length" => 4u16,
+                "placeholder" => 5u16,
+                "required" => 6u16,
+                "style" => 7u16,
+                "type" => 8u16,
+                "value" => 9u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = TextInputComponent;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord TextInputComponent object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<TextInputComponent, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<i64> = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<i64> = None;
+                let mut field_4: Option<i64> = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<bool> = None;
+                let mut field_7: Option<crate::component::TextInputStyleType> = None;
+                let mut field_8: Option<crate::component::MessageComponentType> = None;
+                let mut field_9: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => field_3 = map.next_value::<Option<i64>>()?,
+                        4u16 => field_4 = map.next_value::<Option<i64>>()?,
+                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
+                        6u16 => field_6 = map.next_value::<Option<bool>>()?,
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => field_9 = map.next_value::<Option<crate::str::Str>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(TextInputComponent {
+                    custom_id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "custom_id",
+                        ))?,
+                    id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    label: field_2,
+                    max_length: field_3,
+                    min_length: field_4,
+                    placeholder: field_5,
+                    required: field_6,
+                    style: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("style"))?,
+                    kind: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    value: field_9,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `TextInputFormFieldResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct TextInputFormField {
+    /// The `description` field.
+    pub description: Option<crate::str::Str>,
+    /// The `field_type` field.
+    pub field_type: crate::guild::GuildMemberVerificationFormFieldType,
+    /// The `label` field.
+    pub label: Option<crate::str::Str>,
+    /// The `placeholder` field.
+    pub placeholder: Option<crate::str::Str>,
+    /// The `required` field.
+    pub required: Option<bool>,
+    /// The `response` field.
+    pub response: Option<crate::str::Str>,
+}
+impl<'de> serde_core::Deserialize<'de> for TextInputFormField {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "description" => 0u16,
+                "field_type" => 1u16,
+                "label" => 2u16,
+                "placeholder" => 3u16,
+                "required" => 4u16,
+                "response" => 5u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = TextInputFormField;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord TextInputFormField object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<TextInputFormField, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<
+                    crate::guild::GuildMemberVerificationFormFieldType,
+                > = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<bool> = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => field_3 = map.next_value::<Option<crate::str::Str>>()?,
+                        4u16 => field_4 = map.next_value::<Option<bool>>()?,
+                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(TextInputFormField {
+                    description: field_0,
+                    field_type: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "field_type",
+                        ))?,
+                    label: field_2,
+                    placeholder: field_3,
+                    required: field_4,
+                    response: field_5,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ThumbnailComponentResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ThumbnailComponent {
+    /// The `description` field.
+    pub description: Option<crate::str::Str>,
+    /// The `id` field.
+    pub id: i64,
+    /// The `media` field.
+    pub media: crate::component::UnfurledMedia,
+    /// The `spoiler` field.
+    pub spoiler: bool,
+    /// The `type` field.
+    pub kind: crate::component::MessageComponentType,
+}
+impl<'de> serde_core::Deserialize<'de> for ThumbnailComponent {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "description" => 0u16,
+                "id" => 1u16,
+                "media" => 2u16,
+                "spoiler" => 3u16,
+                "type" => 4u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ThumbnailComponent;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ThumbnailComponent object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ThumbnailComponent, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<i64> = None;
+                let mut field_2: Option<crate::component::UnfurledMedia> = None;
+                let mut field_3: Option<bool> = None;
+                let mut field_4: Option<crate::component::MessageComponentType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ThumbnailComponent {
+                    description: field_0,
+                    id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    media: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("media"))?,
+                    spoiler: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("spoiler"))?,
+                    kind: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `UnfurledMediaResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct UnfurledMedia {
+    /// The `attachment_id` field.
+    pub attachment_id: Option<crate::id::Id<crate::id::marker::AttachmentMarker>>,
+    /// The `content_scan_metadata` field.
+    pub content_scan_metadata: Option<crate::message::ContentScanMetadata>,
+    /// The `content_type` field.
+    pub content_type: Option<crate::str::Str>,
+    /// The `flags` field.
+    pub flags: Option<i64>,
+    /// The `height` field.
+    pub height: Option<i64>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::GenericMarker>,
+    /// The `placeholder` field.
+    pub placeholder: Option<crate::str::Str>,
+    /// The `placeholder_version` field.
+    pub placeholder_version: Option<i64>,
+    /// The `proxy_url` field.
+    pub proxy_url: Option<crate::str::Str>,
+    /// The `url` field.
+    pub url: crate::str::Str,
+    /// The `width` field.
+    pub width: Option<i64>,
+}
+impl<'de> serde_core::Deserialize<'de> for UnfurledMedia {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "attachment_id" => 0u16,
+                "content_scan_metadata" => 1u16,
+                "content_type" => 2u16,
+                "flags" => 3u16,
+                "height" => 4u16,
+                "id" => 5u16,
+                "placeholder" => 6u16,
+                "placeholder_version" => 7u16,
+                "proxy_url" => 8u16,
+                "url" => 9u16,
+                "width" => 10u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = UnfurledMedia;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord UnfurledMedia object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<UnfurledMedia, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::AttachmentMarker>,
+                > = None;
+                let mut field_1: Option<crate::message::ContentScanMetadata> = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<i64> = None;
+                let mut field_4: Option<i64> = None;
+                let mut field_5: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<i64> = None;
+                let mut field_8: Option<crate::str::Str> = None;
+                let mut field_9: Option<crate::str::Str> = None;
+                let mut field_10: Option<i64> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::AttachmentMarker>>,
+                                >()?;
+                        }
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<crate::message::ContentScanMetadata>,
+                                >()?;
+                        }
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => field_3 = map.next_value::<Option<i64>>()?,
+                        4u16 => field_4 = map.next_value::<Option<i64>>()?,
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = map.next_value::<Option<crate::str::Str>>()?,
+                        7u16 => field_7 = map.next_value::<Option<i64>>()?,
+                        8u16 => field_8 = map.next_value::<Option<crate::str::Str>>()?,
+                        9u16 => field_9 = Some(map.next_value()?),
+                        10u16 => field_10 = map.next_value::<Option<i64>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(UnfurledMedia {
+                    attachment_id: field_0,
+                    content_scan_metadata: field_1,
+                    content_type: field_2,
+                    flags: field_3,
+                    height: field_4,
+                    id: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    placeholder: field_6,
+                    placeholder_version: field_7,
+                    proxy_url: field_8,
+                    url: field_9
+                        .ok_or_else(|| serde_core::de::Error::missing_field("url"))?,
+                    width: field_10,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}

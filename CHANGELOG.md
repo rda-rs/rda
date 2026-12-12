@@ -36,3 +36,11 @@ All crates in the workspace share one version and one changelog.
   `Unknown` variant holding an opaque `UnknownValue`, so values added by
   Discord later never fail to parse. `ChannelType::GuildMedia`, missing from
   the schema, is included.
+- `rda-model`: 250 response objects from Discord's API schema (`User`,
+  `GuildRole`, `Message`, ...), with typed IDs (`UserId`, `GuildId`, ...),
+  timestamps, image hashes and permissions. Unknown fields are skipped, absent
+  or `null` optional fields are `None`, and a missing required field is an
+  error naming it. Fields with several possible shapes are `RawValue` for now.
+- `rda-model`: `RawValue`, an owned JSON value for data the model does not
+  type, and ID kinds for attachments, commands, entitlements, lobbies, SKUs,
+  subscriptions, tags and more.

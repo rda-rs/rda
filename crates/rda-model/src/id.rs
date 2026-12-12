@@ -297,22 +297,50 @@ pub mod marker {
         ApplicationMarker;
         /// A file attached to a message.
         AttachmentMarker;
+        /// An audit log entry.
+        AuditLogEntryMarker;
+        /// An auto moderation rule.
+        AutoModerationRuleMarker;
         /// A channel, including threads and DMs.
         ChannelMarker;
         /// An application command.
         CommandMarker;
         /// A custom emoji.
         EmojiMarker;
+        /// An entitlement (something a user or guild owns).
+        EntitlementMarker;
         /// An ID of no particular kind, for values whose kind depends on context.
         GenericMarker;
         /// A guild (server).
         GuildMarker;
+        /// A guild integration.
+        IntegrationMarker;
         /// An interaction.
         InteractionMarker;
+        /// A lobby.
+        LobbyMarker;
         /// A message.
         MessageMarker;
         /// A role.
         RoleMarker;
+        /// A guild scheduled event.
+        ScheduledEventMarker;
+        /// A SKU (a purchasable item).
+        SkuMarker;
+        /// A soundboard sound.
+        SoundboardSoundMarker;
+        /// A stage instance.
+        StageInstanceMarker;
+        /// A sticker.
+        StickerMarker;
+        /// A sticker pack.
+        StickerPackMarker;
+        /// A subscription.
+        SubscriptionMarker;
+        /// A forum or media channel tag.
+        TagMarker;
+        /// A developer team.
+        TeamMarker;
         /// A user.
         UserMarker;
         /// A webhook.
@@ -326,22 +354,50 @@ use marker::*;
 pub type ApplicationId = Id<ApplicationMarker>;
 /// The ID of a message attachment.
 pub type AttachmentId = Id<AttachmentMarker>;
+/// The ID of an audit log entry.
+pub type AuditLogEntryId = Id<AuditLogEntryMarker>;
+/// The ID of an auto moderation rule.
+pub type AutoModerationRuleId = Id<AutoModerationRuleMarker>;
 /// The ID of a channel or thread.
 pub type ChannelId = Id<ChannelMarker>;
 /// The ID of an application command.
 pub type CommandId = Id<CommandMarker>;
 /// The ID of a custom emoji.
 pub type EmojiId = Id<EmojiMarker>;
+/// The ID of an entitlement.
+pub type EntitlementId = Id<EntitlementMarker>;
 /// An ID whose kind depends on context.
 pub type GenericId = Id<GenericMarker>;
 /// The ID of a guild.
 pub type GuildId = Id<GuildMarker>;
+/// The ID of a guild integration.
+pub type IntegrationId = Id<IntegrationMarker>;
 /// The ID of an interaction.
 pub type InteractionId = Id<InteractionMarker>;
+/// The ID of a lobby.
+pub type LobbyId = Id<LobbyMarker>;
 /// The ID of a message.
 pub type MessageId = Id<MessageMarker>;
 /// The ID of a role.
 pub type RoleId = Id<RoleMarker>;
+/// The ID of a guild scheduled event.
+pub type ScheduledEventId = Id<ScheduledEventMarker>;
+/// The ID of a SKU.
+pub type SkuId = Id<SkuMarker>;
+/// The ID of a soundboard sound.
+pub type SoundboardSoundId = Id<SoundboardSoundMarker>;
+/// The ID of a stage instance.
+pub type StageInstanceId = Id<StageInstanceMarker>;
+/// The ID of a sticker.
+pub type StickerId = Id<StickerMarker>;
+/// The ID of a sticker pack.
+pub type StickerPackId = Id<StickerPackMarker>;
+/// The ID of a subscription.
+pub type SubscriptionId = Id<SubscriptionMarker>;
+/// The ID of a forum or media channel tag.
+pub type TagId = Id<TagMarker>;
+/// The ID of a developer team.
+pub type TeamId = Id<TeamMarker>;
 /// The ID of a user.
 pub type UserId = Id<UserMarker>;
 /// The ID of a webhook.

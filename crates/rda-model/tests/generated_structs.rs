@@ -1,0 +1,75 @@
+//! Parsing of generated response structs, against payload shapes from
+//! Discord's docs (developers/resources/user.mdx and guild.mdx).
+
+use rda_model::guild::GuildRole;
+use rda_model::id::UserId;
+use rda_model::permissions::Permissions;
+use rda_model::user::User;
+
+const USER: &str = r#"{
+    "id": "123456789012345678",
+    "username": "example",
+    "global_name": null,
+    "discriminator": "0",
+    "avatar": "a_0123456789abcdef0123456789abcdef",
+    "flags": 64,
+    "public_flags": 64,
+    "accent_color": 16711680,
+    "avatar_decoration_data": {
+        "sku_id": "223456789012345678",
+        "asset": "a_fedcba9876543210fedcba9876543210"
+    },
+    "some_future_field": {"nested": [1, 2, 3]}
+}"#;
+
+#[test]
+fn user_parses_with_typed_fields() {
+    let user: User = serde_json::from_str(USER).unwrap();
+    assert_eq!(user.id, UserId::new(123_456_789_012_345_678).unwrap());
+    assert_eq!(&*user.username, "example");
+    assert_eq!(user.global_name, None);
+    assert!(user.avatar.as_ref().is_some_and(|hash| hash.is_animated()));
+    assert_eq!(user.accent_color, Some(16_711_680));
+    assert_eq!(user.bot, None);
+    let decoration = user.avatar_decoration_data.unwrap();
+    assert_eq!(
+        decoration.sku_id.map(|id| id.get()),
+        Some(223_456_789_012_345_678)
+    );
+}
+
+#[test]
+fn missing_required_field_is_named() {
+    let error = serde_json::from_str::<User>(r#"{"id": "1", "username": "x"}"#).unwrap_err();
+    assert!(error.to_string().contains("missing field"), "{error}");
+}
+
+#[test]
+fn wrong_shape_is_an_error() {
+    assert!(serde_json::from_str::<User>("[]").is_err());
+    assert!(serde_json::from_str::<User>(r#"{"id": true}"#).is_err());
+}
+
+#[test]
+fn role_permissions_parse_from_a_string() {
+    let role: GuildRole = serde_json::from_str(
+        r#"{
+            "id": "41771983423143936",
+            "name": "WE DEM BOYZZ!!!!!!",
+            "description": null,
+            "color": 3447003,
+            "colors": {"primary_color": 3447003, "secondary_color": null, "tertiary_color": null},
+            "hoist": true,
+            "icon": null,
+            "unicode_emoji": null,
+            "position": 1,
+            "permissions": "66321471",
+            "managed": false,
+            "mentionable": false,
+            "flags": 0
+        }"#,
+    )
+    .unwrap();
+    assert_eq!(role.id.get(), 41_771_983_423_143_936);
+    assert!(role.permissions.contains(Permissions::ADMINISTRATOR));
+}

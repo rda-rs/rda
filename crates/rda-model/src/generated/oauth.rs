@@ -251,3 +251,375 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2Scope {
         crate::de::string(deserializer, Self::from_value)
     }
 }
+/// Discord's `OAuth2GetAuthorizationResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct OAuth2GetAuthorization {
+    /// The `application` field.
+    pub application: crate::application::Application,
+    /// The `expires` field.
+    pub expires: crate::timestamp::Timestamp,
+    /// The `scopes` field.
+    pub scopes: Vec<crate::oauth::OAuth2Scope>,
+    /// The `user` field.
+    pub user: Option<crate::user::User>,
+}
+impl<'de> serde_core::Deserialize<'de> for OAuth2GetAuthorization {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "application" => 0u16,
+                "expires" => 1u16,
+                "scopes" => 2u16,
+                "user" => 3u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = OAuth2GetAuthorization;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord OAuth2GetAuthorization object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<OAuth2GetAuthorization, A::Error> {
+                let mut field_0: Option<crate::application::Application> = None;
+                let mut field_1: Option<crate::timestamp::Timestamp> = None;
+                let mut field_2: Option<Vec<crate::oauth::OAuth2Scope>> = None;
+                let mut field_3: Option<crate::user::User> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = map.next_value::<Option<crate::user::User>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(OAuth2GetAuthorization {
+                    application: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "application",
+                        ))?,
+                    expires: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("expires"))?,
+                    scopes: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("scopes"))?,
+                    user: field_3,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `OAuth2GetKeys` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct OAuth2GetKeys {
+    /// The `keys` field.
+    pub keys: Vec<crate::oauth::OAuth2Key>,
+}
+impl<'de> serde_core::Deserialize<'de> for OAuth2GetKeys {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "keys" => 0u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = OAuth2GetKeys;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord OAuth2GetKeys object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<OAuth2GetKeys, A::Error> {
+                let mut field_0: Option<Vec<crate::oauth::OAuth2Key>> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(OAuth2GetKeys {
+                    keys: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("keys"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `OAuth2GetOpenIDConnectUserInfoResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct OAuth2GetOpenIdConnectUserInfo {
+    /// The `email` field.
+    pub email: Option<crate::str::Str>,
+    /// The `email_verified` field.
+    pub email_verified: Option<bool>,
+    /// The `locale` field.
+    pub locale: Option<crate::str::Str>,
+    /// The `nickname` field.
+    pub nickname: Option<crate::str::Str>,
+    /// The `picture` field.
+    pub picture: Option<crate::str::Str>,
+    /// The `preferred_username` field.
+    pub preferred_username: Option<crate::str::Str>,
+    /// The `sub` field.
+    pub sub: crate::str::Str,
+}
+impl<'de> serde_core::Deserialize<'de> for OAuth2GetOpenIdConnectUserInfo {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "email" => 0u16,
+                "email_verified" => 1u16,
+                "locale" => 2u16,
+                "nickname" => 3u16,
+                "picture" => 4u16,
+                "preferred_username" => 5u16,
+                "sub" => 6u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = OAuth2GetOpenIdConnectUserInfo;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord OAuth2GetOpenIdConnectUserInfo object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<OAuth2GetOpenIdConnectUserInfo, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<bool> = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
+                        1u16 => field_1 = map.next_value::<Option<bool>>()?,
+                        2u16 => field_2 = map.next_value::<Option<crate::str::Str>>()?,
+                        3u16 => field_3 = map.next_value::<Option<crate::str::Str>>()?,
+                        4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
+                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
+                        6u16 => field_6 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(OAuth2GetOpenIdConnectUserInfo {
+                    email: field_0,
+                    email_verified: field_1,
+                    locale: field_2,
+                    nickname: field_3,
+                    picture: field_4,
+                    preferred_username: field_5,
+                    sub: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field("sub"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `OAuth2Key` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct OAuth2Key {
+    /// The `alg` field.
+    pub alg: crate::str::Str,
+    /// The `e` field.
+    pub e: crate::str::Str,
+    /// The `kid` field.
+    pub kid: crate::str::Str,
+    /// The `kty` field.
+    pub kty: crate::str::Str,
+    /// The `n` field.
+    pub n: crate::str::Str,
+    /// The `use` field.
+    pub key_use: crate::str::Str,
+}
+impl<'de> serde_core::Deserialize<'de> for OAuth2Key {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "alg" => 0u16,
+                "e" => 1u16,
+                "kid" => 2u16,
+                "kty" => 3u16,
+                "n" => 4u16,
+                "use" => 5u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = OAuth2Key;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord OAuth2Key object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<OAuth2Key, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(OAuth2Key {
+                    alg: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("alg"))?,
+                    e: field_1.ok_or_else(|| serde_core::de::Error::missing_field("e"))?,
+                    kid: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("kid"))?,
+                    kty: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field("kty"))?,
+                    n: field_4.ok_or_else(|| serde_core::de::Error::missing_field("n"))?,
+                    key_use: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("use"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `ProvisionalTokenResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ProvisionalToken {
+    /// The `access_token` field.
+    pub access_token: crate::str::Str,
+    /// The `expires_at_s` field.
+    pub expires_at_s: Option<i64>,
+    /// The `expires_in` field.
+    pub expires_in: i64,
+    /// The `id_token` field.
+    pub id_token: crate::str::Str,
+    /// The `refresh_token` field.
+    pub refresh_token: Option<crate::str::Str>,
+    /// The `scope` field.
+    pub scope: crate::str::Str,
+    /// The `scopes` field.
+    pub scopes: Option<Vec<crate::str::Str>>,
+    /// The `token_type` field.
+    pub token_type: crate::str::Str,
+}
+impl<'de> serde_core::Deserialize<'de> for ProvisionalToken {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "access_token" => 0u16,
+                "expires_at_s" => 1u16,
+                "expires_in" => 2u16,
+                "id_token" => 3u16,
+                "refresh_token" => 4u16,
+                "scope" => 5u16,
+                "scopes" => 6u16,
+                "token_type" => 7u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = ProvisionalToken;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord ProvisionalToken object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ProvisionalToken, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<i64> = None;
+                let mut field_2: Option<i64> = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<Vec<crate::str::Str>> = None;
+                let mut field_7: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = map.next_value::<Option<i64>>()?,
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => {
+                            field_6 = map.next_value::<Option<Vec<crate::str::Str>>>()?;
+                        }
+                        7u16 => field_7 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ProvisionalToken {
+                    access_token: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "access_token",
+                        ))?,
+                    expires_at_s: field_1,
+                    expires_in: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "expires_in",
+                        ))?,
+                    id_token: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "id_token",
+                        ))?,
+                    refresh_token: field_4,
+                    scope: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("scope"))?,
+                    scopes: field_6,
+                    token_type: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "token_type",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}

@@ -246,3 +246,1037 @@ impl<'de> serde_core::Deserialize<'de> for AutomodTriggerType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+/// Discord's `BlockMessageActionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct BlockMessageAction {
+    /// The `metadata` field.
+    pub metadata: crate::automod::BlockMessageActionMetadata,
+    /// The `type` field.
+    pub kind: crate::automod::AutomodActionType,
+}
+impl<'de> serde_core::Deserialize<'de> for BlockMessageAction {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "metadata" => 0u16,
+                "type" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = BlockMessageAction;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord BlockMessageAction object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<BlockMessageAction, A::Error> {
+                let mut field_0: Option<crate::automod::BlockMessageActionMetadata> = None;
+                let mut field_1: Option<crate::automod::AutomodActionType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(BlockMessageAction {
+                    metadata: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "metadata",
+                        ))?,
+                    kind: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `BlockMessageActionMetadataResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct BlockMessageActionMetadata {
+    /// The `custom_message` field.
+    pub custom_message: Option<crate::str::Str>,
+}
+impl<'de> serde_core::Deserialize<'de> for BlockMessageActionMetadata {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "custom_message" => 0u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = BlockMessageActionMetadata;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord BlockMessageActionMetadata object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<BlockMessageActionMetadata, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(BlockMessageActionMetadata {
+                    custom_message: field_0,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `DefaultKeywordListTriggerMetadataResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct DefaultKeywordListTriggerMetadata {
+    /// The `allow_list` field.
+    pub allow_list: Vec<crate::str::Str>,
+    /// The `presets` field.
+    pub presets: Vec<crate::automod::AutomodKeywordPresetType>,
+}
+impl<'de> serde_core::Deserialize<'de> for DefaultKeywordListTriggerMetadata {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "allow_list" => 0u16,
+                "presets" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = DefaultKeywordListTriggerMetadata;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord DefaultKeywordListTriggerMetadata object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<DefaultKeywordListTriggerMetadata, A::Error> {
+                let mut field_0: Option<Vec<crate::str::Str>> = None;
+                let mut field_1: Option<Vec<crate::automod::AutomodKeywordPresetType>> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(DefaultKeywordListTriggerMetadata {
+                    allow_list: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "allow_list",
+                        ))?,
+                    presets: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("presets"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `DefaultKeywordRuleResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct DefaultKeywordRule {
+    /// The `actions` field.
+    pub actions: Vec<crate::raw::RawValue>,
+    /// The `creator_id` field.
+    pub creator_id: crate::id::Id<crate::id::marker::UserMarker>,
+    /// The `enabled` field.
+    pub enabled: bool,
+    /// The `event_type` field.
+    pub event_type: crate::automod::AutomodEventType,
+    /// The `exempt_channels` field.
+    pub exempt_channels: Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `exempt_roles` field.
+    pub exempt_roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+    /// The `guild_id` field.
+    pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `trigger_metadata` field.
+    pub trigger_metadata: crate::automod::DefaultKeywordListTriggerMetadata,
+    /// The `trigger_type` field.
+    pub trigger_type: crate::automod::AutomodTriggerType,
+}
+impl<'de> serde_core::Deserialize<'de> for DefaultKeywordRule {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "actions" => 0u16,
+                "creator_id" => 1u16,
+                "enabled" => 2u16,
+                "event_type" => 3u16,
+                "exempt_channels" => 4u16,
+                "exempt_roles" => 5u16,
+                "guild_id" => 6u16,
+                "id" => 7u16,
+                "name" => 8u16,
+                "trigger_metadata" => 9u16,
+                "trigger_type" => 10u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = DefaultKeywordRule;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord DefaultKeywordRule object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<DefaultKeywordRule, A::Error> {
+                let mut field_0: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_1: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
+                let mut field_2: Option<bool> = None;
+                let mut field_3: Option<crate::automod::AutomodEventType> = None;
+                let mut field_4: Option<
+                    Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                > = None;
+                let mut field_5: Option<
+                    Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+                > = None;
+                let mut field_6: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_7: Option<
+                    crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
+                > = None;
+                let mut field_8: Option<crate::str::Str> = None;
+                let mut field_9: Option<
+                    crate::automod::DefaultKeywordListTriggerMetadata,
+                > = None;
+                let mut field_10: Option<crate::automod::AutomodTriggerType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => field_9 = Some(map.next_value()?),
+                        10u16 => field_10 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(DefaultKeywordRule {
+                    actions: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("actions"))?,
+                    creator_id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "creator_id",
+                        ))?,
+                    enabled: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("enabled"))?,
+                    event_type: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "event_type",
+                        ))?,
+                    exempt_channels: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "exempt_channels",
+                        ))?,
+                    exempt_roles: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "exempt_roles",
+                        ))?,
+                    guild_id: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "guild_id",
+                        ))?,
+                    id: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    trigger_metadata: field_9
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "trigger_metadata",
+                        ))?,
+                    trigger_type: field_10
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "trigger_type",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `FlagToChannelActionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct FlagToChannelAction {
+    /// The `metadata` field.
+    pub metadata: crate::automod::FlagToChannelActionMetadata,
+    /// The `type` field.
+    pub kind: crate::automod::AutomodActionType,
+}
+impl<'de> serde_core::Deserialize<'de> for FlagToChannelAction {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "metadata" => 0u16,
+                "type" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = FlagToChannelAction;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord FlagToChannelAction object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<FlagToChannelAction, A::Error> {
+                let mut field_0: Option<crate::automod::FlagToChannelActionMetadata> = None;
+                let mut field_1: Option<crate::automod::AutomodActionType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(FlagToChannelAction {
+                    metadata: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "metadata",
+                        ))?,
+                    kind: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `FlagToChannelActionMetadataResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct FlagToChannelActionMetadata {
+    /// The `channel_id` field.
+    pub channel_id: crate::id::Id<crate::id::marker::ChannelMarker>,
+}
+impl<'de> serde_core::Deserialize<'de> for FlagToChannelActionMetadata {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "channel_id" => 0u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = FlagToChannelActionMetadata;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord FlagToChannelActionMetadata object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<FlagToChannelActionMetadata, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(FlagToChannelActionMetadata {
+                    channel_id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "channel_id",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `KeywordRuleResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct KeywordRule {
+    /// The `actions` field.
+    pub actions: Vec<crate::raw::RawValue>,
+    /// The `creator_id` field.
+    pub creator_id: crate::id::Id<crate::id::marker::UserMarker>,
+    /// The `enabled` field.
+    pub enabled: bool,
+    /// The `event_type` field.
+    pub event_type: crate::automod::AutomodEventType,
+    /// The `exempt_channels` field.
+    pub exempt_channels: Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `exempt_roles` field.
+    pub exempt_roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+    /// The `guild_id` field.
+    pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `trigger_metadata` field.
+    pub trigger_metadata: crate::automod::KeywordTriggerMetadata,
+    /// The `trigger_type` field.
+    pub trigger_type: crate::automod::AutomodTriggerType,
+}
+impl<'de> serde_core::Deserialize<'de> for KeywordRule {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "actions" => 0u16,
+                "creator_id" => 1u16,
+                "enabled" => 2u16,
+                "event_type" => 3u16,
+                "exempt_channels" => 4u16,
+                "exempt_roles" => 5u16,
+                "guild_id" => 6u16,
+                "id" => 7u16,
+                "name" => 8u16,
+                "trigger_metadata" => 9u16,
+                "trigger_type" => 10u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = KeywordRule;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord KeywordRule object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<KeywordRule, A::Error> {
+                let mut field_0: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_1: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
+                let mut field_2: Option<bool> = None;
+                let mut field_3: Option<crate::automod::AutomodEventType> = None;
+                let mut field_4: Option<
+                    Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                > = None;
+                let mut field_5: Option<
+                    Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+                > = None;
+                let mut field_6: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_7: Option<
+                    crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
+                > = None;
+                let mut field_8: Option<crate::str::Str> = None;
+                let mut field_9: Option<crate::automod::KeywordTriggerMetadata> = None;
+                let mut field_10: Option<crate::automod::AutomodTriggerType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => field_9 = Some(map.next_value()?),
+                        10u16 => field_10 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(KeywordRule {
+                    actions: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("actions"))?,
+                    creator_id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "creator_id",
+                        ))?,
+                    enabled: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("enabled"))?,
+                    event_type: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "event_type",
+                        ))?,
+                    exempt_channels: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "exempt_channels",
+                        ))?,
+                    exempt_roles: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "exempt_roles",
+                        ))?,
+                    guild_id: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "guild_id",
+                        ))?,
+                    id: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    trigger_metadata: field_9
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "trigger_metadata",
+                        ))?,
+                    trigger_type: field_10
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "trigger_type",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `KeywordTriggerMetadataResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct KeywordTriggerMetadata {
+    /// The `allow_list` field.
+    pub allow_list: Vec<crate::str::Str>,
+    /// The `keyword_filter` field.
+    pub keyword_filter: Vec<crate::str::Str>,
+    /// The `regex_patterns` field.
+    pub regex_patterns: Vec<crate::str::Str>,
+}
+impl<'de> serde_core::Deserialize<'de> for KeywordTriggerMetadata {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "allow_list" => 0u16,
+                "keyword_filter" => 1u16,
+                "regex_patterns" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = KeywordTriggerMetadata;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord KeywordTriggerMetadata object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<KeywordTriggerMetadata, A::Error> {
+                let mut field_0: Option<Vec<crate::str::Str>> = None;
+                let mut field_1: Option<Vec<crate::str::Str>> = None;
+                let mut field_2: Option<Vec<crate::str::Str>> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(KeywordTriggerMetadata {
+                    allow_list: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "allow_list",
+                        ))?,
+                    keyword_filter: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "keyword_filter",
+                        ))?,
+                    regex_patterns: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "regex_patterns",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `MentionSpamRuleResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct MentionSpamRule {
+    /// The `actions` field.
+    pub actions: Vec<crate::raw::RawValue>,
+    /// The `creator_id` field.
+    pub creator_id: crate::id::Id<crate::id::marker::UserMarker>,
+    /// The `enabled` field.
+    pub enabled: bool,
+    /// The `event_type` field.
+    pub event_type: crate::automod::AutomodEventType,
+    /// The `exempt_channels` field.
+    pub exempt_channels: Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `exempt_roles` field.
+    pub exempt_roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+    /// The `guild_id` field.
+    pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `trigger_metadata` field.
+    pub trigger_metadata: crate::automod::MentionSpamTriggerMetadata,
+    /// The `trigger_type` field.
+    pub trigger_type: crate::automod::AutomodTriggerType,
+}
+impl<'de> serde_core::Deserialize<'de> for MentionSpamRule {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "actions" => 0u16,
+                "creator_id" => 1u16,
+                "enabled" => 2u16,
+                "event_type" => 3u16,
+                "exempt_channels" => 4u16,
+                "exempt_roles" => 5u16,
+                "guild_id" => 6u16,
+                "id" => 7u16,
+                "name" => 8u16,
+                "trigger_metadata" => 9u16,
+                "trigger_type" => 10u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = MentionSpamRule;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord MentionSpamRule object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<MentionSpamRule, A::Error> {
+                let mut field_0: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_1: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
+                let mut field_2: Option<bool> = None;
+                let mut field_3: Option<crate::automod::AutomodEventType> = None;
+                let mut field_4: Option<
+                    Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                > = None;
+                let mut field_5: Option<
+                    Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+                > = None;
+                let mut field_6: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_7: Option<
+                    crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
+                > = None;
+                let mut field_8: Option<crate::str::Str> = None;
+                let mut field_9: Option<crate::automod::MentionSpamTriggerMetadata> = None;
+                let mut field_10: Option<crate::automod::AutomodTriggerType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => field_9 = Some(map.next_value()?),
+                        10u16 => field_10 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(MentionSpamRule {
+                    actions: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("actions"))?,
+                    creator_id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "creator_id",
+                        ))?,
+                    enabled: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("enabled"))?,
+                    event_type: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "event_type",
+                        ))?,
+                    exempt_channels: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "exempt_channels",
+                        ))?,
+                    exempt_roles: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "exempt_roles",
+                        ))?,
+                    guild_id: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "guild_id",
+                        ))?,
+                    id: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    trigger_metadata: field_9
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "trigger_metadata",
+                        ))?,
+                    trigger_type: field_10
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "trigger_type",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `MentionSpamTriggerMetadataResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct MentionSpamTriggerMetadata {
+    /// The `mention_raid_protection_enabled` field.
+    pub mention_raid_protection_enabled: bool,
+    /// The `mention_total_limit` field.
+    pub mention_total_limit: i64,
+}
+impl<'de> serde_core::Deserialize<'de> for MentionSpamTriggerMetadata {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "mention_raid_protection_enabled" => 0u16,
+                "mention_total_limit" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = MentionSpamTriggerMetadata;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord MentionSpamTriggerMetadata object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<MentionSpamTriggerMetadata, A::Error> {
+                let mut field_0: Option<bool> = None;
+                let mut field_1: Option<i64> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(MentionSpamTriggerMetadata {
+                    mention_raid_protection_enabled: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "mention_raid_protection_enabled",
+                        ))?,
+                    mention_total_limit: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "mention_total_limit",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `MLSpamRuleResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct MlSpamRule {
+    /// The `actions` field.
+    pub actions: Vec<crate::raw::RawValue>,
+    /// The `creator_id` field.
+    pub creator_id: crate::id::Id<crate::id::marker::UserMarker>,
+    /// The `enabled` field.
+    pub enabled: bool,
+    /// The `event_type` field.
+    pub event_type: crate::automod::AutomodEventType,
+    /// The `exempt_channels` field.
+    pub exempt_channels: Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `exempt_roles` field.
+    pub exempt_roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+    /// The `guild_id` field.
+    pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `trigger_metadata` field.
+    pub trigger_metadata: crate::automod::MlSpamTriggerMetadata,
+    /// The `trigger_type` field.
+    pub trigger_type: crate::automod::AutomodTriggerType,
+}
+impl<'de> serde_core::Deserialize<'de> for MlSpamRule {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "actions" => 0u16,
+                "creator_id" => 1u16,
+                "enabled" => 2u16,
+                "event_type" => 3u16,
+                "exempt_channels" => 4u16,
+                "exempt_roles" => 5u16,
+                "guild_id" => 6u16,
+                "id" => 7u16,
+                "name" => 8u16,
+                "trigger_metadata" => 9u16,
+                "trigger_type" => 10u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = MlSpamRule;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord MlSpamRule object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<MlSpamRule, A::Error> {
+                let mut field_0: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_1: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
+                let mut field_2: Option<bool> = None;
+                let mut field_3: Option<crate::automod::AutomodEventType> = None;
+                let mut field_4: Option<
+                    Vec<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                > = None;
+                let mut field_5: Option<
+                    Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
+                > = None;
+                let mut field_6: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_7: Option<
+                    crate::id::Id<crate::id::marker::AutoModerationRuleMarker>,
+                > = None;
+                let mut field_8: Option<crate::str::Str> = None;
+                let mut field_9: Option<crate::automod::MlSpamTriggerMetadata> = None;
+                let mut field_10: Option<crate::automod::AutomodTriggerType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => field_6 = Some(map.next_value()?),
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => field_9 = Some(map.next_value()?),
+                        10u16 => field_10 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(MlSpamRule {
+                    actions: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("actions"))?,
+                    creator_id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "creator_id",
+                        ))?,
+                    enabled: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("enabled"))?,
+                    event_type: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "event_type",
+                        ))?,
+                    exempt_channels: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "exempt_channels",
+                        ))?,
+                    exempt_roles: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "exempt_roles",
+                        ))?,
+                    guild_id: field_6
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "guild_id",
+                        ))?,
+                    id: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    trigger_metadata: field_9
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "trigger_metadata",
+                        ))?,
+                    trigger_type: field_10
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "trigger_type",
+                        ))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `MLSpamTriggerMetadataResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct MlSpamTriggerMetadata {}
+impl<'de> serde_core::Deserialize<'de> for MlSpamTriggerMetadata {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = MlSpamTriggerMetadata;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord MlSpamTriggerMetadata object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<MlSpamTriggerMetadata, A::Error> {
+                while map
+                    .next_entry::<
+                        serde_core::de::IgnoredAny,
+                        serde_core::de::IgnoredAny,
+                    >()?
+                    .is_some()
+                {}
+                Ok(MlSpamTriggerMetadata {})
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `QuarantineUserActionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct QuarantineUserAction {
+    /// The `metadata` field.
+    pub metadata: crate::automod::QuarantineUserActionMetadata,
+    /// The `type` field.
+    pub kind: crate::automod::AutomodActionType,
+}
+impl<'de> serde_core::Deserialize<'de> for QuarantineUserAction {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "metadata" => 0u16,
+                "type" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = QuarantineUserAction;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord QuarantineUserAction object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<QuarantineUserAction, A::Error> {
+                let mut field_0: Option<crate::automod::QuarantineUserActionMetadata> = None;
+                let mut field_1: Option<crate::automod::AutomodActionType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(QuarantineUserAction {
+                    metadata: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "metadata",
+                        ))?,
+                    kind: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `QuarantineUserActionMetadataResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct QuarantineUserActionMetadata {}
+impl<'de> serde_core::Deserialize<'de> for QuarantineUserActionMetadata {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = QuarantineUserActionMetadata;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord QuarantineUserActionMetadata object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<QuarantineUserActionMetadata, A::Error> {
+                while map
+                    .next_entry::<
+                        serde_core::de::IgnoredAny,
+                        serde_core::de::IgnoredAny,
+                    >()?
+                    .is_some()
+                {}
+                Ok(QuarantineUserActionMetadata {})
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}

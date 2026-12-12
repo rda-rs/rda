@@ -356,3 +356,357 @@ impl<'de> serde_core::Deserialize<'de> for SubscriptionResponseStatusType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+/// Discord's `EntitlementResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Entitlement {
+    /// The `application_id` field.
+    pub application_id: crate::id::Id<crate::id::marker::ApplicationMarker>,
+    /// The `consumed` field.
+    pub consumed: Option<bool>,
+    /// The `deleted` field.
+    pub deleted: bool,
+    /// The `ends_at` field.
+    pub ends_at: Option<crate::timestamp::Timestamp>,
+    /// The `fulfilled_at` field.
+    pub fulfilled_at: Option<crate::timestamp::Timestamp>,
+    /// The `fulfillment_status` field.
+    pub fulfillment_status: Option<
+        crate::monetization::EntitlementTenantFulfillmentStatus,
+    >,
+    /// The `gifter_user_id` field.
+    pub gifter_user_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
+    /// The `guild_id` field.
+    pub guild_id: Option<crate::id::Id<crate::id::marker::GuildMarker>>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::EntitlementMarker>,
+    /// The `parent_id` field.
+    pub parent_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+    /// The `sku_id` field.
+    pub sku_id: crate::id::Id<crate::id::marker::SkuMarker>,
+    /// The `starts_at` field.
+    pub starts_at: Option<crate::timestamp::Timestamp>,
+    /// The `type` field.
+    pub kind: crate::monetization::EntitlementType,
+    /// The `user_id` field.
+    pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
+}
+impl<'de> serde_core::Deserialize<'de> for Entitlement {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "application_id" => 0u16,
+                "consumed" => 1u16,
+                "deleted" => 2u16,
+                "ends_at" => 3u16,
+                "fulfilled_at" => 4u16,
+                "fulfillment_status" => 5u16,
+                "gifter_user_id" => 6u16,
+                "guild_id" => 7u16,
+                "id" => 8u16,
+                "parent_id" => 9u16,
+                "sku_id" => 10u16,
+                "starts_at" => 11u16,
+                "type" => 12u16,
+                "user_id" => 13u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = Entitlement;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord Entitlement object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Entitlement, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::ApplicationMarker>,
+                > = None;
+                let mut field_1: Option<bool> = None;
+                let mut field_2: Option<bool> = None;
+                let mut field_3: Option<crate::timestamp::Timestamp> = None;
+                let mut field_4: Option<crate::timestamp::Timestamp> = None;
+                let mut field_5: Option<
+                    crate::monetization::EntitlementTenantFulfillmentStatus,
+                > = None;
+                let mut field_6: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
+                let mut field_7: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_8: Option<
+                    crate::id::Id<crate::id::marker::EntitlementMarker>,
+                > = None;
+                let mut field_9: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_10: Option<crate::id::Id<crate::id::marker::SkuMarker>> = None;
+                let mut field_11: Option<crate::timestamp::Timestamp> = None;
+                let mut field_12: Option<crate::monetization::EntitlementType> = None;
+                let mut field_13: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = map.next_value::<Option<bool>>()?,
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        4u16 => {
+                            field_4 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        5u16 => {
+                            field_5 = map
+                                .next_value::<
+                                    Option<
+                                        crate::monetization::EntitlementTenantFulfillmentStatus,
+                                    >,
+                                >()?;
+                        }
+                        6u16 => {
+                            field_6 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::UserMarker>>,
+                                >()?;
+                        }
+                        7u16 => {
+                            field_7 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
+                                >()?;
+                        }
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => {
+                            field_9 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+                                >()?;
+                        }
+                        10u16 => field_10 = Some(map.next_value()?),
+                        11u16 => {
+                            field_11 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        12u16 => field_12 = Some(map.next_value()?),
+                        13u16 => field_13 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(Entitlement {
+                    application_id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "application_id",
+                        ))?,
+                    consumed: field_1,
+                    deleted: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("deleted"))?,
+                    ends_at: field_3,
+                    fulfilled_at: field_4,
+                    fulfillment_status: field_5,
+                    gifter_user_id: field_6,
+                    guild_id: field_7,
+                    id: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    parent_id: field_9,
+                    sku_id: field_10
+                        .ok_or_else(|| serde_core::de::Error::missing_field("sku_id"))?,
+                    starts_at: field_11,
+                    kind: field_12
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                    user_id: field_13
+                        .ok_or_else(|| serde_core::de::Error::missing_field("user_id"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `PurchaseNotificationResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct PurchaseNotification {
+    /// The `guild_product_purchase` field.
+    pub guild_product_purchase: Option<crate::guild::GuildProductPurchase>,
+    /// The `type` field.
+    pub kind: crate::monetization::PurchaseType,
+}
+impl<'de> serde_core::Deserialize<'de> for PurchaseNotification {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "guild_product_purchase" => 0u16,
+                "type" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = PurchaseNotification;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord PurchaseNotification object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<PurchaseNotification, A::Error> {
+                let mut field_0: Option<crate::guild::GuildProductPurchase> = None;
+                let mut field_1: Option<crate::monetization::PurchaseType> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<Option<crate::guild::GuildProductPurchase>>()?;
+                        }
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(PurchaseNotification {
+                    guild_product_purchase: field_0,
+                    kind: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `SubscriptionResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Subscription {
+    /// The `canceled_at` field.
+    pub canceled_at: Option<crate::timestamp::Timestamp>,
+    /// The `country` field.
+    pub country: Option<crate::str::Str>,
+    /// The `current_period_end` field.
+    pub current_period_end: crate::timestamp::Timestamp,
+    /// The `current_period_start` field.
+    pub current_period_start: crate::timestamp::Timestamp,
+    /// The `entitlement_ids` field.
+    pub entitlement_ids: Vec<crate::id::Id<crate::id::marker::EntitlementMarker>>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::SubscriptionMarker>,
+    /// The `renewal_sku_ids` field.
+    pub renewal_sku_ids: Option<Vec<crate::id::Id<crate::id::marker::SkuMarker>>>,
+    /// The `sku_ids` field.
+    pub sku_ids: Vec<crate::id::Id<crate::id::marker::SkuMarker>>,
+    /// The `status` field.
+    pub status: crate::monetization::SubscriptionResponseStatusType,
+    /// The `user_id` field.
+    pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
+}
+impl<'de> serde_core::Deserialize<'de> for Subscription {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "canceled_at" => 0u16,
+                "country" => 1u16,
+                "current_period_end" => 2u16,
+                "current_period_start" => 3u16,
+                "entitlement_ids" => 4u16,
+                "id" => 5u16,
+                "renewal_sku_ids" => 6u16,
+                "sku_ids" => 7u16,
+                "status" => 8u16,
+                "user_id" => 9u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = Subscription;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord Subscription object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Subscription, A::Error> {
+                let mut field_0: Option<crate::timestamp::Timestamp> = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                let mut field_2: Option<crate::timestamp::Timestamp> = None;
+                let mut field_3: Option<crate::timestamp::Timestamp> = None;
+                let mut field_4: Option<
+                    Vec<crate::id::Id<crate::id::marker::EntitlementMarker>>,
+                > = None;
+                let mut field_5: Option<
+                    crate::id::Id<crate::id::marker::SubscriptionMarker>,
+                > = None;
+                let mut field_6: Option<
+                    Vec<crate::id::Id<crate::id::marker::SkuMarker>>,
+                > = None;
+                let mut field_7: Option<
+                    Vec<crate::id::Id<crate::id::marker::SkuMarker>>,
+                > = None;
+                let mut field_8: Option<
+                    crate::monetization::SubscriptionResponseStatusType,
+                > = None;
+                let mut field_9: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        1u16 => field_1 = map.next_value::<Option<crate::str::Str>>()?,
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => field_3 = Some(map.next_value()?),
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = Some(map.next_value()?),
+                        6u16 => {
+                            field_6 = map
+                                .next_value::<
+                                    Option<Vec<crate::id::Id<crate::id::marker::SkuMarker>>>,
+                                >()?;
+                        }
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => field_9 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(Subscription {
+                    canceled_at: field_0,
+                    country: field_1,
+                    current_period_end: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "current_period_end",
+                        ))?,
+                    current_period_start: field_3
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "current_period_start",
+                        ))?,
+                    entitlement_ids: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "entitlement_ids",
+                        ))?,
+                    id: field_5
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    renewal_sku_ids: field_6,
+                    sku_ids: field_7
+                        .ok_or_else(|| serde_core::de::Error::missing_field("sku_ids"))?,
+                    status: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field("status"))?,
+                    user_id: field_9
+                        .ok_or_else(|| serde_core::de::Error::missing_field("user_id"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}

@@ -60,3 +60,118 @@ impl<'de> serde_core::Deserialize<'de> for WebhookType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+/// Discord's `WebhookSourceChannelResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct WebhookSourceChannel {
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::ChannelMarker>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+}
+impl<'de> serde_core::Deserialize<'de> for WebhookSourceChannel {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "id" => 0u16,
+                "name" => 1u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = WebhookSourceChannel;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord WebhookSourceChannel object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<WebhookSourceChannel, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => field_1 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(WebhookSourceChannel {
+                    id: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `WebhookSourceGuildResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct WebhookSourceGuild {
+    /// The `icon` field.
+    pub icon: Option<crate::image_hash::ImageHash>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `name` field.
+    pub name: crate::str::Str,
+}
+impl<'de> serde_core::Deserialize<'de> for WebhookSourceGuild {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "icon" => 0u16,
+                "id" => 1u16,
+                "name" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = WebhookSourceGuild;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord WebhookSourceGuild object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<WebhookSourceGuild, A::Error> {
+                let mut field_0: Option<crate::image_hash::ImageHash> = None;
+                let mut field_1: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_2: Option<crate::str::Str> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => field_2 = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(WebhookSourceGuild {
+                    icon: field_0,
+                    id: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    name: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}

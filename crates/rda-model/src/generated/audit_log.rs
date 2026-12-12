@@ -510,3 +510,175 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogActionType {
         crate::de::int(deserializer).map(Self::from_value)
     }
 }
+/// Discord's `AuditLogEntryResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct AuditLogEntry {
+    /// The `action_type` field.
+    pub action_type: crate::audit_log::AuditLogActionType,
+    /// The `changes` field.
+    pub changes: Option<Vec<crate::audit_log::AuditLogObjectChange>>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::AuditLogEntryMarker>,
+    /// The `options` field.
+    pub options: Option<std::collections::BTreeMap<crate::str::Str, crate::str::Str>>,
+    /// The `reason` field.
+    pub reason: Option<crate::str::Str>,
+    /// The `target_id` field.
+    pub target_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+    /// The `user_id` field.
+    pub user_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
+}
+impl<'de> serde_core::Deserialize<'de> for AuditLogEntry {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "action_type" => 0u16,
+                "changes" => 1u16,
+                "id" => 2u16,
+                "options" => 3u16,
+                "reason" => 4u16,
+                "target_id" => 5u16,
+                "user_id" => 6u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = AuditLogEntry;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord AuditLogEntry object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<AuditLogEntry, A::Error> {
+                let mut field_0: Option<crate::audit_log::AuditLogActionType> = None;
+                let mut field_1: Option<Vec<crate::audit_log::AuditLogObjectChange>> = None;
+                let mut field_2: Option<
+                    crate::id::Id<crate::id::marker::AuditLogEntryMarker>,
+                > = None;
+                let mut field_3: Option<
+                    std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                > = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_6: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = Some(map.next_value()?),
+                        1u16 => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<Vec<crate::audit_log::AuditLogObjectChange>>,
+                                >()?;
+                        }
+                        2u16 => field_2 = Some(map.next_value()?),
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<
+                                    Option<
+                                        std::collections::BTreeMap<crate::str::Str, crate::str::Str>,
+                                    >,
+                                >()?;
+                        }
+                        4u16 => field_4 = map.next_value::<Option<crate::str::Str>>()?,
+                        5u16 => {
+                            field_5 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+                                >()?;
+                        }
+                        6u16 => {
+                            field_6 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::UserMarker>>,
+                                >()?;
+                        }
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AuditLogEntry {
+                    action_type: field_0
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "action_type",
+                        ))?,
+                    changes: field_1,
+                    id: field_2
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    options: field_3,
+                    reason: field_4,
+                    target_id: field_5,
+                    user_id: field_6,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// Discord's `AuditLogObjectChangeResponse` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct AuditLogObjectChange {
+    /// The `key` field.
+    pub key: Option<crate::str::Str>,
+    /// The `new_value` field.
+    pub new_value: Option<crate::raw::RawValue>,
+    /// The `old_value` field.
+    pub old_value: Option<crate::raw::RawValue>,
+}
+impl<'de> serde_core::Deserialize<'de> for AuditLogObjectChange {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "key" => 0u16,
+                "new_value" => 1u16,
+                "old_value" => 2u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = AuditLogObjectChange;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord AuditLogObjectChange object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<AuditLogObjectChange, A::Error> {
+                let mut field_0: Option<crate::str::Str> = None;
+                let mut field_1: Option<crate::raw::RawValue> = None;
+                let mut field_2: Option<crate::raw::RawValue> = None;
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        0u16 => field_0 = map.next_value::<Option<crate::str::Str>>()?,
+                        1u16 => {
+                            field_1 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        2u16 => {
+                            field_2 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AuditLogObjectChange {
+                    key: field_0,
+                    new_value: field_1,
+                    old_value: field_2,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
