@@ -11,9 +11,10 @@
 //!    (`automod`, `scheduled_event`, ...). A domain group never uses another
 //!    domain group.
 //! 4. **Glue:** modules that combine domain groups (`audit_log`, `invite`).
+//! 5. **Events:** the gateway, whose events carry types of every layer.
 //!
-//! A module may use modules of lower layers; core and base modules may also
-//! use modules of their own layer. The check scans each source file for
+//! A module may use modules of lower layers; core, base and events modules may
+//! also use modules of their own layer. The check scans each source file for
 //! `crate::<module>` paths, which is how generated code refers to every type.
 
 use std::collections::BTreeSet;
@@ -26,6 +27,7 @@ pub(crate) enum Layer {
     Base,
     Domain,
     Glue,
+    Events,
 }
 
 /// Every module of `rda-model` and its layer. A new module must be added here.
@@ -48,7 +50,6 @@ pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
     ("message", Layer::Base),
     ("user", Layer::Base),
     ("automod", Layer::Domain),
-    ("gateway", Layer::Domain),
     ("lobby", Layer::Domain),
     ("monetization", Layer::Domain),
     ("oauth", Layer::Domain),
@@ -56,6 +57,11 @@ pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
     ("voice", Layer::Domain),
     ("webhook", Layer::Domain),
     ("audit_log", Layer::Glue),
+    // Gateway events use every area, glue included (audit log entries,
+    // invites, ...).
+    ("gateway", Layer::Events),
+    // The generated part of `gateway`: events, intents and keys.
+    ("gateway_events", Layer::Events),
     ("invite", Layer::Glue),
 ];
 
@@ -101,7 +107,8 @@ pub(crate) fn check_module(module: &str, source: &str) -> Vec<String> {
             };
             let allowed = target == module
                 || target_layer < layer
-                || (target_layer == layer && matches!(layer, Layer::Core | Layer::Base));
+                || (target_layer == layer
+                    && matches!(layer, Layer::Core | Layer::Base | Layer::Events));
             (!allowed).then(|| {
                 format!(
                     "rda-model `{module}` ({layer:?}) must not use `{target}` ({target_layer:?}); \
