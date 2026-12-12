@@ -16,6 +16,7 @@ cache = ["dep:rda-cache"]
 http = ["dep:rda-http"]
 
 [dependencies]
+memchr = { workspace = true }
 rda-base = { workspace = true }
 rda-cache = { workspace = true, optional = true }
 rda-http = { workspace = true, optional = true }

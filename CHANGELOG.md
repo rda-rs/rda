@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-gateway`: `shard::peek`, which reads a gateway message's `op`, `s`,
+  `t` and the location of `d` in one pass, matching keys only at the top
+  level and without scanning the payload when Discord's key order is used.
+
 - `rda-store`: `identify::IdentifyQueue`, which paces gateway IDENTIFY to one
   per bucket every five seconds, and `MemoryIdentifyQueue` for single-process
   bots. Dropping a wait gives up its place without holding up the line.
