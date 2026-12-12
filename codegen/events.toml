@@ -20,7 +20,12 @@
 #   channel:<field>  thread:<field>  guild:<field>  barrier:<field>
 #   user:<field>  guild_user:<guild field>,<user field>
 #   low_priority  interaction  shard
-# A field may be a path (`user.id`).
+# A field may be a path (`user.id`) or, for a custom payload, a method (`id()`).
+#
+# `payload = "custom:<Type>"` names a hand-written type of rda-model's gateway
+# module with a `from_dispatch` parser; `schema` names the generated schema it
+# is built on. `context` fills a key Discord leaves out of the objects in some
+# list fields from a top-level field of the payload.
 
 # ---------------------------------------------------------------------------
 # Intents (bit positions).
@@ -229,9 +234,12 @@ doc = "A user was unbanned from a guild."
 
 [[event]]
 name = "GUILD_CREATE"
-payload = "GuildCreate"
+# Hand-written in rda-model's gateway.rs: available or unavailable, with
+# guild_id filled into channels, threads, voice states and presences.
+payload = "custom:GuildCreate"
+schema = "AvailableGuild"
 intents = ["GUILDS"]
-key = ["guild:id"]
+key = ["guild:id()"]
 doc = "A guild became available: at startup, after an outage, or when the bot joined it."
 
 [[event]]
@@ -578,6 +586,7 @@ doc = "A thread was deleted."
 [[event]]
 name = "THREAD_LIST_SYNC"
 payload = "ThreadListSync"
+context = { from = "guild_id", key = "guild_id", fields = ["threads"] }
 intents = ["GUILDS"]
 key = ["guild:guild_id"]
 doc = "The active threads of channels the bot gained access to."
@@ -703,7 +712,7 @@ doc = "A user banned from or unbanned in a guild."
 fields.guild_id = "snowflake"
 fields.user = "UserResponse"
 
-[schema.GuildCreate]
+[schema.AvailableGuild]
 doc = "A whole guild with its channels, members, threads and other state, sent when it becomes available."
 extends = "GuildResponse"
 id_marker = "Guild"

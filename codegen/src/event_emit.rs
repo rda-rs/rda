@@ -31,6 +31,8 @@ enum Payload {
     Raw,
     /// A generated type.
     Typed(RustType),
+    /// A hand-written type of the gateway module.
+    Custom(String),
 }
 
 /// Emits the gateway events file.
@@ -81,15 +83,28 @@ pub fn emit(events: &Events, spec: &Spec, payloads: &Payloads<'_>) -> Result<Tok
                 parse_arms.push(quote! { EventKind::#variant => Self::#variant, });
                 key_arms.push(quote! { Self::#variant => { #key } });
             }
-            Payload::Raw | Payload::Typed(_) => {
+            Payload::Raw | Payload::Typed(_) | Payload::Custom(_) => {
                 let ty = match &payload {
                     Payload::Typed(ty) => ty.tokens(),
-                    _ => quote! { crate::raw::RawValue },
+                    Payload::Custom(custom) => {
+                        let custom = format_ident!("{custom}");
+                        quote! { crate::gateway::#custom }
+                    }
+                    Payload::Raw | Payload::None => quote! { crate::raw::RawValue },
+                };
+                let parse = match (&payload, &event.context) {
+                    (Payload::Custom(_), _) => quote! { #ty::from_dispatch(data)? },
+                    (_, Some(context)) => {
+                        let (from, key) = (&context.from, &context.key);
+                        let fields = &context.fields;
+                        quote! { crate::json::parse_in_context(data, #name, #from, #key, &[#( #fields ),*])? }
+                    }
+                    (_, None) => quote! { crate::json::parse(data, #name)? },
                 };
                 variants.push(quote! { #[doc = #doc] #variant(Box<#ty>), });
                 kind_arms.push(quote! { Self::#variant(_) => EventKind::#variant, });
                 parse_arms.push(quote! {
-                    EventKind::#variant => Self::#variant(Box::new(crate::json::parse(data, #name)?)),
+                    EventKind::#variant => Self::#variant(Box::new(#parse)),
                 });
                 // A key that is a constant does not read the payload.
                 let binding = if matches!(
@@ -258,6 +273,9 @@ fn payload(event: &Event, spec: &Spec, payloads: &Payloads<'_>) -> Result<Payloa
         "any" => return Ok(Payload::Raw),
         _ => {}
     }
+    if let Some(custom) = event.payload.strip_prefix("custom:") {
+        return Ok(Payload::Custom(custom.to_owned()));
+    }
     let id = format!("{OPERATION_PREFIX}{}", event.payload);
     let schema = spec
         .operations
@@ -347,6 +365,13 @@ fn id_expr(
     path: &str,
     payloads: &Payloads<'_>,
 ) -> Result<(TokenStream, bool), String> {
+    if let Some(method) = path.strip_suffix("()") {
+        if !matches!(payload, Payload::Custom(_)) {
+            return Err("only custom payloads have methods for a key".to_owned());
+        }
+        let method = format_ident!("{method}");
+        return Ok((quote! { payload.#method().cast() }, false));
+    }
     let Payload::Typed(ty) = payload else {
         return Err("a payload without a type has no fields for a key".to_owned());
     };

@@ -67,8 +67,24 @@ pub struct Event {
     pub intents: Vec<String>,
     /// The ordering key alternatives, tried in order.
     pub key: Vec<String>,
+    /// For a `custom:` payload: the generated schema it is built on.
+    pub schema: Option<String>,
+    /// A key to fill into nested objects from a top-level field.
+    pub context: Option<ContextFill>,
     /// What the event means.
     pub doc: String,
+}
+
+/// A key Discord leaves out of nested objects, filled from the payload.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContextFill {
+    /// The top-level field with the value (a snowflake).
+    pub from: String,
+    /// The key to add to objects that lack it.
+    pub key: String,
+    /// The list fields whose objects get the key.
+    pub fields: Vec<String>,
 }
 
 /// A gateway payload shape.
@@ -246,13 +262,21 @@ pub fn inject(events: &Events, spec: &mut Spec, overrides: &mut Overrides) -> Re
         for intent in &event.intents {
             events.intent_bit(intent)?;
         }
-        if matches!(event.payload.as_str(), "any" | "none")
-            || !payloads.insert(event.payload.clone())
-        {
+        let root = match (event.payload.strip_prefix("custom:"), &event.schema) {
+            (Some(_), Some(schema)) => schema,
+            (Some(_), None) => {
+                return Err(format!(
+                    "events.toml: `{}` has a custom payload and needs `schema`",
+                    event.name
+                ));
+            }
+            (None, _) => &event.payload,
+        };
+        if matches!(root.as_str(), "any" | "none") || !payloads.insert(root.clone()) {
             continue;
         }
-        let id = format!("{OPERATION_PREFIX}{}", event.payload);
-        let response = match event.payload.strip_prefix("union:") {
+        let id = format!("{OPERATION_PREFIX}{root}");
+        let response = match root.strip_prefix("union:") {
             Some(union) => {
                 let schema = union_schema(spec, overrides, &extended_unions, union)?;
                 if extended_unions.contains_key(union) {
@@ -260,11 +284,11 @@ pub fn inject(events: &Events, spec: &mut Spec, overrides: &mut Overrides) -> Re
                 }
                 schema
             }
-            None if spec.schemas.contains_key(&event.payload) => Schema::Ref(event.payload.clone()),
+            None if spec.schemas.contains_key(root) => Schema::Ref(root.clone()),
             None => {
                 return Err(format!(
-                    "events.toml: `{}` has an unknown payload `{}`",
-                    event.name, event.payload
+                    "events.toml: `{}` has an unknown payload `{root}`",
+                    event.name
                 ));
             }
         };
