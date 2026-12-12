@@ -7,12 +7,16 @@
 //!
 //! - [`id`]: snowflake IDs, typed per resource ([`UserId`](id::UserId),
 //!   [`GuildId`](id::GuildId), ...).
+//! - [`image_hash`]: [`ImageHash`](image_hash::ImageHash), CDN image hashes.
 //! - [`permissions`]: [`Permissions`](permissions::Permissions), the permission
 //!   bit field.
+//! - [`str`]: [`Str`](str::Str), the compact immutable string.
 //! - [`timestamp`]: [`Timestamp`](timestamp::Timestamp), Discord's ISO 8601 dates.
 //!
 //! Bot authors normally reach these types through the `rda` crate.
 
 pub mod id;
+pub mod image_hash;
 pub mod permissions;
+pub mod str;
 pub mod timestamp;

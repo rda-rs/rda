@@ -13,6 +13,7 @@ publish = false
 
 [dependencies]
 bitflags = { workspace = true }
+compact_str = { workspace = true }
 rda-base = { workspace = true }
 serde_core = { workspace = true }
 

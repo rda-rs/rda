@@ -23,3 +23,6 @@ All crates in the workspace share one version and one changelog.
   sends (0 to 9 fractional digits, any offset) and stores milliseconds.
 - `rda-model`: `Permissions`, all 52 Discord permission flags as a bit field
   that keeps unknown bits and serializes as Discord's decimal string.
+- `rda-model`: `Str`, a compact immutable string that stores short values
+  inline, and `ImageHash`, which stores standard CDN hashes in 16 bytes and
+  keeps any other value verbatim instead of failing to parse.
