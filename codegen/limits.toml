@@ -1,0 +1,203 @@
+# Discord limits, generated into `rda_model::limits` and into rda-macros (a
+# proc-macro cannot depend on rda-model without compiling it twice).
+#
+# Each limit either reads a constraint of the OpenAPI document
+# (`spec = "Schema.field.maxLength"`, also `maxItems`, `maximum`) or gives a
+# `value` with its `source` when the spec does not have it. Limits marked
+# `provisional` disagree between the spec and the docs and are confirmed by a
+# contract test before validators rely on them.
+
+# --- Messages ---------------------------------------------------------------
+
+[MESSAGE_CONTENT]
+spec = "MessageCreateRequest.content.maxLength"
+provisional = "the docs and common knowledge say 2,000 for bot messages"
+doc = "Characters in the content of a message sent by a bot."
+
+[WEBHOOK_CONTENT]
+spec = "IncomingWebhookRequestPartial.content.maxLength"
+doc = "Characters in the content of a webhook message or an interaction response."
+
+[EMBEDS_PER_MESSAGE]
+spec = "MessageCreateRequest.embeds.maxItems"
+doc = "Embeds in one message."
+
+[ATTACHMENTS_PER_MESSAGE]
+spec = "MessageCreateRequest.attachments.maxItems"
+doc = "Attachments in one message."
+
+[STICKERS_PER_MESSAGE]
+spec = "MessageCreateRequest.sticker_ids.maxItems"
+doc = "Stickers in one message."
+
+[COMPONENTS_PER_MESSAGE]
+spec = "MessageCreateRequest.components.maxItems"
+doc = "Components in one message, nested ones included."
+
+[NONCE]
+spec = "MessageCreateRequest.nonce.maxLength"
+doc = "Characters in a string nonce."
+
+# --- Embeds -----------------------------------------------------------------
+
+[EMBED_TITLE]
+spec = "RichEmbed.title.maxLength"
+doc = "Characters in an embed title."
+
+[EMBED_DESCRIPTION]
+spec = "RichEmbed.description.maxLength"
+doc = "Characters in an embed description."
+
+[EMBED_URL]
+spec = "RichEmbed.url.maxLength"
+doc = "Characters in an embed URL (also author, footer icon and image URLs)."
+
+[EMBED_FIELDS]
+spec = "RichEmbed.fields.maxItems"
+doc = "Fields in one embed."
+
+[EMBED_FIELD_NAME]
+spec = "RichEmbedField.name.maxLength"
+doc = "Characters in an embed field name."
+
+[EMBED_FIELD_VALUE]
+spec = "RichEmbedField.value.maxLength"
+doc = "Characters in an embed field value."
+
+[EMBED_FOOTER_TEXT]
+spec = "RichEmbedFooter.text.maxLength"
+doc = "Characters in an embed footer."
+
+[EMBED_AUTHOR_NAME]
+spec = "RichEmbedAuthor.name.maxLength"
+doc = "Characters in an embed author name."
+
+[EMBED_TOTAL]
+value = 6000
+source = "discord-api-docs message.mdx (Embed Limits)"
+doc = "Characters in all titles, descriptions, field names and values, footers and author names of all embeds of a message together."
+
+# --- Components ---------------------------------------------------------------
+
+[CUSTOM_ID]
+spec = "ButtonComponentForMessageRequest.custom_id.maxLength"
+doc = "Characters in a component or modal `custom_id`."
+
+[BUTTON_LABEL]
+spec = "ButtonComponentForMessageRequest.label.maxLength"
+doc = "Characters in a button label."
+
+[BUTTON_URL]
+spec = "ButtonComponentForMessageRequest.url.maxLength"
+doc = "Characters in a link button URL."
+
+[ACTION_ROW_COMPONENTS]
+spec = "ActionRowComponentForMessageRequest.components.maxItems"
+doc = "Components (buttons) in one action row."
+
+[SELECT_OPTIONS]
+spec = "StringSelectComponentForMessageRequest.options.maxItems"
+doc = "Options of a string select menu."
+
+[SELECT_PLACEHOLDER]
+spec = "StringSelectComponentForMessageRequest.placeholder.maxLength"
+doc = "Characters in a select menu placeholder."
+
+[SELECT_OPTION_LABEL]
+spec = "StringSelectOptionForRequest.label.maxLength"
+doc = "Characters in a select option label."
+
+[SELECT_OPTION_VALUE]
+spec = "StringSelectOptionForRequest.value.maxLength"
+doc = "Characters in a select option value."
+
+[SELECT_OPTION_DESCRIPTION]
+spec = "StringSelectOptionForRequest.description.maxLength"
+doc = "Characters in a select option description."
+
+[SECTION_COMPONENTS]
+spec = "SectionComponentForMessageRequest.components.maxItems"
+doc = "Text displays in one section."
+
+[MEDIA_GALLERY_ITEMS]
+spec = "MediaGalleryComponentForMessageRequest.items.maxItems"
+doc = "Items in one media gallery."
+
+[CONTAINER_COMPONENTS]
+spec = "ContainerComponentForMessageRequest.components.maxItems"
+doc = "Components in one container."
+
+[TEXT_DISPLAY_CONTENT]
+spec = "TextDisplayComponentForMessageRequest.content.maxLength"
+doc = "Characters in a text display (and in all text displays of a message together)."
+
+# --- Modals -------------------------------------------------------------------
+
+[MODAL_TITLE]
+spec = "ModalInteractionCallbackRequestData.title.maxLength"
+doc = "Characters in a modal title."
+
+[MODAL_COMPONENTS]
+value = 5
+source = "discord-api-docs interactions/receiving-and-responding.mdx (modal: 1 to 5 components); the spec allows 40"
+provisional = "the spec allows 40"
+doc = "Top-level components (labels) in one modal."
+
+[LABEL]
+spec = "LabelComponentForModalRequest.label.maxLength"
+doc = "Characters in a label (and in a text input label)."
+
+[LABEL_DESCRIPTION]
+spec = "LabelComponentForModalRequest.description.maxLength"
+doc = "Characters in a label description."
+
+[TEXT_INPUT_VALUE]
+spec = "TextInputComponentForModalRequest.value.maxLength"
+doc = "Characters in a text input value, and the largest `min_length`/`max_length`."
+
+[TEXT_INPUT_PLACEHOLDER]
+spec = "TextInputComponentForModalRequest.placeholder.maxLength"
+doc = "Characters in a text input placeholder."
+
+# --- Application commands -------------------------------------------------------
+
+[COMMAND_NAME]
+spec = "ApplicationCommandCreateRequest.name.maxLength"
+doc = "Characters in a command or option name."
+
+[COMMAND_DESCRIPTION]
+spec = "ApplicationCommandCreateRequest.description.maxLength"
+doc = "Characters in a command or option description."
+
+[COMMAND_OPTIONS]
+spec = "ApplicationCommandCreateRequest.options.maxItems"
+doc = "Options of one command or subcommand."
+
+[COMMAND_CHOICES]
+spec = "ApplicationCommandStringOption.choices.maxItems"
+doc = "Choices of one option, and autocomplete results."
+
+[CHOICE_NAME]
+spec = "ApplicationCommandOptionStringChoice.name.maxLength"
+doc = "Characters in a choice name."
+
+[CHOICE_VALUE]
+spec = "ApplicationCommandOptionStringChoice.value.maxLength"
+provisional = "the docs say 100"
+doc = "Characters in a string choice value."
+
+[GLOBAL_CHAT_COMMANDS]
+value = 100
+source = "discord-api-docs interactions/application-commands.mdx (Registering a Command)"
+doc = "Global slash commands of one application."
+
+[CONTEXT_MENU_COMMANDS]
+value = 15
+source = "discord-api-docs interactions/application-commands.mdx (Registering a Command; changelog 2026-03)"
+doc = "Global user or message context menu commands of one application, per type."
+
+# --- Webhooks -----------------------------------------------------------------
+
+[WEBHOOK_USERNAME]
+spec = "IncomingWebhookRequestPartial.username.maxLength"
+doc = "Characters in a webhook message's username override."

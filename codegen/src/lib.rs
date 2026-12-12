@@ -18,6 +18,7 @@ pub mod event_emit;
 pub mod events;
 pub mod generate;
 pub mod graph;
+pub mod limits;
 pub mod lock;
 pub mod naming;
 pub mod openapi;

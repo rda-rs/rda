@@ -70,7 +70,11 @@ fn generate(check_only: bool) -> Result<(), String> {
     let mut overrides = rda_codegen::overrides::Overrides::load(&dir)?;
     let events = rda_codegen::events::Events::load(&dir)?;
     rda_codegen::events::inject(&events, &mut spec, &mut overrides)?;
-    let files = rda_codegen::generate::generate(&lock, &spec, &overrides, &events)?;
+    let limits = rda_codegen::limits::load(&dir)?;
+    let document: serde_json::Value = serde_json::from_slice(&lock.read_verified(&dir)?)
+        .map_err(|e| format!("the schema is not valid JSON: {e}"))?;
+    let files =
+        rda_codegen::generate::generate(&lock, &spec, &overrides, &events, (&limits, &document))?;
     let root = rda_codegen::workspace_root();
     if check_only {
         let differing = rda_codegen::generate::check(&root, &files)?;
