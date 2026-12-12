@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-gateway`: close code handling (`shard::close`: resume, identify or
+  fatal for every v10 code, with advice for fatal ones) and the heartbeat
+  schedule with zombie detection and sequence tracking (`shard::heartbeat`).
+
 - `rda-gateway`: transport decompression (`shard::compress`) for
   `zlib-stream` (default `compress-zlib` feature, pure Rust) and
   `zstd-stream` (`compress-zstd` feature). Messages split over several
