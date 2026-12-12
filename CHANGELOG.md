@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-gateway`: the watermark (`pipeline::watermark`): every dispatch gets a
+  `SeqToken` that completes its sequence number exactly once when dropped,
+  and the shard's watermark advances over completed numbers, treating gaps
+  as done after two seconds or once the next event is done. Tokens from an
+  older session or of an abandoned event never complete newer ones.
+  `ShardEvent::Dispatch` now carries the token.
+
 - `rda-gateway`: the byte budget (`pipeline::budget`): every dispatch a shard
   hands on is charged to a process-wide budget and a per-shard fairness cap
   until it is dropped. When a budget is full the shard closes its connection

@@ -2,3 +2,4 @@
 //! received them.
 
 pub mod budget;
+pub mod watermark;

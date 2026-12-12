@@ -121,7 +121,10 @@ async fn identifies_then_resumes_after_a_reconnect_request() {
         .await
         .unwrap()
         .unwrap();
-    assert!(matches!(event, ShardEvent::Dispatch { ref frame, .. } if frame == ready.as_bytes()));
+    assert!(
+        matches!(event, ShardEvent::Dispatch { ref frame, ref seq, .. }
+            if frame == ready.as_bytes() && seq.as_ref().map(|token| token.seq()) == Some(1))
+    );
 
     // Op 7: the shard closes and reconnects. Nothing listens on the resume
     // URL from READY, so the connect fails, the resume URL is dropped, and the

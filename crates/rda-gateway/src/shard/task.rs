@@ -31,6 +31,7 @@ use super::governor::{Failure, Governor};
 use super::peek::peek;
 use super::session::{Phase, Session, SessionConfig, Step};
 use crate::pipeline::budget::{self, Charge, ShardBudget};
+use crate::pipeline::watermark::{DEFAULT_RING_SLOTS, SeqToken, Watermark};
 
 /// The longest a shard stays offline waiting for the budget to drain after
 /// a backpressure close; it resumes then even if the budget is still high.
@@ -97,6 +98,10 @@ pub enum ShardEvent {
         /// Its charge to the byte budget; keep it as long as the frame
         /// waits for processing, and drop it when done.
         charge: Charge,
+        /// Completes the frame's sequence number when dropped: drop it once
+        /// the event is fully handled (or abandoned). `None` for a dispatch
+        /// without a sequence number.
+        seq: Option<SeqToken>,
     },
     /// The connection ended; `code` is Discord's close code if it sent one.
     Disconnected {
@@ -144,6 +149,7 @@ pub async fn run(
         options_url: options.gateway_url,
         max_message: options.max_message,
         budget: options.budget,
+        watermark: Watermark::new(DEFAULT_RING_SLOTS),
         clock,
         identify,
         events,
@@ -208,6 +214,7 @@ struct Shard {
     options_url: String,
     max_message: usize,
     budget: ShardBudget,
+    watermark: Watermark,
     number: u32,
     clock: Arc<dyn Clock>,
     identify: Arc<dyn IdentifyQueue>,
@@ -373,7 +380,11 @@ impl Shard {
         if step == Step::Dispatch
             && let Some((permit, charge)) = room
         {
-            permit.send(ShardEvent::Dispatch { frame, charge });
+            if envelope.event_name(&frame) == Some(b"READY".as_slice()) {
+                self.watermark.new_session();
+            }
+            let seq = envelope.seq.and_then(|seq| self.watermark.issue(seq, now));
+            permit.send(ShardEvent::Dispatch { frame, charge, seq });
         }
         Ok(step)
     }
