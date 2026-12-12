@@ -1,15 +1,17 @@
 //! Testing toolkit for RDA bots: `TestBot`, a mock Discord REST server, a fake gateway and a test clock. Use it as a dev-dependency from integration tests.
 //!
-//! This crate is part of RDA and is in early development: it has no public API yet.
+//! This crate is part of RDA and is in early development. So far it has
+//! [`mock::MockDiscord`], a fake Discord REST API for testing code that uses
+//! `rda_http::client::Http`.
 
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.
 use rda as _;
-use rda_base as _;
 #[cfg(feature = "cache")]
 use rda_cache as _;
 #[cfg(feature = "gateway")]
 use rda_gateway as _;
-use rda_http as _;
 use rda_model as _;
 use rda_rt as _;
+
+pub mod mock;

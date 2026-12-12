@@ -1158,6 +1158,8 @@ dependencies = [
 name = "rda-test"
 version = "0.0.0"
 dependencies = [
+ "bytes",
+ "http",
  "rda",
  "rda-base",
  "rda-cache",
@@ -1165,6 +1167,7 @@ dependencies = [
  "rda-http",
  "rda-model",
  "rda-rt",
+ "tokio",
 ]
 
 [[package]]

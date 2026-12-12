@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-test`: `mock::MockDiscord`, a fake Discord REST API to plug into
+  `Http` as its transport. Requests are matched to Discord operations,
+  answered with queued or standing `MockResponse`s (JSON, `204`, Discord
+  errors, rate limits, transport failures) and recorded for assertions;
+  anything without a response gets a Discord-style `404`.
+
 - `rda-http`: `Route::recognize`, which maps a raw method and path to the
   route of the Discord operation it targets (template, major parameter,
   kind), so raw requests share the rate limit buckets of generated methods.

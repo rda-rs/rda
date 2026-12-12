@@ -19,11 +19,17 @@ gateway = ["dep:rda-gateway", "rda/gateway"]
 [dependencies]
 rda = { workspace = true, features = ["test-util"] }
 rda-base = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
 rda-cache = { workspace = true, optional = true }
 rda-gateway = { workspace = true, optional = true }
 rda-http = { workspace = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }
+
+[dev-dependencies]
+rda-rt = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["rt", "time", "macros", "test-util"] }
 
 [lints]
 workspace = true
