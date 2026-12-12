@@ -7,10 +7,13 @@
 //!   and secret path of one request.
 //! - [`ratelimit`]: the [`RateLimiter`](ratelimit::RateLimiter), rate limit
 //!   headers and 429 classification.
+//! - [`transport`]: [`Transport`](transport::Transport), the layer that sends
+//!   one request, and the default `ReqwestTransport`.
 
 pub mod ratelimit;
 pub mod route;
 mod sync;
+pub mod transport;
 
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.

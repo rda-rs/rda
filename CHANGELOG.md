@@ -25,6 +25,11 @@ All crates in the workspace share one version and one changelog.
   - It applies the global limit (50/s by default) and releases waiters in order, with one timer per route.
   - A request that would wait longer than its `max_wait` fails with `RateLimited`. A request dropped before its turn gives its slot back.
   - It runs on any `Runtime` and `Clock`.
+- `rda-http`: the `transport::Transport` trait, the layer that sends one request.
+- `rda-http`: `ReqwestTransport`, the default transport.
+  - HTTP/2 over rustls with the platform certificate verifier, and pooled connections.
+  - It never follows redirects or decompresses bodies, and caps bodies at 16 MiB.
+  - Its errors never contain the URL, which can hold a token.
 - `rda-rt`: on `wasm32`, `WasmClock` and `WasmRuntime`.
   - `WasmClock`: `performance.now()`, `Date.now()` and `setTimeout`.
   - `WasmRuntime`: spawns abortable tasks on the JavaScript event loop.

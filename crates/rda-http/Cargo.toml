@@ -15,10 +15,17 @@ publish = false
 rda-base = { workspace = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+
+# The HTTP client behind `ReqwestTransport`. Its types never appear in the
+# public API. `rustls` selects rustls with aws-lc-rs and the platform verifier.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+reqwest = { workspace = true, features = ["rustls", "http2"] }
 
 [dev-dependencies]
 rda-rt = { workspace = true, features = ["test-util"] }
-tokio = { workspace = true, features = ["rt", "time", "macros", "test-util"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "time", "macros", "test-util"] }
 
 [lints]
 workspace = true
