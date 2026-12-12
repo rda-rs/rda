@@ -114,6 +114,10 @@ dependencies = [
 [[package]]
 name = "rda-base"
 version = "0.0.0"
+dependencies = [
+ "serde_core",
+ "serde_json",
+]
 
 [[package]]
 name = "rda-bench"

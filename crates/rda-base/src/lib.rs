@@ -1,3 +1,21 @@
-//! Core traits and types shared by every RDA crate: the `Clock` and `Runtime` abstractions, time types, metrics sinks and error classification. It has no runtime dependency.
+//! Core traits and types shared by every RDA crate.
 //!
-//! This crate is part of RDA and is in early development: it has no public API yet.
+//! `rda-base` sits at the bottom of the RDA crate graph and has no async runtime
+//! dependency. It defines the abstractions the rest of the library is written
+//! against, so that protocol logic runs unchanged on tokio, in the browser
+//! (WebAssembly) and under a deterministic test clock:
+//!
+//! - [`time`]: the [`Clock`](time::Clock) trait and the instant types
+//!   [`Mono`](time::Mono), [`Wall`](time::Wall) and [`Boot`](time::Boot).
+//! - [`rt`]: the [`Runtime`](rt::Runtime) trait for spawning tasks, and the
+//!   [`MaybeSend`](rt::MaybeSend)/[`MaybeSync`](rt::MaybeSync) bounds.
+//! - [`error`]: the classification axes [`RetryClass`](error::RetryClass) and
+//!   [`Culprit`](error::Culprit) carried by every RDA error.
+//!
+//! Bot authors normally reach these types through the `rda` crate. Depend on
+//! `rda-base` directly when implementing a runtime, a clock or a library that must
+//! not pull in an executor.
+
+pub mod error;
+pub mod rt;
+pub mod time;

@@ -12,3 +12,8 @@ All crates in the workspace share one version and one changelog.
 
 - Cargo workspace with the initial crate layout. The crates have no public API
   yet and are not published.
+- `rda-base`: the `Clock` trait with the `Mono`, `Wall` and `Boot` instant
+  types, re-armable `Sleep` timers and clock-jump notifications; the
+  `Runtime` trait with `TaskHandle`; the `MaybeSend`/`MaybeSync` bounds for
+  native and WebAssembly targets; and the `RetryClass`/`Culprit` error
+  classification axes.
