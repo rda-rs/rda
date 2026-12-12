@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-model`: permission computation. `permissions_in` returns a member's
+  permissions in a channel or thread, and `guild_permissions` their
+  guild-wide permissions, from plain data views (`GuildView`, `MemberView`,
+  `VisibleChannel`) that a cache, an interaction payload or a test can
+  provide. It follows Discord's overwrite order and implicit rules
+  (view, send and connect gates, threads, timeouts, channel type masks), keeps
+  permission bits it does not know, and returns `Unknown` with a reason
+  instead of an empty set when data is missing.
+
 - `rda-test`: `gateway::FakeGateway` (with the `gateway` feature), a local
   WebSocket server that plays the Discord gateway: send HELLO, READY,
   dispatches, reconnect requests, invalid sessions and close codes, read what

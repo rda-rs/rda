@@ -7,6 +7,13 @@
 
 use std::fmt;
 
+mod compute;
+
+pub use compute::{
+    ChannelPermissions, ChannelView, GuildView, MemberView, UnknownReason, VisibleChannel,
+    guild_permissions, permissions_in,
+};
+
 // discord: developers/topics/permissions.mdx, "Bitwise Permission Flags"
 bitflags::bitflags! {
     /// A set of Discord permissions.
