@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-gateway`: the reconnect governor (`shard::governor`): full-jitter
+  backoff from 1 s to 60 s, reset after a minute of stable connection;
+  repeated failures escalate from resume to identify to a fatal stop, unknown
+  close codes are retried at most twice, and TLS failures or Cloudflare bans
+  wait at least five minutes.
+
 - `rda-gateway`: close code handling (`shard::close`: resume, identify or
   fatal for every v10 code, with advice for fatal ones) and the heartbeat
   schedule with zombie detection and sequence tracking (`shard::heartbeat`).

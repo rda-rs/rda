@@ -1,0 +1,304 @@
+//! The reconnect governor: how long to wait before reconnecting, and when to
+//! stop resuming, stop identifying, or stop altogether.
+//!
+//! Reconnecting spends scarce resources: every new session uses one of the
+//! bot's daily session starts, and failing requests count toward Discord's
+//! invalid request limit. The governor makes sure no failure loop spends them
+//! without bound.
+
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use rda_base::time::Mono;
+
+use super::close::{self, CloseAction, FatalReason};
+
+/// The first backoff step; it doubles per consecutive failure.
+const BASE_BACKOFF: Duration = Duration::from_secs(1);
+/// The longest ordinary backoff.
+const MAX_BACKOFF: Duration = Duration::from_secs(60);
+/// How long a connection must stay up for the failure count to reset.
+const STABLE_AFTER: Duration = Duration::from_secs(60);
+/// The window in which repeats of one failure are counted.
+const REPEAT_WINDOW: Duration = Duration::from_secs(10 * 60);
+/// The least wait after a TLS failure or a Cloudflare ban.
+const LONG_BACKOFF: Duration = Duration::from_secs(5 * 60);
+
+/// Why a connection ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Failure {
+    /// Discord closed the connection with this code, or it dropped without a
+    /// close frame (`None`).
+    Closed(Option<u16>),
+    /// Discord sent INVALID_SESSION (opcode 9); `resumable` is its `d`.
+    InvalidSession {
+        /// Whether the session can be resumed.
+        resumable: bool,
+    },
+    /// Discord asked to reconnect (opcode 7).
+    Reconnect,
+    /// The connection could not be established (DNS, TCP, a non-101 upgrade
+    /// response).
+    Connect,
+    /// The TLS handshake failed: possibly an intercepting proxy or a wrong
+    /// system clock. Never downgraded, retried only slowly.
+    Tls,
+    /// Cloudflare refused the connection (a ban).
+    CloudflareBan,
+    /// No frame arrived for a heartbeat interval, or a write timed out.
+    Zombie,
+    /// The compressed stream was corrupt.
+    Decompress,
+}
+
+/// What to do next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Plan {
+    /// Resume, identify, or stop.
+    pub action: CloseAction,
+    /// How long to wait before reconnecting.
+    pub delay: Duration,
+}
+
+/// The reconnect governor of one shard.
+#[derive(Clone, Debug, Default)]
+pub struct Governor {
+    /// Consecutive failures since the last stable connection.
+    consecutive: u32,
+    /// When the current connection became READY or RESUMED.
+    up_since: Option<Mono>,
+    /// Recent failures, for counting repeats.
+    recent: VecDeque<(Failure, Mono)>,
+}
+
+impl Governor {
+    /// A governor with no history.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Records that the connection reached READY or RESUMED at `now`.
+    pub fn on_up(&mut self, now: Mono) {
+        self.up_since = Some(now);
+    }
+
+    /// Decides what follows `failure` at `now`. `has_session` says whether
+    /// a session to resume exists; `jitter` in `[0, 1)` randomizes the wait
+    /// (pass a random value).
+    pub fn on_failure(
+        &mut self,
+        failure: Failure,
+        has_session: bool,
+        now: Mono,
+        jitter: f64,
+    ) -> Plan {
+        if let Some(up) = self.up_since.take()
+            && now.saturating_duration_since(up) >= STABLE_AFTER
+        {
+            self.consecutive = 0;
+            self.recent.clear();
+        }
+        let jitter = if jitter.is_finite() {
+            jitter.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let resume_or_identify = if has_session {
+            CloseAction::Resume
+        } else {
+            CloseAction::Identify
+        };
+
+        // Discord asking to reconnect is routine: no backoff, no escalation.
+        if failure == Failure::Reconnect {
+            return Plan {
+                action: resume_or_identify,
+                delay: Duration::ZERO,
+            };
+        }
+
+        self.recent
+            .retain(|(_, at)| now.saturating_duration_since(*at) < REPEAT_WINDOW);
+        self.recent.push_back((failure, now));
+        let repeats = self.recent.iter().filter(|(f, _)| *f == failure).count();
+        self.consecutive = self.consecutive.saturating_add(1);
+
+        let base = match failure {
+            Failure::Closed(code) => match close::action_for(code, has_session) {
+                Some(action) => action,
+                // An unknown code: resume once, identify once, then stop.
+                None => {
+                    return self.plan(
+                        match repeats {
+                            1 => resume_or_identify,
+                            2 => CloseAction::Identify,
+                            _ => CloseAction::Fatal(FatalReason::ReconnectBudgetExhausted),
+                        },
+                        jitter,
+                    );
+                }
+            },
+            Failure::InvalidSession { resumable: true } => resume_or_identify,
+            Failure::InvalidSession { resumable: false } => {
+                // discord: discord-api-docs developers/events/gateway.mdx,
+                // "Invalid Session": wait a random 1-5 seconds, then identify.
+                let delay = Duration::from_secs(1) + Duration::from_secs(4).mul_f64(jitter);
+                return Self::escalated(CloseAction::Identify, repeats, delay);
+            }
+            Failure::Tls | Failure::CloudflareBan => {
+                let delay = self.backoff(jitter).max(LONG_BACKOFF);
+                return Self::escalated(resume_or_identify, repeats, delay);
+            }
+            Failure::Connect | Failure::Zombie | Failure::Decompress | Failure::Reconnect => {
+                resume_or_identify
+            }
+        };
+        if let CloseAction::Fatal(_) = base {
+            return Plan {
+                action: base,
+                delay: Duration::ZERO,
+            };
+        }
+        Self::escalated(base, repeats, self.backoff(jitter))
+    }
+
+    /// Applies escalation for the `repeats`-th occurrence of one failure in
+    /// the window: twice as given, then identify, then stop.
+    fn escalated(base: CloseAction, repeats: usize, delay: Duration) -> Plan {
+        let action = match repeats {
+            0..=2 => base,
+            3 | 4 => CloseAction::Identify,
+            _ => CloseAction::Fatal(FatalReason::ReconnectBudgetExhausted),
+        };
+        Plan {
+            action,
+            delay: if matches!(action, CloseAction::Fatal(_)) {
+                Duration::ZERO
+            } else {
+                delay
+            },
+        }
+    }
+
+    fn plan(&self, action: CloseAction, jitter: f64) -> Plan {
+        Plan {
+            action,
+            delay: if matches!(action, CloseAction::Fatal(_)) {
+                Duration::ZERO
+            } else {
+                self.backoff(jitter)
+            },
+        }
+    }
+
+    /// Full-jitter exponential backoff for the current failure streak.
+    fn backoff(&self, jitter: f64) -> Duration {
+        let exponent = self.consecutive.saturating_sub(1).min(16);
+        let cap = BASE_BACKOFF.saturating_mul(1 << exponent).min(MAX_BACKOFF);
+        cap.mul_f64(jitter)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(secs: u64) -> Mono {
+        Mono::from_nanos(secs * 1_000_000_000)
+    }
+
+    #[test]
+    fn backoff_doubles_up_to_a_minute_and_resets_after_a_stable_connection() {
+        let mut governor = Governor::new();
+        let delays: Vec<_> = (0..8)
+            .map(|i| {
+                governor
+                    .on_failure(Failure::Connect, true, at(i * 1000), 1.0)
+                    .delay
+            })
+            .collect();
+        let secs: Vec<u64> = delays.iter().map(Duration::as_secs).collect();
+        assert_eq!(secs, [1, 2, 4, 8, 16, 32, 60, 60]);
+        governor.on_up(at(10_000));
+        let plan = governor.on_failure(Failure::Connect, true, at(10_060), 1.0);
+        assert_eq!(plan.delay, Duration::from_secs(1));
+    }
+
+    #[test]
+    fn repeated_failures_escalate_from_resume_to_identify_to_fatal() {
+        let mut governor = Governor::new();
+        let actions: Vec<_> = (0..5)
+            .map(|i| {
+                governor
+                    .on_failure(Failure::Zombie, true, at(i * 10), 0.0)
+                    .action
+            })
+            .collect();
+        assert_eq!(
+            actions,
+            [
+                CloseAction::Resume,
+                CloseAction::Resume,
+                CloseAction::Identify,
+                CloseAction::Identify,
+                CloseAction::Fatal(FatalReason::ReconnectBudgetExhausted),
+            ]
+        );
+    }
+
+    #[test]
+    fn repeats_outside_ten_minutes_do_not_count() {
+        let mut governor = Governor::new();
+        for i in 0..6 {
+            let plan = governor.on_failure(Failure::Zombie, true, at(i * 601), 0.0);
+            assert_eq!(plan.action, CloseAction::Resume);
+        }
+    }
+
+    #[test]
+    fn unknown_codes_are_retried_twice_at_most() {
+        let mut governor = Governor::new();
+        let actions: Vec<_> = (0..3)
+            .map(|i| {
+                governor
+                    .on_failure(Failure::Closed(Some(4999)), true, at(i), 0.0)
+                    .action
+            })
+            .collect();
+        assert_eq!(
+            actions,
+            [
+                CloseAction::Resume,
+                CloseAction::Identify,
+                CloseAction::Fatal(FatalReason::ReconnectBudgetExhausted)
+            ]
+        );
+    }
+
+    #[test]
+    fn special_waits() {
+        let mut governor = Governor::new();
+        let invalid = governor.on_failure(
+            Failure::InvalidSession { resumable: false },
+            true,
+            at(0),
+            0.5,
+        );
+        assert_eq!(invalid.action, CloseAction::Identify);
+        assert_eq!(invalid.delay, Duration::from_secs(3));
+        let tls = governor.on_failure(Failure::Tls, true, at(1), 0.0);
+        assert_eq!(tls.delay, LONG_BACKOFF);
+        let reconnect = governor.on_failure(Failure::Reconnect, true, at(2), 0.9);
+        assert_eq!(
+            reconnect,
+            Plan {
+                action: CloseAction::Resume,
+                delay: Duration::ZERO
+            }
+        );
+        let fatal = governor.on_failure(Failure::Closed(Some(4004)), true, at(3), 0.9);
+        assert_eq!(fatal.action, CloseAction::Fatal(FatalReason::TokenInvalid));
+    }
+}
