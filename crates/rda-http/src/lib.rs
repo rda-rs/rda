@@ -1,9 +1,16 @@
-//! The Discord REST client: rate limiter, retries and circuit breakers, generated endpoints, message builders, OAuth2 protocol support and pagination.
+//! The Discord REST client: rate limiter, retries and circuit breakers, generated
+//! endpoints, message builders, OAuth2 protocol support and pagination.
 //!
-//! This crate is part of RDA and is in early development: it has no public API yet.
+//! This crate is in early development. Available so far:
+//!
+//! - [`route`]: [`Route`](route::Route), the method, template, major parameter
+//!   and secret path of one request.
+//! - [`ratelimit`]: rate limit headers and 429 classification.
+
+pub mod ratelimit;
+pub mod route;
 
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.
 use rda_base as _;
-use rda_model as _;
 use rda_rt as _;
