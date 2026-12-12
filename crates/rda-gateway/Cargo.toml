@@ -1,0 +1,27 @@
+[package]
+name = "rda-gateway"
+description = "Discord gateway client for RDA: shards, session handling and the event pipeline."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["discord", "bot", "discord-api"]
+categories = ["api-bindings"]
+# Not published until the crate has real content (no empty placeholder releases).
+publish = false
+
+[features]
+cache = ["dep:rda-cache"]
+http = ["dep:rda-http"]
+
+[dependencies]
+rda-base = { workspace = true }
+rda-cache = { workspace = true, optional = true }
+rda-http = { workspace = true, optional = true }
+rda-model = { workspace = true }
+rda-rt = { workspace = true }
+rda-store = { workspace = true }
+
+[lints]
+workspace = true

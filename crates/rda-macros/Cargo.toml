@@ -1,0 +1,18 @@
+[package]
+name = "rda-macros"
+description = "Procedural macros for RDA: commands, components, modals and views."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["discord", "bot", "discord-api"]
+categories = ["api-bindings"]
+# Not published until the crate has real content (no empty placeholder releases).
+publish = false
+
+[lib]
+proc-macro = true
+
+[lints]
+workspace = true

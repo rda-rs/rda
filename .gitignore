@@ -1,0 +1,11 @@
+/target
+**/*.rs.bk
+.env
+.env.*
+!.env.example
+*.redb
+/recordings/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

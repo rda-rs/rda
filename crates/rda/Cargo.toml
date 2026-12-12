@@ -1,0 +1,31 @@
+[package]
+name = "rda"
+description = "An easy, reliable Discord library for Rust: commands, components, events and a production-grade core."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["discord", "bot", "discord-api"]
+categories = ["api-bindings"]
+# Not published until the crate has real content (no empty placeholder releases).
+publish = false
+
+[features]
+default = ["gateway", "cache"]
+cache = ["dep:rda-cache"]
+gateway = ["dep:rda-gateway"]
+test-util = ["rda-rt/test-util"]
+
+[dependencies]
+rda-base = { workspace = true }
+rda-cache = { workspace = true, optional = true }
+rda-gateway = { workspace = true, optional = true }
+rda-http = { workspace = true }
+rda-macros = { workspace = true }
+rda-model = { workspace = true }
+rda-rt = { workspace = true }
+rda-store = { workspace = true }
+
+[lints]
+workspace = true

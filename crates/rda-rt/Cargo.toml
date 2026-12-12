@@ -1,0 +1,21 @@
+[package]
+name = "rda-rt"
+description = "Runtime implementations for RDA: tokio and wasm clocks, task supervision, timers, TLS and crypto."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["discord", "bot", "discord-api"]
+categories = ["api-bindings"]
+# Not published until the crate has real content (no empty placeholder releases).
+publish = false
+
+[features]
+test-util = []
+
+[dependencies]
+rda-base = { workspace = true }
+
+[lints]
+workspace = true

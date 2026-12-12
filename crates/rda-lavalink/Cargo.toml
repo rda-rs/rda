@@ -1,0 +1,21 @@
+[package]
+name = "rda-lavalink"
+description = "Lavalink v4 client for RDA."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["discord", "bot", "discord-api"]
+categories = ["api-bindings"]
+# Not published until the crate has real content (no empty placeholder releases).
+publish = false
+
+[dependencies]
+rda-base = { workspace = true }
+rda-http = { workspace = true }
+rda-model = { workspace = true }
+rda-rt = { workspace = true }
+
+[lints]
+workspace = true

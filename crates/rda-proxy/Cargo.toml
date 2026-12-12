@@ -1,0 +1,27 @@
+[package]
+name = "rda-proxy"
+description = "REST and gateway proxy for running RDA bots across multiple processes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["discord", "bot", "discord-api"]
+categories = ["command-line-utilities"]
+# Not published until the crate has real content (no empty placeholder releases).
+publish = false
+
+[[bin]]
+name = "rda-proxy"
+path = "src/main.rs"
+
+[dependencies]
+rda-cache = { workspace = true }
+rda-gateway = { workspace = true }
+rda-http = { workspace = true }
+rda-redis = { workspace = true }
+rda-rt = { workspace = true }
+rda-store = { workspace = true }
+
+[lints]
+workspace = true

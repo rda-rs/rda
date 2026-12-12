@@ -1,0 +1,15 @@
+[package]
+name = "rda-base"
+description = "Runtime-free core traits and types for RDA: clock, runtime, metrics and error classification."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["discord", "bot", "discord-api"]
+categories = ["api-bindings"]
+# Not published until the crate has real content (no empty placeholder releases).
+publish = false
+
+[lints]
+workspace = true

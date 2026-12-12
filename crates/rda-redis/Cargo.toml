@@ -1,0 +1,26 @@
+[package]
+name = "rda-redis"
+description = "Redis backends for RDA: store traits, shared rate-limit counters and an event broker."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["discord", "bot", "discord-api"]
+categories = ["api-bindings"]
+# Not published until the crate has real content (no empty placeholder releases).
+publish = false
+
+[features]
+broker = ["dep:rda-gateway"]
+ratelimit = ["dep:rda-http"]
+
+[dependencies]
+rda-base = { workspace = true }
+rda-gateway = { workspace = true, optional = true }
+rda-http = { workspace = true, optional = true }
+rda-rt = { workspace = true }
+rda-store = { workspace = true }
+
+[lints]
+workspace = true
