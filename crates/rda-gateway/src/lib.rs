@@ -10,12 +10,11 @@
 use rda_base as _;
 #[cfg(feature = "cache")]
 use rda_cache as _;
-#[cfg(feature = "http")]
-use rda_http as _;
 use rda_model as _;
 use rda_rt as _;
 use rda_store as _;
 // Linked for its crypto provider feature only.
 use rustls as _;
 
+pub mod rest;
 pub mod shard;

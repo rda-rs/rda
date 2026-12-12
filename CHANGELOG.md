@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-gateway`: the `GatewayRest` trait (`rest`) for the few REST calls the
+  gateway makes (`GET /gateway/bot`, `/users/@me`, `/applications/@me`),
+  with failures classified as unauthorized, retryable or other; `HttpRest`
+  implements it over the RDA HTTP client behind the `http` feature.
+- `rda-gateway`: local accounting of the daily session start limit
+  (`shard::identify::SessionStarts`), with a reserve that multi-shard
+  identifies may not use, and `FatalReason::SessionStartsExhausted`.
+
 - `rda-gateway`: the shard IO task (`shard::task::run`): connects over
   WebSocket (TLS through rustls with aws-lc-rs), identifies through the
   identify queue, resumes after drops, heartbeats, decompresses, and reports

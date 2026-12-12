@@ -34,6 +34,12 @@ pub enum FatalReason {
     DisallowedIntents,
     /// The same failure repeated until the reconnect budget ran out.
     ReconnectBudgetExhausted,
+    /// Only the reserve of the daily session start limit is left, and a
+    /// multi-shard identify would use it; the limit resets in `reset_after`.
+    SessionStartsExhausted {
+        /// Time until the limit resets.
+        reset_after: std::time::Duration,
+    },
 }
 
 impl FatalReason {
@@ -56,6 +62,9 @@ impl FatalReason {
             }
             Self::ReconnectBudgetExhausted => {
                 "the connection kept failing for the same reason; see the earlier errors"
+            }
+            Self::SessionStartsExhausted { .. } => {
+                "the daily session start limit is nearly used up; wait until it resets, or allow a mass identify explicitly"
             }
         }
     }

@@ -1069,6 +1069,7 @@ dependencies = [
  "flate2",
  "futures-core",
  "futures-sink",
+ "http",
  "memchr",
  "rda-base",
  "rda-cache",
