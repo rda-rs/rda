@@ -5,12 +5,13 @@
 //!
 //! - [`route`]: [`Route`](route::Route), the method, template, major parameter
 //!   and secret path of one request.
-//! - [`ratelimit`]: rate limit headers and 429 classification.
+//! - [`ratelimit`]: the [`RateLimiter`](ratelimit::RateLimiter), rate limit
+//!   headers and 429 classification.
 
 pub mod ratelimit;
 pub mod route;
+mod sync;
 
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.
-use rda_base as _;
 use rda_rt as _;

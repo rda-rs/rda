@@ -1,0 +1,316 @@
+//! [`RateLimiter`]: one task that hands out permits to send requests.
+
+use std::collections::{HashMap, VecDeque};
+use std::fmt;
+use std::future::poll_fn;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::Poll;
+use std::time::Duration;
+
+use rda_base::rt::{Runtime, TaskHandle};
+use rda_base::time::{Clock, Mono};
+
+use super::headers::{RateLimitHeaders, TooMany};
+use super::state::{Decision, Limiter};
+use crate::route::{Route, RouteKey, RouteKind};
+use crate::sync::{Mailbox, Sender, oneshot};
+
+/// Discord's default global limit, requests per second.
+// discord: discord-api-docs topics/rate-limits.mdx (Global Rate Limit: 50 requests per second)
+pub const DEFAULT_GLOBAL_PER_SECOND: u32 = 50;
+
+/// Why [`RateLimiter::acquire`] gave no permit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AcquireError {
+    /// The request would have had to wait longer than its `max_wait`.
+    RateLimited {
+        /// When the request could have gone.
+        retry_after: Duration,
+    },
+    /// The rate limiter task is gone (it was shut down or crashed).
+    Unavailable,
+}
+
+impl fmt::Display for AcquireError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::RateLimited { retry_after } => write!(
+                f,
+                "rate limited for {retry_after:?}, longer than the request may wait; \
+                 retry later or raise its max_wait"
+            ),
+            Self::Unavailable => f.write_str(
+                "the rate limiter is not running; the client is shutting down or restarting it",
+            ),
+        }
+    }
+}
+
+impl std::error::Error for AcquireError {}
+
+enum Reply {
+    Granted,
+    Rejected(Duration),
+}
+
+enum Message {
+    Acquire {
+        key: RouteKey,
+        kind: RouteKind,
+        max_wait: Duration,
+        reply: Sender<Reply>,
+    },
+    Complete {
+        key: RouteKey,
+        headers: Option<RateLimitHeaders>,
+        too_many: Option<TooMany>,
+    },
+}
+
+/// Hands out permits to send REST requests within Discord's rate limits.
+///
+/// All requests of a client ask one task for a permit, which keeps the
+/// bucket state in one place: it learns buckets from response headers, lets
+/// only one request through on a route whose bucket is unknown, applies the
+/// global limit and releases waiters in order, with one timer per route.
+///
+/// Cloning gives another handle to the same limiter. The task ends when the
+/// last handle and the last permit are dropped; waiting requests then fail
+/// with [`AcquireError::Unavailable`].
+#[derive(Clone)]
+pub struct RateLimiter {
+    mailbox: Mailbox<Message>,
+}
+
+impl RateLimiter {
+    /// Starts the limiter task on `runtime`, timing with `clock`, allowing
+    /// `global_per_second` ordinary requests per second.
+    pub fn spawn(
+        runtime: &dyn Runtime,
+        clock: Arc<dyn Clock>,
+        global_per_second: u32,
+    ) -> (Self, TaskHandle) {
+        let mailbox = Mailbox::new();
+        let task = Actor {
+            mailbox: mailbox.clone(),
+            clock,
+            limiter: Limiter::new(global_per_second),
+            queues: HashMap::new(),
+            timers: HashMap::new(),
+        };
+        let handle = runtime.spawn(Box::pin(task.run()));
+        (Self { mailbox }, handle)
+    }
+
+    /// Waits for a permit to send a request on `route`.
+    ///
+    /// Requests on one route are granted in the order they asked. Dropping the
+    /// returned future before it resolves gives its place up.
+    ///
+    /// # Errors
+    ///
+    /// [`AcquireError::RateLimited`] when the permit would come later than
+    /// `max_wait` from now (a `max_wait` of zero never waits);
+    /// [`AcquireError::Unavailable`] when the limiter task is gone.
+    pub async fn acquire(&self, route: &Route, max_wait: Duration) -> Result<Permit, AcquireError> {
+        let (reply, response) = oneshot();
+        let message = Message::Acquire {
+            key: route.key(),
+            kind: route.kind(),
+            max_wait,
+            reply,
+        };
+        if self.mailbox.push(message).is_err() {
+            return Err(AcquireError::Unavailable);
+        }
+        match response.await {
+            Some(Reply::Granted) => Ok(Permit {
+                key: Some(route.key()),
+                mailbox: self.mailbox.clone(),
+            }),
+            Some(Reply::Rejected(retry_after)) => Err(AcquireError::RateLimited { retry_after }),
+            None => Err(AcquireError::Unavailable),
+        }
+    }
+}
+
+impl fmt::Debug for RateLimiter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RateLimiter").finish_non_exhaustive()
+    }
+}
+
+/// Permission to send one request. Report its response with
+/// [`complete`](Self::complete).
+///
+/// Dropping a permit without completing it tells the limiter the response is
+/// unknown (for example after a network error); the slot is not given back,
+/// because the request may have reached Discord.
+#[must_use = "a permit is for sending a request and reporting its response"]
+pub struct Permit {
+    key: Option<RouteKey>,
+    mailbox: Mailbox<Message>,
+}
+
+impl Permit {
+    /// Reports the response: its rate limit headers and, for a 429, its
+    /// classification.
+    pub fn complete(mut self, headers: Option<RateLimitHeaders>, too_many: Option<TooMany>) {
+        if let Some(key) = self.key.take() {
+            // A closed mailbox means the limiter is gone; nothing to tell.
+            let _ = self.mailbox.push(Message::Complete {
+                key,
+                headers,
+                too_many,
+            });
+        }
+    }
+}
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        if let Some(key) = self.key.take() {
+            let _ = self.mailbox.push(Message::Complete {
+                key,
+                headers: None,
+                too_many: None,
+            });
+        }
+    }
+}
+
+impl fmt::Debug for Permit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Permit")
+            .field("route", &self.key.map(|key| key.template))
+            .finish()
+    }
+}
+
+struct Waiter {
+    kind: RouteKind,
+    deadline: Mono,
+    reply: Sender<Reply>,
+}
+
+struct Actor {
+    mailbox: Mailbox<Message>,
+    clock: Arc<dyn Clock>,
+    limiter: Limiter,
+    queues: HashMap<RouteKey, VecDeque<Waiter>>,
+    /// When each waiting route should be looked at again.
+    timers: HashMap<RouteKey, Mono>,
+}
+
+impl Actor {
+    async fn run(mut self) {
+        let mut sleep = self.clock.sleep_until(Mono::from_nanos(u64::MAX));
+        loop {
+            let message = poll_fn(|cx| {
+                if let Poll::Ready(message) = self.mailbox.poll_recv(cx) {
+                    return Poll::Ready(Some(message));
+                }
+                if self.mailbox.is_last() {
+                    return Poll::Ready(None);
+                }
+                Pin::new(&mut sleep).poll(cx).map(|()| None)
+            })
+            .await;
+            if message.is_none() && self.mailbox.is_last() {
+                // No handle or permit is left: stop, failing whoever still waits.
+                self.mailbox.close();
+                return;
+            }
+            let now = self.clock.mono();
+            let mut due: Vec<RouteKey> = self
+                .timers
+                .iter()
+                .filter(|(_, at)| **at <= now)
+                .map(|(key, _)| *key)
+                .collect();
+            match message {
+                Some(Message::Acquire {
+                    key,
+                    kind,
+                    max_wait,
+                    reply,
+                }) => {
+                    let waiter = Waiter {
+                        kind,
+                        deadline: now + max_wait,
+                        reply,
+                    };
+                    self.queues.entry(key).or_default().push_back(waiter);
+                    due.push(key);
+                }
+                Some(Message::Complete {
+                    key,
+                    headers,
+                    too_many,
+                }) => {
+                    self.limiter.update(key, headers.as_ref(), too_many, now);
+                    // A response can open the route, its bucket or the global gate.
+                    due.extend(self.queues.keys().copied());
+                }
+                None => {}
+            }
+            for key in due {
+                self.timers.remove(&key);
+                self.process(key, now);
+            }
+            let next = self
+                .timers
+                .values()
+                .min()
+                .copied()
+                .unwrap_or(Mono::from_nanos(u64::MAX));
+            sleep.reset(next);
+        }
+    }
+
+    /// Grants, rejects or schedules the waiters of `key`, in order.
+    fn process(&mut self, key: RouteKey, now: Mono) {
+        let Some(queue) = self.queues.get_mut(&key) else {
+            return;
+        };
+        while let Some(waiter) = queue.front() {
+            if waiter.reply.is_closed() {
+                queue.pop_front();
+                continue;
+            }
+            match self.limiter.check(key, waiter.kind, now) {
+                Decision::Go => {
+                    let Some(waiter) = queue.pop_front() else {
+                        break;
+                    };
+                    if waiter.reply.send(Reply::Granted).is_err() {
+                        self.limiter.refund(key, waiter.kind);
+                    }
+                }
+                Decision::Until(at) if at > waiter.deadline => {
+                    if let Some(waiter) = queue.pop_front() {
+                        let _ = waiter.reply.send(Reply::Rejected(at - now));
+                    }
+                }
+                Decision::Until(at) => {
+                    self.timers.insert(key, at);
+                    break;
+                }
+                Decision::AfterResponse if now >= waiter.deadline => {
+                    if let Some(waiter) = queue.pop_front() {
+                        let _ = waiter.reply.send(Reply::Rejected(Duration::ZERO));
+                    }
+                }
+                Decision::AfterResponse => {
+                    self.timers.insert(key, waiter.deadline);
+                    break;
+                }
+            }
+        }
+        if queue.is_empty() {
+            self.queues.remove(&key);
+        }
+    }
+}

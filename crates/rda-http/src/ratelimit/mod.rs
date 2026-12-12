@@ -1,8 +1,9 @@
-//! Rate limiting: Discord's headers, 429 classification and (soon) the limiter
-//! actor with bucket learning, the global gate and the invalid request brakes.
+//! Rate limiting: the [`RateLimiter`] task, Discord's headers and 429
+//! classification. The invalid request brakes and 401 verification follow.
 
+mod actor;
 mod headers;
-#[allow(dead_code, reason = "the limiter actor that drives this comes next")]
 mod state;
 
+pub use actor::{AcquireError, DEFAULT_GLOBAL_PER_SECOND, Permit, RateLimiter};
 pub use headers::{RateLimitHeaders, Scope, TooMany, TooManyKind, classify_429};

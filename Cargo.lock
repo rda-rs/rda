@@ -472,6 +472,7 @@ dependencies = [
  "rda-base",
  "rda-model",
  "rda-rt",
+ "tokio",
 ]
 
 [[package]]

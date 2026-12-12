@@ -20,6 +20,11 @@ All crates in the workspace share one version and one changelog.
   - `Major` is the parameter Discord splits buckets by. A webhook token appears in it only as a keyed hash.
 - `rda-http`: `ratelimit::RateLimitHeaders` parses `X-RateLimit-*`, rounding `Reset-After` up to milliseconds.
 - `rda-http`: `ratelimit::classify_429` tells global, bucket, shared, sublimit and Cloudflare-ban 429s apart and picks the wait from the body, `Retry-After` or `Reset-After`.
+- `rda-http`: `ratelimit::RateLimiter`, the task that hands out permits to send requests.
+  - It learns buckets from response headers and lets one request through on an unknown route.
+  - It applies the global limit (50/s by default) and releases waiters in order, with one timer per route.
+  - A request that would wait longer than its `max_wait` fails with `RateLimited`. A request dropped before its turn gives its slot back.
+  - It runs on any `Runtime` and `Clock`.
 - `rda-rt`: `Supervised` runs a long-running task and restarts it after a panic. It waits with exponential backoff, reports each panic to an `on_panic` hook, and stops on normal return or cancellation.
 - `rda-rt`: `TestClock` (feature `test-util`).
   - Monotonic time is tokio's paused time, so `advance` moves the clock and every timer together.

@@ -16,5 +16,9 @@ rda-base = { workspace = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }
 
+[dev-dependencies]
+rda-rt = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["rt", "time", "macros", "test-util"] }
+
 [lints]
 workspace = true
