@@ -30,6 +30,11 @@ use super::compress::{Decompressor, Inflated, Scheme};
 use super::governor::{Failure, Governor};
 use super::peek::peek;
 use super::session::{Phase, Session, SessionConfig, Step};
+use crate::pipeline::budget::{self, Charge, ShardBudget};
+
+/// The longest a shard stays offline waiting for the budget to drain after
+/// a backpressure close; it resumes then even if the budget is still high.
+const MAX_BACKPRESSURE_OFFLINE: Duration = Duration::from_secs(60);
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -55,6 +60,12 @@ pub struct ShardOptions {
     pub compression: Option<Scheme>,
     /// Messages larger than this many bytes (decompressed) are dropped.
     pub max_message: usize,
+    /// The byte budget dispatches are charged to. By default the shard gets
+    /// a budget of its own the size of the default shard cap (64 MiB); give
+    /// all shards of a process shares of one [`ByteBudget`] instead.
+    ///
+    /// [`ByteBudget`]: crate::pipeline::budget::ByteBudget
+    pub budget: ShardBudget,
 }
 
 impl ShardOptions {
@@ -69,17 +80,24 @@ impl ShardOptions {
             #[cfg(all(not(feature = "compress-zlib"), feature = "compress-zstd"))]
             compression: None,
             max_message: DEFAULT_MAX_MESSAGE,
+            budget: budget::standalone(DEFAULT_MAX_MESSAGE),
         }
     }
 }
 
 /// What the shard reports to its consumer.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 #[non_exhaustive]
 pub enum ShardEvent {
     /// A dispatch (opcode 0) frame, decompressed, including `READY` and
     /// `RESUMED`.
-    Dispatch(Bytes),
+    Dispatch {
+        /// The whole frame.
+        frame: Bytes,
+        /// Its charge to the byte budget; keep it as long as the frame
+        /// waits for processing, and drop it when done.
+        charge: Charge,
+    },
     /// The connection ended; `code` is Discord's close code if it sent one.
     Disconnected {
         /// The close code, if any.
@@ -125,6 +143,7 @@ pub async fn run(
         governor: Governor::new(),
         options_url: options.gateway_url,
         max_message: options.max_message,
+        budget: options.budget,
         clock,
         identify,
         events,
@@ -161,6 +180,16 @@ pub async fn run(
         if let CloseAction::Fatal(reason) = plan.action {
             return ShardExit::Fatal(reason);
         }
+        if failure == Failure::Backpressure {
+            // Stay offline until the consumer caught up (low watermark), for
+            // at most a minute; Discord replays the missed events on resume.
+            tokio::select! {
+                biased;
+                () = cancel.cancelled() => return ShardExit::Cancelled,
+                () = shard.budget.drained() => {}
+                () = shard.clock.sleep(MAX_BACKPRESSURE_OFFLINE) => {}
+            }
+        }
         tokio::select! {
             biased;
             () = cancel.cancelled() => return ShardExit::Cancelled,
@@ -178,6 +207,7 @@ struct Shard {
     decompressor: Option<Decompressor>,
     options_url: String,
     max_message: usize,
+    budget: ShardBudget,
     number: u32,
     clock: Arc<dyn Clock>,
     identify: Arc<dyn IdentifyQueue>,
@@ -307,6 +337,24 @@ impl Shard {
         let Ok(envelope) = peek(&frame) else {
             return Ok(Step::None);
         };
+        // A dispatch must find room before the session records its sequence
+        // number: a frame dropped after that would be skipped by the resume.
+        let room = if envelope.op == 0 {
+            let backpressure = Ok(Step::Reconnect {
+                code: 4000,
+                failure: Failure::Backpressure,
+            });
+            let Ok(charge) = self.budget.try_charge(frame.len()) else {
+                return backpressure;
+            };
+            match self.events.try_reserve() {
+                Ok(permit) => Some((permit, charge)),
+                Err(mpsc::error::TrySendError::Full(())) => return backpressure,
+                Err(mpsc::error::TrySendError::Closed(())) => return Err(ShardExit::EventsClosed),
+            }
+        } else {
+            None
+        };
         let before = self.session.phase();
         let now = self.clock.mono();
         let step = match self
@@ -322,17 +370,10 @@ impl Shard {
         if before != Phase::Connected && self.session.phase() == Phase::Connected {
             self.governor.on_up(now);
         }
-        if step == Step::Dispatch {
-            match self.events.try_send(ShardEvent::Dispatch(frame)) {
-                Ok(()) => {}
-                Err(mpsc::error::TrySendError::Full(_)) => {
-                    return Ok(Step::Reconnect {
-                        code: 4000,
-                        failure: Failure::Backpressure,
-                    });
-                }
-                Err(mpsc::error::TrySendError::Closed(_)) => return Err(ShardExit::EventsClosed),
-            }
+        if step == Step::Dispatch
+            && let Some((permit, charge)) = room
+        {
+            permit.send(ShardEvent::Dispatch { frame, charge });
         }
         Ok(step)
     }

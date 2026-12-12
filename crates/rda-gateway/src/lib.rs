@@ -16,5 +16,6 @@ use rda_store as _;
 // Linked for its crypto provider feature only.
 use rustls as _;
 
+pub mod pipeline;
 pub mod rest;
 pub mod shard;

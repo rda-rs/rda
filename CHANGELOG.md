@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-gateway`: the byte budget (`pipeline::budget`): every dispatch a shard
+  hands on is charged to a process-wide budget and a per-shard fairness cap
+  until it is dropped. When a budget is full the shard closes its connection
+  (keeping the session), waits until the budget drained to 25% (at most a
+  minute) and resumes, so Discord replays what was missed and nothing is lost.
+  `ShardEvent::Dispatch` now carries the frame's `Charge`.
+
 - `rda-gateway`: the `GatewayRest` trait (`rest`) for the few REST calls the
   gateway makes (`GET /gateway/bot`, `/users/@me`, `/applications/@me`),
   with failures classified as unauthorized, retryable or other; `HttpRest`

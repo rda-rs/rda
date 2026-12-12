@@ -1,0 +1,326 @@
+//! The byte budget: how much received gateway data may wait for processing.
+//!
+//! Every frame a shard hands on is charged to two budgets: the process-wide
+//! budget shared by all shards, and the shard's own fairness cap, so that one
+//! shard (say, one receiving a storm of large `GUILD_CREATE`s) cannot take
+//! the whole budget. The charge is released when the frame is dropped,
+//! wherever that happens.
+//!
+//! Charging never waits: a full budget is reported to the caller, which then
+//! applies backpressure (closing the shard's connection with a resume and
+//! waiting for the budget to drain to its low watermark). Accounting is in
+//! KiB, rounded up, so budgets above 4 GiB fit the counters.
+
+use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use tokio::sync::Notify;
+
+/// The default fairness cap of one shard: 64 MiB.
+pub const DEFAULT_SHARD_CAP: usize = 64 * 1024 * 1024;
+
+/// Below this fraction of a budget, backpressure ends (in percent).
+const LOW_WATERMARK_PERCENT: u64 = 25;
+
+/// A budget value that cannot be used.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InvalidBudget(String);
+
+impl fmt::Display for InvalidBudget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for InvalidBudget {}
+
+/// Which budget was full.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum BudgetScope {
+    /// The process-wide budget.
+    Process,
+    /// The shard's fairness cap.
+    Shard,
+}
+
+/// A charge was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BudgetFull {
+    /// Which budget was full.
+    pub scope: BudgetScope,
+}
+
+#[derive(Debug)]
+struct Counter {
+    used: AtomicU32,
+    limit: u32,
+    drained: Notify,
+}
+
+impl Counter {
+    fn new(limit: u32) -> Arc<Self> {
+        Arc::new(Self {
+            used: AtomicU32::new(0),
+            limit,
+            drained: Notify::new(),
+        })
+    }
+
+    fn try_add(&self, kib: u32) -> bool {
+        // A plain CAS loop: `fetch_update` is deprecated on newer toolchains
+        // and its replacement is not available on the MSRV.
+        let mut used = self.used.load(Ordering::Acquire);
+        loop {
+            let Some(total) = used.checked_add(kib).filter(|total| *total <= self.limit) else {
+                return false;
+            };
+            match self
+                .used
+                .compare_exchange_weak(used, total, Ordering::AcqRel, Ordering::Acquire)
+            {
+                Ok(_) => return true,
+                Err(actual) => used = actual,
+            }
+        }
+    }
+
+    fn release(&self, kib: u32) {
+        let before = self.used.fetch_sub(kib, Ordering::AcqRel);
+        if self.is_low(before - kib) {
+            self.drained.notify_waiters();
+        }
+    }
+
+    fn is_low(&self, used: u32) -> bool {
+        u64::from(used) * 100 <= u64::from(self.limit) * LOW_WATERMARK_PERCENT
+    }
+
+    async fn wait_low(&self) {
+        loop {
+            let notified = self.drained.notified();
+            let mut notified = std::pin::pin!(notified);
+            // Register before checking, so a release in between is not missed.
+            notified.as_mut().enable();
+            if self.is_low(self.used.load(Ordering::Acquire)) {
+                return;
+            }
+            notified.await;
+        }
+    }
+}
+
+/// The process-wide byte budget, shared by all shards of a client.
+#[derive(Clone, Debug)]
+pub struct ByteBudget {
+    counter: Arc<Counter>,
+}
+
+impl ByteBudget {
+    /// A budget of `bytes`.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidBudget`] when `bytes` is below 1 MiB or above what KiB
+    /// accounting holds (4 TiB).
+    pub fn new(bytes: u64) -> Result<Self, InvalidBudget> {
+        let kib = kib_of(bytes)?;
+        if kib < 1024 {
+            return Err(InvalidBudget(format!(
+                "the byte budget of {bytes} bytes is too small; use at least 1 MiB"
+            )));
+        }
+        Ok(Self {
+            counter: Counter::new(kib),
+        })
+    }
+
+    /// A shard's share of this budget, with its own fairness cap of
+    /// `cap_bytes`.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidBudget`] when the cap is larger than the whole budget, or
+    /// smaller than `largest_message` (a message that fits no budget could
+    /// never be handed on).
+    pub fn shard(
+        &self,
+        cap_bytes: u64,
+        largest_message: usize,
+    ) -> Result<ShardBudget, InvalidBudget> {
+        let cap = kib_of(cap_bytes)?;
+        if cap > self.counter.limit {
+            return Err(InvalidBudget(format!(
+                "the shard cap of {cap_bytes} bytes is larger than the whole byte budget; lower the cap or raise the budget"
+            )));
+        }
+        if u64::from(cap) * 1024 < largest_message as u64 {
+            return Err(InvalidBudget(format!(
+                "the shard cap of {cap_bytes} bytes is smaller than the largest accepted message ({largest_message} bytes); raise the cap"
+            )));
+        }
+        Ok(ShardBudget {
+            process: Arc::clone(&self.counter),
+            shard: Counter::new(cap),
+        })
+    }
+
+    /// KiB in use and the limit.
+    pub fn usage_kib(&self) -> (u32, u32) {
+        (
+            self.counter.used.load(Ordering::Acquire),
+            self.counter.limit,
+        )
+    }
+}
+
+/// The budget a shard gets when none is given: a process budget of its own
+/// as large as the default shard cap, which is at least the largest message.
+pub(crate) fn standalone(largest_message: usize) -> ShardBudget {
+    let cap =
+        u32::try_from(DEFAULT_SHARD_CAP.max(largest_message).div_ceil(1024)).unwrap_or(u32::MAX);
+    ShardBudget {
+        process: Counter::new(cap),
+        shard: Counter::new(cap),
+    }
+}
+
+/// One shard's view of the budget.
+#[derive(Clone, Debug)]
+pub struct ShardBudget {
+    process: Arc<Counter>,
+    shard: Arc<Counter>,
+}
+
+impl ShardBudget {
+    /// Charges `bytes` to the shard cap and the process budget.
+    ///
+    /// # Errors
+    ///
+    /// [`BudgetFull`] naming the budget that had no room; nothing is
+    /// charged then.
+    pub fn try_charge(&self, bytes: usize) -> Result<Charge, BudgetFull> {
+        let kib = u32::try_from(bytes.div_ceil(1024)).unwrap_or(u32::MAX);
+        if !self.shard.try_add(kib) {
+            return Err(BudgetFull {
+                scope: BudgetScope::Shard,
+            });
+        }
+        if !self.process.try_add(kib) {
+            self.shard.release(kib);
+            return Err(BudgetFull {
+                scope: BudgetScope::Process,
+            });
+        }
+        Ok(Charge {
+            kib,
+            process: Arc::clone(&self.process),
+            shard: Arc::clone(&self.shard),
+        })
+    }
+
+    /// Waits until both the shard cap and the process budget are at or
+    /// below their low watermark (25%).
+    pub async fn drained(&self) {
+        loop {
+            self.shard.wait_low().await;
+            self.process.wait_low().await;
+            if self.shard.is_low(self.shard.used.load(Ordering::Acquire)) {
+                return;
+            }
+        }
+    }
+
+    /// KiB this shard has in use, and its cap.
+    pub fn usage_kib(&self) -> (u32, u32) {
+        (self.shard.used.load(Ordering::Acquire), self.shard.limit)
+    }
+}
+
+/// Bytes charged to a budget; dropping it releases them.
+#[must_use = "dropping a Charge releases it at once"]
+pub struct Charge {
+    kib: u32,
+    process: Arc<Counter>,
+    shard: Arc<Counter>,
+}
+
+impl Drop for Charge {
+    fn drop(&mut self) {
+        self.shard.release(self.kib);
+        self.process.release(self.kib);
+    }
+}
+
+impl fmt::Debug for Charge {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Charge({} KiB)", self.kib)
+    }
+}
+
+fn kib_of(bytes: u64) -> Result<u32, InvalidBudget> {
+    u32::try_from(bytes.div_ceil(1024)).map_err(|_| {
+        InvalidBudget(format!(
+            "the byte budget of {bytes} bytes is too large; use at most 4 TiB"
+        ))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MIB: u64 = 1024 * 1024;
+
+    #[test]
+    fn charges_hit_the_shard_cap_before_the_process_budget() {
+        let budget = ByteBudget::new(4 * MIB).unwrap();
+        let first = budget.shard(2 * MIB, 1024).unwrap();
+        let second = budget.shard(3 * MIB, 1024).unwrap();
+        let a = first.try_charge(2 * MIB as usize).unwrap();
+        assert_eq!(first.try_charge(1).unwrap_err().scope, BudgetScope::Shard);
+        let _b = second.try_charge(2 * MIB as usize).unwrap();
+        assert_eq!(
+            second.try_charge(1).unwrap_err().scope,
+            BudgetScope::Process
+        );
+        assert_eq!(
+            second.usage_kib(),
+            (2048, 3072),
+            "a refused charge leaves nothing behind"
+        );
+        drop(a);
+        assert_eq!(budget.usage_kib(), (2048, 4096));
+        assert!(second.try_charge(1).is_ok());
+    }
+
+    #[test]
+    fn budgets_are_validated() {
+        assert!(ByteBudget::new(1000).is_err());
+        assert!(ByteBudget::new(u64::MAX).is_err());
+        let budget = ByteBudget::new(64 * MIB).unwrap();
+        assert!(budget.shard(128 * MIB, 0).is_err());
+        assert!(budget.shard(MIB, 2 * MIB as usize).is_err());
+    }
+
+    #[tokio::test]
+    async fn drained_waits_for_the_low_watermark() {
+        let budget = ByteBudget::new(4 * MIB).unwrap();
+        let shard = budget.shard(4 * MIB, 0).unwrap();
+        let charges: Vec<_> = (0..4)
+            .map(|_| shard.try_charge(MIB as usize).unwrap())
+            .collect();
+        let waiter = {
+            let shard = shard.clone();
+            tokio::spawn(async move { shard.drained().await })
+        };
+        let mut charges = charges.into_iter();
+        drop(charges.next());
+        drop(charges.next());
+        tokio::task::yield_now().await;
+        assert!(!waiter.is_finished(), "50% is above the low watermark");
+        drop(charges.next());
+        waiter.await.unwrap();
+    }
+}

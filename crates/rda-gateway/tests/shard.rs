@@ -8,6 +8,7 @@ use std::time::Duration;
 use futures_core::Stream;
 use futures_sink::Sink;
 use rda_base::time::Clock;
+use rda_gateway::pipeline::budget::ByteBudget;
 use rda_gateway::shard::close::FatalReason;
 use rda_gateway::shard::session::{SessionConfig, ShardId};
 use rda_gateway::shard::task::{self, ShardEvent, ShardExit, ShardOptions};
@@ -61,6 +62,10 @@ struct Harness {
 }
 
 async fn start() -> Harness {
+    start_with(|_| {}).await
+}
+
+async fn start_with(configure: impl FnOnce(&mut ShardOptions)) -> Harness {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
     let token = Token::new("test-token").unwrap();
@@ -72,15 +77,12 @@ async fn start() -> Harness {
         },
         Intents::GUILDS,
     );
-    #[cfg_attr(
-        not(any(feature = "compress-zlib", feature = "compress-zstd")),
-        allow(unused_mut)
-    )]
     let mut options = ShardOptions::new(session, url);
     #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
     {
         options.compression = None;
     }
+    configure(&mut options);
     let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
     let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(Arc::clone(&clock), 1));
     let (sender, events) = mpsc::channel(16);
@@ -119,7 +121,7 @@ async fn identifies_then_resumes_after_a_reconnect_request() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(event, ShardEvent::Dispatch(ready.into()));
+    assert!(matches!(event, ShardEvent::Dispatch { ref frame, .. } if frame == ready.as_bytes()));
 
     // Op 7: the shard closes and reconnects. Nothing listens on the resume
     // URL from READY, so the connect fails, the resume URL is dropped, and the
@@ -129,12 +131,15 @@ async fn identifies_then_resumes_after_a_reconnect_request() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(
-        event,
-        ShardEvent::Disconnected {
-            code: None,
-            will_reconnect: true
-        }
+    assert!(
+        matches!(
+            event,
+            ShardEvent::Disconnected {
+                code: None,
+                will_reconnect: true
+            }
+        ),
+        "{event:?}"
     );
     let mut server = accept(&harness.listener).await;
     send(&mut server, Message::text(HELLO)).await;
@@ -168,13 +173,84 @@ async fn an_invalid_token_stops_the_shard() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(
-        event,
-        ShardEvent::Disconnected {
-            code: Some(4004),
-            will_reconnect: false
-        }
+    assert!(
+        matches!(
+            event,
+            ShardEvent::Disconnected {
+                code: Some(4004),
+                will_reconnect: false
+            }
+        ),
+        "{event:?}"
     );
     let exit = timeout(LIMIT, harness.shard).await.unwrap().unwrap();
     assert_eq!(exit, ShardExit::Fatal(FatalReason::TokenInvalid));
+}
+
+#[tokio::test]
+async fn a_full_budget_closes_and_resumes_after_the_consumer_caught_up() {
+    let mut harness = start_with(|options| {
+        options.max_message = 512 * 1024;
+        options.budget = ByteBudget::new(1024 * 1024)
+            .unwrap()
+            .shard(1024 * 1024, 512 * 1024)
+            .unwrap();
+    })
+    .await;
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    receive(&mut server).await;
+    let ready = r#"{"op":0,"s":1,"t":"READY","d":{"session_id":"abc","resume_gateway_url":"","guilds":[]}}"#;
+    send(&mut server, Message::text(ready)).await;
+    let big = |seq: u32| {
+        format!(
+            r#"{{"op":0,"s":{seq},"t":"X","d":"{}"}}"#,
+            "a".repeat(400 * 1024)
+        )
+    };
+    send(&mut server, Message::text(big(2))).await;
+    send(&mut server, Message::text(big(3))).await;
+    send(&mut server, Message::text(big(4))).await;
+
+    // Frames 1-3 fit the 1 MiB budget, frame 4 does not: the shard closes
+    // with 4000 to keep the session.
+    let close = loop {
+        let message = timeout(LIMIT, poll_fn(|cx| Pin::new(&mut server).poll_next(cx)))
+            .await
+            .unwrap();
+        match message {
+            Some(Ok(message)) if message.is_close() => break message,
+            Some(Ok(_)) => {}
+            other => panic!("expected a close frame, got {other:?}"),
+        }
+    };
+    assert_eq!(
+        close.as_close().map(|(code, _)| u16::from(code)),
+        Some(4000)
+    );
+
+    // The consumer catches up: dropping the frames releases the budget.
+    let mut seen = Vec::new();
+    while let Some(event) = timeout(LIMIT, harness.events.recv()).await.unwrap() {
+        match event {
+            ShardEvent::Dispatch { frame, .. } => seen.push(frame.len()),
+            ShardEvent::Disconnected { .. } => break,
+            _ => {}
+        }
+    }
+    assert_eq!(
+        seen.len(),
+        3,
+        "the frame that did not fit was not handed on"
+    );
+
+    // The resume asks for everything after the last frame handed on.
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    let resume = receive(&mut server).await;
+    assert!(
+        resume.contains(r#""op":6"#) && resume.contains(r#""seq":3"#),
+        "{resume}"
+    );
+    harness.cancel.cancel();
 }

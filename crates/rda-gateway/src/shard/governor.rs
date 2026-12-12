@@ -115,7 +115,10 @@ impl Governor {
         };
 
         // Discord asking to reconnect is routine: no backoff, no escalation.
-        if failure == Failure::Reconnect {
+        // Backpressure waits for the budget to drain instead (the shard task
+        // does that), and is never escalated: a slow consumer is not a
+        // reason to stop the shard.
+        if matches!(failure, Failure::Reconnect | Failure::Backpressure) {
             return Plan {
                 action: resume_or_identify,
                 delay: Duration::ZERO,
