@@ -1414,7 +1414,7 @@ pub struct BasicMessage {
     /// The `message_snapshots` field.
     pub message_snapshots: Option<Vec<crate::message::MessageSnapshot>>,
     /// The `nonce` field.
-    pub nonce: Option<crate::raw::RawValue>,
+    pub nonce: Option<crate::message::Nonce>,
     /// The `pinned` field.
     pub pinned: bool,
     /// The `poll` field.
@@ -1651,7 +1651,7 @@ impl<'de> serde_core::Deserialize<'de> for BasicMessage {
                 let mut field_20: Option<Vec<crate::user::User>> = None;
                 let mut field_21: Option<crate::message::MessageReference> = None;
                 let mut field_22: Option<Vec<crate::message::MessageSnapshot>> = None;
-                let mut field_23: Option<crate::raw::RawValue> = None;
+                let mut field_23: Option<crate::message::Nonce> = None;
                 let mut field_24: Option<bool> = None;
                 let mut field_25: Option<crate::message::Poll> = None;
                 let mut field_26: Option<i64> = None;
@@ -1737,7 +1737,7 @@ impl<'de> serde_core::Deserialize<'de> for BasicMessage {
                                 >()?;
                         }
                         23u16 => {
-                            field_23 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            field_23 = map.next_value::<Option<crate::message::Nonce>>()?;
                         }
                         24u16 => field_24 = Some(map.next_value()?),
                         25u16 => {
@@ -1799,10 +1799,7 @@ impl<'de> serde_core::Deserialize<'de> for BasicMessage {
                     actor: field_1,
                     application: field_2,
                     application_id: field_3,
-                    attachments: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "attachments",
-                        ))?,
+                    attachments: field_4.unwrap_or_default(),
                     author: field_5
                         .ok_or_else(|| serde_core::de::Error::missing_field("author"))?,
                     call: field_6,
@@ -1810,40 +1807,24 @@ impl<'de> serde_core::Deserialize<'de> for BasicMessage {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "channel_id",
                         ))?,
-                    components: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "components",
-                        ))?,
-                    content: field_9
-                        .ok_or_else(|| serde_core::de::Error::missing_field("content"))?,
+                    components: field_8.unwrap_or_default(),
+                    content: field_9.unwrap_or_default(),
                     edited_timestamp: field_10,
-                    embeds: field_11
-                        .ok_or_else(|| serde_core::de::Error::missing_field("embeds"))?,
-                    flags: field_12
-                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
+                    embeds: field_11.unwrap_or_default(),
+                    flags: field_12.unwrap_or_default(),
                     id: field_13
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                     interaction: field_14,
                     interaction_metadata: field_15,
                     lobby_member: field_16,
                     mention_channels: field_17,
-                    mention_everyone: field_18
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "mention_everyone",
-                        ))?,
-                    mention_roles: field_19
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "mention_roles",
-                        ))?,
-                    mentions: field_20
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "mentions",
-                        ))?,
+                    mention_everyone: field_18.unwrap_or_default(),
+                    mention_roles: field_19.unwrap_or_default(),
+                    mentions: field_20.unwrap_or_default(),
                     message_reference: field_21,
                     message_snapshots: field_22,
                     nonce: field_23,
-                    pinned: field_24
-                        .ok_or_else(|| serde_core::de::Error::missing_field("pinned"))?,
+                    pinned: field_24.unwrap_or_default(),
                     poll: field_25,
                     position: field_26,
                     purchase_notification: field_27,
@@ -1857,8 +1838,7 @@ impl<'de> serde_core::Deserialize<'de> for BasicMessage {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "timestamp",
                         ))?,
-                    tts: field_35
-                        .ok_or_else(|| serde_core::de::Error::missing_field("tts"))?,
+                    tts: field_35.unwrap_or_default(),
                     kind: field_36
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
                     webhook_id: field_37,
@@ -2065,7 +2045,7 @@ pub struct Message {
     /// The `message_snapshots` field.
     pub message_snapshots: Option<Vec<crate::message::MessageSnapshot>>,
     /// The `nonce` field.
-    pub nonce: Option<crate::raw::RawValue>,
+    pub nonce: Option<crate::message::Nonce>,
     /// The `pinned` field.
     pub pinned: bool,
     /// The `poll` field.
@@ -2316,7 +2296,7 @@ impl<'de> serde_core::Deserialize<'de> for Message {
                 let mut field_20: Option<Vec<crate::user::User>> = None;
                 let mut field_21: Option<crate::message::MessageReference> = None;
                 let mut field_22: Option<Vec<crate::message::MessageSnapshot>> = None;
-                let mut field_23: Option<crate::raw::RawValue> = None;
+                let mut field_23: Option<crate::message::Nonce> = None;
                 let mut field_24: Option<bool> = None;
                 let mut field_25: Option<crate::message::Poll> = None;
                 let mut field_26: Option<i64> = None;
@@ -2404,7 +2384,7 @@ impl<'de> serde_core::Deserialize<'de> for Message {
                                 >()?;
                         }
                         23u16 => {
-                            field_23 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            field_23 = map.next_value::<Option<crate::message::Nonce>>()?;
                         }
                         24u16 => field_24 = Some(map.next_value()?),
                         25u16 => {
@@ -2476,10 +2456,7 @@ impl<'de> serde_core::Deserialize<'de> for Message {
                     actor: field_1,
                     application: field_2,
                     application_id: field_3,
-                    attachments: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "attachments",
-                        ))?,
+                    attachments: field_4.unwrap_or_default(),
                     author: field_5
                         .ok_or_else(|| serde_core::de::Error::missing_field("author"))?,
                     call: field_6,
@@ -2487,40 +2464,24 @@ impl<'de> serde_core::Deserialize<'de> for Message {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "channel_id",
                         ))?,
-                    components: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "components",
-                        ))?,
-                    content: field_9
-                        .ok_or_else(|| serde_core::de::Error::missing_field("content"))?,
+                    components: field_8.unwrap_or_default(),
+                    content: field_9.unwrap_or_default(),
                     edited_timestamp: field_10,
-                    embeds: field_11
-                        .ok_or_else(|| serde_core::de::Error::missing_field("embeds"))?,
-                    flags: field_12
-                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
+                    embeds: field_11.unwrap_or_default(),
+                    flags: field_12.unwrap_or_default(),
                     id: field_13
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                     interaction: field_14,
                     interaction_metadata: field_15,
                     lobby_member: field_16,
                     mention_channels: field_17,
-                    mention_everyone: field_18
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "mention_everyone",
-                        ))?,
-                    mention_roles: field_19
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "mention_roles",
-                        ))?,
-                    mentions: field_20
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "mentions",
-                        ))?,
+                    mention_everyone: field_18.unwrap_or_default(),
+                    mention_roles: field_19.unwrap_or_default(),
+                    mentions: field_20.unwrap_or_default(),
                     message_reference: field_21,
                     message_snapshots: field_22,
                     nonce: field_23,
-                    pinned: field_24
-                        .ok_or_else(|| serde_core::de::Error::missing_field("pinned"))?,
+                    pinned: field_24.unwrap_or_default(),
                     poll: field_25,
                     position: field_26,
                     purchase_notification: field_27,
@@ -2536,8 +2497,7 @@ impl<'de> serde_core::Deserialize<'de> for Message {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "timestamp",
                         ))?,
-                    tts: field_37
-                        .ok_or_else(|| serde_core::de::Error::missing_field("tts"))?,
+                    tts: field_37.unwrap_or_default(),
                     kind: field_38
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
                     webhook_id: field_39,
@@ -5546,7 +5506,7 @@ pub struct SearchMessage {
     /// The `message_snapshots` field.
     pub message_snapshots: Option<Vec<crate::message::MessageSnapshot>>,
     /// The `nonce` field.
-    pub nonce: Option<crate::raw::RawValue>,
+    pub nonce: Option<crate::message::Nonce>,
     /// The `pinned` field.
     pub pinned: bool,
     /// The `poll` field.
@@ -5828,7 +5788,7 @@ impl<'de> serde_core::Deserialize<'de> for SearchMessage {
                 let mut field_23: Option<Vec<crate::user::User>> = None;
                 let mut field_24: Option<crate::message::MessageReference> = None;
                 let mut field_25: Option<Vec<crate::message::MessageSnapshot>> = None;
-                let mut field_26: Option<crate::raw::RawValue> = None;
+                let mut field_26: Option<crate::message::Nonce> = None;
                 let mut field_27: Option<bool> = None;
                 let mut field_28: Option<crate::message::Poll> = None;
                 let mut field_29: Option<i64> = None;
@@ -5926,7 +5886,7 @@ impl<'de> serde_core::Deserialize<'de> for SearchMessage {
                                 >()?;
                         }
                         26u16 => {
-                            field_26 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            field_26 = map.next_value::<Option<crate::message::Nonce>>()?;
                         }
                         27u16 => field_27 = Some(map.next_value()?),
                         28u16 => {
@@ -6184,16 +6144,11 @@ impl<'de> serde_core::Deserialize<'de> for StandardSticker {
                     format_type: field_1,
                     id: field_2
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    name: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name: field_3.unwrap_or_default(),
                     pack_id: field_4
                         .ok_or_else(|| serde_core::de::Error::missing_field("pack_id"))?,
-                    sort_value: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "sort_value",
-                        ))?,
-                    tags: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field("tags"))?,
+                    sort_value: field_5.unwrap_or_default(),
+                    tags: field_6.unwrap_or_default(),
                     kind: field_7
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
                 })

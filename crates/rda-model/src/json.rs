@@ -1,0 +1,186 @@
+//! Parsing JSON into model types: [`FromJson`] and the JSON backend.
+//!
+//! Every top-level model type (anything a Discord endpoint returns, and lists
+//! of those) implements [`FromJson`]. Parse through it rather than calling a
+//! JSON library yourself: the parsing code is then compiled once, inside
+//! `rda-model`, with the backend selected by features, instead of again in
+//! every crate that parses.
+//!
+//! # Backends
+//!
+//! | Feature | Backend | Notes |
+//! |---|---|---|
+//! | (none) | `serde_json` | Portable; the default. |
+//! | `json-simd` | `simd-json` | SIMD parsing; overwrites the input buffer. |
+//! | `json-sonic` | `sonic-rs` | SIMD parsing on x86-64 and AArch64. |
+//!
+//! Features are additive: if several are enabled, `json-sonic` wins over
+//! `json-simd`, which wins over `serde_json`. [`BACKEND`] says which one this
+//! build uses.
+
+use std::fmt;
+
+// With both backend features on, `json-sonic` wins and simd-json goes unused;
+// it is still a declared dependency of that feature.
+#[cfg(all(feature = "json-simd", feature = "json-sonic"))]
+use simd_json as _;
+
+use crate::str::Str;
+
+/// Parsing from a JSON buffer, compiled once inside `rda-model`.
+///
+/// Implemented for every type a Discord endpoint returns and for lists of
+/// them (`Vec<T>`).
+///
+/// # Examples
+///
+/// ```
+/// use rda_model::json::FromJson;
+/// use rda_model::user::User;
+///
+/// let mut body = br#"{"id": "80351110224678912", "username": "Nelly", "discriminator": "0",
+///                     "flags": 0, "public_flags": 0}"#.to_vec();
+/// let user = User::from_json(&mut body)?;
+/// assert_eq!(&*user.username, "Nelly");
+/// # Ok::<(), rda_model::json::JsonError>(())
+/// ```
+pub trait FromJson: Sized {
+    /// Parses a value from a JSON document.
+    ///
+    /// The buffer is taken mutably because the `json-simd` backend parses in
+    /// place: afterwards its contents are unspecified, so don't reuse them
+    /// (for logging, read them before parsing).
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`JsonError`] if the buffer is not valid JSON or its shape
+    /// does not match the type, for example a missing required field.
+    fn from_json(json: &mut [u8]) -> Result<Self, JsonError>;
+}
+
+/// The JSON backend a build uses (see the [module docs](self)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum JsonBackend {
+    /// `serde_json`, the default.
+    SerdeJson,
+    /// `simd-json` (feature `json-simd`).
+    SimdJson,
+    /// `sonic-rs` (feature `json-sonic`).
+    SonicRs,
+}
+
+impl JsonBackend {
+    /// The backend's crate name, for logs.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::SerdeJson => "serde_json",
+            Self::SimdJson => "simd-json",
+            Self::SonicRs => "sonic-rs",
+        }
+    }
+}
+
+impl fmt::Display for JsonBackend {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// The JSON backend this build uses, chosen by the `json-*` features.
+pub const BACKEND: JsonBackend = if cfg!(feature = "json-sonic") {
+    JsonBackend::SonicRs
+} else if cfg!(feature = "json-simd") {
+    JsonBackend::SimdJson
+} else {
+    JsonBackend::SerdeJson
+};
+
+/// A JSON document could not be parsed into a model type.
+///
+/// The message names the type and, where the backend reports it, the
+/// position of the problem. It never includes the whole document, but the
+/// backend may quote the offending value (for example `invalid type: string
+/// "abc"`), so treat it like the payload when logging.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JsonError {
+    target: &'static str,
+    message: Str,
+}
+
+impl JsonError {
+    /// The name of the type that was being parsed, such as `User` or
+    /// `list of Channel`.
+    pub fn target(&self) -> &'static str {
+        self.target
+    }
+
+    /// The backend's description of the problem.
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl fmt::Display for JsonError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Discord sent JSON that does not match {}: {}; if Discord changed this payload, \
+             update RDA or report it",
+            self.target, self.message
+        )
+    }
+}
+
+impl std::error::Error for JsonError {}
+
+/// Parses `json` as `T` with the selected backend. Generated [`FromJson`]
+/// impls call this, so each type's parser is instantiated here once.
+pub(crate) fn parse<T: serde_core::de::DeserializeOwned>(
+    json: &mut [u8],
+    target: &'static str,
+) -> Result<T, JsonError> {
+    let error = |message: String| JsonError {
+        target,
+        message: Str::from(message),
+    };
+    #[cfg(feature = "json-sonic")]
+    {
+        sonic_rs::from_slice(json).map_err(|e| error(e.to_string()))
+    }
+    #[cfg(all(feature = "json-simd", not(feature = "json-sonic")))]
+    {
+        simd_json::serde::from_slice(json).map_err(|e| error(e.to_string()))
+    }
+    #[cfg(not(any(feature = "json-simd", feature = "json-sonic")))]
+    {
+        serde_json::from_slice(json).map_err(|e| error(e.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backend_follows_features() {
+        let expected = if cfg!(feature = "json-sonic") {
+            "sonic-rs"
+        } else if cfg!(feature = "json-simd") {
+            "simd-json"
+        } else {
+            "serde_json"
+        };
+        assert_eq!(BACKEND.to_string(), expected);
+    }
+
+    #[test]
+    fn errors_name_the_type_but_not_the_document() {
+        let mut json = br#"{"secret": "do-not-log"}"#.to_vec();
+        let error = parse::<crate::user::User>(&mut json, "User").unwrap_err();
+        assert_eq!(error.target(), "User");
+        let text = error.to_string();
+        assert!(text.contains("User"), "{text}");
+        assert!(!text.contains("do-not-log"), "{text}");
+    }
+}

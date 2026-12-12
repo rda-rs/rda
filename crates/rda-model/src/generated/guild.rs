@@ -1648,26 +1648,14 @@ impl<'de> serde_core::Deserialize<'de> for Emoji {
                     }
                 }
                 Ok(Emoji {
-                    animated: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "animated",
-                        ))?,
-                    available: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "available",
-                        ))?,
+                    animated: field_0.unwrap_or_default(),
+                    available: field_1.unwrap_or_default(),
                     id: field_2
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    managed: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field("managed"))?,
-                    name: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
-                    require_colons: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "require_colons",
-                        ))?,
-                    roles: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field("roles"))?,
+                    managed: field_3.unwrap_or_default(),
+                    name: field_4.unwrap_or_default(),
+                    require_colons: field_5.unwrap_or_default(),
+                    roles: field_6.unwrap_or_default(),
                     user: field_7,
                 })
             }
@@ -2325,42 +2313,27 @@ impl<'de> serde_core::Deserialize<'de> for Guild {
                         ))?,
                     description: field_5,
                     discovery_splash: field_6,
-                    emojis: field_7
-                        .ok_or_else(|| serde_core::de::Error::missing_field("emojis"))?,
+                    emojis: field_7.unwrap_or_default(),
                     explicit_content_filter: field_8
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "explicit_content_filter",
                         ))?,
-                    features: field_9
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "features",
-                        ))?,
+                    features: field_9.unwrap_or_default(),
                     home_header: field_10,
                     icon: field_11,
                     id: field_12
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                     incidents_data: field_13,
-                    max_members: field_14
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "max_members",
-                        ))?,
+                    max_members: field_14.unwrap_or_default(),
                     max_presences: field_15,
-                    max_stage_video_channel_users: field_16
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "max_stage_video_channel_users",
-                        ))?,
-                    max_video_channel_users: field_17
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "max_video_channel_users",
-                        ))?,
+                    max_stage_video_channel_users: field_16.unwrap_or_default(),
+                    max_video_channel_users: field_17.unwrap_or_default(),
                     mfa_level: field_18
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "mfa_level",
                         ))?,
-                    name: field_19
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
-                    nsfw: field_20
-                        .ok_or_else(|| serde_core::de::Error::missing_field("nsfw"))?,
+                    name: field_19.unwrap_or_default(),
+                    nsfw: field_20.unwrap_or_default(),
                     nsfw_level: field_21
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "nsfw_level",
@@ -2373,35 +2346,21 @@ impl<'de> serde_core::Deserialize<'de> for Guild {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "preferred_locale",
                         ))?,
-                    premium_progress_bar_enabled: field_24
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "premium_progress_bar_enabled",
-                        ))?,
+                    premium_progress_bar_enabled: field_24.unwrap_or_default(),
                     premium_progress_bar_enabled_user_updated_at: field_25,
-                    premium_subscription_count: field_26
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "premium_subscription_count",
-                        ))?,
+                    premium_subscription_count: field_26.unwrap_or_default(),
                     premium_tier: field_27
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "premium_tier",
                         ))?,
                     public_updates_channel_id: field_28,
-                    region: field_29
-                        .ok_or_else(|| serde_core::de::Error::missing_field("region"))?,
-                    roles: field_30
-                        .ok_or_else(|| serde_core::de::Error::missing_field("roles"))?,
+                    region: field_29.unwrap_or_default(),
+                    roles: field_30.unwrap_or_default(),
                     rules_channel_id: field_31,
                     safety_alerts_channel_id: field_32,
                     splash: field_33,
-                    stickers: field_34
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "stickers",
-                        ))?,
-                    system_channel_flags: field_35
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "system_channel_flags",
-                        ))?,
+                    stickers: field_34.unwrap_or_default(),
+                    system_channel_flags: field_35.unwrap_or_default(),
                     system_channel_id: field_36,
                     vanity_url_code: field_37,
                     verification_level: field_38
@@ -2409,10 +2368,7 @@ impl<'de> serde_core::Deserialize<'de> for Guild {
                             "verification_level",
                         ))?,
                     widget_channel_id: field_39,
-                    widget_enabled: field_40
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "widget_enabled",
-                        ))?,
+                    widget_enabled: field_40.unwrap_or_default(),
                 })
             }
         }
@@ -2926,8 +2882,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildChannel {
                     default_sort_order: field_5,
                     default_tag_setting: field_6,
                     default_thread_rate_limit_per_user: field_7,
-                    flags: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
+                    flags: field_8.unwrap_or_default(),
                     guild_id: field_9
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "guild_id",
@@ -2936,16 +2891,12 @@ impl<'de> serde_core::Deserialize<'de> for GuildChannel {
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                     last_message_id: field_11,
                     last_pin_timestamp: field_12,
-                    name: field_13
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    name: field_13.unwrap_or_default(),
                     nsfw: field_14,
                     parent_id: field_15,
                     permission_overwrites: field_16,
                     permissions: field_17,
-                    position: field_18
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "position",
-                        ))?,
+                    position: field_18.unwrap_or_default(),
                     rate_limit_per_user: field_19,
                     rtc_region: field_20,
                     topic: field_21,
@@ -3720,7 +3671,7 @@ pub struct GuildJoinRequest {
     /// The `created_at` field.
     pub created_at: crate::timestamp::Timestamp,
     /// The `form_responses` field.
-    pub form_responses: Option<Vec<crate::raw::RawValue>>,
+    pub form_responses: Option<Vec<crate::guild::VerificationFormField>>,
     /// The `guild_id` field.
     pub guild_id: crate::id::Id<crate::id::marker::GuildMarker>,
     /// The `id` field.
@@ -3807,7 +3758,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildJoinRequest {
                     crate::guild::GuildJoinRequestApplicationStatus,
                 > = None;
                 let mut field_2: Option<crate::timestamp::Timestamp> = None;
-                let mut field_3: Option<Vec<crate::raw::RawValue>> = None;
+                let mut field_3: Option<Vec<crate::guild::VerificationFormField>> = None;
                 let mut field_4: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_5: Option<
                     crate::id::Id<crate::id::marker::GenericMarker>,
@@ -3828,7 +3779,9 @@ impl<'de> serde_core::Deserialize<'de> for GuildJoinRequest {
                         2u16 => field_2 = Some(map.next_value()?),
                         3u16 => {
                             field_3 = map
-                                .next_value::<Option<Vec<crate::raw::RawValue>>>()?;
+                                .next_value::<
+                                    Option<Vec<crate::guild::VerificationFormField>>,
+                                >()?;
                         }
                         4u16 => field_4 = Some(map.next_value()?),
                         5u16 => field_5 = Some(map.next_value()?),
@@ -4115,22 +4068,17 @@ impl<'de> serde_core::Deserialize<'de> for GuildMember {
                     banner: field_2,
                     collectibles: field_3,
                     communication_disabled_until: field_4,
-                    deaf: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field("deaf"))?,
-                    flags: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
+                    deaf: field_5.unwrap_or_default(),
+                    flags: field_6.unwrap_or_default(),
                     joined_at: field_7
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "joined_at",
                         ))?,
-                    mute: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field("mute"))?,
+                    mute: field_8.unwrap_or_default(),
                     nick: field_9,
-                    pending: field_10
-                        .ok_or_else(|| serde_core::de::Error::missing_field("pending"))?,
+                    pending: field_10.unwrap_or_default(),
                     premium_since: field_11,
-                    roles: field_12
-                        .ok_or_else(|| serde_core::de::Error::missing_field("roles"))?,
+                    roles: field_12.unwrap_or_default(),
                     user: field_13
                         .ok_or_else(|| serde_core::de::Error::missing_field("user"))?,
                 })
@@ -4672,33 +4620,19 @@ impl<'de> serde_core::Deserialize<'de> for GuildRole {
                     }
                 }
                 Ok(GuildRole {
-                    color: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("color"))?,
+                    color: field_0.unwrap_or_default(),
                     colors: field_1
                         .ok_or_else(|| serde_core::de::Error::missing_field("colors"))?,
-                    flags: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
-                    hoist: field_3
-                        .ok_or_else(|| serde_core::de::Error::missing_field("hoist"))?,
+                    flags: field_2.unwrap_or_default(),
+                    hoist: field_3.unwrap_or_default(),
                     icon: field_4,
                     id: field_5
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    managed: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field("managed"))?,
-                    mentionable: field_7
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "mentionable",
-                        ))?,
-                    name: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
-                    permissions: field_9
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "permissions",
-                        ))?,
-                    position: field_10
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "position",
-                        ))?,
+                    managed: field_6.unwrap_or_default(),
+                    mentionable: field_7.unwrap_or_default(),
+                    name: field_8.unwrap_or_default(),
+                    permissions: field_9.unwrap_or_default(),
+                    position: field_10.unwrap_or_default(),
                     tags: field_11,
                     unicode_emoji: field_12,
                 })
@@ -4789,16 +4723,16 @@ impl<'de> serde_core::Deserialize<'de> for GuildRoleColors {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildRoleTags {
-    /// The `available_for_purchase` field.
-    pub available_for_purchase: Option<crate::raw::RawValue>,
+    /// Whether the `available_for_purchase` key was sent (Discord sends it as `null` to mean true).
+    pub available_for_purchase: bool,
     /// The `bot_id` field.
     pub bot_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
-    /// The `guild_connections` field.
-    pub guild_connections: Option<crate::raw::RawValue>,
+    /// Whether the `guild_connections` key was sent (Discord sends it as `null` to mean true).
+    pub guild_connections: bool,
     /// The `integration_id` field.
     pub integration_id: Option<crate::id::Id<crate::id::marker::IntegrationMarker>>,
-    /// The `premium_subscriber` field.
-    pub premium_subscriber: Option<crate::raw::RawValue>,
+    /// Whether the `premium_subscriber` key was sent (Discord sends it as `null` to mean true).
+    pub premium_subscriber: bool,
     /// The `subscription_listing_id` field.
     pub subscription_listing_id: Option<crate::id::Id<crate::id::marker::GenericMarker>>,
 }
@@ -4809,25 +4743,28 @@ impl serde_core::Serialize for GuildRoleTags {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeStruct as _;
         let mut state = serializer.serialize_struct("GuildRoleTagsResponse", 6usize)?;
-        match &self.available_for_purchase {
-            Some(value) => state.serialize_field("available_for_purchase", value)?,
-            None => state.skip_field("available_for_purchase")?,
+        if self.available_for_purchase {
+            state.serialize_field("available_for_purchase", &())?;
+        } else {
+            state.skip_field("available_for_purchase")?;
         }
         match &self.bot_id {
             Some(value) => state.serialize_field("bot_id", value)?,
             None => state.skip_field("bot_id")?,
         }
-        match &self.guild_connections {
-            Some(value) => state.serialize_field("guild_connections", value)?,
-            None => state.skip_field("guild_connections")?,
+        if self.guild_connections {
+            state.serialize_field("guild_connections", &())?;
+        } else {
+            state.skip_field("guild_connections")?;
         }
         match &self.integration_id {
             Some(value) => state.serialize_field("integration_id", value)?,
             None => state.skip_field("integration_id")?,
         }
-        match &self.premium_subscriber {
-            Some(value) => state.serialize_field("premium_subscriber", value)?,
-            None => state.skip_field("premium_subscriber")?,
+        if self.premium_subscriber {
+            state.serialize_field("premium_subscriber", &())?;
+        } else {
+            state.skip_field("premium_subscriber")?;
         }
         match &self.subscription_listing_id {
             Some(value) => state.serialize_field("subscription_listing_id", value)?,
@@ -4861,20 +4798,21 @@ impl<'de> serde_core::Deserialize<'de> for GuildRoleTags {
                 self,
                 mut map: A,
             ) -> Result<GuildRoleTags, A::Error> {
-                let mut field_0: Option<crate::raw::RawValue> = None;
+                let mut field_0 = false;
                 let mut field_1: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
-                let mut field_2: Option<crate::raw::RawValue> = None;
+                let mut field_2 = false;
                 let mut field_3: Option<
                     crate::id::Id<crate::id::marker::IntegrationMarker>,
                 > = None;
-                let mut field_4: Option<crate::raw::RawValue> = None;
+                let mut field_4 = false;
                 let mut field_5: Option<
                     crate::id::Id<crate::id::marker::GenericMarker>,
                 > = None;
                 while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
                     match key {
                         0u16 => {
-                            field_0 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                            field_0 = true;
                         }
                         1u16 => {
                             field_1 = map
@@ -4883,7 +4821,8 @@ impl<'de> serde_core::Deserialize<'de> for GuildRoleTags {
                                 >()?;
                         }
                         2u16 => {
-                            field_2 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                            field_2 = true;
                         }
                         3u16 => {
                             field_3 = map
@@ -4892,7 +4831,8 @@ impl<'de> serde_core::Deserialize<'de> for GuildRoleTags {
                                 >()?;
                         }
                         4u16 => {
-                            field_4 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                            field_4 = true;
                         }
                         5u16 => {
                             field_5 = map
@@ -5146,10 +5086,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildSticker {
                     }
                 }
                 Ok(GuildSticker {
-                    available: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "available",
-                        ))?,
+                    available: field_0.unwrap_or_default(),
                     description: field_1,
                     format_type: field_2,
                     guild_id: field_3
@@ -5158,10 +5095,8 @@ impl<'de> serde_core::Deserialize<'de> for GuildSticker {
                         ))?,
                     id: field_4
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    name: field_5
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
-                    tags: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field("tags"))?,
+                    name: field_5.unwrap_or_default(),
+                    tags: field_6.unwrap_or_default(),
                     kind: field_7
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
                     user: field_8,
@@ -6846,42 +6781,27 @@ impl<'de> serde_core::Deserialize<'de> for GuildWithCounts {
                         ))?,
                     description: field_7,
                     discovery_splash: field_8,
-                    emojis: field_9
-                        .ok_or_else(|| serde_core::de::Error::missing_field("emojis"))?,
+                    emojis: field_9.unwrap_or_default(),
                     explicit_content_filter: field_10
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "explicit_content_filter",
                         ))?,
-                    features: field_11
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "features",
-                        ))?,
+                    features: field_11.unwrap_or_default(),
                     home_header: field_12,
                     icon: field_13,
                     id: field_14
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                     incidents_data: field_15,
-                    max_members: field_16
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "max_members",
-                        ))?,
+                    max_members: field_16.unwrap_or_default(),
                     max_presences: field_17,
-                    max_stage_video_channel_users: field_18
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "max_stage_video_channel_users",
-                        ))?,
-                    max_video_channel_users: field_19
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "max_video_channel_users",
-                        ))?,
+                    max_stage_video_channel_users: field_18.unwrap_or_default(),
+                    max_video_channel_users: field_19.unwrap_or_default(),
                     mfa_level: field_20
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "mfa_level",
                         ))?,
-                    name: field_21
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
-                    nsfw: field_22
-                        .ok_or_else(|| serde_core::de::Error::missing_field("nsfw"))?,
+                    name: field_21.unwrap_or_default(),
+                    nsfw: field_22.unwrap_or_default(),
                     nsfw_level: field_23
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "nsfw_level",
@@ -6894,35 +6814,21 @@ impl<'de> serde_core::Deserialize<'de> for GuildWithCounts {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "preferred_locale",
                         ))?,
-                    premium_progress_bar_enabled: field_26
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "premium_progress_bar_enabled",
-                        ))?,
+                    premium_progress_bar_enabled: field_26.unwrap_or_default(),
                     premium_progress_bar_enabled_user_updated_at: field_27,
-                    premium_subscription_count: field_28
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "premium_subscription_count",
-                        ))?,
+                    premium_subscription_count: field_28.unwrap_or_default(),
                     premium_tier: field_29
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "premium_tier",
                         ))?,
                     public_updates_channel_id: field_30,
-                    region: field_31
-                        .ok_or_else(|| serde_core::de::Error::missing_field("region"))?,
-                    roles: field_32
-                        .ok_or_else(|| serde_core::de::Error::missing_field("roles"))?,
+                    region: field_31.unwrap_or_default(),
+                    roles: field_32.unwrap_or_default(),
                     rules_channel_id: field_33,
                     safety_alerts_channel_id: field_34,
                     splash: field_35,
-                    stickers: field_36
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "stickers",
-                        ))?,
-                    system_channel_flags: field_37
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "system_channel_flags",
-                        ))?,
+                    stickers: field_36.unwrap_or_default(),
+                    system_channel_flags: field_37.unwrap_or_default(),
                     system_channel_id: field_38,
                     vanity_url_code: field_39,
                     verification_level: field_40
@@ -6930,10 +6836,7 @@ impl<'de> serde_core::Deserialize<'de> for GuildWithCounts {
                             "verification_level",
                         ))?,
                     widget_channel_id: field_41,
-                    widget_enabled: field_42
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "widget_enabled",
-                        ))?,
+                    widget_enabled: field_42.unwrap_or_default(),
                 })
             }
         }
@@ -9268,8 +9171,8 @@ impl<'de> serde_core::Deserialize<'de> for WidgetChannel {
 pub struct WidgetMember {
     /// The `activity` field.
     pub activity: Option<crate::guild::WidgetActivity>,
-    /// The `avatar` field.
-    pub avatar: Option<crate::raw::RawValue>,
+    /// Whether the `avatar` key was sent (Discord sends it as `null` to mean true).
+    pub avatar: bool,
     /// The `avatar_url` field.
     pub avatar_url: crate::str::Str,
     /// The `channel_id` field.
@@ -9304,9 +9207,10 @@ impl serde_core::Serialize for WidgetMember {
             Some(value) => state.serialize_field("activity", value)?,
             None => state.skip_field("activity")?,
         }
-        match &self.avatar {
-            Some(value) => state.serialize_field("avatar", value)?,
-            None => state.skip_field("avatar")?,
+        if self.avatar {
+            state.serialize_field("avatar", &())?;
+        } else {
+            state.skip_field("avatar")?;
         }
         state.serialize_field("avatar_url", &self.avatar_url)?;
         match &self.channel_id {
@@ -9373,7 +9277,7 @@ impl<'de> serde_core::Deserialize<'de> for WidgetMember {
                 mut map: A,
             ) -> Result<WidgetMember, A::Error> {
                 let mut field_0: Option<crate::guild::WidgetActivity> = None;
-                let mut field_1: Option<crate::raw::RawValue> = None;
+                let mut field_1 = false;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<
                     crate::id::Id<crate::id::marker::ChannelMarker>,
@@ -9394,7 +9298,8 @@ impl<'de> serde_core::Deserialize<'de> for WidgetMember {
                                 .next_value::<Option<crate::guild::WidgetActivity>>()?;
                         }
                         1u16 => {
-                            field_1 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                            field_1 = true;
                         }
                         2u16 => field_2 = Some(map.next_value()?),
                         3u16 => {
@@ -9693,6 +9598,382 @@ impl<'de> serde_core::Deserialize<'de> for ActivityLocation {
 }
 /// One of several object shapes, told apart by the `type` field.
 ///
+/// Used by `list_guild_integrations`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum Integration {
+    /// `type` "discord".
+    Discord(crate::guild::DiscordIntegration),
+    /// `type` "twitch" or "youtube".
+    ExternalConnection(crate::guild::ExternalConnectionIntegration),
+    /// `type` "guild_subscription".
+    GuildSubscription(crate::guild::GuildSubscriptionIntegration),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::guild::IntegrationType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for Integration {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Discord(value) => value.serialize(serializer),
+            Self::ExternalConnection(value) => value.serialize(serializer),
+            Self::GuildSubscription(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for Integration {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "account" => 0u16,
+                "application" => 1u16,
+                "enabled" => 2u16,
+                "id" => 3u16,
+                "name" => 4u16,
+                "scopes" => 5u16,
+                "type" => 6u16,
+                "user" => 7u16,
+                "enable_emoticons" => 8u16,
+                "expire_behavior" => 9u16,
+                "expire_grace_period" => 10u16,
+                "revoked" => 11u16,
+                "role_id" => 12u16,
+                "subscriber_count" => 13u16,
+                "synced_at" => 14u16,
+                "syncing" => 15u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = Integration;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord Integration object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Integration, A::Error> {
+                let mut field_0: Option<crate::guild::Account> = None;
+                let mut field_1: Option<crate::guild::IntegrationApplication> = None;
+                let mut field_2: Option<bool> = None;
+                let mut field_3: Option<crate::raw::RawValue> = None;
+                let mut field_4: Option<crate::str::Str> = None;
+                let mut field_5: Option<Vec<crate::oauth::OAuth2Scope>> = None;
+                let mut field_6: Option<crate::guild::IntegrationType> = None;
+                let mut field_7: Option<crate::user::User> = None;
+                let mut field_8: Option<bool> = None;
+                let mut field_9: Option<crate::guild::IntegrationExpireBehaviorType> = None;
+                let mut field_10: Option<
+                    crate::guild::IntegrationExpireGracePeriodType,
+                > = None;
+                let mut field_11: Option<bool> = None;
+                let mut field_12: Option<crate::id::Id<crate::id::marker::RoleMarker>> = None;
+                let mut field_13: Option<i64> = None;
+                let mut field_14: Option<crate::timestamp::Timestamp> = None;
+                let mut field_15: Option<bool> = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map.next_value::<Option<crate::guild::Account>>()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<crate::guild::IntegrationApplication>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            field_2 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(3u16) => {
+                            field_3 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        crate::de::UnionKey::Field(4u16) => {
+                            field_4 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(5u16) => {
+                            field_5 = map
+                                .next_value::<Option<Vec<crate::oauth::OAuth2Scope>>>()?;
+                        }
+                        crate::de::UnionKey::Field(6u16) => {
+                            field_6 = map
+                                .next_value::<Option<crate::guild::IntegrationType>>()?;
+                        }
+                        crate::de::UnionKey::Field(7u16) => {
+                            field_7 = map.next_value::<Option<crate::user::User>>()?;
+                        }
+                        crate::de::UnionKey::Field(8u16) => {
+                            field_8 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(9u16) => {
+                            field_9 = map
+                                .next_value::<
+                                    Option<crate::guild::IntegrationExpireBehaviorType>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(10u16) => {
+                            field_10 = map
+                                .next_value::<
+                                    Option<crate::guild::IntegrationExpireGracePeriodType>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(11u16) => {
+                            field_11 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(12u16) => {
+                            field_12 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::RoleMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(13u16) => {
+                            field_13 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(14u16) => {
+                            field_14 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        crate::de::UnionKey::Field(15u16) => {
+                            field_15 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_6
+                    .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
+                let variant: u16 = match tag.value() {
+                    "discord" => 0u16,
+                    "twitch" | "youtube" => 1u16,
+                    "guild_subscription" => 2u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            Integration::Discord(crate::guild::DiscordIntegration {
+                                account: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "account",
+                                    ))?,
+                                application: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "application",
+                                    ))?,
+                                enabled: field_2
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "enabled",
+                                    ))?,
+                                id: crate::de::from_raw::<
+                                    crate::id::Id<crate::id::marker::IntegrationMarker>,
+                                    A::Error,
+                                >(field_3)?
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                name: field_4,
+                                scopes: field_5
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "scopes",
+                                    ))?,
+                                kind: tag,
+                                user: field_7,
+                            })
+                        }
+                        1u16 => {
+                            Integration::ExternalConnection(crate::guild::ExternalConnectionIntegration {
+                                account: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "account",
+                                    ))?,
+                                enable_emoticons: field_8,
+                                enabled: field_2
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "enabled",
+                                    ))?,
+                                expire_behavior: field_9,
+                                expire_grace_period: field_10,
+                                id: crate::de::from_raw::<
+                                    crate::str::Str,
+                                    A::Error,
+                                >(field_3)?
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                name: field_4,
+                                revoked: field_11,
+                                role_id: field_12,
+                                subscriber_count: field_13,
+                                synced_at: field_14,
+                                syncing: field_15,
+                                kind: tag,
+                                user: field_7
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "user",
+                                    ))?,
+                            })
+                        }
+                        2u16 => {
+                            Integration::GuildSubscription(crate::guild::GuildSubscriptionIntegration {
+                                account: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "account",
+                                    ))?,
+                                enabled: field_2
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "enabled",
+                                    ))?,
+                                id: crate::de::from_raw::<
+                                    crate::id::Id<crate::id::marker::IntegrationMarker>,
+                                    A::Error,
+                                >(field_3)?
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                name: field_4,
+                                kind: tag,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(16usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("type"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("account"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_1 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("application"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_2 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("enabled"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_3 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_4 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("name"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_5 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("scopes"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_7 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("user"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_8 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("enable_emoticons"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_9 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("expire_behavior"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_10 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("expire_grace_period"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_11 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("revoked"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_12 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("role_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_13 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("subscriber_count"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_14 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("synced_at"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_15 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("syncing"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            Integration::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// One of several object shapes, told apart by the `type` field.
+///
 /// Used by `GuildAuditLogResponse.integrations`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -9893,7 +10174,7 @@ impl<'de> serde_core::Deserialize<'de> for PartialIntegration {
 }
 /// One of several object shapes, told apart by the `type` field.
 ///
-/// Used by `BasicMessageResponse.stickers`, `MessageResponse.stickers`, `MinimalContentMessageResponse.stickers`, `SearchMessageResponse.stickers`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Used by `BasicMessageResponse.stickers`, `MessageResponse.stickers`, `MinimalContentMessageResponse.stickers`, `SearchMessageResponse.stickers`, `get_sticker`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
@@ -10035,10 +10316,7 @@ impl<'de> serde_core::Deserialize<'de> for Sticker {
                     match variant {
                         0u16 => {
                             Sticker::Guild(crate::guild::GuildSticker {
-                                available: field_0
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "available",
-                                    ))?,
+                                available: field_0.unwrap_or_default(),
                                 description: field_1,
                                 format_type: field_2,
                                 guild_id: field_3
@@ -10047,14 +10325,8 @@ impl<'de> serde_core::Deserialize<'de> for Sticker {
                                     ))?,
                                 id: field_4
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                name: field_5
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "name",
-                                    ))?,
-                                tags: field_6
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "tags",
-                                    ))?,
+                                name: field_5.unwrap_or_default(),
+                                tags: field_6.unwrap_or_default(),
                                 kind: tag,
                                 user: field_8,
                             })
@@ -10065,22 +10337,13 @@ impl<'de> serde_core::Deserialize<'de> for Sticker {
                                 format_type: field_2,
                                 id: field_4
                                     .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                                name: field_5
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "name",
-                                    ))?,
+                                name: field_5.unwrap_or_default(),
                                 pack_id: field_9
                                     .ok_or_else(|| serde_core::de::Error::missing_field(
                                         "pack_id",
                                     ))?,
-                                sort_value: field_10
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "sort_value",
-                                    ))?,
-                                tags: field_6
-                                    .ok_or_else(|| serde_core::de::Error::missing_field(
-                                        "tags",
-                                    ))?,
+                                sort_value: field_10.unwrap_or_default(),
+                                tags: field_6.unwrap_or_default(),
                                 kind: tag,
                             })
                         }
@@ -10163,6 +10426,252 @@ impl<'de> serde_core::Deserialize<'de> for Sticker {
                             }
                             entries.extend(other);
                             Sticker::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// One of several object shapes, told apart by the `field_type` field.
+///
+/// Used by `GuildJoinRequestResponse.form_responses`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum VerificationFormField {
+    /// `field_type` "MULTIPLE_CHOICE".
+    MultipleChoice(crate::guild::MultipleChoiceFormField),
+    /// `field_type` "PARAGRAPH".
+    Paragraph(crate::guild::ParagraphFormField),
+    /// `field_type` "TERMS".
+    Terms(crate::guild::TermsFormField),
+    /// `field_type` "TEXT_INPUT".
+    TextInput(crate::component::TextInputFormField),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::guild::GuildMemberVerificationFormFieldType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for VerificationFormField {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::MultipleChoice(value) => value.serialize(serializer),
+            Self::Paragraph(value) => value.serialize(serializer),
+            Self::Terms(value) => value.serialize(serializer),
+            Self::TextInput(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for VerificationFormField {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "choices" => 0u16,
+                "description" => 1u16,
+                "field_type" => 2u16,
+                "label" => 3u16,
+                "required" => 4u16,
+                "response" => 5u16,
+                "placeholder" => 6u16,
+                "values" => 7u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = VerificationFormField;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord VerificationFormField object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<VerificationFormField, A::Error> {
+                let mut field_0: Option<Vec<crate::str::Str>> = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                let mut field_2: Option<
+                    crate::guild::GuildMemberVerificationFormFieldType,
+                > = None;
+                let mut field_3: Option<crate::str::Str> = None;
+                let mut field_4: Option<bool> = None;
+                let mut field_5: Option<crate::raw::RawValue> = None;
+                let mut field_6: Option<crate::str::Str> = None;
+                let mut field_7: Option<Vec<crate::str::Str>> = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map.next_value::<Option<Vec<crate::str::Str>>>()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::guild::GuildMemberVerificationFormFieldType>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(3u16) => {
+                            field_3 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(4u16) => {
+                            field_4 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(5u16) => {
+                            field_5 = map.next_value::<Option<crate::raw::RawValue>>()?;
+                        }
+                        crate::de::UnionKey::Field(6u16) => {
+                            field_6 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(7u16) => {
+                            field_7 = map.next_value::<Option<Vec<crate::str::Str>>>()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_2
+                    .ok_or_else(|| serde_core::de::Error::missing_field("field_type"))?;
+                let variant: u16 = match tag.value() {
+                    "MULTIPLE_CHOICE" => 0u16,
+                    "PARAGRAPH" => 1u16,
+                    "TERMS" => 2u16,
+                    "TEXT_INPUT" => 3u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            VerificationFormField::MultipleChoice(crate::guild::MultipleChoiceFormField {
+                                choices: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "choices",
+                                    ))?,
+                                description: field_1,
+                                field_type: tag,
+                                label: field_3,
+                                required: field_4,
+                                response: crate::de::from_raw::<i64, A::Error>(field_5)?,
+                            })
+                        }
+                        1u16 => {
+                            VerificationFormField::Paragraph(crate::guild::ParagraphFormField {
+                                description: field_1,
+                                field_type: tag,
+                                label: field_3,
+                                placeholder: field_6,
+                                required: field_4,
+                                response: crate::de::from_raw::<
+                                    crate::str::Str,
+                                    A::Error,
+                                >(field_5)?,
+                            })
+                        }
+                        2u16 => {
+                            VerificationFormField::Terms(crate::guild::TermsFormField {
+                                description: field_1,
+                                field_type: tag,
+                                label: field_3,
+                                required: field_4,
+                                response: crate::de::from_raw::<bool, A::Error>(field_5)?,
+                                values: field_7
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "values",
+                                    ))?,
+                            })
+                        }
+                        3u16 => {
+                            VerificationFormField::TextInput(crate::component::TextInputFormField {
+                                description: field_1,
+                                field_type: tag,
+                                label: field_3,
+                                placeholder: field_6,
+                                required: field_4,
+                                response: crate::de::from_raw::<
+                                    crate::str::Str,
+                                    A::Error,
+                                >(field_5)?,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(8usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("field_type"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("choices"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_1 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("description"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_3 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("label"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_4 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("required"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_5 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("response"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_6 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("placeholder"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_7 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("values"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            VerificationFormField::Unknown {
                                 kind: tag,
                                 raw: crate::raw::RawValue::Object(entries),
                             }

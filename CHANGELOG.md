@@ -45,6 +45,20 @@ All crates in the workspace share one version and one changelog.
   `AutoModerationAction`, ...), told apart by their `type`-like field. A shape
   this version does not know parses as `Unknown { kind, raw }` with the whole
   object, so new Discord features never fail the surrounding payload.
+- `rda-model`: `FromJson`, the parsing entry point for every type a Discord
+  endpoint returns (and lists of them), compiled once inside the model.
+  `JsonError` names the type that failed. The `json-simd` and `json-sonic`
+  features select a SIMD JSON backend (`json-sonic` wins if both are on);
+  `json::BACKEND` reports the one in use.
+- `rda-model`: response unions for whole endpoint results: `Channel`,
+  `DmChannel`, `Invite` and `Integration`. `GUILD_MEDIA` channels parse as
+  guild channels.
+- `rda-model`: tolerance for what Discord actually sends. Flag keys sent as
+  `null` (`premium_subscriber`, ...) are `bool`s. A forum tag's `"0"` emoji
+  ID is `None`. Message nonces are a `Nonce` (integer or string). In
+  frequently received types (messages, users, guilds, channels, roles,
+  emojis, stickers, members), a missing required field with an obvious
+  default (string, number, flag, list) no longer fails the whole object.
 - `rda-model`: `RawValue`, an owned JSON value for data the model does not
   type (it can be deserialized into any model type), and ID kinds for attachments, commands, entitlements, lobbies, SKUs,
   subscriptions, tags and more.

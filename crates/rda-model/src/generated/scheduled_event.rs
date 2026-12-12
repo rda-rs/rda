@@ -2026,7 +2026,7 @@ impl<'de> serde_core::Deserialize<'de> for VoiceScheduledEvent {
 }
 /// One of several object shapes, told apart by the `entity_type` field.
 ///
-/// Used by `GuildAuditLogResponse.guild_scheduled_events`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Used by `GuildAuditLogResponse.guild_scheduled_events`, `list_guild_scheduled_events`, `create_guild_scheduled_event`, `get_guild_scheduled_event`, `update_guild_scheduled_event`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]

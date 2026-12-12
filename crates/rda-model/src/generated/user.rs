@@ -1248,23 +1248,15 @@ impl<'de> serde_core::Deserialize<'de> for User {
                     banner: field_3,
                     bot: field_4,
                     collectibles: field_5,
-                    discriminator: field_6
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "discriminator",
-                        ))?,
-                    flags: field_7
-                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
+                    discriminator: field_6.unwrap_or_default(),
+                    flags: field_7.unwrap_or_default(),
                     global_name: field_8,
                     id: field_9
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                     primary_guild: field_10,
-                    public_flags: field_11
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "public_flags",
-                        ))?,
+                    public_flags: field_11.unwrap_or_default(),
                     system: field_12,
-                    username: field_13
-                        .ok_or_else(|| serde_core::de::Error::missing_field("username"))?,
+                    username: field_13.unwrap_or_default(),
                 })
             }
         }

@@ -1661,7 +1661,7 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationAction {
 }
 /// One of several object shapes, told apart by the `trigger_type` field.
 ///
-/// Used by `GuildAuditLogResponse.auto_moderation_rules`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Used by `GuildAuditLogResponse.auto_moderation_rules`, `list_auto_moderation_rules`, `create_auto_moderation_rule`, `get_auto_moderation_rule`, `update_auto_moderation_rule`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]

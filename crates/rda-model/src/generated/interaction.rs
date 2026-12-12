@@ -3900,7 +3900,7 @@ impl<'de> serde_core::Deserialize<'de> for ModalSubmitInteractionMetadata {
 pub struct ResolvedObjects {
     /// The `channels` field.
     pub channels: Option<
-        std::collections::BTreeMap<crate::str::Str, crate::raw::RawValue>,
+        std::collections::BTreeMap<crate::str::Str, crate::channel::Channel>,
     >,
     /// The `members` field.
     pub members: Option<
@@ -3963,7 +3963,7 @@ impl<'de> serde_core::Deserialize<'de> for ResolvedObjects {
                 mut map: A,
             ) -> Result<ResolvedObjects, A::Error> {
                 let mut field_0: Option<
-                    std::collections::BTreeMap<crate::str::Str, crate::raw::RawValue>,
+                    std::collections::BTreeMap<crate::str::Str, crate::channel::Channel>,
                 > = None;
                 let mut field_1: Option<
                     std::collections::BTreeMap<
@@ -3985,7 +3985,7 @@ impl<'de> serde_core::Deserialize<'de> for ResolvedObjects {
                                     Option<
                                         std::collections::BTreeMap<
                                             crate::str::Str,
-                                            crate::raw::RawValue,
+                                            crate::channel::Channel,
                                         >,
                                     >,
                                 >()?;

@@ -4,7 +4,7 @@
 use rda_model::guild::GuildRole;
 use rda_model::id::UserId;
 use rda_model::permissions::Permissions;
-use rda_model::user::User;
+use rda_model::user::{User, UserAvatarDecoration};
 
 const USER: &str = r#"{
     "id": "123456789012345678",
@@ -40,8 +40,12 @@ fn user_parses_with_typed_fields() {
 
 #[test]
 fn missing_required_field_is_named() {
-    let error = serde_json::from_str::<User>(r#"{"id": "1", "username": "x"}"#).unwrap_err();
-    assert!(error.to_string().contains("missing field"), "{error}");
+    // Types outside the tolerant list are strict.
+    let error = serde_json::from_str::<UserAvatarDecoration>(r#"{"sku_id": "1"}"#).unwrap_err();
+    assert!(
+        error.to_string().contains("missing field `asset`"),
+        "{error}"
+    );
 }
 
 #[test]

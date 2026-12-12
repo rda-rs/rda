@@ -1539,12 +1539,7 @@ impl<'de> serde_core::Deserialize<'de> for ForumTag {
                 let mut field_4: Option<crate::str::Str> = None;
                 while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
                     match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::EmojiMarker>>,
-                                >()?;
-                        }
+                        0u16 => field_0 = map.next_value::<crate::de::ZeroableId<_>>()?.0,
                         1u16 => field_1 = map.next_value::<Option<crate::str::Str>>()?,
                         2u16 => field_2 = Some(map.next_value()?),
                         3u16 => field_3 = Some(map.next_value()?),
@@ -1667,16 +1662,12 @@ impl<'de> serde_core::Deserialize<'de> for PrivateChannel {
                     }
                 }
                 Ok(PrivateChannel {
-                    flags: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
+                    flags: field_0.unwrap_or_default(),
                     id: field_1
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
                     last_message_id: field_2,
                     last_pin_timestamp: field_3,
-                    recipients: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "recipients",
-                        ))?,
+                    recipients: field_4.unwrap_or_default(),
                     kind: field_5
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
                 })
@@ -1915,8 +1906,7 @@ impl<'de> serde_core::Deserialize<'de> for PrivateGroupChannel {
                 }
                 Ok(PrivateGroupChannel {
                     application_id: field_0,
-                    flags: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
+                    flags: field_1.unwrap_or_default(),
                     icon: field_2,
                     id: field_3
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
@@ -1928,10 +1918,7 @@ impl<'de> serde_core::Deserialize<'de> for PrivateGroupChannel {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "owner_id",
                         ))?,
-                    recipients: field_9
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "recipients",
-                        ))?,
+                    recipients: field_9.unwrap_or_default(),
                     kind: field_10
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
                 })
@@ -2600,8 +2587,7 @@ impl<'de> serde_core::Deserialize<'de> for Thread {
                 Ok(Thread {
                     applied_tags: field_0,
                     bitrate: field_1,
-                    flags: field_2
-                        .ok_or_else(|| serde_core::de::Error::missing_field("flags"))?,
+                    flags: field_2.unwrap_or_default(),
                     guild_id: field_3
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "guild_id",
@@ -2611,16 +2597,9 @@ impl<'de> serde_core::Deserialize<'de> for Thread {
                     last_message_id: field_5,
                     last_pin_timestamp: field_6,
                     member: field_7,
-                    member_count: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "member_count",
-                        ))?,
-                    message_count: field_9
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "message_count",
-                        ))?,
-                    name: field_10
-                        .ok_or_else(|| serde_core::de::Error::missing_field("name"))?,
+                    member_count: field_8.unwrap_or_default(),
+                    message_count: field_9.unwrap_or_default(),
+                    name: field_10.unwrap_or_default(),
                     owner_id: field_11
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "owner_id",
@@ -2633,10 +2612,7 @@ impl<'de> serde_core::Deserialize<'de> for Thread {
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "thread_metadata",
                         ))?,
-                    total_message_sent: field_17
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "total_message_sent",
-                        ))?,
+                    total_message_sent: field_17.unwrap_or_default(),
                     kind: field_18
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
                     user_limit: field_19,
@@ -3075,6 +3051,957 @@ impl<'de> serde_core::Deserialize<'de> for TypingIndicator {
                     .is_some()
                 {}
                 Ok(TypingIndicator {})
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// One of several object shapes, told apart by the `type` field.
+///
+/// Used by `get_channel`, `delete_channel`, `update_channel`, `list_guild_channels`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum Channel {
+    /// `type` 0 or 2 or 4 or 5 or 13 or 14 or 15 or 16.
+    Guild(crate::guild::GuildChannel),
+    /// `type` 1.
+    Dm(crate::channel::PrivateChannel),
+    /// `type` 3.
+    GroupDm(crate::channel::PrivateGroupChannel),
+    /// `type` 10 or 11 or 12.
+    Thread(crate::channel::Thread),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::channel::ChannelType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for Channel {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Guild(value) => value.serialize(serializer),
+            Self::Dm(value) => value.serialize(serializer),
+            Self::GroupDm(value) => value.serialize(serializer),
+            Self::Thread(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for Channel {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "available_tags" => 0u16,
+                "bitrate" => 1u16,
+                "default_auto_archive_duration" => 2u16,
+                "default_forum_layout" => 3u16,
+                "default_reaction_emoji" => 4u16,
+                "default_sort_order" => 5u16,
+                "default_tag_setting" => 6u16,
+                "default_thread_rate_limit_per_user" => 7u16,
+                "flags" => 8u16,
+                "guild_id" => 9u16,
+                "id" => 10u16,
+                "last_message_id" => 11u16,
+                "last_pin_timestamp" => 12u16,
+                "name" => 13u16,
+                "nsfw" => 14u16,
+                "parent_id" => 15u16,
+                "permission_overwrites" => 16u16,
+                "permissions" => 17u16,
+                "position" => 18u16,
+                "rate_limit_per_user" => 19u16,
+                "rtc_region" => 20u16,
+                "topic" => 21u16,
+                "type" => 22u16,
+                "user_limit" => 23u16,
+                "video_quality_mode" => 24u16,
+                "recipients" => 25u16,
+                "application_id" => 26u16,
+                "icon" => 27u16,
+                "managed" => 28u16,
+                "owner_id" => 29u16,
+                "applied_tags" => 30u16,
+                "member" => 31u16,
+                "member_count" => 32u16,
+                "message_count" => 33u16,
+                "thread_metadata" => 34u16,
+                "total_message_sent" => 35u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = Channel;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord Channel object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Channel, A::Error> {
+                let mut field_0: Option<Vec<crate::channel::ForumTag>> = None;
+                let mut field_1: Option<i64> = None;
+                let mut field_2: Option<crate::channel::ThreadAutoArchiveDuration> = None;
+                let mut field_3: Option<crate::channel::ForumLayout> = None;
+                let mut field_4: Option<crate::channel::DefaultReactionEmoji> = None;
+                let mut field_5: Option<crate::channel::ThreadSortOrder> = None;
+                let mut field_6: Option<crate::channel::ThreadSearchTagSetting> = None;
+                let mut field_7: Option<i64> = None;
+                let mut field_8: Option<i64> = None;
+                let mut field_9: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
+                let mut field_10: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_11: Option<
+                    crate::id::Id<crate::id::marker::MessageMarker>,
+                > = None;
+                let mut field_12: Option<crate::timestamp::Timestamp> = None;
+                let mut field_13: Option<crate::str::Str> = None;
+                let mut field_14: Option<bool> = None;
+                let mut field_15: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_16: Option<
+                    Vec<crate::channel::ChannelPermissionOverwrite>,
+                > = None;
+                let mut field_17: Option<crate::permissions::Permissions> = None;
+                let mut field_18: Option<i64> = None;
+                let mut field_19: Option<i64> = None;
+                let mut field_20: Option<crate::str::Str> = None;
+                let mut field_21: Option<crate::str::Str> = None;
+                let mut field_22: Option<crate::channel::ChannelType> = None;
+                let mut field_23: Option<i64> = None;
+                let mut field_24: Option<crate::channel::VideoQualityMode> = None;
+                let mut field_25: Option<Vec<crate::user::User>> = None;
+                let mut field_26: Option<
+                    crate::id::Id<crate::id::marker::ApplicationMarker>,
+                > = None;
+                let mut field_27: Option<crate::image_hash::ImageHash> = None;
+                let mut field_28: Option<bool> = None;
+                let mut field_29: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut field_30: Option<
+                    Vec<crate::id::Id<crate::id::marker::TagMarker>>,
+                > = None;
+                let mut field_31: Option<crate::channel::ThreadMember> = None;
+                let mut field_32: Option<i64> = None;
+                let mut field_33: Option<i64> = None;
+                let mut field_34: Option<crate::channel::ThreadMetadata> = None;
+                let mut field_35: Option<i64> = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map
+                                .next_value::<Option<Vec<crate::channel::ForumTag>>>()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::channel::ThreadAutoArchiveDuration>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(3u16) => {
+                            field_3 = map
+                                .next_value::<Option<crate::channel::ForumLayout>>()?;
+                        }
+                        crate::de::UnionKey::Field(4u16) => {
+                            field_4 = map
+                                .next_value::<
+                                    Option<crate::channel::DefaultReactionEmoji>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(5u16) => {
+                            field_5 = map
+                                .next_value::<Option<crate::channel::ThreadSortOrder>>()?;
+                        }
+                        crate::de::UnionKey::Field(6u16) => {
+                            field_6 = map
+                                .next_value::<
+                                    Option<crate::channel::ThreadSearchTagSetting>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(7u16) => {
+                            field_7 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(8u16) => {
+                            field_8 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(9u16) => {
+                            field_9 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(10u16) => {
+                            field_10 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(11u16) => {
+                            field_11 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(12u16) => {
+                            field_12 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        crate::de::UnionKey::Field(13u16) => {
+                            field_13 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(14u16) => {
+                            field_14 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(15u16) => {
+                            field_15 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(16u16) => {
+                            field_16 = map
+                                .next_value::<
+                                    Option<Vec<crate::channel::ChannelPermissionOverwrite>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(17u16) => {
+                            field_17 = map
+                                .next_value::<Option<crate::permissions::Permissions>>()?;
+                        }
+                        crate::de::UnionKey::Field(18u16) => {
+                            field_18 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(19u16) => {
+                            field_19 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(20u16) => {
+                            field_20 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(21u16) => {
+                            field_21 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(22u16) => {
+                            field_22 = map
+                                .next_value::<Option<crate::channel::ChannelType>>()?;
+                        }
+                        crate::de::UnionKey::Field(23u16) => {
+                            field_23 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(24u16) => {
+                            field_24 = map
+                                .next_value::<Option<crate::channel::VideoQualityMode>>()?;
+                        }
+                        crate::de::UnionKey::Field(25u16) => {
+                            field_25 = map
+                                .next_value::<Option<Vec<crate::user::User>>>()?;
+                        }
+                        crate::de::UnionKey::Field(26u16) => {
+                            field_26 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(27u16) => {
+                            field_27 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        crate::de::UnionKey::Field(28u16) => {
+                            field_28 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(29u16) => {
+                            field_29 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(30u16) => {
+                            field_30 = map
+                                .next_value::<
+                                    Option<Vec<crate::id::Id<crate::id::marker::TagMarker>>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(31u16) => {
+                            field_31 = map
+                                .next_value::<Option<crate::channel::ThreadMember>>()?;
+                        }
+                        crate::de::UnionKey::Field(32u16) => {
+                            field_32 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(33u16) => {
+                            field_33 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(34u16) => {
+                            field_34 = map
+                                .next_value::<Option<crate::channel::ThreadMetadata>>()?;
+                        }
+                        crate::de::UnionKey::Field(35u16) => {
+                            field_35 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_22
+                    .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
+                let variant: u16 = match tag.value() {
+                    0 | 2 | 4..=5 | 13..=16 => 0u16,
+                    1 => 1u16,
+                    3 => 2u16,
+                    10..=12 => 3u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            Channel::Guild(crate::guild::GuildChannel {
+                                available_tags: field_0,
+                                bitrate: field_1,
+                                default_auto_archive_duration: field_2,
+                                default_forum_layout: field_3,
+                                default_reaction_emoji: field_4,
+                                default_sort_order: field_5,
+                                default_tag_setting: field_6,
+                                default_thread_rate_limit_per_user: field_7,
+                                flags: field_8.unwrap_or_default(),
+                                guild_id: field_9
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "guild_id",
+                                    ))?,
+                                id: field_10
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                last_message_id: field_11,
+                                last_pin_timestamp: field_12,
+                                name: field_13.unwrap_or_default(),
+                                nsfw: field_14,
+                                parent_id: field_15,
+                                permission_overwrites: field_16,
+                                permissions: field_17,
+                                position: field_18.unwrap_or_default(),
+                                rate_limit_per_user: field_19,
+                                rtc_region: field_20,
+                                topic: field_21,
+                                kind: tag,
+                                user_limit: field_23,
+                                video_quality_mode: field_24,
+                            })
+                        }
+                        1u16 => {
+                            Channel::Dm(crate::channel::PrivateChannel {
+                                flags: field_8.unwrap_or_default(),
+                                id: field_10
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                last_message_id: field_11,
+                                last_pin_timestamp: field_12,
+                                recipients: field_25.unwrap_or_default(),
+                                kind: tag,
+                            })
+                        }
+                        2u16 => {
+                            Channel::GroupDm(crate::channel::PrivateGroupChannel {
+                                application_id: field_26,
+                                flags: field_8.unwrap_or_default(),
+                                icon: field_27,
+                                id: field_10
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                last_message_id: field_11,
+                                last_pin_timestamp: field_12,
+                                managed: field_28,
+                                name: field_13,
+                                owner_id: field_29
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "owner_id",
+                                    ))?,
+                                recipients: field_25.unwrap_or_default(),
+                                kind: tag,
+                            })
+                        }
+                        3u16 => {
+                            Channel::Thread(crate::channel::Thread {
+                                applied_tags: field_30,
+                                bitrate: field_1,
+                                flags: field_8.unwrap_or_default(),
+                                guild_id: field_9
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "guild_id",
+                                    ))?,
+                                id: field_10
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                last_message_id: field_11,
+                                last_pin_timestamp: field_12,
+                                member: field_31,
+                                member_count: field_32.unwrap_or_default(),
+                                message_count: field_33.unwrap_or_default(),
+                                name: field_13.unwrap_or_default(),
+                                owner_id: field_29
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "owner_id",
+                                    ))?,
+                                parent_id: field_15,
+                                permissions: field_17,
+                                rate_limit_per_user: field_19,
+                                rtc_region: field_20,
+                                thread_metadata: field_34
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "thread_metadata",
+                                    ))?,
+                                total_message_sent: field_35.unwrap_or_default(),
+                                kind: tag,
+                                user_limit: field_23,
+                                video_quality_mode: field_24,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(36usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("type"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("available_tags"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_1 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("bitrate"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_2 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("default_auto_archive_duration"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_3 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("default_forum_layout"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_4 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("default_reaction_emoji"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_5 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("default_sort_order"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_6 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("default_tag_setting"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_7 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("default_thread_rate_limit_per_user"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_8 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("flags"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_9 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("guild_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_10 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_11 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("last_message_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_12 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("last_pin_timestamp"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_13 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("name"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_14 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("nsfw"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_15 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("parent_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_16 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("permission_overwrites"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_17 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("permissions"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_18 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("position"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_19 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("rate_limit_per_user"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_20 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("rtc_region"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_21 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("topic"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_23 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("user_limit"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_24 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("video_quality_mode"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_25 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("recipients"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_26 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("application_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_27 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("icon"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_28 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("managed"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_29 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("owner_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_30 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("applied_tags"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_31 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("member"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_32 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("member_count"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_33 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("message_count"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_34 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("thread_metadata"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_35 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("total_message_sent"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            Channel::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+/// One of several object shapes, told apart by the `type` field.
+///
+/// Used by `add_group_dm_user`, `create_dm`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum DmChannel {
+    /// `type` 1.
+    Dm(crate::channel::PrivateChannel),
+    /// `type` 3.
+    GroupDm(crate::channel::PrivateGroupChannel),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::channel::ChannelType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for DmChannel {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Dm(value) => value.serialize(serializer),
+            Self::GroupDm(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for DmChannel {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "flags" => 0u16,
+                "id" => 1u16,
+                "last_message_id" => 2u16,
+                "last_pin_timestamp" => 3u16,
+                "recipients" => 4u16,
+                "type" => 5u16,
+                "application_id" => 6u16,
+                "icon" => 7u16,
+                "managed" => 8u16,
+                "name" => 9u16,
+                "owner_id" => 10u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = DmChannel;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord DmChannel object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<DmChannel, A::Error> {
+                let mut field_0: Option<i64> = None;
+                let mut field_1: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_2: Option<
+                    crate::id::Id<crate::id::marker::MessageMarker>,
+                > = None;
+                let mut field_3: Option<crate::timestamp::Timestamp> = None;
+                let mut field_4: Option<Vec<crate::user::User>> = None;
+                let mut field_5: Option<crate::channel::ChannelType> = None;
+                let mut field_6: Option<
+                    crate::id::Id<crate::id::marker::ApplicationMarker>,
+                > = None;
+                let mut field_7: Option<crate::image_hash::ImageHash> = None;
+                let mut field_8: Option<bool> = None;
+                let mut field_9: Option<crate::str::Str> = None;
+                let mut field_10: Option<
+                    crate::id::Id<crate::id::marker::GenericMarker>,
+                > = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(3u16) => {
+                            field_3 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        crate::de::UnionKey::Field(4u16) => {
+                            field_4 = map.next_value::<Option<Vec<crate::user::User>>>()?;
+                        }
+                        crate::de::UnionKey::Field(5u16) => {
+                            field_5 = map
+                                .next_value::<Option<crate::channel::ChannelType>>()?;
+                        }
+                        crate::de::UnionKey::Field(6u16) => {
+                            field_6 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(7u16) => {
+                            field_7 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        crate::de::UnionKey::Field(8u16) => {
+                            field_8 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(9u16) => {
+                            field_9 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(10u16) => {
+                            field_10 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GenericMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_5
+                    .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
+                let variant: u16 = match tag.value() {
+                    1 => 0u16,
+                    3 => 1u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            DmChannel::Dm(crate::channel::PrivateChannel {
+                                flags: field_0.unwrap_or_default(),
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                last_message_id: field_2,
+                                last_pin_timestamp: field_3,
+                                recipients: field_4.unwrap_or_default(),
+                                kind: tag,
+                            })
+                        }
+                        1u16 => {
+                            DmChannel::GroupDm(crate::channel::PrivateGroupChannel {
+                                application_id: field_6,
+                                flags: field_0.unwrap_or_default(),
+                                icon: field_7,
+                                id: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                                last_message_id: field_2,
+                                last_pin_timestamp: field_3,
+                                managed: field_8,
+                                name: field_9,
+                                owner_id: field_10
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "owner_id",
+                                    ))?,
+                                recipients: field_4.unwrap_or_default(),
+                                kind: tag,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(11usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("type"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("flags"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_1 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_2 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("last_message_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_3 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("last_pin_timestamp"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_4 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("recipients"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_6 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("application_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_7 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("icon"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_8 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("managed"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_9 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("name"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_10 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("owner_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            DmChannel::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
             }
         }
         deserializer.deserialize_map(Visitor)

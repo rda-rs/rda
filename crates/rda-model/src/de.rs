@@ -148,3 +148,56 @@ where
 pub(crate) fn to_raw<T: serde_core::Serialize, E: Error>(value: &T) -> Result<RawValue, E> {
     crate::raw::to_raw(value).map_err(E::custom)
 }
+
+/// An optional ID where Discord sometimes sends `"0"` for "none" (for
+/// example a forum tag without a custom emoji). Zero, `null` and absence all
+/// read as `None`.
+pub(crate) struct ZeroableId<M>(pub(crate) Option<crate::id::Id<M>>);
+
+impl<'de, M> serde_core::Deserialize<'de> for ZeroableId<M> {
+    fn deserialize<D: serde_core::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ZeroableVisitor<M>(PhantomData<fn() -> M>);
+
+        impl<'de, M> Visitor<'de> for ZeroableVisitor<M> {
+            type Value = ZeroableId<M>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a snowflake ID, \"0\" or null")
+            }
+
+            fn visit_u64<E: Error>(self, value: u64) -> Result<Self::Value, E> {
+                Ok(ZeroableId(crate::id::Id::new(value)))
+            }
+
+            fn visit_i64<E: Error>(self, value: i64) -> Result<Self::Value, E> {
+                u64::try_from(value)
+                    .map_err(|_| E::custom(format_args!("snowflake {value} is negative")))
+                    .and_then(|value| self.visit_u64(value))
+            }
+
+            fn visit_str<E: Error>(self, value: &str) -> Result<Self::Value, E> {
+                value
+                    .parse::<u64>()
+                    .map_err(|_| E::custom(format_args!("`{value}` is not a snowflake")))
+                    .and_then(|value| self.visit_u64(value))
+            }
+
+            fn visit_unit<E: Error>(self) -> Result<Self::Value, E> {
+                Ok(ZeroableId(None))
+            }
+
+            fn visit_none<E: Error>(self) -> Result<Self::Value, E> {
+                Ok(ZeroableId(None))
+            }
+
+            fn visit_some<D: serde_core::Deserializer<'de>>(
+                self,
+                deserializer: D,
+            ) -> Result<Self::Value, D::Error> {
+                deserializer.deserialize_any(self)
+            }
+        }
+
+        deserializer.deserialize_any(ZeroableVisitor(PhantomData))
+    }
+}

@@ -1458,3 +1458,497 @@ impl<'de> serde_core::Deserialize<'de> for TargetUsersJobStatus {
         deserializer.deserialize_map(Visitor)
     }
 }
+/// One of several object shapes, told apart by the `type` field.
+///
+/// Used by `list_channel_invites`, `create_channel_invite`, `list_guild_invites`, `invite_resolve`, `invite_revoke`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum Invite {
+    /// `type` 2.
+    Friend(crate::invite::FriendInvite),
+    /// `type` 1.
+    GroupDm(crate::invite::GroupDmInvite),
+    /// `type` 0.
+    Guild(crate::guild::GuildInvite),
+    /// A shape this version of RDA does not know, or one not expected here.
+    Unknown {
+        /// The discriminator value.
+        kind: crate::invite::InviteType,
+        /// The whole object. Fields RDA could parse were encoded back, so
+        /// key order may differ from what Discord sent.
+        raw: crate::raw::RawValue,
+    },
+}
+impl serde_core::Serialize for Invite {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Friend(value) => value.serialize(serializer),
+            Self::GroupDm(value) => value.serialize(serializer),
+            Self::Guild(value) => value.serialize(serializer),
+            Self::Unknown { raw, .. } => raw.serialize(serializer),
+        }
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for Invite {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "channel" => 0u16,
+                "code" => 1u16,
+                "created_at" => 2u16,
+                "expires_at" => 3u16,
+                "flags" => 4u16,
+                "friends_count" => 5u16,
+                "inviter" => 6u16,
+                "is_contact" => 7u16,
+                "max_age" => 8u16,
+                "max_uses" => 9u16,
+                "type" => 10u16,
+                "uses" => 11u16,
+                "approximate_member_count" => 12u16,
+                "approximate_presence_count" => 13u16,
+                "guild" => 14u16,
+                "guild_id" => 15u16,
+                "guild_scheduled_event" => 16u16,
+                "is_nickname_changeable" => 17u16,
+                "roles" => 18u16,
+                "target_application" => 19u16,
+                "target_channel_id" => 20u16,
+                "target_message_id" => 21u16,
+                "target_type" => 22u16,
+                "target_user" => 23u16,
+                "temporary" => 24u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = Invite;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord Invite object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Invite, A::Error> {
+                let mut field_0: Option<crate::invite::InviteChannel> = None;
+                let mut field_1: Option<crate::str::Str> = None;
+                let mut field_2: Option<crate::timestamp::Timestamp> = None;
+                let mut field_3: Option<crate::timestamp::Timestamp> = None;
+                let mut field_4: Option<i64> = None;
+                let mut field_5: Option<i64> = None;
+                let mut field_6: Option<crate::user::User> = None;
+                let mut field_7: Option<bool> = None;
+                let mut field_8: Option<i64> = None;
+                let mut field_9: Option<i64> = None;
+                let mut field_10: Option<crate::invite::InviteType> = None;
+                let mut field_11: Option<i64> = None;
+                let mut field_12: Option<i64> = None;
+                let mut field_13: Option<i64> = None;
+                let mut field_14: Option<crate::invite::InviteGuild> = None;
+                let mut field_15: Option<
+                    crate::id::Id<crate::id::marker::GuildMarker>,
+                > = None;
+                let mut field_16: Option<crate::scheduled_event::ScheduledEvent> = None;
+                let mut field_17: Option<bool> = None;
+                let mut field_18: Option<Vec<crate::invite::InviteGuildRole>> = None;
+                let mut field_19: Option<crate::invite::InviteApplication> = None;
+                let mut field_20: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_21: Option<
+                    crate::id::Id<crate::id::marker::MessageMarker>,
+                > = None;
+                let mut field_22: Option<crate::invite::InviteTargetType> = None;
+                let mut field_23: Option<crate::user::User> = None;
+                let mut field_24: Option<bool> = None;
+                let mut other: Vec<(crate::str::Str, crate::raw::RawValue)> = Vec::new();
+                while let Some(key) = map.next_key_seed(crate::de::UnionKeySeed(field))?
+                {
+                    match key {
+                        crate::de::UnionKey::Field(0u16) => {
+                            field_0 = map
+                                .next_value::<Option<crate::invite::InviteChannel>>()?;
+                        }
+                        crate::de::UnionKey::Field(1u16) => {
+                            field_1 = map.next_value::<Option<crate::str::Str>>()?;
+                        }
+                        crate::de::UnionKey::Field(2u16) => {
+                            field_2 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        crate::de::UnionKey::Field(3u16) => {
+                            field_3 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        crate::de::UnionKey::Field(4u16) => {
+                            field_4 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(5u16) => {
+                            field_5 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(6u16) => {
+                            field_6 = map.next_value::<Option<crate::user::User>>()?;
+                        }
+                        crate::de::UnionKey::Field(7u16) => {
+                            field_7 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(8u16) => {
+                            field_8 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(9u16) => {
+                            field_9 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(10u16) => {
+                            field_10 = map
+                                .next_value::<Option<crate::invite::InviteType>>()?;
+                        }
+                        crate::de::UnionKey::Field(11u16) => {
+                            field_11 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(12u16) => {
+                            field_12 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(13u16) => {
+                            field_13 = map.next_value::<Option<i64>>()?;
+                        }
+                        crate::de::UnionKey::Field(14u16) => {
+                            field_14 = map
+                                .next_value::<Option<crate::invite::InviteGuild>>()?;
+                        }
+                        crate::de::UnionKey::Field(15u16) => {
+                            field_15 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::GuildMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(16u16) => {
+                            field_16 = map
+                                .next_value::<
+                                    Option<crate::scheduled_event::ScheduledEvent>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(17u16) => {
+                            field_17 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(18u16) => {
+                            field_18 = map
+                                .next_value::<
+                                    Option<Vec<crate::invite::InviteGuildRole>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(19u16) => {
+                            field_19 = map
+                                .next_value::<Option<crate::invite::InviteApplication>>()?;
+                        }
+                        crate::de::UnionKey::Field(20u16) => {
+                            field_20 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(21u16) => {
+                            field_21 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::MessageMarker>>,
+                                >()?;
+                        }
+                        crate::de::UnionKey::Field(22u16) => {
+                            field_22 = map
+                                .next_value::<Option<crate::invite::InviteTargetType>>()?;
+                        }
+                        crate::de::UnionKey::Field(23u16) => {
+                            field_23 = map.next_value::<Option<crate::user::User>>()?;
+                        }
+                        crate::de::UnionKey::Field(24u16) => {
+                            field_24 = map.next_value::<Option<bool>>()?;
+                        }
+                        crate::de::UnionKey::Field(_) => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                        crate::de::UnionKey::Other(key) => {
+                            other.push((key, map.next_value()?))
+                        }
+                    }
+                }
+                let tag = field_10
+                    .ok_or_else(|| serde_core::de::Error::missing_field("type"))?;
+                let variant: u16 = match tag.value() {
+                    2 => 0u16,
+                    1 => 1u16,
+                    0 => 2u16,
+                    _ => u16::MAX,
+                };
+                Ok(
+                    match variant {
+                        0u16 => {
+                            Invite::Friend(crate::invite::FriendInvite {
+                                channel: field_0,
+                                code: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "code",
+                                    ))?,
+                                created_at: field_2,
+                                expires_at: field_3,
+                                flags: field_4,
+                                friends_count: field_5,
+                                inviter: field_6,
+                                is_contact: field_7,
+                                max_age: field_8,
+                                max_uses: field_9,
+                                kind: tag,
+                                uses: field_11,
+                            })
+                        }
+                        1u16 => {
+                            Invite::GroupDm(crate::invite::GroupDmInvite {
+                                approximate_member_count: field_12,
+                                channel: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "channel",
+                                    ))?,
+                                code: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "code",
+                                    ))?,
+                                created_at: field_2,
+                                expires_at: field_3,
+                                inviter: field_6,
+                                max_age: field_8,
+                                kind: tag,
+                            })
+                        }
+                        2u16 => {
+                            Invite::Guild(crate::guild::GuildInvite {
+                                approximate_member_count: field_12,
+                                approximate_presence_count: field_13,
+                                channel: field_0
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "channel",
+                                    ))?,
+                                code: field_1
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "code",
+                                    ))?,
+                                created_at: field_2,
+                                expires_at: field_3,
+                                flags: field_4,
+                                guild: field_14
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "guild",
+                                    ))?,
+                                guild_id: field_15
+                                    .ok_or_else(|| serde_core::de::Error::missing_field(
+                                        "guild_id",
+                                    ))?,
+                                guild_scheduled_event: field_16,
+                                inviter: field_6,
+                                is_contact: field_7,
+                                is_nickname_changeable: field_17,
+                                max_age: field_8,
+                                max_uses: field_9,
+                                roles: field_18,
+                                target_application: field_19,
+                                target_channel_id: field_20,
+                                target_message_id: field_21,
+                                target_type: field_22,
+                                target_user: field_23,
+                                temporary: field_24,
+                                kind: tag,
+                                uses: field_11,
+                            })
+                        }
+                        _ => {
+                            let mut entries = Vec::with_capacity(25usize + other.len());
+                            entries
+                                .push((
+                                    crate::str::Str::new("type"),
+                                    crate::de::to_raw::<_, A::Error>(&tag)?,
+                                ));
+                            if let Some(value) = &field_0 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("channel"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_1 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("code"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_2 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("created_at"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_3 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("expires_at"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_4 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("flags"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_5 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("friends_count"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_6 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("inviter"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_7 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("is_contact"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_8 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("max_age"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_9 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("max_uses"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_11 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("uses"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_12 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("approximate_member_count"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_13 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("approximate_presence_count"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_14 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("guild"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_15 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("guild_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_16 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("guild_scheduled_event"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_17 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("is_nickname_changeable"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_18 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("roles"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_19 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("target_application"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_20 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("target_channel_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_21 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("target_message_id"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_22 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("target_type"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_23 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("target_user"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            if let Some(value) = &field_24 {
+                                entries
+                                    .push((
+                                        crate::str::Str::new("temporary"),
+                                        crate::de::to_raw::<_, A::Error>(value)?,
+                                    ));
+                            }
+                            entries.extend(other);
+                            Invite::Unknown {
+                                kind: tag,
+                                raw: crate::raw::RawValue::Object(entries),
+                            }
+                        }
+                    },
+                )
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}

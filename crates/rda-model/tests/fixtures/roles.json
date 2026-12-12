@@ -1,0 +1,30 @@
+[
+  {
+    "id": "41771983423143936",
+    "name": "Server Booster",
+    "description": null,
+    "color": 16023551,
+    "colors": { "primary_color": 16023551, "secondary_color": null, "tertiary_color": null },
+    "hoist": true,
+    "icon": null,
+    "unicode_emoji": null,
+    "position": 3,
+    "permissions": "0",
+    "managed": true,
+    "mentionable": false,
+    "flags": 0,
+    "tags": { "premium_subscriber": null }
+  },
+  {
+    "id": "41771983423143937",
+    "name": "Moderators",
+    "color": 0,
+    "colors": { "primary_color": 0, "secondary_color": null, "tertiary_color": null },
+    "hoist": false,
+    "position": 2,
+    "permissions": "1099511627775",
+    "managed": false,
+    "mentionable": true,
+    "flags": 0
+  }
+]

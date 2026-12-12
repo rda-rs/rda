@@ -2921,7 +2921,7 @@ impl<'de> serde_core::Deserialize<'de> for TeamMember {
 }
 /// One of several object shapes, told apart by the `type` field.
 ///
-/// Used by `GuildAuditLogResponse.webhooks`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Used by `GuildAuditLogResponse.webhooks`, `list_channel_webhooks`, `get_guild_webhooks`, `get_webhook`, `update_webhook`, `get_webhook_by_token`, `update_webhook_by_token`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]

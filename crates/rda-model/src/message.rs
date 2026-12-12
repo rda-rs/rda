@@ -3,3 +3,81 @@
 //! The types here are generated from Discord's OpenAPI schema.
 
 pub use crate::generated::message::*;
+
+use std::fmt;
+
+use crate::str::Str;
+
+/// A message nonce: a value the sender attaches to a new message to recognise
+/// it when Discord echoes it back.
+///
+/// Discord accepts and returns either an integer or a string (up to 25
+/// characters), and returns it in the form it was sent.
+// discord: discord-api-docs developers/resources/message.mdx, Message Object
+// (nonce: integer or string).
+///
+/// # Examples
+///
+/// ```
+/// use rda_model::message::Nonce;
+///
+/// let nonce: Nonce = serde_json::from_str(r#""334385199974967041""#).unwrap();
+/// assert_eq!(nonce, Nonce::String("334385199974967041".into()));
+/// let nonce: Nonce = serde_json::from_str("42").unwrap();
+/// assert_eq!(nonce, Nonce::Integer(42));
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Nonce {
+    /// An integer nonce.
+    Integer(i64),
+    /// A string nonce.
+    String(Str),
+}
+
+impl fmt::Display for Nonce {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Integer(value) => write!(f, "{value}"),
+            Self::String(value) => f.write_str(value),
+        }
+    }
+}
+
+impl serde_core::Serialize for Nonce {
+    fn serialize<S: serde_core::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Integer(value) => serializer.serialize_i64(*value),
+            Self::String(value) => serializer.serialize_str(value),
+        }
+    }
+}
+
+impl<'de> serde_core::Deserialize<'de> for Nonce {
+    fn deserialize<D: serde_core::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct NonceVisitor;
+
+        impl serde_core::de::Visitor<'_> for NonceVisitor {
+            type Value = Nonce;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("an integer or a string")
+            }
+
+            fn visit_i64<E: serde_core::de::Error>(self, value: i64) -> Result<Nonce, E> {
+                Ok(Nonce::Integer(value))
+            }
+
+            fn visit_u64<E: serde_core::de::Error>(self, value: u64) -> Result<Nonce, E> {
+                i64::try_from(value)
+                    .map(Nonce::Integer)
+                    .map_err(|_| E::custom(format_args!("nonce {value} is too large")))
+            }
+
+            fn visit_str<E: serde_core::de::Error>(self, value: &str) -> Result<Nonce, E> {
+                Ok(Nonce::String(Str::new(value)))
+            }
+        }
+
+        deserializer.deserialize_any(NonceVisitor)
+    }
+}

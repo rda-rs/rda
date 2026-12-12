@@ -3,6 +3,7 @@
 //! Code generated from Discord's OpenAPI schema; re-exported by the
 //! public domain modules.
 
+mod from_json;
 pub(crate) mod application;
 pub(crate) mod audit_log;
 pub(crate) mod automod;
