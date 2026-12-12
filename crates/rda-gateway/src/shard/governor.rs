@@ -53,6 +53,11 @@ pub enum Failure {
     /// The event consumer fell behind; the connection is replaced with a
     /// resume so Discord replays the missed events.
     Backpressure,
+    /// The wall clock jumped forward (the machine was suspended, or the
+    /// clock was stepped): the connection is probably dead without having
+    /// noticed, so it is replaced with a resume at once instead of waiting
+    /// for a missed heartbeat.
+    ClockJumped,
 }
 
 /// What to do next.
@@ -118,7 +123,11 @@ impl Governor {
         // Backpressure waits for the budget to drain instead (the shard task
         // does that), and is never escalated: a slow consumer is not a
         // reason to stop the shard.
-        if matches!(failure, Failure::Reconnect | Failure::Backpressure) {
+        // A clock jump is not the connection's fault either.
+        if matches!(
+            failure,
+            Failure::Reconnect | Failure::Backpressure | Failure::ClockJumped
+        ) {
             return Plan {
                 action: resume_or_identify,
                 delay: Duration::ZERO,
@@ -161,6 +170,7 @@ impl Governor {
             | Failure::Zombie
             | Failure::Decompress
             | Failure::Backpressure
+            | Failure::ClockJumped
             | Failure::Reconnect => resume_or_identify,
         };
         if let CloseAction::Fatal(_) = base {
@@ -298,6 +308,11 @@ mod tests {
         assert_eq!(invalid.delay, Duration::from_secs(3));
         let tls = governor.on_failure(Failure::Tls, true, at(1), 0.0);
         assert_eq!(tls.delay, LONG_BACKOFF);
+        let jumped = governor.on_failure(Failure::ClockJumped, true, at(1), 0.9);
+        assert_eq!(
+            (jumped.action, jumped.delay),
+            (CloseAction::Resume, Duration::ZERO)
+        );
         let reconnect = governor.on_failure(Failure::Reconnect, true, at(2), 0.9);
         assert_eq!(
             reconnect,

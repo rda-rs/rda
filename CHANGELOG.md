@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-gateway`: shards resume at once when the wall clock jumps forward
+  (the machine was suspended or the clock was stepped), instead of waiting
+  for a missed heartbeat on a connection that is most likely dead. New
+  `Failure::ClockJumped`, which is never backed off or escalated.
+- `rda-rt`: `RealClock::stalls` reports runtime stalls (detector ticks more
+  than 2 seconds late, almost always blocking work in a handler).
+
 - `rda-model`: permission computation. `permissions_in` returns a member's
   permissions in a channel or thread, and `guild_permissions` their
   guild-wide permissions, from plain data views (`GuildView`, `MemberView`,

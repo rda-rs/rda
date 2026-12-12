@@ -14,6 +14,6 @@ pub(crate) mod clock;
 mod supervise;
 mod task;
 
-pub use clock::RealClock;
+pub use clock::{RealClock, Stalls};
 pub use supervise::{PanicReport, Supervised};
 pub use task::{Cancellation, ShutdownTimeout, TaskTracker, TokioRuntime};

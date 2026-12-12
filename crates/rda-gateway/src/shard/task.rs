@@ -15,7 +15,7 @@ use bytes::Bytes;
 use futures_core::Stream;
 use futures_sink::Sink;
 use rda_base::rt::BoxFuture;
-use rda_base::time::{Clock, Mono};
+use rda_base::time::{Clock, ClockJumps, JumpKind, Mono};
 use rda_rt::tokio::Cancellation;
 use rda_store::identify::{IdentifyError, IdentifyQueue};
 use tokio::net::TcpStream;
@@ -159,6 +159,7 @@ pub async fn run(
         budget: options.budget,
         interactions: options.interactions,
         watermark: Watermark::new(DEFAULT_RING_SLOTS),
+        jumps: Some(clock.subscribe_jumps()),
         clock,
         identify,
         events,
@@ -227,6 +228,8 @@ struct Shard {
     watermark: Watermark,
     number: u32,
     clock: Arc<dyn Clock>,
+    /// Clock jump notifications; `None` once the clock stops sending them.
+    jumps: Option<ClockJumps>,
     identify: Arc<dyn IdentifyQueue>,
     events: mpsc::Sender<ShardEvent>,
 }
@@ -259,6 +262,9 @@ impl Shard {
             None => return Ok((Failure::Connect, None)),
         };
         self.session.on_open(self.clock.mono());
+        // Jumps from before this connection (during a backoff) say nothing
+        // about it.
+        let opened_in = self.clock.epoch();
         #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
         if let Some(decompressor) = &mut self.decompressor {
             decompressor.reset();
@@ -283,6 +289,21 @@ impl Shard {
                     }
                 }
                 message = poll_fn(|cx| Pin::new(&mut socket).poll_next(cx)) => self.on_message(message)?,
+                jump = async { self.jumps.as_mut().expect("guarded").next().await }, if self.jumps.is_some() => {
+                    match jump {
+                        // After a suspend the socket is most likely dead
+                        // without knowing it; resume now instead of waiting
+                        // for a missed heartbeat.
+                        Some(jump) if jump.kind == JumpKind::Forward && jump.epoch > opened_in => {
+                            Step::Reconnect { code: 4000, failure: Failure::ClockJumped }
+                        }
+                        Some(_) => Step::None,
+                        None => {
+                            self.jumps = None;
+                            Step::None
+                        }
+                    }
+                }
                 () = self.clock.sleep_until(wake) => self.session.poll(self.clock.mono()),
             };
             match step {

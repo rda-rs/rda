@@ -3,6 +3,7 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -19,9 +20,55 @@ const WATCH_INTERVAL: Duration = Duration::from_secs(1);
 /// still counts as normal drift.
 const JUMP_TOLERANCE: Duration = Duration::from_millis(250);
 
+/// A detector tick later than this means something blocked the runtime.
+const STALL_THRESHOLD: Duration = Duration::from_secs(2);
+
 struct Shared {
     origin: Instant,
     jumps: Arc<JumpHub>,
+    stalls: StallCounter,
+}
+
+/// Runtime stalls seen by the detector.
+#[derive(Default)]
+struct StallCounter {
+    count: AtomicU64,
+    longest_nanos: AtomicU64,
+}
+
+impl StallCounter {
+    /// Records a detector tick that fired `late` after its deadline.
+    fn observe(&self, late: Duration) {
+        if late <= STALL_THRESHOLD {
+            return;
+        }
+        self.count.fetch_add(1, Ordering::Relaxed);
+        let nanos = u64::try_from(late.as_nanos()).unwrap_or(u64::MAX);
+        self.longest_nanos.fetch_max(nanos, Ordering::Relaxed);
+    }
+
+    fn get(&self) -> Stalls {
+        Stalls {
+            count: self.count.load(Ordering::Relaxed),
+            longest: Duration::from_nanos(self.longest_nanos.load(Ordering::Relaxed)),
+        }
+    }
+}
+
+/// Runtime stalls seen by [`RealClock::watch`], from [`RealClock::stalls`].
+///
+/// A stall is a detector tick that fired more than 2 seconds late: something
+/// kept the runtime from running timers, almost always a handler doing
+/// blocking work (file or database IO without `spawn_blocking`, a long
+/// computation, `std::thread::sleep`). While the runtime is stalled,
+/// heartbeats are late too, and Discord may drop the connection.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Stalls {
+    /// How many stalls were seen since the clock was created.
+    pub count: u64,
+    /// How late the latest-firing tick was, at most.
+    pub longest: Duration,
 }
 
 /// The real clock: monotonic time and timers from tokio, wall time from the
@@ -45,6 +92,7 @@ impl RealClock {
         Self(Arc::new(Shared {
             origin: now(),
             jumps: Arc::default(),
+            stalls: StallCounter::default(),
         }))
     }
 
@@ -56,6 +104,10 @@ impl RealClock {
     /// system was suspended, or the clock was stepped forward), backward when it
     /// fell behind. Each jump increments [`epoch`](Clock::epoch) and reaches
     /// every [`subscribe_jumps`](Clock::subscribe_jumps) subscriber.
+    ///
+    /// A tick that fires more than 2 seconds late is counted as a runtime
+    /// stall instead (see [`stalls`](Self::stalls)); wall and monotonic time
+    /// both moved, so it is not a jump.
     ///
     /// Start it once per clock; a second detector would report every jump twice.
     ///
@@ -70,12 +122,20 @@ impl RealClock {
         }));
     }
 
+    /// Runtime stalls seen by [`watch`](Self::watch) so far.
+    pub fn stalls(&self) -> Stalls {
+        self.0.stalls.get()
+    }
+
     async fn detect_jumps(self) {
         let mut sleep = self.sleep(WATCH_INTERVAL);
         let (mut mono, mut wall) = (self.mono(), self.wall());
         loop {
             (&mut sleep).await;
             let (mono_now, wall_now) = (self.mono(), self.wall());
+            self.0
+                .stalls
+                .observe(mono_now.saturating_duration_since(mono + WATCH_INTERVAL));
             let mono_delta = i128::from(mono_now.as_nanos()) - i128::from(mono.as_nanos());
             let wall_delta = (i128::from(wall_now.as_unix_millis())
                 - i128::from(wall.as_unix_millis()))
@@ -222,6 +282,23 @@ mod tests {
         assert_eq!(
             classify(-300_000_000),
             Some((JumpKind::Backward, Duration::from_millis(300)))
+        );
+    }
+
+    #[test]
+    fn ticks_more_than_two_seconds_late_are_stalls() {
+        let stalls = StallCounter::default();
+        stalls.observe(Duration::from_millis(1999));
+        stalls.observe(STALL_THRESHOLD);
+        assert_eq!(stalls.get(), Stalls::default());
+        stalls.observe(Duration::from_secs(5));
+        stalls.observe(Duration::from_secs(3));
+        assert_eq!(
+            stalls.get(),
+            Stalls {
+                count: 2,
+                longest: Duration::from_secs(5)
+            }
         );
     }
 }

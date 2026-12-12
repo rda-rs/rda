@@ -1,10 +1,15 @@
 //! A real shard against the fake gateway, with zlib-stream compression.
 #![cfg(feature = "gateway")]
 
+use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::task::{Context, Poll};
 use std::time::Duration;
 
-use rda_base::time::Clock;
+use rda_base::time::{
+    Boot, Clock, ClockEpoch, ClockJump, ClockJumps, JumpKind, JumpSource, Mono, Sleep, Wall,
+};
 use rda_gateway::shard::session::{SessionConfig, ShardId};
 use rda_gateway::shard::task::{self, ShardEvent, ShardExit, ShardOptions};
 use rda_model::gateway::Intents;
@@ -47,9 +52,9 @@ fn spawn(gateway: &FakeGateway) -> Shard {
     }
 }
 
-async fn next_dispatch(shard: &mut Shard) -> String {
+async fn next_dispatch(events: &mut mpsc::Receiver<ShardEvent>) -> String {
     loop {
-        match timeout(LIMIT, shard.events.recv()).await.unwrap().unwrap() {
+        match timeout(LIMIT, events.recv()).await.unwrap().unwrap() {
             ShardEvent::Dispatch { frame, .. } => {
                 return String::from_utf8(frame.to_vec()).unwrap();
             }
@@ -77,9 +82,15 @@ async fn a_compressed_session_survives_a_reconnect_request() {
         .dispatch("MESSAGE_CREATE", r#"{"id":"10"}"#)
         .await
         .unwrap();
-    assert!(next_dispatch(&mut shard).await.contains(r#""t":"READY""#));
     assert!(
-        next_dispatch(&mut shard).await.contains(r#""id":"10""#),
+        next_dispatch(&mut shard.events)
+            .await
+            .contains(r#""t":"READY""#)
+    );
+    assert!(
+        next_dispatch(&mut shard.events)
+            .await
+            .contains(r#""id":"10""#),
         "decompressed in order"
     );
 
@@ -108,7 +119,7 @@ async fn a_compressed_session_survives_a_reconnect_request() {
     );
     connection.set_seq(2);
     connection.dispatch("RESUMED", "{}").await.unwrap();
-    assert!(next_dispatch(&mut shard).await.contains("RESUMED"));
+    assert!(next_dispatch(&mut shard.events).await.contains("RESUMED"));
 
     shard.cancel.cancel();
     assert_eq!(
@@ -145,4 +156,118 @@ async fn an_invalid_session_makes_the_shard_identify_again() {
         .unwrap()
         .unwrap();
     shard.cancel.cancel();
+}
+
+/// A real clock whose jumps the test reports by hand.
+struct JumpingClock {
+    real: RealClock,
+    epoch: std::sync::atomic::AtomicU64,
+    jumps: std::sync::Mutex<Option<mpsc::UnboundedReceiver<ClockJump>>>,
+}
+
+struct Jumps(mpsc::UnboundedReceiver<ClockJump>);
+
+impl JumpSource for Jumps {
+    fn poll_jump(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<ClockJump>> {
+        self.0.poll_recv(cx)
+    }
+}
+
+impl Clock for JumpingClock {
+    fn mono(&self) -> Mono {
+        self.real.mono()
+    }
+    fn wall(&self) -> Wall {
+        self.real.wall()
+    }
+    fn boot(&self) -> Boot {
+        self.real.boot()
+    }
+    fn sleep_until(&self, deadline: Mono) -> Sleep {
+        self.real.sleep_until(deadline)
+    }
+    fn epoch(&self) -> ClockEpoch {
+        ClockEpoch::new(self.epoch.load(Ordering::SeqCst))
+    }
+    fn subscribe_jumps(&self) -> ClockJumps {
+        self.jumps
+            .lock()
+            .unwrap()
+            .take()
+            .map_or_else(ClockJumps::never, |receiver| {
+                ClockJumps::new(Jumps(receiver))
+            })
+    }
+}
+
+#[tokio::test]
+async fn a_forward_clock_jump_makes_the_shard_resume_at_once() {
+    let gateway = FakeGateway::start().await.unwrap();
+    let (report, receiver) = mpsc::unbounded_channel();
+    let clock = Arc::new(JumpingClock {
+        real: RealClock::new(),
+        epoch: std::sync::atomic::AtomicU64::new(0),
+        jumps: std::sync::Mutex::new(Some(receiver)),
+    });
+    let token = Token::new("test-token").unwrap();
+    let session = SessionConfig::new(
+        token,
+        ShardId {
+            number: 0,
+            total: 1,
+        },
+        Intents::GUILDS,
+    );
+    let options = ShardOptions::new(session, gateway.url());
+    let shared: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
+    let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(Arc::clone(&shared), 1));
+    let (sender, mut events) = mpsc::channel(16);
+    let cancel = Cancellation::new();
+    let task = tokio::spawn(task::run(options, shared, queue, sender, cancel.clone()));
+
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    connection.ready("session-1", gateway.url()).await.unwrap();
+    // Wait until the shard took READY, so the session is resumable.
+    assert!(next_dispatch(&mut events).await.contains("READY"));
+
+    // A backward step changes nothing.
+    let jump = |kind, epoch| {
+        clock.epoch.store(epoch, Ordering::SeqCst);
+        report
+            .send(ClockJump {
+                kind,
+                by: Duration::from_secs(600),
+                epoch: ClockEpoch::new(epoch),
+            })
+            .unwrap();
+    };
+    jump(JumpKind::Backward, 1);
+    // Forward (the machine slept): close and resume, without waiting for a
+    // heartbeat (the interval is 45 s; the test limit is 10 s).
+    jump(JumpKind::Forward, 2);
+    assert_eq!(
+        timeout(LIMIT, connection.expect_close())
+            .await
+            .unwrap()
+            .unwrap(),
+        Some(4000)
+    );
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    let resume = timeout(LIMIT, connection.expect_op(6))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(resume.contains("session-1"), "{resume}");
+
+    cancel.cancel();
+    assert_eq!(
+        timeout(LIMIT, task).await.unwrap().unwrap(),
+        ShardExit::Cancelled
+    );
 }
