@@ -315,9 +315,7 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
             inits.push(quote! { #rust: #local, });
             writes.push(quote! {
                 if self.#rust {
-                    state.serialize_field(#json, &())?;
-                } else {
-                    state.skip_field(#json)?;
+                    state.serialize_entry(#json, &())?;
                 }
             });
             continue;
@@ -337,13 +335,12 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
         lookups.push(quote! { #json => #index, });
         writes.push(if field.optional {
             quote! {
-                match &self.#rust {
-                    Some(value) => state.serialize_field(#json, value)?,
-                    None => state.skip_field(#json)?,
+                if let Some(value) = &self.#rust {
+                    state.serialize_entry(#json, value)?;
                 }
             }
         } else {
-            quote! { state.serialize_field(#json, &self.#rust)?; }
+            quote! { state.serialize_entry(#json, &self.#rust)?; }
         });
         if field.zero_is_none {
             arms.push(
@@ -366,26 +363,43 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
         }
     }
 
-    let field_count = def.fields.len();
-    let serialize_body = if def.fields.is_empty() {
-        quote! { serializer.serialize_struct(#spec_name, 0)?.end() }
-    } else {
-        quote! {
-            let mut state = serializer.serialize_struct(#spec_name, #field_count)?;
-            #( #writes )*
-            state.end()
+    if def.fields.iter().any(|field| field.rust == "extra") {
+        return Err(format!(
+            "`{spec_name}` has a field named `extra`, which clashes with the field for unknown keys; rename it in overrides.toml"
+        ));
+    }
+    field_decls.push(quote! {
+        /// Keys Discord sent that this version of RDA has no field for, in
+        /// arrival order. Filled only with the `retain-unknown` feature of
+        /// `rda-model` and when at least one such key arrived; `None`
+        /// otherwise. Serializing writes these keys back after the known fields.
+        pub extra: Option<Box<crate::raw::RawObject>>,
+    });
+    inits.push(quote! { extra: extra.finish(), });
+    // Serialized as a map: the `extra` keys are not known at compile time.
+    let serialize_body = quote! {
+        let mut state = serializer.serialize_map(None)?;
+        #( #writes )*
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
         }
+        state.end()
     };
 
-    // An object without known fields reads by skipping every entry.
+    // An object without known fields hands every entry to `extra`.
     let (key_fn, read_loop) = if def.fields.is_empty() {
         (
-            quote! {},
             quote! {
-                while map
-                    .next_entry::<serde_core::de::IgnoredAny, serde_core::de::IgnoredAny>()?
-                    .is_some()
-                {}
+                fn field(_: &str) -> u16 {
+                    crate::de::OTHER_FIELD
+                }
+            },
+            quote! {
+                while map.next_key_seed(crate::de::Key(field, &mut extra))?.is_some() {
+                    extra.value(&mut map)?;
+                }
             },
         )
     } else {
@@ -399,12 +413,10 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
                 }
             },
             quote! {
-                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                while let Some(key) = map.next_key_seed(crate::de::Key(field, &mut extra))? {
                     match key {
                         #( #arms )*
-                        _ => {
-                            map.next_value::<serde_core::de::IgnoredAny>()?;
-                        }
+                        _ => extra.value(&mut map)?,
                     }
                 }
             },
@@ -421,7 +433,7 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
 
         impl serde_core::Serialize for #name {
             fn serialize<S: serde_core::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-                use serde_core::ser::SerializeStruct as _;
+                use serde_core::ser::SerializeMap as _;
                 #serialize_body
             }
         }
@@ -441,6 +453,7 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
 
                     fn visit_map<A: serde_core::de::MapAccess<'de>>(self, mut map: A) -> Result<#name, A::Error> {
                         #( #locals )*
+                        let mut extra = crate::de::Extra::default();
                         #read_loop
                         Ok(#name { #( #inits )* })
                     }

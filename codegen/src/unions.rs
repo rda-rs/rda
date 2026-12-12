@@ -450,7 +450,9 @@ pub fn emit_union(def: &UnionDef, users: &[String]) -> Result<TokenStream, Strin
             };
             quote! { #rust: #value, }
         });
-        build_arms.push(quote! { #index => #name::#variant_name(#ty { #( #inits )* }), });
+        build_arms.push(quote! {
+            #index => #name::#variant_name(#ty { #( #inits )* extra: crate::de::extra(other), }),
+        });
     }
 
     let mut locals = Vec::new();
