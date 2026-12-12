@@ -12,10 +12,17 @@ categories = ["api-bindings"]
 publish = false
 
 [features]
+default = ["compress-zlib"]
 cache = ["dep:rda-cache"]
+# zlib-stream transport compression (pure Rust).
+compress-zlib = ["dep:flate2"]
+# zstd-stream transport compression (compiles the C zstd library).
+compress-zstd = ["dep:zstd"]
 http = ["dep:rda-http"]
 
 [dependencies]
+bytes = { workspace = true }
+flate2 = { workspace = true, optional = true }
 memchr = { workspace = true }
 rda-base = { workspace = true }
 rda-cache = { workspace = true, optional = true }
@@ -23,6 +30,7 @@ rda-http = { workspace = true, optional = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }
 rda-store = { workspace = true }
+zstd = { workspace = true, optional = true }
 
 [lints]
 workspace = true

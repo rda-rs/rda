@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-gateway`: transport decompression (`shard::compress`) for
+  `zlib-stream` (default `compress-zlib` feature, pure Rust) and
+  `zstd-stream` (`compress-zstd` feature). Messages split over several
+  WebSocket messages are reassembled, and a message above the size limit is
+  dropped while the stream stays usable.
+
 - `rda-gateway`: `shard::peek`, which reads a gateway message's `op`, `s`,
   `t` and the location of `d` in one pass, matching keys only at the top
   level and without scanning the payload when Discord's key order is used.
