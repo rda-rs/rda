@@ -20,6 +20,7 @@ pub mod lock;
 pub mod naming;
 pub mod openapi;
 pub mod overrides;
+pub mod types;
 
 use std::path::{Path, PathBuf};
 

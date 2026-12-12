@@ -1,7 +1,7 @@
 //! Rust code emission for generated model types.
 
 use proc_macro2::{Ident, Literal, Span, TokenStream};
-use quote::quote;
+use quote::{format_ident, quote};
 use serde_json::Value;
 
 /// The value type of a generated enum.
@@ -37,6 +37,34 @@ pub struct VariantDef {
     pub value: Value,
     /// The constant's title in the schema (`GUILD_TEXT`).
     pub title: String,
+    /// The description, if any.
+    pub description: Option<String>,
+}
+
+/// A generated response struct, ready for emission.
+#[derive(Debug)]
+pub struct StructDef {
+    /// The Rust type name.
+    pub name: String,
+    /// The schema name it comes from.
+    pub spec_name: String,
+    /// The schema description, if any.
+    pub description: Option<String>,
+    /// The fields, in schema order.
+    pub fields: Vec<FieldDef>,
+}
+
+/// One field of a [`StructDef`].
+#[derive(Debug)]
+pub struct FieldDef {
+    /// The JSON key.
+    pub json: String,
+    /// The Rust field name.
+    pub rust: String,
+    /// The value type (without the `Option` of optional fields).
+    pub ty: crate::types::RustType,
+    /// Whether the field may be absent or `null` (an `Option`).
+    pub optional: bool,
     /// The description, if any.
     pub description: Option<String>,
 }
@@ -230,6 +258,130 @@ pub fn emit_enum(def: &EnumDef) -> Result<TokenStream, String> {
         }
     };
     Ok(tokens)
+}
+
+/// Emits a response struct with a direct, single-pass `Deserialize` impl.
+///
+/// Field keys are matched by a non-generic lookup function; unknown keys are
+/// skipped. A missing required field is an error naming the field.
+///
+/// # Errors
+///
+/// Fails when the struct has more fields than the key index can address.
+pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
+    if def.fields.len() >= usize::from(u16::MAX) {
+        return Err(format!("{}: too many fields", def.spec_name));
+    }
+    let name = ident(&def.name);
+    let spec_name = &def.spec_name;
+    let summary = match &def.description {
+        Some(text) => sentence(text),
+        None => format!("Discord's `{spec_name}` object."),
+    };
+    let type_docs = docs(&summary);
+    let expecting = format!("a Discord {} object", def.name);
+
+    let mut field_decls = Vec::new();
+    let mut locals = Vec::new();
+    let mut arms = Vec::new();
+    let mut lookups = Vec::new();
+    let mut inits = Vec::new();
+    for (index, field) in def.fields.iter().enumerate() {
+        let index = u16::try_from(index).map_err(|e| e.to_string())?;
+        let rust = ident(&field.rust);
+        let local = format_ident!("field_{}", index);
+        let json = &field.json;
+        let inner = field.ty.tokens();
+        let ty = if field.optional {
+            quote! { Option<#inner> }
+        } else {
+            inner.clone()
+        };
+        let summary = field
+            .description
+            .as_deref()
+            .map_or_else(|| format!("The `{json}` field."), sentence);
+        let field_docs = docs(&summary);
+        field_decls.push(quote! { #field_docs pub #rust: #ty, });
+        locals.push(quote! { let mut #local: Option<#inner> = None; });
+        lookups.push(quote! { #json => #index, });
+        if field.optional {
+            arms.push(quote! { #index => #local = map.next_value::<Option<#inner>>()?, });
+            inits.push(quote! { #rust: #local, });
+        } else {
+            arms.push(quote! { #index => #local = Some(map.next_value()?), });
+            inits.push(quote! {
+                #rust: #local.ok_or_else(|| serde_core::de::Error::missing_field(#json))?,
+            });
+        }
+    }
+
+    // An object without known fields reads by skipping every entry.
+    let (key_fn, read_loop) = if def.fields.is_empty() {
+        (
+            quote! {},
+            quote! {
+                while map
+                    .next_entry::<serde_core::de::IgnoredAny, serde_core::de::IgnoredAny>()?
+                    .is_some()
+                {}
+            },
+        )
+    } else {
+        (
+            quote! {
+                fn field(key: &str) -> u16 {
+                    match key {
+                        #( #lookups )*
+                        _ => crate::de::OTHER_FIELD,
+                    }
+                }
+            },
+            quote! {
+                while let Some(key) = map.next_key_seed(crate::de::Key(field))? {
+                    match key {
+                        #( #arms )*
+                        _ => {
+                            map.next_value::<serde_core::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+            },
+        )
+    };
+
+    Ok(quote! {
+        #type_docs
+        #[derive(Clone, Debug, PartialEq)]
+        #[non_exhaustive]
+        pub struct #name {
+            #( #field_decls )*
+        }
+
+        impl<'de> serde_core::Deserialize<'de> for #name {
+            fn deserialize<D: serde_core::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                #key_fn
+
+                struct Visitor;
+
+                impl<'de> serde_core::de::Visitor<'de> for Visitor {
+                    type Value = #name;
+
+                    fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                        f.write_str(#expecting)
+                    }
+
+                    fn visit_map<A: serde_core::de::MapAccess<'de>>(self, mut map: A) -> Result<#name, A::Error> {
+                        #( #locals )*
+                        #read_loop
+                        Ok(#name { #( #inits )* })
+                    }
+                }
+
+                deserializer.deserialize_map(Visitor)
+            }
+        }
+    })
 }
 
 /// Formats a token stream as a Rust file with the generated-code header.

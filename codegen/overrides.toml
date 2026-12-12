@@ -48,31 +48,214 @@ value = 16
 description = "Channel that can only contain threads, similar to GUILD_FORUM channels"
 source = "discord-api-docs developers/resources/channel.mdx, Channel Types"
 
+# Rust field names for JSON keys that are Rust keywords or read badly.
+[field_rename]
+type = "kind"
+use = "key_use"
+
+# Special types for string fields, by field name: `image_hash` for CDN image
+# hashes, `permissions` for permission sets. Applies only where the schema says
+# the field is a string; `ImageHash` keeps non-standard values verbatim, so a
+# mismatch never fails parsing.
+[field_type]
+allow = "permissions"
+avatar = "image_hash"
+badge = "image_hash"
+banner = "image_hash"
+cover_image = "image_hash"
+default_member_permissions = "permissions"
+deny = "permissions"
+discovery_splash = "image_hash"
+icon = "image_hash"
+icon_hash = "image_hash"
+image = "image_hash"
+permissions = "permissions"
+splash = "image_hash"
+
+# Marker types for snowflake fields. `owner` gives the marker of an object's own
+# `id`; `field` gives the marker for a field name anywhere (`<name>` or a list of
+# them). Snowflakes not covered here are `GenericId`, which is safe but untyped.
+[id_marker.owner]
+ApplicationCommandResponse = "Command"
+ApplicationIncomingWebhookResponse = "Webhook"
+ApplicationResponse = "Application"
+AttachmentResponse = "Attachment"
+AuditLogEntryResponse = "AuditLogEntry"
+BasicMessageResponse = "Message"
+ChannelFollowerWebhookResponse = "Webhook"
+ComponentEmojiResponse = "Emoji"
+CreatedThreadResponse = "Channel"
+DefaultKeywordRuleResponse = "AutoModerationRule"
+DiscordIntegrationResponse = "Integration"
+EmojiResponse = "Emoji"
+EntitlementResponse = "Entitlement"
+ExternalScheduledEventResponse = "ScheduledEvent"
+ForumTagResponse = "Tag"
+GuildChannelResponse = "Channel"
+GuildIncomingWebhookResponse = "Webhook"
+GuildPreviewResponse = "Guild"
+GuildResponse = "Guild"
+GuildRoleResponse = "Role"
+GuildStickerResponse = "Sticker"
+GuildSubscriptionIntegrationResponse = "Integration"
+GuildWithCountsResponse = "Guild"
+IntegrationApplicationResponse = "Application"
+InteractionResponse = "Interaction"
+InviteApplicationResponse = "Application"
+InviteChannelRecipientResponse = "User"
+InviteChannelResponse = "Channel"
+InviteGuildResponse = "Guild"
+InviteGuildRoleResponse = "Role"
+KeywordRuleResponse = "AutoModerationRule"
+LobbyMessageResponse = "Message"
+LobbyResponse = "Lobby"
+MLSpamRuleResponse = "AutoModerationRule"
+MentionSpamRuleResponse = "AutoModerationRule"
+MessageAttachmentResponse = "Attachment"
+MessageInteractionResponse = "Interaction"
+MessageMentionChannelResponse = "Channel"
+MessageReactionEmojiResponse = "Emoji"
+MessageResponse = "Message"
+MessageStickerItemResponse = "Sticker"
+MyGuildResponse = "Guild"
+PartialDiscordIntegrationResponse = "Integration"
+PartialExternalConnectionIntegrationResponse = "Integration"
+PartialGuildSubscriptionIntegrationResponse = "Integration"
+PrivateApplicationResponse = "Application"
+PrivateChannelResponse = "Channel"
+PrivateGroupChannelResponse = "Channel"
+ScheduledEventResponse = "ScheduledEvent"
+SearchMessageResponse = "Message"
+SettingsEmojiResponse = "Emoji"
+StageInstanceResponse = "StageInstance"
+StageScheduledEventResponse = "ScheduledEvent"
+StandardStickerResponse = "Sticker"
+StickerPackResponse = "StickerPack"
+SubscriptionResponse = "Subscription"
+TeamResponse = "Team"
+ThreadResponse = "Channel"
+UserPIIResponse = "User"
+UserResponse = "User"
+VoiceScheduledEventResponse = "ScheduledEvent"
+WebhookSourceChannelResponse = "Channel"
+WebhookSourceGuildResponse = "Guild"
+
+[id_marker.field]
+afk_channel_id = "Channel"
+application_id = "Application"
+applied_tags = "Tag"
+attachment_id = "Attachment"
+banned_users = "User"
+bot_id = "User"
+channel_id = "Channel"
+channel_ids = "Channel"
+cover_sticker_id = "Sticker"
+creator_id = "User"
+default_channel_ids = "Channel"
+emoji_id = "Emoji"
+entitlement_ids = "Entitlement"
+exempt_channels = "Channel"
+exempt_roles = "Role"
+failed_users = "User"
+forward_source_author_id = "User"
+gifter_user_id = "User"
+guild_id = "Guild"
+guild_scheduled_event_id = "ScheduledEvent"
+identity_guild_id = "Guild"
+integration_id = "Integration"
+interacted_message_id = "Message"
+last_message_id = "Message"
+lobby_id = "Lobby"
+mention_roles = "Role"
+message_id = "Message"
+original_response_message_id = "Message"
+owner_user_id = "User"
+pack_id = "StickerPack"
+primary_sku_id = "Sku"
+public_updates_channel_id = "Channel"
+renewal_sku_ids = "Sku"
+response_message_id = "Message"
+role_id = "Role"
+role_ids = "Role"
+roles = "Role"
+rules_channel_id = "Channel"
+safety_alerts_channel_id = "Channel"
+sku_id = "Sku"
+sku_ids = "Sku"
+sound_id = "SoundboardSound"
+source_guild_id = "Guild"
+system_channel_id = "Channel"
+target_channel_id = "Channel"
+target_message_id = "Message"
+team_id = "Team"
+user_id = "User"
+webhook_id = "Webhook"
+widget_channel_id = "Channel"
+
 # The public module each schema belongs to. Exact names win; otherwise the first
-# rule whose prefix matches the schema name applies. A schema that matches
+# rule whose `prefix` (start of the name) or `contains` (anywhere in the name)
+# matches applies. A schema that matches
 # nothing is a generation error, so every new type gets a deliberate home.
 [domain.exact]
+AccountResponse = "guild"
 ActionTypes = "application"
+ActivitiesAttachmentResponse = "application"
 ActivityActionTypes = "message"
+ActivityInstanceCallbackResponse = "interaction"
 AfkTimeouts = "guild"
 AllowedMentionTypes = "message"
+AttachmentResponse = "message"
 AuthorType = "message"
 AvailableLocalesEnum = "user"
+BasicApplicationResponseWithBot = "application"
+BasicGuildMemberResponse = "guild"
+BulkBanUsersResponse = "guild"
+ByNWeekdayResponse = "scheduled_event"
+CommandPermissionResponse = "interaction"
+CommandPermissionsResponse = "interaction"
 ConnectedAccountProviders = "user"
 ConnectedAccountVisibility = "user"
+ContentScanMetadataResponse = "message"
+CreateMessageInteractionCallbackResponse = "interaction"
+CustomClientThemeResponse = "message"
+DefaultReactionEmojiResponse = "channel"
+EmbeddedActivityInstance = "interaction"
 EmbeddedActivityLocationKind = "application"
 HasOption = "message"
+LaunchActivityInteractionCallbackResponse = "interaction"
+ListApplicationEmojisResponse = "application"
+ListGuildSoundboardSoundsResponse = "guild"
 MetadataItemTypes = "application"
+ModalSubmitInteractionMetadataResponse = "interaction"
+MyGuildResponse = "guild"
 NameplatePalette = "user"
+NewMemberActionResponse = "guild"
 NewMemberActionType = "guild"
+PermissionsResponse = "guild"
+PrivateApplicationResponse = "application"
+PrivateChannelLocation = "channel"
+PrivateGuildMemberResponse = "guild"
+ProvisionalTokenResponse = "oauth"
+PurchaseNotificationResponse = "monetization"
 PurchaseType = "monetization"
+ResolvedObjectsResponse = "interaction"
+ResourceChannelResponse = "guild"
+SearchIndexNotReadyResponse = "message"
 SearchableEmbedType = "message"
 SnowflakeSelectDefaultValueTypes = "component"
 SortingMode = "message"
 SortingOrder = "message"
+SoundboardSoundResponse = "guild"
+TargetUsersJobStatusResponse = "invite"
 TargetUsersJobStatusTypes = "invite"
+TypingIndicatorResponse = "channel"
+UpdateMessageInteractionCallbackResponse = "interaction"
+VanityURLErrorResponse = "guild"
+VanityURLResponse = "guild"
 VerificationLevels = "guild"
 VideoQualityModes = "channel"
+VoiceScheduledEventResponse = "scheduled_event"
+WelcomeMessageResponse = "guild"
 
 [[domain.rule]]
 prefix = "ApplicationCommand"
@@ -197,3 +380,92 @@ module = "oauth"
 [[domain.rule]]
 prefix = "User"
 module = "user"
+
+[[domain.rule]]
+prefix = "ConnectedAccount"
+module = "user"
+
+[[domain.rule]]
+prefix = "EntityMetadata"
+module = "scheduled_event"
+
+[[domain.rule]]
+prefix = "Lobby"
+module = "lobby"
+
+[[domain.rule]]
+prefix = "Gateway"
+module = "gateway"
+
+[[domain.rule]]
+prefix = "Voice"
+module = "voice"
+
+# Rules matching anywhere in the name come after all prefix rules.
+[[domain.rule]]
+contains = "Component"
+module = "component"
+
+[[domain.rule]]
+contains = "Select"
+module = "component"
+
+[[domain.rule]]
+contains = "UnfurledMedia"
+module = "component"
+
+[[domain.rule]]
+contains = "MediaGalleryItem"
+module = "component"
+
+[[domain.rule]]
+contains = "TriggerMetadata"
+module = "automod"
+
+[[domain.rule]]
+contains = "ActionMetadata"
+module = "automod"
+
+[[domain.rule]]
+contains = "ActionResponse"
+module = "automod"
+
+[[domain.rule]]
+contains = "RuleResponse"
+module = "automod"
+
+[[domain.rule]]
+contains = "ScheduledEvent"
+module = "scheduled_event"
+
+[[domain.rule]]
+contains = "Integration"
+module = "guild"
+
+[[domain.rule]]
+contains = "Emoji"
+module = "guild"
+
+[[domain.rule]]
+contains = "Sticker"
+module = "message"
+
+[[domain.rule]]
+contains = "Message"
+module = "message"
+
+[[domain.rule]]
+contains = "Invite"
+module = "invite"
+
+[[domain.rule]]
+contains = "Channel"
+module = "channel"
+
+[[domain.rule]]
+contains = "Thread"
+module = "channel"
+
+[[domain.rule]]
+contains = "FormField"
+module = "guild"

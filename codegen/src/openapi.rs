@@ -272,18 +272,24 @@ fn read_schema(value: &Value, context: &str, warnings: &mut Vec<String>) -> Sche
             Some(extra @ Value::Object(_)) => Some(Box::new(read_schema(extra, context, warnings))),
             _ => None,
         };
-        return Schema::Object {
-            properties,
-            required,
-            additional,
-        };
+        return or_null(
+            Schema::Object {
+                properties,
+                required,
+                additional,
+            },
+            &types,
+        );
     }
     if types.iter().any(|t| t == "array") {
-        return Schema::Array(Box::new(read_schema(
-            &obj["items"],
-            &format!("{context}[]"),
-            warnings,
-        )));
+        return or_null(
+            Schema::Array(Box::new(read_schema(
+                &obj["items"],
+                &format!("{context}[]"),
+                warnings,
+            ))),
+            &types,
+        );
     }
     if types.is_empty() {
         return Schema::Any;
@@ -291,6 +297,23 @@ fn read_schema(value: &Value, context: &str, warnings: &mut Vec<String>) -> Sche
     Schema::Primitive {
         types,
         format: obj.get("format").and_then(Value::as_str).map(str::to_owned),
+    }
+}
+
+/// Wraps an object or array schema whose `type` list includes `null`, so the
+/// nullability is not lost: `{"type": ["object", "null"]}` reads as
+/// `anyOf: [object, null]`.
+fn or_null(schema: Schema, types: &[String]) -> Schema {
+    if types.iter().any(|t| t == "null") {
+        Schema::AnyOf(vec![
+            schema,
+            Schema::Primitive {
+                types: vec!["null".to_owned()],
+                format: None,
+            },
+        ])
+    } else {
+        schema
     }
 }
 

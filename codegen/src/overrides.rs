@@ -16,12 +16,43 @@ pub struct Overrides {
     /// name (such as `UNKNOWN`, which is reserved).
     #[serde(default)]
     pub variant: BTreeMap<String, String>,
+    /// Rust field names for JSON keys that cannot be used as they are.
+    #[serde(default)]
+    pub field_rename: BTreeMap<String, String>,
+    /// Special types for string fields, by field name.
+    #[serde(default)]
+    pub field_type: BTreeMap<String, FieldType>,
+    /// Marker types for snowflake fields.
+    #[serde(default)]
+    pub id_marker: IdMarkers,
     /// Enum constants missing from the schema.
     #[serde(default)]
     pub extra_variant: Vec<ExtraVariant>,
     /// Which public module each schema belongs to.
     #[serde(default)]
     pub domain: Domains,
+}
+
+/// A special type for a string field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldType {
+    /// A CDN image hash (`ImageHash`).
+    ImageHash,
+    /// A permission set (`Permissions`).
+    Permissions,
+}
+
+/// Marker types for snowflake fields (`Guild` for `Id<GuildMarker>`).
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdMarkers {
+    /// Schema name to the marker of its own `id` field.
+    #[serde(default)]
+    pub owner: BTreeMap<String, String>,
+    /// Field name to marker, for that field in any schema.
+    #[serde(default)]
+    pub field: BTreeMap<String, String>,
 }
 
 /// An enum constant the schema is missing.
@@ -52,14 +83,26 @@ pub struct Domains {
     pub rule: Vec<DomainRule>,
 }
 
-/// One prefix rule: schemas whose name starts with `prefix` go to `module`.
+/// One placement rule: schemas whose name starts with `prefix`, or contains
+/// `contains`, go to `module`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DomainRule {
-    /// The schema-name prefix.
-    pub prefix: String,
+    /// Matches names starting with this text.
+    pub prefix: Option<String>,
+    /// Matches names containing this text.
+    pub contains: Option<String>,
     /// The target module.
     pub module: String,
+}
+
+impl DomainRule {
+    fn matches(&self, schema: &str) -> bool {
+        self.prefix
+            .as_deref()
+            .is_some_and(|p| schema.starts_with(p))
+            || self.contains.as_deref().is_some_and(|c| schema.contains(c))
+    }
 }
 
 impl Overrides {
@@ -84,7 +127,7 @@ impl Overrides {
         self.domain
             .rule
             .iter()
-            .find(|rule| schema.starts_with(&rule.prefix))
+            .find(|rule| rule.matches(schema))
             .map(|rule| rule.module.as_str())
     }
 }
@@ -103,6 +146,9 @@ mod tests {
         assert_eq!(overrides.domain_of("MessageSpecial"), Some("channel"));
         assert_eq!(overrides.domain_of("MessageType"), Some("message"));
         assert_eq!(overrides.domain_of("Other"), None);
+        let contains: Overrides =
+            toml::from_str("[[domain.rule]]\ncontains = \"Emoji\"\nmodule = \"guild\"\n").unwrap();
+        assert_eq!(contains.domain_of("SettingsEmojiResponse"), Some("guild"));
     }
 
     #[test]

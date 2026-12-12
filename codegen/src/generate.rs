@@ -6,11 +6,12 @@ use std::path::{Path, PathBuf};
 
 use quote::quote;
 
-use crate::emit::{self, EnumDef, EnumKind, VariantDef};
+use crate::emit::{self, EnumDef, EnumKind, FieldDef, StructDef, VariantDef};
 use crate::lock::SpecLock;
 use crate::naming;
 use crate::openapi::{Schema, Spec};
 use crate::overrides::Overrides;
+use crate::types::{self, Context, Location};
 
 /// The directory generated model code is written to, relative to the workspace.
 pub const MODEL_OUTPUT: &str = "crates/rda-model/src/generated";
@@ -33,24 +34,18 @@ pub fn generate(
         lock.commit
     );
 
+    let locations = locations(spec, overrides)?;
     let mut modules: BTreeMap<String, Vec<EnumDef>> = BTreeMap::new();
-    let mut names = BTreeSet::new();
+    let mut struct_modules: BTreeMap<String, Vec<StructDef>> = BTreeMap::new();
     for (spec_name, schema) in &spec.schemas {
-        let Schema::Enum { base, variants } = schema else {
+        let Some(Location { module, name }) = locations.get(spec_name).cloned() else {
             continue;
         };
-        let name = match overrides.rename.get(spec_name) {
-            Some(name) => name.clone(),
-            None => naming::type_name(spec_name),
+        let Schema::Enum { base, variants } = schema else {
+            let def = struct_def(spec_name, schema, name, &locations, overrides)?;
+            struct_modules.entry(module).or_default().push(def);
+            continue;
         };
-        if !names.insert(name.clone()) {
-            return Err(format!(
-                "two schemas map to the Rust name `{name}`; add a rename"
-            ));
-        }
-        let module = overrides.domain_of(spec_name).ok_or_else(|| {
-            format!("schema `{spec_name}` has no module; add it to [domain] in overrides.toml")
-        })?;
         let kind = match base.as_str() {
             "integer" => EnumKind::Int,
             "string" => EnumKind::Str,
@@ -95,7 +90,7 @@ pub fn generate(
                 description: Some(format!("{} (source: {})", extra.description, extra.source)),
             });
         }
-        modules.entry(module.to_owned()).or_default().push(EnumDef {
+        modules.entry(module).or_default().push(EnumDef {
             name,
             spec_name: spec_name.clone(),
             description: None,
@@ -106,17 +101,27 @@ pub fn generate(
 
     let mut files = BTreeMap::new();
     let output = PathBuf::from(MODEL_OUTPUT);
+    for module in struct_modules.keys() {
+        modules.entry(module.clone()).or_default();
+    }
     for (module, mut defs) in modules.iter_mut().map(|(m, d)| (m, std::mem::take(d))) {
         defs.sort_by(|a, b| a.name.cmp(&b.name));
+        let mut structs = struct_modules.remove(module).unwrap_or_default();
+        structs.sort_by(|a, b| a.name.cmp(&b.name));
         let uses_str = defs.iter().any(|d| d.kind == EnumKind::Str);
         let mut tokens = if uses_str {
             quote! { use crate::str::Str; }
         } else {
             quote! {}
         };
-        tokens.extend(quote! { use crate::unknown::UnknownValue; });
+        if !defs.is_empty() {
+            tokens.extend(quote! { use crate::unknown::UnknownValue; });
+        }
         for def in &defs {
             tokens.extend(emit::emit_enum(def)?);
+        }
+        for def in &structs {
+            tokens.extend(emit::emit_struct(def)?);
         }
         files.insert(
             output.join(format!("{module}.rs")),
@@ -136,6 +141,129 @@ pub fn generate(
         ),
     );
     Ok(files)
+}
+
+/// Decides which schemas are generated and where: every enum, and every
+/// object reachable from an operation's response.
+fn locations(spec: &Spec, overrides: &Overrides) -> Result<BTreeMap<String, Location>, String> {
+    let mut reachable = BTreeSet::new();
+    let mut stack: Vec<&str> = Vec::new();
+    for operation in &spec.operations {
+        for response in &operation.responses {
+            collect_refs(response, &mut stack);
+        }
+    }
+    while let Some(name) = stack.pop() {
+        if !reachable.insert(name.to_owned()) {
+            continue;
+        }
+        if let Some(schema) = spec.schemas.get(name) {
+            collect_refs(schema, &mut stack);
+        }
+    }
+
+    let mut locations = BTreeMap::new();
+    let mut names = BTreeSet::new();
+    for (spec_name, schema) in &spec.schemas {
+        let generated = match schema {
+            Schema::Enum { .. } => true,
+            Schema::Object { .. } => reachable.contains(spec_name),
+            _ => false,
+        };
+        if !generated {
+            continue;
+        }
+        let name = match overrides.rename.get(spec_name) {
+            Some(name) => name.clone(),
+            None => naming::type_name(spec_name),
+        };
+        if !names.insert(name.clone()) {
+            return Err(format!(
+                "two schemas map to the Rust name `{name}`; add a rename"
+            ));
+        }
+        let module = overrides.domain_of(spec_name).ok_or_else(|| {
+            format!("schema `{spec_name}` has no module; add it to [domain] in overrides.toml")
+        })?;
+        locations.insert(
+            spec_name.clone(),
+            Location {
+                module: module.to_owned(),
+                name,
+            },
+        );
+    }
+    Ok(locations)
+}
+
+/// Pushes the names of all schemas `schema` refers to.
+fn collect_refs<'a>(schema: &'a Schema, out: &mut Vec<&'a str>) {
+    match schema {
+        Schema::Ref(name) => out.push(name),
+        Schema::Object {
+            properties,
+            additional,
+            ..
+        } => {
+            properties.iter().for_each(|(_, s)| collect_refs(s, out));
+            if let Some(additional) = additional {
+                collect_refs(additional, out);
+            }
+        }
+        Schema::Array(items) => collect_refs(items, out),
+        Schema::OneOf(items) | Schema::AnyOf(items) | Schema::AllOf(items) => {
+            items.iter().for_each(|s| collect_refs(s, out));
+        }
+        Schema::Enum { .. } | Schema::Primitive { .. } | Schema::Any | Schema::Invalid(_) => {}
+    }
+}
+
+/// Builds the definition of a response struct.
+fn struct_def(
+    spec_name: &str,
+    schema: &Schema,
+    name: String,
+    locations: &BTreeMap<String, Location>,
+    overrides: &Overrides,
+) -> Result<StructDef, String> {
+    let Schema::Object {
+        properties,
+        required,
+        ..
+    } = schema
+    else {
+        return Err(format!("`{spec_name}` is not an object"));
+    };
+    let fields = properties
+        .iter()
+        .map(|(json, field_schema)| {
+            let ctx = Context {
+                locations,
+                overrides,
+                owner: spec_name,
+                field: json,
+            };
+            let (ty, nullable) = types::resolve(field_schema, &ctx)?;
+            let rust = overrides
+                .field_rename
+                .get(json)
+                .cloned()
+                .unwrap_or_else(|| json.clone());
+            Ok(FieldDef {
+                json: json.clone(),
+                rust,
+                ty,
+                optional: nullable || !required.contains(json),
+                description: None,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(StructDef {
+        name,
+        spec_name: spec_name.to_owned(),
+        description: None,
+        fields,
+    })
 }
 
 /// Writes the generated files under `root`, removing stale files in the output
