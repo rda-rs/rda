@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-model`: `patch::Patch<T>` (`Absent`, `Null`, `Set`), for edit request
+  fields that can be left unchanged or cleared, and for update events.
+
 - `rda-http`: endpoint methods on `Http`, generated from Discord's OpenAPI
   description, for every bot-token operation without a request body (156 so
   far, such as `get_channel` and `list_messages`). They return awaitable

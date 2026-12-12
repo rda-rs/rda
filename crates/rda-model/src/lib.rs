@@ -50,6 +50,7 @@ pub mod lobby;
 pub mod message;
 pub mod monetization;
 pub mod oauth;
+pub mod patch;
 pub mod permissions;
 pub mod raw;
 pub mod scheduled_event;
