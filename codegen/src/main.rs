@@ -66,9 +66,11 @@ fn report() -> Result<(), String> {
 
 fn generate(check_only: bool) -> Result<(), String> {
     let dir = rda_codegen::package_dir();
-    let (lock, spec) = rda_codegen::load_spec(&dir)?;
-    let overrides = rda_codegen::overrides::Overrides::load(&dir)?;
-    let files = rda_codegen::generate::generate(&lock, &spec, &overrides)?;
+    let (lock, mut spec) = rda_codegen::load_spec(&dir)?;
+    let mut overrides = rda_codegen::overrides::Overrides::load(&dir)?;
+    let events = rda_codegen::events::Events::load(&dir)?;
+    rda_codegen::events::inject(&events, &mut spec, &mut overrides)?;
+    let files = rda_codegen::generate::generate(&lock, &spec, &overrides, &events)?;
     let root = rda_codegen::workspace_root();
     if check_only {
         let differing = rda_codegen::generate::check(&root, &files)?;

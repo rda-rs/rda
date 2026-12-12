@@ -1,0 +1,1124 @@
+# Gateway dispatch events: the single source of truth for event names,
+# payload types, intents and ordering keys. rda-codegen turns this into
+# `EventKind`, `Intents`, `DispatchEvent` and the payload structs of the
+# gateway module.
+#
+# discord: discord-api-docs developers/events/gateway.mdx ("List of Intents")
+#          and developers/events/gateway-events.mdx; discord-api-types
+#          gateway/v10.ts and payloads/v10/gateway.ts (payload shapes).
+#
+# Field types in [schema.*] tables:
+#   snowflake, string, integer, number, boolean, timestamp, any
+#   SchemaName            a schema of the OpenAPI document or of this file
+#   union:Name            a union named in overrides.toml ([union])
+#   [T]                   a list of T
+#   T | null              T or null
+# A field name ending in `?` may be missing.
+#
+# Event keys (`key`) are tried in order; the first whose fields are all
+# present wins, and `shard` is the fallback:
+#   channel:<field>  thread:<field>  guild:<field>  barrier:<field>
+#   user:<field>  guild_user:<guild field>,<user field>
+#   low_priority  interaction  shard
+# A field may be a path (`user.id`).
+
+# ---------------------------------------------------------------------------
+# Intents (bit positions).
+
+[intents.GUILDS]
+bit = 0
+doc = "Guilds, roles, channels, threads, stage instances and voice channel status."
+
+[intents.GUILD_MEMBERS]
+bit = 1
+privileged = true
+doc = "Members joining, leaving and changing, and other members in thread member updates."
+
+[intents.GUILD_MODERATION]
+bit = 2
+doc = "Bans and audit log entries."
+
+[intents.GUILD_EXPRESSIONS]
+bit = 3
+doc = "Emojis, stickers and soundboard sounds."
+
+[intents.GUILD_INTEGRATIONS]
+bit = 4
+doc = "Integrations."
+
+[intents.GUILD_WEBHOOKS]
+bit = 5
+doc = "Webhook changes."
+
+[intents.GUILD_INVITES]
+bit = 6
+doc = "Invites being created and deleted."
+
+[intents.GUILD_VOICE_STATES]
+bit = 7
+doc = "Voice states and voice channel effects."
+
+[intents.GUILD_PRESENCES]
+bit = 8
+privileged = true
+doc = "Presence updates."
+
+[intents.GUILD_MESSAGES]
+bit = 9
+doc = "Messages in guilds."
+
+[intents.GUILD_MESSAGE_REACTIONS]
+bit = 10
+doc = "Reactions in guilds."
+
+[intents.GUILD_MESSAGE_TYPING]
+bit = 11
+doc = "Typing in guilds."
+
+[intents.DIRECT_MESSAGES]
+bit = 12
+doc = "Messages and pins in direct messages."
+
+[intents.DIRECT_MESSAGE_REACTIONS]
+bit = 13
+doc = "Reactions in direct messages."
+
+[intents.DIRECT_MESSAGE_TYPING]
+bit = 14
+doc = "Typing in direct messages."
+
+[intents.MESSAGE_CONTENT]
+bit = 15
+privileged = true
+doc = "Message content: without it, `content`, `embeds`, `attachments`, `components` and `poll` are empty in messages that do not mention the bot."
+
+[intents.GUILD_SCHEDULED_EVENTS]
+bit = 16
+doc = "Scheduled events and their subscribers."
+
+[intents.AUTO_MODERATION_CONFIGURATION]
+bit = 20
+doc = "Auto moderation rules."
+
+[intents.AUTO_MODERATION_EXECUTION]
+bit = 21
+doc = "Auto moderation actions being executed."
+
+[intents.GUILD_MESSAGE_POLLS]
+bit = 24
+doc = "Poll votes in guilds."
+
+[intents.DIRECT_MESSAGE_POLLS]
+bit = 25
+doc = "Poll votes in direct messages."
+
+# Older names Discord still documents.
+[intent_alias]
+GUILD_BANS = "GUILD_MODERATION"
+GUILD_EMOJIS_AND_STICKERS = "GUILD_EXPRESSIONS"
+
+# ---------------------------------------------------------------------------
+# Events, in alphabetical order.
+
+[[event]]
+name = "APPLICATION_COMMAND_PERMISSIONS_UPDATE"
+payload = "CommandPermissionsResponse"
+key = ["guild:guild_id"]
+doc = "The permissions of an application command changed."
+
+[[event]]
+name = "AUTO_MODERATION_ACTION_EXECUTION"
+payload = "AutoModerationActionExecution"
+intents = ["AUTO_MODERATION_EXECUTION"]
+key = ["guild:guild_id"]
+doc = "An auto moderation rule acted on a message."
+
+[[event]]
+name = "AUTO_MODERATION_RULE_CREATE"
+payload = "union:AutoModerationRule"
+intents = ["AUTO_MODERATION_CONFIGURATION"]
+key = ["guild:guild_id"]
+doc = "An auto moderation rule was created."
+
+[[event]]
+name = "AUTO_MODERATION_RULE_DELETE"
+payload = "union:AutoModerationRule"
+intents = ["AUTO_MODERATION_CONFIGURATION"]
+key = ["guild:guild_id"]
+doc = "An auto moderation rule was deleted."
+
+[[event]]
+name = "AUTO_MODERATION_RULE_UPDATE"
+payload = "union:AutoModerationRule"
+intents = ["AUTO_MODERATION_CONFIGURATION"]
+key = ["guild:guild_id"]
+doc = "An auto moderation rule was changed."
+
+[[event]]
+name = "CHANNEL_CREATE"
+payload = "union:Channel"
+intents = ["GUILDS"]
+key = ["channel:id"]
+doc = "A guild channel was created."
+
+[[event]]
+name = "CHANNEL_DELETE"
+payload = "union:Channel"
+intents = ["GUILDS"]
+key = ["channel:id"]
+doc = "A guild channel was deleted."
+
+[[event]]
+name = "CHANNEL_INFO"
+payload = "ChannelInfo"
+key = ["guild:guild_id"]
+doc = "The answer to a request for the status and start time of a guild's voice channels."
+
+[[event]]
+name = "CHANNEL_PINS_UPDATE"
+payload = "ChannelPinsUpdate"
+intents = ["GUILDS", "DIRECT_MESSAGES"]
+key = ["channel:channel_id"]
+doc = "A message was pinned or unpinned."
+
+[[event]]
+name = "CHANNEL_UPDATE"
+payload = "union:Channel"
+intents = ["GUILDS"]
+key = ["channel:id"]
+doc = "A guild channel was changed."
+
+[[event]]
+name = "ENTITLEMENT_CREATE"
+payload = "EntitlementResponse"
+key = ["user:user_id"]
+doc = "A user or guild got an entitlement (subscribed or bought something)."
+
+[[event]]
+name = "ENTITLEMENT_DELETE"
+payload = "EntitlementResponse"
+key = ["user:user_id"]
+doc = "An entitlement was deleted."
+
+[[event]]
+name = "ENTITLEMENT_UPDATE"
+payload = "EntitlementResponse"
+key = ["user:user_id"]
+doc = "An entitlement was changed, for example when a subscription renews or ends."
+
+[[event]]
+name = "GUILD_AUDIT_LOG_ENTRY_CREATE"
+payload = "GuildAuditLogEntryCreate"
+intents = ["GUILD_MODERATION"]
+key = ["guild:guild_id"]
+doc = "An audit log entry was created."
+
+[[event]]
+name = "GUILD_BAN_ADD"
+payload = "GuildBanEvent"
+intents = ["GUILD_MODERATION"]
+key = ["guild_user:guild_id,user.id"]
+doc = "A user was banned from a guild."
+
+[[event]]
+name = "GUILD_BAN_REMOVE"
+payload = "GuildBanEvent"
+intents = ["GUILD_MODERATION"]
+key = ["guild_user:guild_id,user.id"]
+doc = "A user was unbanned from a guild."
+
+[[event]]
+name = "GUILD_CREATE"
+payload = "GuildCreate"
+intents = ["GUILDS"]
+key = ["guild:id"]
+doc = "A guild became available: at startup, after an outage, or when the bot joined it."
+
+[[event]]
+name = "GUILD_DELETE"
+payload = "UnavailableGuild"
+intents = ["GUILDS"]
+key = ["barrier:id"]
+doc = "A guild became unavailable (`unavailable` is true) or the bot left or was removed from it."
+
+[[event]]
+name = "GUILD_EMOJIS_UPDATE"
+payload = "GuildEmojisUpdate"
+intents = ["GUILD_EXPRESSIONS"]
+key = ["guild:guild_id"]
+doc = "A guild's emojis changed; the payload has the whole new list."
+
+[[event]]
+name = "GUILD_INTEGRATIONS_UPDATE"
+payload = "GuildIntegrationsUpdate"
+intents = ["GUILD_INTEGRATIONS"]
+key = ["guild:guild_id"]
+doc = "A guild's integrations changed."
+
+[[event]]
+name = "GUILD_MEMBER_ADD"
+payload = "GuildMemberAdd"
+intents = ["GUILD_MEMBERS"]
+key = ["guild_user:guild_id,user.id"]
+doc = "A user joined a guild."
+
+[[event]]
+name = "GUILD_MEMBER_REMOVE"
+payload = "GuildMemberRemove"
+intents = ["GUILD_MEMBERS"]
+key = ["guild_user:guild_id,user.id"]
+doc = "A user left a guild or was removed from it."
+
+[[event]]
+name = "GUILD_MEMBER_UPDATE"
+payload = "GuildMemberUpdate"
+intents = ["GUILD_MEMBERS"]
+key = ["guild_user:guild_id,user.id"]
+doc = "A guild member changed. Sent for the bot itself even without the `GUILD_MEMBERS` intent."
+
+[[event]]
+name = "GUILD_MEMBERS_CHUNK"
+payload = "GuildMembersChunk"
+key = ["guild:guild_id"]
+doc = "A part of the answer to a request for guild members."
+
+[[event]]
+name = "GUILD_ROLE_CREATE"
+payload = "GuildRoleEvent"
+intents = ["GUILDS"]
+key = ["guild:guild_id"]
+doc = "A role was created."
+
+[[event]]
+name = "GUILD_ROLE_DELETE"
+payload = "GuildRoleDelete"
+intents = ["GUILDS"]
+key = ["guild:guild_id"]
+doc = "A role was deleted."
+
+[[event]]
+name = "GUILD_ROLE_UPDATE"
+payload = "GuildRoleEvent"
+intents = ["GUILDS"]
+key = ["guild:guild_id"]
+doc = "A role was changed."
+
+[[event]]
+name = "GUILD_SCHEDULED_EVENT_CREATE"
+payload = "union:AnyScheduledEvent"
+intents = ["GUILD_SCHEDULED_EVENTS"]
+key = ["guild:guild_id"]
+doc = "A scheduled event was created."
+
+[[event]]
+name = "GUILD_SCHEDULED_EVENT_DELETE"
+payload = "union:AnyScheduledEvent"
+intents = ["GUILD_SCHEDULED_EVENTS"]
+key = ["guild:guild_id"]
+doc = "A scheduled event was deleted."
+
+[[event]]
+name = "GUILD_SCHEDULED_EVENT_UPDATE"
+payload = "union:AnyScheduledEvent"
+intents = ["GUILD_SCHEDULED_EVENTS"]
+key = ["guild:guild_id"]
+doc = "A scheduled event was changed."
+
+[[event]]
+name = "GUILD_SCHEDULED_EVENT_USER_ADD"
+payload = "GuildScheduledEventUser"
+intents = ["GUILD_SCHEDULED_EVENTS"]
+key = ["guild:guild_id"]
+doc = "A user subscribed to a scheduled event."
+
+[[event]]
+name = "GUILD_SCHEDULED_EVENT_USER_REMOVE"
+payload = "GuildScheduledEventUser"
+intents = ["GUILD_SCHEDULED_EVENTS"]
+key = ["guild:guild_id"]
+doc = "A user unsubscribed from a scheduled event."
+
+[[event]]
+name = "GUILD_SOUNDBOARD_SOUND_CREATE"
+payload = "SoundboardSoundResponse"
+intents = ["GUILD_EXPRESSIONS"]
+key = ["guild:guild_id"]
+doc = "A soundboard sound was created."
+
+[[event]]
+name = "GUILD_SOUNDBOARD_SOUND_DELETE"
+payload = "GuildSoundboardSoundDelete"
+intents = ["GUILD_EXPRESSIONS"]
+key = ["guild:guild_id"]
+doc = "A soundboard sound was deleted."
+
+[[event]]
+name = "GUILD_SOUNDBOARD_SOUND_UPDATE"
+payload = "SoundboardSoundResponse"
+intents = ["GUILD_EXPRESSIONS"]
+key = ["guild:guild_id"]
+doc = "A soundboard sound was changed."
+
+[[event]]
+name = "GUILD_SOUNDBOARD_SOUNDS_UPDATE"
+payload = "GuildSoundboardSounds"
+intents = ["GUILD_EXPRESSIONS"]
+key = ["guild:guild_id"]
+doc = "Several soundboard sounds of a guild changed at once."
+
+[[event]]
+name = "GUILD_STICKERS_UPDATE"
+payload = "GuildStickersUpdate"
+intents = ["GUILD_EXPRESSIONS"]
+key = ["guild:guild_id"]
+doc = "A guild's stickers changed; the payload has the whole new list."
+
+[[event]]
+name = "GUILD_UPDATE"
+payload = "GuildResponse"
+intents = ["GUILDS"]
+key = ["guild:id"]
+doc = "A guild was changed."
+
+[[event]]
+name = "INTEGRATION_CREATE"
+payload = "union:GatewayIntegration"
+intents = ["GUILD_INTEGRATIONS"]
+key = ["guild:guild_id"]
+doc = "An integration was added to a guild."
+
+[[event]]
+name = "INTEGRATION_DELETE"
+payload = "IntegrationDelete"
+intents = ["GUILD_INTEGRATIONS"]
+key = ["guild:guild_id"]
+doc = "An integration was removed from a guild."
+
+[[event]]
+name = "INTEGRATION_UPDATE"
+payload = "union:GatewayIntegration"
+intents = ["GUILD_INTEGRATIONS"]
+key = ["guild:guild_id"]
+doc = "An integration was changed."
+
+[[event]]
+name = "INTERACTION_CREATE"
+payload = "any"
+key = ["interaction"]
+doc = "A user used a command, component or modal. The payload is kept as raw JSON until interactions are typed."
+
+[[event]]
+name = "INVITE_CREATE"
+payload = "InviteCreate"
+intents = ["GUILD_INVITES"]
+key = ["guild:guild_id", "channel:channel_id"]
+doc = "An invite was created."
+
+[[event]]
+name = "INVITE_DELETE"
+payload = "InviteDelete"
+intents = ["GUILD_INVITES"]
+key = ["guild:guild_id", "channel:channel_id"]
+doc = "An invite was deleted."
+
+[[event]]
+name = "MESSAGE_CREATE"
+payload = "MessageCreate"
+intents = ["GUILD_MESSAGES", "DIRECT_MESSAGES"]
+key = ["channel:channel_id"]
+doc = "A message was sent."
+
+[[event]]
+name = "MESSAGE_DELETE"
+payload = "MessageDelete"
+intents = ["GUILD_MESSAGES", "DIRECT_MESSAGES"]
+key = ["channel:channel_id"]
+doc = "A message was deleted."
+
+[[event]]
+name = "MESSAGE_DELETE_BULK"
+payload = "MessageDeleteBulk"
+intents = ["GUILD_MESSAGES"]
+key = ["channel:channel_id"]
+doc = "Several messages were deleted at once."
+
+[[event]]
+name = "MESSAGE_POLL_VOTE_ADD"
+payload = "MessagePollVote"
+intents = ["GUILD_MESSAGE_POLLS", "DIRECT_MESSAGE_POLLS"]
+key = ["channel:channel_id"]
+doc = "A user voted on a poll."
+
+[[event]]
+name = "MESSAGE_POLL_VOTE_REMOVE"
+payload = "MessagePollVote"
+intents = ["GUILD_MESSAGE_POLLS", "DIRECT_MESSAGE_POLLS"]
+key = ["channel:channel_id"]
+doc = "A user removed a poll vote."
+
+[[event]]
+name = "MESSAGE_REACTION_ADD"
+payload = "MessageReactionAdd"
+intents = ["GUILD_MESSAGE_REACTIONS", "DIRECT_MESSAGE_REACTIONS"]
+key = ["channel:channel_id"]
+doc = "A user reacted to a message."
+
+[[event]]
+name = "MESSAGE_REACTION_REMOVE"
+payload = "MessageReactionRemove"
+intents = ["GUILD_MESSAGE_REACTIONS", "DIRECT_MESSAGE_REACTIONS"]
+key = ["channel:channel_id"]
+doc = "A user removed a reaction."
+
+[[event]]
+name = "MESSAGE_REACTION_REMOVE_ALL"
+payload = "MessageReactionRemoveAll"
+intents = ["GUILD_MESSAGE_REACTIONS", "DIRECT_MESSAGE_REACTIONS"]
+key = ["channel:channel_id"]
+doc = "All reactions were removed from a message."
+
+[[event]]
+name = "MESSAGE_REACTION_REMOVE_EMOJI"
+payload = "MessageReactionRemoveEmoji"
+intents = ["GUILD_MESSAGE_REACTIONS", "DIRECT_MESSAGE_REACTIONS"]
+key = ["channel:channel_id"]
+doc = "All reactions with one emoji were removed from a message."
+
+[[event]]
+name = "MESSAGE_UPDATE"
+payload = "MessageCreate"
+intents = ["GUILD_MESSAGES", "DIRECT_MESSAGES"]
+key = ["channel:channel_id"]
+doc = "A message was edited. The payload is the whole message."
+
+[[event]]
+name = "PRESENCE_UPDATE"
+payload = "Presence"
+intents = ["GUILD_PRESENCES"]
+key = ["low_priority"]
+doc = "A user's status or activities changed."
+
+[[event]]
+name = "RATE_LIMITED"
+payload = "RateLimited"
+key = ["shard"]
+doc = "A gateway request of the bot was rate limited."
+
+[[event]]
+name = "READY"
+payload = "Ready"
+key = ["shard"]
+doc = "The first event of a new session: the bot user, its guilds (all unavailable at first) and the session to resume."
+
+[[event]]
+name = "RESUMED"
+payload = "none"
+key = ["shard"]
+doc = "A session was resumed; missed events follow."
+
+[[event]]
+name = "SOUNDBOARD_SOUNDS"
+payload = "GuildSoundboardSounds"
+key = ["guild:guild_id"]
+doc = "The answer to a request for a guild's soundboard sounds."
+
+[[event]]
+name = "STAGE_INSTANCE_CREATE"
+payload = "StageInstanceResponse"
+intents = ["GUILDS"]
+key = ["guild:guild_id"]
+doc = "A stage instance was created (a stage went live)."
+
+[[event]]
+name = "STAGE_INSTANCE_DELETE"
+payload = "StageInstanceResponse"
+intents = ["GUILDS"]
+key = ["guild:guild_id"]
+doc = "A stage instance was deleted (a stage ended)."
+
+[[event]]
+name = "STAGE_INSTANCE_UPDATE"
+payload = "StageInstanceResponse"
+intents = ["GUILDS"]
+key = ["guild:guild_id"]
+doc = "A stage instance was changed."
+
+[[event]]
+name = "SUBSCRIPTION_CREATE"
+payload = "SubscriptionResponse"
+key = ["user:user_id"]
+doc = "A user subscribed to an SKU."
+
+[[event]]
+name = "SUBSCRIPTION_DELETE"
+payload = "SubscriptionResponse"
+key = ["user:user_id"]
+doc = "A subscription was deleted."
+
+[[event]]
+name = "SUBSCRIPTION_UPDATE"
+payload = "SubscriptionResponse"
+key = ["user:user_id"]
+doc = "A subscription was changed."
+
+[[event]]
+name = "THREAD_CREATE"
+payload = "ThreadCreate"
+intents = ["GUILDS"]
+key = ["thread:id"]
+doc = "A thread was created, or the bot was added to a private thread."
+
+[[event]]
+name = "THREAD_DELETE"
+payload = "ThreadDelete"
+intents = ["GUILDS"]
+key = ["thread:id"]
+doc = "A thread was deleted."
+
+[[event]]
+name = "THREAD_LIST_SYNC"
+payload = "ThreadListSync"
+intents = ["GUILDS"]
+key = ["guild:guild_id"]
+doc = "The active threads of channels the bot gained access to."
+
+[[event]]
+name = "THREAD_MEMBER_UPDATE"
+payload = "ThreadMemberUpdate"
+intents = ["GUILDS"]
+key = ["thread:id"]
+doc = "The bot's own thread member object changed."
+
+[[event]]
+name = "THREAD_MEMBERS_UPDATE"
+payload = "ThreadMembersUpdate"
+intents = ["GUILDS", "GUILD_MEMBERS"]
+key = ["thread:id"]
+doc = "Users were added to or removed from a thread. Changes of other users need the `GUILD_MEMBERS` intent."
+
+[[event]]
+name = "THREAD_UPDATE"
+payload = "ThreadResponse"
+intents = ["GUILDS"]
+key = ["thread:id"]
+doc = "A thread was changed."
+
+[[event]]
+name = "TYPING_START"
+payload = "TypingStart"
+intents = ["GUILD_MESSAGE_TYPING", "DIRECT_MESSAGE_TYPING"]
+key = ["low_priority"]
+doc = "A user started typing."
+
+[[event]]
+name = "USER_UPDATE"
+payload = "UserResponse"
+key = ["user:id"]
+doc = "The bot user changed."
+
+[[event]]
+name = "VOICE_CHANNEL_EFFECT_SEND"
+payload = "VoiceChannelEffectSend"
+intents = ["GUILD_VOICE_STATES"]
+key = ["channel:channel_id"]
+doc = "A user sent an effect (emoji reaction or soundboard sound) in a voice channel."
+
+[[event]]
+name = "VOICE_CHANNEL_START_TIME_UPDATE"
+payload = "VoiceChannelStartTimeUpdate"
+intents = ["GUILDS"]
+key = ["channel:id"]
+doc = "The time a voice channel's call started changed."
+
+[[event]]
+name = "VOICE_CHANNEL_STATUS_UPDATE"
+payload = "VoiceChannelStatusUpdate"
+intents = ["GUILDS"]
+key = ["channel:id"]
+doc = "A voice channel's status changed."
+
+[[event]]
+name = "VOICE_SERVER_UPDATE"
+payload = "VoiceServerUpdate"
+key = ["guild:guild_id"]
+doc = "The voice server of a guild was assigned or changed; needed to connect to voice."
+
+[[event]]
+name = "VOICE_STATE_UPDATE"
+payload = "VoiceStateResponse"
+intents = ["GUILD_VOICE_STATES"]
+key = ["guild_user:guild_id,user_id"]
+doc = "A user joined, left or moved between voice channels, or changed their voice state."
+
+[[event]]
+name = "WEBHOOKS_UPDATE"
+payload = "WebhooksUpdate"
+intents = ["GUILD_WEBHOOKS"]
+key = ["guild:guild_id"]
+doc = "A channel's webhooks changed."
+
+# ---------------------------------------------------------------------------
+# Payload shapes that only the gateway sends.
+
+[schema.AutoModerationActionExecution]
+doc = "An auto moderation rule acting on content."
+fields.guild_id = "snowflake"
+fields.action = "union:AutoModerationAction"
+fields.rule_id = "snowflake"
+fields.rule_trigger_type = "AutomodTriggerType"
+fields.user_id = "snowflake"
+fields."channel_id?" = "snowflake"
+fields."message_id?" = "snowflake"
+fields."alert_system_message_id?" = "snowflake"
+fields.content = "string"
+fields.matched_keyword = "string | null"
+fields.matched_content = "string | null"
+
+[schema.ChannelInfo]
+doc = "Voice channel status and start times of a guild."
+fields.guild_id = "snowflake"
+fields.channels = "[ChannelInfoChannel]"
+
+[schema.ChannelInfoChannel]
+doc = "The voice status and call start of one channel."
+id_marker = "Channel"
+fields.id = "snowflake"
+fields."status?" = "string | null"
+fields."voice_start_time?" = "integer | null"
+
+[schema.ChannelPinsUpdate]
+doc = "A change of a channel's pins."
+fields."guild_id?" = "snowflake"
+fields.channel_id = "snowflake"
+fields."last_pin_timestamp?" = "timestamp | null"
+
+[schema.GuildAuditLogEntryCreate]
+doc = "A new audit log entry with the guild it belongs to."
+extends = "AuditLogEntryResponse"
+id_marker = "AuditLogEntry"
+fields.guild_id = "snowflake"
+
+[schema.GuildBanEvent]
+doc = "A user banned from or unbanned in a guild."
+fields.guild_id = "snowflake"
+fields.user = "UserResponse"
+
+[schema.GuildCreate]
+doc = "A whole guild with its channels, members, threads and other state, sent when it becomes available."
+extends = "GuildResponse"
+id_marker = "Guild"
+fields.joined_at = "timestamp"
+fields.large = "boolean"
+fields."unavailable?" = "boolean"
+fields.member_count = "integer"
+fields.voice_states = "[VoiceStateResponse]"
+fields.members = "[GuildMemberResponse]"
+fields.channels = "[union:Channel]"
+fields.threads = "[ThreadResponse]"
+fields.presences = "[Presence]"
+fields.stage_instances = "[StageInstanceResponse]"
+fields.guild_scheduled_events = "[union:AnyScheduledEvent]"
+fields.soundboard_sounds = "[SoundboardSoundResponse]"
+
+[schema.GuildEmojisUpdate]
+doc = "The new list of a guild's emojis."
+fields.guild_id = "snowflake"
+fields.emojis = "[EmojiResponse]"
+
+[schema.GuildIntegrationsUpdate]
+doc = "The guild whose integrations changed."
+fields.guild_id = "snowflake"
+
+[schema.GuildMemberAdd]
+doc = "A new guild member."
+extends = "GuildMemberResponse"
+fields.guild_id = "snowflake"
+
+[schema.GuildMemberRemove]
+doc = "A user who left a guild."
+fields.guild_id = "snowflake"
+fields.user = "UserResponse"
+
+[schema.GuildMemberUpdate]
+doc = "A changed guild member."
+extends = "GuildMemberResponse"
+fields.guild_id = "snowflake"
+fields."joined_at" = "timestamp | null"
+
+[schema.GuildMembersChunk]
+doc = "A part of the members a guild member request asked for."
+fields.guild_id = "snowflake"
+fields.members = "[GuildMemberResponse]"
+fields.chunk_index = "integer"
+fields.chunk_count = "integer"
+fields."not_found?" = "[any]"
+fields."presences?" = "[Presence]"
+fields."nonce?" = "string"
+
+[schema.GuildRoleDelete]
+doc = "A deleted role."
+fields.guild_id = "snowflake"
+fields.role_id = "snowflake"
+
+[schema.GuildRoleEvent]
+doc = "A created or changed role."
+fields.guild_id = "snowflake"
+fields.role = "GuildRoleResponse"
+
+[schema.GuildScheduledEventUser]
+doc = "A user subscribing to or unsubscribing from a scheduled event."
+fields.guild_scheduled_event_id = "snowflake"
+fields.user_id = "snowflake"
+fields.guild_id = "snowflake"
+
+[schema.GuildSoundboardSoundDelete]
+doc = "A deleted soundboard sound."
+fields.sound_id = "snowflake"
+fields.guild_id = "snowflake"
+
+[schema.GuildSoundboardSounds]
+doc = "Soundboard sounds of a guild."
+fields.soundboard_sounds = "[SoundboardSoundResponse]"
+fields.guild_id = "snowflake"
+
+[schema.GuildStickersUpdate]
+doc = "The new list of a guild's stickers."
+fields.guild_id = "snowflake"
+fields.stickers = "[GuildStickerResponse]"
+
+[schema.GatewayIntegration]
+doc = "An integration with the guild it belongs to."
+extends = "union:Integration"
+variant_prefix = "Gateway"
+fields.guild_id = "snowflake"
+
+[schema.IntegrationDelete]
+doc = "A removed integration."
+id_marker = "Integration"
+fields.id = "snowflake"
+fields.guild_id = "snowflake"
+fields."application_id?" = "snowflake"
+
+[schema.InviteCreate]
+doc = "A new invite."
+fields.channel_id = "snowflake"
+fields.code = "string"
+fields.created_at = "timestamp"
+fields."guild_id?" = "snowflake"
+fields."inviter?" = "UserResponse"
+fields.max_age = "integer"
+fields.max_uses = "integer"
+fields."target_type?" = "InviteTargetTypes"
+fields."target_user?" = "UserResponse"
+fields."target_application?" = "any"
+fields.temporary = "boolean"
+fields.uses = "integer"
+fields.expires_at = "timestamp | null"
+fields."role_ids?" = "[snowflake]"
+
+[schema.InviteDelete]
+doc = "A deleted invite."
+fields.channel_id = "snowflake"
+fields."guild_id?" = "snowflake"
+fields.code = "string"
+
+[schema.MessageCreate]
+doc = "A message as the gateway sends it, with the author's member data and the guild."
+extends = "MessageResponse"
+id_marker = "Message"
+fields."guild_id?" = "snowflake"
+fields."member?" = "PartialMember"
+fields.mentions = "[UserWithMember]"
+fields."channel_type?" = "ChannelTypes"
+
+[schema.MessageDelete]
+doc = "A deleted message."
+id_marker = "Message"
+fields.id = "snowflake"
+fields.channel_id = "snowflake"
+fields."guild_id?" = "snowflake"
+
+[schema.MessageDeleteBulk]
+doc = "Several deleted messages."
+fields.ids = "[snowflake]"
+fields.channel_id = "snowflake"
+fields."guild_id?" = "snowflake"
+
+[schema.MessagePollVote]
+doc = "A poll vote being added or removed."
+fields.user_id = "snowflake"
+fields.channel_id = "snowflake"
+fields.message_id = "snowflake"
+fields."guild_id?" = "snowflake"
+fields.answer_id = "integer"
+
+[schema.MessageReactionAdd]
+doc = "A reaction added to a message."
+fields.user_id = "snowflake"
+fields.channel_id = "snowflake"
+fields.message_id = "snowflake"
+fields."guild_id?" = "snowflake"
+fields."member?" = "GuildMemberResponse"
+fields.emoji = "MessageReactionEmojiResponse"
+fields."message_author_id?" = "snowflake"
+fields.burst = "boolean"
+fields."burst_colors?" = "[string]"
+fields.type = "ReactionTypes"
+
+[schema.MessageReactionRemove]
+doc = "A reaction removed from a message."
+fields.user_id = "snowflake"
+fields.channel_id = "snowflake"
+fields.message_id = "snowflake"
+fields."guild_id?" = "snowflake"
+fields.emoji = "MessageReactionEmojiResponse"
+fields.burst = "boolean"
+fields.type = "ReactionTypes"
+
+[schema.MessageReactionRemoveAll]
+doc = "All reactions removed from a message."
+fields.channel_id = "snowflake"
+fields.message_id = "snowflake"
+fields."guild_id?" = "snowflake"
+
+[schema.MessageReactionRemoveEmoji]
+doc = "All reactions with one emoji removed from a message."
+fields.channel_id = "snowflake"
+fields.message_id = "snowflake"
+fields."guild_id?" = "snowflake"
+fields.emoji = "MessageReactionEmojiResponse"
+
+[schema.PartialMember]
+doc = "A guild member without its user, as messages carry it for their author and mentions."
+extends = "GuildMemberResponse"
+exclude = ["user"]
+
+[schema.UserWithMember]
+doc = "A mentioned user with their member data in the guild, if any."
+extends = "UserResponse"
+id_marker = "User"
+fields."member?" = "PartialMember"
+
+[schema.Presence]
+doc = "A user's status, activities and per-platform status."
+fields.user = "PresenceUser"
+fields."guild_id?" = "snowflake"
+fields."status?" = "PresenceStatus"
+fields."activities?" = "[Activity]"
+fields."client_status?" = "ClientStatus"
+
+[schema.PresenceUser]
+doc = "The user of a presence: only `id` is always sent."
+id_marker = "User"
+fields.id = "snowflake"
+fields."username?" = "string"
+fields."global_name?" = "string | null"
+fields."avatar?" = "string | null"
+fields."discriminator?" = "string"
+fields."bot?" = "boolean"
+
+[schema.ClientStatus]
+doc = "A user's status on each platform; a platform without an active session is missing."
+fields."desktop?" = "PresenceStatus"
+fields."mobile?" = "PresenceStatus"
+fields."web?" = "PresenceStatus"
+fields."vr?" = "PresenceStatus"
+
+[schema.Activity]
+doc = "Something a user is doing: playing, streaming, listening, watching, competing, or a custom status."
+fields."id?" = "string"
+fields.name = "string"
+fields.type = "ActivityType"
+fields."url?" = "string | null"
+fields.created_at = "integer"
+fields."timestamps?" = "ActivityTimestamps"
+fields."sync_id?" = "string"
+fields."platform?" = "string"
+fields."application_id?" = "snowflake"
+fields."status_display_type?" = "integer | null"
+fields."details?" = "string | null"
+fields."details_url?" = "string | null"
+fields."state?" = "string | null"
+fields."state_url?" = "string | null"
+fields."emoji?" = "ActivityEmoji | null"
+fields."session_id?" = "string"
+fields."party?" = "ActivityParty"
+fields."assets?" = "ActivityAssets"
+fields."secrets?" = "ActivitySecrets"
+fields."instance?" = "boolean"
+fields."flags?" = "integer"
+fields."buttons?" = "[any]"
+
+[schema.ActivityTimestamps]
+doc = "Unix times in milliseconds of an activity's start and end."
+fields."start?" = "integer"
+fields."end?" = "integer"
+
+[schema.ActivityEmoji]
+doc = "The emoji of a custom status."
+id_marker = "Emoji"
+fields.name = "string"
+fields."id?" = "snowflake"
+fields."animated?" = "boolean"
+
+[schema.ActivityParty]
+doc = "The party of an activity: its ID and its current and maximum size."
+fields."id?" = "string"
+fields."size?" = "[integer]"
+
+[schema.ActivityAssets]
+doc = "Images and hover texts of an activity."
+fields."large_image?" = "string"
+fields."large_text?" = "string"
+fields."large_url?" = "string"
+fields."small_image?" = "string"
+fields."small_text?" = "string"
+fields."small_url?" = "string"
+fields."invite_cover_image?" = "string"
+
+[schema.ActivitySecrets]
+doc = "Secrets for joining or spectating an activity."
+fields."join?" = "string"
+fields."spectate?" = "string"
+fields."match?" = "string"
+
+[schema.RateLimited]
+doc = "A rate-limited gateway request."
+fields.opcode = "integer"
+fields.retry_after = "number"
+fields.meta = "any"
+
+[schema.Ready]
+doc = "The start of a session."
+fields.v = "integer"
+fields.user = "UserResponse"
+fields.guilds = "[UnavailableGuild]"
+fields.session_id = "string"
+fields.resume_gateway_url = "string"
+fields."shard?" = "[integer]"
+fields.application = "ReadyApplication"
+
+[schema.ReadyApplication]
+doc = "The ID and flags of the bot's application."
+id_marker = "Application"
+fields.id = "snowflake"
+fields.flags = "integer"
+
+[schema.ThreadCreate]
+doc = "A created thread."
+extends = "ThreadResponse"
+id_marker = "Channel"
+fields."newly_created?" = "boolean"
+
+[schema.ThreadDelete]
+doc = "A deleted thread."
+id_marker = "Channel"
+markers.parent_id = "Channel"
+fields.id = "snowflake"
+fields.guild_id = "snowflake"
+fields.parent_id = "snowflake"
+fields.type = "ChannelTypes"
+
+[schema.ThreadListSync]
+doc = "Active threads and the bot's memberships in them."
+fields.guild_id = "snowflake"
+fields."channel_ids?" = "[snowflake]"
+fields.threads = "[ThreadResponse]"
+fields.members = "[ThreadMemberResponse]"
+
+[schema.ThreadMemberUpdate]
+doc = "The bot's thread member object with the guild."
+extends = "ThreadMemberResponse"
+id_marker = "Channel"
+fields.guild_id = "snowflake"
+
+[schema.ThreadMembersUpdate]
+doc = "Users added to or removed from a thread."
+id_marker = "Channel"
+fields.id = "snowflake"
+fields.guild_id = "snowflake"
+markers.removed_member_ids = "User"
+fields.member_count = "integer"
+fields."added_members?" = "[ThreadMemberWithPresence]"
+fields."removed_member_ids?" = "[snowflake]"
+
+[schema.ThreadMemberWithPresence]
+doc = "A user added to a thread, with their member data and presence."
+extends = "ThreadMemberResponse"
+id_marker = "Channel"
+fields.member = "GuildMemberResponse"
+fields.presence = "Presence | null"
+
+[schema.TypingStart]
+doc = "A user typing."
+fields.channel_id = "snowflake"
+fields."guild_id?" = "snowflake"
+fields.user_id = "snowflake"
+fields.timestamp = "integer"
+fields."member?" = "GuildMemberResponse"
+
+[schema.UnavailableGuild]
+doc = "A guild the bot cannot see right now, or one it left (`unavailable` missing)."
+id_marker = "Guild"
+fields.id = "snowflake"
+fields."unavailable?" = "boolean"
+
+[schema.VoiceChannelEffectSend]
+doc = "An effect sent in a voice channel."
+fields.channel_id = "snowflake"
+fields.guild_id = "snowflake"
+fields.user_id = "snowflake"
+fields."emoji?" = "EmojiResponse | null"
+fields."animation_type?" = "integer | null"
+fields."animation_id?" = "integer"
+fields."sound_id?" = "any"
+fields."sound_volume?" = "number"
+
+[schema.VoiceChannelStartTimeUpdate]
+doc = "A changed call start of a voice channel."
+id_marker = "Channel"
+fields.id = "snowflake"
+fields.guild_id = "snowflake"
+fields."voice_start_time?" = "integer | null"
+
+[schema.VoiceChannelStatusUpdate]
+doc = "A changed voice channel status."
+id_marker = "Channel"
+fields.id = "snowflake"
+fields.guild_id = "snowflake"
+fields.status = "string | null"
+
+[schema.VoiceServerUpdate]
+doc = "The voice server to connect to."
+fields.token = "string"
+fields.guild_id = "snowflake"
+fields.endpoint = "string | null"
+
+[schema.WebhooksUpdate]
+doc = "A channel whose webhooks changed."
+fields.guild_id = "snowflake"
+fields.channel_id = "snowflake"
+
+# ---------------------------------------------------------------------------
+# Enums only the gateway uses.
+
+[enum.ActivityType]
+type = "integer"
+values = [
+  { name = "PLAYING", value = 0, doc = "Playing a game." },
+  { name = "STREAMING", value = 1, doc = "Streaming." },
+  { name = "LISTENING", value = 2, doc = "Listening to something." },
+  { name = "WATCHING", value = 3, doc = "Watching something." },
+  { name = "CUSTOM", value = 4, doc = "A custom status." },
+  { name = "COMPETING", value = 5, doc = "Competing in something." },
+]
+
+[enum.PresenceStatus]
+type = "string"
+values = [
+  { name = "ONLINE", value = "online", doc = "Online." },
+  { name = "DND", value = "dnd", doc = "Do not disturb." },
+  { name = "IDLE", value = "idle", doc = "Idle (away)." },
+  { name = "INVISIBLE", value = "invisible", doc = "Invisible: shown as offline. Only sent, never received." },
+  { name = "OFFLINE", value = "offline", doc = "Offline." },
+]

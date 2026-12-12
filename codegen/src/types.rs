@@ -135,7 +135,12 @@ pub struct Context<'a> {
 impl Context<'_> {
     fn id_marker(&self) -> String {
         let markers = &self.overrides.id_marker;
-        let marker = if self.field == "id" {
+        let marker = if let Some(marker) = markers
+            .owner_field
+            .get(&format!("{}.{}", self.owner, self.field))
+        {
+            Some(marker)
+        } else if self.field == "id" {
             markers.owner.get(self.owner)
         } else {
             markers.field.get(self.field)

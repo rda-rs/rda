@@ -74,6 +74,10 @@ pub struct IdMarkers {
     /// Field name to marker, for that field in any schema.
     #[serde(default)]
     pub field: BTreeMap<String, String>,
+    /// Markers for one field of one schema (`"Schema.field"`), taking
+    /// precedence over `owner` and `field`.
+    #[serde(default)]
+    pub owner_field: BTreeMap<String, String>,
 }
 
 /// An enum constant the schema is missing.

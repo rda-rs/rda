@@ -122,6 +122,7 @@ nonce = "message::Nonce"
 [field_rename]
 type = "kind"
 use = "key_use"
+match = "match_secret"
 
 # Special types for string fields, by field name: `image_hash` for CDN image
 # hashes, `permissions` for permission sets. Applies only where the schema says
@@ -210,7 +211,19 @@ VoiceScheduledEventResponse = "ScheduledEvent"
 WebhookSourceChannelResponse = "Channel"
 WebhookSourceGuildResponse = "Guild"
 
+# Markers for single fields where the field name alone is ambiguous.
+[id_marker.owner_field]
+"CreatedThreadResponse.parent_id" = "Channel"
+"GuildChannelResponse.parent_id" = "Channel"
+"GuildTemplateChannelResponse.parent_id" = "Channel"
+"ThreadResponse.parent_id" = "Channel"
+
 [id_marker.field]
+alert_system_message_id = "Message"
+ids = "Message"
+message_author_id = "User"
+owner_id = "User"
+rule_id = "AutoModerationRule"
 afk_channel_id = "Channel"
 application_id = "Application"
 applied_tags = "Tag"
@@ -267,7 +280,8 @@ widget_channel_id = "Channel"
 # entities and everything they reach (user, guild, channel, message,
 # component, interaction, application), then independent domain groups that
 # only use the base (automod, scheduled_event, monetization, lobby, oauth,
-# voice, webhook, gateway), then glue that combines them (audit_log, invite). Exact names win; otherwise the first
+# voice, webhook), then glue that combines them (audit_log, invite), then the gateway,
+# whose events use all of them. Exact names win; otherwise the first
 # rule whose `prefix` (start of the name) or `contains` (anywhere in the name)
 # matches applies. A schema that matches
 # nothing is a generation error, so every new type gets a deliberate home.
