@@ -7,9 +7,12 @@
 //!
 //! - [`id`]: snowflake IDs, typed per resource ([`UserId`](id::UserId),
 //!   [`GuildId`](id::GuildId), ...).
+//! - [`permissions`]: [`Permissions`](permissions::Permissions), the permission
+//!   bit field.
 //! - [`timestamp`]: [`Timestamp`](timestamp::Timestamp), Discord's ISO 8601 dates.
 //!
 //! Bot authors normally reach these types through the `rda` crate.
 
 pub mod id;
+pub mod permissions;
 pub mod timestamp;
