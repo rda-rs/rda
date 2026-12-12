@@ -127,7 +127,7 @@ jobs:
       - run: cargo +stable clippy -p rda-examples -p rda-bench --all-targets -- -D warnings
 
   layers:
-    name: Crate layering
+    name: Crate layering and schema lock
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -137,6 +137,8 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo +stable xtask check-layers
+      - name: Pinned schema matches spec.lock
+        run: cargo +stable run -p rda-codegen -- check
 
   deny:
     name: Dependencies (cargo-deny)
