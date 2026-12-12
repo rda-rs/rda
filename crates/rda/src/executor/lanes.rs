@@ -48,24 +48,21 @@ type Shard<K, E> = Mutex<HashMap<K, Lane<E>>>;
 pub(crate) struct Lanes<K, E> {
     shards: Box<[Shard<K, E>]>,
     hasher: RandomState,
-    /// The most bytes one key may have queued; older events are abandoned
-    /// beyond it. The newest event is always kept.
-    key_cap: usize,
 }
 
 impl<K: Hash + Eq + Clone, E: Weigh> Lanes<K, E> {
-    /// Lanes over `shards` locks (at least one) with a per-key cap of
-    /// `key_cap` bytes.
-    pub(crate) fn new(shards: usize, key_cap: usize) -> Self {
+    /// Lanes over `shards` locks (at least one).
+    pub(crate) fn new(shards: usize) -> Self {
         Self {
             shards: (0..shards.max(1)).map(|_| Mutex::default()).collect(),
             hasher: RandomState::new(),
-            key_cap,
         }
     }
 
     /// Queues `event` on `key`'s lane, creating the lane if the key had none.
-    pub(crate) fn enqueue(&self, key: K, event: E) -> Enqueued<E> {
+    /// Beyond `cap` bytes queued, the key's oldest events are removed and
+    /// returned; the newest event is always kept.
+    pub(crate) fn enqueue(&self, key: K, event: E, cap: usize) -> Enqueued<E> {
         let weight = event.weight();
         let mut shard = self.shard(&key);
         let (lane, start) = match shard.entry(key) {
@@ -81,7 +78,7 @@ impl<K: Hash + Eq + Clone, E: Weigh> Lanes<K, E> {
         lane.queue.push_back(event);
         lane.bytes += weight;
         let mut abandoned = Vec::new();
-        while lane.bytes > self.key_cap && lane.queue.len() > 1 {
+        while lane.bytes > cap && lane.queue.len() > 1 {
             if let Some(oldest) = lane.queue.pop_front() {
                 lane.bytes -= oldest.weight();
                 abandoned.push(oldest);
@@ -184,36 +181,42 @@ mod tests {
     }
 
     fn lanes() -> Lanes<u8, Event> {
-        Lanes::new(4, 100)
+        Lanes::new(4)
     }
 
     #[test]
     fn the_first_event_of_a_key_starts_its_lane_and_the_rest_queue() {
         let lanes = lanes();
-        assert!(lanes.enqueue(1, Event(1, 10)).start);
-        assert!(!lanes.enqueue(1, Event(2, 10)).start);
-        assert!(lanes.enqueue(2, Event(3, 10)).start, "another key");
+        assert!(lanes.enqueue(1, Event(1, 10), 100).start);
+        assert!(!lanes.enqueue(1, Event(2, 10), 100).start);
+        assert!(lanes.enqueue(2, Event(3, 10), 100).start, "another key");
         assert_eq!((lanes.active_keys(), lanes.queued()), (2, 3));
         assert_eq!(lanes.pop_or_retire(&1), Some(Event(1, 10)));
         assert_eq!(lanes.pop_or_retire(&1), Some(Event(2, 10)));
         // Empty: the lane retires, so the next event starts a new drain task.
         assert_eq!(lanes.pop_or_retire(&1), None);
         assert_eq!(lanes.active_keys(), 1);
-        assert!(lanes.enqueue(1, Event(4, 10)).start);
+        assert!(lanes.enqueue(1, Event(4, 10), 100).start);
     }
 
     #[test]
     fn a_key_over_its_cap_loses_its_oldest_events_but_never_the_newest() {
         let lanes = lanes();
         for n in 0..3 {
-            assert!(lanes.enqueue(1, Event(n, 30)).abandoned.is_empty());
+            assert!(lanes.enqueue(1, Event(n, 30), 100).abandoned.is_empty());
         }
         // 4 × 30 bytes > 100: the oldest goes.
-        assert_eq!(lanes.enqueue(1, Event(3, 30)).abandoned, [Event(0, 30)]);
-        assert_eq!(lanes.enqueue(1, Event(4, 30)).abandoned, [Event(1, 30)]);
+        assert_eq!(
+            lanes.enqueue(1, Event(3, 30), 100).abandoned,
+            [Event(0, 30)]
+        );
+        assert_eq!(
+            lanes.enqueue(1, Event(4, 30), 100).abandoned,
+            [Event(1, 30)]
+        );
         assert_eq!(lanes.queued(), 3);
         assert_eq!(lanes.pop_or_retire(&1), Some(Event(2, 30)));
-        let huge = lanes.enqueue(2, Event(9, 500));
+        let huge = lanes.enqueue(2, Event(9, 500), 100);
         assert!(
             huge.start && huge.abandoned.is_empty(),
             "a single event is always kept"
@@ -223,9 +226,9 @@ mod tests {
     #[test]
     fn abandoning_the_heaviest_key_keeps_its_lane_running() {
         let lanes = lanes();
-        let _ = lanes.enqueue(1, Event(1, 10));
-        let _ = lanes.enqueue(2, Event(2, 40));
-        let _ = lanes.enqueue(2, Event(3, 40));
+        let _ = lanes.enqueue(1, Event(1, 10), 100);
+        let _ = lanes.enqueue(2, Event(2, 40), 100);
+        let _ = lanes.enqueue(2, Event(3, 40), 100);
         assert_eq!(lanes.abandon_heaviest(), [Event(2, 40), Event(3, 40)]);
         assert_eq!(lanes.active_keys(), 2, "the drain task of key 2 retires it");
         assert_eq!(lanes.pop_or_retire(&2), None);

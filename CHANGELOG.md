@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: guild barriers in the executor. `GUILD_DELETE` and the first
+  `GUILD_CREATE` of a guild run after the guild's earlier guild- and
+  member-keyed events finished, and its later events wait for them; a barrier
+  waits at most 10 seconds for a stuck event. Presences and typing go to a
+  low-priority lane with a 1 MiB cap that drops its oldest events when full.
+  New counters `dropped_low_priority` and `barrier_timeouts`.
+
 - `rda`: the keyed executor (`executor::Executor`, with the `gateway`
   feature). It implements the gateway's `Dispatch`: events with the same key
   (channel, guild, member) run in Discord's order, different keys run in

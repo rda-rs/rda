@@ -20,28 +20,42 @@
 //! Bot code normally does not use this module directly: the client builds
 //! the executor and registers the handlers.
 //!
-//! Not yet in this version: the guild barrier (`Key::Barrier` runs as an
-//! ordinary guild key), per-handler concurrency limits, the panic circuit
+//! Guild-wide events (`GUILD_DELETE`, and the first `GUILD_CREATE` of a guild
+//! this executor sees) are barriers: they run after the guild's earlier events
+//! finished, and the guild's later events wait for them. A barrier waits at
+//! most 10 seconds for earlier events, then runs anyway. The barrier covers
+//! events keyed by guild or by member; channel-keyed events (messages,
+//! reactions) are not held yet, because their guild is not known here.
+//!
+//! Frequent order-insensitive events (presences, typing) go to one
+//! low-priority lane with a small cap: when it is full, its oldest events are
+//! dropped and counted.
+//!
+//! Not yet in this version: per-handler concurrency limits, the panic circuit
 //! breaker, stuck-key warnings and the outbox for abandoned events.
 
+mod barrier;
 mod lanes;
 
+use std::collections::HashSet;
 use std::future::Future;
 use std::num::NonZeroUsize;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::Clock;
 use rda_gateway::dispatch::{Dispatch, Envelope, Overflow, Payload};
-use rda_model::gateway::Key;
+use rda_model::gateway::{EventKind, Key};
+use rda_model::id::GuildId;
 use rda_rt::tokio::TaskTracker;
 use tokio::sync::Semaphore;
 
+use self::barrier::{Gates, Pass, Released};
 use self::lanes::{Lanes, Weigh};
 
 /// The default limit of handlers running at once, across all keys.
@@ -53,6 +67,9 @@ pub const DEFAULT_HANDLER_TIMEOUT: Duration = Duration::from_secs(60);
 /// The default byte cap of one key's queue: 8 MiB, an eighth of the default
 /// per-shard byte cap of the gateway.
 pub const DEFAULT_KEY_CAP: usize = 8 * 1024 * 1024;
+
+/// The default byte cap of the low-priority lane (presences, typing): 1 MiB.
+pub const DEFAULT_LOW_PRIORITY_CAP: usize = 1024 * 1024;
 
 /// How many events a drain task runs before it yields, so one hot key does
 /// not monopolize a worker thread.
@@ -90,6 +107,9 @@ pub struct ExecutorConfig {
     /// The most bytes one key may have waiting; beyond it the key's oldest
     /// events are abandoned. Default 8 MiB.
     pub key_cap: usize,
+    /// The most bytes the low-priority lane (presences, typing) may have
+    /// waiting; beyond it its oldest events are dropped. Default 1 MiB.
+    pub low_priority_cap: usize,
 }
 
 impl Default for ExecutorConfig {
@@ -98,6 +118,7 @@ impl Default for ExecutorConfig {
             max_concurrent_handlers: DEFAULT_MAX_CONCURRENT_HANDLERS,
             handler_timeout: DEFAULT_HANDLER_TIMEOUT,
             key_cap: DEFAULT_KEY_CAP,
+            low_priority_cap: DEFAULT_LOW_PRIORITY_CAP,
         }
     }
 }
@@ -113,28 +134,63 @@ pub struct ExecutorStats {
     /// Events dropped because their key's queue was over its cap or the
     /// backpressure ladder abandoned the key.
     pub abandoned: u64,
+    /// Low-priority events (presences, typing) dropped because their lane
+    /// was full.
+    pub dropped_low_priority: u64,
+    /// Barriers that ran before the guild's earlier events finished, because
+    /// one of those was stuck for 10 seconds.
+    pub barrier_timeouts: u64,
     /// Handlers that panicked.
     pub panics: u64,
     /// Handlers cancelled after the handler timeout.
     pub timeouts: u64,
 }
 
-impl Weigh for Envelope {
+/// A queued event, with its admission through its guild's barrier gate.
+/// Dropping it (run, abandoned or discarded at shutdown) reports the event
+/// finished to the gate.
+struct Job {
+    envelope: Option<Envelope>,
+    gate: Option<(GuildId, Pass)>,
+    inner: Weak<Inner>,
+}
+
+impl Weigh for Job {
     fn weight(&self) -> usize {
-        self.charge
+        self.envelope
             .as_ref()
+            .and_then(|envelope| envelope.charge.as_ref())
             .map_or(0, |charge| charge.kib() as usize * 1024)
     }
 }
 
+impl Drop for Job {
+    fn drop(&mut self) {
+        // Complete the event (sequence number, budget) before what it
+        // releases runs.
+        drop(self.envelope.take());
+        if let (Some((guild, pass)), Some(inner)) = (self.gate.take(), self.inner.upgrade()) {
+            let released = inner.gates.finish(&guild, pass, inner.clock.mono());
+            release(&inner, guild, released);
+        }
+    }
+}
+
 struct Inner {
-    lanes: Lanes<Key, Envelope>,
+    lanes: Lanes<Key, Job>,
+    gates: Gates<GuildId, Envelope>,
+    /// Guilds whose `GUILD_CREATE` was seen, so a later one is not a barrier.
+    seen: Mutex<HashSet<GuildId>>,
+    key_cap: usize,
+    low_priority_cap: usize,
     permits: Arc<Semaphore>,
     handler: Arc<dyn EventHandler>,
     clock: Arc<dyn Clock>,
     tracker: TaskTracker,
     timeout: Duration,
     abandoned: AtomicU64,
+    dropped_low_priority: AtomicU64,
+    barrier_timeouts: AtomicU64,
     panics: AtomicU64,
     timeouts: AtomicU64,
 }
@@ -160,13 +216,19 @@ impl Executor {
         let shards = std::thread::available_parallelism().map_or(4, |cores| cores.get() * 4);
         Self {
             inner: Arc::new(Inner {
-                lanes: Lanes::new(shards, config.key_cap),
+                lanes: Lanes::new(shards),
+                gates: Gates::new(),
+                seen: Mutex::default(),
+                key_cap: config.key_cap,
+                low_priority_cap: config.low_priority_cap,
                 permits: Arc::new(Semaphore::new(config.max_concurrent_handlers.get())),
                 handler: Arc::new(handler),
                 clock,
                 tracker,
                 timeout: config.handler_timeout,
                 abandoned: AtomicU64::new(0),
+                dropped_low_priority: AtomicU64::new(0),
+                barrier_timeouts: AtomicU64::new(0),
                 panics: AtomicU64::new(0),
                 timeouts: AtomicU64::new(0),
             }),
@@ -180,6 +242,8 @@ impl Executor {
             active_keys: inner.lanes.active_keys(),
             queued: inner.lanes.queued(),
             abandoned: inner.abandoned.load(Ordering::Relaxed),
+            dropped_low_priority: inner.dropped_low_priority.load(Ordering::Relaxed),
+            barrier_timeouts: inner.barrier_timeouts.load(Ordering::Relaxed),
             panics: inner.panics.load(Ordering::Relaxed),
             timeouts: inner.timeouts.load(Ordering::Relaxed),
         }
@@ -196,16 +260,15 @@ impl std::fmt::Debug for Executor {
 
 impl Dispatch for Executor {
     fn try_dispatch(&self, envelope: Envelope) -> Result<(), Overflow> {
-        let key = key_of(&envelope);
-        let enqueued = self.inner.lanes.enqueue(key, envelope);
-        if !enqueued.abandoned.is_empty() {
-            // Dropping them completes their sequence numbers.
-            self.inner
-                .abandoned
-                .fetch_add(enqueued.abandoned.len() as u64, Ordering::Relaxed);
-        }
-        if enqueued.start {
-            start_drain(&self.inner, key);
+        let inner = &self.inner;
+        match route(inner, &envelope) {
+            Route::Gated { guild, barrier } => {
+                let released = inner
+                    .gates
+                    .admit(guild, envelope, barrier, inner.clock.mono());
+                release(inner, guild, released);
+            }
+            Route::Key(key) => enqueue(inner, key, envelope, None),
         }
         Ok(())
     }
@@ -219,16 +282,108 @@ impl Dispatch for Executor {
     }
 }
 
-/// The ordering key of an envelope. Events RDA could not parse, and session
+enum Route {
+    /// Through the barrier gate of `guild`.
+    Gated { guild: GuildId, barrier: bool },
+    /// Straight onto a lane.
+    Key(Key),
+}
+
+/// Where an envelope goes. Events RDA could not parse, and session
 /// lifecycle notices, run on the shard's lane.
-fn key_of(envelope: &Envelope) -> Key {
+fn route(inner: &Inner, envelope: &Envelope) -> Route {
+    let Payload::Event(event) = &envelope.payload else {
+        return Route::Key(Key::Shard);
+    };
+    let seen = || inner.seen.lock().unwrap_or_else(PoisonError::into_inner);
+    match event.key() {
+        Key::Barrier(guild) => {
+            seen().remove(&guild);
+            Route::Gated {
+                guild,
+                barrier: true,
+            }
+        }
+        Key::Guild(guild) => Route::Gated {
+            guild,
+            // The first GUILD_CREATE of a guild brings its whole state and
+            // is a barrier; later ones (back from an outage) are not.
+            barrier: event.kind() == EventKind::GuildCreate && seen().insert(guild),
+        },
+        Key::GuildUser(guild, _) => Route::Gated {
+            guild,
+            barrier: false,
+        },
+        key => Route::Key(key),
+    }
+}
+
+/// Runs what a gate released, and arms the timeout of a waiting barrier.
+fn release(inner: &Arc<Inner>, guild: GuildId, released: Released<Envelope>) {
+    for (envelope, pass) in released.run {
+        // A barrier gets its own lane: a detached stuck event may still
+        // occupy the guild's.
+        let key = if pass.is_barrier() {
+            Key::Barrier(guild)
+        } else {
+            gated_key(&envelope, guild)
+        };
+        enqueue(inner, key, envelope, Some((guild, pass)));
+    }
+    if let Some((generation, deadline)) = released.waiting {
+        let weak = Arc::downgrade(inner);
+        let clock = Arc::clone(&inner.clock);
+        let cancel = inner.tracker.cancellation().clone();
+        drop(inner.tracker.spawn(async move {
+            if cancel
+                .run_until_cancelled(clock.sleep_until(deadline))
+                .await
+                .is_none()
+            {
+                return;
+            }
+            if let Some(inner) = weak.upgrade() {
+                let released = inner.gates.expire(&guild, generation);
+                if !released.run.is_empty() {
+                    inner.barrier_timeouts.fetch_add(1, Ordering::Relaxed);
+                }
+                release(&inner, guild, released);
+            }
+        }));
+    }
+}
+
+/// The lane of an admitted ordinary guild event.
+fn gated_key(envelope: &Envelope, guild: GuildId) -> Key {
     match &envelope.payload {
         Payload::Event(event) => match event.key() {
-            // Not yet a real barrier: an ordinary guild key.
-            Key::Barrier(guild) => Key::Guild(guild),
+            Key::Barrier(_) => Key::Guild(guild),
             key => key,
         },
-        _ => Key::Shard,
+        _ => Key::Guild(guild),
+    }
+}
+
+/// Queues an event on `key`'s lane, starting its drain task if needed.
+fn enqueue(inner: &Arc<Inner>, key: Key, envelope: Envelope, gate: Option<(GuildId, Pass)>) {
+    let job = Job {
+        envelope: Some(envelope),
+        gate,
+        inner: Arc::downgrade(inner),
+    };
+    let (cap, dropped) = if key == Key::LowPriority {
+        (inner.low_priority_cap, &inner.dropped_low_priority)
+    } else {
+        (inner.key_cap, &inner.abandoned)
+    };
+    let enqueued = inner.lanes.enqueue(key, job, cap);
+    if !enqueued.abandoned.is_empty() {
+        dropped.fetch_add(enqueued.abandoned.len() as u64, Ordering::Relaxed);
+        // Dropping them completes their sequence numbers and gates.
+        drop(enqueued.abandoned);
+    }
+    if enqueued.start {
+        start_drain(inner, key);
     }
 }
 
@@ -247,7 +402,7 @@ async fn drain(mut guard: DrainGuard) {
     let cancel = inner.tracker.cancellation().clone();
     loop {
         for _ in 0..EVENTS_PER_TURN {
-            let Some(envelope) = inner.lanes.pop_or_retire(&guard.key) else {
+            let Some(job) = inner.lanes.pop_or_retire(&guard.key) else {
                 guard.finished = true;
                 return;
             };
@@ -260,7 +415,7 @@ async fn drain(mut guard: DrainGuard) {
             let Ok(_permit) = permit else {
                 return;
             };
-            run(&inner, envelope).await;
+            run(&inner, job).await;
         }
         tokio::task::yield_now().await;
     }
@@ -268,7 +423,10 @@ async fn drain(mut guard: DrainGuard) {
 
 /// Runs the handler for one event, isolated from panics and bounded by the
 /// handler timeout.
-async fn run(inner: &Inner, envelope: Envelope) {
+async fn run(inner: &Inner, mut job: Job) {
+    let Some(envelope) = job.envelope.take() else {
+        return;
+    };
     let handler = CatchUnwind(inner.handler.handle(envelope));
     let deadline = inner.clock.mono().saturating_add(inner.timeout);
     tokio::select! {
@@ -299,9 +457,10 @@ impl Future for CatchUnwind {
     }
 }
 
-/// Keeps a key from being left with a lane but no drain task: if the drain
-/// task ends without retiring the lane (cancelled, or a panic outside a
-/// handler), the guard starts a new one, or after shutdown empties the lane.
+/// Keeps a key from being left with a lane but no drain task. If the drain
+/// task panics outside a handler, the guard starts a new one. If the task is
+/// dropped instead (shutdown, or the runtime going away), it empties the lane:
+/// restarting there could spawn into a runtime that drops every new task.
 struct DrainGuard {
     inner: Arc<Inner>,
     key: Key,
@@ -313,10 +472,10 @@ impl Drop for DrainGuard {
         if self.finished {
             return;
         }
-        if self.inner.tracker.cancellation().is_cancelled() {
-            while self.inner.lanes.pop_or_retire(&self.key).is_some() {}
-        } else {
+        if std::thread::panicking() && !self.inner.tracker.cancellation().is_cancelled() {
             start_drain(&self.inner, self.key);
+        } else {
+            while self.inner.lanes.pop_or_retire(&self.key).is_some() {}
         }
     }
 }

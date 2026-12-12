@@ -2,6 +2,7 @@ use std::sync::Mutex;
 
 use bytes::Bytes;
 use rda_base::time::Mono;
+use rda_gateway::pipeline::budget::ByteBudget;
 use rda_gateway::pipeline::process::parse;
 use rda_rt::tokio::RealClock;
 use tokio::sync::{Notify, oneshot};
@@ -172,4 +173,109 @@ async fn the_ladder_can_abandon_the_heaviest_key_and_shutdown_drops_the_rest() {
         1,
         "queued events do not run after shutdown"
     );
+}
+
+fn frame(seq: u64, t: &str, d: &str) -> Envelope {
+    let frame = format!(r#"{{"op":0,"s":{seq},"t":"{t}","d":{d}}}"#);
+    let mut envelope = Envelope::new(0, Mono::from_nanos(0), parse(Bytes::from(frame)));
+    envelope.seq = Some(seq);
+    envelope
+}
+
+fn role_delete(seq: u64) -> Envelope {
+    frame(
+        seq,
+        "GUILD_ROLE_DELETE",
+        r#"{"guild_id":"5","role_id":"1"}"#,
+    )
+}
+
+fn guild_delete(seq: u64) -> Envelope {
+    frame(seq, "GUILD_DELETE", r#"{"id":"5","unavailable":false}"#)
+}
+
+/// A handler that logs sequence numbers; `hold` lists the ones that wait for
+/// `gate` (and `forever` the ones that never finish).
+fn logging(
+    log: &Arc<Mutex<Vec<u64>>>,
+    gate: &Arc<Notify>,
+    hold: &'static [u64],
+    forever: &'static [u64],
+) -> impl EventHandler {
+    let (log, gate) = (Arc::clone(log), Arc::clone(gate));
+    move |envelope: Envelope| {
+        let (log, gate) = (Arc::clone(&log), Arc::clone(&gate));
+        async move {
+            let seq = envelope.seq.unwrap();
+            if forever.contains(&seq) {
+                std::future::pending::<()>().await;
+            }
+            if hold.contains(&seq) {
+                gate.notified().await;
+            }
+            log.lock().unwrap().push(seq);
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_guild_delete_waits_for_the_guilds_earlier_events_and_holds_later_ones() {
+    let (log, gate) = (Arc::default(), Arc::new(Notify::new()));
+    let (executor, _tracker) = executor(logging(&log, &gate, &[1], &[]), ExecutorConfig::default());
+    executor.try_dispatch(role_delete(1)).unwrap();
+    executor.try_dispatch(guild_delete(2)).unwrap();
+    executor.try_dispatch(role_delete(3)).unwrap();
+    executor.try_dispatch(pins(10, 4)).unwrap();
+    settle().await;
+    assert_eq!(
+        *log.lock().unwrap(),
+        [4],
+        "only the channel event ran; the delete waits"
+    );
+    gate.notify_one();
+    settle().await;
+    assert_eq!(*log.lock().unwrap(), [4, 1, 2, 3]);
+    assert_eq!(executor.stats().active_keys, 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_barrier_runs_anyway_when_an_earlier_event_is_stuck() {
+    let (log, gate) = (Arc::default(), Arc::new(Notify::new()));
+    let (executor, _tracker) = executor(logging(&log, &gate, &[], &[1]), ExecutorConfig::default());
+    executor.try_dispatch(role_delete(1)).unwrap();
+    executor.try_dispatch(guild_delete(2)).unwrap();
+    executor.try_dispatch(role_delete(3)).unwrap();
+    RealClock::new().sleep(Duration::from_secs(9)).await;
+    assert!(log.lock().unwrap().is_empty());
+    RealClock::new().sleep(Duration::from_secs(2)).await;
+    // Event 3 shares the stuck event's lane, so it still waits behind it.
+    assert_eq!(*log.lock().unwrap(), [2]);
+    assert_eq!(executor.stats().barrier_timeouts, 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_low_priority_lane_drops_its_oldest_events_when_full() {
+    let budget = ByteBudget::new(64 * 1024 * 1024).unwrap();
+    let shard = budget.shard(64 * 1024 * 1024, 1024 * 1024).unwrap();
+    let typing = |seq| {
+        let mut envelope = frame(
+            seq,
+            "TYPING_START",
+            r#"{"channel_id":"1","user_id":"2","timestamp":1}"#,
+        );
+        envelope.charge = Some(shard.try_charge(400 * 1024).unwrap());
+        envelope
+    };
+    let (log, gate) = (Arc::default(), Arc::new(Notify::new()));
+    let (executor, _tracker) = executor(logging(&log, &gate, &[1], &[]), ExecutorConfig::default());
+    executor.try_dispatch(typing(1)).unwrap();
+    settle().await;
+    for seq in 2..=5 {
+        executor.try_dispatch(typing(seq)).unwrap();
+    }
+    // 1 MiB holds two 400 KiB events behind the running one.
+    assert_eq!(executor.stats().dropped_low_priority, 2);
+    gate.notify_one();
+    settle().await;
+    assert_eq!(*log.lock().unwrap(), [1, 4, 5]);
 }
