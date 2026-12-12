@@ -1,0 +1,494 @@
+//! Request body types for `rda-http`.
+//!
+//! Every object schema that only request bodies use, and every inline object
+//! body, becomes a struct with private fields: a `new` constructor takes the
+//! required fields and a setter sets each optional one. Fields that can be
+//! cleared in an edit (`PATCH`) request are `rda_model::patch::Patch<T>` and
+//! get a `clear_` method. Only `Serialize` is generated.
+//!
+//! Schemas shared with responses are not generated again: their model type
+//! (which also serializes) is used.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use proc_macro2::TokenStream;
+use quote::{format_ident, quote};
+
+use crate::emit::sentence;
+use crate::naming;
+use crate::openapi::{Schema, Spec};
+use crate::overrides::Overrides;
+use crate::types::{self, Context, Location, RustType};
+use crate::unions::Unions;
+
+/// The module name request types are placed in (inside `rda-http`).
+pub const MODULE: &str = "api";
+
+/// A request body struct.
+#[derive(Debug)]
+pub struct RequestDef {
+    /// The Rust type name.
+    pub name: String,
+    /// The schema name, or the operation for inline bodies.
+    pub source: String,
+    /// The description, if any.
+    pub description: Option<String>,
+    /// The properties, in schema order.
+    pub properties: Vec<(String, Schema)>,
+    /// The required property names.
+    pub required: Vec<String>,
+    /// Whether this is the body of an edit (`PATCH`) request.
+    pub patch: bool,
+}
+
+/// What the request body for an operation is.
+#[derive(Debug)]
+pub enum BodyType {
+    /// A generated request struct or a model type, as tokens.
+    Typed(TokenStream),
+    /// Not supported yet, with the reason.
+    Unsupported(String),
+}
+
+/// The request types of a spec and how operations map to them.
+pub struct Requests {
+    /// The struct definitions, by Rust name.
+    pub defs: BTreeMap<String, RequestDef>,
+    /// The JSON body type of every operation that has one, by operation id.
+    pub bodies: BTreeMap<String, BodyType>,
+    /// Locations of model and request types, for resolving fields.
+    locations: BTreeMap<String, Location>,
+}
+
+/// Collects the request types of `spec`. `model` holds the locations of the
+/// generated model types; `taken` the names already used in the `api` module.
+///
+/// # Errors
+///
+/// Fails when two request types map to the same Rust name.
+pub fn collect(
+    spec: &Spec,
+    model: &BTreeMap<String, Location>,
+    taken: &BTreeSet<String>,
+) -> Result<Requests, String> {
+    let mut locations = model.clone();
+    let mut defs = BTreeMap::new();
+    let mut patch_schemas = BTreeSet::new();
+    let mut bodies = BTreeMap::new();
+    let mut names = taken.clone();
+    let mut add = |name: String,
+                   def: RequestDef,
+                   defs: &mut BTreeMap<String, RequestDef>|
+     -> Result<(), String> {
+        if !names.insert(name.clone()) {
+            return Err(format!(
+                "request type `{name}` ({}) clashes with another name in `api`",
+                def.source
+            ));
+        }
+        defs.insert(name, def);
+        Ok(())
+    };
+
+    // Named object schemas used only by requests.
+    let mut stack = Vec::new();
+    for operation in &spec.operations {
+        if let Some(Schema::Ref(name)) = json_body(operation)
+            && operation.method == "PATCH"
+        {
+            patch_schemas.insert(name.clone());
+        }
+        for schema in &operation.request {
+            refs(schema, &mut stack);
+        }
+    }
+    let mut seen = BTreeSet::new();
+    while let Some(name) = stack.pop() {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        let Some(schema) = spec.schemas.get(&name) else {
+            continue;
+        };
+        refs(schema, &mut stack);
+        if model.contains_key(&name) {
+            continue;
+        }
+        if let Schema::Object {
+            properties,
+            required,
+            ..
+        } = schema
+            && !properties.is_empty()
+        {
+            let rust = naming::type_name(&name);
+            locations.insert(
+                name.clone(),
+                Location {
+                    module: MODULE.to_owned(),
+                    name: rust.clone(),
+                },
+            );
+            add(
+                rust.clone(),
+                RequestDef {
+                    name: rust,
+                    source: name.clone(),
+                    description: None,
+                    properties: properties.clone(),
+                    required: required.clone(),
+                    patch: patch_schemas.contains(&name),
+                },
+                &mut defs,
+            )?;
+        }
+    }
+
+    // Each operation's JSON body.
+    for operation in &spec.operations {
+        let Some(schema) = json_body(operation) else {
+            continue;
+        };
+        let body = match schema {
+            Schema::Ref(name) => match locations.get(name) {
+                Some(location) => BodyType::Typed(type_path(location)),
+                None => BodyType::Unsupported(format!("body schema `{name}` is not an object")),
+            },
+            Schema::Object {
+                properties,
+                required,
+                ..
+            } if !properties.is_empty() => {
+                let rust = format!("{}Request", naming::pascal_case(&operation.id));
+                let location = Location {
+                    module: MODULE.to_owned(),
+                    name: rust.clone(),
+                };
+                let path = type_path(&location);
+                add(
+                    rust.clone(),
+                    RequestDef {
+                        name: rust,
+                        source: operation.id.clone(),
+                        description: None,
+                        properties: properties.clone(),
+                        required: required.clone(),
+                        patch: operation.method == "PATCH",
+                    },
+                    &mut defs,
+                )?;
+                BodyType::Typed(path)
+            }
+            _ => BodyType::Unsupported("the body is not an object".to_owned()),
+        };
+        bodies.insert(operation.id.clone(), body);
+    }
+    Ok(Requests {
+        defs,
+        bodies,
+        locations,
+    })
+}
+
+/// The JSON request body schema of an operation, if it accepts JSON.
+pub fn json_body(operation: &crate::openapi::Operation) -> Option<&Schema> {
+    let index = operation
+        .content_types
+        .iter()
+        .position(|c| c == "application/json")?;
+    operation.request.get(index)
+}
+
+/// Emits the request structs.
+///
+/// # Errors
+///
+/// Fails when a field cannot be resolved.
+pub fn emit(
+    requests: &Requests,
+    spec: &Spec,
+    unions: &Unions,
+    overrides: &Overrides,
+) -> Result<TokenStream, String> {
+    let mut out = Vec::new();
+    for def in requests.defs.values() {
+        out.push(emit_one(def, requests, spec, unions, overrides)?);
+    }
+    Ok(quote! { #( #out )* })
+}
+
+fn emit_one(
+    def: &RequestDef,
+    requests: &Requests,
+    spec: &Spec,
+    unions: &Unions,
+    overrides: &Overrides,
+) -> Result<TokenStream, String> {
+    let name = format_ident!("{}", def.name);
+    let summary = match &def.description {
+        Some(text) => sentence(text),
+        None => format!("The `{}` request body.", def.source),
+    };
+    let mut fields = Vec::new();
+    let mut params = Vec::new();
+    let mut inits = Vec::new();
+    let mut setters = Vec::new();
+    let mut writes = Vec::new();
+    let mut idents = BTreeSet::new();
+    for (json, schema) in &def.properties {
+        let schema = deref_aliases(schema, spec, 0);
+        let ctx = Context {
+            locations: &requests.locations,
+            unions,
+            overrides,
+            owner: &def.source,
+            field: json,
+        };
+        let (ty, nullable) = types::resolve(&schema, &ctx)?;
+        let ty = request_type(ty, json, overrides);
+        let rust = naming::value_name(json);
+        if !idents.insert(rust.clone()) {
+            return Err(format!("{}: two fields map to `{rust}`", def.source));
+        }
+        let field = format_ident!("{rust}");
+        let inner = http_tokens(&ty);
+        let doc = format!(" The `{json}` field.");
+        let required = def.required.iter().any(|r| r == json);
+        let (arg, convert) = argument(&ty, &field);
+        if required {
+            let full = if nullable {
+                quote! { Option<#inner> }
+            } else {
+                inner.clone()
+            };
+            let (arg, convert) = if nullable {
+                (full.clone(), quote! { #field })
+            } else {
+                (arg, convert)
+            };
+            fields.push(quote! { #field: #full, });
+            params.push(quote! { #field: #arg });
+            if field == convert.to_string() {
+                inits.push(quote! { #field, });
+            } else {
+                inits.push(quote! { #field: #convert, });
+            }
+            writes.push(quote! { state.serialize_entry(#json, &self.#field)?; });
+        } else if def.patch && nullable {
+            let clear = format_ident!("clear_{rust}");
+            let clear_doc = format!(" Sends `{json}` as `null`, which clears it.");
+            fields.push(quote! { #field: rda_model::patch::Patch<#inner>, });
+            inits.push(quote! { #field: rda_model::patch::Patch::Absent, });
+            setters.push(quote! {
+                #[doc = #doc]
+                pub fn #field(mut self, #field: #arg) -> Self {
+                    self.#field = rda_model::patch::Patch::Set(#convert);
+                    self
+                }
+                #[doc = #clear_doc]
+                pub fn #clear(mut self) -> Self {
+                    self.#field = rda_model::patch::Patch::Null;
+                    self
+                }
+            });
+            writes.push(quote! {
+                if !self.#field.is_absent() {
+                    state.serialize_entry(#json, &self.#field)?;
+                }
+            });
+        } else {
+            fields.push(quote! { #field: Option<#inner>, });
+            inits.push(quote! { #field: None, });
+            setters.push(quote! {
+                #[doc = #doc]
+                pub fn #field(mut self, #field: #arg) -> Self {
+                    self.#field = Some(#convert);
+                    self
+                }
+            });
+            writes.push(quote! {
+                if let Some(value) = &self.#field {
+                    state.serialize_entry(#json, value)?;
+                }
+            });
+        }
+    }
+    let new_doc = if params.is_empty() {
+        " An empty body; set fields with the setters.".to_owned()
+    } else {
+        " A body with the required fields; set the others with the setters.".to_owned()
+    };
+    let default = params.is_empty().then(|| {
+        quote! {
+            impl Default for #name {
+                fn default() -> Self {
+                    Self::new()
+                }
+            }
+        }
+    });
+    Ok(quote! {
+        #[doc = #summary]
+        #[derive(Clone, Debug, PartialEq)]
+        #[must_use]
+        pub struct #name {
+            #( #fields )*
+        }
+
+        impl #name {
+            #[doc = #new_doc]
+            #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+            pub fn new(#( #params ),*) -> Self {
+                Self { #( #inits )* }
+            }
+
+            #( #setters )*
+        }
+
+        #default
+
+        impl serde_core::Serialize for #name {
+            fn serialize<S: serde_core::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                use serde_core::ser::SerializeMap as _;
+                let mut state = serializer.serialize_map(None)?;
+                #( #writes )*
+                state.end()
+            }
+        }
+    })
+}
+
+/// Adjusts a resolved type for a request: images are uploaded as data URIs
+/// (strings), not hashes, and permission sets are sent as strings even where
+/// the spec says integer (discord-api-spec#11).
+fn request_type(ty: RustType, json: &str, overrides: &Overrides) -> RustType {
+    let permissions = matches!(
+        overrides.field_type.get(json),
+        Some(crate::overrides::FieldType::Permissions)
+    );
+    match ty {
+        RustType::ImageHash => RustType::Str,
+        RustType::Presence => RustType::Raw,
+        RustType::Int if permissions => RustType::Permissions,
+        other => other,
+    }
+}
+
+/// A setter's argument type and the expression that converts it.
+fn argument(ty: &RustType, field: &proc_macro2::Ident) -> (TokenStream, TokenStream) {
+    match ty {
+        RustType::Str => (
+            quote! { impl Into<rda_model::str::Str> },
+            quote! { #field.into() },
+        ),
+        RustType::Vec(inner) => {
+            let inner = http_tokens(inner);
+            (
+                quote! { impl IntoIterator<Item = #inner> },
+                quote! { #field.into_iter().collect() },
+            )
+        }
+        other => (http_tokens(other), quote! { #field }),
+    }
+}
+
+/// The path of a generated type, seen from inside `rda-http`.
+fn type_path(location: &Location) -> TokenStream {
+    let name = format_ident!("{}", location.name);
+    if location.module == MODULE {
+        quote! { crate::api::#name }
+    } else {
+        let module = format_ident!("{}", location.module);
+        quote! { rda_model::#module::#name }
+    }
+}
+
+/// A type's tokens, seen from inside `rda-http`.
+pub fn http_tokens(ty: &RustType) -> TokenStream {
+    match ty {
+        RustType::Id(marker) => {
+            let marker = format_ident!("{marker}Marker");
+            quote! { rda_model::id::Id<rda_model::id::marker::#marker> }
+        }
+        RustType::Str => quote! { rda_model::str::Str },
+        RustType::Timestamp => quote! { rda_model::timestamp::Timestamp },
+        RustType::ImageHash => quote! { rda_model::image_hash::ImageHash },
+        RustType::Permissions => quote! { rda_model::permissions::Permissions },
+        RustType::Bool | RustType::Presence => quote! { bool },
+        RustType::Int => quote! { i64 },
+        RustType::Float => quote! { f64 },
+        RustType::Raw => quote! { rda_model::raw::RawValue },
+        RustType::Named { module, name } => type_path(&Location {
+            module: module.clone(),
+            name: name.clone(),
+        }),
+        RustType::Option(inner) => {
+            let inner = http_tokens(inner);
+            quote! { Option<#inner> }
+        }
+        RustType::Vec(inner) => {
+            let inner = http_tokens(inner);
+            quote! { Vec<#inner> }
+        }
+        RustType::Map(inner) => {
+            let inner = http_tokens(inner);
+            quote! { std::collections::BTreeMap<rda_model::str::Str, #inner> }
+        }
+        RustType::Boxed(inner) => {
+            let inner = http_tokens(inner);
+            quote! { Box<#inner> }
+        }
+    }
+}
+
+/// Replaces references to schemas that are not generated types (aliases such
+/// as a constrained string, or a map) by the schema itself.
+fn deref_aliases(schema: &Schema, spec: &Spec, depth: u8) -> Schema {
+    let again = |s: &Schema| deref_aliases(s, spec, depth + 1);
+    if depth > 8 {
+        return schema.clone();
+    }
+    match schema {
+        Schema::Ref(name)
+            if !matches!(name.as_str(), "SnowflakeType" | "Int53Type" | "UInt32Type") =>
+        {
+            match spec.schemas.get(name) {
+                Some(Schema::Object { properties, .. }) if !properties.is_empty() => schema.clone(),
+                Some(Schema::Enum { .. }) | None => schema.clone(),
+                Some(other) => again(other),
+            }
+        }
+        Schema::Array(items) => Schema::Array(Box::new(again(items))),
+        Schema::OneOf(items) => Schema::OneOf(items.iter().map(again).collect()),
+        Schema::AnyOf(items) => Schema::AnyOf(items.iter().map(again).collect()),
+        Schema::AllOf(items) => Schema::AllOf(items.iter().map(again).collect()),
+        other => other.clone(),
+    }
+}
+
+/// Pushes the names of all schemas `schema` refers to.
+fn refs(schema: &Schema, out: &mut Vec<String>) {
+    match schema {
+        Schema::Ref(name) => out.push(name.clone()),
+        Schema::Object {
+            properties,
+            additional,
+            ..
+        } => {
+            for (_, property) in properties {
+                refs(property, out);
+            }
+            if let Some(additional) = additional {
+                refs(additional, out);
+            }
+        }
+        Schema::Array(items) => refs(items, out),
+        Schema::OneOf(items) | Schema::AnyOf(items) | Schema::AllOf(items) => {
+            for item in items {
+                refs(item, out);
+            }
+        }
+        Schema::Fixed { inner, .. } => refs(inner, out),
+        _ => {}
+    }
+}

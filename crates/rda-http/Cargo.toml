@@ -18,6 +18,8 @@ rda-rt = { workspace = true }
 bytes = { workspace = true }
 fastrand = { workspace = true }
 http = { workspace = true }
+serde_core = { workspace = true }
+serde_json = { workspace = true }
 
 # The HTTP client behind `ReqwestTransport`. Its types never appear in the
 # public API. `rustls` selects rustls with aws-lc-rs and the platform verifier.

@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-http`: request body types in `rda_http::api` (221 so far, such as
+  `MessageCreateRequest`), with a `new` constructor for the required fields
+  and setters for the rest; fields of edit requests that can be cleared use
+  `Patch` and get a `clear_` method. Endpoint methods for JSON-body
+  operations take these bodies (224 endpoint methods in total). A body that
+  cannot be serialized fails with `HttpError::InvalidBody` without being sent.
+
 - `rda-model`: `patch::Patch<T>` (`Absent`, `Null`, `Set`), for edit request
   fields that can be left unchanged or cleared, and for update events.
 
@@ -17,7 +24,7 @@ All crates in the workspace share one version and one changelog.
   description, for every bot-token operation without a request body (156 so
   far, such as `get_channel` and `list_messages`). They return awaitable
   requests; optional query parameters are builder methods
-  (`rda_http::endpoints`). Path segments are percent-encoded, and a response
+  (`rda_http::api`). Path segments are percent-encoded, and a response
   that does not match the model is reported as `HttpError::Json` with the raw
   body.
 

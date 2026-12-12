@@ -5,10 +5,11 @@ use std::sync::{Arc, Mutex};
 use bytes::Bytes;
 use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;
+use rda_http::api::{MessageCreateRequest, UpdateRoleRequestPartial};
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::transport::{Transport, TransportError};
-use rda_model::id::{ChannelId, MessageId};
+use rda_model::id::{ChannelId, GuildId, MessageId, RoleId};
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
@@ -17,7 +18,7 @@ use rda_rt::tokio::{TaskTracker, TokioRuntime};
 struct Fixed {
     status: u16,
     body: &'static str,
-    seen: Mutex<Vec<(String, String)>>,
+    seen: Mutex<Vec<(String, String, Bytes)>>,
 }
 
 impl Transport for Fixed {
@@ -25,10 +26,11 @@ impl Transport for Fixed {
         &self,
         request: http::Request<Bytes>,
     ) -> BoxFuture<'static, Result<http::Response<Bytes>, TransportError>> {
-        self.seen
-            .lock()
-            .unwrap()
-            .push((request.method().to_string(), request.uri().to_string()));
+        self.seen.lock().unwrap().push((
+            request.method().to_string(),
+            request.uri().to_string(),
+            request.body().clone(),
+        ));
         let response = http::Response::builder()
             .status(self.status)
             .body(Bytes::from_static(self.body.as_bytes()))
@@ -106,4 +108,40 @@ async fn unexpected_bodies_are_json_errors_with_the_raw_body() {
     };
     assert_eq!(route, "GET /channels/{channel_id}");
     assert_eq!(body.as_ref(), br#"{"not": "a channel"}"#);
+}
+
+const MESSAGE: &str = r#"{"id": "1", "channel_id": "10", "author": {"id": "2", "username": "a",
+    "discriminator": "0"}, "content": "hi", "timestamp": "2026-01-01T00:00:00Z", "edited_timestamp": null,
+    "tts": false, "mention_everyone": false, "mentions": [], "mention_roles": [], "attachments": [],
+    "embeds": [], "pinned": false, "type": 0}"#;
+
+#[tokio::test(start_paused = true)]
+async fn bodies_are_sent_as_json_without_unset_fields() {
+    let (http, transport) = client(200, MESSAGE);
+    let body = MessageCreateRequest::new().content("hi").tts(false);
+    let message = http
+        .create_message(ChannelId::new(10).unwrap(), body)
+        .await
+        .unwrap();
+    assert_eq!(&*message.content, "hi");
+    let seen = transport.seen.lock().unwrap();
+    assert_eq!(seen[0].0, "POST");
+    assert_eq!(seen[0].2.as_ref(), br#"{"content":"hi","tts":false}"#);
+}
+
+#[tokio::test(start_paused = true)]
+async fn edit_bodies_tell_cleared_fields_from_untouched_ones() {
+    let (http, transport) = client(
+        200,
+        r#"{"id": "5", "name": "x", "color": 0, "hoist": false,
+        "position": 1, "permissions": "0", "managed": false, "mentionable": false, "flags": 0,
+        "colors": {"primary_color": 0, "secondary_color": null, "tertiary_color": null}}"#,
+    );
+    let body = UpdateRoleRequestPartial::new().name("x").clear_icon();
+    http.update_guild_role(GuildId::new(1).unwrap(), RoleId::new(5).unwrap(), body)
+        .await
+        .unwrap();
+    let seen = transport.seen.lock().unwrap();
+    assert_eq!(seen[0].0, "PATCH");
+    assert_eq!(seen[0].2.as_ref(), br#"{"icon":null,"name":"x"}"#);
 }

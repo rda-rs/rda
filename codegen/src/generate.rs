@@ -213,10 +213,31 @@ pub fn generate(
             }
         })
     };
-    let endpoints = crate::endpoint_emit::emit(spec, overrides, &response_type)?;
+    let taken = spec
+        .operations
+        .iter()
+        .map(|operation| naming::pascal_case(&operation.id))
+        .collect();
+    let requests = crate::request_emit::collect(spec, &locations, &taken)?;
+    let endpoints = crate::endpoint_emit::emit(spec, overrides, &requests, &response_type)?;
+    let api = endpoints.tokens;
     files.insert(
         PathBuf::from(crate::endpoint_emit::OUTPUT),
-        emit::format_file(endpoints.tokens, &header)?,
+        emit::format_file(
+            quote! {
+                mod requests;
+                pub use requests::*;
+                #api
+            },
+            &header,
+        )?,
+    );
+    files.insert(
+        PathBuf::from(crate::endpoint_emit::REQUESTS_OUTPUT),
+        emit::format_file(
+            crate::request_emit::emit(&requests, spec, &unions, overrides)?,
+            &header,
+        )?,
     );
 
     files.insert(

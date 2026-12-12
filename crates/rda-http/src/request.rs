@@ -86,6 +86,7 @@ pub struct Request<'a, T> {
     route: Route,
     query: String,
     body: Option<Body>,
+    invalid: Option<String>,
     max_wait: Duration,
     output: PhantomData<fn() -> T>,
 }
@@ -99,6 +100,7 @@ impl<'a, T> Request<'a, T> {
             route,
             query: String::new(),
             body: None,
+            invalid: None,
             max_wait: DEFAULT_MAX_WAIT,
             output: PhantomData,
         }
@@ -122,6 +124,18 @@ impl<'a, T> Request<'a, T> {
         self
     }
 
+    /// Serializes `body` as the JSON body, used by generated endpoint methods.
+    /// A body that fails to serialize makes the request fail with
+    /// [`HttpError::InvalidBody`] without sending it.
+    #[doc(hidden)]
+    pub fn json(mut self, body: &impl serde_core::Serialize) -> Self {
+        match serde_json::to_vec(body) {
+            Ok(bytes) => self.body = Some(Body::json(bytes)),
+            Err(error) => self.invalid = Some(error.to_string()),
+        }
+        self
+    }
+
     /// How long to wait for the rate limit before failing with
     /// [`HttpError::RateLimited`]. Default 10 s; zero never waits.
     pub fn max_wait(mut self, max_wait: Duration) -> Self {
@@ -141,6 +155,12 @@ impl<'a, T: FromResponse + MaybeSend + 'a> IntoFuture for Request<'a, T> {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
+            if let Some(message) = self.invalid {
+                return Err(HttpError::InvalidBody {
+                    route: self.route.to_string(),
+                    message,
+                });
+            }
             let response = self
                 .http
                 .execute(&self.route, &self.query, self.body, self.max_wait)

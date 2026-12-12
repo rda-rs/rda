@@ -1068,6 +1068,8 @@ dependencies = [
  "rda-model",
  "rda-rt",
  "reqwest",
+ "serde_core",
+ "serde_json",
  "tokio",
 ]
 

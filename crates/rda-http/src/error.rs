@@ -86,6 +86,13 @@ pub enum HttpError {
         /// The underlying failure.
         source: TransportError,
     },
+    /// The request body could not be built, so nothing was sent.
+    InvalidBody {
+        /// The route, as `METHOD /template`.
+        route: String,
+        /// What was wrong with the body.
+        message: String,
+    },
     /// Discord's successful response did not match the expected model (a
     /// schema change or a bug); the raw body is kept.
     Json {
@@ -155,6 +162,9 @@ impl fmt::Display for HttpError {
                  only interaction responses are sent until that drops, to avoid a Cloudflare ban"
             ),
             Self::Transport { route, source } => write!(f, "{route}: {source}"),
+            Self::InvalidBody { route, message } => {
+                write!(f, "{route}: the request body is invalid and was not sent: {message}")
+            }
             Self::Json { route, source, .. } => write!(f, "{route}: Discord's response could not be read: {source}"),
             Self::Status {
                 route,

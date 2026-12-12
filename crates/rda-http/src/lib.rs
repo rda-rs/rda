@@ -13,7 +13,7 @@
 //!   one request, and the default `ReqwestTransport`.
 
 /// The request builders that endpoint methods with optional query parameters
-/// return, such as [`ListMessages`](endpoints::ListMessages) from
+/// return, such as [`ListMessages`](api::ListMessages) from
 /// [`Http::list_messages`](client::Http::list_messages).
 ///
 /// The endpoint methods themselves are on [`Http`](client::Http). Both are
@@ -23,8 +23,8 @@
 /// query parameters are builder methods.
 // The generated file is formatted by the code generator, not rustfmt.
 #[rustfmt::skip]
-#[path = "generated/api.rs"]
-pub mod endpoints;
+#[path = "generated/api/mod.rs"]
+pub mod api;
 pub mod client;
 pub mod error;
 pub mod ratelimit;

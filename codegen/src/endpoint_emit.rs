@@ -16,7 +16,10 @@ use crate::openapi::{Operation, Param, Schema, Spec};
 use crate::overrides::Overrides;
 
 /// Where the endpoint methods are written, relative to the workspace.
-pub const OUTPUT: &str = "crates/rda-http/src/generated/api.rs";
+pub const OUTPUT: &str = "crates/rda-http/src/generated/api/mod.rs";
+
+/// Where the request body types are written, relative to the workspace.
+pub const REQUESTS_OUTPUT: &str = "crates/rda-http/src/generated/api/requests.rs";
 
 /// The Rust type of a response: a model type path, `None` for a body that has
 /// no generated type (parsed as `RawResponse`).
@@ -40,6 +43,7 @@ pub struct Endpoints {
 pub fn emit(
     spec: &Spec,
     overrides: &Overrides,
+    requests: &crate::request_emit::Requests,
     response_type: &ResponseType<'_>,
 ) -> Result<Endpoints, String> {
     let mut methods = Vec::new();
@@ -58,10 +62,21 @@ pub fn emit(
             skipped.push(format!("{}: no bot token authorization", operation.id));
             continue;
         }
-        if !operation.content_types.is_empty() {
-            skipped.push(format!("{}: has a request body", operation.id));
-            continue;
-        }
+        let body = if operation.content_types.is_empty() {
+            None
+        } else {
+            match requests.bodies.get(&operation.id) {
+                Some(crate::request_emit::BodyType::Typed(ty)) => Some(ty.clone()),
+                Some(crate::request_emit::BodyType::Unsupported(reason)) => {
+                    skipped.push(format!("{}: {reason}", operation.id));
+                    continue;
+                }
+                None => {
+                    skipped.push(format!("{}: no JSON body (multipart only)", operation.id));
+                    continue;
+                }
+            }
+        };
         let output = match &operation.success {
             None => quote! { () },
             Some(schema) => match response_type(schema) {
@@ -72,7 +87,7 @@ pub fn emit(
                 None => quote! { crate::client::RawResponse },
             },
         };
-        let (method, builder) = endpoint(operation, overrides, &output)?;
+        let (method, builder) = endpoint(operation, overrides, &output, body.as_ref())?;
         methods.push(method);
         builders.extend(builder);
     }
@@ -156,6 +171,7 @@ fn endpoint(
     operation: &Operation,
     overrides: &Overrides,
     output: &TokenStream,
+    body: Option<&TokenStream>,
 ) -> Result<(TokenStream, Option<TokenStream>), String> {
     let method_name = format_ident!("{}", naming::value_name(&operation.id));
     let http_method = format_ident!("{}", naming::pascal_case(&operation.method.to_lowercase()));
@@ -248,6 +264,11 @@ fn endpoint(
         }
     }
 
+    let mut body_call = quote! {};
+    if let Some(ty) = body {
+        arguments.push(quote! { body: #ty });
+        body_call = quote! { .json(&body) };
+    }
     let path = if has_values {
         quote! { crate::request::join(&[#( #pieces ),*]) }
     } else {
@@ -266,6 +287,7 @@ fn endpoint(
             ),
         )
         #( #required )*
+        #body_call
     };
     if setters.is_empty() {
         let method = quote! {
