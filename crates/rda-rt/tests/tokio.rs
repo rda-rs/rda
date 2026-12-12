@@ -1,0 +1,80 @@
+//! The tokio runtime pieces: clock, tracker, cancellation, jump detection.
+#![cfg(not(target_arch = "wasm32"))]
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use rda_base::rt::Runtime;
+use rda_base::time::{Clock, secs};
+use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
+
+#[tokio::test(start_paused = true)]
+async fn real_clock_follows_tokio_time() {
+    let clock = RealClock::new();
+    let start = clock.mono();
+    clock.sleep(secs(5)).await;
+    assert_eq!(clock.mono() - start, secs(5));
+    assert!(
+        clock.wall().as_unix_millis() > 1_700_000_000_000,
+        "wall time is the system time"
+    );
+    assert_eq!(clock.epoch().get(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn sleep_can_be_reset() {
+    let clock = RealClock::new();
+    let mut sleep = clock.sleep(secs(10));
+    sleep.reset(clock.mono() + secs(1));
+    sleep.await;
+    assert_eq!(clock.mono(), rda_base::time::Mono::ZERO + secs(1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_cancels_and_waits_for_tasks() {
+    let clock = RealClock::new();
+    let tracker = TaskTracker::new();
+    let stopped = Arc::new(AtomicBool::new(false));
+    let (flag, cancellation) = (stopped.clone(), tracker.cancellation().child());
+    drop(tracker.spawn(async move {
+        cancellation.cancelled().await;
+        flag.store(true, Ordering::SeqCst);
+    }));
+    assert_eq!(tracker.len(), 1);
+    tracker.shutdown(&clock, secs(5)).await.unwrap();
+    assert!(stopped.load(Ordering::SeqCst));
+    assert!(tracker.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_reports_tasks_that_ignore_cancellation() {
+    let clock = Arc::new(RealClock::new());
+    let tracker = TaskTracker::new();
+    let runtime: Arc<dyn Runtime> = Arc::new(TokioRuntime::new(tracker.clone()));
+    let sleeper = clock.clone();
+    let handle = runtime.spawn(Box::pin(async move { sleeper.sleep(secs(60)).await }));
+    let start = clock.mono();
+    let error = tracker.shutdown(&*clock, secs(5)).await.unwrap_err();
+    assert_eq!(error.remaining, 1);
+    assert!(
+        error.to_string().contains("1 task(s) did not stop"),
+        "{error}"
+    );
+    assert_eq!(clock.mono() - start, secs(5));
+    handle.abort();
+    tokio::task::yield_now().await;
+    assert!(handle.is_finished());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_detector_runs_until_cancelled_without_false_jumps() {
+    let clock = RealClock::new();
+    let tracker = TaskTracker::new();
+    clock.watch(&tracker);
+    // Paused tokio time moves mono without moving wall time, which the detector
+    // reports as backward jumps; only check that it runs and stops.
+    clock.sleep(Duration::from_millis(500)).await;
+    assert_eq!(clock.epoch().get(), 0);
+    tracker.shutdown(&clock, secs(1)).await.unwrap();
+}

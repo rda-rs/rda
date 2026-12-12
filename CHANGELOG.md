@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-rt`: the tokio runtime pieces.
+  - `RealClock`: monotonic time and timers from tokio, wall time from the OS. A jump detector (`watch`) reports suspends and wall-clock steps over 250 ms to `subscribe_jumps`.
+  - `TaskTracker` and `Cancellation`: every task in one tracker and one cancellation tree. `shutdown` cancels them all and waits up to a deadline, then reports tasks that did not stop.
+  - `TokioRuntime`: the `Runtime` that spawns into a tracker.
+
 - Cargo workspace with the initial crate layout. The crates have no public API
   yet and are not published.
 - `rda-base`: the `Clock` trait with the `Mono`, `Wall` and `Boot` instant

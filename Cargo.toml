@@ -30,6 +30,7 @@ rda-store = { path = "crates/rda-store", version = "=0.0.0" }
 # External dependencies, shared versions for the whole workspace.
 bitflags = "2.13.2"
 compact_str = { version = "0.10.0", default-features = false, features = ["std"] }
+pin-project-lite = "0.2.19"
 prettyplease = "0.3.0"
 proc-macro2 = "1.0.107"
 quote = "1.0.47"
@@ -40,6 +41,8 @@ simd-json = "0.19.0"
 sonic-rs = "0.5.12"
 sha2 = "0.11.3"
 subtle = "2.6.1"
+tokio = { version = "1.54.1", default-features = false }
+tokio-util = { version = "0.7.20", default-features = false }
 syn = { version = "3.0.10", features = ["full"] }
 toml = "1.2.3"
 zeroize = "1.9.2"

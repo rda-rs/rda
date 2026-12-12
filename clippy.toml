@@ -2,10 +2,11 @@
 # Time goes through the `Clock` abstraction so that behaviour is testable with a
 # controllable clock and works on wasm. The single place that implements the real
 # clock opts out with `#[allow(clippy::disallowed_methods)]` and a comment.
-# Runtime-specific entries (for example tokio's timers) are added together with
-# the dependency that provides them.
 disallowed-methods = [
     { path = "std::time::SystemTime::now", reason = "read wall-clock time through the `Clock` abstraction" },
     { path = "std::time::Instant::now", reason = "read monotonic time through the `Clock` abstraction" },
     { path = "std::thread::sleep", reason = "wait through the `Clock` abstraction; never block a thread" },
+    { path = "tokio::time::Instant::now", reason = "read monotonic time through the `Clock` abstraction" },
+    { path = "tokio::time::sleep", reason = "wait through the `Clock` abstraction" },
+    { path = "tokio::time::sleep_until", reason = "wait through the `Clock` abstraction" },
 ]

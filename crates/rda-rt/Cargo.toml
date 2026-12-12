@@ -17,5 +17,13 @@ test-util = []
 [dependencies]
 rda-base = { workspace = true }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pin-project-lite = { workspace = true }
+tokio = { workspace = true, features = ["rt", "time", "sync"] }
+tokio-util = { workspace = true, features = ["rt"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tokio = { workspace = true, features = ["rt", "time", "sync", "macros", "test-util"] }
+
 [lints]
 workspace = true
