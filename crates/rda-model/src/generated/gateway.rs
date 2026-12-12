@@ -1068,6 +1068,598 @@ impl<'de> serde_core::Deserialize<'de> for AutoModerationActionExecution {
         deserializer.deserialize_map(Visitor)
     }
 }
+/// Discord's `AvailableGuild` object.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct AvailableGuild {
+    /// The `afk_channel_id` field.
+    pub afk_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `afk_timeout` field.
+    pub afk_timeout: crate::guild::AfkTimeout,
+    /// The `application_id` field.
+    pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
+    /// The `banner` field.
+    pub banner: Option<crate::image_hash::ImageHash>,
+    /// The `default_message_notifications` field.
+    pub default_message_notifications: crate::user::UserNotificationSettings,
+    /// The `description` field.
+    pub description: Option<crate::str::Str>,
+    /// The `discovery_splash` field.
+    pub discovery_splash: Option<crate::image_hash::ImageHash>,
+    /// The `emojis` field.
+    pub emojis: Vec<crate::guild::Emoji>,
+    /// The `explicit_content_filter` field.
+    pub explicit_content_filter: crate::guild::GuildExplicitContentFilterType,
+    /// The `features` field.
+    pub features: Vec<crate::guild::GuildFeature>,
+    /// The `home_header` field.
+    pub home_header: Option<crate::str::Str>,
+    /// The `icon` field.
+    pub icon: Option<crate::image_hash::ImageHash>,
+    /// The `id` field.
+    pub id: crate::id::Id<crate::id::marker::GuildMarker>,
+    /// The `incidents_data` field.
+    pub incidents_data: Option<crate::guild::GuildIncidentsData>,
+    /// The `max_members` field.
+    pub max_members: i64,
+    /// The `max_presences` field.
+    pub max_presences: Option<i64>,
+    /// The `max_stage_video_channel_users` field.
+    pub max_stage_video_channel_users: i64,
+    /// The `max_video_channel_users` field.
+    pub max_video_channel_users: i64,
+    /// The `mfa_level` field.
+    pub mfa_level: crate::guild::GuildMfaLevel,
+    /// The `name` field.
+    pub name: crate::str::Str,
+    /// The `nsfw` field.
+    pub nsfw: bool,
+    /// The `nsfw_level` field.
+    pub nsfw_level: crate::guild::GuildNsfwLevel,
+    /// The `owner_id` field.
+    pub owner_id: crate::id::Id<crate::id::marker::UserMarker>,
+    /// The `preferred_locale` field.
+    pub preferred_locale: crate::user::Locale,
+    /// The `premium_progress_bar_enabled` field.
+    pub premium_progress_bar_enabled: bool,
+    /// The `premium_progress_bar_enabled_user_updated_at` field.
+    pub premium_progress_bar_enabled_user_updated_at: Option<
+        crate::timestamp::Timestamp,
+    >,
+    /// The `premium_subscription_count` field.
+    pub premium_subscription_count: i64,
+    /// The `premium_tier` field.
+    pub premium_tier: crate::user::PremiumGuildTier,
+    /// The `public_updates_channel_id` field.
+    pub public_updates_channel_id: Option<
+        crate::id::Id<crate::id::marker::ChannelMarker>,
+    >,
+    /// The `region` field.
+    pub region: crate::str::Str,
+    /// The `roles` field.
+    pub roles: Vec<crate::guild::GuildRole>,
+    /// The `rules_channel_id` field.
+    pub rules_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `safety_alerts_channel_id` field.
+    pub safety_alerts_channel_id: Option<
+        crate::id::Id<crate::id::marker::ChannelMarker>,
+    >,
+    /// The `splash` field.
+    pub splash: Option<crate::image_hash::ImageHash>,
+    /// The `stickers` field.
+    pub stickers: Vec<crate::guild::GuildSticker>,
+    /// The `system_channel_flags` field.
+    pub system_channel_flags: i64,
+    /// The `system_channel_id` field.
+    pub system_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `vanity_url_code` field.
+    pub vanity_url_code: Option<crate::str::Str>,
+    /// The `verification_level` field.
+    pub verification_level: crate::guild::VerificationLevel,
+    /// The `widget_channel_id` field.
+    pub widget_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+    /// The `widget_enabled` field.
+    pub widget_enabled: bool,
+    /// The `channels` field.
+    pub channels: Vec<crate::channel::Channel>,
+    /// The `guild_scheduled_events` field.
+    pub guild_scheduled_events: Vec<crate::scheduled_event::AnyScheduledEvent>,
+    /// The `joined_at` field.
+    pub joined_at: crate::timestamp::Timestamp,
+    /// The `large` field.
+    pub large: bool,
+    /// The `member_count` field.
+    pub member_count: i64,
+    /// The `members` field.
+    pub members: Vec<crate::guild::GuildMember>,
+    /// The `presences` field.
+    pub presences: Vec<crate::gateway::Presence>,
+    /// The `soundboard_sounds` field.
+    pub soundboard_sounds: Vec<crate::guild::SoundboardSound>,
+    /// The `stage_instances` field.
+    pub stage_instances: Vec<crate::channel::StageInstance>,
+    /// The `threads` field.
+    pub threads: Vec<crate::channel::Thread>,
+    /// The `unavailable` field.
+    pub unavailable: Option<bool>,
+    /// The `voice_states` field.
+    pub voice_states: Vec<crate::voice::VoiceState>,
+    /// Keys Discord sent that this version of RDA has no field for, in
+    /// arrival order. Filled only with the `retain-unknown` feature of
+    /// `rda-model` and when at least one such key arrived; `None`
+    /// otherwise. Serializing writes these keys back after the known fields.
+    pub extra: Option<Box<crate::raw::RawObject>>,
+}
+impl serde_core::Serialize for AvailableGuild {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if let Some(value) = &self.afk_channel_id {
+            state.serialize_entry("afk_channel_id", value)?;
+        }
+        state.serialize_entry("afk_timeout", &self.afk_timeout)?;
+        if let Some(value) = &self.application_id {
+            state.serialize_entry("application_id", value)?;
+        }
+        if let Some(value) = &self.banner {
+            state.serialize_entry("banner", value)?;
+        }
+        state
+            .serialize_entry(
+                "default_message_notifications",
+                &self.default_message_notifications,
+            )?;
+        if let Some(value) = &self.description {
+            state.serialize_entry("description", value)?;
+        }
+        if let Some(value) = &self.discovery_splash {
+            state.serialize_entry("discovery_splash", value)?;
+        }
+        state.serialize_entry("emojis", &self.emojis)?;
+        state.serialize_entry("explicit_content_filter", &self.explicit_content_filter)?;
+        state.serialize_entry("features", &self.features)?;
+        if let Some(value) = &self.home_header {
+            state.serialize_entry("home_header", value)?;
+        }
+        if let Some(value) = &self.icon {
+            state.serialize_entry("icon", value)?;
+        }
+        state.serialize_entry("id", &self.id)?;
+        if let Some(value) = &self.incidents_data {
+            state.serialize_entry("incidents_data", value)?;
+        }
+        state.serialize_entry("max_members", &self.max_members)?;
+        if let Some(value) = &self.max_presences {
+            state.serialize_entry("max_presences", value)?;
+        }
+        state
+            .serialize_entry(
+                "max_stage_video_channel_users",
+                &self.max_stage_video_channel_users,
+            )?;
+        state.serialize_entry("max_video_channel_users", &self.max_video_channel_users)?;
+        state.serialize_entry("mfa_level", &self.mfa_level)?;
+        state.serialize_entry("name", &self.name)?;
+        state.serialize_entry("nsfw", &self.nsfw)?;
+        state.serialize_entry("nsfw_level", &self.nsfw_level)?;
+        state.serialize_entry("owner_id", &self.owner_id)?;
+        state.serialize_entry("preferred_locale", &self.preferred_locale)?;
+        state
+            .serialize_entry(
+                "premium_progress_bar_enabled",
+                &self.premium_progress_bar_enabled,
+            )?;
+        if let Some(value) = &self.premium_progress_bar_enabled_user_updated_at {
+            state
+                .serialize_entry("premium_progress_bar_enabled_user_updated_at", value)?;
+        }
+        state
+            .serialize_entry(
+                "premium_subscription_count",
+                &self.premium_subscription_count,
+            )?;
+        state.serialize_entry("premium_tier", &self.premium_tier)?;
+        if let Some(value) = &self.public_updates_channel_id {
+            state.serialize_entry("public_updates_channel_id", value)?;
+        }
+        state.serialize_entry("region", &self.region)?;
+        state.serialize_entry("roles", &self.roles)?;
+        if let Some(value) = &self.rules_channel_id {
+            state.serialize_entry("rules_channel_id", value)?;
+        }
+        if let Some(value) = &self.safety_alerts_channel_id {
+            state.serialize_entry("safety_alerts_channel_id", value)?;
+        }
+        if let Some(value) = &self.splash {
+            state.serialize_entry("splash", value)?;
+        }
+        state.serialize_entry("stickers", &self.stickers)?;
+        state.serialize_entry("system_channel_flags", &self.system_channel_flags)?;
+        if let Some(value) = &self.system_channel_id {
+            state.serialize_entry("system_channel_id", value)?;
+        }
+        if let Some(value) = &self.vanity_url_code {
+            state.serialize_entry("vanity_url_code", value)?;
+        }
+        state.serialize_entry("verification_level", &self.verification_level)?;
+        if let Some(value) = &self.widget_channel_id {
+            state.serialize_entry("widget_channel_id", value)?;
+        }
+        state.serialize_entry("widget_enabled", &self.widget_enabled)?;
+        state.serialize_entry("channels", &self.channels)?;
+        state.serialize_entry("guild_scheduled_events", &self.guild_scheduled_events)?;
+        state.serialize_entry("joined_at", &self.joined_at)?;
+        state.serialize_entry("large", &self.large)?;
+        state.serialize_entry("member_count", &self.member_count)?;
+        state.serialize_entry("members", &self.members)?;
+        state.serialize_entry("presences", &self.presences)?;
+        state.serialize_entry("soundboard_sounds", &self.soundboard_sounds)?;
+        state.serialize_entry("stage_instances", &self.stage_instances)?;
+        state.serialize_entry("threads", &self.threads)?;
+        if let Some(value) = &self.unavailable {
+            state.serialize_entry("unavailable", value)?;
+        }
+        state.serialize_entry("voice_states", &self.voice_states)?;
+        if let Some(extra) = &self.extra {
+            for (key, value) in extra.iter() {
+                state.serialize_entry(key, value)?;
+            }
+        }
+        state.end()
+    }
+}
+impl<'de> serde_core::Deserialize<'de> for AvailableGuild {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        fn field(key: &str) -> u16 {
+            match key {
+                "afk_channel_id" => 0u16,
+                "afk_timeout" => 1u16,
+                "application_id" => 2u16,
+                "banner" => 3u16,
+                "default_message_notifications" => 4u16,
+                "description" => 5u16,
+                "discovery_splash" => 6u16,
+                "emojis" => 7u16,
+                "explicit_content_filter" => 8u16,
+                "features" => 9u16,
+                "home_header" => 10u16,
+                "icon" => 11u16,
+                "id" => 12u16,
+                "incidents_data" => 13u16,
+                "max_members" => 14u16,
+                "max_presences" => 15u16,
+                "max_stage_video_channel_users" => 16u16,
+                "max_video_channel_users" => 17u16,
+                "mfa_level" => 18u16,
+                "name" => 19u16,
+                "nsfw" => 20u16,
+                "nsfw_level" => 21u16,
+                "owner_id" => 22u16,
+                "preferred_locale" => 23u16,
+                "premium_progress_bar_enabled" => 24u16,
+                "premium_progress_bar_enabled_user_updated_at" => 25u16,
+                "premium_subscription_count" => 26u16,
+                "premium_tier" => 27u16,
+                "public_updates_channel_id" => 28u16,
+                "region" => 29u16,
+                "roles" => 30u16,
+                "rules_channel_id" => 31u16,
+                "safety_alerts_channel_id" => 32u16,
+                "splash" => 33u16,
+                "stickers" => 34u16,
+                "system_channel_flags" => 35u16,
+                "system_channel_id" => 36u16,
+                "vanity_url_code" => 37u16,
+                "verification_level" => 38u16,
+                "widget_channel_id" => 39u16,
+                "widget_enabled" => 40u16,
+                "channels" => 41u16,
+                "guild_scheduled_events" => 42u16,
+                "joined_at" => 43u16,
+                "large" => 44u16,
+                "member_count" => 45u16,
+                "members" => 46u16,
+                "presences" => 47u16,
+                "soundboard_sounds" => 48u16,
+                "stage_instances" => 49u16,
+                "threads" => 50u16,
+                "unavailable" => 51u16,
+                "voice_states" => 52u16,
+                _ => crate::de::OTHER_FIELD,
+            }
+        }
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = AvailableGuild;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Discord AvailableGuild object")
+            }
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<AvailableGuild, A::Error> {
+                let mut field_0: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_1: Option<crate::guild::AfkTimeout> = None;
+                let mut field_2: Option<
+                    crate::id::Id<crate::id::marker::ApplicationMarker>,
+                > = None;
+                let mut field_3: Option<crate::image_hash::ImageHash> = None;
+                let mut field_4: Option<crate::user::UserNotificationSettings> = None;
+                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_6: Option<crate::image_hash::ImageHash> = None;
+                let mut field_7: Option<Vec<crate::guild::Emoji>> = None;
+                let mut field_8: Option<crate::guild::GuildExplicitContentFilterType> = None;
+                let mut field_9: Option<Vec<crate::guild::GuildFeature>> = None;
+                let mut field_10: Option<crate::str::Str> = None;
+                let mut field_11: Option<crate::image_hash::ImageHash> = None;
+                let mut field_12: Option<
+                    crate::id::Id<crate::id::marker::GuildMarker>,
+                > = None;
+                let mut field_13: Option<crate::guild::GuildIncidentsData> = None;
+                let mut field_14: Option<i64> = None;
+                let mut field_15: Option<i64> = None;
+                let mut field_16: Option<i64> = None;
+                let mut field_17: Option<i64> = None;
+                let mut field_18: Option<crate::guild::GuildMfaLevel> = None;
+                let mut field_19: Option<crate::str::Str> = None;
+                let mut field_20: Option<bool> = None;
+                let mut field_21: Option<crate::guild::GuildNsfwLevel> = None;
+                let mut field_22: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
+                let mut field_23: Option<crate::user::Locale> = None;
+                let mut field_24: Option<bool> = None;
+                let mut field_25: Option<crate::timestamp::Timestamp> = None;
+                let mut field_26: Option<i64> = None;
+                let mut field_27: Option<crate::user::PremiumGuildTier> = None;
+                let mut field_28: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_29: Option<crate::str::Str> = None;
+                let mut field_30: Option<Vec<crate::guild::GuildRole>> = None;
+                let mut field_31: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_32: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_33: Option<crate::image_hash::ImageHash> = None;
+                let mut field_34: Option<Vec<crate::guild::GuildSticker>> = None;
+                let mut field_35: Option<i64> = None;
+                let mut field_36: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_37: Option<crate::str::Str> = None;
+                let mut field_38: Option<crate::guild::VerificationLevel> = None;
+                let mut field_39: Option<
+                    crate::id::Id<crate::id::marker::ChannelMarker>,
+                > = None;
+                let mut field_40: Option<bool> = None;
+                let mut field_41: Option<Vec<crate::channel::Channel>> = None;
+                let mut field_42: Option<
+                    Vec<crate::scheduled_event::AnyScheduledEvent>,
+                > = None;
+                let mut field_43: Option<crate::timestamp::Timestamp> = None;
+                let mut field_44: Option<bool> = None;
+                let mut field_45: Option<i64> = None;
+                let mut field_46: Option<Vec<crate::guild::GuildMember>> = None;
+                let mut field_47: Option<Vec<crate::gateway::Presence>> = None;
+                let mut field_48: Option<Vec<crate::guild::SoundboardSound>> = None;
+                let mut field_49: Option<Vec<crate::channel::StageInstance>> = None;
+                let mut field_50: Option<Vec<crate::channel::Thread>> = None;
+                let mut field_51: Option<bool> = None;
+                let mut field_52: Option<Vec<crate::voice::VoiceState>> = None;
+                let mut extra = crate::de::Extra::default();
+                while let Some(key) = map
+                    .next_key_seed(crate::de::Key(field, &mut extra))?
+                {
+                    match key {
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        1u16 => field_1 = Some(map.next_value()?),
+                        2u16 => {
+                            field_2 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
+                                >()?;
+                        }
+                        3u16 => {
+                            field_3 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        4u16 => field_4 = Some(map.next_value()?),
+                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
+                        6u16 => {
+                            field_6 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        7u16 => field_7 = Some(map.next_value()?),
+                        8u16 => field_8 = Some(map.next_value()?),
+                        9u16 => field_9 = Some(map.next_value()?),
+                        10u16 => field_10 = map.next_value::<Option<crate::str::Str>>()?,
+                        11u16 => {
+                            field_11 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        12u16 => field_12 = Some(map.next_value()?),
+                        13u16 => {
+                            field_13 = map
+                                .next_value::<Option<crate::guild::GuildIncidentsData>>()?;
+                        }
+                        14u16 => field_14 = Some(map.next_value()?),
+                        15u16 => field_15 = map.next_value::<Option<i64>>()?,
+                        16u16 => field_16 = Some(map.next_value()?),
+                        17u16 => field_17 = Some(map.next_value()?),
+                        18u16 => field_18 = Some(map.next_value()?),
+                        19u16 => field_19 = Some(map.next_value()?),
+                        20u16 => field_20 = Some(map.next_value()?),
+                        21u16 => field_21 = Some(map.next_value()?),
+                        22u16 => field_22 = Some(map.next_value()?),
+                        23u16 => field_23 = Some(map.next_value()?),
+                        24u16 => field_24 = Some(map.next_value()?),
+                        25u16 => {
+                            field_25 = map
+                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
+                        }
+                        26u16 => field_26 = Some(map.next_value()?),
+                        27u16 => field_27 = Some(map.next_value()?),
+                        28u16 => {
+                            field_28 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        29u16 => field_29 = Some(map.next_value()?),
+                        30u16 => field_30 = Some(map.next_value()?),
+                        31u16 => {
+                            field_31 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        32u16 => {
+                            field_32 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        33u16 => {
+                            field_33 = map
+                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
+                        }
+                        34u16 => field_34 = Some(map.next_value()?),
+                        35u16 => field_35 = Some(map.next_value()?),
+                        36u16 => {
+                            field_36 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        37u16 => field_37 = map.next_value::<Option<crate::str::Str>>()?,
+                        38u16 => field_38 = Some(map.next_value()?),
+                        39u16 => {
+                            field_39 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
+                                >()?;
+                        }
+                        40u16 => field_40 = Some(map.next_value()?),
+                        41u16 => field_41 = Some(map.next_value()?),
+                        42u16 => field_42 = Some(map.next_value()?),
+                        43u16 => field_43 = Some(map.next_value()?),
+                        44u16 => field_44 = Some(map.next_value()?),
+                        45u16 => field_45 = Some(map.next_value()?),
+                        46u16 => field_46 = Some(map.next_value()?),
+                        47u16 => field_47 = Some(map.next_value()?),
+                        48u16 => field_48 = Some(map.next_value()?),
+                        49u16 => field_49 = Some(map.next_value()?),
+                        50u16 => field_50 = Some(map.next_value()?),
+                        51u16 => field_51 = map.next_value::<Option<bool>>()?,
+                        52u16 => field_52 = Some(map.next_value()?),
+                        _ => extra.value(&mut map)?,
+                    }
+                }
+                Ok(AvailableGuild {
+                    afk_channel_id: field_0,
+                    afk_timeout: field_1
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "afk_timeout",
+                        ))?,
+                    application_id: field_2,
+                    banner: field_3,
+                    default_message_notifications: field_4
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "default_message_notifications",
+                        ))?,
+                    description: field_5,
+                    discovery_splash: field_6,
+                    emojis: field_7.unwrap_or_default(),
+                    explicit_content_filter: field_8
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "explicit_content_filter",
+                        ))?,
+                    features: field_9.unwrap_or_default(),
+                    home_header: field_10,
+                    icon: field_11,
+                    id: field_12
+                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
+                    incidents_data: field_13,
+                    max_members: field_14.unwrap_or_default(),
+                    max_presences: field_15,
+                    max_stage_video_channel_users: field_16.unwrap_or_default(),
+                    max_video_channel_users: field_17.unwrap_or_default(),
+                    mfa_level: field_18
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "mfa_level",
+                        ))?,
+                    name: field_19.unwrap_or_default(),
+                    nsfw: field_20.unwrap_or_default(),
+                    nsfw_level: field_21
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "nsfw_level",
+                        ))?,
+                    owner_id: field_22
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "owner_id",
+                        ))?,
+                    preferred_locale: field_23
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "preferred_locale",
+                        ))?,
+                    premium_progress_bar_enabled: field_24.unwrap_or_default(),
+                    premium_progress_bar_enabled_user_updated_at: field_25,
+                    premium_subscription_count: field_26.unwrap_or_default(),
+                    premium_tier: field_27
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "premium_tier",
+                        ))?,
+                    public_updates_channel_id: field_28,
+                    region: field_29.unwrap_or_default(),
+                    roles: field_30.unwrap_or_default(),
+                    rules_channel_id: field_31,
+                    safety_alerts_channel_id: field_32,
+                    splash: field_33,
+                    stickers: field_34.unwrap_or_default(),
+                    system_channel_flags: field_35.unwrap_or_default(),
+                    system_channel_id: field_36,
+                    vanity_url_code: field_37,
+                    verification_level: field_38
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "verification_level",
+                        ))?,
+                    widget_channel_id: field_39,
+                    widget_enabled: field_40.unwrap_or_default(),
+                    channels: field_41.unwrap_or_default(),
+                    guild_scheduled_events: field_42.unwrap_or_default(),
+                    joined_at: field_43
+                        .ok_or_else(|| serde_core::de::Error::missing_field(
+                            "joined_at",
+                        ))?,
+                    large: field_44.unwrap_or_default(),
+                    member_count: field_45.unwrap_or_default(),
+                    members: field_46.unwrap_or_default(),
+                    presences: field_47.unwrap_or_default(),
+                    soundboard_sounds: field_48.unwrap_or_default(),
+                    stage_instances: field_49.unwrap_or_default(),
+                    threads: field_50.unwrap_or_default(),
+                    unavailable: field_51,
+                    voice_states: field_52.unwrap_or_default(),
+                    extra: extra.finish(),
+                })
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
 /// Discord's `ChannelInfo` object.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -2392,598 +2984,6 @@ impl<'de> serde_core::Deserialize<'de> for GuildBanEvent {
                         ))?,
                     user: field_1
                         .ok_or_else(|| serde_core::de::Error::missing_field("user"))?,
-                    extra: extra.finish(),
-                })
-            }
-        }
-        deserializer.deserialize_map(Visitor)
-    }
-}
-/// Discord's `GuildCreate` object.
-#[derive(Clone, Debug, PartialEq)]
-#[non_exhaustive]
-pub struct GuildCreate {
-    /// The `afk_channel_id` field.
-    pub afk_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `afk_timeout` field.
-    pub afk_timeout: crate::guild::AfkTimeout,
-    /// The `application_id` field.
-    pub application_id: Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-    /// The `banner` field.
-    pub banner: Option<crate::image_hash::ImageHash>,
-    /// The `default_message_notifications` field.
-    pub default_message_notifications: crate::user::UserNotificationSettings,
-    /// The `description` field.
-    pub description: Option<crate::str::Str>,
-    /// The `discovery_splash` field.
-    pub discovery_splash: Option<crate::image_hash::ImageHash>,
-    /// The `emojis` field.
-    pub emojis: Vec<crate::guild::Emoji>,
-    /// The `explicit_content_filter` field.
-    pub explicit_content_filter: crate::guild::GuildExplicitContentFilterType,
-    /// The `features` field.
-    pub features: Vec<crate::guild::GuildFeature>,
-    /// The `home_header` field.
-    pub home_header: Option<crate::str::Str>,
-    /// The `icon` field.
-    pub icon: Option<crate::image_hash::ImageHash>,
-    /// The `id` field.
-    pub id: crate::id::Id<crate::id::marker::GuildMarker>,
-    /// The `incidents_data` field.
-    pub incidents_data: Option<crate::guild::GuildIncidentsData>,
-    /// The `max_members` field.
-    pub max_members: i64,
-    /// The `max_presences` field.
-    pub max_presences: Option<i64>,
-    /// The `max_stage_video_channel_users` field.
-    pub max_stage_video_channel_users: i64,
-    /// The `max_video_channel_users` field.
-    pub max_video_channel_users: i64,
-    /// The `mfa_level` field.
-    pub mfa_level: crate::guild::GuildMfaLevel,
-    /// The `name` field.
-    pub name: crate::str::Str,
-    /// The `nsfw` field.
-    pub nsfw: bool,
-    /// The `nsfw_level` field.
-    pub nsfw_level: crate::guild::GuildNsfwLevel,
-    /// The `owner_id` field.
-    pub owner_id: crate::id::Id<crate::id::marker::UserMarker>,
-    /// The `preferred_locale` field.
-    pub preferred_locale: crate::user::Locale,
-    /// The `premium_progress_bar_enabled` field.
-    pub premium_progress_bar_enabled: bool,
-    /// The `premium_progress_bar_enabled_user_updated_at` field.
-    pub premium_progress_bar_enabled_user_updated_at: Option<
-        crate::timestamp::Timestamp,
-    >,
-    /// The `premium_subscription_count` field.
-    pub premium_subscription_count: i64,
-    /// The `premium_tier` field.
-    pub premium_tier: crate::user::PremiumGuildTier,
-    /// The `public_updates_channel_id` field.
-    pub public_updates_channel_id: Option<
-        crate::id::Id<crate::id::marker::ChannelMarker>,
-    >,
-    /// The `region` field.
-    pub region: crate::str::Str,
-    /// The `roles` field.
-    pub roles: Vec<crate::guild::GuildRole>,
-    /// The `rules_channel_id` field.
-    pub rules_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `safety_alerts_channel_id` field.
-    pub safety_alerts_channel_id: Option<
-        crate::id::Id<crate::id::marker::ChannelMarker>,
-    >,
-    /// The `splash` field.
-    pub splash: Option<crate::image_hash::ImageHash>,
-    /// The `stickers` field.
-    pub stickers: Vec<crate::guild::GuildSticker>,
-    /// The `system_channel_flags` field.
-    pub system_channel_flags: i64,
-    /// The `system_channel_id` field.
-    pub system_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `vanity_url_code` field.
-    pub vanity_url_code: Option<crate::str::Str>,
-    /// The `verification_level` field.
-    pub verification_level: crate::guild::VerificationLevel,
-    /// The `widget_channel_id` field.
-    pub widget_channel_id: Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-    /// The `widget_enabled` field.
-    pub widget_enabled: bool,
-    /// The `channels` field.
-    pub channels: Vec<crate::channel::Channel>,
-    /// The `guild_scheduled_events` field.
-    pub guild_scheduled_events: Vec<crate::scheduled_event::AnyScheduledEvent>,
-    /// The `joined_at` field.
-    pub joined_at: crate::timestamp::Timestamp,
-    /// The `large` field.
-    pub large: bool,
-    /// The `member_count` field.
-    pub member_count: i64,
-    /// The `members` field.
-    pub members: Vec<crate::guild::GuildMember>,
-    /// The `presences` field.
-    pub presences: Vec<crate::gateway::Presence>,
-    /// The `soundboard_sounds` field.
-    pub soundboard_sounds: Vec<crate::guild::SoundboardSound>,
-    /// The `stage_instances` field.
-    pub stage_instances: Vec<crate::channel::StageInstance>,
-    /// The `threads` field.
-    pub threads: Vec<crate::channel::Thread>,
-    /// The `unavailable` field.
-    pub unavailable: Option<bool>,
-    /// The `voice_states` field.
-    pub voice_states: Vec<crate::voice::VoiceState>,
-    /// Keys Discord sent that this version of RDA has no field for, in
-    /// arrival order. Filled only with the `retain-unknown` feature of
-    /// `rda-model` and when at least one such key arrived; `None`
-    /// otherwise. Serializing writes these keys back after the known fields.
-    pub extra: Option<Box<crate::raw::RawObject>>,
-}
-impl serde_core::Serialize for GuildCreate {
-    fn serialize<S: serde_core::Serializer>(
-        &self,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeMap as _;
-        let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.afk_channel_id {
-            state.serialize_entry("afk_channel_id", value)?;
-        }
-        state.serialize_entry("afk_timeout", &self.afk_timeout)?;
-        if let Some(value) = &self.application_id {
-            state.serialize_entry("application_id", value)?;
-        }
-        if let Some(value) = &self.banner {
-            state.serialize_entry("banner", value)?;
-        }
-        state
-            .serialize_entry(
-                "default_message_notifications",
-                &self.default_message_notifications,
-            )?;
-        if let Some(value) = &self.description {
-            state.serialize_entry("description", value)?;
-        }
-        if let Some(value) = &self.discovery_splash {
-            state.serialize_entry("discovery_splash", value)?;
-        }
-        state.serialize_entry("emojis", &self.emojis)?;
-        state.serialize_entry("explicit_content_filter", &self.explicit_content_filter)?;
-        state.serialize_entry("features", &self.features)?;
-        if let Some(value) = &self.home_header {
-            state.serialize_entry("home_header", value)?;
-        }
-        if let Some(value) = &self.icon {
-            state.serialize_entry("icon", value)?;
-        }
-        state.serialize_entry("id", &self.id)?;
-        if let Some(value) = &self.incidents_data {
-            state.serialize_entry("incidents_data", value)?;
-        }
-        state.serialize_entry("max_members", &self.max_members)?;
-        if let Some(value) = &self.max_presences {
-            state.serialize_entry("max_presences", value)?;
-        }
-        state
-            .serialize_entry(
-                "max_stage_video_channel_users",
-                &self.max_stage_video_channel_users,
-            )?;
-        state.serialize_entry("max_video_channel_users", &self.max_video_channel_users)?;
-        state.serialize_entry("mfa_level", &self.mfa_level)?;
-        state.serialize_entry("name", &self.name)?;
-        state.serialize_entry("nsfw", &self.nsfw)?;
-        state.serialize_entry("nsfw_level", &self.nsfw_level)?;
-        state.serialize_entry("owner_id", &self.owner_id)?;
-        state.serialize_entry("preferred_locale", &self.preferred_locale)?;
-        state
-            .serialize_entry(
-                "premium_progress_bar_enabled",
-                &self.premium_progress_bar_enabled,
-            )?;
-        if let Some(value) = &self.premium_progress_bar_enabled_user_updated_at {
-            state
-                .serialize_entry("premium_progress_bar_enabled_user_updated_at", value)?;
-        }
-        state
-            .serialize_entry(
-                "premium_subscription_count",
-                &self.premium_subscription_count,
-            )?;
-        state.serialize_entry("premium_tier", &self.premium_tier)?;
-        if let Some(value) = &self.public_updates_channel_id {
-            state.serialize_entry("public_updates_channel_id", value)?;
-        }
-        state.serialize_entry("region", &self.region)?;
-        state.serialize_entry("roles", &self.roles)?;
-        if let Some(value) = &self.rules_channel_id {
-            state.serialize_entry("rules_channel_id", value)?;
-        }
-        if let Some(value) = &self.safety_alerts_channel_id {
-            state.serialize_entry("safety_alerts_channel_id", value)?;
-        }
-        if let Some(value) = &self.splash {
-            state.serialize_entry("splash", value)?;
-        }
-        state.serialize_entry("stickers", &self.stickers)?;
-        state.serialize_entry("system_channel_flags", &self.system_channel_flags)?;
-        if let Some(value) = &self.system_channel_id {
-            state.serialize_entry("system_channel_id", value)?;
-        }
-        if let Some(value) = &self.vanity_url_code {
-            state.serialize_entry("vanity_url_code", value)?;
-        }
-        state.serialize_entry("verification_level", &self.verification_level)?;
-        if let Some(value) = &self.widget_channel_id {
-            state.serialize_entry("widget_channel_id", value)?;
-        }
-        state.serialize_entry("widget_enabled", &self.widget_enabled)?;
-        state.serialize_entry("channels", &self.channels)?;
-        state.serialize_entry("guild_scheduled_events", &self.guild_scheduled_events)?;
-        state.serialize_entry("joined_at", &self.joined_at)?;
-        state.serialize_entry("large", &self.large)?;
-        state.serialize_entry("member_count", &self.member_count)?;
-        state.serialize_entry("members", &self.members)?;
-        state.serialize_entry("presences", &self.presences)?;
-        state.serialize_entry("soundboard_sounds", &self.soundboard_sounds)?;
-        state.serialize_entry("stage_instances", &self.stage_instances)?;
-        state.serialize_entry("threads", &self.threads)?;
-        if let Some(value) = &self.unavailable {
-            state.serialize_entry("unavailable", value)?;
-        }
-        state.serialize_entry("voice_states", &self.voice_states)?;
-        if let Some(extra) = &self.extra {
-            for (key, value) in extra.iter() {
-                state.serialize_entry(key, value)?;
-            }
-        }
-        state.end()
-    }
-}
-impl<'de> serde_core::Deserialize<'de> for GuildCreate {
-    fn deserialize<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Self, D::Error> {
-        fn field(key: &str) -> u16 {
-            match key {
-                "afk_channel_id" => 0u16,
-                "afk_timeout" => 1u16,
-                "application_id" => 2u16,
-                "banner" => 3u16,
-                "default_message_notifications" => 4u16,
-                "description" => 5u16,
-                "discovery_splash" => 6u16,
-                "emojis" => 7u16,
-                "explicit_content_filter" => 8u16,
-                "features" => 9u16,
-                "home_header" => 10u16,
-                "icon" => 11u16,
-                "id" => 12u16,
-                "incidents_data" => 13u16,
-                "max_members" => 14u16,
-                "max_presences" => 15u16,
-                "max_stage_video_channel_users" => 16u16,
-                "max_video_channel_users" => 17u16,
-                "mfa_level" => 18u16,
-                "name" => 19u16,
-                "nsfw" => 20u16,
-                "nsfw_level" => 21u16,
-                "owner_id" => 22u16,
-                "preferred_locale" => 23u16,
-                "premium_progress_bar_enabled" => 24u16,
-                "premium_progress_bar_enabled_user_updated_at" => 25u16,
-                "premium_subscription_count" => 26u16,
-                "premium_tier" => 27u16,
-                "public_updates_channel_id" => 28u16,
-                "region" => 29u16,
-                "roles" => 30u16,
-                "rules_channel_id" => 31u16,
-                "safety_alerts_channel_id" => 32u16,
-                "splash" => 33u16,
-                "stickers" => 34u16,
-                "system_channel_flags" => 35u16,
-                "system_channel_id" => 36u16,
-                "vanity_url_code" => 37u16,
-                "verification_level" => 38u16,
-                "widget_channel_id" => 39u16,
-                "widget_enabled" => 40u16,
-                "channels" => 41u16,
-                "guild_scheduled_events" => 42u16,
-                "joined_at" => 43u16,
-                "large" => 44u16,
-                "member_count" => 45u16,
-                "members" => 46u16,
-                "presences" => 47u16,
-                "soundboard_sounds" => 48u16,
-                "stage_instances" => 49u16,
-                "threads" => 50u16,
-                "unavailable" => 51u16,
-                "voice_states" => 52u16,
-                _ => crate::de::OTHER_FIELD,
-            }
-        }
-        struct Visitor;
-        impl<'de> serde_core::de::Visitor<'de> for Visitor {
-            type Value = GuildCreate;
-            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.write_str("a Discord GuildCreate object")
-            }
-            fn visit_map<A: serde_core::de::MapAccess<'de>>(
-                self,
-                mut map: A,
-            ) -> Result<GuildCreate, A::Error> {
-                let mut field_0: Option<
-                    crate::id::Id<crate::id::marker::ChannelMarker>,
-                > = None;
-                let mut field_1: Option<crate::guild::AfkTimeout> = None;
-                let mut field_2: Option<
-                    crate::id::Id<crate::id::marker::ApplicationMarker>,
-                > = None;
-                let mut field_3: Option<crate::image_hash::ImageHash> = None;
-                let mut field_4: Option<crate::user::UserNotificationSettings> = None;
-                let mut field_5: Option<crate::str::Str> = None;
-                let mut field_6: Option<crate::image_hash::ImageHash> = None;
-                let mut field_7: Option<Vec<crate::guild::Emoji>> = None;
-                let mut field_8: Option<crate::guild::GuildExplicitContentFilterType> = None;
-                let mut field_9: Option<Vec<crate::guild::GuildFeature>> = None;
-                let mut field_10: Option<crate::str::Str> = None;
-                let mut field_11: Option<crate::image_hash::ImageHash> = None;
-                let mut field_12: Option<
-                    crate::id::Id<crate::id::marker::GuildMarker>,
-                > = None;
-                let mut field_13: Option<crate::guild::GuildIncidentsData> = None;
-                let mut field_14: Option<i64> = None;
-                let mut field_15: Option<i64> = None;
-                let mut field_16: Option<i64> = None;
-                let mut field_17: Option<i64> = None;
-                let mut field_18: Option<crate::guild::GuildMfaLevel> = None;
-                let mut field_19: Option<crate::str::Str> = None;
-                let mut field_20: Option<bool> = None;
-                let mut field_21: Option<crate::guild::GuildNsfwLevel> = None;
-                let mut field_22: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
-                let mut field_23: Option<crate::user::Locale> = None;
-                let mut field_24: Option<bool> = None;
-                let mut field_25: Option<crate::timestamp::Timestamp> = None;
-                let mut field_26: Option<i64> = None;
-                let mut field_27: Option<crate::user::PremiumGuildTier> = None;
-                let mut field_28: Option<
-                    crate::id::Id<crate::id::marker::ChannelMarker>,
-                > = None;
-                let mut field_29: Option<crate::str::Str> = None;
-                let mut field_30: Option<Vec<crate::guild::GuildRole>> = None;
-                let mut field_31: Option<
-                    crate::id::Id<crate::id::marker::ChannelMarker>,
-                > = None;
-                let mut field_32: Option<
-                    crate::id::Id<crate::id::marker::ChannelMarker>,
-                > = None;
-                let mut field_33: Option<crate::image_hash::ImageHash> = None;
-                let mut field_34: Option<Vec<crate::guild::GuildSticker>> = None;
-                let mut field_35: Option<i64> = None;
-                let mut field_36: Option<
-                    crate::id::Id<crate::id::marker::ChannelMarker>,
-                > = None;
-                let mut field_37: Option<crate::str::Str> = None;
-                let mut field_38: Option<crate::guild::VerificationLevel> = None;
-                let mut field_39: Option<
-                    crate::id::Id<crate::id::marker::ChannelMarker>,
-                > = None;
-                let mut field_40: Option<bool> = None;
-                let mut field_41: Option<Vec<crate::channel::Channel>> = None;
-                let mut field_42: Option<
-                    Vec<crate::scheduled_event::AnyScheduledEvent>,
-                > = None;
-                let mut field_43: Option<crate::timestamp::Timestamp> = None;
-                let mut field_44: Option<bool> = None;
-                let mut field_45: Option<i64> = None;
-                let mut field_46: Option<Vec<crate::guild::GuildMember>> = None;
-                let mut field_47: Option<Vec<crate::gateway::Presence>> = None;
-                let mut field_48: Option<Vec<crate::guild::SoundboardSound>> = None;
-                let mut field_49: Option<Vec<crate::channel::StageInstance>> = None;
-                let mut field_50: Option<Vec<crate::channel::Thread>> = None;
-                let mut field_51: Option<bool> = None;
-                let mut field_52: Option<Vec<crate::voice::VoiceState>> = None;
-                let mut extra = crate::de::Extra::default();
-                while let Some(key) = map
-                    .next_key_seed(crate::de::Key(field, &mut extra))?
-                {
-                    match key {
-                        0u16 => {
-                            field_0 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-                                >()?;
-                        }
-                        1u16 => field_1 = Some(map.next_value()?),
-                        2u16 => {
-                            field_2 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ApplicationMarker>>,
-                                >()?;
-                        }
-                        3u16 => {
-                            field_3 = map
-                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
-                        }
-                        4u16 => field_4 = Some(map.next_value()?),
-                        5u16 => field_5 = map.next_value::<Option<crate::str::Str>>()?,
-                        6u16 => {
-                            field_6 = map
-                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
-                        }
-                        7u16 => field_7 = Some(map.next_value()?),
-                        8u16 => field_8 = Some(map.next_value()?),
-                        9u16 => field_9 = Some(map.next_value()?),
-                        10u16 => field_10 = map.next_value::<Option<crate::str::Str>>()?,
-                        11u16 => {
-                            field_11 = map
-                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
-                        }
-                        12u16 => field_12 = Some(map.next_value()?),
-                        13u16 => {
-                            field_13 = map
-                                .next_value::<Option<crate::guild::GuildIncidentsData>>()?;
-                        }
-                        14u16 => field_14 = Some(map.next_value()?),
-                        15u16 => field_15 = map.next_value::<Option<i64>>()?,
-                        16u16 => field_16 = Some(map.next_value()?),
-                        17u16 => field_17 = Some(map.next_value()?),
-                        18u16 => field_18 = Some(map.next_value()?),
-                        19u16 => field_19 = Some(map.next_value()?),
-                        20u16 => field_20 = Some(map.next_value()?),
-                        21u16 => field_21 = Some(map.next_value()?),
-                        22u16 => field_22 = Some(map.next_value()?),
-                        23u16 => field_23 = Some(map.next_value()?),
-                        24u16 => field_24 = Some(map.next_value()?),
-                        25u16 => {
-                            field_25 = map
-                                .next_value::<Option<crate::timestamp::Timestamp>>()?;
-                        }
-                        26u16 => field_26 = Some(map.next_value()?),
-                        27u16 => field_27 = Some(map.next_value()?),
-                        28u16 => {
-                            field_28 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-                                >()?;
-                        }
-                        29u16 => field_29 = Some(map.next_value()?),
-                        30u16 => field_30 = Some(map.next_value()?),
-                        31u16 => {
-                            field_31 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-                                >()?;
-                        }
-                        32u16 => {
-                            field_32 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-                                >()?;
-                        }
-                        33u16 => {
-                            field_33 = map
-                                .next_value::<Option<crate::image_hash::ImageHash>>()?;
-                        }
-                        34u16 => field_34 = Some(map.next_value()?),
-                        35u16 => field_35 = Some(map.next_value()?),
-                        36u16 => {
-                            field_36 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-                                >()?;
-                        }
-                        37u16 => field_37 = map.next_value::<Option<crate::str::Str>>()?,
-                        38u16 => field_38 = Some(map.next_value()?),
-                        39u16 => {
-                            field_39 = map
-                                .next_value::<
-                                    Option<crate::id::Id<crate::id::marker::ChannelMarker>>,
-                                >()?;
-                        }
-                        40u16 => field_40 = Some(map.next_value()?),
-                        41u16 => field_41 = Some(map.next_value()?),
-                        42u16 => field_42 = Some(map.next_value()?),
-                        43u16 => field_43 = Some(map.next_value()?),
-                        44u16 => field_44 = Some(map.next_value()?),
-                        45u16 => field_45 = Some(map.next_value()?),
-                        46u16 => field_46 = Some(map.next_value()?),
-                        47u16 => field_47 = Some(map.next_value()?),
-                        48u16 => field_48 = Some(map.next_value()?),
-                        49u16 => field_49 = Some(map.next_value()?),
-                        50u16 => field_50 = Some(map.next_value()?),
-                        51u16 => field_51 = map.next_value::<Option<bool>>()?,
-                        52u16 => field_52 = Some(map.next_value()?),
-                        _ => extra.value(&mut map)?,
-                    }
-                }
-                Ok(GuildCreate {
-                    afk_channel_id: field_0,
-                    afk_timeout: field_1
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "afk_timeout",
-                        ))?,
-                    application_id: field_2,
-                    banner: field_3,
-                    default_message_notifications: field_4
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "default_message_notifications",
-                        ))?,
-                    description: field_5,
-                    discovery_splash: field_6,
-                    emojis: field_7.unwrap_or_default(),
-                    explicit_content_filter: field_8
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "explicit_content_filter",
-                        ))?,
-                    features: field_9.unwrap_or_default(),
-                    home_header: field_10,
-                    icon: field_11,
-                    id: field_12
-                        .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                    incidents_data: field_13,
-                    max_members: field_14.unwrap_or_default(),
-                    max_presences: field_15,
-                    max_stage_video_channel_users: field_16.unwrap_or_default(),
-                    max_video_channel_users: field_17.unwrap_or_default(),
-                    mfa_level: field_18
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "mfa_level",
-                        ))?,
-                    name: field_19.unwrap_or_default(),
-                    nsfw: field_20.unwrap_or_default(),
-                    nsfw_level: field_21
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "nsfw_level",
-                        ))?,
-                    owner_id: field_22
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "owner_id",
-                        ))?,
-                    preferred_locale: field_23
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "preferred_locale",
-                        ))?,
-                    premium_progress_bar_enabled: field_24.unwrap_or_default(),
-                    premium_progress_bar_enabled_user_updated_at: field_25,
-                    premium_subscription_count: field_26.unwrap_or_default(),
-                    premium_tier: field_27
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "premium_tier",
-                        ))?,
-                    public_updates_channel_id: field_28,
-                    region: field_29.unwrap_or_default(),
-                    roles: field_30.unwrap_or_default(),
-                    rules_channel_id: field_31,
-                    safety_alerts_channel_id: field_32,
-                    splash: field_33,
-                    stickers: field_34.unwrap_or_default(),
-                    system_channel_flags: field_35.unwrap_or_default(),
-                    system_channel_id: field_36,
-                    vanity_url_code: field_37,
-                    verification_level: field_38
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "verification_level",
-                        ))?,
-                    widget_channel_id: field_39,
-                    widget_enabled: field_40.unwrap_or_default(),
-                    channels: field_41.unwrap_or_default(),
-                    guild_scheduled_events: field_42.unwrap_or_default(),
-                    joined_at: field_43
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "joined_at",
-                        ))?,
-                    large: field_44.unwrap_or_default(),
-                    member_count: field_45.unwrap_or_default(),
-                    members: field_46.unwrap_or_default(),
-                    presences: field_47.unwrap_or_default(),
-                    soundboard_sounds: field_48.unwrap_or_default(),
-                    stage_instances: field_49.unwrap_or_default(),
-                    threads: field_50.unwrap_or_default(),
-                    unavailable: field_51,
-                    voice_states: field_52.unwrap_or_default(),
                     extra: extra.finish(),
                 })
             }

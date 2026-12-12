@@ -158,6 +158,74 @@ pub(crate) fn parse<T: serde_core::de::DeserializeOwned>(
     }
 }
 
+/// Parses with a seed instead of a plain `Deserialize` impl, for payloads
+/// whose parsing needs context ([`parse_in_context`]).
+pub(crate) fn parse_seed<'x, S: serde_core::de::DeserializeSeed<'x>>(
+    json: &'x mut [u8],
+    target: &'static str,
+    seed: S,
+) -> Result<S::Value, JsonError> {
+    let error = |message: String| JsonError {
+        target,
+        message: Str::from(message),
+    };
+    #[cfg(feature = "json-sonic")]
+    {
+        let mut deserializer = sonic_rs::Deserializer::from_slice(json);
+        let value = seed
+            .deserialize(&mut deserializer)
+            .map_err(|e| error(e.to_string()))?;
+        deserializer.end().map_err(|e| error(e.to_string()))?;
+        Ok(value)
+    }
+    #[cfg(all(feature = "json-simd", not(feature = "json-sonic")))]
+    {
+        let mut deserializer =
+            simd_json::Deserializer::from_slice(json).map_err(|e| error(e.to_string()))?;
+        seed.deserialize(&mut deserializer)
+            .map_err(|e| error(e.to_string()))
+    }
+    #[cfg(not(any(feature = "json-simd", feature = "json-sonic")))]
+    {
+        let mut deserializer = serde_json::Deserializer::from_slice(json);
+        let value = seed
+            .deserialize(&mut deserializer)
+            .map_err(|e| error(e.to_string()))?;
+        deserializer.end().map_err(|e| error(e.to_string()))?;
+        Ok(value)
+    }
+}
+
+/// Parses a payload whose nested objects in `fields` lack `key`, filling it
+/// from the payload's own top-level `from` field (a snowflake string). When
+/// `from` is missing the payload is parsed as it is.
+pub(crate) fn parse_in_context<T: serde_core::de::DeserializeOwned>(
+    json: &mut [u8],
+    target: &'static str,
+    from: &str,
+    key: &str,
+    fields: &[&str],
+) -> Result<T, JsonError> {
+    // Copied out first: the parse may change the buffer.
+    let [parent] = crate::fill::top_level(json, [from]);
+    let Some(value) = parent.and_then(crate::fill::plain_string).map(Str::new) else {
+        return parse(json, target);
+    };
+    let fill = crate::fill::Fill {
+        fields,
+        key,
+        value: &value,
+    };
+    parse_seed(
+        json,
+        target,
+        crate::fill::ContextSeed::<T> {
+            fill,
+            target: std::marker::PhantomData,
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

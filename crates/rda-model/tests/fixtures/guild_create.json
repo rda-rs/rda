@@ -1,0 +1,67 @@
+{
+  "channels": [
+    {"id": "41771983423143937", "type": 0, "name": "general", "position": 0, "flags": 0,
+     "permission_overwrites": [], "nsfw": false, "parent_id": null, "topic": null,
+     "rate_limit_per_user": 0, "last_message_id": null},
+    {"id": "41771983423143938", "type": 2, "name": "Voice", "position": 1, "flags": 0,
+     "permission_overwrites": [], "bitrate": 64000, "user_limit": 0, "parent_id": null,
+     "rtc_region": null, "nsfw": false, "rate_limit_per_user": 0, "last_message_id": null}
+  ],
+  "threads": [
+    {"id": "41771983423143939", "type": 11, "name": "a thread", "parent_id": "41771983423143937",
+     "owner_id": "80351110224678912", "message_count": 1, "member_count": 1, "flags": 0,
+     "rate_limit_per_user": 0, "last_message_id": null, "total_message_sent": 1,
+     "thread_metadata": {"archived": false, "auto_archive_duration": 1440,
+                         "archive_timestamp": "2026-01-02T03:04:05.678+00:00", "locked": false}}
+  ],
+  "voice_states": [
+    {"channel_id": "41771983423143938", "user_id": "80351110224678912", "session_id": "abc",
+     "deaf": false, "mute": false, "self_deaf": false, "self_mute": true, "self_video": false,
+     "suppress": false, "request_to_speak_timestamp": null}
+  ],
+  "presences": [
+    {"user": {"id": "80351110224678912"}, "status": "online",
+     "activities": [{"name": "Custom Status", "type": 4, "created_at": 1700000000000, "state": "hi"}],
+     "client_status": {"desktop": "online"}}
+  ],
+  "members": [
+    {"user": {"id": "80351110224678912", "username": "nelly", "discriminator": "0", "avatar": null, "global_name": null},
+     "roles": [], "joined_at": "2026-01-02T03:04:05.678+00:00", "deaf": false, "mute": false, "flags": 0}
+  ],
+  "stage_instances": [],
+  "guild_scheduled_events": [],
+  "soundboard_sounds": [],
+  "joined_at": "2026-01-02T03:04:05.678+00:00",
+  "large": false,
+  "member_count": 1,
+  "id": "197038439483310086",
+  "name": "Discord Testers",
+  "icon": null,
+  "splash": null,
+  "discovery_splash": null,
+  "owner_id": "80351110224678912",
+  "afk_channel_id": null,
+  "afk_timeout": 300,
+  "verification_level": 1,
+  "default_message_notifications": 1,
+  "explicit_content_filter": 2,
+  "roles": [],
+  "emojis": [],
+  "stickers": [],
+  "features": ["COMMUNITY"],
+  "mfa_level": 0,
+  "application_id": null,
+  "system_channel_id": null,
+  "system_channel_flags": 0,
+  "rules_channel_id": null,
+  "vanity_url_code": null,
+  "description": null,
+  "banner": null,
+  "premium_tier": 0,
+  "premium_subscription_count": 0,
+  "preferred_locale": "en-US",
+  "public_updates_channel_id": null,
+  "nsfw_level": 0,
+  "premium_progress_bar_enabled": false,
+  "safety_alerts_channel_id": null
+}

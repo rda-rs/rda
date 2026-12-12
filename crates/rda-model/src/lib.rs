@@ -27,6 +27,7 @@
 //! Bot authors normally reach these types through the `rda` crate.
 
 mod de;
+mod fill;
 #[rustfmt::skip]
 mod generated;
 

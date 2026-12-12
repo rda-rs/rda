@@ -771,7 +771,7 @@ impl DispatchEvent {
                 }
                 EventKind::GuildCreate => {
                     Self::GuildCreate(
-                        Box::new(crate::json::parse(data, "GUILD_CREATE")?),
+                        Box::new(crate::gateway::GuildCreate::from_dispatch(data)?),
                     )
                 }
                 EventKind::GuildDelete => {
@@ -1045,7 +1045,15 @@ impl DispatchEvent {
                 }
                 EventKind::ThreadListSync => {
                     Self::ThreadListSync(
-                        Box::new(crate::json::parse(data, "THREAD_LIST_SYNC")?),
+                        Box::new(
+                            crate::json::parse_in_context(
+                                data,
+                                "THREAD_LIST_SYNC",
+                                "guild_id",
+                                "guild_id",
+                                &["threads"],
+                            )?,
+                        ),
                     )
                 }
                 EventKind::ThreadMembersUpdate => {
@@ -1356,7 +1364,7 @@ impl DispatchEvent {
             Self::GuildBanRemove(payload) => {
                 Key::GuildUser(payload.guild_id.cast(), payload.user.id.cast())
             }
-            Self::GuildCreate(payload) => Key::Guild(payload.id.cast()),
+            Self::GuildCreate(payload) => Key::Guild(payload.id().cast()),
             Self::GuildDelete(payload) => Key::Barrier(payload.id.cast()),
             Self::GuildEmojisUpdate(payload) => Key::Guild(payload.guild_id.cast()),
             Self::GuildIntegrationsUpdate(payload) => Key::Guild(payload.guild_id.cast()),

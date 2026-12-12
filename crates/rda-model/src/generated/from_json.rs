@@ -107,6 +107,11 @@ impl crate::json::FromJson for crate::gateway::AutoModerationActionExecution {
         crate::json::parse(json, "AutoModerationActionExecution")
     }
 }
+impl crate::json::FromJson for crate::gateway::AvailableGuild {
+    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        crate::json::parse(json, "AvailableGuild")
+    }
+}
 impl crate::json::FromJson for crate::gateway::ChannelInfo {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
         crate::json::parse(json, "ChannelInfo")
@@ -140,11 +145,6 @@ impl crate::json::FromJson for crate::gateway::GuildAuditLogEntryCreate {
 impl crate::json::FromJson for crate::gateway::GuildBanEvent {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
         crate::json::parse(json, "GuildBanEvent")
-    }
-}
-impl crate::json::FromJson for crate::gateway::GuildCreate {
-    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "GuildCreate")
     }
 }
 impl crate::json::FromJson for crate::gateway::GuildEmojisUpdate {

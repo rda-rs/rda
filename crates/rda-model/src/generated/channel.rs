@@ -2742,7 +2742,7 @@ impl<'de> serde_core::Deserialize<'de> for TypingIndicator {
 }
 /// One of several object shapes, told apart by the `type` field.
 ///
-/// Used by `GuildCreate.channels`, `get_channel`, `delete_channel`, `update_channel`, `list_guild_channels`, `gateway union:Channel`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
+/// Used by `AvailableGuild.channels`, `get_channel`, `delete_channel`, `update_channel`, `list_guild_channels`, `gateway union:Channel`. Shapes this version of RDA does not know parse as [`Unknown`](Self::Unknown).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]

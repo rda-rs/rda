@@ -5,7 +5,8 @@
 //! - [`Intents`] selects which groups of events a session receives;
 //!   [`EventKind::intents`] tells which intents deliver an event.
 //! - [`Key`] is the ordering key of an event ([`DispatchEvent::key`]).
-//! - The payload structs (`MessageCreate`, `GuildCreate`, ...) and the
+//! - [`GuildCreate`] (available or unavailable), the payload structs
+//!   (`MessageCreate`, `AvailableGuild`, ...) and the
 //!   connection information of `GET /gateway/bot` ([`GatewayBot`]).
 //!
 //! Most of this module is generated from Discord's OpenAPI schema and the
@@ -60,4 +61,100 @@ pub(crate) fn raw_id<M>(raw: &RawValue, key: &str) -> Option<Id<M>> {
         .parse::<u64>()
         .ok()
         .and_then(Id::new)
+}
+
+/// The list fields of `GUILD_CREATE` whose objects Discord sends without
+/// `guild_id`; RDA fills it from the guild's `id`.
+// discord: gateway-events.mdx (Guild Create: these lack guild_id).
+const GUILD_CREATE_FILLED: &[&str] = &["channels", "threads", "voice_states", "presences"];
+
+/// The payload of `GUILD_CREATE`: a guild that became available, or one that
+/// is still unavailable because of an outage.
+///
+/// An available guild comes with its whole state (channels, members, threads,
+/// voice states, ...). Its nested objects always have `guild_id` set, even
+/// where Discord leaves it out of this event.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum GuildCreate {
+    /// The guild with its state (boxed: it is large).
+    Available(Box<AvailableGuild>),
+    /// A guild Discord cannot send yet (`unavailable: true`); it stays in the
+    /// unavailable set until a later `GUILD_CREATE`.
+    Unavailable(UnavailableGuild),
+}
+
+impl GuildCreate {
+    /// The guild's ID.
+    pub fn id(&self) -> GuildId {
+        match self {
+            Self::Available(guild) => guild.id,
+            Self::Unavailable(guild) => guild.id,
+        }
+    }
+
+    /// Parses the `d` payload of a `GUILD_CREATE` without copying it: a quick
+    /// scan reads `unavailable` and the guild `id` first.
+    pub(crate) fn from_dispatch(data: &mut [u8]) -> Result<Self, crate::json::JsonError> {
+        let [unavailable] = crate::fill::top_level(data, ["unavailable"]);
+        if unavailable == Some(b"true") {
+            return crate::json::parse(data, "GUILD_CREATE").map(Self::Unavailable);
+        }
+        crate::json::parse_in_context(data, "GUILD_CREATE", "id", "guild_id", GUILD_CREATE_FILLED)
+            .map(|guild| Self::Available(Box::new(guild)))
+    }
+}
+
+impl serde_core::Serialize for GuildCreate {
+    fn serialize<S: serde_core::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Available(guild) => guild.serialize(serializer),
+            Self::Unavailable(guild) => guild.serialize(serializer),
+        }
+    }
+}
+
+/// Reads the payload through a [`RawValue`]: slower than the dispatch path,
+/// which scans the bytes, but it works with any serde format.
+impl<'de> serde_core::Deserialize<'de> for GuildCreate {
+    fn deserialize<D: serde_core::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde_core::de::Error as _;
+        let mut raw = RawValue::deserialize(deserializer)?;
+        if raw.get("unavailable") == Some(&RawValue::Bool(true)) {
+            return UnavailableGuild::deserialize(raw)
+                .map(Self::Unavailable)
+                .map_err(D::Error::custom);
+        }
+        if let RawValue::Object(entries) = &mut raw {
+            let id = entries
+                .iter()
+                .find(|(key, _)| &**key == "id")
+                .map(|(_, value)| value.clone());
+            if let Some(id) = id {
+                fill_raw(entries, &id);
+            }
+        }
+        AvailableGuild::deserialize(raw)
+            .map(|guild| Self::Available(Box::new(guild)))
+            .map_err(D::Error::custom)
+    }
+}
+
+/// Adds `guild_id` to the objects of the filled lists that lack it.
+fn fill_raw(entries: &mut [(crate::str::Str, RawValue)], id: &RawValue) {
+    for (key, value) in entries {
+        let RawValue::Array(items) = value else {
+            continue;
+        };
+        if !GUILD_CREATE_FILLED.contains(&&**key) {
+            continue;
+        }
+        for item in items {
+            if let RawValue::Object(fields) = item
+                && !fields.iter().any(|(field, _)| &**field == "guild_id")
+            {
+                fields.push(("guild_id".into(), id.clone()));
+            }
+        }
+    }
 }
