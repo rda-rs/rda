@@ -42,6 +42,7 @@ use rda_store::identify::{IdentifyQueue, MemoryIdentifyQueue};
 
 use crate::event::{Dispatcher, Event, EventErrorHandler, EventFn, Handlers};
 use crate::executor::{Executor, ExecutorConfig};
+use crate::health::{Health, HealthMonitor};
 use tokio::sync::mpsc;
 
 use crate::error::{Error, Result};
@@ -331,6 +332,7 @@ impl ClientBuilder {
             Some(cache) => router.state(Arc::clone(cache)),
             None => router,
         };
+        let health = Arc::new(HealthMonitor::new(Arc::clone(&self.clock)));
         Ok(Client {
             inner: Arc::new(Inner {
                 token: self.token,
@@ -345,6 +347,7 @@ impl ClientBuilder {
                 router: Arc::new(router),
                 intents: self.intents | self.events.intents(),
                 dev_guild: self.dev_guild,
+                health,
                 shutdown: Cancellation::new(),
                 #[cfg(feature = "cache")]
                 cache,
@@ -416,6 +419,7 @@ struct Inner {
     intents: Intents,
     dev_guild: Option<GuildId>,
     shutdown: Cancellation,
+    health: Arc<HealthMonitor>,
     #[cfg(feature = "cache")]
     cache: Option<Arc<rda_cache::Cache>>,
 }
@@ -499,6 +503,14 @@ impl Client {
         self.inner.intents
     }
 
+    /// The client's health now: its [state](crate::health::HealthState),
+    /// each shard's readiness, and the liveness and readiness answers. See
+    /// the [`health`](crate::health) module. A client that is not running
+    /// is [`Stopped`](crate::health::HealthState::Stopped).
+    pub fn health(&self) -> Health {
+        self.inner.health.snapshot()
+    }
+
     /// Stops a running client: [`run`](Self::run) returns once its shards
     /// have closed.
     pub fn shutdown(&self) {
@@ -553,6 +565,20 @@ impl Client {
         tracker: TaskTracker,
         signal: impl Future<Output = ()>,
     ) -> Result {
+        let health = &self.inner.health;
+        health.begin();
+        let result = self.serve_shards(http, tracker, signal).await;
+        health.finish(&result);
+        result
+    }
+
+    /// The body of [`serve`](Self::serve): startup, the shards, shutdown.
+    async fn serve_shards(
+        &self,
+        http: Http,
+        tracker: TaskTracker,
+        signal: impl Future<Output = ()>,
+    ) -> Result {
         let inner = &self.inner;
         let capabilities = crate::capabilities::capabilities(&http)
             .await
@@ -590,6 +616,16 @@ impl Client {
                     ExecutorConfig::default(),
                 )),
             }));
+        // The health monitor sees each event first: READY, guilds and
+        // disconnects move the shards through their readiness.
+        let executor: Option<Arc<dyn rda_gateway::dispatch::Dispatch>> = executor.map(
+            |inner_dispatch| -> Arc<dyn rda_gateway::dispatch::Dispatch> {
+                Arc::new(crate::health::Observed {
+                    monitor: Arc::clone(&inner.health),
+                    inner: inner_dispatch,
+                })
+            },
+        );
         let worker = InteractionWorker::new(
             http,
             Arc::clone(&inner.router),
@@ -611,6 +647,9 @@ impl Client {
         // Limit": the recommended shard count, and identifies allowed at
         // once per 5 s.
         let total = u32::try_from(gateway.shards.max(1)).unwrap_or(1);
+        inner
+            .health
+            .set_shards(total, inner.intents.contains(Intents::GUILDS));
         let concurrency =
             u16::try_from(gateway.session_start_limit.max_concurrency.max(1)).unwrap_or(1);
         let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(
@@ -673,6 +712,12 @@ impl Client {
                 _ => None,
             },
         };
+        match &fatal {
+            Some(reason) => inner
+                .health
+                .fatal(format!("a shard stopped for good: {reason}")),
+            None => inner.health.draining(),
+        }
         cancel.cancel();
         let stopped = tracker.shutdown(&*inner.clock, SHUTDOWN_ALLOWANCE).await;
         inner.events.close_streams();
