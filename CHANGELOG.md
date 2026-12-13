@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Groups without macros: `GroupBuilder::new("tag", "..").subcommand(add)
+  .subcommand(config).build()` makes a `BuiltGroup` from any commands
+  (built or from the macros), with `check`, `cooldown`, `concurrency`,
+  `defer` and `ephemeral` inherited by the subcommands.
+
 - `CommandBuilder` gained `check(..)`, `concurrency(..)` and
   `autocomplete(option, completer)`, matching the `check`,
   `concurrency` and `autocomplete` keys of `#[command]`.

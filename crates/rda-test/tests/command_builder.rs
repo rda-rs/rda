@@ -152,3 +152,53 @@ async fn built_commands_run_checks_and_complete_options() {
         .collect();
     assert_eq!(names, ["green"]);
 }
+
+#[tokio::test(start_paused = true)]
+async fn built_groups_route_down_the_path_and_mix_with_macros() {
+    use rda::interaction::builder::GroupBuilder;
+
+    let add = CommandBuilder::slash("add", "Adds a tag")
+        .option(CommandOption::new(OptionKind::String, "name", "Tag name").required())
+        .handler(async |ctx: Ctx| {
+            let name: String = ctx.option("name")?;
+            ctx.reply(format!("Added {name}")).await?;
+            Ok(())
+        });
+    let reset = CommandBuilder::slash("reset", "Resets the settings").handler(async |ctx: Ctx| {
+        ctx.reply("Reset").await?;
+        Ok(())
+    });
+    let config = GroupBuilder::new("config", "Tag settings")
+        .subcommand(reset)
+        .build();
+    let tag = GroupBuilder::new("tag", "Manages tags")
+        .subcommand(add)
+        .subcommand(config)
+        .ephemeral()
+        .check(async |ctx: Ctx| ctx.guild_id().map(|_| ()))
+        .build();
+    let spec = tag.spec();
+    assert_eq!(spec.name(), "tag");
+
+    let bot = TestBot::new(|router| router.register(tag));
+    let out = bot
+        .subcommand("tag", &["add"])
+        .option("name", "rules")
+        .guild(1)
+        .send()
+        .await;
+    let reply = out.reply().unwrap();
+    assert_eq!(reply.content(), Some("Added rules"));
+    assert!(reply.ephemeral(), "inherited from the group");
+    let out = bot
+        .subcommand("tag", &["config", "reset"])
+        .guild(1)
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("Reset"));
+    let out = bot.subcommand("tag", &["config", "reset"]).send().await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ This only works in a server.")
+    );
+}

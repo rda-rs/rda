@@ -1,5 +1,5 @@
-//! Commands, components and modals without macros: [`CommandBuilder`]
-//! and [`ComponentBuilder`].
+//! Commands, groups, components and modals without macros:
+//! [`CommandBuilder`], [`GroupBuilder`] and [`ComponentBuilder`].
 //!
 //! `#[command]` covers most bots. The builder is for commands decided at
 //! run time (from a config file, per server) and for code that avoids
@@ -35,7 +35,7 @@ use rda_model::command::{CommandOption, CommandSpec};
 
 use super::Interaction;
 use super::autocomplete::{AutocompleteCtx, IntoSuggestions, Suggestion, suggest};
-use super::command::{Command, Defer, ResponseSettings};
+use super::command::{Command, Defer, ResponseSettings, subcommand_at, unknown_subcommand};
 use super::component::Component;
 use super::concurrency::{Concurrency, ConcurrencyPermit};
 use super::cooldown::Cooldown;
@@ -394,5 +394,192 @@ where
 {
     fn run(&self, ctx: Ctx) -> BoxFuture<'static, Result> {
         Arc::clone(&self.0).call(ctx)
+    }
+}
+
+/// Builds a command with subcommands without macros: `/tag add`,
+/// `/tag remove`. The children are any [`Command`]s, built or from
+/// `#[command]`/`#[group]`; Discord allows two levels (a group of groups
+/// of subcommands).
+///
+/// ```
+/// use rda::interaction::builder::{CommandBuilder, GroupBuilder};
+/// use rda::interaction::ctx::Ctx;
+///
+/// let add = CommandBuilder::slash("add", "Adds a tag").handler(async |ctx: Ctx| {
+///     ctx.reply("Added").await?;
+///     Ok(())
+/// });
+/// let tag = GroupBuilder::new("tag", "Manages tags").subcommand(add).build();
+/// # let _ = tag;
+/// ```
+#[derive(Clone)]
+#[must_use]
+pub struct GroupBuilder {
+    spec: CommandSpec,
+    settings: ResponseSettings,
+    guards: Guards,
+    children: Vec<(String, Arc<dyn Command>)>,
+}
+
+impl fmt::Debug for GroupBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<_> = self.children.iter().map(|(name, _)| name).collect();
+        f.debug_struct("GroupBuilder")
+            .field("spec", &self.spec)
+            .field("children", &names)
+            .finish_non_exhaustive()
+    }
+}
+
+impl GroupBuilder {
+    /// A group `/name`.
+    pub fn new(name: impl Into<String>, description: impl Into<String>) -> Self {
+        Self::from_spec(CommandSpec::slash(name, description))
+    }
+
+    /// A group from a definition made elsewhere, for top-level settings
+    /// (permissions, contexts, localizations). Its options are replaced
+    /// by the subcommands.
+    pub fn from_spec(spec: CommandSpec) -> Self {
+        Self {
+            spec,
+            settings: ResponseSettings::new(),
+            guards: Guards::default(),
+            children: Vec::new(),
+        }
+    }
+
+    /// Adds a subcommand (or a nested group), named by its own definition.
+    pub fn subcommand(mut self, command: impl Command) -> Self {
+        let name = command.spec().name().to_owned();
+        self.children.push((name, Arc::new(command)));
+        self
+    }
+
+    /// Sets the defer mode subcommands inherit unless they set their own.
+    pub fn defer(mut self, defer: Defer) -> Self {
+        self.settings = self.settings.defer(defer);
+        self
+    }
+
+    /// Makes answers ephemeral for subcommands that do not say otherwise.
+    pub fn ephemeral(mut self) -> Self {
+        self.settings = self.settings.ephemeral(true);
+        self
+    }
+
+    /// Adds a check that runs before every subcommand's own.
+    pub fn check<F, Fut>(mut self, check: F) -> Self
+    where
+        F: Fn(Ctx) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        self.guards
+            .checks
+            .push(Arc::new(move |ctx: Ctx| -> BoxFuture<'static, Result> {
+                Box::pin(check(ctx))
+            }));
+        self
+    }
+
+    /// A cooldown shared by all subcommands.
+    pub fn cooldown(mut self, cooldown: Cooldown) -> Self {
+        self.guards.cooldown = Some(Arc::new(cooldown));
+        self
+    }
+
+    /// A concurrency limit shared by all subcommands.
+    pub fn concurrency(mut self, limit: Concurrency) -> Self {
+        self.guards.concurrency = Some(Arc::new(limit));
+        self
+    }
+
+    /// Finishes the group.
+    pub fn build(self) -> BuiltGroup {
+        let spec = self.children.iter().fold(self.spec, |spec, (_, child)| {
+            spec.option(child.spec().into_option())
+        });
+        BuiltGroup {
+            spec,
+            settings: self.settings,
+            guards: self.guards,
+            children: Arc::new(self.children),
+        }
+    }
+}
+
+/// A group made by [`GroupBuilder::build`]. Register it like a `#[group]`.
+#[derive(Clone)]
+pub struct BuiltGroup {
+    spec: CommandSpec,
+    settings: ResponseSettings,
+    guards: Guards,
+    children: Arc<Vec<(String, Arc<dyn Command>)>>,
+}
+
+impl fmt::Debug for BuiltGroup {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BuiltGroup")
+            .field("spec", &self.spec)
+            .finish_non_exhaustive()
+    }
+}
+
+impl BuiltGroup {
+    fn child(&self, interaction: &Interaction, depth: usize) -> Result<Arc<dyn Command>> {
+        let name = subcommand_at(interaction, depth)?;
+        self.children
+            .iter()
+            .find(|(child, _)| *child == name)
+            .map(|(_, command)| Arc::clone(command))
+            .ok_or_else(|| unknown_subcommand(&name))
+    }
+}
+
+impl Command for BuiltGroup {
+    fn spec(&self) -> CommandSpec {
+        self.spec.clone()
+    }
+
+    fn call(&self, interaction: Interaction) -> BoxFuture<'static, Result> {
+        self.call_at(interaction, 0)
+    }
+
+    fn autocomplete(&self, interaction: Interaction) -> BoxFuture<'static, Result> {
+        self.autocomplete_at(interaction, 0)
+    }
+
+    fn call_at(&self, interaction: Interaction, depth: usize) -> BoxFuture<'static, Result> {
+        let child = self.child(&interaction, depth);
+        let guards = self.guards.clone();
+        Box::pin(async move {
+            let child = child?;
+            let ctx = Ctx::new(interaction)?;
+            let _permit = guards.run(&ctx).await?;
+            child.call_at(ctx.into_interaction(), depth + 1).await
+        })
+    }
+
+    fn autocomplete_at(
+        &self,
+        interaction: Interaction,
+        depth: usize,
+    ) -> BoxFuture<'static, Result> {
+        match self.child(&interaction, depth) {
+            Ok(child) => child.autocomplete_at(interaction, depth + 1),
+            Err(error) => Box::pin(async move { Err(error) }),
+        }
+    }
+
+    fn settings(&self) -> ResponseSettings {
+        self.settings
+    }
+
+    fn settings_at(&self, interaction: &Interaction, depth: usize) -> ResponseSettings {
+        match self.child(interaction, depth) {
+            Ok(child) => child.settings_at(interaction, depth + 1).or(self.settings),
+            Err(_) => self.settings,
+        }
     }
 }
