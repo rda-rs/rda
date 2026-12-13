@@ -268,6 +268,31 @@ impl Http {
         Ok(report)
     }
 
+    /// Removes every command of `application` registered in `guild`, or
+    /// globally with `None`: for example commands left in a development
+    /// guild after a bot moved to global commands. A sync never does this,
+    /// because an empty local command list is refused as a likely
+    /// misconfiguration.
+    ///
+    /// # Errors
+    ///
+    /// [`HttpError`] when the request fails, for example when the bot is
+    /// not in `guild`.
+    pub async fn clear_commands(
+        &self,
+        application: ApplicationId,
+        guild: Option<GuildId>,
+    ) -> Result<(), HttpError> {
+        let sync = CommandSync {
+            guild,
+            allow_mass_delete: true,
+        };
+        Request::<RawResponse>::new(self, self.commands_route(application, &sync, Method::Put))
+            .json(&Vec::<Value>::new())
+            .await?;
+        Ok(())
+    }
+
     fn commands_route(
         &self,
         application: ApplicationId,

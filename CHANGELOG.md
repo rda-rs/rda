@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ClientBuilder::allow_command_mass_delete()` lets the startup sync
+  remove most commands on purpose; debug builds read the dev guild from
+  `RDA_DEV_GUILD` when `dev_guild` is not set; `Http::clear_commands`
+  removes every command of a guild (or the global ones), for example
+  leftovers in a development guild.
+
 - `Client::run` now also shuts down gracefully on SIGTERM on Unix, so
   bots stopped by systemd, Docker or Kubernetes drain their work.
 

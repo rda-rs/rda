@@ -163,6 +163,7 @@ pub struct ClientBuilder {
     router: Router,
     intents: Intents,
     dev_guild: Option<GuildId>,
+    allow_mass_delete: bool,
     components: Vec<&'static str>,
     modals: Vec<&'static str>,
     events: Handlers,
@@ -302,8 +303,26 @@ impl ClientBuilder {
 
     /// Syncs the commands to this guild instead of globally in debug
     /// builds, where changes show at once. Release builds sync globally.
+    ///
+    /// Without this, a debug build reads the guild ID from the
+    /// `RDA_DEV_GUILD` environment variable; a value that is not a guild ID
+    /// is ignored.
+    ///
+    /// Commands synced to the dev guild stay there after the bot moves to
+    /// global commands, so the guild shows them twice; remove them once
+    /// with [`Http::clear_commands`](rda_http::client::Http::clear_commands).
     pub fn dev_guild(mut self, guild: GuildId) -> Self {
         self.dev_guild = Some(guild);
+        self
+    }
+
+    /// Lets the startup command sync remove more than 20% (and more than
+    /// three) of the registered commands. Without it, such a sync stops
+    /// startup with an error, which protects against a deployment that
+    /// lost most of its commands by mistake. Turn it on for the deployment
+    /// that removes them on purpose.
+    pub fn allow_command_mass_delete(mut self) -> Self {
+        self.allow_mass_delete = true;
         self
     }
 
@@ -406,7 +425,8 @@ impl ClientBuilder {
                 )),
                 router: Arc::new(router),
                 intents: self.intents | self.events.intents(),
-                dev_guild: self.dev_guild,
+                dev_guild: self.dev_guild.or_else(dev_guild_from_env),
+                allow_mass_delete: self.allow_mass_delete,
                 health,
                 health_address: self.health_address,
                 shutdown: Cancellation::new(),
@@ -479,6 +499,7 @@ struct Inner {
     events: Arc<Dispatcher>,
     intents: Intents,
     dev_guild: Option<GuildId>,
+    allow_mass_delete: bool,
     shutdown: Cancellation,
     health: Arc<HealthMonitor>,
     health_address: Option<SocketAddr>,
@@ -530,6 +551,7 @@ impl Client {
             clock,
             intents: Intents::GUILDS,
             dev_guild: None,
+            allow_mass_delete: false,
             components: Vec::new(),
             modals: Vec::new(),
             events: Handlers::default(),
@@ -689,10 +711,13 @@ impl Client {
                 missing.join(", ")
             )));
         }
-        let sync = match inner.dev_guild {
+        let mut sync = match inner.dev_guild {
             Some(guild) if cfg!(debug_assertions) => CommandSync::guild(guild),
             _ => CommandSync::global(),
         };
+        if inner.allow_mass_delete {
+            sync = sync.allow_mass_delete();
+        }
         http.sync_commands(capabilities.application_id, &sync, &inner.commands)
             .await
             .map_err(|error| Error::from(error).context("syncing the commands"))?;
@@ -831,6 +856,15 @@ impl Client {
             ))
         })
     }
+}
+
+/// The dev guild from `RDA_DEV_GUILD`, read only in debug builds (release
+/// builds always sync globally).
+fn dev_guild_from_env() -> Option<GuildId> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    std::env::var("RDA_DEV_GUILD").ok()?.trim().parse().ok()
 }
 
 /// Completes on Ctrl-C, or on Unix also on SIGTERM. A signal that cannot

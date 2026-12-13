@@ -1069,3 +1069,56 @@ async fn event_middleware_run_in_order_and_can_stop_an_event() {
         result.err().map(|error| error.to_string())
     );
 }
+
+#[tokio::test]
+async fn removing_most_commands_needs_the_mass_delete_opt_in() {
+    let remote: Vec<String> = ["a", "b", "c", "d", "e"]
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            format!(
+                r#"{{"id": "{}", "application_id": "3", "version": "1", "type": 1,
+                    "name": "{name}", "description": "Old", "nsfw": false}}"#,
+                index + 100
+            )
+        })
+        .collect();
+    let remote = format!("[{}]", remote.join(","));
+    for allow in [false, true] {
+        let discord = MockDiscord::new();
+        discord.respond_always(
+            Method::Get,
+            "/applications/@me",
+            MockResponse::json(200, APPLICATION),
+        );
+        discord.respond_always(
+            Method::Get,
+            GUILD_COMMANDS,
+            MockResponse::json(200, remote.clone()),
+        );
+        discord.respond_always(Method::Put, GUILD_COMMANDS, MockResponse::json(200, "[]"));
+        let mut builder = Client::builder(Token::new("test.token").unwrap())
+            .commands(ping)
+            .dev_guild(GuildId::new(5).unwrap());
+        if allow {
+            builder = builder.allow_command_mass_delete();
+        }
+        let client = builder.build().unwrap();
+        let tracker = TaskTracker::new();
+        let runtime = TokioRuntime::new(tracker.clone());
+        let (http, _task) = Http::builder(Token::new("test.token").unwrap())
+            .transport(discord.transport())
+            .build(
+                &runtime,
+                Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+            )
+            .unwrap();
+        // Startup stops after the sync either way: the gateway URL is not mocked.
+        let result = timeout(LIMIT, client.serve(http, tracker, std::future::pending()))
+            .await
+            .unwrap();
+        assert!(result.is_err());
+        let overwritten = discord.calls_to(Method::Put, GUILD_COMMANDS).len();
+        assert_eq!(overwritten, usize::from(allow), "allow = {allow}");
+    }
+}

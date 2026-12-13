@@ -159,3 +159,21 @@ async fn guards_refuse_wiping_commands() {
         .unwrap();
     assert_eq!(report.deleted.len(), 6);
 }
+
+#[tokio::test(start_paused = true)]
+async fn clearing_commands_overwrites_them_with_nothing() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Put, GUILD, MockResponse::json(200, "[]"));
+    let http = client(&discord);
+    http.clear_commands(ApplicationId::new(1).unwrap(), GuildId::new(5))
+        .await
+        .unwrap();
+    let calls = discord.calls_to(Method::Put, GUILD);
+    assert_eq!(calls.len(), 1);
+    assert!(
+        calls[0]
+            .path_and_query
+            .ends_with("/applications/1/guilds/5/commands")
+    );
+    assert_eq!(&calls[0].body[..], b"[]");
+}

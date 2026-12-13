@@ -36,8 +36,9 @@ with what Discord has and changes only what differs: one request to read
 them, and one to overwrite them if anything changed. Unchanged commands
 cost nothing, and commands that stay keep their IDs.
 
-- **Debug builds with `dev_guild(..)`** sync to that one server, where
-  changes show at once. Use a private test server.
+- **Debug builds with `dev_guild(..)`** (or the `RDA_DEV_GUILD`
+  environment variable) sync to that one server, where changes show at
+  once. Use a private test server.
 - **Release builds** (and debug builds without `dev_guild`) sync
   globally, to every server and DM where the bot is available.
 
@@ -46,14 +47,17 @@ Two guards protect a running bot from a bad deploy:
 - An empty command list is never synced over registered commands, so a
   build that forgot `.commands(..)` cannot wipe them.
 - A sync that would remove more than 20% of the registered commands (and
-  more than three) is refused, and the bot does not start. In this
-  version the client has no switch to allow such a removal; remove
-  commands in smaller steps.
+  more than three) is refused, and the bot does not start. For the
+  deployment that removes them on purpose, call
+  `.allow_command_mass_delete()` on the builder.
 
 Commands synced to the test server while developing stay there. Once the
 same commands are also registered globally, that server shows both
-copies. Use a separate test server for development, or remove the guild
-commands through Discord's API when you no longer need them.
+copies. Remove them once with `Http::clear_commands`:
+
+```rust
+http.clear_commands(application_id, Some(test_guild)).await?;
+```
 
 Run only **one process per bot token**. Two processes with the same token
 can both receive the same interactions and events, and both try to
