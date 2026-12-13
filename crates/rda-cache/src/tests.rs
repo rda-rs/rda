@@ -714,7 +714,6 @@ fn the_member_policy_decides_what_is_kept() {
     cache.apply(&event(EventKind::GuildMembersChunk, &chunk));
     assert!(guild.member(UserId::new(7).unwrap()).is_some());
     assert!(guild.member(UserId::new(8).unwrap()).is_none());
-    assert!(!MemberPolicy::none().keeps_id(UserId::new(BOT).unwrap(), None, UserId::new(BOT)));
 }
 
 fn member_json(user: u64, nick: &str) -> String {
@@ -780,4 +779,59 @@ fn emojis_stickers_and_metadata_follow_their_events() {
         2,
         "channels are not in GUILD_UPDATE"
     );
+}
+
+fn voice_update(user: u64, channel: Option<u64>, with_member: bool) -> DispatchEvent {
+    let channel = channel.map_or_else(|| "null".to_owned(), |id| format!(r#""{id}""#));
+    let member = if with_member {
+        format!(r#","member":{}"#, member_json(user, "null"))
+    } else {
+        String::new()
+    };
+    event(
+        EventKind::VoiceStateUpdate,
+        &format!(
+            r#"{{"guild_id":"{GUILD}","channel_id":{channel},"user_id":"{user}","session_id":"s","deaf":false,"mute":false,"self_deaf":false,"self_mute":false,"self_video":false,"suppress":false{member}}}"#
+        ),
+    )
+}
+
+#[test]
+fn the_voice_policy_keeps_members_while_they_are_in_voice() {
+    let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::voice()));
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(
+        EventKind::GuildCreate,
+        &format!(r#"{{"id":"{GUILD}","unavailable":true}}"#),
+    ));
+    let guild = cache.guild(guild_id()).unwrap();
+    let five = UserId::new(5).unwrap();
+    cache.apply(&voice_update(5, Some(VOICE), true));
+    assert!(guild.member(five).is_some());
+    assert_eq!(
+        guild.voice_state(five).unwrap().channel_id.unwrap().get(),
+        VOICE
+    );
+    assert_eq!(
+        guild
+            .voice_channel_states(ChannelId::new(VOICE).unwrap())
+            .len(),
+        1
+    );
+    // Leaving voice (Discord sends no member then) drops both.
+    cache.apply(&voice_update(5, None, false));
+    assert!(guild.voice_state(five).is_none());
+    assert!(guild.member(five).is_none());
+    assert_eq!(cache.user_count(), 0);
+}
+
+#[test]
+fn only_the_bots_voice_state_is_kept_by_default() {
+    let cache = bot_cache();
+    let guild = cache.guild(guild_id()).unwrap();
+    cache.apply(&voice_update(5, Some(VOICE), false));
+    cache.apply(&voice_update(BOT, Some(VOICE), false));
+    assert!(guild.voice_state(UserId::new(5).unwrap()).is_none());
+    assert!(guild.voice_state(UserId::new(BOT).unwrap()).is_some());
+    assert!(bot_permissions(&cache, VOICE).known().is_some());
 }

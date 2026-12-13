@@ -9,9 +9,11 @@ use rda_model::gateway::{DispatchEvent, GuildCreate, Ready, ThreadListSync, Thre
 use rda_model::guild::{Guild, GuildChannel};
 use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::user::User;
+use rda_model::voice::VoiceState;
 
 use crate::guild::{CachedChannel, GuildCache, GuildCacheState, GuildStructure, Threads};
 use crate::member::CachedMember;
+use crate::policy::MemberFacts;
 use crate::user::{self, UserEntry};
 use crate::{Cache, CacheEvent, EventPosition};
 
@@ -152,7 +154,8 @@ impl Cache {
             }
             DispatchEvent::GuildMemberAdd(member) => self.with_guild(member.guild_id, |cache| {
                 let owner = cache.structure().owner_id();
-                let admitted = self.admit(&member.user, owner, |user| {
+                let in_voice = cache.in_voice(member.user.id);
+                let admitted = self.admit(&member.user, owner, in_voice, |user| {
                     CachedMember::from_add(member, user)
                 });
                 self.store_member(cache, member.user.id, admitted);
@@ -160,7 +163,8 @@ impl Cache {
             DispatchEvent::GuildMemberUpdate(update) => self.with_guild(update.guild_id, |cache| {
                 let owner = cache.structure().owner_id();
                 let old = cache.member(update.user.id);
-                let admitted = self.admit(&update.user, owner, |user| {
+                let in_voice = cache.in_voice(update.user.id);
+                let admitted = self.admit(&update.user, owner, in_voice, |user| {
                     CachedMember::from_update(update, old.as_deref(), user)
                 });
                 self.store_member(cache, update.user.id, admitted);
@@ -168,10 +172,16 @@ impl Cache {
             DispatchEvent::GuildMemberRemove(member) => self.with_guild(member.guild_id, |cache| {
                 self.store_member(cache, member.user.id, None);
             }),
+            DispatchEvent::VoiceStateUpdate(state) => {
+                if let Some(guild) = state.guild_id {
+                    self.with_guild(guild, |cache| self.voice_state_update(cache, state));
+                }
+            }
             DispatchEvent::GuildMembersChunk(chunk) => self.with_guild(chunk.guild_id, |cache| {
                 let owner = cache.structure().owner_id();
                 for member in &chunk.members {
-                    let admitted = self.admit(&member.user, owner, |user| {
+                    let in_voice = cache.in_voice(member.user.id);
+                    let admitted = self.admit(&member.user, owner, in_voice, |user| {
                         CachedMember::from_member(member, user)
                     });
                     if admitted.is_some() {
@@ -276,11 +286,26 @@ impl Cache {
                         .map(|thread| (thread.id, Arc::new(thread.clone())))
                         .collect(),
                 };
+                let current_user = self.current_user_id();
+                let voice_states: hashbrown::HashMap<_, _> = guild
+                    .voice_states
+                    .iter()
+                    .filter(|state| state.channel_id.is_some())
+                    .filter(|state| self.policy.voice_states || Some(state.user_id) == current_user)
+                    .map(|state| (state.user_id, Arc::new(state.clone())))
+                    .collect();
+                let in_voice: HashSet<UserId> = guild
+                    .voice_states
+                    .iter()
+                    .filter(|state| state.channel_id.is_some())
+                    .map(|state| state.user_id)
+                    .collect();
                 let members = guild
                     .members
                     .iter()
                     .filter_map(|member| {
-                        self.admit(&member.user, Some(guild.owner_id), |user| {
+                        let voice = in_voice.contains(&member.user.id);
+                        self.admit(&member.user, Some(guild.owner_id), voice, |user| {
                             CachedMember::from_member(member, user)
                         })
                     })
@@ -301,6 +326,7 @@ impl Cache {
                     ),
                 };
                 *cache.threads.write() = threads;
+                *cache.voice_states.write() = voice_states;
                 let old = std::mem::replace(&mut *cache.members.write(), members);
                 for member in old.values() {
                     user::release(&self.users, &member.user);
@@ -332,23 +358,61 @@ impl Cache {
         &self,
         user: &User,
         owner: Option<UserId>,
+        in_voice: bool,
         build: impl FnOnce(Arc<UserEntry>) -> CachedMember,
     ) -> Option<CachedMember> {
         let policy = &self.policy.members;
-        let me = self.current_user_id();
+        let facts = MemberFacts {
+            owner,
+            current_user: self.current_user_id(),
+            in_voice,
+        };
         if policy.needs_member() {
             // The filter is user code: it runs on a detached copy, outside
             // every lock.
             let mut member = build(UserEntry::detached(user));
-            if !policy.keeps(&member, owner, me) {
+            if !policy.keeps(&member, facts) {
                 return None;
             }
             member.user = user::acquire(&self.users, user);
             Some(member)
-        } else if policy.keeps_id(user.id, owner, me) {
+        } else if policy.keeps_id(user.id, facts) {
             Some(build(user::acquire(&self.users, user)))
         } else {
             None
+        }
+    }
+
+    /// `VOICE_STATE_UPDATE` of a guild member: the voice state, and the
+    /// member as the policy now judges it.
+    fn voice_state_update(&self, cache: &GuildCache, state: &VoiceState) {
+        let in_voice = state.channel_id.is_some();
+        let keep_state = self.policy.voice_states || self.current_user_id() == Some(state.user_id);
+        {
+            let mut states = cache.voice_states.write();
+            if in_voice && keep_state {
+                states.insert(state.user_id, Arc::new(state.clone()));
+            } else {
+                states.remove(&state.user_id);
+            }
+        }
+        let owner = cache.structure().owner_id();
+        if let Some(member) = &state.member {
+            let admitted = self.admit(&member.user, owner, in_voice, |user| {
+                CachedMember::from_member(member, user)
+            });
+            self.store_member(cache, state.user_id, admitted);
+        } else if let Some(cached) = cache.member(state.user_id) {
+            // No member data: judge the cached member again (it may have
+            // been kept only for being in voice).
+            let facts = MemberFacts {
+                owner,
+                current_user: self.current_user_id(),
+                in_voice,
+            };
+            if !self.policy.members.keeps(&cached, facts) {
+                self.store_member(cache, state.user_id, None);
+            }
         }
     }
 

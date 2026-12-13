@@ -14,6 +14,7 @@ use rda_model::permissions::{
     ChannelPermissions, ChannelView, GuildView, MemberView, Permissions, UnknownReason,
     VisibleChannel, permissions_in,
 };
+use rda_model::voice::VoiceState;
 
 use crate::command::Tombstones;
 use crate::event::EventPosition;
@@ -379,6 +380,8 @@ pub struct GuildCache {
     tombstones: parking_lot::Mutex<Tombstones>,
     pub(crate) threads: RwLock<Threads>,
     pub(crate) members: RwLock<hashbrown::HashMap<UserId, Arc<CachedMember>>>,
+    /// Voice states of members in a voice channel.
+    pub(crate) voice_states: RwLock<hashbrown::HashMap<UserId, Arc<VoiceState>>>,
 }
 
 impl GuildCache {
@@ -391,6 +394,7 @@ impl GuildCache {
             tombstones: parking_lot::Mutex::default(),
             threads: RwLock::default(),
             members: RwLock::default(),
+            voice_states: RwLock::default(),
         }
     }
 
@@ -450,6 +454,33 @@ impl GuildCache {
     /// cached; see [`Cache::current_member`](crate::Cache::current_member).
     pub fn member(&self, user: UserId) -> Option<Arc<CachedMember>> {
         self.members.read().get(&user).cloned()
+    }
+
+    /// The voice state of `user`, if it is in a voice channel and its state
+    /// is cached (every member's with
+    /// [`CachePolicy::voice_states`](crate::CachePolicy::voice_states), the
+    /// bot's always).
+    pub fn voice_state(&self, user: UserId) -> Option<Arc<VoiceState>> {
+        self.voice_states.read().get(&user).cloned()
+    }
+
+    /// The cached voice states, copied out (in no particular order).
+    pub fn voice_states(&self) -> Vec<Arc<VoiceState>> {
+        self.voice_states.read().values().cloned().collect()
+    }
+
+    /// The voice states of the members in voice channel `channel`.
+    pub fn voice_channel_states(&self, channel: ChannelId) -> Vec<Arc<VoiceState>> {
+        self.voice_states
+            .read()
+            .values()
+            .filter(|state| state.channel_id == Some(channel))
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) fn in_voice(&self, user: UserId) -> bool {
+        self.voice_states.read().contains_key(&user)
     }
 
     /// The permissions of `member` in channel or thread `channel`, from one

@@ -34,6 +34,7 @@ pub struct MemberPolicy(Rule);
 #[derive(Clone)]
 enum Rule {
     Own,
+    Voice,
     Owner,
     All,
     None,
@@ -53,6 +54,7 @@ impl std::fmt::Debug for MemberPolicy {
         fn write(rule: &Rule, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             match rule {
                 Rule::Own => f.write_str("own"),
+                Rule::Voice => f.write_str("voice"),
                 Rule::Owner => f.write_str("owner"),
                 Rule::All => f.write_str("all"),
                 Rule::None => f.write_str("none"),
@@ -81,6 +83,13 @@ impl MemberPolicy {
     /// need. The default.
     pub fn own() -> Self {
         Self(Rule::Own)
+    }
+
+    /// Members connected to a voice channel; a member is removed when it
+    /// leaves voice. Choosing a policy with `voice()` turns on
+    /// [voice state caching](CachePolicy::voice_states), which it needs.
+    pub fn voice() -> Self {
+        Self(Rule::Voice)
     }
 
     /// The guild's owner.
@@ -131,47 +140,60 @@ impl MemberPolicy {
         needs(&self.0)
     }
 
-    /// Whether to keep user `user` of a guild owned by `owner`, for a policy
-    /// without filters (see [`needs_member`](Self::needs_member)).
-    pub(crate) fn keeps_id(&self, user: UserId, owner: Option<UserId>, me: Option<UserId>) -> bool {
-        fn keeps(rule: &Rule, user: UserId, owner: Option<UserId>, me: Option<UserId>) -> bool {
+    /// Whether any part of the policy looks at voice states.
+    pub(crate) fn uses_voice(&self) -> bool {
+        fn uses(rule: &Rule) -> bool {
             match rule {
-                Rule::Own => me == Some(user),
-                Rule::Owner => owner == Some(user),
-                Rule::All => true,
-                Rule::None | Rule::Filter(_) => false,
-                Rule::Or(a, b) => keeps(a, user, owner, me) || keeps(b, user, owner, me),
-                Rule::And(a, b) => keeps(a, user, owner, me) && keeps(b, user, owner, me),
+                Rule::Voice => true,
+                Rule::Or(a, b) | Rule::And(a, b) => uses(a) || uses(b),
+                _ => false,
             }
         }
-        keeps(&self.0, user, owner, me)
+        uses(&self.0)
     }
 
-    /// Whether to keep `member` of a guild owned by `owner`.
-    pub(crate) fn keeps(
-        &self,
-        member: &CachedMember,
-        owner: Option<UserId>,
-        current_user: Option<UserId>,
-    ) -> bool {
+    /// Whether to keep member `user`, for a policy without filters (see
+    /// [`needs_member`](Self::needs_member)).
+    pub(crate) fn keeps_id(&self, user: UserId, facts: MemberFacts) -> bool {
+        self.evaluate(user, None, facts)
+    }
+
+    /// Whether to keep `member`.
+    pub(crate) fn keeps(&self, member: &CachedMember, facts: MemberFacts) -> bool {
+        self.evaluate(member.user_id, Some(member), facts)
+    }
+
+    fn evaluate(&self, user: UserId, member: Option<&CachedMember>, facts: MemberFacts) -> bool {
         fn keeps(
             rule: &Rule,
-            member: &CachedMember,
-            owner: Option<UserId>,
-            me: Option<UserId>,
+            user: UserId,
+            member: Option<&CachedMember>,
+            facts: MemberFacts,
         ) -> bool {
             match rule {
-                Rule::Own => me == Some(member.user_id),
-                Rule::Owner => owner == Some(member.user_id),
+                Rule::Own => facts.current_user == Some(user),
+                Rule::Voice => facts.in_voice,
+                Rule::Owner => facts.owner == Some(user),
                 Rule::All => true,
                 Rule::None => false,
-                Rule::Filter(keep) => keep(member),
-                Rule::Or(a, b) => keeps(a, member, owner, me) || keeps(b, member, owner, me),
-                Rule::And(a, b) => keeps(a, member, owner, me) && keeps(b, member, owner, me),
+                Rule::Filter(keep) => member.is_some_and(|member| keep(member)),
+                Rule::Or(a, b) => keeps(a, user, member, facts) || keeps(b, user, member, facts),
+                Rule::And(a, b) => keeps(a, user, member, facts) && keeps(b, user, member, facts),
             }
         }
-        keeps(&self.0, member, owner, current_user)
+        keeps(&self.0, user, member, facts)
     }
+}
+
+/// What a member policy knows about a member besides its data.
+#[derive(Copy, Clone, Debug, Default)]
+pub(crate) struct MemberFacts {
+    /// The guild's owner.
+    pub(crate) owner: Option<UserId>,
+    /// The bot's user ID.
+    pub(crate) current_user: Option<UserId>,
+    /// Whether the member is connected to a voice channel.
+    pub(crate) in_voice: bool,
 }
 
 /// What the cache keeps. Start from [`CachePolicy::default`] and change
@@ -190,13 +212,25 @@ impl MemberPolicy {
 pub struct CachePolicy {
     /// Which guild members to keep.
     pub members: MemberPolicy,
+    /// Whether to keep every voice state. The bot's own voice state is
+    /// always kept (permission checks need it). Off by default; needs the
+    /// `GUILD_VOICE_STATES` intent.
+    pub voice_states: bool,
 }
 
 impl CachePolicy {
     /// Keeps the guild members `policy` selects.
     #[must_use]
     pub fn members(mut self, policy: MemberPolicy) -> Self {
+        self.voice_states |= policy.uses_voice();
         self.members = policy;
+        self
+    }
+
+    /// Keeps every voice state (`true`) or only the bot's own (`false`).
+    #[must_use]
+    pub fn voice_states(mut self, keep: bool) -> Self {
+        self.voice_states = keep;
         self
     }
 }

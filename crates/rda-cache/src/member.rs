@@ -55,9 +55,10 @@ impl CachedMember {
         self.user.user()
     }
 
-    /// The member as the permission computation sees it. Voice state is not
-    /// cached yet, so a member in a voice channel it cannot otherwise see
-    /// gets that channel's permissions only from its roles.
+    /// The member as the permission computation sees it, without a voice
+    /// channel: add one with [`MemberView::in_voice`] when it matters
+    /// ([`Cache::current_permissions_in`](crate::Cache::current_permissions_in)
+    /// does so for the bot).
     pub fn view(&self) -> MemberView<'_> {
         MemberView::new(self.user_id, &self.roles)
             .timed_out_until(self.communication_disabled_until)

@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-cache`: voice states (`GuildCache::{voice_state, voice_states,
+  voice_channel_states}`): the bot's own always, every member's with
+  `CachePolicy::voice_states(true)`. `MemberPolicy::voice()` keeps members
+  while they are in a voice channel. The bot's voice channel now counts in
+  `Cache::current_permissions_in`.
+
 - `rda-cache`: guild metadata (`GuildStructure::{guild, name, owner_id}`),
   custom emojis and stickers, kept from GUILD_CREATE, GUILD_UPDATE,
   GUILD_EMOJIS_UPDATE and GUILD_STICKERS_UPDATE.

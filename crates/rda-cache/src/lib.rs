@@ -221,7 +221,11 @@ impl Cache {
         let Some(member) = current_user.and_then(|user| cache.member(user)) else {
             return ChannelPermissions::Unknown(UnknownReason::MemberMissing);
         };
-        cache.permissions_in(&member.view(), channel, now, current_user)
+        // The voice channel the bot is in counts as visible to it.
+        let voice = current_user
+            .and_then(|user| cache.voice_state(user))
+            .and_then(|state| state.channel_id);
+        cache.permissions_in(&member.view().in_voice(voice), channel, now, current_user)
     }
 }
 
