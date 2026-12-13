@@ -1106,6 +1106,10 @@ pub enum OAuth2Scope {
     ///
     /// Discord value: `"openid"`.
     Openid,
+    /// Allows your app to read a user's Nitro subscription type as defined by premium_type on the User object; only available to approved partners (source: discord-api-docs developers/topics/oauth2.mdx, OAuth2 Scopes).
+    ///
+    /// Discord value: `"identify.premium"`.
+    IdentifyPremium,
     /// A value this version of RDA does not know.
     Unknown(UnknownValue<Str>),
 }
@@ -1149,6 +1153,7 @@ impl OAuth2Scope {
             Self::DmChannelsRead => "dm_channels.read",
             Self::RoleConnectionsWrite => "role_connections.write",
             Self::Openid => "openid",
+            Self::IdentifyPremium => "identify.premium",
             Self::Unknown(value) => value.get(),
         }
     }
@@ -1192,6 +1197,7 @@ impl OAuth2Scope {
             "dm_channels.read" => Self::DmChannelsRead,
             "role_connections.write" => Self::RoleConnectionsWrite,
             "openid" => Self::Openid,
+            "identify.premium" => Self::IdentifyPremium,
             other => Self::Unknown(UnknownValue::new(Str::new(other))),
         }
     }

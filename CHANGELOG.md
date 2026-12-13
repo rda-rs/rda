@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `OAuth2Scope::IdentifyPremium` (`identify.premium`), which Discord
+  documents but its OpenAPI schema lacks.
+
 - Mass prunes and bulk bans need confirmation: a prune or bulk ban that
   would remove more than 3 members and more than 20% of the guild fails
   with a user error and removes nobody unless `Prune::confirm` or
