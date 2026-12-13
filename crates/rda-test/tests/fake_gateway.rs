@@ -10,6 +10,7 @@ use std::time::Duration;
 use rda_base::time::{
     Boot, Clock, ClockEpoch, ClockJump, ClockJumps, JumpKind, JumpSource, Mono, Sleep, Wall,
 };
+use rda_gateway::shard::control::{self, Reconnect, ShardControl};
 use rda_gateway::shard::session::{SessionConfig, ShardId};
 use rda_gateway::shard::task::{self, ShardEvent, ShardExit, ShardOptions};
 use rda_model::gateway::Intents;
@@ -29,6 +30,10 @@ struct Shard {
 }
 
 fn spawn(gateway: &FakeGateway) -> Shard {
+    spawn_with(gateway, None)
+}
+
+fn spawn_with(gateway: &FakeGateway, control: Option<ShardControl>) -> Shard {
     let token = Token::new("test-token").unwrap();
     let session = SessionConfig::new(
         token,
@@ -39,7 +44,8 @@ fn spawn(gateway: &FakeGateway) -> Shard {
         Intents::GUILDS,
     );
     // Default options: zlib-stream compression.
-    let options = ShardOptions::new(session, gateway.url());
+    let mut options = ShardOptions::new(session, gateway.url());
+    options.control = control;
     let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
     let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(Arc::clone(&clock), 1));
     let (sender, events) = mpsc::channel(16);
@@ -126,6 +132,65 @@ async fn a_compressed_session_survives_a_reconnect_request() {
         timeout(LIMIT, shard.task).await.unwrap().unwrap(),
         ShardExit::Cancelled
     );
+}
+
+#[tokio::test]
+async fn a_requested_reconnect_resumes_or_identifies_as_asked() {
+    let gateway = FakeGateway::start().await.unwrap();
+    let (handle, control) = control::channel();
+    let mut shard = spawn_with(&gateway, Some(control));
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    connection.ready("session-1", gateway.url()).await.unwrap();
+    // Once the shard has read READY, it has a session to resume.
+    assert!(next_dispatch(&mut shard.events).await.contains("READY"));
+
+    // Resume: closed with 4000, so the session stays and is resumed.
+    assert!(handle.reconnect(Reconnect::Resume));
+    assert_eq!(
+        timeout(LIMIT, connection.expect_close())
+            .await
+            .unwrap()
+            .unwrap(),
+        Some(4000)
+    );
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    let resume = timeout(LIMIT, connection.expect_op(6))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(resume.contains(r#""session_id":"session-1""#), "{resume}");
+    connection.set_seq(1);
+    connection.dispatch("RESUMED", "{}").await.unwrap();
+    assert!(next_dispatch(&mut shard.events).await.contains("RESUMED"));
+
+    // Identify: closed with 1000, which ends the session; a new one starts.
+    assert!(handle.reconnect(Reconnect::Identify));
+    assert_eq!(
+        timeout(LIMIT, connection.expect_close())
+            .await
+            .unwrap()
+            .unwrap(),
+        Some(1000)
+    );
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+
+    shard.cancel.cancel();
+    assert_eq!(
+        timeout(LIMIT, shard.task).await.unwrap().unwrap(),
+        ShardExit::Cancelled
+    );
+    assert!(!handle.reconnect(Reconnect::Resume), "the shard stopped");
 }
 
 #[tokio::test]

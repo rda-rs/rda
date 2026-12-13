@@ -27,6 +27,7 @@ use tokio_websockets::{
 use super::close::{CloseAction, FatalReason};
 #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
 use super::compress::{Decompressor, Inflated, Scheme};
+use super::control::{self, Reconnect, ShardControl};
 use super::governor::{Failure, Governor, Plan};
 use super::interaction::{InteractionFrame, InteractionSender};
 use super::peek::peek;
@@ -72,6 +73,11 @@ pub struct ShardOptions {
     /// the event channel. `None` (the default) sends them down the event
     /// channel like any other dispatch.
     pub interactions: Option<InteractionSender>,
+    /// Where requests from a [`ShardHandle`](super::control::ShardHandle)
+    /// arrive, such as a forced reconnect; make the pair with
+    /// [`control::channel`]. `None` (the default)
+    /// takes no requests.
+    pub control: Option<ShardControl>,
 }
 
 impl ShardOptions {
@@ -88,6 +94,7 @@ impl ShardOptions {
             max_message: DEFAULT_MAX_MESSAGE,
             budget: budget::standalone(DEFAULT_MAX_MESSAGE),
             interactions: None,
+            control: None,
         }
     }
 }
@@ -158,6 +165,7 @@ pub async fn run(
         max_message: options.max_message,
         budget: options.budget,
         interactions: options.interactions,
+        control: options.control,
         watermark: Watermark::new(DEFAULT_RING_SLOTS),
         jumps: Some(clock.subscribe_jumps()),
         clock,
@@ -208,17 +216,25 @@ pub async fn run(
             );
             // Stay offline until the consumer caught up (low watermark), for
             // at most a minute; Discord replays the missed events on resume.
+            let give_up_at = shard.clock.mono().saturating_add(MAX_BACKPRESSURE_OFFLINE);
+            loop {
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => return ShardExit::Cancelled,
+                    request = control::requested(&mut shard.control) => shard.on_request_offline(request),
+                    () = shard.budget.drained() => break,
+                    () = shard.clock.sleep_until(give_up_at) => break,
+                }
+            }
+        }
+        let reconnect_at = shard.clock.mono().saturating_add(plan.delay);
+        loop {
             tokio::select! {
                 biased;
                 () = cancel.cancelled() => return ShardExit::Cancelled,
-                () = shard.budget.drained() => {}
-                () = shard.clock.sleep(MAX_BACKPRESSURE_OFFLINE) => {}
+                request = control::requested(&mut shard.control) => shard.on_request_offline(request),
+                () = shard.clock.sleep_until(reconnect_at) => break,
             }
-        }
-        tokio::select! {
-            biased;
-            () = cancel.cancelled() => return ShardExit::Cancelled,
-            () = shard.clock.sleep(plan.delay) => {}
         }
     }
 }
@@ -234,6 +250,7 @@ struct Shard {
     max_message: usize,
     budget: ShardBudget,
     interactions: Option<InteractionSender>,
+    control: Option<ShardControl>,
     watermark: Watermark,
     number: u32,
     clock: Arc<dyn Clock>,
@@ -244,6 +261,15 @@ struct Shard {
 }
 
 impl Shard {
+    /// A reconnect request while the shard is already offline and about to
+    /// reconnect: it can only turn the coming resume into an identify. It
+    /// does not cut a backoff short.
+    fn on_request_offline(&mut self, request: Reconnect) {
+        if request == Reconnect::Identify {
+            self.session.forget();
+        }
+    }
+
     /// One connection, from connecting to its end. Returns the failure that
     /// ended it and Discord's close code, or an exit.
     async fn connection(
@@ -302,6 +328,10 @@ impl Shard {
                     }
                 }
                 message = poll_fn(|cx| Pin::new(&mut socket).poll_next(cx)) => self.on_message(message)?,
+                request = control::requested(&mut self.control) => Step::Reconnect {
+                    code: request.close_code(),
+                    failure: Failure::Requested { resume: request == Reconnect::Resume },
+                },
                 jump = async { self.jumps.as_mut().expect("guarded").next().await }, if self.jumps.is_some() => {
                     match jump {
                         // After a suspend the socket is most likely dead

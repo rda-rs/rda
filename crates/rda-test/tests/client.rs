@@ -609,6 +609,52 @@ async fn streams_of_unknown_dispatches_receive_them() {
 }
 
 #[tokio::test]
+async fn events_that_fail_to_parse_are_delivered_and_counted() {
+    use rda::event::{EventParseError, MessageCreate};
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |failed: EventParseError| {
+            let seen = seen.clone();
+            async move {
+                let _ = seen.send(format!("{} {}", failed.name(), failed.raw()));
+                Ok(())
+            }
+        })
+        .listen::<MessageCreate>()
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let mut stream = client.events::<EventParseError>();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    assert_eq!(client.parse_failures(), 0);
+    // A known event with an unusable ID.
+    connection
+        .dispatch("MESSAGE_CREATE", r#"{"id":"not a snowflake"}"#)
+        .await
+        .unwrap();
+    let handled = timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+    assert!(
+        handled.starts_with("MESSAGE_CREATE ") && handled.contains("not a snowflake"),
+        "{handled}"
+    );
+    let streamed = timeout(LIMIT, stream.next()).await.unwrap().unwrap();
+    assert_eq!(
+        streamed.kind(),
+        rda_model::gateway::EventKind::MessageCreate
+    );
+    assert!(!streamed.error().is_empty());
+    assert_eq!(client.parse_failures(), 1);
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}
+
+#[tokio::test]
 async fn a_handler_can_collect_several_messages() {
     use rda::event::{EventCtx, MessageCreate};
     use rda_base::time::secs;
@@ -1163,6 +1209,79 @@ async fn removing_most_commands_needs_the_mass_delete_opt_in() {
         let overwritten = discord.calls_to(Method::Put, GUILD_COMMANDS).len();
         assert_eq!(overwritten, usize::from(allow), "allow = {allow}");
     }
+}
+
+#[tokio::test]
+async fn a_client_without_commands_leaves_registered_ones_alone_unless_told() {
+    let remote = r#"[{"id": "100", "application_id": "3", "version": "1", "type": 1,
+        "name": "old", "description": "Old", "nsfw": false}]"#;
+    for clear in [false, true] {
+        let discord = MockDiscord::new();
+        discord.respond_always(
+            Method::Get,
+            "/applications/@me",
+            MockResponse::json(200, APPLICATION),
+        );
+        discord.respond_always(Method::Get, GUILD_COMMANDS, MockResponse::json(200, remote));
+        discord.respond_always(Method::Put, GUILD_COMMANDS, MockResponse::json(200, "[]"));
+        let mut builder =
+            Client::builder(Token::new("test.token").unwrap()).dev_guild(GuildId::new(5).unwrap());
+        if clear {
+            builder = builder.clear_commands_if_none();
+        }
+        let client = builder.build().unwrap();
+        let tracker = TaskTracker::new();
+        let runtime = TokioRuntime::new(tracker.clone());
+        let (http, _task) = Http::builder(Token::new("test.token").unwrap())
+            .transport(discord.transport())
+            .build(
+                &runtime,
+                Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+            )
+            .unwrap();
+        // Startup stops after the sync step either way: the gateway URL is
+        // not mocked.
+        let result = timeout(LIMIT, client.serve(http, tracker, std::future::pending()))
+            .await
+            .unwrap();
+        let error = result.unwrap_err().to_string();
+        assert!(!error.contains("syncing the commands"), "{error}");
+        let fetched = discord.calls_to(Method::Get, GUILD_COMMANDS).len();
+        let puts = discord.calls_to(Method::Put, GUILD_COMMANDS);
+        assert_eq!(fetched, usize::from(clear), "clear = {clear}");
+        assert_eq!(puts.len(), usize::from(clear), "clear = {clear}");
+        if clear {
+            assert_eq!(&puts[0].body[..], b"[]");
+        }
+    }
+}
+
+#[tokio::test]
+async fn run_with_http_sends_the_clients_requests_through_the_given_client() {
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Get,
+        "/applications/@me",
+        MockResponse::json(200, APPLICATION),
+    );
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .build()
+        .unwrap();
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("test.token").unwrap())
+        .transport(discord.transport())
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    // Startup stops at the gateway URL, which is not mocked.
+    let result = timeout(LIMIT, client.run_with_http(http, std::future::pending()))
+        .await
+        .unwrap();
+    assert!(result.is_err());
+    assert_eq!(discord.calls_to(Method::Get, "/applications/@me").len(), 1);
+    assert!(client.capabilities().is_some());
 }
 
 #[test]

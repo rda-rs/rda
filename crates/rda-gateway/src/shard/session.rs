@@ -212,6 +212,8 @@ impl Session {
         self.deadline = None;
         let ends_session = match failure {
             Failure::InvalidSession { resumable } => !resumable,
+            // Closed with 1000 on request: Discord invalidated the session.
+            Failure::Requested { resume } => !resume,
             Failure::Closed(Some(code)) => {
                 matches!(code, 4007 | 4009)
                     || (code == 4003 && !self.can_resume())

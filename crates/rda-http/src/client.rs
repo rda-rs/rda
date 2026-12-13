@@ -169,6 +169,78 @@ impl RawResponse {
     }
 }
 
+/// A typed response together with the HTTP status and headers it came
+/// with: what a request returns after
+/// [`with_headers`](crate::request::Request::with_headers).
+///
+/// Typed endpoints return only the parsed body. Ask for this wrapper when
+/// a header matters too, for example the rate limit headers
+/// (`x-ratelimit-remaining`, `x-ratelimit-bucket`) to watch a bucket, or a
+/// header Discord added that this version does not read. The rate limiter
+/// has already applied the rate limit headers by the time the response is
+/// returned; reading them here does not change its behaviour.
+///
+/// ```no_run
+/// # async fn run(http: rda_http::client::Http) -> Result<(), rda_http::error::HttpError> {
+/// use rda_model::id::ChannelId;
+///
+/// let response = http
+///     .get_channel(ChannelId::new(80351110224678912).unwrap())
+///     .with_headers()
+///     .await?;
+/// let remaining = response
+///     .headers()
+///     .get("x-ratelimit-remaining")
+///     .and_then(|value| value.to_str().ok())
+///     .and_then(|value| value.parse::<u32>().ok());
+/// let channel = response.into_body();
+/// # let _ = (remaining, channel);
+/// # Ok(()) }
+/// ```
+#[derive(Clone, Debug)]
+pub struct Response<T> {
+    status: u16,
+    headers: http::HeaderMap,
+    body: T,
+}
+
+impl<T> Response<T> {
+    /// A response with `status`, `headers` and the parsed `body`.
+    pub fn new(status: u16, headers: http::HeaderMap, body: T) -> Self {
+        Self {
+            status,
+            headers,
+            body,
+        }
+    }
+
+    /// The HTTP status (2xx: unsuccessful responses are errors).
+    pub fn status(&self) -> u16 {
+        self.status
+    }
+
+    /// The response headers. Header names are lowercase; look them up with
+    /// [`HeaderMap::get`](http::HeaderMap::get).
+    pub fn headers(&self) -> &http::HeaderMap {
+        &self.headers
+    }
+
+    /// The parsed body.
+    pub fn body(&self) -> &T {
+        &self.body
+    }
+
+    /// The parsed body, dropping the status and headers.
+    pub fn into_body(self) -> T {
+        self.body
+    }
+
+    /// The status, headers and parsed body, taken apart.
+    pub fn into_parts(self) -> (u16, http::HeaderMap, T) {
+        (self.status, self.headers, self.body)
+    }
+}
+
 /// Builds an [`Http`] client.
 #[must_use = "call `build` to create the client"]
 pub struct HttpBuilder {

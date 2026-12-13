@@ -30,6 +30,8 @@ pub enum DriftKind {
     UnknownVariant,
     /// A gateway dispatch the model does not know.
     UnknownEvent,
+    /// A gateway dispatch the model knows but could not parse.
+    ParseFailure,
 }
 
 impl fmt::Display for DriftKind {
@@ -39,6 +41,7 @@ impl fmt::Display for DriftKind {
             Self::UnknownValue => "unknown value",
             Self::UnknownVariant => "unknown variant",
             Self::UnknownEvent => "unknown event",
+            Self::ParseFailure => "parse failure",
         })
     }
 }

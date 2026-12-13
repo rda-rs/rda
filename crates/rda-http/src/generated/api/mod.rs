@@ -5888,6 +5888,16 @@ impl<'a> ListApplicationCommands<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<Vec<rda_model::interaction::ApplicationCommand>>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for ListApplicationCommands<'a> {
     type Output = Result<
@@ -5958,6 +5968,16 @@ impl<'a> GetEntitlements<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<Vec<rda_model::monetization::Entitlement>>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for GetEntitlements<'a> {
     type Output = Result<
@@ -5992,6 +6012,16 @@ impl<'a> ListGuildApplicationCommands<'a> {
     pub fn priority(mut self, priority: crate::client::Priority) -> Self {
         self.0 = self.0.priority(priority);
         self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<Vec<rda_model::interaction::ApplicationCommand>>,
+    > {
+        self.0.with_headers()
     }
 }
 impl<'a> std::future::IntoFuture for ListGuildApplicationCommands<'a> {
@@ -6043,6 +6073,16 @@ impl<'a> ListMessages<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<Vec<rda_model::message::Message>>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for ListMessages<'a> {
     type Output = Result<Vec<rda_model::message::Message>, crate::error::HttpError>;
@@ -6072,6 +6112,16 @@ impl<'a> ListPins<'a> {
     pub fn priority(mut self, priority: crate::client::Priority) -> Self {
         self.0 = self.0.priority(priority);
         self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::message::PinnedMessages>,
+    > {
+        self.0.with_headers()
     }
 }
 impl<'a> std::future::IntoFuture for ListPins<'a> {
@@ -6110,6 +6160,16 @@ impl<'a> ListMessageReactionsByEmoji<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<Vec<rda_model::user::User>>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for ListMessageReactionsByEmoji<'a> {
     type Output = Result<Vec<rda_model::user::User>, crate::error::HttpError>;
@@ -6142,6 +6202,16 @@ impl<'a> GetChannelMemberPermissions<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::guild::Permissions>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for GetChannelMemberPermissions<'a> {
     type Output = Result<rda_model::guild::Permissions, crate::error::HttpError>;
@@ -6173,6 +6243,16 @@ impl<'a> GetChannelRolePermissions<'a> {
     pub fn priority(mut self, priority: crate::client::Priority) -> Self {
         self.0 = self.0.priority(priority);
         self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::guild::Permissions>,
+    > {
+        self.0.with_headers()
     }
 }
 impl<'a> std::future::IntoFuture for GetChannelRolePermissions<'a> {
@@ -6210,6 +6290,16 @@ impl<'a> GetAnswerVoters<'a> {
     pub fn priority(mut self, priority: crate::client::Priority) -> Self {
         self.0 = self.0.priority(priority);
         self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::message::PollAnswerDetails>,
+    > {
+        self.0.with_headers()
     }
 }
 impl<'a> std::future::IntoFuture for GetAnswerVoters<'a> {
@@ -6253,6 +6343,16 @@ impl<'a> ListThreadMembers<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<Vec<rda_model::channel::ThreadMember>>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for ListThreadMembers<'a> {
     type Output = Result<Vec<rda_model::channel::ThreadMember>, crate::error::HttpError>;
@@ -6284,6 +6384,16 @@ impl<'a> GetThreadMember<'a> {
     pub fn priority(mut self, priority: crate::client::Priority) -> Self {
         self.0 = self.0.priority(priority);
         self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::channel::ThreadMember>,
+    > {
+        self.0.with_headers()
     }
 }
 impl<'a> std::future::IntoFuture for GetThreadMember<'a> {
@@ -6317,6 +6427,16 @@ impl<'a> ListPrivateArchivedThreads<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::channel::Threads>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for ListPrivateArchivedThreads<'a> {
     type Output = Result<rda_model::channel::Threads, crate::error::HttpError>;
@@ -6348,6 +6468,16 @@ impl<'a> ListPublicArchivedThreads<'a> {
     pub fn priority(mut self, priority: crate::client::Priority) -> Self {
         self.0 = self.0.priority(priority);
         self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::channel::Threads>,
+    > {
+        self.0.with_headers()
     }
 }
 impl<'a> std::future::IntoFuture for ListPublicArchivedThreads<'a> {
@@ -6411,6 +6541,16 @@ impl<'a> ThreadSearch<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::channel::ThreadSearch>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for ThreadSearch<'a> {
     type Output = Result<rda_model::channel::ThreadSearch, crate::error::HttpError>;
@@ -6448,6 +6588,16 @@ impl<'a> ListMyPrivateArchivedThreads<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::channel::Threads>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for ListMyPrivateArchivedThreads<'a> {
     type Output = Result<rda_model::channel::Threads, crate::error::HttpError>;
@@ -6477,6 +6627,16 @@ impl<'a> GetGuild<'a> {
     pub fn priority(mut self, priority: crate::client::Priority) -> Self {
         self.0 = self.0.priority(priority);
         self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::guild::GuildWithCounts>,
+    > {
+        self.0.with_headers()
     }
 }
 impl<'a> std::future::IntoFuture for GetGuild<'a> {
@@ -6530,6 +6690,16 @@ impl<'a> ListGuildAuditLogEntries<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::audit_log::GuildAuditLog>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for ListGuildAuditLogEntries<'a> {
     type Output = Result<rda_model::audit_log::GuildAuditLog, crate::error::HttpError>;
@@ -6572,6 +6742,16 @@ impl<'a> ListGuildBans<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<Vec<rda_model::guild::GuildBan>>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for ListGuildBans<'a> {
     type Output = Result<Vec<rda_model::guild::GuildBan>, crate::error::HttpError>;
@@ -6609,6 +6789,16 @@ impl<'a> ListGuildMembers<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<Vec<rda_model::guild::GuildMember>>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for ListGuildMembers<'a> {
     type Output = Result<Vec<rda_model::guild::GuildMember>, crate::error::HttpError>;
@@ -6640,6 +6830,16 @@ impl<'a> SearchGuildMembers<'a> {
     pub fn priority(mut self, priority: crate::client::Priority) -> Self {
         self.0 = self.0.priority(priority);
         self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<Vec<rda_model::guild::GuildMember>>,
+    > {
+        self.0.with_headers()
     }
 }
 impl<'a> std::future::IntoFuture for SearchGuildMembers<'a> {
@@ -6711,6 +6911,16 @@ impl<'a> GuildSearch<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::guild::GuildSearch>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for GuildSearch<'a> {
     type Output = Result<rda_model::guild::GuildSearch, crate::error::HttpError>;
@@ -6742,6 +6952,16 @@ impl<'a> PreviewPruneGuild<'a> {
     pub fn priority(mut self, priority: crate::client::Priority) -> Self {
         self.0 = self.0.priority(priority);
         self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::guild::GuildPrune>,
+    > {
+        self.0.with_headers()
     }
 }
 impl<'a> std::future::IntoFuture for PreviewPruneGuild<'a> {
@@ -6785,6 +7005,16 @@ impl<'a> GetGuildJoinRequests<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::guild::GuildJoinRequestsList>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for GetGuildJoinRequests<'a> {
     type Output = Result<
@@ -6820,6 +7050,16 @@ impl<'a> ListGuildScheduledEvents<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<Vec<rda_model::scheduled_event::AnyScheduledEvent>>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for ListGuildScheduledEvents<'a> {
     type Output = Result<
@@ -6854,6 +7094,16 @@ impl<'a> GetGuildScheduledEvent<'a> {
     pub fn priority(mut self, priority: crate::client::Priority) -> Self {
         self.0 = self.0.priority(priority);
         self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::scheduled_event::AnyScheduledEvent>,
+    > {
+        self.0.with_headers()
     }
 }
 impl<'a> std::future::IntoFuture for GetGuildScheduledEvent<'a> {
@@ -6905,6 +7155,16 @@ impl<'a> ListGuildScheduledEventUsers<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<Vec<rda_model::scheduled_event::ScheduledEventUser>>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for ListGuildScheduledEventUsers<'a> {
     type Output = Result<
@@ -6954,6 +7214,16 @@ impl<'a> ListGuildScheduledEventExceptionUsers<'a> {
     pub fn priority(mut self, priority: crate::client::Priority) -> Self {
         self.0 = self.0.priority(priority);
         self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<Vec<rda_model::scheduled_event::ScheduledEventUser>>,
+    > {
+        self.0.with_headers()
     }
 }
 impl<'a> std::future::IntoFuture for ListGuildScheduledEventExceptionUsers<'a> {
@@ -7014,6 +7284,16 @@ impl<'a> InviteResolve<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::invite::Invite>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for InviteResolve<'a> {
     type Output = Result<rda_model::invite::Invite, crate::error::HttpError>;
@@ -7045,6 +7325,16 @@ impl<'a> GetLobbyMessages<'a> {
     pub fn priority(mut self, priority: crate::client::Priority) -> Self {
         self.0 = self.0.priority(priority);
         self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<Vec<rda_model::lobby::LobbyMessage>>,
+    > {
+        self.0.with_headers()
     }
 }
 impl<'a> std::future::IntoFuture for GetLobbyMessages<'a> {
@@ -7093,6 +7383,16 @@ impl<'a> GetSkuSubscriptions<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<Vec<rda_model::monetization::Subscription>>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for GetSkuSubscriptions<'a> {
     type Output = Result<
@@ -7127,6 +7427,16 @@ impl<'a> GetSkuSubscription<'a> {
     pub fn priority(mut self, priority: crate::client::Priority) -> Self {
         self.0 = self.0.priority(priority);
         self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::monetization::Subscription>,
+    > {
+        self.0.with_headers()
     }
 }
 impl<'a> std::future::IntoFuture for GetSkuSubscription<'a> {
@@ -7178,6 +7488,16 @@ impl<'a> ListMyGuilds<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<Vec<rda_model::guild::MyGuild>>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for ListMyGuilds<'a> {
     type Output = Result<Vec<rda_model::guild::MyGuild>, crate::error::HttpError>;
@@ -7213,6 +7533,13 @@ impl<'a> ExecuteGithubCompatibleWebhook<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<'a, crate::client::Response<()>> {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for ExecuteGithubCompatibleWebhook<'a> {
     type Output = Result<(), crate::error::HttpError>;
@@ -7245,6 +7572,16 @@ impl<'a> GetOriginalWebhookMessage<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::message::Message>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for GetOriginalWebhookMessage<'a> {
     type Output = Result<rda_model::message::Message, crate::error::HttpError>;
@@ -7274,6 +7611,13 @@ impl<'a> DeleteOriginalWebhookMessage<'a> {
     pub fn priority(mut self, priority: crate::client::Priority) -> Self {
         self.0 = self.0.priority(priority);
         self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<'a, crate::client::Response<()>> {
+        self.0.with_headers()
     }
 }
 impl<'a> std::future::IntoFuture for DeleteOriginalWebhookMessage<'a> {
@@ -7312,6 +7656,16 @@ impl<'a> UpdateOriginalWebhookMessage<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::message::Message>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for UpdateOriginalWebhookMessage<'a> {
     type Output = Result<rda_model::message::Message, crate::error::HttpError>;
@@ -7344,6 +7698,16 @@ impl<'a> GetWebhookMessage<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::message::Message>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for GetWebhookMessage<'a> {
     type Output = Result<rda_model::message::Message, crate::error::HttpError>;
@@ -7373,6 +7737,13 @@ impl<'a> DeleteWebhookMessage<'a> {
     pub fn priority(mut self, priority: crate::client::Priority) -> Self {
         self.0 = self.0.priority(priority);
         self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<'a, crate::client::Response<()>> {
+        self.0.with_headers()
     }
 }
 impl<'a> std::future::IntoFuture for DeleteWebhookMessage<'a> {
@@ -7411,6 +7782,16 @@ impl<'a> UpdateWebhookMessage<'a> {
         self.0 = self.0.priority(priority);
         self
     }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::message::Message>,
+    > {
+        self.0.with_headers()
+    }
 }
 impl<'a> std::future::IntoFuture for UpdateWebhookMessage<'a> {
     type Output = Result<rda_model::message::Message, crate::error::HttpError>;
@@ -7447,6 +7828,16 @@ impl<'a> ExecuteSlackCompatibleWebhook<'a> {
     pub fn priority(mut self, priority: crate::client::Priority) -> Self {
         self.0 = self.0.priority(priority);
         self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<crate::client::RawResponse>,
+    > {
+        self.0.with_headers()
     }
 }
 impl<'a> std::future::IntoFuture for ExecuteSlackCompatibleWebhook<'a> {

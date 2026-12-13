@@ -32,6 +32,7 @@ use crate::interaction::mention::CommandIds;
 use rda_base::time::Clock;
 use rda_gateway::pipeline::parse_pool::ParsePool;
 use rda_gateway::pipeline::process::{self, Stages};
+use rda_gateway::shard::control::{self, ShardHandle};
 use rda_gateway::shard::interaction;
 use rda_gateway::shard::session::{SessionConfig, ShardId};
 use rda_gateway::shard::task::{self, ShardExit, ShardOptions};
@@ -57,6 +58,8 @@ use crate::interaction::{InteractionWorker, WorkerConfig};
 use crate::interaction::command::Command;
 use crate::interaction::component::Component;
 use crate::interaction::router::{ErrorHandler, Router};
+
+pub use rda_gateway::shard::control::Reconnect;
 
 /// Commands to register: one command or a tuple of up to 64. Tuples nest,
 /// so `((a, b), c)` works too, for larger sets.
@@ -172,6 +175,7 @@ pub struct ClientBuilder {
     listened: Intents,
     dev_guild: Option<GuildId>,
     allow_mass_delete: bool,
+    clear_commands_if_none: bool,
     components: Vec<&'static str>,
     modals: Vec<&'static str>,
     events: Handlers,
@@ -195,7 +199,10 @@ impl fmt::Debug for ClientBuilder {
 
 impl ClientBuilder {
     /// Registers `commands`: one `#[command]`/`#[group]` or a tuple of
-    /// them. Their definitions are synced to Discord when the bot starts.
+    /// them. Their definitions are synced to Discord when the bot starts
+    /// (see [`Client::run`]). A client without commands leaves the
+    /// registered ones alone unless
+    /// [`clear_commands_if_none`](Self::clear_commands_if_none) is set.
     pub fn commands(mut self, commands: impl IntoCommands) -> Self {
         self.router = commands.register_into(self.router);
         self
@@ -361,6 +368,26 @@ impl ClientBuilder {
         self
     }
 
+    /// Lets a client with no commands remove the registered ones when it
+    /// starts.
+    ///
+    /// By default, a client without commands does not sync at all: the
+    /// commands registered with Discord (globally, or in the
+    /// [dev guild](Self::dev_guild)) stay as they are. That keeps a bot
+    /// that only handles events, or a second process of a bot whose
+    /// commands another process registers, from failing to start or
+    /// wiping them. With this set, such a client makes the registered
+    /// commands match its empty list instead, removing every one of them
+    /// except an Activity's entry point command (Discord refuses an
+    /// overwrite without it). A client that has commands is not affected.
+    ///
+    /// To remove commands once without a client, use
+    /// [`Http::clear_commands`](rda_http::client::Http::clear_commands).
+    pub fn clear_commands_if_none(mut self) -> Self {
+        self.clear_commands_if_none = true;
+        self
+    }
+
     /// Serves the client's [health](crate::health) over HTTP on `address`,
     /// for probes of an orchestrator such as Kubernetes. Off by default.
     ///
@@ -466,12 +493,14 @@ impl ClientBuilder {
                 intents: self.intents | self.listened | self.events.intents(),
                 dev_guild: self.dev_guild.or_else(dev_guild_from_env),
                 allow_mass_delete: self.allow_mass_delete,
+                clear_commands_if_none: self.clear_commands_if_none,
                 health,
                 health_address: self.health_address,
                 capabilities: std::sync::Mutex::new(None),
                 clock_skew,
                 parse_pool: std::sync::Mutex::new(None),
                 command_ids,
+                shards: std::sync::Mutex::new(Vec::new()),
                 shutdown: Cancellation::new(),
                 #[cfg(feature = "cache")]
                 cache,
@@ -557,6 +586,7 @@ struct Inner {
     intents: Intents,
     dev_guild: Option<GuildId>,
     allow_mass_delete: bool,
+    clear_commands_if_none: bool,
     shutdown: Cancellation,
     health: Arc<HealthMonitor>,
     health_address: Option<SocketAddr>,
@@ -569,6 +599,9 @@ struct Inner {
     /// Parses large gateway payloads off the processing tasks while
     /// [`Client::run`] runs; `None` otherwise, so frames are parsed inline.
     parse_pool: std::sync::Mutex<Option<ParsePool>>,
+    /// The running shards' handles, by shard number; empty while the
+    /// client is not running.
+    shards: std::sync::Mutex<Vec<ShardHandle>>,
     #[cfg(feature = "cache")]
     cache: Option<Arc<rda_cache::Cache>>,
 }
@@ -636,6 +669,7 @@ impl Client {
             listened: Intents::empty(),
             dev_guild: None,
             allow_mass_delete: false,
+            clear_commands_if_none: false,
             components: Vec::new(),
             modals: Vec::new(),
             events: Handlers::default(),
@@ -724,6 +758,47 @@ impl Client {
         self.inner.shutdown.cancel();
     }
 
+    /// How many gateway events RDA knew but could not parse since the
+    /// client was built: the value of the `events_parse_failed_total`
+    /// metric, summed over event types. Each failure is also delivered as
+    /// an [`EventParseError`](crate::event::EventParseError) event, which
+    /// names the event and the error. A count that keeps rising means
+    /// Discord changed a payload this version does not handle; update RDA.
+    pub fn parse_failures(&self) -> u64 {
+        self.inner.events.parse_failures()
+    }
+
+    /// Asks shard number `shard` to close its gateway connection and
+    /// reconnect at once, resuming the session ([`Reconnect::Resume`]: no
+    /// events are lost) or starting a new one ([`Reconnect::Identify`]).
+    ///
+    /// Use it when a connection looks stuck or the bot's view of Discord
+    /// seems wrong; the shards already reconnect on their own whenever
+    /// Discord asks or the connection fails. A requested reconnect skips
+    /// the backoff and never counts as a failure, but each
+    /// [`Reconnect::Identify`] uses one of the bot's daily session starts,
+    /// so do not call it in a loop. A shard that is already reconnecting
+    /// keeps doing so; an identify request then makes it identify instead
+    /// of resuming.
+    ///
+    /// Shards are numbered from 0 to the shard count minus one; with one
+    /// shard (most bots), it is shard 0. An event's shard is
+    /// [`EventCtx::shard`](crate::event::EventCtx::shard).
+    ///
+    /// Returns `false`, and does nothing, when the client is not running
+    /// or has no shard with that number.
+    pub fn reconnect_shard(&self, shard: u32, how: Reconnect) -> bool {
+        let shards = self
+            .inner
+            .shards
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        usize::try_from(shard)
+            .ok()
+            .and_then(|index| shards.get(index))
+            .is_some_and(|handle| handle.reconnect(how))
+    }
+
     /// How far the local clock is estimated to be from Discord's, measured
     /// from the IDs of live messages and interactions; see
     /// [`ClockSkewTracker`]. Its [`estimate`](ClockSkewTracker::estimate)
@@ -741,7 +816,10 @@ impl Client {
     /// developer portal allows, syncs the commands (to the dev guild in
     /// debug builds if one is set, otherwise globally), and runs the
     /// shards Discord recommends, answering interactions with the
-    /// registered handlers.
+    /// registered handlers. A client without commands skips the sync and
+    /// leaves the registered commands untouched, unless
+    /// [`clear_commands_if_none`](ClientBuilder::clear_commands_if_none)
+    /// is set.
     ///
     /// # Errors
     ///
@@ -765,6 +843,63 @@ impl Client {
         let (http, _http_task) = Http::builder(inner.token.clone())
             .build(&runtime, Arc::clone(&inner.clock))
             .map_err(|error| Error::from(error).context("building the HTTP client"))?;
+        self.run_on(http, tracker, signal).await
+    }
+
+    /// [`run_until`](Self::run_until) over a REST client you built, instead
+    /// of one the client builds with the default settings.
+    ///
+    /// Use it to send the client's own requests (the startup reads, the
+    /// command sync, interaction responses and the REST calls of handlers)
+    /// through a custom [`Transport`](rda_http::transport::Transport), a
+    /// REST proxy ([`base_url`](rda_http::client::HttpBuilder::base_url)),
+    /// a recording or mock transport, or with other
+    /// [`HttpBuilder`](rda_http::client::HttpBuilder) settings. Build `http`
+    /// with the same bot token as the client: the shards identify with the
+    /// client's token, so another token would answer for a different bot.
+    ///
+    /// The client stops when `signal` completes, on
+    /// [`shutdown`](Self::shutdown), or when a shard stops for good. It
+    /// does not own `http`: the rate limiter task returned by
+    /// [`HttpBuilder::build`](rda_http::client::HttpBuilder::build) keeps
+    /// running on your runtime until every clone of `http` is dropped.
+    ///
+    /// ```no_run
+    /// use std::sync::Arc;
+    ///
+    /// use rda::client::Client;
+    /// use rda_http::client::Http;
+    /// use rda_model::secret::Token;
+    /// use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
+    ///
+    /// # async fn run() -> rda::Result {
+    /// let token = Token::new("token").unwrap();
+    /// let runtime = TokioRuntime::new(TaskTracker::new());
+    /// let (http, _limiter) = Http::builder(token.clone())
+    ///     .base_url("http://localhost:3000/api/v10")
+    ///     .build(&runtime, Arc::new(RealClock::new()))
+    ///     .expect("a valid HTTP setup");
+    /// let client = Client::builder(token).build().expect("a valid setup");
+    /// client.run_with_http(http, std::future::pending()).await
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As for [`run`](Self::run).
+    pub async fn run_with_http(&self, http: Http, signal: impl Future<Output = ()>) -> Result {
+        self.run_on(http, TaskTracker::new(), signal).await
+    }
+
+    /// The body of [`run_until`](Self::run_until) and
+    /// [`run_with_http`](Self::run_with_http): serves with the parse pool.
+    async fn run_on(
+        &self,
+        http: Http,
+        tracker: TaskTracker,
+        signal: impl Future<Output = ()>,
+    ) -> Result {
+        let inner = &self.inner;
         // Large payloads (the GUILD_CREATE of a big guild) are parsed on a
         // few threads, so a shard's heartbeats and small events are not held
         // up. Without threads, frames are parsed on the shard tasks.
@@ -778,7 +913,10 @@ impl Client {
         result
     }
 
-    /// Runs with a given HTTP client (tests pass one on a mock transport).
+    /// Runs with a given HTTP client and task tracker, without the parse
+    /// pool (frames are parsed on the processing tasks), for tests that
+    /// need to own the tracker. Public code uses
+    /// [`run_with_http`](Self::run_with_http).
     #[doc(hidden)]
     pub async fn serve(
         &self,
@@ -871,16 +1009,28 @@ impl Client {
         if inner.allow_mass_delete {
             sync = sync.allow_mass_delete();
         }
-        let report = http
-            .sync_commands(capabilities.application_id, &sync, &commands)
-            .await
-            .map_err(|error| Error::from(error).context("syncing the commands"))?;
-        inner.command_ids.replace(&report.commands);
-        tracing::info!(
-            commands = commands.len(),
-            guild = ?sync_guild(inner),
-            "synced the commands"
-        );
+        // Without commands there is nothing to sync, and an empty list would
+        // be refused anyway: the registered commands stay, unless the owner
+        // asked to clear them.
+        let sync = match (commands.is_empty(), inner.clear_commands_if_none) {
+            (false, _) => Some(sync),
+            (true, true) => Some(sync.force()),
+            (true, false) => None,
+        };
+        if let Some(sync) = sync {
+            let report = http
+                .sync_commands(capabilities.application_id, &sync, &commands)
+                .await
+                .map_err(|error| Error::from(error).context("syncing the commands"))?;
+            inner.command_ids.replace(&report.commands);
+            tracing::info!(
+                commands = commands.len(),
+                guild = ?sync_guild(inner),
+                "synced the commands"
+            );
+        } else {
+            tracing::info!("no commands are registered; the commands on Discord stay as they are");
+        }
         let gateway = http
             .get_bot_gateway()
             .await
@@ -952,6 +1102,7 @@ impl Client {
             concurrency,
         ));
         let (exits, mut exited) = mpsc::unbounded_channel();
+        let mut handles = Vec::new();
         for number in 0..total {
             let session = SessionConfig::new(
                 inner.token.clone(),
@@ -960,6 +1111,9 @@ impl Client {
             );
             let mut options = ShardOptions::new(session, gateway.url.to_string());
             options.interactions = Some(sender.clone());
+            let (handle, control) = control::channel();
+            options.control = Some(control);
+            handles.push(handle);
             let (events, mut received) = mpsc::channel(64);
             match &executor {
                 Some(executor) => {
@@ -998,6 +1152,10 @@ impl Client {
         // keep its REST client, and so the client's own task, alive through
         // shutdown.
         drop((sender, exits, executor));
+        *inner
+            .shards
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = handles;
 
         let fatal = tokio::select! {
             () = signal => None,
@@ -1015,6 +1173,11 @@ impl Client {
         }
         tracing::info!("shutting down: waiting for running handlers");
         cancel.cancel();
+        inner
+            .shards
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
         let stopped = tracker.shutdown(&*inner.clock, SHUTDOWN_ALLOWANCE).await;
         inner.events.close_streams();
         if let Some(reason) = fatal {

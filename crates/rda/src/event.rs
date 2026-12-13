@@ -254,6 +254,76 @@ impl Event for UnknownEvent {
     }
 }
 
+/// A dispatch RDA knows but could not parse: Discord sent a shape this
+/// version does not expect (a field changed type, or a field RDA requires
+/// is missing). Register a handler for it to notice schema drift, log it,
+/// or read the raw payload yourself:
+///
+/// ```ignore
+/// .on(async |failed: EventParseError| {
+///     eprintln!("could not parse {}: {}", failed.name(), failed.error());
+///     Ok(())
+/// })
+/// ```
+///
+/// The event that failed reaches no other handler, cache or stream, but it
+/// still counts as processed: the shard keeps its connection and its place
+/// in the session, so a bad event never stalls or kills a shard. Updating
+/// RDA usually fixes the cause. [`Client::parse_failures`] counts these
+/// events whether or not anyone handles them.
+///
+/// [`Client::parse_failures`]: crate::client::Client::parse_failures
+#[derive(Clone, Debug)]
+pub struct EventParseError {
+    kind: EventKind,
+    raw: Arc<str>,
+    error: Arc<str>,
+}
+
+impl EventParseError {
+    /// The event that failed to parse.
+    pub fn kind(&self) -> EventKind {
+        self.kind
+    }
+
+    /// The event's name (`t`), such as `GUILD_CREATE`.
+    pub fn name(&self) -> &'static str {
+        self.kind.name()
+    }
+
+    /// The whole gateway frame as Discord sent it (`op`, `t`, `s` and
+    /// `d`), as raw JSON.
+    pub fn raw(&self) -> &str {
+        &self.raw
+    }
+
+    /// What did not match, as a message for logs.
+    pub fn error(&self) -> &str {
+        &self.error
+    }
+}
+
+impl Event for EventParseError {
+    const KINDS: &'static [EventKind] = &[];
+    const DISPATCH: bool = false;
+
+    fn from_dispatch(_: &DispatchEvent) -> Option<Self> {
+        None
+    }
+
+    fn from_payload(payload: &Payload) -> Option<Self> {
+        match payload {
+            Payload::ParseError(failed) => Some(Self {
+                kind: failed.kind,
+                // Gateway frames are text, so this is valid UTF-8.
+                raw: String::from_utf8_lossy(&failed.raw).into(),
+                error: failed.error.to_string().into(),
+            }),
+            _ => None,
+        }
+    }
+}
+
 /// A message was sent (`MESSAGE_CREATE`). Derefs to Discord's payload.
 ///
 /// Without the privileged `MESSAGE_CONTENT` intent, `content`, `embeds`,
@@ -975,7 +1045,9 @@ pub(crate) struct Dispatcher {
     streams: Arc<std::sync::Mutex<Vec<Sink>>>,
     /// The kinds of events that failed to parse at least once, so each is
     /// logged at WARN only the first time.
-    parse_failures: Arc<std::sync::Mutex<std::collections::HashSet<EventKind>>>,
+    parse_failure_kinds: Arc<std::sync::Mutex<std::collections::HashSet<EventKind>>>,
+    /// How many known dispatches failed to parse.
+    parse_failures: Arc<AtomicU64>,
 }
 
 type Sink = Box<dyn Fn(&Payload, &Http, &Chain<point::Outgoing>) -> bool + Send + Sync>;
@@ -1003,6 +1075,7 @@ impl Dispatcher {
             bot_id: Arc::default(),
             streams: Arc::default(),
             parse_failures: Arc::default(),
+            parse_failure_kinds: Arc::default(),
         }
     }
 
@@ -1019,6 +1092,7 @@ impl Dispatcher {
             bot_id: Arc::clone(&self.bot_id),
             streams: Arc::clone(&self.streams),
             parse_failures: Arc::clone(&self.parse_failures),
+            parse_failure_kinds: Arc::clone(&self.parse_failure_kinds),
         }
     }
 
@@ -1027,7 +1101,7 @@ impl Dispatcher {
     /// flood the log. The payload is not logged; it may hold message text.
     fn log_parse_failure(&self, shard: u32, failure: &rda_gateway::dispatch::EventParseError) {
         let first = self
-            .parse_failures
+            .parse_failure_kinds
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(failure.kind);
@@ -1070,6 +1144,11 @@ impl Dispatcher {
         EventStream { receiver, dropped }
     }
 
+    /// How many known dispatches failed to parse, over every run.
+    pub(crate) fn parse_failures(&self) -> u64 {
+        self.parse_failures.load(Ordering::Relaxed)
+    }
+
     /// Ends every open stream (the client stopped).
     pub(crate) fn close_streams(&self) {
         self.streams
@@ -1079,8 +1158,9 @@ impl Dispatcher {
     }
 
     /// Offers `payload` to every open stream: parsed dispatches, unknown
-    /// dispatches and the cache's events alike, so streams of
-    /// [`UnknownEvent`], [`ChannelHidden`] and [`ChannelRevealed`] work.
+    /// dispatches, parse failures and the cache's events alike, so streams
+    /// of [`UnknownEvent`], [`EventParseError`], [`ChannelHidden`] and
+    /// [`ChannelRevealed`] work.
     fn feed_streams(&self, payload: &Payload, http: &Http) {
         let mut streams = self
             .streams
@@ -1110,6 +1190,10 @@ impl EventHandler for Dispatcher {
             #[cfg(feature = "cache")]
             Payload::Cache(_) => Some(EventKind::ChannelUpdate.name().to_owned()),
             Payload::Unknown(raw) => Some(raw.t.clone()),
+            Payload::ParseError(failed) => {
+                self.parse_failures.fetch_add(1, Ordering::Relaxed);
+                Some(failed.kind.name().to_owned())
+            }
             _ => None,
         };
         if let (Some(name), Some(http)) = (name, &self.http) {
