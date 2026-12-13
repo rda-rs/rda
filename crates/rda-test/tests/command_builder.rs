@@ -61,3 +61,41 @@ async fn built_commands_read_options_and_extractors() {
             .contains("Slow down")
     );
 }
+
+#[derive(rda::Modal)]
+#[modal(title = "Rename")]
+struct Rename {
+    #[input(label = "New name", max_length = 32)]
+    name: String,
+}
+
+#[tokio::test(start_paused = true)]
+async fn built_components_and_modals_route_by_prefix() {
+    use rda::interaction::builder::ComponentBuilder;
+    use rda::interaction::component::ComponentCtx;
+    use rda::interaction::modal::ModalCtx;
+
+    let vote = ComponentBuilder::new("vote:").handler(
+        async |ctx: ComponentCtx, State(counter): State<Counter>| {
+            counter.0.fetch_add(1, Ordering::Relaxed);
+            let answer = ctx.custom_id().trim_start_matches("vote:").to_owned();
+            ctx.reply(format!("Voted {answer}")).await?;
+            Ok(())
+        },
+    );
+    let rename = ComponentBuilder::new("rename").handler(async |ctx: ModalCtx| {
+        let form: Rename = ctx.form()?;
+        ctx.reply(format!("Renamed to {}", form.name)).await?;
+        Ok(())
+    });
+    let bot = TestBot::new(|router| {
+        router
+            .state(Counter::default())
+            .register_component(vote)
+            .register_modal(rename)
+    });
+    let out = bot.click("vote:yes", 5).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Voted yes"));
+    let out = bot.submit("rename", &[("name", "General")]).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Renamed to General"));
+}

@@ -1,6 +1,7 @@
-//! The commands of the `basic` example written without macros: the same
-//! bot with `CommandBuilder` and plain async closures. Use this style for
-//! commands decided at run time, or to avoid procedural macros.
+//! Parts of the `basic` example written without macros: commands with
+//! `CommandBuilder`, a button with `ComponentBuilder`, and plain async
+//! closures. Use this style for commands decided at run time, or to
+//! avoid procedural macros.
 //!
 //! ```text
 //! RDA_TOKEN=... cargo run -p rda-examples --example basic_without_macros
@@ -11,10 +12,13 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use rda::builders::Reply;
+use rda::builders::component::{Button, Component};
 use rda::client::Client;
 use rda::event::Ready;
-use rda::interaction::builder::CommandBuilder;
+use rda::interaction::builder::{CommandBuilder, ComponentBuilder};
 use rda::interaction::command::Defer;
+use rda::interaction::component::ComponentCtx;
 use rda::interaction::ctx::{Ctx, State};
 use rda::model::command::{ChoiceValue, CommandOption, OptionKind};
 use rda::model::secret::Token;
@@ -29,9 +33,16 @@ struct Stats {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ping =
         CommandBuilder::slash("ping", "Checks that the bot is alive").handler(async |ctx: Ctx| {
-            ctx.reply("Pong!").await?;
+            let again = Component::row([Button::secondary("Ping again", "ping-again")]);
+            ctx.reply(Reply::new().content("Pong!").component(again))
+                .await?;
             Ok(())
         });
+    let ping_again = ComponentBuilder::new("ping-again").handler(async |ctx: ComponentCtx| {
+        ctx.reply(Reply::new().content("Pong again!").ephemeral())
+            .await?;
+        Ok(())
+    });
 
     let convert = CommandBuilder::slash("convert", "Converts a temperature")
         .option(
@@ -62,6 +73,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     Client::builder(Token::from_env()?)
         .commands((ping, convert))
+        .components(ping_again)
         .state(Stats::default())
         .on(async |ready: Ready| {
             println!("Logged in as {}", ready.user.username);
