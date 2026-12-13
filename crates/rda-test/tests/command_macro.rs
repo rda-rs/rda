@@ -140,9 +140,12 @@ async fn choice_enums_register_choices_and_parse_values() {
 
 const CITIES: [&str; 4] = ["Paris", "Parma", "Berlin", "Porto"];
 
-async fn city_names(interaction: &Interaction, typed: String) -> Vec<String> {
-    let country: Option<String> =
-        rda::interaction::command::Options::of(interaction).partial("country");
+async fn city_names(
+    ctx: rda::interaction::autocomplete::AutocompleteCtx,
+    typed: String,
+) -> Vec<String> {
+    assert_eq!(ctx.focused().raw, typed);
+    let country: Option<String> = ctx.option("country");
     CITIES
         .iter()
         .filter(|city| city.to_lowercase().starts_with(&typed.to_lowercase()))
@@ -289,7 +292,10 @@ async fn tag_add(
     Ok(())
 }
 
-async fn tag_names(_: &Interaction, typed: String) -> Vec<String> {
+async fn tag_names(
+    _: rda::interaction::autocomplete::AutocompleteCtx,
+    typed: String,
+) -> Vec<String> {
     vec![format!("{typed}-1"), format!("{typed}-2")]
 }
 

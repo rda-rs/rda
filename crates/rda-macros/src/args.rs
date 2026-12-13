@@ -113,7 +113,7 @@ fn generate(input: &DeriveInput, errors: &mut Errors) -> TokenStream {
     let complete = (!arms.is_empty()).then(|| {
         quote! {
             fn complete<'a>(
-                interaction: &'a #krate::__private::Interaction,
+                interaction: &'a #krate::__private::AutocompleteCtx,
                 focused: &'a #krate::__private::Focused,
             ) -> ::core::option::Option<
                 #krate::__private::BoxFuture<'a, ::std::vec::Vec<#krate::__private::Suggestion>>,

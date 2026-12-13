@@ -65,7 +65,7 @@ pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
 /// take no options), `guild_only`, `nsfw`, `crate = path`. Option keys
 /// (`#[option(..)]`): `name`, `desc` (default: the parameter name), `min`,
 /// `max`, `min_length`, `max_length`, and `autocomplete = path` naming an
-/// `async fn(&Interaction, String) -> impl IntoSuggestions` that gets what
+/// `async fn(AutocompleteCtx, String) -> impl IntoSuggestions` that gets what
 /// the user typed so far (see
 /// [`autocomplete`](crate::interaction::autocomplete)). Names, descriptions, option counts and
 /// option order are checked at compile time.
@@ -201,7 +201,9 @@ pub mod __private {
     pub use rda_model::raw::RawValue;
 
     pub use crate::interaction::Interaction;
-    pub use crate::interaction::autocomplete::{IntoSuggestions, Suggestion, suggest};
+    pub use crate::interaction::autocomplete::{
+        AutocompleteCtx, IntoSuggestions, Suggestion, suggest,
+    };
     pub use crate::interaction::command::param::Param;
     pub use crate::interaction::command::{
         Args, Command, Focused, OptionError, Options, SlashOption,

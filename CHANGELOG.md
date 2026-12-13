@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: **breaking:** autocomplete completers now take an
+  `AutocompleteCtx` instead of `&Interaction`:
+  `async fn(ctx: AutocompleteCtx, typed: String) -> impl IntoSuggestions`.
+  `AutocompleteCtx` gives `focused()`, `option::<T>(name)` (a sibling
+  option's partial value), `options()`, `user_id`, `guild_id`,
+  `channel_id` and `state`; it cannot reply, as the return value is the
+  answer. `Args::complete` takes it too.
+
 - `rda`: `Selected<T>` extractor and `ComponentCtx::values::<T>()` read
   the values chosen in a select menu: option values parsed into a
   `#[derive(Choice)]` enum or `String`, or IDs for user, role,

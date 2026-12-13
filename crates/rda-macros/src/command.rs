@@ -141,7 +141,7 @@ pub(crate) fn completer_arms(options: &[OptionParam], krate: &Path) -> Vec<Token
         Some(quote! {
             ::core::option::Option::Some(focused) if focused.name == #name => {
                 ::core::option::Option::Some(#krate::__private::IntoSuggestions::into_suggestions(
-                    #function(interaction, focused.raw.clone()).await,
+                    #function(interaction.clone(), focused.raw.clone()).await,
                 ))
             }
         })
@@ -369,8 +369,9 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             interaction: #krate::__private::Interaction,
         ) -> #krate::__private::BoxFuture<'static, #krate::__private::Result> {
             ::std::boxed::Box::pin(async move {
-                let interaction = &interaction;
-                let focused = #krate::__private::Options::of(interaction).focused();
+                let __autocomplete = #krate::__private::AutocompleteCtx::new(interaction)?;
+                let interaction = &__autocomplete;
+                let focused = interaction.options().focused();
                 let own: ::core::option::Option<::std::vec::Vec<#krate::__private::Suggestion>> =
                     match &focused {
                         #(#arms)*
@@ -391,7 +392,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
                     }
                     _ => ::std::vec::Vec::new(),
                 };
-                #krate::__private::suggest(&interaction.responder, suggestions).await?;
+                #krate::__private::suggest(&interaction.interaction().responder, suggestions).await?;
                 ::core::result::Result::Ok(())
             })
         }

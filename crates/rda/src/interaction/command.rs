@@ -37,7 +37,7 @@ use rda_model::id::{AttachmentId, ChannelId, GenericId, Id, RoleId, UserId};
 use rda_model::raw::RawValue;
 
 use super::Interaction;
-use super::autocomplete::Suggestion;
+use super::autocomplete::{AutocompleteCtx, Suggestion};
 use crate::error::{Error, Result};
 
 /// A command: its definition and its handler.
@@ -103,7 +103,7 @@ pub fn unknown_subcommand(name: &str) -> Error {
 }
 
 /// The option being typed in an autocomplete request.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Focused {
     /// The option's name.
     pub name: String,
@@ -157,10 +157,10 @@ pub trait Args: Sized {
 
     /// Suggestions for `focused` if one of the fields completes it.
     fn complete<'a>(
-        interaction: &'a Interaction,
+        ctx: &'a AutocompleteCtx,
         focused: &'a Focused,
     ) -> Option<BoxFuture<'a, Vec<Suggestion>>> {
-        let _ = (interaction, focused);
+        let _ = (ctx, focused);
         None
     }
 }
@@ -172,7 +172,7 @@ pub trait Args: Sized {
 pub mod param {
     use super::super::ctx::{Ctx, Extract};
     use super::{
-        Args, BoxFuture, CommandOption, Focused, Interaction, Result, SlashOption, Suggestion,
+        Args, AutocompleteCtx, BoxFuture, CommandOption, Focused, Result, SlashOption, Suggestion,
     };
 
     /// Marks [`SlashOption`] parameters.
@@ -202,7 +202,7 @@ pub mod param {
         fn param_read<'a>(ctx: &'a Ctx, name: &'a str) -> BoxFuture<'a, Result<Self>>;
         /// Suggestions for `focused`, if the parameter completes it.
         fn param_complete<'a>(
-            _interaction: &'a Interaction,
+            _ctx: &'a AutocompleteCtx,
             _focused: &'a Focused,
         ) -> Option<BoxFuture<'a, Vec<Suggestion>>> {
             None
@@ -231,10 +231,10 @@ pub mod param {
         }
 
         fn param_complete<'a>(
-            interaction: &'a Interaction,
+            ctx: &'a AutocompleteCtx,
             focused: &'a Focused,
         ) -> Option<BoxFuture<'a, Vec<Suggestion>>> {
-            T::complete(interaction, focused)
+            T::complete(ctx, focused)
         }
     }
 
