@@ -10,6 +10,28 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- rda-http: identical `GET` requests in flight at the same time are sent to
+  Discord once, and every caller receives the same response or error. The
+  shared request keeps running if the caller that started it is dropped;
+  requests with a body and other methods are never shared. Disable with
+  `HttpBuilder::coalesce_gets(false)`. `HttpError` and `TransportError`
+  implement `Clone`.
+- rda-gateway: `ParsePool` parses frames of 256 KiB and more (such as the
+  `GUILD_CREATE` of a large guild) on 2 to 4 dedicated threads; hand it to
+  the processing task with `Stages::parse_pool`. Events are still applied
+  to the cache and dispatched in the order the shard received them.
+  `ParsePool::stats` reports how long large payloads waited for a thread.
+  `Client::run` uses a pool automatically.
+- The automatic defer now accounts for the time an interaction spent before
+  it arrived. RDA estimates how far the local clock is from Discord's from
+  the IDs of live messages and interactions; while the estimate is within
+  2 s, an interaction that was already old on arrival is deferred earlier
+  (2.5 s minus its age, at least 50 ms). Otherwise the plain 2.5 s rule
+  applies; interactions are never dropped. `Client::clock_skew()` exposes
+  the estimate. New: `rda_base::skew`, `rda::skew::ClockSkewTracker`,
+  `WorkerConfig::clock_skew`, `InteractionTarget::age_at_receipt`,
+  `rda::interaction::auto_defer_after` and `MIN_AUTO_DEFER_AFTER`.
+
 - Command lock files: `rda_model::command_lock::{render, compare}` turn the
   commands into a stable lock text and classify changes (breaking for
   users, additions, settings, cosmetic); `rda_test::commands::

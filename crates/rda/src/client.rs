@@ -29,6 +29,7 @@ use std::sync::Arc;
 use crate::capabilities::Capabilities;
 
 use rda_base::time::Clock;
+use rda_gateway::pipeline::parse_pool::ParsePool;
 use rda_gateway::pipeline::process::{self, Stages};
 use rda_gateway::shard::interaction;
 use rda_gateway::shard::session::{SessionConfig, ShardId};
@@ -465,6 +466,7 @@ impl ClientBuilder {
                 health_address: self.health_address,
                 capabilities: std::sync::Mutex::new(None),
                 clock_skew,
+                parse_pool: std::sync::Mutex::new(None),
                 shutdown: Cancellation::new(),
                 #[cfg(feature = "cache")]
                 cache,
@@ -557,14 +559,26 @@ struct Inner {
     capabilities: std::sync::Mutex<Option<Capabilities>>,
     /// Fed by live events, read by the interaction worker.
     clock_skew: ClockSkewTracker,
+    /// Parses large gateway payloads off the processing tasks while
+    /// [`Client::run`] runs; `None` otherwise, so frames are parsed inline.
+    parse_pool: std::sync::Mutex<Option<ParsePool>>,
     #[cfg(feature = "cache")]
     cache: Option<Arc<rda_cache::Cache>>,
 }
 
 impl Inner {
-    /// The pipeline stages of one shard: the cache, when it is on.
+    /// The pipeline stages of one shard: the parse pool while one runs,
+    /// and the cache, when it is on.
     fn stages(&self) -> Stages {
-        let stages = Stages::new();
+        let pool = self
+            .parse_pool
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let stages = match pool {
+            Some(pool) => Stages::new().parse_pool(pool),
+            None => Stages::new(),
+        };
         #[cfg(feature = "cache")]
         let stages = match &self.cache {
             Some(cache) => stages.cache(Arc::clone(cache)),
@@ -572,6 +586,14 @@ impl Inner {
         };
         stages
     }
+}
+
+/// Sets or clears the parse pool that new shards use.
+fn set_parse_pool(inner: &Inner, pool: Option<ParsePool>) {
+    *inner
+        .parse_pool
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = pool;
 }
 
 /// How long shutdown waits for running handlers.
@@ -729,7 +751,17 @@ impl Client {
         let (http, _http_task) = Http::builder(inner.token.clone())
             .build(&runtime, Arc::clone(&inner.clock))
             .map_err(|error| Error::from(error).context("building the HTTP client"))?;
-        self.serve(http, tracker, signal).await
+        // Large payloads (the GUILD_CREATE of a big guild) are parsed on a
+        // few threads, so a shard's heartbeats and small events are not held
+        // up. Without threads, frames are parsed on the shard tasks.
+        let pool = ParsePool::new(Arc::clone(&inner.clock)).ok();
+        set_parse_pool(inner, pool.clone());
+        let result = self.serve(http, tracker, signal).await;
+        set_parse_pool(inner, None);
+        if let Some(pool) = pool {
+            pool.shutdown().await;
+        }
+        result
     }
 
     /// Runs with a given HTTP client (tests pass one on a mock transport).
