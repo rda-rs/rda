@@ -621,3 +621,60 @@ async fn a_handler_can_collect_several_messages() {
         result.err().map(|error| error.to_string())
     );
 }
+
+#[tokio::test]
+async fn ids_send_to_channels_and_open_dms() {
+    use rda::prelude::*;
+
+    let (sent, mut done) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |message: MessageCreate, ctx: EventCtx| {
+            let sent = sent.clone();
+            async move {
+                ChannelId::new(21).unwrap().send(&ctx, "Logged").await?;
+                message.author.id.send(&ctx, "Welcome!").await?;
+                let _ = sent.send(());
+                Ok(())
+            }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, discord) = connected(&client).await;
+    discord.respond_always(
+        Method::Post,
+        "/channels/{channel_id}/messages",
+        MockResponse::json(200, message(900, 1, "sent")),
+    );
+    discord.respond_always(
+        Method::Post,
+        "/users/@me/channels",
+        MockResponse::json(
+            200,
+            r#"{"id":"77","type":1,"flags":0,"last_message_id":null,"recipients":[]}"#,
+        ),
+    );
+    connection
+        .dispatch("MESSAGE_CREATE", &message(100, 40, "hi"))
+        .await
+        .unwrap();
+    timeout(LIMIT, done.recv()).await.unwrap().unwrap();
+    let dm: serde_json::Value =
+        serde_json::from_slice(&discord.calls_to(Method::Post, "/users/@me/channels")[0].body)
+            .unwrap();
+    assert_eq!(dm["recipient_id"], "40");
+    let paths: Vec<_> = discord
+        .calls_to(Method::Post, "/channels/{channel_id}/messages")
+        .into_iter()
+        .map(|call| call.path_and_query)
+        .collect();
+    assert!(paths[0].ends_with("/channels/21/messages"), "{paths:?}");
+    assert!(paths[1].ends_with("/channels/77/messages"), "{paths:?}");
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}

@@ -152,6 +152,11 @@ impl Ctx {
         &self.interaction
     }
 
+    /// The REST client, for Discord calls the context has no helper for.
+    pub fn http(&self) -> &rda_http::client::Http {
+        self.interaction.responder.http()
+    }
+
     /// The interaction itself: without copying if this is the only clone.
     pub fn into_interaction(self) -> Interaction {
         Arc::try_unwrap(self.interaction).unwrap_or_else(|shared| (*shared).clone())
@@ -419,6 +424,13 @@ pub(crate) fn cache_from(states: &States) -> Result<Arc<rda_cache::Cache>> {
                 "the cache is off; remove `ClientBuilder::without_cache` to use it in handlers",
             )
         })
+}
+
+/// The REST client.
+impl Extract for rda_http::client::Http {
+    async fn extract(ctx: &Ctx) -> Result<Self> {
+        Ok(ctx.http().clone())
+    }
 }
 
 impl<E: Extract> Extract for Option<E> {

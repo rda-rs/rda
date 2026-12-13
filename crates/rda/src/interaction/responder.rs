@@ -236,6 +236,11 @@ impl fmt::Debug for Responder {
 }
 
 impl Responder {
+    /// The REST client it sends with.
+    pub(crate) fn http(&self) -> &Http {
+        &self.inner.http
+    }
+
     /// A responder for `target`, sending with `http`. Initial responses run
     /// in tasks of `tracker`.
     pub fn new(

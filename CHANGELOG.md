@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `channel_id.send(&ctx, "..")` and `user_id.send(&ctx, "..")` (a DM)
+  from `rda::ext` (in the prelude), taking any handler context or `Http`.
+  `Ctx::http()` and an `Http` command parameter give the REST client
+  directly.
+
 - `rda::prelude`: `use rda::prelude::*;` brings the client, contexts,
   extractors, macros, event types, common IDs, message builders, duration
   helpers and errors into scope.
