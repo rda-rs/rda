@@ -1,0 +1,384 @@
+//! Stable metric and label names.
+//!
+//! RDA reports what happens inside a bot (shard states, reconnects, REST
+//! rate limits, handler errors, ...) under the names in this module. The
+//! names are part of the public API: from this release on, renaming a
+//! metric or one of its labels is a breaking change, so dashboards and
+//! alerts written against them keep working across minor versions.
+//!
+//! Every name starts with [`PREFIX`] (`rda_`). Counters end in `_total`,
+//! durations are measured in seconds and end in `_seconds`, and sizes are
+//! measured in bytes and end in `_bytes`, following the Prometheus naming
+//! conventions.
+//!
+//! # Labels
+//!
+//! Labels are kept to low cardinality, so a metric has a bounded number of
+//! series however large the bot grows. The label names are in [`label`].
+//! [`label::SHARD`] may be a label; guild IDs, user IDs, channel IDs, raw
+//! request paths and user input never are. A REST [`label::ROUTE`] is always
+//! the route template, such as `/channels/{channel_id}/messages`, never the
+//! path with real IDs in it.
+//!
+//! # What this module is for
+//!
+//! This module only names metrics; it does not record them. Use the names
+//! when you export RDA's statistics yourself (for example from
+//! `ExecutorStats` in the `rda` crate) so that your dashboards match the
+//! ones RDA's later exporters will produce, and use [`CATALOG`] to list or
+//! check them. Each metric below says which labels it carries; a label
+//! name in braces after a metric name, such as `{shard}`, means the
+//! metric has one series per value of that label.
+//!
+//! ```
+//! use rda_base::metrics::{self, MetricKind};
+//!
+//! assert_eq!(metrics::GATEWAY_RECONNECTS_TOTAL, "rda_gateway_reconnects_total");
+//! let reconnects = metrics::find(metrics::GATEWAY_RECONNECTS_TOTAL).unwrap();
+//! assert_eq!(reconnects.kind, MetricKind::Counter);
+//! assert_eq!(reconnects.labels, &["shard", "code", "kind"]);
+//! ```
+
+/// The prefix every RDA metric name starts with.
+pub const PREFIX: &str = "rda_";
+
+/// Label names used by the metrics of this module.
+///
+/// The values of a label are documented on the metrics that carry it.
+pub mod label {
+    /// The shard number, such as `0`.
+    pub const SHARD: &str = "shard";
+    /// A state name, such as a shard's `ready` or a guild's cache state.
+    pub const STATE: &str = "state";
+    /// A gateway close code, such as `4000`, or `none` when the connection
+    /// ended without one.
+    pub const CODE: &str = "code";
+    /// A kind or class of the counted thing; its values are listed on each
+    /// metric.
+    pub const KIND: &str = "kind";
+    /// The scope of a measurement, such as `process` or `shard` for a byte
+    /// count, or `global`, `user` or `shared` for a rate limit.
+    pub const SCOPE: &str = "scope";
+    /// A gateway event name as Discord sends it, such as `MESSAGE_CREATE`.
+    pub const EVENT: &str = "event";
+    /// Why something happened, such as why an event was dropped.
+    pub const REASON: &str = "reason";
+    /// The name of an event, command or component handler.
+    pub const HANDLER: &str = "handler";
+    /// The name of a supervised or recurring task.
+    pub const TASK: &str = "task";
+    /// The name of a degraded mode.
+    pub const MODE: &str = "mode";
+    /// The RDA version, such as `0.1.0`.
+    pub const VERSION: &str = "version";
+    /// The enabled crate features, comma-separated.
+    pub const FEATURES: &str = "features";
+    /// A cache resource type, such as `guild`, `channel` or `member`.
+    pub const RESOURCE: &str = "resource";
+    /// Which way a channel's visibility changed: `revealed` or `hidden`.
+    pub const DIRECTION: &str = "direction";
+    /// A REST route template, such as `/channels/{channel_id}/messages`.
+    pub const ROUTE: &str = "route";
+    /// An HTTP method, such as `GET`.
+    pub const METHOD: &str = "method";
+    /// An HTTP status code, such as `200`.
+    pub const STATUS: &str = "status";
+    /// A REST request priority: `interaction`, `realtime`, `background` or
+    /// `bulk`.
+    pub const PRIORITY: &str = "priority";
+    /// A class of requests guarded by one circuit breaker.
+    pub const CLASS: &str = "class";
+    /// A deprecated API item that was used.
+    pub const ITEM: &str = "item";
+    /// The result of a run, such as `ok`, `error` or `skipped`.
+    pub const OUTCOME: &str = "outcome";
+
+    /// Every label name above.
+    pub const ALL: &[&str] = &[
+        SHARD, STATE, CODE, KIND, SCOPE, EVENT, REASON, HANDLER, TASK, MODE, VERSION, FEATURES,
+        RESOURCE, DIRECTION, ROUTE, METHOD, STATUS, PRIORITY, CLASS, ITEM, OUTCOME,
+    ];
+}
+
+/// What a metric measures and how its value changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum MetricKind {
+    /// A value that only goes up (until the process restarts), such as a
+    /// number of reconnects. Graph its rate.
+    Counter,
+    /// A value that goes up and down, such as the number of active keys.
+    Gauge,
+    /// A distribution of observed values, such as request durations, in
+    /// fixed buckets.
+    Histogram,
+}
+
+/// One entry of the [`CATALOG`]: a metric's name, kind and labels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct MetricInfo {
+    /// The full name, starting with [`PREFIX`].
+    pub name: &'static str,
+    /// Counter, gauge or histogram.
+    pub kind: MetricKind,
+    /// The label names, in the order they are documented (names from
+    /// [`label`]).
+    pub labels: &'static [&'static str],
+}
+
+/// The name of a metric kind in a doc comment.
+macro_rules! kind_name {
+    (Counter) => {
+        "counter"
+    };
+    (Gauge) => {
+        "gauge"
+    };
+    (Histogram) => {
+        "histogram"
+    };
+}
+
+/// The label names of a metric in a doc comment.
+macro_rules! label_list {
+    () => {
+        "none"
+    };
+    ($first:literal $(, $rest:literal)*) => {
+        concat!("`", $first, "`" $(, ", `", $rest, "`")*)
+    };
+}
+
+/// Declares the metric constants and the catalog listing them.
+macro_rules! metrics {
+    ($(
+        $(#[doc = $doc:literal])+
+        $name:ident = $value:literal, $kind:ident, [$($label:literal),*];
+    )+) => {
+        $(
+            $(#[doc = $doc])+
+            #[doc = ""]
+            #[doc = concat!("Type: ", kind_name!($kind), ". Labels: ", label_list!($($label),*), ".")]
+            pub const $name: &str = concat!("rda_", $value);
+        )+
+
+        /// Every metric of this module, in the order they are declared.
+        pub const CATALOG: &[MetricInfo] = &[$(
+            MetricInfo {
+                name: $name,
+                kind: MetricKind::$kind,
+                labels: &[$($label),*],
+            },
+        )+];
+    };
+}
+
+metrics! {
+    // Gateway.
+    /// The state of each shard: `1` for the series whose `state` label is
+    /// the shard's current state, `0` for the others. The states are
+    /// `connecting`, `loading`, `ready`, `resuming` and `disconnected`.
+    GATEWAY_SHARD_STATUS = "gateway_shard_status", Gauge, ["shard", "state"];
+    /// The time between a heartbeat and Discord's acknowledgement.
+    GATEWAY_LATENCY_SECONDS = "gateway_latency_seconds", Histogram, ["shard"];
+    /// Reconnects of a shard, by close code and by kind (`resume`,
+    /// `identify`, `connect_fail`, `zombie`, `backpressure`).
+    GATEWAY_RECONNECTS_TOTAL = "gateway_reconnects_total", Counter, ["shard", "code", "kind"];
+    /// Connections closed because Discord stopped acknowledging heartbeats.
+    GATEWAY_ZOMBIE_TOTAL = "gateway_zombie_total", Counter, ["shard"];
+    /// Session starts (identifies) left in the current window.
+    GATEWAY_SESSION_STARTS_REMAINING = "gateway_session_starts_remaining", Gauge, [];
+    /// How long a shard waited in the identify queue.
+    GATEWAY_IDENTIFY_QUEUE_WAIT_SECONDS = "gateway_identify_queue_wait_seconds", Histogram, [];
+    /// Bytes of received events waiting for processing, for the whole
+    /// process (`scope="process"`) or one shard (`scope="shard"`).
+    GATEWAY_BUFFERED_BYTES = "gateway_buffered_bytes", Gauge, ["scope"];
+    /// The rung of the backpressure ladder a shard is on, from 0 (normal)
+    /// to 7.
+    GATEWAY_BACKPRESSURE_LEVEL = "gateway_backpressure_level", Gauge, ["shard"];
+    /// Connections a shard closed with a resume to let processing catch up.
+    GATEWAY_BACKPRESSURE_RESUMES_TOTAL = "gateway_backpressure_resumes_total", Counter, ["shard"];
+    /// Dispatch events received, by event name.
+    GATEWAY_EVENTS_TOTAL = "gateway_events_total", Counter, ["event"];
+    /// Messages dropped because they were larger than the message limit.
+    GATEWAY_OVERSIZED_TOTAL = "gateway_oversized_total", Counter, ["event"];
+    /// Messages that could not be decompressed.
+    GATEWAY_DECOMPRESS_ERRORS_TOTAL = "gateway_decompress_errors_total", Counter, ["shard"];
+    /// Sequence numbers that skipped ahead.
+    GATEWAY_SEQ_GAPS_TOTAL = "gateway_seq_gaps_total", Counter, ["shard"];
+    /// Sequence numbers received twice.
+    GATEWAY_SEQ_DUPLICATES_TOTAL = "gateway_seq_duplicates_total", Counter, ["shard"];
+    /// How long an outgoing gateway command waited for the send limit.
+    GATEWAY_OUTBOUND_WAIT_SECONDS = "gateway_outbound_wait_seconds", Histogram, [];
+
+    // Pipeline.
+    /// Known events whose payload could not be parsed.
+    EVENTS_PARSE_FAILED_TOTAL = "events_parse_failed_total", Counter, ["event"];
+    /// Events of a type this version of RDA does not know.
+    EVENTS_UNKNOWN_TOTAL = "events_unknown_total", Counter, [];
+    /// Events dropped before reaching handlers, by reason.
+    EVENTS_DROPPED_TOTAL = "events_dropped_total", Counter, ["reason"];
+    /// Queued events given up on (for example by the backpressure ladder),
+    /// by reason.
+    EVENTS_ABANDONED_TOTAL = "events_abandoned_total", Counter, ["reason"];
+    /// Events quarantined because processing them panicked twice.
+    EVENTS_QUARANTINED_TOTAL = "events_quarantined_total", Counter, [];
+    /// How long a large event waited for the parse pool.
+    LARGE_PARSE_WAIT_SECONDS = "large_parse_wait_seconds", Histogram, [];
+
+    // Executor.
+    /// Ordering keys with queued or running events.
+    EXECUTOR_ACTIVE_KEYS = "executor_active_keys", Gauge, [];
+    /// How many events wait behind one key.
+    EXECUTOR_KEY_QUEUE_DEPTH = "executor_key_queue_depth", Histogram, [];
+    /// Keys whose running handler held them so long that later events
+    /// waited.
+    EXECUTOR_KEY_STUCK_TOTAL = "executor_key_stuck_total", Counter, [];
+    /// How long a handler ran.
+    HANDLER_DURATION_SECONDS = "handler_duration_seconds", Histogram, ["handler"];
+    /// Errors handlers returned, by handler and error kind.
+    HANDLER_ERRORS_TOTAL = "handler_errors_total", Counter, ["handler", "kind"];
+    /// Handlers that panicked.
+    HANDLER_PANICS_TOTAL = "handler_panics_total", Counter, ["handler"];
+    /// `1` while a handler's circuit breaker is open, `0` otherwise.
+    HANDLER_CIRCUIT_OPEN = "handler_circuit_open", Gauge, ["handler"];
+
+    // Process.
+    /// Restarts of supervised tasks.
+    TASK_RESTARTS_TOTAL = "task_restarts_total", Counter, ["task"];
+    /// How long the async runtime was blocked, measured by a timer firing
+    /// late.
+    RUNTIME_STALL_SECONDS = "runtime_stall_seconds", Histogram, [];
+    /// The memory pressure level, `0` when there is none.
+    MEMORY_PRESSURE_LEVEL = "memory_pressure_level", Gauge, [];
+    /// `1` while the bot runs in a degraded mode, `0` otherwise.
+    DEGRADED_MODE = "degraded_mode", Gauge, ["mode"];
+    /// `1` once the bot stopped for a reason it cannot recover from, such
+    /// as a revoked token.
+    FATAL_STATE = "fatal_state", Gauge, ["reason"];
+    /// Always `1`; its labels carry the RDA version and enabled features.
+    BUILD_INFO = "build_info", Gauge, ["version", "features"];
+
+    // Cache.
+    /// Cached entities, by resource type.
+    CACHE_ENTITIES = "cache_entities", Gauge, ["resource"];
+    /// The estimated memory the cache uses, by resource type.
+    CACHE_BYTES_ESTIMATE = "cache_bytes_estimate", Gauge, ["resource"];
+    /// Entities removed by cache sweepers or limits, by resource type.
+    CACHE_EVICTIONS_TOTAL = "cache_evictions_total", Counter, ["resource"];
+    /// Cached guilds per cache state.
+    CACHE_GUILDS = "cache_guilds", Gauge, ["state"];
+    /// Guilds whose cached data was fetched again.
+    CACHE_REFRESH_TOTAL = "cache_refresh_total", Counter, [];
+    /// Channels that became visible (`revealed`) or hidden (`hidden`) to
+    /// the bot.
+    CHANNEL_VISIBILITY_CHANGES_TOTAL = "channel_visibility_changes_total", Counter, ["direction"];
+
+    // REST.
+    /// REST requests, by route template, method and response status.
+    REST_REQUESTS_TOTAL = "rest_requests_total", Counter, ["route", "method", "status"];
+    /// How long REST requests took, by route template.
+    REST_REQUEST_DURATION_SECONDS = "rest_request_duration_seconds", Histogram, ["route"];
+    /// How long requests waited for the rate limiter, by priority.
+    REST_RATELIMIT_WAIT_SECONDS = "rest_ratelimit_wait_seconds", Histogram, ["priority"];
+    /// `429 Too Many Requests` responses, by scope (`user`, `global`,
+    /// `shared`).
+    REST_429_TOTAL = "rest_429_total", Counter, ["scope"];
+    /// Invalid requests (responses 401, 403 and 429, except a 429 of the
+    /// `shared` scope) in the current 10-minute window; Discord bans an IP
+    /// address that reaches 10,000.
+    // discord: topics/rate-limits.mdx, "Invalid Request Limit".
+    REST_INVALID_REQUESTS_WINDOW = "rest_invalid_requests_window", Gauge, [];
+    /// Requests sent again after a retryable failure.
+    REST_RETRIES_TOTAL = "rest_retries_total", Counter, [];
+    /// Requests that timed out.
+    REST_TIMEOUTS_TOTAL = "rest_timeouts_total", Counter, [];
+    /// The state of a REST circuit breaker: `0` closed, `1` half-open, `2`
+    /// open.
+    REST_CIRCUIT_STATE = "rest_circuit_state", Gauge, ["class"];
+    /// Responses that looked like a Cloudflare ban.
+    CLOUDFLARE_BAN_TOTAL = "cloudflare_ban_total", Counter, [];
+    /// Failed DNS lookups.
+    DNS_FAILURES_TOTAL = "dns_failures_total", Counter, [];
+    /// Failed TLS handshakes, by kind.
+    TLS_FAILURES_TOTAL = "tls_failures_total", Counter, ["kind"];
+    /// Requests sent with the wrong kind of authorization for their route.
+    REST_AUTH_MISMATCH_TOTAL = "rest_auth_mismatch_total", Counter, ["route"];
+    /// Pages fetched by paginated requests, by route template.
+    REST_PAGINATION_PAGES_TOTAL = "rest_pagination_pages_total", Counter, ["route"];
+    /// Uses of deprecated API items.
+    DEPRECATED_USAGE_TOTAL = "deprecated_usage_total", Counter, ["item"];
+
+    // Interactions.
+    /// The time from receiving an interaction to acknowledging it, by
+    /// interaction kind.
+    INTERACTION_ACK_LATENCY_SECONDS = "interaction_ack_latency_seconds", Histogram, ["kind"];
+    /// Interactions RDA deferred because the handler had not answered in
+    /// time.
+    INTERACTIONS_AUTODEFERRED_TOTAL = "interactions_autodeferred_total", Counter, [];
+    /// Interactions whose response window passed before they were answered.
+    INTERACTIONS_EXPIRED_TOTAL = "interactions_expired_total", Counter, [];
+    /// Interaction callbacks Discord rejected.
+    INTERACTION_CALLBACK_FAILURES_TOTAL = "interaction_callback_failures_total", Counter, [];
+    /// Message edits skipped, by reason.
+    EDITS_SKIPPED_TOTAL = "edits_skipped_total", Counter, ["reason"];
+    /// Collectors waiting for events.
+    COLLECTORS_ACTIVE = "collectors_active", Gauge, [];
+    /// In-memory views waiting for interactions.
+    VIEWS_ACTIVE = "views_active", Gauge, [];
+    /// Collectors refused because too many were active.
+    COLLECTORS_REJECTED_TOTAL = "collectors_rejected_total", Counter, [];
+
+    // Clock.
+    /// The estimated difference between the local clock and Discord's.
+    CLOCK_SKEW_SECONDS = "clock_skew_seconds", Gauge, [];
+
+    // Tasks.
+    /// Runs of recurring tasks, by task and outcome.
+    TASK_RUNS_TOTAL = "task_runs_total", Counter, ["task", "outcome"];
+    /// Runs of recurring tasks that were still going when the next was due.
+    TASK_OVERRUNS_TOTAL = "task_overruns_total", Counter, ["task"];
+}
+
+/// The catalog entry for the metric named `name`, or `None` if RDA has no
+/// such metric.
+pub fn find(name: &str) -> Option<&'static MetricInfo> {
+    CATALOG.iter().find(|metric| metric.name == name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_follow_the_conventions_and_are_unique() {
+        let mut seen = std::collections::HashSet::new();
+        for metric in CATALOG {
+            let name = metric.name;
+            assert!(seen.insert(name), "{name} is declared twice");
+            assert!(name.starts_with(PREFIX), "{name}");
+            assert!(
+                name.bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'),
+                "{name}"
+            );
+            assert_eq!(
+                metric.kind == MetricKind::Counter,
+                name.ends_with("_total"),
+                "{name}: only counters end in _total"
+            );
+            for label in metric.labels {
+                assert!(label::ALL.contains(label), "{name}: unknown label {label}");
+            }
+        }
+    }
+
+    #[test]
+    fn find_returns_the_entry() {
+        let status = find(GATEWAY_SHARD_STATUS).unwrap();
+        assert_eq!(status.kind, MetricKind::Gauge);
+        assert_eq!(status.labels, &[label::SHARD, label::STATE]);
+        assert!(find("rda_unknown").is_none());
+    }
+}

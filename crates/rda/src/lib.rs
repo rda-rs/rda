@@ -24,6 +24,8 @@ pub mod event;
 pub mod executor;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod ext;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub mod health;
 #[cfg(feature = "cache")]
 pub mod helpers;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
@@ -100,6 +102,11 @@ pub use rda_cache as cache;
 
 /// Message, component, embed and modal builders (from `rda-http`).
 pub use rda_http::builders;
+
+/// The stable names of the metrics RDA reports, and of their labels (from
+/// `rda-base`). Renaming one is a breaking change, so dashboards and alerts
+/// can rely on them.
+pub use rda_base::metrics;
 /// Turns an async function into a slash or context-menu command.
 ///
 /// ```

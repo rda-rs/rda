@@ -1,0 +1,215 @@
+use super::*;
+use rda_base::time::Wall;
+use rda_rt::test::TestClock;
+
+fn monitor() -> (HealthMonitor, TestClock) {
+    let clock = TestClock::new(Wall::from_unix_millis(0));
+    (HealthMonitor::new(Arc::new(clock.clone())), clock)
+}
+
+fn guild(id: u64) -> GuildId {
+    GuildId::new(id).unwrap()
+}
+
+#[test]
+fn a_client_that_never_ran_is_stopped() {
+    let (monitor, _) = monitor();
+    let health = monitor.snapshot();
+    assert_eq!(health.state(), &HealthState::Stopped);
+    assert_eq!(health.liveness(), ProbeStatus::Unhealthy);
+    assert_eq!(health.readiness(), ProbeStatus::Unhealthy);
+}
+
+#[tokio::test(start_paused = true)]
+async fn starting_becomes_ready_once_every_shard_has_its_guilds() {
+    let (monitor, _) = monitor();
+    monitor.begin();
+    let health = monitor.snapshot();
+    assert_eq!(health.state(), &HealthState::Starting);
+    assert_eq!(
+        health.liveness(),
+        ProbeStatus::Degraded,
+        "alive while starting"
+    );
+    assert_eq!(health.readiness(), ProbeStatus::Unhealthy);
+
+    monitor.set_shards(2, true);
+    monitor.ready(0, [guild(10), guild(11)]);
+    monitor.ready(1, []);
+    let health = monitor.snapshot();
+    assert_eq!(health.state(), &HealthState::Starting);
+    assert_eq!(
+        health.shards(),
+        &[
+            ShardReadiness::Loading { pending_guilds: 2 },
+            ShardReadiness::Ready
+        ]
+    );
+
+    monitor.guild_arrived(0, guild(10));
+    monitor.guild_arrived(0, guild(99));
+    assert_eq!(
+        monitor.snapshot().shards()[0],
+        ShardReadiness::Loading { pending_guilds: 1 },
+        "a guild READY did not list changes nothing"
+    );
+    monitor.guild_arrived(0, guild(11));
+    let health = monitor.snapshot();
+    assert_eq!(health.state(), &HealthState::Ready);
+    assert_eq!(health.liveness(), ProbeStatus::Ok);
+    assert_eq!(health.readiness(), ProbeStatus::Ok);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_guild_that_never_arrives_holds_the_shard_back_for_the_guild_wait() {
+    let (monitor, clock) = monitor();
+    monitor.begin();
+    monitor.set_shards(1, true);
+    monitor.ready(0, [guild(10), guild(11)]);
+    clock.advance(GUILD_WAIT - Duration::from_secs(1)).await;
+    monitor.guild_arrived(0, guild(10));
+    clock.advance(GUILD_WAIT - Duration::from_secs(1)).await;
+    assert_eq!(
+        monitor.snapshot().state(),
+        &HealthState::Starting,
+        "the wait restarts with each guild"
+    );
+    clock.advance(Duration::from_secs(1)).await;
+    assert_eq!(monitor.snapshot().state(), &HealthState::Ready);
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_the_guilds_intent_ready_is_enough() {
+    let (monitor, _) = monitor();
+    monitor.begin();
+    monitor.set_shards(1, false);
+    monitor.ready(0, [guild(10)]);
+    assert_eq!(monitor.snapshot().state(), &HealthState::Ready);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reconnect_degrades_and_readiness_fails_after_the_grace_period() {
+    let (monitor, clock) = monitor();
+    monitor.begin();
+    monitor.set_shards(1, true);
+    monitor.ready(0, []);
+    monitor.disconnected(0, true);
+    let health = monitor.snapshot();
+    assert_eq!(
+        health.state(),
+        &HealthState::Degraded(DegradedReasons::SHARDS_NOT_READY)
+    );
+    assert_eq!(health.shards(), &[ShardReadiness::Resuming]);
+    assert_eq!(
+        health.readiness(),
+        ProbeStatus::Degraded,
+        "within the grace"
+    );
+    assert_eq!(health.liveness(), ProbeStatus::Degraded);
+
+    clock.advance(READINESS_GRACE).await;
+    let health = monitor.snapshot();
+    assert_eq!(health.readiness(), ProbeStatus::Unhealthy);
+    assert!(
+        health.liveness().passes(),
+        "an outage is not a liveness failure"
+    );
+
+    monitor.resumed(0);
+    assert_eq!(monitor.snapshot().state(), &HealthState::Ready);
+    assert_eq!(monitor.snapshot().readiness(), ProbeStatus::Ok);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_session_after_a_reconnect_loads_its_guilds_again() {
+    let (monitor, _) = monitor();
+    monitor.begin();
+    monitor.set_shards(1, true);
+    monitor.ready(0, []);
+    monitor.disconnected(0, true);
+    monitor.ready(0, [guild(10)]);
+    let health = monitor.snapshot();
+    assert_eq!(
+        health.state(),
+        &HealthState::Degraded(DegradedReasons::SHARDS_NOT_READY),
+        "once ready, the client does not go back to starting"
+    );
+    assert_eq!(
+        health.shards(),
+        &[ShardReadiness::Loading { pending_guilds: 1 }]
+    );
+    monitor.guild_arrived(0, guild(10));
+    assert_eq!(monitor.snapshot().state(), &HealthState::Ready);
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_drains_then_stops() {
+    let (monitor, _) = monitor();
+    monitor.begin();
+    monitor.set_shards(1, true);
+    monitor.ready(0, []);
+    monitor.draining();
+    let health = monitor.snapshot();
+    assert_eq!(health.state(), &HealthState::Draining);
+    assert_eq!(health.readiness(), ProbeStatus::Unhealthy);
+    assert_eq!(health.liveness(), ProbeStatus::Degraded);
+    monitor.finish::<(), String>(&Err("handlers still running".into()));
+    assert_eq!(monitor.snapshot().state(), &HealthState::Stopped);
+}
+
+#[tokio::test(start_paused = true)]
+async fn fatal_is_terminal() {
+    let (monitor, _) = monitor();
+    monitor.begin();
+    monitor.set_shards(1, true);
+    monitor.disconnected(0, false);
+    monitor.fatal("the token was rejected".into());
+    monitor.draining();
+    monitor.finish::<(), String>(&Ok(()));
+    let health = monitor.snapshot();
+    assert_eq!(
+        health.state(),
+        &HealthState::Fatal("the token was rejected".into())
+    );
+    assert_eq!(health.shards(), &[ShardReadiness::Disconnected]);
+    assert_eq!(health.liveness(), ProbeStatus::Unhealthy);
+    assert_eq!(health.state().to_string(), "fatal: the token was rejected");
+}
+
+#[test]
+fn an_error_before_shutdown_is_fatal() {
+    let (monitor, _) = monitor();
+    monitor.begin();
+    monitor.finish::<(), String>(&Err("syncing the commands failed".into()));
+    assert_eq!(
+        monitor.snapshot().state(),
+        &HealthState::Fatal("syncing the commands failed".into())
+    );
+}
+
+#[test]
+fn unknown_shards_are_ignored() {
+    let (monitor, _) = monitor();
+    monitor.begin();
+    monitor.set_shards(1, true);
+    monitor.ready(7, []);
+    monitor.disconnected(u32::MAX, false);
+    assert_eq!(monitor.snapshot().shards(), &[ShardReadiness::Connecting]);
+}
+
+#[test]
+fn states_and_reasons_have_names() {
+    assert_eq!(
+        HealthState::Degraded(DegradedReasons::SHARDS_NOT_READY).to_string(),
+        "degraded (shards_not_ready)"
+    );
+    assert_eq!(DegradedReasons::empty().to_string(), "none");
+    assert_eq!(
+        ShardReadiness::Loading { pending_guilds: 3 }.to_string(),
+        "loading (3 guilds pending)"
+    );
+    assert_eq!(
+        ShardReadiness::Loading { pending_guilds: 3 }.name(),
+        "loading"
+    );
+}

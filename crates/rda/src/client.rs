@@ -23,6 +23,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use rda_base::time::Clock;
@@ -42,6 +43,7 @@ use rda_store::identify::{IdentifyQueue, MemoryIdentifyQueue};
 
 use crate::event::{Dispatcher, Event, EventErrorHandler, EventFn, Handlers};
 use crate::executor::{Executor, ExecutorConfig};
+use crate::health::{Health, HealthMonitor};
 use tokio::sync::mpsc;
 
 use crate::error::{Error, Result};
@@ -166,6 +168,7 @@ pub struct ClientBuilder {
     events: Handlers,
     on_event_error: Option<EventErrorHandler>,
     include_own_messages: bool,
+    health_address: Option<SocketAddr>,
     /// What the cache keeps; `None` turns it off.
     #[cfg(feature = "cache")]
     cache: Option<rda_cache::CachePolicy>,
@@ -304,6 +307,44 @@ impl ClientBuilder {
         self
     }
 
+    /// Serves the client's [health](crate::health) over HTTP on `address`,
+    /// for probes of an orchestrator such as Kubernetes. Off by default.
+    ///
+    /// The server starts with [`Client::run`] and stops when the client
+    /// stops. It answers `GET` and `HEAD` requests:
+    ///
+    /// - `/healthz`: liveness. `200` while the client runs, `503` once it
+    ///   stopped or hit a fatal error.
+    /// - `/readyz`: readiness. `200` while every shard is ready (or was
+    ///   ready less than [`READINESS_GRACE`](crate::health::READINESS_GRACE)
+    ///   ago), `503` otherwise.
+    ///
+    /// The body is the status word: `ok`, `degraded` (the check passes but
+    /// the client is not fully ready) or `unhealthy` (the check fails). On a
+    /// loopback address (`127.0.0.1`, `::1`) the body also lists the
+    /// [state](crate::health::HealthState) and every shard's readiness;
+    /// on other addresses it is the word alone, so the server reveals
+    /// nothing else. Other paths get `404`, other methods `405`.
+    ///
+    /// Do not expose this port to the internet: bind it to loopback, or to
+    /// a private interface only the orchestrator can reach (in a container,
+    /// `0.0.0.0` with the port left unpublished). Port `0` picks a free
+    /// port; [`Client::health_address`] tells which.
+    ///
+    /// ```
+    /// # use rda::client::Client;
+    /// # use rda_model::secret::Token;
+    /// let client = Client::builder(Token::new("token").unwrap())
+    ///     .health_server(([127, 0, 0, 1], 8080))
+    ///     .build()
+    ///     .expect("a valid setup");
+    /// # let _ = client;
+    /// ```
+    pub fn health_server(mut self, address: impl Into<SocketAddr>) -> Self {
+        self.health_address = Some(address.into());
+        self
+    }
+
     /// Uses `clock` for all timing (tests pass a test clock).
     pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.router = self.router.with_clock(Arc::clone(&clock));
@@ -350,6 +391,7 @@ impl ClientBuilder {
             Some(cache) => router.state(Arc::clone(cache)),
             None => router,
         };
+        let health = Arc::new(HealthMonitor::new(Arc::clone(&self.clock)));
         Ok(Client {
             inner: Arc::new(Inner {
                 token: self.token,
@@ -365,6 +407,8 @@ impl ClientBuilder {
                 router: Arc::new(router),
                 intents: self.intents | self.events.intents(),
                 dev_guild: self.dev_guild,
+                health,
+                health_address: self.health_address,
                 shutdown: Cancellation::new(),
                 #[cfg(feature = "cache")]
                 cache,
@@ -436,6 +480,8 @@ struct Inner {
     intents: Intents,
     dev_guild: Option<GuildId>,
     shutdown: Cancellation,
+    health: Arc<HealthMonitor>,
+    health_address: Option<SocketAddr>,
     #[cfg(feature = "cache")]
     cache: Option<Arc<rda_cache::Cache>>,
 }
@@ -489,6 +535,7 @@ impl Client {
             events: Handlers::default(),
             on_event_error: None,
             include_own_messages: false,
+            health_address: None,
             #[cfg(feature = "cache")]
             cache: Some(rda_cache::CachePolicy::default()),
         }
@@ -517,6 +564,22 @@ impl Client {
     /// The gateway intents.
     pub fn intents(&self) -> Intents {
         self.inner.intents
+    }
+
+    /// The client's health now: its [state](crate::health::HealthState),
+    /// each shard's readiness, and the liveness and readiness answers. See
+    /// the [`health`](crate::health) module. A client that is not running
+    /// is [`Stopped`](crate::health::HealthState::Stopped).
+    pub fn health(&self) -> Health {
+        self.inner.health.snapshot()
+    }
+
+    /// The address the [health server](ClientBuilder::health_server) is
+    /// listening on, while the client runs; `None` before it started, after
+    /// it stopped, or when no health server was configured. Useful with
+    /// port `0`, which picks a free port.
+    pub fn health_address(&self) -> Option<SocketAddr> {
+        self.inner.health.address()
     }
 
     /// Stops a running client: [`run`](Self::run) returns once its shards
@@ -573,6 +636,52 @@ impl Client {
         tracker: TaskTracker,
         signal: impl Future<Output = ()>,
     ) -> Result {
+        let health = &self.inner.health;
+        health.begin();
+        // The health server stops with the other tasks on shutdown, or
+        // here when startup fails before the shards run.
+        let stop_server = tracker.cancellation().child();
+        let result = match self.start_health_server(&tracker, &stop_server).await {
+            Ok(()) => self.serve_shards(http, tracker, signal).await,
+            Err(error) => Err(error),
+        };
+        stop_server.cancel();
+        health.finish(&result);
+        result
+    }
+
+    /// Binds and starts the health server, if one is configured.
+    async fn start_health_server(&self, tracker: &TaskTracker, stop: &Cancellation) -> Result {
+        let inner = &self.inner;
+        let Some(address) = inner.health_address else {
+            return Ok(());
+        };
+        let listener = crate::health::server::bind(address)
+            .await
+            .map_err(|error| {
+                Error::internal(format!(
+                    "the health server could not listen on {address}: {error}; choose a free \
+                     port or another address in `health_server`"
+                ))
+            })?;
+        // Tracked: shutdown waits for it.
+        let _ = tracker.spawn(crate::health::server::run(
+            listener,
+            Arc::clone(&inner.health),
+            Arc::clone(&inner.clock),
+            tracker.clone(),
+            stop.clone(),
+        ));
+        Ok(())
+    }
+
+    /// The body of [`serve`](Self::serve): startup, the shards, shutdown.
+    async fn serve_shards(
+        &self,
+        http: Http,
+        tracker: TaskTracker,
+        signal: impl Future<Output = ()>,
+    ) -> Result {
         let inner = &self.inner;
         let capabilities = crate::capabilities::capabilities(&http)
             .await
@@ -610,6 +719,16 @@ impl Client {
                     ExecutorConfig::default(),
                 )),
             }));
+        // The health monitor sees each event first: READY, guilds and
+        // disconnects move the shards through their readiness.
+        let executor: Option<Arc<dyn rda_gateway::dispatch::Dispatch>> = executor.map(
+            |inner_dispatch| -> Arc<dyn rda_gateway::dispatch::Dispatch> {
+                Arc::new(crate::health::Observed {
+                    monitor: Arc::clone(&inner.health),
+                    inner: inner_dispatch,
+                })
+            },
+        );
         let worker = InteractionWorker::new(
             http,
             Arc::clone(&inner.router),
@@ -631,6 +750,9 @@ impl Client {
         // Limit": the recommended shard count, and identifies allowed at
         // once per 5 s.
         let total = u32::try_from(gateway.shards.max(1)).unwrap_or(1);
+        inner
+            .health
+            .set_shards(total, inner.intents.contains(Intents::GUILDS));
         let concurrency =
             u16::try_from(gateway.session_start_limit.max_concurrency.max(1)).unwrap_or(1);
         let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(
@@ -693,6 +815,12 @@ impl Client {
                 _ => None,
             },
         };
+        match &fatal {
+            Some(reason) => inner
+                .health
+                .fatal(format!("a shard stopped for good: {reason}")),
+            None => inner.health.draining(),
+        }
         cancel.cancel();
         let stopped = tracker.shutdown(&*inner.clock, SHUTDOWN_ALLOWANCE).await;
         inner.events.close_streams();
