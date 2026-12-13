@@ -7,6 +7,7 @@
 
 pub mod component;
 pub mod modal;
+pub mod upload;
 
 use std::fmt;
 
@@ -130,6 +131,7 @@ pub struct Reply {
     flags: i64,
     mentions: Option<MessageAllowedMentionsRequest>,
     tts: bool,
+    files: Vec<upload::Upload>,
 }
 
 impl Reply {
@@ -142,6 +144,25 @@ impl Reply {
     pub fn content(mut self, content: impl Into<Str>) -> Self {
         self.content = Some(content.into());
         self
+    }
+
+    /// Attaches a file. Refer to it from an embed or component as
+    /// `attachment://<name>` with [`Upload::name`](upload::Upload::name).
+    pub fn file(mut self, file: upload::Upload) -> Self {
+        self.files.push(file);
+        self
+    }
+
+    /// The attached files.
+    pub fn files(&self) -> &[upload::Upload] {
+        &self.files
+    }
+
+    /// Removes and returns the attached files, for senders that put them
+    /// into a multipart body ([`Request::files`](crate::request::Request::files))
+    /// while the rest of the reply becomes the JSON part.
+    pub fn take_files(&mut self) -> Vec<upload::Upload> {
+        std::mem::take(&mut self.files)
     }
 
     /// Adds an embed.
@@ -183,6 +204,33 @@ impl Reply {
                     chars,
                 ));
             }
+        }
+        if self.files.len() > upload::MAX_FILES {
+            return Err(ValidationError::new(
+                "attachments",
+                "files",
+                upload::MAX_FILES,
+                self.files.len(),
+            ));
+        }
+        for (index, file) in self.files.iter().enumerate() {
+            if file.len() > upload::DEFAULT_FILE_LIMIT {
+                return Err(ValidationError::new(
+                    format!("attachments[{index}]"),
+                    "bytes",
+                    upload::DEFAULT_FILE_LIMIT,
+                    file.len(),
+                ));
+            }
+        }
+        let total: usize = self.files.iter().map(upload::Upload::len).sum();
+        if total > upload::MAX_REQUEST_BYTES {
+            return Err(ValidationError::new(
+                "attachments",
+                "total bytes",
+                upload::MAX_REQUEST_BYTES,
+                total,
+            ));
         }
         if self.embeds.len() > MAX_EMBEDS {
             return Err(ValidationError::new(

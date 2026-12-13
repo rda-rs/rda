@@ -154,8 +154,15 @@ impl IntoFuture for SendMessage {
                     }
                 }
             };
-            let body = self.reply.into_message(None, false);
-            Ok(self.http.create_message(channel, body).await?)
+            let mut reply = self.reply;
+            reply.validate()?;
+            let files = reply.take_files();
+            let body = reply.into_message(None, false);
+            Ok(self
+                .http
+                .create_message(channel, body)
+                .files(&files)
+                .await?)
         })
     }
 }
@@ -163,7 +170,8 @@ impl IntoFuture for SendMessage {
 /// Methods on a [`Message`], such as one [`ChannelIdExt::send`] returned.
 pub trait MessageExt {
     /// Edits the message; only what `reply` sets changes. The bot can edit
-    /// only its own messages.
+    /// only its own messages. Files in `reply` replace the message's
+    /// attachments; without files they are kept.
     ///
     /// # Errors
     ///
@@ -226,7 +234,15 @@ pub(crate) fn edit_message(
     message: MessageId,
     reply: Reply,
 ) -> BoxFuture<'static, Result<Message>> {
-    Box::pin(async move { Ok(http.update_message(channel, message, reply.into()).await?) })
+    Box::pin(async move {
+        let mut reply = reply;
+        reply.validate()?;
+        let files = reply.take_files();
+        Ok(http
+            .update_message(channel, message, reply.into())
+            .files(&files)
+            .await?)
+    })
 }
 
 pub(crate) fn delete_message(

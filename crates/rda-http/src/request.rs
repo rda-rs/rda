@@ -135,6 +135,34 @@ impl<'a, T> Request<'a, T> {
         self
     }
 
+    /// Sends `files` with the message: the JSON body becomes the
+    /// `payload_json` part of a `multipart/form-data` body, with an
+    /// `attachments` list naming each file, followed by the files. With no
+    /// files the request is unchanged.
+    ///
+    /// Use it on endpoints that take a message, such as
+    /// [`create_message`](crate::client::Http::create_message). A body that
+    /// is not a JSON object makes the request fail with
+    /// [`HttpError::InvalidBody`] without sending it.
+    pub fn files(mut self, files: &[crate::builders::upload::Upload]) -> Self {
+        if files.is_empty() {
+            return self;
+        }
+        let payload = self
+            .body
+            .as_ref()
+            .map(|body| body.bytes.clone())
+            .unwrap_or_default();
+        match crate::builders::upload::multipart(&payload, files) {
+            Some(body) => self.body = Some(body),
+            None => {
+                self.invalid
+                    .get_or_insert_with(|| "the message body cannot carry files".to_owned());
+            }
+        }
+        self
+    }
+
     /// How long to wait for the rate limit before failing with
     /// [`HttpError::RateLimited`]; zero never waits. The default depends on
     /// the priority ([`Priority::default_max_wait`]).

@@ -816,3 +816,62 @@ async fn messages_can_be_reacted_to_edited_and_deleted() {
         result.err().map(|error| error.to_string())
     );
 }
+
+#[tokio::test]
+async fn messages_carry_files_as_multipart() {
+    use rda::builders::upload::Upload;
+    use rda::prelude::*;
+
+    let (sent, mut done) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |message: MessageCreate| {
+            let sent = sent.clone();
+            async move {
+                let log = Upload::bytes("report.txt", "all green").description("The report");
+                message
+                    .reply(Reply::new().content("Here it is").file(log))
+                    .await?;
+                let _ = sent.send(());
+                Ok(())
+            }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, discord) = connected(&client).await;
+    discord.respond_always(
+        Method::Post,
+        "/channels/{channel_id}/messages",
+        MockResponse::json(200, message(900, 1, "Here it is")),
+    );
+    connection
+        .dispatch("MESSAGE_CREATE", &message(100, 40, "report"))
+        .await
+        .unwrap();
+    timeout(LIMIT, done.recv()).await.unwrap().unwrap();
+    let call = discord
+        .calls_to(Method::Post, "/channels/{channel_id}/messages")
+        .remove(0);
+    let content_type = call.headers["content-type"].to_str().unwrap();
+    assert!(
+        content_type.starts_with("multipart/form-data; boundary="),
+        "{content_type}"
+    );
+    let body = String::from_utf8(call.body.to_vec()).unwrap();
+    assert!(body.contains(r#"name="payload_json""#));
+    assert!(
+        body.contains(
+            r#""attachments":[{"description":"The report","filename":"report.txt","id":0}]"#
+        ),
+        "{body}"
+    );
+    assert!(body.contains(r#""message_reference":{"#));
+    assert!(body.contains("name=\"files[0]\"; filename=\"report.txt\"\r\nContent-Type: application/octet-stream\r\n\r\nall green\r\n"));
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}

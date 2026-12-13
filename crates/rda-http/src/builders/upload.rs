@@ -1,0 +1,284 @@
+//! Files sent with a message: [`Upload`], and the `multipart/form-data`
+//! body that carries them.
+
+use std::fmt;
+
+use bytes::Bytes;
+
+use crate::client::Body;
+
+// discord: developers/reference.mdx, "Uploading Files": the default
+// per-file limit is 20 MiB (more with Nitro or a boosted server; an
+// interaction says its own limit in `attachment_size_limit`).
+/// The default size limit of one file.
+pub const DEFAULT_FILE_LIMIT: usize = 20 * 1024 * 1024;
+
+// discord: developers/resources/message.mdx, "Create Message",
+// "Limitations": the whole request is at most 25 MiB; and the attachment
+// list holds at most 10 files.
+/// The largest request body a message may have, files included.
+pub const MAX_REQUEST_BYTES: usize = 25 * 1024 * 1024;
+/// The most files in one message.
+pub const MAX_FILES: usize = 10;
+
+/// A file to send with a message, such as an image or a log.
+///
+/// Attach it with [`Reply::file`](super::Reply::file). In an embed or a
+/// component, refer to it as `attachment://<name>` using
+/// [`name`](Self::name), which is the file name after cleaning.
+///
+/// The bytes are held in memory; files larger than the size limit are
+/// refused before sending ([`Reply::validate`](super::Reply::validate)).
+///
+/// # Examples
+///
+/// ```
+/// use rda_http::builders::upload::Upload;
+///
+/// let log = Upload::bytes("build log.txt", "all green").description("The build log");
+/// assert_eq!(log.name(), "build_log.txt");
+/// ```
+#[derive(Clone, PartialEq)]
+#[must_use]
+pub struct Upload {
+    name: String,
+    data: Bytes,
+    description: Option<String>,
+    spoiler: bool,
+}
+
+impl Upload {
+    /// A file named `name` with the contents `data`.
+    ///
+    /// The name is cleaned to the characters Discord keeps
+    /// (`A-Z a-z 0-9 . _ -`; anything else becomes `_`), so the
+    /// `attachment://` reference matches what Discord stores. An empty name
+    /// becomes `file`.
+    pub fn bytes(name: impl AsRef<str>, data: impl Into<Bytes>) -> Self {
+        Self {
+            name: clean_name(name.as_ref()),
+            data: data.into(),
+            description: None,
+            spoiler: false,
+        }
+    }
+
+    /// A file read from `path`, named after its file name.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be read.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn path(path: impl AsRef<std::path::Path>) -> std::io::Result<Self> {
+        let path = path.as_ref();
+        let data = std::fs::read(path)?;
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Ok(Self::bytes(name, data))
+    }
+
+    /// Sets the file's description (alt text), read by screen readers.
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Hides the file behind a spoiler.
+    pub fn spoiler(mut self) -> Self {
+        self.spoiler = true;
+        self
+    }
+
+    /// The file name as sent, for `attachment://` references.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The size in bytes.
+    pub fn len(&self) -> usize {
+        self.data.len()
+    }
+
+    /// Whether the file is empty.
+    pub fn is_empty(&self) -> bool {
+        self.data.is_empty()
+    }
+}
+
+impl fmt::Debug for Upload {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Upload")
+            .field("name", &self.name)
+            .field("len", &self.data.len())
+            .field("description", &self.description)
+            .field("spoiler", &self.spoiler)
+            .finish()
+    }
+}
+
+fn clean_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| match c {
+            'A'..='Z' | 'a'..='z' | '0'..='9' | '.' | '_' | '-' => c,
+            _ => '_',
+        })
+        .collect();
+    if cleaned.is_empty() {
+        "file".to_owned()
+    } else {
+        cleaned
+    }
+}
+
+/// Boundaries to choose from; one that occurs in no part is used.
+const BOUNDARIES: [(&str, &str); 3] = [
+    (
+        "rda-5b1f0c7e9d2a4836",
+        "multipart/form-data; boundary=rda-5b1f0c7e9d2a4836",
+    ),
+    (
+        "rda-c48e2f61a07d93b5",
+        "multipart/form-data; boundary=rda-c48e2f61a07d93b5",
+    ),
+    (
+        "rda-0e9a7d3c5f81b264",
+        "multipart/form-data; boundary=rda-0e9a7d3c5f81b264",
+    ),
+];
+
+/// Wraps the JSON message `payload` and `files` into a multipart body:
+/// `payload_json` with an `attachments` list (`id` = the file's index),
+/// then `files[n]`. `None` when `payload` is not a JSON object, or every
+/// boundary occurs in the data (practically never).
+pub(crate) fn multipart(payload: &[u8], files: &[Upload]) -> Option<Body> {
+    let mut json: serde_json::Value = if payload.is_empty() {
+        serde_json::Value::Object(serde_json::Map::new())
+    } else {
+        serde_json::from_slice(payload).ok()?
+    };
+    let attachments = files
+        .iter()
+        .enumerate()
+        .map(|(index, file)| {
+            let mut attachment = serde_json::json!({ "id": index, "filename": file.name });
+            if let Some(description) = &file.description {
+                attachment["description"] = description.as_str().into();
+            }
+            if file.spoiler {
+                attachment["is_spoiler"] = true.into();
+            }
+            attachment
+        })
+        .collect::<Vec<_>>();
+    json.as_object_mut()?
+        .insert("attachments".to_owned(), attachments.into());
+    let payload = serde_json::to_vec(&json).ok()?;
+    let (boundary, content_type) = BOUNDARIES.into_iter().find(|(boundary, _)| {
+        let needle = boundary.as_bytes();
+        !contains(&payload, needle) && files.iter().all(|file| !contains(&file.data, needle))
+    })?;
+    let mut body =
+        Vec::with_capacity(payload.len() + files.iter().map(Upload::len).sum::<usize>() + 512);
+    part(
+        &mut body,
+        boundary,
+        "payload_json",
+        None,
+        "application/json",
+        &payload,
+    );
+    for (index, file) in files.iter().enumerate() {
+        let name = format!("files[{index}]");
+        part(
+            &mut body,
+            boundary,
+            &name,
+            Some(&file.name),
+            "application/octet-stream",
+            &file.data,
+        );
+    }
+    body.extend_from_slice(b"--");
+    body.extend_from_slice(boundary.as_bytes());
+    body.extend_from_slice(b"--\r\n");
+    Some(Body {
+        bytes: body.into(),
+        content_type,
+    })
+}
+
+fn part(
+    body: &mut Vec<u8>,
+    boundary: &str,
+    name: &str,
+    filename: Option<&str>,
+    content_type: &str,
+    data: &[u8],
+) {
+    body.extend_from_slice(b"--");
+    body.extend_from_slice(boundary.as_bytes());
+    body.extend_from_slice(b"\r\nContent-Disposition: form-data; name=\"");
+    body.extend_from_slice(name.as_bytes());
+    if let Some(filename) = filename {
+        // Cleaned names hold no quotes or line breaks.
+        body.extend_from_slice(b"\"; filename=\"");
+        body.extend_from_slice(filename.as_bytes());
+    }
+    body.extend_from_slice(b"\"\r\nContent-Type: ");
+    body.extend_from_slice(content_type.as_bytes());
+    body.extend_from_slice(b"\r\n\r\n");
+    body.extend_from_slice(data);
+    body.extend_from_slice(b"\r\n");
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_cleaned_for_attachment_references() {
+        assert_eq!(
+            Upload::bytes("my report (final).pdf", "x").name(),
+            "my_report__final_.pdf"
+        );
+        assert_eq!(Upload::bytes("", "x").name(), "file");
+        assert_eq!(Upload::bytes("çay.png", "x").name(), "_ay.png");
+    }
+
+    #[test]
+    fn multipart_carries_the_payload_and_each_file() {
+        let files = [
+            Upload::bytes("a.txt", "first").description("The first"),
+            Upload::bytes("b.png", "second").spoiler(),
+        ];
+        let body = multipart(br#"{"content":"hi"}"#, &files).unwrap();
+        let boundary = body.content_type.rsplit('=').next().unwrap();
+        let text = String::from_utf8(body.bytes.to_vec()).unwrap();
+        let parts: Vec<_> = text.split(&format!("--{boundary}")).collect();
+        assert_eq!(parts.len(), 5, "empty start, payload, two files, end");
+        assert!(parts[1].contains(r#"name="payload_json""#));
+        assert!(parts[1].contains(
+            r#"{"attachments":[{"description":"The first","filename":"a.txt","id":0},{"filename":"b.png","id":1,"is_spoiler":true}],"content":"hi"}"#
+        ));
+        assert!(parts[2].contains(r#"name="files[0]"; filename="a.txt""#));
+        assert!(parts[2].ends_with("\r\n\r\nfirst\r\n"));
+        assert!(parts[3].contains(r#"name="files[1]"; filename="b.png""#));
+        assert_eq!(parts[4], "--\r\n");
+    }
+
+    #[test]
+    fn a_boundary_in_the_data_is_avoided() {
+        let tricky = Upload::bytes("x.bin", BOUNDARIES[0].0);
+        let body = multipart(b"{}", &[tricky]).unwrap();
+        assert_eq!(body.content_type, BOUNDARIES[1].1);
+    }
+}

@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- File uploads: `Upload::bytes(name, data)` / `Upload::path(path)` with
+  `.description(..)` and `.spoiler()`, attached with `Reply::file(..)`.
+  Channel messages (`channel_id.send`, `msg.reply`, `message.edit`) send
+  them as `multipart/form-data`; `Request::files(..)` does the same for
+  any message endpoint. Count and size limits are checked before sending.
+
 - Message helpers: `message.react("👍")` and `message.delete()` on a
   received `MessageCreate`; `MessageExt` (in the prelude) adds
   `edit(&ctx, ..)`, `delete(&ctx)` and `react(&ctx, ..)` to any `Message`,

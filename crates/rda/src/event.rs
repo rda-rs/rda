@@ -412,8 +412,14 @@ impl std::future::IntoFuture for MessageReply {
                 .ok_or_else(no_client)?;
             let reference = rda_http::api::MessageReferenceRequest::new(self.message_id)
                 .fail_if_not_exists(false);
-            let body = self.reply.into_message(Some(reference), self.ping_reply);
-            Ok(http.create_message(self.channel_id, body).await?)
+            let mut reply = self.reply;
+            reply.validate()?;
+            let files = reply.take_files();
+            let body = reply.into_message(Some(reference), self.ping_reply);
+            Ok(http
+                .create_message(self.channel_id, body)
+                .files(&files)
+                .await?)
         })
     }
 }
