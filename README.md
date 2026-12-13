@@ -94,6 +94,9 @@ Licensed under either of
 
 at your option.
 
+Parts of the generated code are derived from Discord's OpenAPI specification,
+which is MIT-licensed; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
 RDA will always be available under an open source license approved by the
 Open Source Initiative. Contributions are accepted under the
 [Contributor License Agreement](.github/CLA.md); see [CONTRIBUTING.md](.github/CONTRIBUTING.md)

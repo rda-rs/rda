@@ -78,7 +78,7 @@ bitflags::bitflags! {
         /// Guild-wide only; has no effect in channel overwrites.
         /// Requires the owner's two-factor authentication on guilds with the 2FA requirement.
         const MANAGE_GUILD = 1 << 5;
-        /// Allows for adding new reactions to messages. This permission does not apply to reacting with an existing reaction on a message.
+        /// Lets members add a reaction that is not yet on a message. Adding to a reaction that is already there does not need it.
         ///
         /// Applies to text, voice, stage channels in overwrites.
         const ADD_REACTIONS = 1 << 6;
@@ -182,7 +182,7 @@ bitflags::bitflags! {
         /// Guild-wide only; has no effect in channel overwrites.
         /// Requires the owner's two-factor authentication on guilds with the 2FA requirement.
         const MANAGE_GUILD_EXPRESSIONS = 1 << 30;
-        /// Allows members to use application commands, including slash commands and context menu commands.
+        /// Lets members run application commands: slash commands and context menu commands.
         ///
         /// Applies to text, voice, stage channels in overwrites.
         const USE_APPLICATION_COMMANDS = 1 << 31;
@@ -233,11 +233,11 @@ bitflags::bitflags! {
         ///
         /// Applies to voice channels in overwrites.
         const USE_SOUNDBOARD = 1 << 42;
-        /// Allows for creating emojis, stickers, and soundboard sounds, and editing and deleting those created by the current user.
+        /// Lets members create emojis, stickers and soundboard sounds, and edit or delete the ones they created themselves.
         ///
         /// Guild-wide only; has no effect in channel overwrites.
         const CREATE_GUILD_EXPRESSIONS = 1 << 43;
-        /// Allows for creating scheduled events, and editing and deleting those created by the current user.
+        /// Lets members create scheduled events, and edit or delete the ones they created themselves.
         ///
         /// Applies to voice, stage channels in overwrites.
         const CREATE_EVENTS = 1 << 44;
@@ -257,7 +257,7 @@ bitflags::bitflags! {
         ///
         /// Applies to text, voice, stage channels in overwrites.
         const SEND_POLLS = 1 << 49;
-        /// Allows user-installed apps to send public responses. When disabled, users will still be allowed to use their apps but the responses will be ephemeral. This only applies to apps not also installed to the server.
+        /// Lets user-installed apps reply publicly. Without it, members can still use such apps, but their replies are ephemeral. It does not affect apps that are also installed in the server.
         ///
         /// Applies to text, voice, stage channels in overwrites.
         const USE_EXTERNAL_APPS = 1 << 50;

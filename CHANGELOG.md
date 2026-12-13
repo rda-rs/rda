@@ -14,6 +14,8 @@ All crates in the workspace share one version and one changelog.
   a pull request and confirmed with a checkbox, checked in CI), an entity
   CLA, governance, trademark and code of conduct policies, and a pull request
   template. Community documents now live in `.github/`.
+- `THIRD-PARTY-NOTICES.md` in the crates with generated code, carrying the
+  MIT notice of Discord's OpenAPI specification they are derived from.
 
 - Release tooling: `cargo xtask publish-check` verifies offline that the
   published crates are ready for crates.io (metadata, lockstep pins,
