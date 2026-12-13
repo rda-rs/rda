@@ -434,9 +434,9 @@ mod tests {
     #[test]
     fn slash_names_are_checked_per_character() {
         assert_eq!(slash_name_problem("roll"), None);
-        assert_eq!(slash_name_problem("iptal"), None);
+        assert_eq!(slash_name_problem("info"), None);
         assert_eq!(slash_name_problem("don\u{02BC}t"), None);
-        assert!(slash_name_problem("İptal").is_some());
+        assert!(slash_name_problem("İnfo").is_some());
         assert!(slash_name_problem("Roll").is_some());
         assert!(slash_name_problem("two words").is_some());
         assert!(slash_name_problem("").is_some());

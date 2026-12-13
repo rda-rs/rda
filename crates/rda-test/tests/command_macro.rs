@@ -22,7 +22,7 @@ async fn roll(
 }
 
 /// Bans a member
-#[rda::command(name = "yasakla", guild_only)]
+#[rda::command(name = "ban-member", guild_only)]
 async fn ban(
     _interaction: Interaction,
     member: rda_model::id::UserId,
@@ -53,7 +53,7 @@ fn the_macro_builds_the_definition() {
 
     let ban_json = ban.spec().normalized().to_json();
     assert!(
-        ban_json.contains(r#""name":"yasakla""#) && ban_json.contains(r#""contexts":[0]"#),
+        ban_json.contains(r#""name":"ban-member""#) && ban_json.contains(r#""contexts":[0]"#),
         "{ban_json}"
     );
     assert!(
@@ -70,7 +70,7 @@ async fn macro_commands_run_with_typed_options() {
     assert_eq!(out.reply().unwrap().content(), Some("d20"));
     let out = bot.slash("roll").send().await;
     assert_eq!(out.reply().unwrap().content(), Some("d6"));
-    let out = bot.slash("yasakla").option("member", "42").send().await;
+    let out = bot.slash("ban-member").option("member", "42").send().await;
     assert_eq!(
         out.reply().unwrap().content(),
         Some("❌ Give a reason for banning <@42>.")

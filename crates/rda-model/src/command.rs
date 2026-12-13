@@ -222,7 +222,7 @@ impl CommandOption {
         self
     }
 
-    /// Adds a translation of the name for a Discord locale (such as `tr`).
+    /// Adds a translation of the name for a Discord locale (such as `en-GB` or `de`).
     pub fn name_localization(mut self, locale: impl Into<String>, name: impl Into<String>) -> Self {
         self.name.localized.insert(locale.into(), name.into());
         self
@@ -332,7 +332,7 @@ impl CommandSpec {
         self
     }
 
-    /// Adds a translation of the name for a Discord locale (such as `tr`).
+    /// Adds a translation of the name for a Discord locale (such as `en-GB` or `de`).
     pub fn name_localization(mut self, locale: impl Into<String>, name: impl Into<String>) -> Self {
         self.name.localized.insert(locale.into(), name.into());
         self
@@ -760,7 +760,7 @@ mod tests {
                 CommandOption::new(OptionKind::Integer, "days", "Delete messages")
                     .value_range(Some(0.0), Some(7.0)),
             )
-            .name_localization("tr", "yasakla")
+            .name_localization("en-GB", "ban-member")
     }
 
     #[test]
@@ -768,8 +768,8 @@ mod tests {
         assert_eq!(ban().validate(), Ok(()));
         let error = |spec: CommandSpec| spec.validate().unwrap_err();
         assert_eq!(error(CommandSpec::slash("Ban", "x")).path, "Ban");
-        assert_eq!(error(CommandSpec::slash("İptal", "x")).path, "İptal");
-        assert_eq!(CommandSpec::slash("iptal", "x").validate(), Ok(()));
+        assert_eq!(error(CommandSpec::slash("İnfo", "x")).path, "İnfo");
+        assert_eq!(CommandSpec::slash("info", "x").validate(), Ok(()));
         assert_eq!(CommandSpec::slash("don\u{02BC}t", "x").validate(), Ok(()));
         assert_eq!(CommandSpec::user("Report user").validate(), Ok(()));
         assert!(
@@ -804,7 +804,7 @@ mod tests {
     fn local_and_remote_forms_normalize_alike() {
         let remote = serde_json::json!({
             "id": "1", "application_id": "2", "version": "3", "type": 1,
-            "name": "ban", "name_localizations": {"tr": "yasakla"},
+            "name": "ban", "name_localizations": {"en-GB": "ban-member"},
             "description": "Ban a member", "description_localizations": null,
             "default_member_permissions": null, "dm_permission": true, "nsfw": false,
             "integration_types": [0], "contexts": null,
