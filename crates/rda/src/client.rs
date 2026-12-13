@@ -185,6 +185,9 @@ pub struct ClientBuilder {
     /// What the cache keeps; `None` turns it off.
     #[cfg(feature = "cache")]
     cache: Option<rda_cache::CachePolicy>,
+    /// Whether mutating helpers check permissions against the cache first.
+    #[cfg(feature = "cache")]
+    preflight: bool,
 }
 
 impl fmt::Debug for ClientBuilder {
@@ -241,6 +244,30 @@ impl ClientBuilder {
     #[cfg(feature = "cache")]
     pub fn without_cache(mut self) -> Self {
         self.cache = None;
+        self
+    }
+
+    /// Turns the permission preflight on (`true`) or off (`false`, the
+    /// default).
+    ///
+    /// With it on, the mutating helpers of [`ext`](crate::ext) called
+    /// through a handler context (`channel.send(&ctx, ..)`,
+    /// `message.pin(&ctx)`, ...) first check against the cache whether
+    /// Discord would refuse the request for lack of permissions. When the
+    /// bot is known to lack a permission, nothing is sent and the helper
+    /// fails with a [`MissingPermissions`](crate::error::ErrorKind::MissingPermissions)
+    /// user error that says what is missing. When the cache cannot tell
+    /// (data missing, channel obfuscated), the request is sent. See
+    /// [`helpers::preflight`](crate::helpers::preflight).
+    ///
+    /// The preflight never grants permission; it only saves requests that
+    /// are certain to fail. It needs the cache: with
+    /// [`without_cache`](Self::without_cache) it does nothing. Helpers
+    /// called with the bare [`Http`] client never
+    /// check.
+    #[cfg(feature = "cache")]
+    pub fn preflight(mut self, on: bool) -> Self {
+        self.preflight = on;
         self
     }
 
@@ -474,6 +501,16 @@ impl ClientBuilder {
             Some(cache) => router.state(Arc::clone(cache)),
             None => router,
         };
+        #[cfg(feature = "cache")]
+        let router = match &cache {
+            Some(cache) if self.preflight => {
+                router.state(crate::helpers::preflight::Preflighter::new(
+                    Arc::clone(cache),
+                    Arc::clone(&self.clock),
+                ))
+            }
+            _ => router,
+        };
         let health = Arc::new(HealthMonitor::new(Arc::clone(&self.clock)));
         let clock_skew = ClockSkewTracker::new(Arc::clone(&self.clock));
         Ok(Client {
@@ -678,6 +715,8 @@ impl Client {
             health_address: None,
             #[cfg(feature = "cache")]
             cache: Some(rda_cache::CachePolicy::default()),
+            #[cfg(feature = "cache")]
+            preflight: false,
         }
     }
 

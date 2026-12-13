@@ -1,5 +1,7 @@
 //! Helpers on top of the lower-level crates. So far: refreshing a cached
-//! guild over REST.
+//! guild over REST, and the [permission preflight](preflight).
+
+pub mod preflight;
 
 use rda_cache::{Cache, CacheCommand, GuildRefresh, SubmitError};
 use rda_http::client::Http;

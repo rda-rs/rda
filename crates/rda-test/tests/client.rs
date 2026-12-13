@@ -436,6 +436,38 @@ async fn handlers_read_the_cache_the_client_fills() {
 }
 
 #[tokio::test]
+async fn preflight_reaches_handler_contexts_only_when_on() {
+    use rda::event::{EventCtx, MessageCreate};
+    use rda::ext::AsHttp as _;
+
+    for on in [false, true] {
+        let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<bool>();
+        let client = Client::builder(Token::new("test.token").unwrap())
+            .preflight(on)
+            .on(move |_message: MessageCreate, ctx: EventCtx| {
+                let seen = seen.clone();
+                async move {
+                    let _ = seen.send(ctx.preflighter().is_some());
+                    Ok(())
+                }
+            })
+            .dev_guild(GuildId::new(5).unwrap())
+            .build()
+            .unwrap();
+        let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+        connection
+            .dispatch("MESSAGE_CREATE", &message(100, 40, "hello"))
+            .await
+            .unwrap();
+        let has = timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+        assert_eq!(has, on);
+        stop.send(()).unwrap();
+        let result = timeout(LIMIT, running).await.unwrap().unwrap();
+        assert!(result.is_ok());
+    }
+}
+
+#[tokio::test]
 async fn hidden_and_revealed_channels_replace_the_channel_update() {
     use rda::event::{ChannelHidden, ChannelRevealed, ChannelUpdate};
 

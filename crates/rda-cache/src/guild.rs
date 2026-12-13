@@ -13,7 +13,7 @@ use rda_model::id::{
     ChannelId, EmojiId, GuildId, RoleId, ScheduledEventId, StageInstanceId, StickerId, UserId,
 };
 use rda_model::permissions::{
-    ChannelPermissions, ChannelView, GuildView, MemberView, Permissions, UnknownReason,
+    ChannelPermissions, ChannelView, GuildView, MemberView, Permissions, RoleView, UnknownReason,
     VisibleChannel, permissions_in,
 };
 use rda_model::scheduled_event::AnyScheduledEvent;
@@ -305,6 +305,11 @@ impl GuildView for GuildStructure {
         self.roles.get(&role).map(|role| role.permissions)
     }
 
+    fn role(&self, role: RoleId) -> Option<RoleView<'_>> {
+        let role = self.roles.get(&role)?;
+        Some(RoleView::new(role.id, role.position, &role.name))
+    }
+
     fn channel(&self, channel: ChannelId) -> Option<ChannelView<'_>> {
         Some(match self.channels.get(&channel)? {
             CachedChannel::Visible(channel) => ChannelView::Visible(VisibleChannel::new(
@@ -358,7 +363,7 @@ struct ThreadInfo {
 }
 
 /// A guild structure plus at most one thread, as one [`GuildView`].
-struct PermissionView<'a> {
+pub(crate) struct PermissionView<'a> {
     structure: &'a GuildStructure,
     thread: Option<ThreadInfo>,
     current_user: Option<UserId>,
@@ -375,6 +380,10 @@ impl GuildView for PermissionView<'_> {
 
     fn role_permissions(&self, role: RoleId) -> Option<Permissions> {
         self.structure.role_permissions(role)
+    }
+
+    fn role(&self, role: RoleId) -> Option<RoleView<'_>> {
+        GuildView::role(self.structure, role)
     }
 
     fn channel(&self, channel: ChannelId) -> Option<ChannelView<'_>> {
@@ -522,8 +531,23 @@ impl GuildCache {
         now: Wall,
         current_user: Option<UserId>,
     ) -> ChannelPermissions {
+        self.with_view(channel, current_user, |view| {
+            permissions_in(view, member, channel, now)
+        })
+        .unwrap_or(ChannelPermissions::Unknown(UnknownReason::GuildNotReady))
+    }
+
+    /// Runs `read` on one consistent [`GuildView`] of the guild that also
+    /// knows thread `channel` (if it is a cached thread); `None` unless the
+    /// guild is [`Ready`](GuildCacheState::Ready).
+    pub(crate) fn with_view<T>(
+        &self,
+        channel: ChannelId,
+        current_user: Option<UserId>,
+        read: impl FnOnce(&PermissionView<'_>) -> T,
+    ) -> Option<T> {
         if self.state() != GuildCacheState::Ready {
-            return ChannelPermissions::Unknown(UnknownReason::GuildNotReady);
+            return None;
         }
         let structure = self.structure.load();
         let thread = if structure.channels.contains_key(&channel) {
@@ -543,7 +567,7 @@ impl GuildCache {
             thread,
             current_user,
         };
-        permissions_in(&view, member, channel, now)
+        Some(read(&view))
     }
 
     pub(crate) fn set_state(&self, state: GuildCacheState) {

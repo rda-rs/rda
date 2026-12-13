@@ -819,6 +819,11 @@ impl EventCtx {
         &self.http
     }
 
+    /// The shared values of the client.
+    pub(crate) fn states(&self) -> &States {
+        &self.states
+    }
+
     /// The client's outgoing middleware; `None` when there are none.
     pub(crate) fn outgoing(&self) -> Option<&Chain<point::Outgoing>> {
         (!self.outgoing.is_empty()).then_some(&self.outgoing)

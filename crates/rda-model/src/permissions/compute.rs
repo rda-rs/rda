@@ -162,6 +162,18 @@ pub trait GuildView {
         let _ = (thread, user);
         None
     }
+
+    /// Role `role` with its position and name, for the role hierarchy
+    /// checks of the [preflight](super::preflight) functions; `None` if the
+    /// guild has no such role or it is not known.
+    ///
+    /// The default knows no role, which makes every check that compares
+    /// roles [`Unknown`](super::Preflight::Unknown) rather than wrong;
+    /// [`permissions_in`] does not use it.
+    fn role(&self, role: RoleId) -> Option<super::RoleView<'_>> {
+        let _ = role;
+        None
+    }
 }
 
 /// A channel as seen by the permission computation.
@@ -565,7 +577,7 @@ fn overwrite(
     permissions
 }
 
-const fn is_thread(kind: ChannelType) -> bool {
+pub(super) const fn is_thread(kind: ChannelType) -> bool {
     matches!(
         kind,
         ChannelType::AnnouncementThread | ChannelType::PublicThread | ChannelType::PrivateThread
