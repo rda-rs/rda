@@ -51,7 +51,7 @@ use rda_model::permissions::{ChannelPermissions, MemberView, UnknownReason};
 pub use self::command::{
     COMMANDS_PER_RUN, CacheCommand, CacheEntity, GuildRefresh, MAILBOX_CAPACITY, SubmitError,
 };
-pub use self::event::{CacheEvent, EventPosition};
+pub use self::event::{CacheEvent, EventPosition, OldValue};
 pub use self::guild::{
     CachedChannel, GuildCache, GuildCacheState, GuildStructure, ObfuscatedChannel,
 };

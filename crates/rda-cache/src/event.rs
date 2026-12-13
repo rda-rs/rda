@@ -54,6 +54,24 @@ impl CacheEvent {
     }
 }
 
+/// The cached value an update event replaces, read by
+/// [`Cache::old_value`](crate::Cache::old_value) just before the event is
+/// applied. It is the cache's own `Arc`, not a copy.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub enum OldValue {
+    /// The guild before a `GUILD_UPDATE`.
+    Guild(Arc<rda_model::guild::Guild>),
+    /// The channel before a `CHANNEL_UPDATE`, if the bot could see it.
+    Channel(Arc<GuildChannel>),
+    /// The thread before a `THREAD_UPDATE`.
+    Thread(Arc<rda_model::channel::Thread>),
+    /// The stage instance before a `STAGE_INSTANCE_UPDATE`.
+    StageInstance(Arc<rda_model::channel::StageInstance>),
+    /// The scheduled event before a `GUILD_SCHEDULED_EVENT_UPDATE`.
+    ScheduledEvent(Arc<rda_model::scheduled_event::AnyScheduledEvent>),
+}
+
 /// Where an event sits in its shard's stream: the session epoch (counted up
 /// each time the shard starts a new session) and the dispatch's sequence
 /// number in that session. Positions order by epoch, then sequence number.

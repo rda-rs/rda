@@ -17,7 +17,7 @@ use crate::guild::{CachedChannel, GuildCache, GuildCacheState, GuildStructure, T
 use crate::member::CachedMember;
 use crate::policy::MemberFacts;
 use crate::user::{self, UserEntry};
-use crate::{Cache, CacheEvent, EventPosition};
+use crate::{Cache, CacheEvent, EventPosition, OldValue};
 
 impl Cache {
     /// Updates the cache from a gateway event.
@@ -253,6 +253,48 @@ impl Cache {
             cache.set_applied(at);
         }
         produced
+    }
+
+    /// The cached value that the update `event` will replace: call it just
+    /// before [`apply`](Self::apply) or [`apply_at`](Self::apply_at) to give
+    /// handlers the state before the change.
+    ///
+    /// `None` when the cache does not keep that kind of value, does not
+    /// have this one (for example a channel the bot could not see), or when
+    /// `at` is given and the guild already applied an event at or after it:
+    /// a repeated event changes nothing, so it has no old value.
+    pub fn old_value(&self, event: &DispatchEvent, at: Option<EventPosition>) -> Option<OldValue> {
+        let guild = self.guild(event.guild_id()?)?;
+        if let (Some(at), Some(applied)) = (at, guild.applied())
+            && applied >= at
+        {
+            return None;
+        }
+        let structure = guild.structure();
+        match event {
+            DispatchEvent::GuildUpdate(_) => structure.guild().cloned().map(OldValue::Guild),
+            DispatchEvent::ChannelUpdate(channel) => match &**channel {
+                Channel::Guild(channel) => structure
+                    .channel(channel.id)
+                    .and_then(CachedChannel::visible)
+                    .cloned()
+                    .map(OldValue::Channel),
+                _ => None,
+            },
+            DispatchEvent::ThreadUpdate(thread) => guild.thread(thread.id).map(OldValue::Thread),
+            DispatchEvent::StageInstanceUpdate(stage) => structure
+                .stage_instance(stage.id)
+                .cloned()
+                .map(OldValue::StageInstance),
+            DispatchEvent::GuildScheduledEventUpdate(event) => {
+                let (_, id) = scheduled_event_ids(event)?;
+                structure
+                    .scheduled_event(id)
+                    .cloned()
+                    .map(OldValue::ScheduledEvent)
+            }
+            _ => None,
+        }
     }
 
     /// A new session: the guilds `READY` lists are loading (or stale, if the

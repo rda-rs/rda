@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Cache::old_value(event, at)` returns the cached value an update event
+  will replace (`OldValue`: guild, channel, thread, stage instance,
+  scheduled event), as the cache's own `Arc`.
+
 - The `basic` example now uses the prelude and shows `msg.reply`
   (`!ping`) and waiting for the user's answer (`/guess`). The prelude
   also exports the `Modal` derive.

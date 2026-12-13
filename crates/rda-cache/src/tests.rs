@@ -1013,3 +1013,38 @@ fn a_refresh_restores_a_suspect_guild_but_never_overwrites_a_ready_one() {
         "kept without a fetched member"
     );
 }
+
+#[test]
+fn old_values_are_the_cached_arcs_before_an_update() {
+    let cache = cache();
+    let renamed = channel(TEXT, 0).replace(r#""name":"c""#, r#""name":"renamed""#);
+    let update = event(EventKind::ChannelUpdate, &renamed);
+    let Some(OldValue::Channel(old)) = cache.old_value(&update, None) else {
+        panic!("expected the old channel");
+    };
+    assert_eq!(&*old.name, "general");
+    let cached = structure(&cache)
+        .channel(ChannelId::new(TEXT).unwrap())
+        .and_then(CachedChannel::visible)
+        .cloned()
+        .unwrap();
+    assert!(Arc::ptr_eq(&old, &cached), "the cache's own Arc, no copy");
+    cache.apply(&update);
+    let Some(OldValue::Channel(old)) = cache.old_value(&update, None) else {
+        panic!("expected the old channel");
+    };
+    assert_eq!(&*old.name, "renamed", "read before each apply");
+
+    // A repeated event has no old value.
+    let at = EventPosition::new;
+    cache.apply_at(&update, at(1, 5));
+    assert!(cache.old_value(&update, Some(at(1, 5))).is_none());
+    assert!(cache.old_value(&update, Some(at(1, 6))).is_some());
+
+    // Kinds the cache does not keep have none.
+    let user_update = event(
+        EventKind::UserUpdate,
+        r#"{"id":"1","username":"bot","discriminator":"0","global_name":null,"avatar":null}"#,
+    );
+    assert!(cache.old_value(&user_update, None).is_none());
+}
