@@ -18,22 +18,47 @@ use rda_model::permissions::{Preflight, UnknownReason};
 use crate::Cache;
 use crate::guild::GuildCache;
 
+/// How many channel-to-guild hints `guild_of_channel` keeps at most.
+const CHANNEL_HINTS_MAX: usize = 65_536;
+
 impl Cache {
     /// The guild that channel or thread `channel` belongs to, if the cache
     /// has the channel.
     ///
-    /// Looks through every cached guild, so it costs time proportional to
-    /// the number of guilds; prefer a guild ID you already have (from an
-    /// event or interaction).
+    /// The first lookup of a channel looks through every cached guild;
+    /// the answer is remembered and checked on later lookups, so repeated
+    /// lookups of the same channel are cheap. A guild ID you already have
+    /// (from an event or interaction) is still the faster route.
     pub fn guild_of_channel(&self, channel: ChannelId) -> Option<GuildId> {
-        let guilds = self.guilds.pin();
-        guilds
+        let has = |cache: &GuildCache| {
+            cache.structure().channel(channel).is_some()
+                || cache.threads.read().threads.contains_key(&channel)
+        };
+        let hints = self.channel_guilds.pin();
+        if let Some(guild) = hints.get(&channel).copied() {
+            if self
+                .guilds
+                .pin()
+                .get(&guild)
+                .is_some_and(|cache| has(cache))
+            {
+                return Some(guild);
+            }
+            hints.remove(&channel);
+        }
+        let found = self
+            .guilds
+            .pin()
             .iter()
-            .find(|(_, cache)| {
-                cache.structure().channel(channel).is_some()
-                    || cache.threads.read().threads.contains_key(&channel)
-            })
-            .map(|(id, _)| *id)
+            .find(|(_, cache)| has(cache))
+            .map(|(id, _)| *id)?;
+        // Hints of deleted channels are only dropped when looked up again,
+        // so the table is bounded by starting over when it grows large.
+        if hints.len() >= CHANNEL_HINTS_MAX {
+            hints.clear();
+        }
+        hints.insert(channel, found);
+        Some(found)
     }
 
     /// Whether the bot may do `action` in channel or thread `channel` of

@@ -73,6 +73,9 @@ pub struct Cache {
     /// Users of cached members, shared by all guilds.
     users: user::Users,
     policy: CachePolicy,
+    /// Which guild a channel was last found in by `guild_of_channel`; a
+    /// hint checked on every use, so a stale entry only costs a scan.
+    channel_guilds: papaya::HashMap<rda_model::id::ChannelId, GuildId>,
 }
 
 impl std::fmt::Debug for Cache {

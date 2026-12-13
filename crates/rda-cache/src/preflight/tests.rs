@@ -236,3 +236,22 @@ fn obfuscated_channels_and_unready_guilds_are_unknown() {
         "without READY the bot's membership is not known"
     );
 }
+
+#[test]
+fn a_remembered_channel_guild_is_checked_again() {
+    let cache = cache();
+    let text = ChannelId::new(TEXT).unwrap();
+    assert_eq!(cache.guild_of_channel(text), Some(guild()));
+    assert_eq!(cache.guild_of_channel(text), Some(guild()), "from the hint");
+    cache.apply(&event(
+        EventKind::ChannelDelete,
+        &format!(
+            r#"{{"id":"{TEXT}","guild_id":"{GUILD}","name":"c","type":0,"position":0,"permission_overwrites":[]}}"#
+        ),
+    ));
+    assert_eq!(
+        cache.guild_of_channel(text),
+        None,
+        "a stale hint is not trusted"
+    );
+}
