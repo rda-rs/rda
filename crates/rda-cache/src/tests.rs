@@ -87,7 +87,16 @@ fn guild_create_caches_a_ready_guild_with_roles_and_channels() {
 fn obfuscated_channels_keep_only_reliable_fields_and_have_unknown_permissions() {
     let cache = cache();
     let before = structure(&cache);
-    cache.apply(&event(EventKind::ChannelUpdate, &channel(TEXT, 1 << 17)));
+    let hidden_event = cache.apply(&event(EventKind::ChannelUpdate, &channel(TEXT, 1 << 17)));
+    let Some(CacheEvent::ChannelHidden { id, last_known, .. }) = hidden_event else {
+        panic!("expected ChannelHidden, got {hidden_event:?}");
+    };
+    assert_eq!(id.get(), TEXT);
+    assert_eq!(
+        &*last_known.unwrap().name,
+        "general",
+        "the data from before"
+    );
     let hidden = structure(&cache);
     let CachedChannel::Obfuscated(channel_data) =
         hidden.channel(ChannelId::new(TEXT).unwrap()).unwrap()
@@ -108,10 +117,36 @@ fn obfuscated_channels_keep_only_reliable_fields_and_have_unknown_permissions() 
         "a version a reader holds does not change"
     );
 
-    cache.apply(&event(EventKind::ChannelUpdate, &channel(TEXT, 0)));
+    // Moving a hidden channel is an ordinary update.
+    let mut moved = channel(TEXT, 1 << 17).replace(r#""position":1"#, r#""position":2"#);
+    assert!(
+        cache
+            .apply(&event(EventKind::ChannelUpdate, &moved))
+            .is_none()
+    );
+    assert_eq!(
+        structure(&cache)
+            .channel(ChannelId::new(TEXT).unwrap())
+            .unwrap()
+            .position(),
+        2
+    );
+
+    moved = channel(TEXT, 0);
+    let revealed = cache.apply(&event(EventKind::ChannelUpdate, &moved));
+    assert!(
+        matches!(&revealed, Some(CacheEvent::ChannelRevealed { channel }) if channel.id.get() == TEXT),
+        "{revealed:?}"
+    );
     assert!(
         permissions(&cache, TEXT).known().is_some(),
         "revealed again"
+    );
+    assert!(
+        cache
+            .apply(&event(EventKind::ChannelUpdate, &moved))
+            .is_none(),
+        "a visible channel's update is ordinary"
     );
     cache.apply(&event(EventKind::ChannelDelete, &channel(VOICE, 0)));
     assert!(
@@ -416,4 +451,23 @@ fn a_suspect_guild_has_unknown_permissions_until_its_next_guild_create() {
     );
     cache.mark_suspect(GuildId::new(9).unwrap());
     assert!(cache.guild(GuildId::new(9).unwrap()).is_none());
+}
+
+#[test]
+fn hiding_a_channel_evicts_its_threads() {
+    let cache = bot_cache();
+    let guild = cache.guild(guild_id()).unwrap();
+    assert_eq!(guild.threads().len(), 1);
+    let hidden = cache.apply(&event(EventKind::ChannelUpdate, &channel(TEXT, 1 << 17)));
+    assert_eq!(hidden.unwrap().guild_id(), guild_id());
+    assert!(guild.threads().is_empty());
+    // A channel the cache never saw that arrives hidden.
+    let unseen = cache.apply(&event(EventKind::ChannelUpdate, &channel(77, 1 << 17)));
+    assert!(matches!(
+        unseen,
+        Some(CacheEvent::ChannelHidden {
+            last_known: None,
+            ..
+        })
+    ));
 }

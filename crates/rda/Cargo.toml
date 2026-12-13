@@ -13,7 +13,7 @@ publish = false
 
 [features]
 default = ["gateway", "cache"]
-cache = ["dep:rda-cache"]
+cache = ["dep:rda-cache", "rda-gateway?/cache"]
 gateway = ["dep:rda-gateway", "dep:tokio"]
 test-util = ["rda-rt/test-util"]
 

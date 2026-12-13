@@ -292,6 +292,15 @@ enum Route {
 /// Where an envelope goes. Events RDA could not parse, and session
 /// lifecycle notices, run on the shard's lane.
 fn route(inner: &Inner, envelope: &Envelope) -> Route {
+    // A cache event about a guild channel runs on that channel's lane,
+    // behind the guild's barriers, like the update it replaces.
+    #[cfg(feature = "cache")]
+    if let Payload::Cache(event) = &envelope.payload {
+        return Route::Gated {
+            guild: event.guild_id(),
+            barrier: false,
+        };
+    }
     let Payload::Event(event) = &envelope.payload else {
         return Route::Key(Key::Shard);
     };
@@ -369,6 +378,8 @@ fn gated_key(envelope: &Envelope, guild: GuildId) -> Key {
             Key::Barrier(_) => Key::Guild(guild),
             key => key,
         },
+        #[cfg(feature = "cache")]
+        Payload::Cache(event) => Key::Channel(event.channel_id()),
         _ => Key::Guild(guild),
     }
 }

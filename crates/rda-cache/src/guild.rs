@@ -232,6 +232,19 @@ impl Threads {
         self.threads.remove(&id);
         self.joined.remove(&id);
     }
+
+    /// Removes the threads of parent channel `parent`.
+    pub(crate) fn remove_children(&mut self, parent: ChannelId) {
+        let children: Vec<ChannelId> = self
+            .threads
+            .values()
+            .filter(|thread| thread.parent_id == Some(parent))
+            .map(|thread| thread.id)
+            .collect();
+        for id in children {
+            self.remove(id);
+        }
+    }
 }
 
 /// What the permission computation needs of one thread, copied out of the

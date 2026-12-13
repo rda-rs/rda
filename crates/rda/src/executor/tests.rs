@@ -286,3 +286,38 @@ async fn the_low_priority_lane_drops_its_oldest_events_when_full() {
     settle().await;
     assert_eq!(*log.lock().unwrap(), [1, 4, 5]);
 }
+
+#[cfg(feature = "cache")]
+#[tokio::test(start_paused = true)]
+async fn cache_events_run_on_their_channels_lane() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let gate = Arc::new(Notify::new());
+    let handler = {
+        let (log, gate) = (Arc::clone(&log), Arc::clone(&gate));
+        move |envelope: Envelope| {
+            let (log, gate) = (Arc::clone(&log), Arc::clone(&gate));
+            async move {
+                if envelope.seq == Some(1) {
+                    gate.notified().await;
+                }
+                log.lock().unwrap().push(envelope.seq.unwrap());
+            }
+        }
+    };
+    let (executor, _tracker) = executor(handler, ExecutorConfig::default());
+    executor.try_dispatch(pins(10, 1)).unwrap();
+    let hidden = rda_cache::CacheEvent::ChannelHidden {
+        guild_id: GuildId::new(1).unwrap(),
+        id: rda_model::id::ChannelId::new(10).unwrap(),
+        last_known: None,
+    };
+    let mut envelope = Envelope::new(0, Mono::from_nanos(0), Payload::Cache(hidden));
+    envelope.seq = Some(2);
+    executor.try_dispatch(envelope).unwrap();
+    executor.try_dispatch(pins(20, 3)).unwrap();
+    settle().await;
+    assert_eq!(*log.lock().unwrap(), [3], "waits behind channel 10's event");
+    gate.notify_one();
+    settle().await;
+    assert_eq!(*log.lock().unwrap(), [3, 1, 2]);
+}

@@ -10,9 +10,9 @@ use rda_model::guild::{GuildChannel, GuildRole};
 use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
 use rda_model::str::Str;
 
-use crate::Cache;
 use crate::guild::{CachedChannel, GuildCache, GuildCacheState, GuildStructure, Threads};
 use crate::member::CachedMember;
+use crate::{Cache, CacheEvent};
 
 impl Cache {
     /// Updates the cache from a gateway event.
@@ -21,7 +21,11 @@ impl Cache {
     /// from one task per shard (a guild belongs to one shard, so each guild
     /// has a single writer). Events the cache does not keep are ignored, as
     /// are changes to guilds it does not know.
-    pub fn apply(&self, event: &DispatchEvent) {
+    ///
+    /// Returns a [`CacheEvent`] when the event changed something the
+    /// gateway event itself would describe badly (a channel becoming hidden
+    /// or visible); deliver that to handlers instead of `event`.
+    pub fn apply(&self, event: &DispatchEvent) -> Option<CacheEvent> {
         match event {
             DispatchEvent::Ready(ready) => self.ready(ready),
             DispatchEvent::GuildCreate(guild) => self.guild_create(guild),
@@ -44,7 +48,7 @@ impl Cache {
                     self.guilds.pin().remove(&guild.id);
                 }
             }
-            DispatchEvent::ChannelCreate(channel) | DispatchEvent::ChannelUpdate(channel) => {
+            DispatchEvent::ChannelCreate(channel) => {
                 if let Channel::Guild(channel) = &**channel {
                     self.with_guild(channel.guild_id, |cache| {
                         cache.update(|structure| {
@@ -55,6 +59,13 @@ impl Cache {
                     });
                 }
             }
+            DispatchEvent::ChannelUpdate(channel) => {
+                if let Channel::Guild(channel) = &**channel {
+                    return self
+                        .guild(channel.guild_id)
+                        .and_then(|cache| channel_update(&cache, channel));
+                }
+            }
             DispatchEvent::ChannelDelete(channel) => {
                 if let Channel::Guild(channel) = &**channel {
                     self.with_guild(channel.guild_id, |cache| {
@@ -62,16 +73,7 @@ impl Cache {
                             structure.channels.remove(&channel.id);
                         });
                         // The channel's threads go with it.
-                        let mut threads = cache.threads.write();
-                        let gone: Vec<ChannelId> = threads
-                            .threads
-                            .values()
-                            .filter(|thread| thread.parent_id == Some(channel.id))
-                            .map(|thread| thread.id)
-                            .collect();
-                        for id in gone {
-                            threads.remove(id);
-                        }
+                        cache.threads.write().remove_children(channel.id);
                     });
                 }
             }
@@ -147,6 +149,7 @@ impl Cache {
             }
             _ => {}
         }
+        None
     }
 
     /// A new session: the guilds `READY` lists are loading (or stale, if the
@@ -265,6 +268,37 @@ impl Cache {
     fn is_current_user(&self, user: UserId) -> bool {
         self.current_user_id() == Some(user)
     }
+}
+
+/// `CHANNEL_UPDATE` of a guild channel, noticing visibility changes.
+fn channel_update(cache: &GuildCache, channel: &GuildChannel) -> Option<CacheEvent> {
+    let new = CachedChannel::from_channel(channel);
+    let old = cache.structure().channel(channel.id).cloned();
+    let event = match (&old, &new) {
+        (Some(CachedChannel::Obfuscated(_)), CachedChannel::Visible(visible)) => {
+            Some(CacheEvent::ChannelRevealed {
+                channel: visible.clone(),
+            })
+        }
+        // A hidden channel whose position or parent changed is an ordinary
+        // update.
+        (Some(CachedChannel::Obfuscated(_)), CachedChannel::Obfuscated(_)) => None,
+        (old, CachedChannel::Obfuscated(_)) => Some(CacheEvent::ChannelHidden {
+            guild_id: channel.guild_id,
+            id: channel.id,
+            last_known: old.as_ref().and_then(|old| old.visible().cloned()),
+        }),
+        (_, CachedChannel::Visible(_)) => None,
+    };
+    cache.update(|structure| {
+        structure.channels.insert(channel.id, new);
+    });
+    if matches!(event, Some(CacheEvent::ChannelHidden { .. })) {
+        // discord: developers/resources/channel.mdx, "Obfuscated Channels":
+        // no more events arrive for what the bot cannot see.
+        cache.threads.write().remove_children(channel.id);
+    }
+    event
 }
 
 /// `THREAD_LIST_SYNC`: the active threads of some parent channels (or of the

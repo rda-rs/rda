@@ -32,6 +32,7 @@
 //! ```
 
 mod apply;
+mod event;
 mod guild;
 mod member;
 
@@ -42,6 +43,7 @@ use rda_base::time::Wall;
 use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::permissions::{ChannelPermissions, MemberView, UnknownReason};
 
+pub use self::event::CacheEvent;
 pub use self::guild::{
     CachedChannel, GuildCache, GuildCacheState, GuildStructure, ObfuscatedChannel,
 };

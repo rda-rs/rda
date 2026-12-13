@@ -60,7 +60,10 @@ impl Stages {
     /// Applies every event to `cache` before dispatching it.
     ///
     /// The processing task is then the cache's only writer for the guilds
-    /// of its shard. If applying an event panics (a bug), the panic is
+    /// of its shard. When the cache answers an event with a
+    /// [`CacheEvent`](rda_cache::CacheEvent) (a channel became hidden or
+    /// visible), that is dispatched as [`Payload::Cache`] instead of the
+    /// event, with the event's sequence number and budget charge. If applying an event panics (a bug), the panic is
     /// caught, the event's guild is marked
     /// [`Suspect`](rda_cache::GuildCacheState::Suspect) because its data
     /// may be torn, and the event is still dispatched.
@@ -71,19 +74,21 @@ impl Stages {
         self
     }
 
-    fn run(&self, payload: &Payload) {
+    /// Runs `payload` through the stages; returns what to dispatch.
+    fn run(&self, payload: Payload) -> Payload {
         #[cfg(feature = "cache")]
-        if let (Some(cache), Payload::Event(event)) = (&self.cache, payload) {
-            let applied = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                cache.apply(event);
-            }));
-            if applied.is_err()
-                && let Some(guild) = event.guild_id()
-            {
-                cache.mark_suspect(guild);
+        if let (Some(cache), Payload::Event(event)) = (&self.cache, &payload) {
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cache.apply(event))) {
+                Ok(Some(replacement)) => return Payload::Cache(replacement),
+                Ok(None) => {}
+                Err(_) => {
+                    if let Some(guild) = event.guild_id() {
+                        cache.mark_suspect(guild);
+                    }
+                }
             }
         }
-        let _ = payload;
+        payload
     }
 }
 
@@ -142,8 +147,7 @@ fn envelope(shard: u32, stages: &Stages, clock: &dyn Clock, event: ShardEvent) -
             seq,
             received_at,
         } => {
-            let payload = parse(frame);
-            stages.run(&payload);
+            let payload = stages.run(parse(frame));
             Envelope {
                 shard,
                 seq: seq.as_ref().map(|token| token.seq()),
@@ -325,17 +329,23 @@ mod tests {
     #[cfg(feature = "cache")]
     struct SeesCache {
         cache: Arc<rda_cache::Cache>,
-        seen: Mutex<Vec<bool>>,
+        /// Per event: whether the guild was cached, and whether the
+        /// payload was a cache event.
+        seen: Mutex<Vec<(bool, bool)>>,
     }
 
     #[cfg(feature = "cache")]
     impl Dispatch for SeesCache {
-        fn try_dispatch(&self, _: Envelope) -> Result<(), Overflow> {
+        fn try_dispatch(&self, envelope: Envelope) -> Result<(), Overflow> {
+            let hidden = matches!(
+                &envelope.payload,
+                Payload::Cache(rda_cache::CacheEvent::ChannelHidden { .. })
+            );
             let known = self
                 .cache
                 .guild(rda_model::id::GuildId::new(1).unwrap())
                 .is_some();
-            self.seen.lock().unwrap().push(known);
+            self.seen.lock().unwrap().push((known, hidden));
             Ok(())
         }
 
@@ -354,6 +364,10 @@ mod tests {
         let (sender, receiver) = mpsc::channel(8);
         for (seq, (kind, data)) in [
             ("GUILD_CREATE", r#"{"id":"1","unavailable":true}"#),
+            (
+                "CHANNEL_UPDATE",
+                r#"{"id":"2","guild_id":"1","type":0,"name":"","position":0,"flags":131072}"#,
+            ),
             ("GUILD_DELETE", r#"{"id":"1"}"#),
         ]
         .into_iter()
@@ -385,7 +399,11 @@ mod tests {
             Cancellation::new(),
         )
         .await;
-        // Created before the first handler ran, removed before the second.
-        assert_eq!(*dispatch.seen.lock().unwrap(), [true, false]);
+        // Created before the first handler ran, removed before the last;
+        // the hidden channel's update arrives as a cache event.
+        assert_eq!(
+            *dispatch.seen.lock().unwrap(),
+            [(true, false), (true, true), (false, false)]
+        );
     }
 }

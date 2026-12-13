@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-cache`: `CacheEvent::{ChannelHidden, ChannelRevealed}`, returned by
+  `Cache::apply` when a `CHANNEL_UPDATE` makes a channel hidden from the bot
+  (obfuscated) or visible again. Hiding evicts the channel's threads.
+- `rda-gateway`: with the `cache` feature, such a cache event is dispatched
+  as `Payload::Cache` instead of the `CHANNEL_UPDATE` that caused it.
+- `rda`: the executor runs cache events on their channel's lane, behind the
+  guild's barriers; the `cache` feature now enables `rda-gateway/cache`.
+
 - `rda-gateway`: `pipeline::process::Stages`, the steps the processing task
   runs each event through before dispatching it. With the `cache` feature,
   `Stages::cache` applies every event to an `rda_cache::Cache` first, so

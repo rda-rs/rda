@@ -68,6 +68,11 @@ pub enum Payload {
     ParseError(Box<EventParseError>),
     /// A connection-level event.
     Lifecycle(Lifecycle),
+    /// An event the cache produced in place of the dispatch that caused it
+    /// (feature `cache`): see
+    /// [`Stages::cache`](crate::pipeline::process::Stages::cache).
+    #[cfg(feature = "cache")]
+    Cache(rda_cache::CacheEvent),
 }
 
 /// One event on its way to the handlers.
