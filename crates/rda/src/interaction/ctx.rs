@@ -334,6 +334,57 @@ impl Ctx {
         super::collect::CollectComponents::new(self, source.into())
     }
 
+    /// The client's open in-memory Views, for opening a View with options
+    /// [`reply_view`](Self::reply_view) does not cover, such as one
+    /// anyone may click: `ctx.views()?.open(view, None)`.
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when the interaction did not come through an
+    /// interaction worker (every [`Client`](crate::client::Client) has
+    /// one).
+    pub fn views(&self) -> Result<super::view::Views> {
+        self.interaction.views.clone().ok_or_else(|| {
+            Error::internal(
+                "Views need the interaction worker's View store; run the bot with `Client`",
+            )
+        })
+    }
+
+    /// Opens `view`, owned by the invoking user (others' clicks get an
+    /// ephemeral "This menu isn't yours."), and returns its first render
+    /// to send: change it before sending, for example to make it
+    /// ephemeral with `.ephemeral()`, then pass it to
+    /// [`reply`](Self::reply) or a component's `update`. The View's
+    /// actions see the same shared values as this handler.
+    ///
+    /// The View closes after five minutes without clicks, and with the
+    /// process; a View whose render is never sent closes the same way.
+    ///
+    /// # Errors
+    ///
+    /// As for [`views`](Self::views).
+    pub fn open_view(&self, view: impl super::view::View) -> Result<Reply> {
+        let views = self.views()?;
+        Ok(views.open_with_states(
+            view,
+            Some(self.user_id),
+            Some(self.interaction.states.clone()),
+        ))
+    }
+
+    /// Opens `view` as with [`open_view`](Self::open_view) and answers
+    /// with its first render. Clicks on its components run the View's
+    /// actions, one at a time, and update the message to the new render.
+    ///
+    /// # Errors
+    ///
+    /// As for [`views`](Self::views) and [`reply`](Self::reply).
+    pub async fn reply_view(&self, view: impl super::view::View) -> Result<Option<Message>> {
+        let reply = self.open_view(view)?;
+        self.reply(reply).await
+    }
+
     /// Records a use against `cooldown`, keyed by this interaction's user,
     /// server and channel as the cooldown's scope says.
     ///

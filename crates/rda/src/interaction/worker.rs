@@ -118,8 +118,11 @@ pub struct Interaction {
     pub responder: Responder,
     /// Shared values from the router.
     pub(crate) states: States,
-    /// The collectors' registry, for awaiting a modal from the handler.
+    /// The collectors' registry, for awaiting a modal or a click from the
+    /// handler.
     pub(crate) waiters: Option<Registry<Interaction>>,
+    /// The open in-memory Views, for opening one from the handler.
+    pub(crate) views: Option<Views>,
 }
 
 impl Interaction {
@@ -189,8 +192,13 @@ pub struct WorkerConfig {
     /// claims goes to it instead of the handler. Default none.
     pub waiters: Option<Registry<Interaction>>,
     /// Open in-memory Views. Clicks on View components (custom IDs
-    /// starting with `v:`) go to them instead of the handler. Default
-    /// none.
+    /// starting with `v:`) go to them instead of the handler, and
+    /// handlers open Views here (see
+    /// [`Ctx::reply_view`](super::ctx::Ctx::reply_view)). Default none:
+    /// the worker then keeps a store of its own whose Views close after
+    /// [`DEFAULT_VIEW_TIMEOUT`](super::view::DEFAULT_VIEW_TIMEOUT)
+    /// without clicks. Set it to share one store between workers or to
+    /// choose another timeout.
     pub views: Option<Views>,
 }
 
@@ -259,14 +267,23 @@ impl fmt::Debug for InteractionWorker {
 
 impl InteractionWorker {
     /// A worker that answers with `http` and runs `handler` for every
-    /// interaction, in tasks of `tracker`.
+    /// interaction, in tasks of `tracker`. Without
+    /// [`WorkerConfig::views`] it opens a View store of its own, timed
+    /// by `clock`, whose expiry tasks run in `tracker`.
     pub fn new(
         http: Http,
         handler: impl InteractionHandler,
         clock: Arc<dyn Clock>,
         tracker: TaskTracker,
-        config: WorkerConfig,
+        mut config: WorkerConfig,
     ) -> Self {
+        if config.views.is_none() {
+            config.views = Some(Views::new(
+                Arc::clone(&clock),
+                tracker.clone(),
+                super::view::DEFAULT_VIEW_TIMEOUT,
+            ));
+        }
         Self {
             inner: Arc::new(Inner {
                 http,
@@ -369,6 +386,7 @@ impl InteractionWorker {
             responder,
             states: States::default(),
             waiters: inner.config.waiters.clone(),
+            views: inner.config.views.clone(),
         };
         let fallback = ResponseSettings::new()
             .defer(
