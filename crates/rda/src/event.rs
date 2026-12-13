@@ -49,6 +49,7 @@ use std::time::Duration;
 use crate::error::{Error, Result};
 use crate::executor::EventHandler;
 use crate::interaction::ctx::{State, States};
+use crate::middleware::{Chain, point};
 
 /// An event type a handler can take as its first parameter.
 pub trait Event: Sized + Send + 'static {
@@ -928,6 +929,8 @@ pub(crate) struct Dispatcher {
     states: States,
     on_error: Option<EventErrorHandler>,
     include_own_messages: bool,
+    /// The event middleware.
+    middleware: Chain<point::Event>,
     /// The bot's user ID, learned from `READY`; 0 until then.
     bot_id: Arc<AtomicU64>,
     /// The open [`EventStream`]s; each returns `false` once closed.
@@ -945,6 +948,7 @@ impl Dispatcher {
         states: States,
         on_error: Option<EventErrorHandler>,
         include_own_messages: bool,
+        middleware: Chain<point::Event>,
     ) -> Self {
         Self {
             handlers,
@@ -952,6 +956,7 @@ impl Dispatcher {
             states,
             on_error,
             include_own_messages,
+            middleware,
             bot_id: Arc::default(),
             streams: Arc::default(),
         }
@@ -965,6 +970,7 @@ impl Dispatcher {
             states: self.states.clone(),
             on_error: self.on_error.clone(),
             include_own_messages: self.include_own_messages,
+            middleware: self.middleware.clone(),
             bot_id: Arc::clone(&self.bot_id),
             streams: Arc::clone(&self.streams),
         }
@@ -1042,7 +1048,7 @@ impl EventHandler for Dispatcher {
                 .iter()
                 .filter_map(|handler| handler(&envelope.payload, ctx.clone()))
                 .collect();
-            return self.run(work, name, envelope);
+            return self.run(work, name, envelope, None);
         }
         let (Payload::Event(dispatch), Some(http)) = (&envelope.payload, &self.http) else {
             return Box::pin(async {});
@@ -1064,27 +1070,53 @@ impl EventHandler for Dispatcher {
                 work.extend(handler(&envelope, ctx.clone()));
             }
         }
-        self.run(work, kind.name().to_owned(), envelope)
+        // The middleware run only around actual handlers, and copy the
+        // event only when there are middleware.
+        let input = (!work.is_empty() && !self.middleware.is_empty())
+            .then(|| AnyEvent::from_dispatch(dispatch).map(|event| (event, ctx)))
+            .flatten();
+        self.run(work, kind.name().to_owned(), envelope, input)
     }
 }
 
 impl Dispatcher {
-    /// Runs the handlers' `work` in order, then releases `envelope`.
+    /// Runs the handlers' `work` in order, inside the event middleware
+    /// when `input` is set, then releases `envelope`.
     fn run(
         &self,
         work: Vec<BoxFuture<'static, Result>>,
         name: String,
         envelope: Envelope,
+        input: Option<(AnyEvent, EventCtx)>,
     ) -> BoxFuture<'static, ()> {
         let on_error = self.on_error.clone();
+        let middleware = self.middleware.clone();
         Box::pin(async move {
-            // Handlers of one event run in registration order.
-            for future in work {
-                if let Err(error) = future.await
-                    && let Some(on_error) = &on_error
-                {
+            let report = move |error: Error| {
+                if let Some(on_error) = &on_error {
                     on_error(&error, &name);
                 }
+            };
+            let handlers = {
+                let report = report.clone();
+                async move {
+                    // Handlers of one event run in registration order.
+                    for future in work {
+                        if let Err(error) = future.await {
+                            report(error);
+                        }
+                    }
+                    Ok(())
+                }
+            };
+            let result = match input {
+                // The handlers run on the event as Discord sent it,
+                // whatever the middleware pass on.
+                Some(input) => middleware.run(input, move |_| Box::pin(handlers)).await,
+                None => handlers.await,
+            };
+            if let Err(error) = result {
+                report(error);
             }
             // The envelope completes the event's sequence number when the
             // handlers are done.

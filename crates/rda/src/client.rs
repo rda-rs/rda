@@ -360,6 +360,7 @@ impl ClientBuilder {
                     router.states(),
                     self.on_event_error,
                     self.include_own_messages,
+                    router.middleware_chain(),
                 )),
                 router: Arc::new(router),
                 intents: self.intents | self.events.intents(),

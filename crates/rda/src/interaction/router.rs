@@ -356,6 +356,11 @@ impl Router {
         self
     }
 
+    /// The registered middleware of point `I`.
+    pub(crate) fn middleware_chain<I: Invocation>(&self) -> Chain<I> {
+        self.middlewares.chain()
+    }
+
     /// Makes `interaction`'s responder pass its replies through the
     /// outgoing middleware.
     fn attach_outgoing(&self, interaction: &Interaction) {
