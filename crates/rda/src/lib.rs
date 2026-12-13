@@ -26,6 +26,57 @@ pub mod interaction;
 mod unwind;
 
 pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
+/// Turns an async function into a slash or context-menu command.
+///
+/// ```
+/// use rda::interaction::Interaction;
+///
+/// /// Rolls a die
+/// #[rda::command]
+/// async fn roll(
+///     interaction: Interaction,
+///     #[option(desc = "Number of sides", min = 2, max = 100)] sides: Option<i64>,
+/// ) -> rda::Result {
+///     let _ = (interaction, sides.unwrap_or(6));
+///     Ok(())
+/// }
+///
+/// # fn routes(router: rda::interaction::router::Router) -> rda::interaction::router::Router {
+/// router.register(roll)
+/// # }
+/// ```
+///
+/// The function stays as written and callable as `roll::run(..)`; the
+/// macro puts it in an associated function of a unit struct with the
+/// function's name, which implements
+/// [`Command`](crate::interaction::command::Command). The first parameter
+/// receives the [`Interaction`](crate::interaction::Interaction); every
+/// other parameter is an option, read through
+/// [`SlashOption`](crate::interaction::command::SlashOption) (`Option<T>`
+/// makes it optional).
+///
+/// The description comes from the first paragraph of the doc comment, or
+/// `desc = ".."`. Command keys: `name = ".."`, `desc = ".."`,
+/// `user_menu = ".."` and `message_menu = ".."` (context-menu entries, which
+/// take no options), `guild_only`, `nsfw`, `crate = path`. Option keys
+/// (`#[option(..)]`): `name`, `desc` (default: the parameter name), `min`,
+/// `max`, `min_length`, `max_length`. Names, descriptions, option counts and
+/// option order are checked at compile time.
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub use rda_macros::command;
+
+/// Items the macros' generated code refers to. Not a public API.
+#[doc(hidden)]
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub mod __private {
+    pub use rda_base::rt::BoxFuture;
+    pub use rda_model::command::{CommandSpec, OptionKind};
+    pub use rda_model::interaction::InteractionContextType;
+
+    pub use crate::interaction::Interaction;
+    pub use crate::interaction::command::{Command, Options, SlashOption};
+    pub use crate::{Error, Result};
+}
 #[cfg(not(any(
     feature = "cache",
     all(feature = "gateway", not(target_arch = "wasm32"))

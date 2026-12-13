@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: the `#[rda::command]` attribute. An async function whose first
+  parameter is the `Interaction` and whose other parameters are options
+  becomes a command: a unit struct named like the function, implementing
+  `Command`, registered with `router.register(roll)`. The function body
+  is kept unchanged as `roll::run`. The description comes from the doc
+  comment; keys `name`, `desc`, `user_menu`, `message_menu`, `guild_only`,
+  `nsfw`, `crate`; option keys `name`, `desc`, `min`, `max`, `min_length`,
+  `max_length`. Names, descriptions, option counts and option order are
+  checked at compile time, with all errors reported together.
+- `rda`: `SlashOption` for `i8`, `i16`, `i32`, `u8`, `u16`, `u32` and `u64`.
+
 - `rda`: commands as types (`interaction::command`): the `Command` trait
   (definition and handler together), `SlashOption` for typed options
   (`String`, `i64`, `f64`, `bool`, user/channel/role/mentionable/attachment

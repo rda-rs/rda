@@ -50,7 +50,7 @@ pub trait Command: Send + Sync + 'static {
 
 /// A type a slash command option can be read as.
 ///
-/// Implemented for `String`, `i64`, `f64`, `bool`, user, channel, role,
+/// Implemented for `String`, the integer types, `f64`, `bool`, user, channel, role,
 /// mentionable and attachment IDs, and `Option<T>` of these (an optional
 /// option).
 pub trait SlashOption: Sized {
@@ -154,6 +154,23 @@ impl SlashOption for bool {
         }
     }
 }
+
+macro_rules! narrow_integer {
+    ($($type:ty),* $(,)?) => {$(
+        /// Read as `i64` and checked to fit; give the option a matching
+        /// range so Discord rejects other values up front.
+        impl SlashOption for $type {
+            const KIND: OptionKind = OptionKind::Integer;
+
+            fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError> {
+                let number = i64::from_value(value)?;
+                <$type>::try_from(number).map_err(|_| wrong("is out of range"))
+            }
+        }
+    )*};
+}
+
+narrow_integer!(i8, i16, i32, u8, u16, u32, u64);
 
 /// IDs arrive as strings.
 fn id<M>(value: Option<&RawValue>) -> Result<Id<M>, OptionError> {

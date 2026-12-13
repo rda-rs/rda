@@ -1174,6 +1174,11 @@ dependencies = [
 [[package]]
 name = "rda-macros"
 version = "0.0.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
 
 [[package]]
 name = "rda-model"

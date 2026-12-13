@@ -1,0 +1,477 @@
+//! `#[command]`: an async function becomes a unit struct implementing
+//! `Command`.
+//!
+//! The function body is not rewritten. It moves, unchanged and in the same
+//! module, into an associated function `run` of a unit struct named like
+//! the function, so paths in the body resolve exactly as before and the
+//! struct's name is the value users register (`router.register(roll)`). A
+//! unit struct and a function cannot share a name (both live in the value
+//! namespace), which is why the function becomes `roll::run`.
+
+use proc_macro2::{Span, TokenStream};
+use quote::{format_ident, quote};
+use syn::spanned::Spanned;
+use syn::{Attribute, Expr, FnArg, ItemFn, Lit, LitStr, Meta, Pat, Path, Type};
+
+use crate::limits::{COMMAND_DESCRIPTION, COMMAND_NAME, COMMAND_OPTIONS};
+
+/// What kind of command the attribute asks for.
+enum Kind {
+    Slash,
+    UserMenu(LitStr),
+    MessageMenu(LitStr),
+}
+
+/// The parsed `#[command(..)]` keys.
+struct Args {
+    name: Option<LitStr>,
+    desc: Option<LitStr>,
+    kind: Kind,
+    guild_only: bool,
+    nsfw: bool,
+    krate: Path,
+}
+
+/// One option parameter.
+struct OptionParam {
+    binding: syn::Ident,
+    ty: Type,
+    name: String,
+    desc: String,
+    min: Option<Expr>,
+    max: Option<Expr>,
+    min_length: Option<Expr>,
+    max_length: Option<Expr>,
+    optional: bool,
+    span: Span,
+}
+
+/// Collects every error so they are reported together.
+#[derive(Default)]
+struct Errors(Option<syn::Error>);
+
+impl Errors {
+    fn push(&mut self, error: syn::Error) {
+        match &mut self.0 {
+            Some(errors) => errors.combine(error),
+            None => self.0 = Some(error),
+        }
+    }
+
+    fn at(&mut self, span: Span, message: impl std::fmt::Display) {
+        self.push(syn::Error::new(span, message));
+    }
+}
+
+pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
+    let mut errors = Errors::default();
+    let args = parse_args(attr, &mut errors);
+    let function = match syn::parse2::<ItemFn>(item) {
+        Ok(function) => function,
+        Err(error) => return error.to_compile_error(),
+    };
+    let output = generate(args, function, &mut errors);
+    match errors.0 {
+        Some(error) => error.to_compile_error(),
+        None => output,
+    }
+}
+
+fn parse_args(attr: TokenStream, errors: &mut Errors) -> Args {
+    let mut args = Args {
+        name: None,
+        desc: None,
+        kind: Kind::Slash,
+        guild_only: false,
+        nsfw: false,
+        krate: syn::parse_quote!(::rda),
+    };
+    let parser = syn::meta::parser(|meta| {
+        let key = meta
+            .path
+            .get_ident()
+            .map(ToString::to_string)
+            .unwrap_or_default();
+        match key.as_str() {
+            "name" => args.name = Some(meta.value()?.parse()?),
+            "desc" => args.desc = Some(meta.value()?.parse()?),
+            "user_menu" => args.kind = Kind::UserMenu(meta.value()?.parse()?),
+            "message_menu" => args.kind = Kind::MessageMenu(meta.value()?.parse()?),
+            "guild_only" => args.guild_only = true,
+            "nsfw" => args.nsfw = true,
+            "crate" => args.krate = meta.value()?.parse()?,
+            _ => {
+                return Err(meta.error(
+                    "unknown `#[command]` key; expected name, desc, user_menu, message_menu, \
+                     guild_only, nsfw or crate",
+                ));
+            }
+        }
+        Ok(())
+    });
+    if let Err(error) = syn::parse::Parser::parse2(parser, attr) {
+        errors.push(error);
+    }
+    args
+}
+
+fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStream {
+    let sig = &function.sig;
+    if sig.asyncness.is_none() {
+        errors.at(sig.fn_token.span, "a command must be an `async fn`");
+    }
+    if !sig.generics.params.is_empty() {
+        errors.at(sig.generics.span(), "a command cannot be generic");
+    }
+    let ident = sig.ident.clone();
+    let krate = &args.krate;
+
+    // Parameters: the interaction first, options after.
+    let mut inputs = function.sig.inputs.iter_mut();
+    let interaction_ty = match inputs.next() {
+        Some(FnArg::Typed(first)) => Some(first.ty.clone()),
+        Some(FnArg::Receiver(receiver)) => {
+            errors.at(receiver.span(), "a command cannot take `self`");
+            None
+        }
+        None => {
+            errors.at(
+                function.sig.paren_token.span.join(),
+                "a command takes the `Interaction` as its first parameter",
+            );
+            None
+        }
+    };
+    let mut options = Vec::new();
+    for input in inputs {
+        let FnArg::Typed(param) = input else { continue };
+        let Pat::Ident(pat) = &*param.pat else {
+            errors.at(param.pat.span(), "option parameters must be plain names");
+            continue;
+        };
+        let binding = pat.ident.clone();
+        let mut option = OptionParam {
+            name: binding.to_string().trim_start_matches("r#").to_owned(),
+            desc: binding.to_string().trim_start_matches("r#").to_owned(),
+            binding,
+            optional: is_option(&param.ty),
+            ty: (*param.ty).clone(),
+            min: None,
+            max: None,
+            min_length: None,
+            max_length: None,
+            span: param.span(),
+        };
+        param.attrs.retain(|attr| {
+            if !attr.path().is_ident("option") {
+                return true;
+            }
+            if let Err(error) = parse_option_attr(attr, &mut option) {
+                errors.push(error);
+            }
+            false
+        });
+        options.push(option);
+    }
+
+    let doc = doc_description(&function.attrs);
+    let name = args
+        .name
+        .as_ref()
+        .map_or_else(|| ident.to_string(), LitStr::value);
+    let name_span = args
+        .name
+        .as_ref()
+        .map_or_else(|| ident.span(), LitStr::span);
+    let constructor = match &args.kind {
+        Kind::Slash => {
+            check_slash_name(&name, name_span, errors);
+            let desc = args.desc.as_ref().map(LitStr::value).or(doc);
+            let desc = desc.unwrap_or_else(|| {
+                errors.at(
+                    ident.span(),
+                    "a slash command needs a description: add a doc comment or `desc = \"..\"`",
+                );
+                String::new()
+            });
+            check_description(
+                &desc,
+                args.desc.as_ref().map_or(ident.span(), LitStr::span),
+                errors,
+            );
+            quote!(#krate::__private::CommandSpec::slash(#name, #desc))
+        }
+        Kind::UserMenu(menu) | Kind::MessageMenu(menu) => {
+            let length = menu.value().chars().count();
+            if !(1..=COMMAND_NAME).contains(&length) {
+                errors.at(
+                    menu.span(),
+                    format!("menu names are 1-{COMMAND_NAME} characters"),
+                );
+            }
+            if let Some(option) = options.first() {
+                errors.at(option.span, "a context-menu command takes no options");
+            }
+            let method = match &args.kind {
+                Kind::UserMenu(_) => format_ident!("user"),
+                _ => format_ident!("message"),
+            };
+            quote!(#krate::__private::CommandSpec::#method(#menu))
+        }
+    };
+
+    if options.len() > COMMAND_OPTIONS {
+        errors.at(
+            ident.span(),
+            format!("a command has at most {COMMAND_OPTIONS} options"),
+        );
+    }
+    let mut optional_seen = false;
+    for option in &options {
+        check_slash_name(&option.name, option.span, errors);
+        check_description(&option.desc, option.span, errors);
+        if !option.optional && optional_seen {
+            errors.at(
+                option.span,
+                "required options must come before optional ones (Discord rejects the command)",
+            );
+        }
+        optional_seen |= option.optional;
+    }
+
+    let option_specs = options.iter().map(|option| {
+        let OptionParam { ty, name, desc, .. } = option;
+        let mut spec = quote!(<#ty as #krate::__private::SlashOption>::option(#name, #desc));
+        let float = |value: &Option<Expr>| match value {
+            Some(value) => quote!(::core::option::Option::Some((#value) as f64)),
+            None => quote!(::core::option::Option::None),
+        };
+        if option.min.is_some() || option.max.is_some() {
+            let (min, max) = (float(&option.min), float(&option.max));
+            spec = quote!(#spec.value_range(#min, #max));
+        }
+        if option.min_length.is_some() || option.max_length.is_some() {
+            let length = |value: &Option<Expr>| match value {
+                Some(value) => quote!(::core::option::Option::Some(#value)),
+                None => quote!(::core::option::Option::None),
+            };
+            let (min, max) = (length(&option.min_length), length(&option.max_length));
+            spec = quote!(#spec.length_range(#min, #max));
+        }
+        quote!(.option(#spec))
+    });
+    let guild_only = args
+        .guild_only
+        .then(|| quote!(.contexts([#krate::__private::InteractionContextType::Guild])));
+    let nsfw = args.nsfw.then(|| quote!(.nsfw()));
+    let bindings: Vec<_> = options.iter().map(|option| &option.binding).collect();
+    let reads = options.iter().map(|option| {
+        let OptionParam {
+            binding, ty, name, ..
+        } = option;
+        quote!(let #binding: #ty = __options.get::<#ty>(#name)?;)
+    });
+    // The options borrow the interaction; read them all before it moves.
+    let read_options = (!options.is_empty()).then(|| {
+        quote! {
+            let (#(#bindings,)*) = {
+                let __options = #krate::__private::Options::of(&interaction);
+                #(#reads)*
+                (#(#bindings,)*)
+            };
+        }
+    });
+
+    // The function moves into `impl #ident` unchanged, renamed to `run`.
+    let vis = function.vis.clone();
+    let docs: Vec<Attribute> = function
+        .attrs
+        .iter()
+        .filter(|attr| attr.path().is_ident("doc"))
+        .cloned()
+        .collect();
+    function.sig.ident = format_ident!("run", span = ident.span());
+    function.vis = syn::parse_quote!(pub);
+    let interaction_ty = interaction_ty.unwrap_or_else(|| syn::parse_quote!(()));
+
+    quote! {
+        #(#docs)*
+        #[allow(non_camel_case_types)]
+        #[derive(Clone, Copy, Debug)]
+        #vis struct #ident;
+
+        impl #ident {
+            #function
+        }
+
+        impl #krate::__private::Command for #ident {
+            fn spec(&self) -> #krate::__private::CommandSpec {
+                #constructor #(#option_specs)* #guild_only #nsfw
+            }
+
+            fn call(
+                &self,
+                interaction: #krate::__private::Interaction,
+            ) -> #krate::__private::BoxFuture<'static, #krate::__private::Result> {
+                ::std::boxed::Box::pin(async move {
+                    #read_options
+                    let interaction: #interaction_ty = interaction;
+                    let result = #ident::run(interaction, #(#bindings),*).await;
+                    result.map_err(::core::convert::Into::<#krate::__private::Error>::into)
+                })
+            }
+        }
+    }
+}
+
+/// `Option<..>` by its last path segment: the macro cannot resolve types,
+/// and this decides only the option order check (the runtime uses the
+/// type's own `REQUIRED`).
+fn is_option(ty: &Type) -> bool {
+    match ty {
+        Type::Path(path) => path
+            .path
+            .segments
+            .last()
+            .is_some_and(|segment| segment.ident == "Option"),
+        _ => false,
+    }
+}
+
+fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> syn::Result<()> {
+    attr.parse_nested_meta(|meta| {
+        let key = meta
+            .path
+            .get_ident()
+            .map(ToString::to_string)
+            .unwrap_or_default();
+        match key.as_str() {
+            "name" => option.name = meta.value()?.parse::<LitStr>()?.value(),
+            "desc" => option.desc = meta.value()?.parse::<LitStr>()?.value(),
+            "min" => option.min = Some(meta.value()?.parse()?),
+            "max" => option.max = Some(meta.value()?.parse()?),
+            "min_length" => option.min_length = Some(meta.value()?.parse()?),
+            "max_length" => option.max_length = Some(meta.value()?.parse()?),
+            _ => {
+                return Err(meta.error(
+                    "unknown `#[option]` key; expected name, desc, min, max, min_length or \
+                     max_length",
+                ));
+            }
+        }
+        Ok(())
+    })
+}
+
+/// The first paragraph of the doc comment, lines joined with spaces.
+fn doc_description(attrs: &[Attribute]) -> Option<String> {
+    let mut lines = Vec::new();
+    for attr in attrs {
+        if let Meta::NameValue(pair) = &attr.meta
+            && pair.path.is_ident("doc")
+            && let Expr::Lit(expr) = &pair.value
+            && let Lit::Str(text) = &expr.lit
+        {
+            lines.push(text.value().trim().to_owned());
+        }
+    }
+    let paragraph: Vec<_> = lines
+        .iter()
+        .skip_while(|line| line.is_empty())
+        .take_while(|line| !line.is_empty())
+        .map(String::as_str)
+        .collect();
+    (!paragraph.is_empty()).then(|| paragraph.join(" "))
+}
+
+/// Discord's slash name rule, applied per character: lowercasing the whole
+/// string would turn `İ` into two code points and compare wrongly.
+// discord: developers/interactions/application-commands.mdx, "Application
+// Command Naming".
+pub(crate) fn slash_name_problem(name: &str) -> Option<&'static str> {
+    let length = name.chars().count();
+    if !(1..=COMMAND_NAME).contains(&length) {
+        return Some("names are 1-32 characters");
+    }
+    let allowed = |c: char| {
+        c.is_alphanumeric()
+            || matches!(c, '-' | '_' | '\u{02BC}' | '\u{0900}'..='\u{097F}' | '\u{0E00}'..='\u{0E7F}')
+    };
+    if !name.chars().all(allowed) {
+        return Some("names contain only letters, digits, '-' and '_'");
+    }
+    if name.chars().any(char::is_uppercase) {
+        return Some("names must be lowercase");
+    }
+    None
+}
+
+fn check_slash_name(name: &str, span: Span, errors: &mut Errors) {
+    if let Some(problem) = slash_name_problem(name) {
+        errors.at(span, format!("invalid name `{name}`: {problem}"));
+    }
+}
+
+fn check_description(desc: &str, span: Span, errors: &mut Errors) {
+    let length = desc.chars().count();
+    if desc.is_empty() {
+        return; // already reported as missing
+    }
+    if length > COMMAND_DESCRIPTION {
+        errors.at(
+            span,
+            format!(
+                "descriptions are at most {COMMAND_DESCRIPTION} characters, this one has {length}"
+            ),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slash_names_are_checked_per_character() {
+        assert_eq!(slash_name_problem("roll"), None);
+        assert_eq!(slash_name_problem("iptal"), None);
+        assert_eq!(slash_name_problem("don\u{02BC}t"), None);
+        assert!(slash_name_problem("İptal").is_some());
+        assert!(slash_name_problem("Roll").is_some());
+        assert!(slash_name_problem("two words").is_some());
+        assert!(slash_name_problem("").is_some());
+        assert!(slash_name_problem(&"a".repeat(33)).is_some());
+    }
+
+    #[test]
+    fn the_description_is_the_first_doc_paragraph() {
+        let function: ItemFn = syn::parse_quote! {
+            /// Rolls
+            /// a die
+            ///
+            /// More help.
+            async fn roll() {}
+        };
+        assert_eq!(
+            doc_description(&function.attrs).as_deref(),
+            Some("Rolls a die")
+        );
+    }
+
+    #[test]
+    fn errors_are_reported_together() {
+        let output = expand(
+            quote!(),
+            quote! {
+                async fn Bad(interaction: I, a: Option<i64>, b: i64) -> R { Ok(()) }
+            },
+        )
+        .to_string();
+        assert!(output.contains("must be lowercase"), "{output}");
+        assert!(output.contains("needs a description"), "{output}");
+        assert!(
+            output.contains("required options must come before"),
+            "{output}"
+        );
+    }
+}
