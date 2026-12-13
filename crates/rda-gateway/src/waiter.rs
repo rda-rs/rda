@@ -73,6 +73,10 @@ pub enum EndReason {
     Shutdown,
     /// The waiter's filter panicked.
     FilterPanicked,
+    /// No matching item arrived for the waiter's idle time. The registry
+    /// never ends a waiter for this reason itself; waiters with an idle
+    /// time (such as collectors) report it.
+    Idle,
 }
 
 /// The registry is at a cap; the waiter was not registered.
@@ -235,6 +239,12 @@ impl<T: Send + 'static> Registry<T> {
                 clock,
             }),
         }
+    }
+
+    /// The clock the registry times its waiters with; code that adds
+    /// its own deadlines on top of a [`Subscription`] uses it too.
+    pub fn clock(&self) -> &Arc<dyn Clock> {
+        &self.inner.clock
     }
 
     /// How many waiters are registered.

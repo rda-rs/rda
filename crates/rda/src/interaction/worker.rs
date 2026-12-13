@@ -298,10 +298,17 @@ impl InteractionWorker {
         }
     }
 
-    /// Takes frames from `frames` until it closes or `cancel` fires.
+    /// Takes frames from `frames` until it closes or `cancel` fires, then
+    /// ends every open collector with
+    /// [`EndReason::Shutdown`](rda_gateway::waiter::EndReason::Shutdown):
+    /// no more interactions will feed them, so handlers waiting for a
+    /// click stop waiting instead of holding up the shutdown.
     pub async fn run(&self, mut frames: mpsc::Receiver<InteractionFrame>, cancel: Cancellation) {
         while let Some(Some(frame)) = cancel.run_until_cancelled(frames.recv()).await {
             self.accept(frame);
+        }
+        if let Some(waiters) = &self.inner.config.waiters {
+            waiters.shutdown();
         }
     }
 

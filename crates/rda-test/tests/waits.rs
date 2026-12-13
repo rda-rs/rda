@@ -1,0 +1,183 @@
+//! Handlers waiting for clicks through their context, end to end: a
+//! `Client` against a mock Discord and a fake gateway.
+
+#![cfg(feature = "gateway")]
+
+mod support;
+
+use std::time::Duration;
+
+use rda::client::Client;
+use rda::interaction::ctx::{Ctx, State};
+use rda_base::time::{millis, mins, secs};
+use rda_gateway::waiter::EndReason;
+use rda_model::id::GuildId;
+use rda_model::secret::Token;
+use support::{LIMIT, click, connected, slash};
+use tokio::sync::mpsc;
+use tokio::time::timeout;
+
+/// Where handlers report what they saw.
+struct Report(mpsc::UnboundedSender<String>);
+
+impl Report {
+    fn send(&self, line: impl Into<String>) {
+        let _ = self.0.send(line.into());
+    }
+}
+
+fn client_with(
+    command: impl rda::client::IntoCommands,
+) -> (Client, mpsc::UnboundedReceiver<String>) {
+    let (sender, receiver) = mpsc::unbounded_channel();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .commands(command)
+        .state(Report(sender))
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    (client, receiver)
+}
+
+async fn next(received: &mut mpsc::UnboundedReceiver<String>) -> String {
+    timeout(LIMIT, received.recv())
+        .await
+        .expect("the handler reports in time")
+        .expect("the handler reports")
+}
+
+/// Asks for a confirmation
+#[rda::command]
+async fn confirm(ctx: Ctx, State(report): State<Report>) -> rda::Result {
+    let sent = ctx
+        .reply("Are you sure?")
+        .await?
+        .ok_or_else(|| rda::Error::internal("no message returned"))?;
+    let wait = ctx
+        .wait_for_component(&sent)
+        .only_invoker()
+        .timeout(secs(5));
+    report.send("waiting");
+    match wait.await? {
+        Some(click) => {
+            report.send(format!("clicked by {}", click.user_id()));
+            click.update("Confirmed").await?;
+        }
+        None => report.send("timed out"),
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_command_waits_for_the_invokers_click_on_its_message() {
+    let (client, mut received) = client_with(confirm);
+    let mut bot = connected(&client).await;
+    bot.interaction(&slash(50, 7, "confirm")).await;
+    assert_eq!(next(&mut received).await, "waiting");
+    // Another user's click is not taken: it goes on to the router, which
+    // knows no handler for it.
+    bot.interaction(&click(51, 8, 900, "confirm-yes")).await;
+    bot.interaction(&click(52, 7, 900, "confirm-yes")).await;
+    assert_eq!(next(&mut received).await, "clicked by 7");
+    let callbacks = bot.callbacks(3).await;
+    assert!(callbacks[0].contains("Are you sure?"));
+    assert!(
+        callbacks
+            .iter()
+            .any(|body| body.contains("Confirmed") && body.contains(r#""type":7"#)),
+        "the click is answered with an update: {callbacks:?}"
+    );
+    bot.stop_within(LIMIT).await;
+}
+
+/// Counts clicks
+#[rda::command]
+async fn counter(ctx: Ctx, State(report): State<Report>) -> rda::Result {
+    ctx.reply("Clicks: 0").await?;
+    let mut clicks = ctx
+        .collect_components("counter-click")
+        .max(2)
+        .timeout(secs(5))
+        .stream()?;
+    report.send("waiting");
+    let mut count = 0;
+    while let Some(click) = clicks.next().await {
+        count += 1;
+        click.update(format!("Clicks: {count}")).await?;
+    }
+    report.send(format!("{count} {:?}", clicks.end_reason()));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_command_collects_clicks_until_its_maximum() {
+    let (client, mut received) = client_with(counter);
+    let mut bot = connected(&client).await;
+    bot.interaction(&slash(50, 7, "counter")).await;
+    assert_eq!(next(&mut received).await, "waiting");
+    for (id, user) in [(51, 7), (52, 8), (53, 9)] {
+        bot.interaction(&click(id, user, 900, "counter-click"))
+            .await;
+    }
+    assert_eq!(
+        next(&mut received).await,
+        format!("2 {:?}", Some(EndReason::Max))
+    );
+    let callbacks = bot.callbacks(4).await;
+    assert!(callbacks.iter().any(|body| body.contains("Clicks: 2")));
+    assert!(!callbacks.iter().any(|body| body.contains("Clicks: 3")));
+    bot.stop_within(LIMIT).await;
+}
+
+/// Waits briefly
+#[rda::command]
+async fn brief(ctx: Ctx, State(report): State<Report>) -> rda::Result {
+    ctx.reply("Quick!").await?;
+    let click = ctx
+        .wait_for_component("brief-click")
+        .timeout(millis(100))
+        .await?;
+    report.send(if click.is_some() {
+        "clicked"
+    } else {
+        "timed out"
+    });
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_wait_without_a_click_times_out() {
+    let (client, mut received) = client_with(brief);
+    let mut bot = connected(&client).await;
+    bot.interaction(&slash(50, 7, "brief")).await;
+    assert_eq!(next(&mut received).await, "timed out");
+    bot.stop_within(LIMIT).await;
+}
+
+/// Waits a long time
+#[rda::command]
+async fn patient(ctx: Ctx, State(report): State<Report>) -> rda::Result {
+    ctx.reply("Take your time.").await?;
+    let mut clicks = ctx
+        .collect_components("patient-click")
+        .timeout(mins(10))
+        .stream()?;
+    report.send("waiting");
+    let click = clicks.next().await;
+    report.send(format!("{} {:?}", click.is_some(), clicks.end_reason()));
+    Ok(())
+}
+
+#[tokio::test]
+async fn waiting_handlers_stop_waiting_when_the_client_shuts_down() {
+    let (client, mut received) = client_with(patient);
+    let mut bot = connected(&client).await;
+    bot.interaction(&slash(50, 7, "patient")).await;
+    assert_eq!(next(&mut received).await, "waiting");
+    // Well under the shutdown allowance: the wait does not hold it up.
+    bot.stop_within(Duration::from_secs(5)).await;
+    assert_eq!(
+        next(&mut received).await,
+        format!("false {:?}", Some(EndReason::Shutdown))
+    );
+}
