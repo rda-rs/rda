@@ -10,6 +10,20 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-model`: CDN URL builder `cdn::CdnUrl` for every Discord image
+  endpoint, applying each endpoint's allowed formats (`ImageFormat`: PNG,
+  JPEG, WebP, GIF, AVIF, Lottie), animated WebP by default for animated
+  images, `size()`, `format()` and `force_static()` (strict `try_size()` /
+  `try_format()`). Model types get matching methods: `User::avatar_url()`,
+  `display_avatar_url()`, `banner_url()`; `Guild::icon_url()`;
+  `GuildMember::avatar_url(guild)`; `Emoji::url()`; `Sticker::url()`;
+  `GuildRole::icon_url()` and more.
+- `rda-model`: `cdn::SignedUrl` and `Attachment::signed_url()` read the
+  expiry of signed attachment URLs (`expires_at()`, `is_expired(now)`,
+  `unsigned_url()`).
+- `rda-model`: snowflake helpers `Id::max_from_created_at`, `worker_id`,
+  `process_id` and `increment`, plus `GuildId::shard_id`.
+
 - `PollEnded` event: comes once when a poll has ended and its votes are
   counted, with the poll message, the question, the vote totals and the
   winning answer (`PollWinner`, `None` for a tie).
