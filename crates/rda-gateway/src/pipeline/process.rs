@@ -549,6 +549,7 @@ pub fn parse(frame: Bytes) -> Payload {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroUsize;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -700,6 +701,178 @@ mod tests {
         assert_eq!(budget.usage_kib().0, 0);
         drop(sender);
         task.await.unwrap();
+    }
+
+    /// A `GUILD_DELETE` frame with sequence number `seq`; padded past the
+    /// parse pool threshold if `large`, with an unparsable ID if `broken`.
+    fn guild_delete(seq: u64, large: bool, broken: bool) -> String {
+        let id = if broken { "true" } else { r#""1""# };
+        let padding = if large {
+            "x".repeat(LARGE_PAYLOAD_BYTES)
+        } else {
+            String::new()
+        };
+        format!(
+            r#"{{"op":0,"s":{seq},"t":"GUILD_DELETE","d":{{"id":{id},"padding":"{padding}"}}}}"#
+        )
+    }
+
+    /// Records each dispatched event: its sequence number and payload kind.
+    #[derive(Default)]
+    struct Recorder {
+        seen: Mutex<Vec<(Option<u64>, &'static str)>>,
+    }
+
+    impl Recorder {
+        async fn wait_for(&self, count: usize) -> Vec<(Option<u64>, &'static str)> {
+            while self.seen.lock().unwrap().len() < count {
+                RealClock::new().sleep(Duration::from_millis(1)).await;
+            }
+            self.seen.lock().unwrap().clone()
+        }
+    }
+
+    impl Dispatch for Recorder {
+        fn try_dispatch(&self, envelope: Envelope) -> Result<(), Overflow> {
+            let kind = match envelope.payload {
+                Payload::Event(DispatchEvent::GuildDelete(_)) => "event",
+                Payload::ParseError(_) => "parse error",
+                _ => "other",
+            };
+            self.seen.lock().unwrap().push((envelope.seq, kind));
+            Ok(())
+        }
+
+        fn abandon_heaviest_key(&self) -> usize {
+            0
+        }
+    }
+
+    /// Runs a processing task with `pool` over `frames` until they are all
+    /// dispatched; `pause` runs once the frames are queued.
+    async fn run_frames(
+        pool: ParsePool,
+        frames: Vec<String>,
+        pause: impl AsyncFnOnce(&Recorder),
+    ) -> Vec<(Option<u64>, &'static str)> {
+        let budget = ByteBudget::new(16 * 1024 * 1024)
+            .unwrap()
+            .shard(16 * 1024 * 1024, 0)
+            .unwrap();
+        let mut watermark = Watermark::new(64);
+        let (sender, receiver) = mpsc::channel(8);
+        let count = frames.len();
+        let dispatch = Arc::new(Recorder::default());
+        let task = tokio::spawn(run(
+            0,
+            receiver,
+            dispatch.clone(),
+            Stages::new().parse_pool(pool),
+            Arc::new(RealClock::new()),
+            Cancellation::new(),
+        ));
+        for (seq, frame) in (1..).zip(frames) {
+            sender
+                .send(ShardEvent::Dispatch {
+                    charge: budget.try_charge(frame.len()).unwrap(),
+                    seq: watermark.issue(seq, Mono::ZERO),
+                    frame: Bytes::from(frame),
+                    received_at: Mono::ZERO,
+                })
+                .await
+                .unwrap();
+        }
+        pause(&dispatch).await;
+        let seen = dispatch.wait_for(count).await;
+        drop(sender);
+        task.await.unwrap();
+        assert_eq!(watermark.advance(Mono::ZERO), count as u64);
+        assert_eq!(budget.usage_kib().0, 0, "every charge was released");
+        seen
+    }
+
+    #[tokio::test]
+    async fn large_frames_go_to_the_pool_and_events_stay_in_order() {
+        let pool = ParsePool::with_threads(NonZeroUsize::MIN, Arc::new(RealClock::new())).unwrap();
+        // Hold the pool's only thread, so the large frames wait.
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        pool.run(move || {
+            let _ = gate.recv();
+        });
+        let frames = vec![
+            guild_delete(1, true, false),
+            guild_delete(2, false, false),
+            // Waits for the pool's permit, which the first frame holds.
+            guild_delete(3, true, false),
+            guild_delete(4, false, false),
+        ];
+        let seen = run_frames(pool.clone(), frames, async |dispatch: &Recorder| {
+            RealClock::new().sleep(Duration::from_millis(50)).await;
+            // The small frames were not dispatched ahead of the large one.
+            assert!(dispatch.seen.lock().unwrap().is_empty());
+            release.send(()).unwrap();
+        })
+        .await;
+        let expected: Vec<_> = (1..=4).map(|seq| (Some(seq), "event")).collect();
+        assert_eq!(seen, expected);
+        let stats = pool.stats();
+        assert_eq!((stats.parsed, stats.panics, stats.waits), (2, 0, 2));
+        assert!(stats.wait_max >= Duration::from_millis(40), "{stats:?}");
+        assert!(stats.wait_total >= stats.wait_max);
+    }
+
+    #[tokio::test]
+    async fn a_large_frame_that_does_not_parse_is_a_parse_error_in_order() {
+        let pool = ParsePool::with_threads(NonZeroUsize::MIN, Arc::new(RealClock::new())).unwrap();
+        let frames = vec![guild_delete(1, true, true), guild_delete(2, false, false)];
+        let seen = run_frames(pool.clone(), frames, async |_: &Recorder| {}).await;
+        assert_eq!(seen, [(Some(1), "parse error"), (Some(2), "event")]);
+        assert_eq!(pool.stats().parsed, 1);
+    }
+
+    #[tokio::test]
+    async fn after_shutdown_large_frames_are_parsed_on_the_task() {
+        let pool =
+            ParsePool::with_threads(NonZeroUsize::new(2).unwrap(), Arc::new(RealClock::new()))
+                .unwrap();
+        assert_eq!(pool.stats().threads, 2);
+        pool.shutdown().await;
+        assert_eq!(pool.stats().threads, 0, "every thread exited");
+        pool.shutdown().await;
+        let frames = vec![guild_delete(1, true, false), guild_delete(2, false, false)];
+        let seen = run_frames(pool.clone(), frames, async |_: &Recorder| {}).await;
+        assert_eq!(seen, [(Some(1), "event"), (Some(2), "event")]);
+        assert_eq!(pool.stats().parsed, 0);
+    }
+
+    #[test]
+    fn a_parse_that_panicked_on_the_pool_counts_as_the_first_attempt() {
+        let mut watermark = Watermark::new(64);
+        let token = watermark.issue(9, Mono::ZERO);
+        let frame = Bytes::from(guild_delete(9, false, false));
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&attempts);
+        let poison = Stages {
+            probe: Some(Arc::new(move |_: &Payload| {
+                counter.fetch_add(1, Ordering::SeqCst);
+                panic!("poison");
+            })),
+            ..Stages::new()
+        };
+        let (payload, _) = process(1, &poison, frame.clone(), token.as_ref(), Some(None));
+        assert_eq!(attempts.load(Ordering::SeqCst), 1, "one retry on the task");
+        assert!(matches!(
+            payload,
+            Payload::Lifecycle(Lifecycle::Quarantined(_))
+        ));
+        assert_eq!(poison.quarantined().total(), 1);
+
+        // Without the panic, the retry on the task parses the frame.
+        let (payload, _) = process(1, &Stages::new(), frame, token.as_ref(), Some(None));
+        assert!(matches!(
+            payload,
+            Payload::Event(DispatchEvent::GuildDelete(_))
+        ));
     }
 
     /// Records whether the cache knew the guild when each event arrived.
