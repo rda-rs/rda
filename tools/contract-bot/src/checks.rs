@@ -569,8 +569,10 @@ impl Walker {
         let overwritten = walk
             .check("rest.commands.overwrite", async {
                 let spec = CommandSpec::slash(COMMAND_NAME, description);
+                // Forced: the guild may hold other commands, which the
+                // overwrite replaces without tripping the deletion guard.
                 let report = http
-                    .sync_commands(application, &CommandSync::guild(guild), &[spec])
+                    .sync_commands(application, &CommandSync::guild(guild).force(), &[spec])
                     .await
                     .map_err(|e| e.to_string())?;
                 ensure(report.changed, || {

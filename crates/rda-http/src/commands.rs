@@ -9,6 +9,8 @@
 //! misconfigured deployment wiping a bot's commands: an empty local list is
 //! never synced over registered commands, and removing more than 20% of
 //! them (and more than three) needs [`CommandSync::allow_mass_delete`].
+//! [`CommandSync::force`] skips both guards and always sends the overwrite,
+//! for when the local list is meant to replace whatever is registered.
 //! An Activity's entry-point command that exists remotely but not locally
 //! is carried over unchanged, because Discord rejects an overwrite without
 //! it.
@@ -35,6 +37,7 @@ const ENTRY_POINT: u64 = 4;
 pub struct CommandSync {
     guild: Option<GuildId>,
     allow_mass_delete: bool,
+    force: bool,
 }
 
 impl CommandSync {
@@ -44,6 +47,7 @@ impl CommandSync {
         Self {
             guild: None,
             allow_mass_delete: false,
+            force: false,
         }
     }
 
@@ -53,6 +57,7 @@ impl CommandSync {
         Self {
             guild: Some(guild),
             allow_mass_delete: false,
+            force: false,
         }
     }
 
@@ -60,6 +65,34 @@ impl CommandSync {
     /// the registered commands.
     pub fn allow_mass_delete(mut self) -> Self {
         self.allow_mass_delete = true;
+        self
+    }
+
+    /// Makes the sync a forced bulk overwrite: the bulk overwrite is sent
+    /// even when the registered commands already match, and neither guard
+    /// applies, so an empty local list removes every registered command
+    /// and any number of commands may be removed.
+    ///
+    /// Use it when the local list is the whole truth, for example a tool
+    /// that resets a test guild, or a deployment that removes every
+    /// command on purpose. The sync still fetches the registered commands
+    /// first, so commands that stay keep their IDs (and do not count
+    /// against Discord's daily creation limit), and an Activity's entry
+    /// point command that exists only remotely is still carried over,
+    /// because Discord rejects an overwrite without it. To remove even
+    /// that, use [`Http::clear_commands`].
+    ///
+    /// ```
+    /// use rda_http::commands::CommandSync;
+    /// use rda_model::id::GuildId;
+    ///
+    /// let guild = GuildId::new(81384788765712384).unwrap();
+    /// // Replaces the guild's commands with the given list, whatever it holds.
+    /// let sync = CommandSync::guild(guild).force();
+    /// # let _ = sync;
+    /// ```
+    pub fn force(mut self) -> Self {
+        self.force = true;
         self
     }
 }
@@ -79,8 +112,8 @@ pub struct RegisteredCommand {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SyncReport {
-    /// Whether a request changed anything; `false` when the commands
-    /// already matched.
+    /// Whether the bulk overwrite was sent: `false` when the commands
+    /// already matched and the sync was not [forced](CommandSync::force).
     pub changed: bool,
     /// Names of commands that were new.
     pub created: Vec<String>,
@@ -171,8 +204,9 @@ struct Remote {
 impl Http {
     /// Makes the registered commands of `application` (globally or in one
     /// guild) match `commands`, with at most two requests: a fetch, and a
-    /// bulk overwrite only if something differs. See the
-    /// [module docs](crate::commands) for the guards.
+    /// bulk overwrite only if something differs (or always, when `sync` is
+    /// [forced](CommandSync::force)). See the [module docs](crate::commands)
+    /// for the guards.
     ///
     /// # Errors
     ///
@@ -241,15 +275,17 @@ impl Http {
             }
         }
 
-        if report.created.is_empty() && report.updated.is_empty() && report.deleted.is_empty() {
+        let unchanged =
+            report.created.is_empty() && report.updated.is_empty() && report.deleted.is_empty();
+        if unchanged && !sync.force {
             report.commands = remote.iter().map(registered_command).collect();
             return Ok(report);
         }
         let removing = report.deleted.len();
-        if local.is_empty() && registered > 0 {
+        if !sync.force && local.is_empty() && registered > 0 {
             return Err(SyncError::EmptyLocal { registered });
         }
-        if !sync.allow_mass_delete && removing > 3 && removing * 5 > registered {
+        if !sync.force && !sync.allow_mass_delete && removing > 3 && removing * 5 > registered {
             return Err(SyncError::MassDelete {
                 registered,
                 removing,
@@ -270,9 +306,10 @@ impl Http {
 
     /// Removes every command of `application` registered in `guild`, or
     /// globally with `None`: for example commands left in a development
-    /// guild after a bot moved to global commands. A sync never does this,
-    /// because an empty local command list is refused as a likely
-    /// misconfiguration.
+    /// guild after a bot moved to global commands. An ordinary sync never
+    /// does this, because an empty local command list is refused as a
+    /// likely misconfiguration; a [forced](CommandSync::force) sync with an
+    /// empty list does, except that it keeps an entry point command.
     ///
     /// # Errors
     ///
@@ -286,6 +323,7 @@ impl Http {
         let sync = CommandSync {
             guild,
             allow_mass_delete: true,
+            force: true,
         };
         Request::<RawResponse>::new(self, self.commands_route(application, &sync, Method::Put))
             .json(&Vec::<Value>::new())

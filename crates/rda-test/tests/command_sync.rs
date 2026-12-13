@@ -161,6 +161,34 @@ async fn guards_refuse_wiping_commands() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_forced_sync_always_overwrites_and_skips_the_guards() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Get, GUILD, MockResponse::json(200, REMOTE));
+    discord.respond_always(Method::Put, GUILD, MockResponse::json(200, REMOTE));
+    let http = client(&discord);
+    let application = ApplicationId::new(1).unwrap();
+    let forced = CommandSync::guild(GuildId::new(5).unwrap()).force();
+
+    // Nothing differs, yet the overwrite goes out.
+    let report = http
+        .sync_commands(application, &forced, &[ping()])
+        .await
+        .unwrap();
+    assert!(report.changed);
+    assert!(report.created.is_empty() && report.deleted.is_empty());
+    assert_eq!(discord.calls_to(Method::Put, GUILD).len(), 1);
+
+    // An empty list is not refused; the entry point is still carried over.
+    let report = http.sync_commands(application, &forced, &[]).await.unwrap();
+    assert_eq!(report.deleted, ["ping"]);
+    let puts = discord.calls_to(Method::Put, GUILD);
+    let body: serde_json::Value = serde_json::from_slice(&puts[1].body).unwrap();
+    let body = body.as_array().unwrap();
+    assert_eq!(body.len(), 1);
+    assert_eq!(body[0]["type"], 4);
+}
+
+#[tokio::test(start_paused = true)]
 async fn clearing_commands_overwrites_them_with_nothing() {
     let discord = MockDiscord::new();
     discord.respond_always(Method::Put, GUILD, MockResponse::json(200, "[]"));
