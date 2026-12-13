@@ -1159,6 +1159,51 @@ async fn removing_most_commands_needs_the_mass_delete_opt_in() {
     }
 }
 
+#[tokio::test]
+async fn a_client_without_commands_leaves_registered_ones_alone_unless_told() {
+    let remote = r#"[{"id": "100", "application_id": "3", "version": "1", "type": 1,
+        "name": "old", "description": "Old", "nsfw": false}]"#;
+    for clear in [false, true] {
+        let discord = MockDiscord::new();
+        discord.respond_always(
+            Method::Get,
+            "/applications/@me",
+            MockResponse::json(200, APPLICATION),
+        );
+        discord.respond_always(Method::Get, GUILD_COMMANDS, MockResponse::json(200, remote));
+        discord.respond_always(Method::Put, GUILD_COMMANDS, MockResponse::json(200, "[]"));
+        let mut builder =
+            Client::builder(Token::new("test.token").unwrap()).dev_guild(GuildId::new(5).unwrap());
+        if clear {
+            builder = builder.clear_commands_if_none();
+        }
+        let client = builder.build().unwrap();
+        let tracker = TaskTracker::new();
+        let runtime = TokioRuntime::new(tracker.clone());
+        let (http, _task) = Http::builder(Token::new("test.token").unwrap())
+            .transport(discord.transport())
+            .build(
+                &runtime,
+                Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+            )
+            .unwrap();
+        // Startup stops after the sync step either way: the gateway URL is
+        // not mocked.
+        let result = timeout(LIMIT, client.serve(http, tracker, std::future::pending()))
+            .await
+            .unwrap();
+        let error = result.unwrap_err().to_string();
+        assert!(!error.contains("syncing the commands"), "{error}");
+        let fetched = discord.calls_to(Method::Get, GUILD_COMMANDS).len();
+        let puts = discord.calls_to(Method::Put, GUILD_COMMANDS);
+        assert_eq!(fetched, usize::from(clear), "clear = {clear}");
+        assert_eq!(puts.len(), usize::from(clear), "clear = {clear}");
+        if clear {
+            assert_eq!(&puts[0].body[..], b"[]");
+        }
+    }
+}
+
 #[test]
 fn listening_adds_the_intents_of_an_event_without_a_handler() {
     use rda::event::GuildMemberAdd;

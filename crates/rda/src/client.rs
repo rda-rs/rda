@@ -171,6 +171,7 @@ pub struct ClientBuilder {
     listened: Intents,
     dev_guild: Option<GuildId>,
     allow_mass_delete: bool,
+    clear_commands_if_none: bool,
     components: Vec<&'static str>,
     modals: Vec<&'static str>,
     events: Handlers,
@@ -194,7 +195,10 @@ impl fmt::Debug for ClientBuilder {
 
 impl ClientBuilder {
     /// Registers `commands`: one `#[command]`/`#[group]` or a tuple of
-    /// them. Their definitions are synced to Discord when the bot starts.
+    /// them. Their definitions are synced to Discord when the bot starts
+    /// (see [`Client::run`]). A client without commands leaves the
+    /// registered ones alone unless
+    /// [`clear_commands_if_none`](Self::clear_commands_if_none) is set.
     pub fn commands(mut self, commands: impl IntoCommands) -> Self {
         self.router = commands.register_into(self.router);
         self
@@ -360,6 +364,26 @@ impl ClientBuilder {
         self
     }
 
+    /// Lets a client with no commands remove the registered ones when it
+    /// starts.
+    ///
+    /// By default, a client without commands does not sync at all: the
+    /// commands registered with Discord (globally, or in the
+    /// [dev guild](Self::dev_guild)) stay as they are. That keeps a bot
+    /// that only handles events, or a second process of a bot whose
+    /// commands another process registers, from failing to start or
+    /// wiping them. With this set, such a client makes the registered
+    /// commands match its empty list instead, removing every one of them
+    /// except an Activity's entry point command (Discord refuses an
+    /// overwrite without it). A client that has commands is not affected.
+    ///
+    /// To remove commands once without a client, use
+    /// [`Http::clear_commands`](rda_http::client::Http::clear_commands).
+    pub fn clear_commands_if_none(mut self) -> Self {
+        self.clear_commands_if_none = true;
+        self
+    }
+
     /// Serves the client's [health](crate::health) over HTTP on `address`,
     /// for probes of an orchestrator such as Kubernetes. Off by default.
     ///
@@ -462,6 +486,7 @@ impl ClientBuilder {
                 intents: self.intents | self.listened | self.events.intents(),
                 dev_guild: self.dev_guild.or_else(dev_guild_from_env),
                 allow_mass_delete: self.allow_mass_delete,
+                clear_commands_if_none: self.clear_commands_if_none,
                 health,
                 health_address: self.health_address,
                 capabilities: std::sync::Mutex::new(None),
@@ -552,6 +577,7 @@ struct Inner {
     intents: Intents,
     dev_guild: Option<GuildId>,
     allow_mass_delete: bool,
+    clear_commands_if_none: bool,
     shutdown: Cancellation,
     health: Arc<HealthMonitor>,
     health_address: Option<SocketAddr>,
@@ -629,6 +655,7 @@ impl Client {
             listened: Intents::empty(),
             dev_guild: None,
             allow_mass_delete: false,
+            clear_commands_if_none: false,
             components: Vec::new(),
             modals: Vec::new(),
             events: Handlers::default(),
@@ -727,7 +754,10 @@ impl Client {
     /// developer portal allows, syncs the commands (to the dev guild in
     /// debug builds if one is set, otherwise globally), and runs the
     /// shards Discord recommends, answering interactions with the
-    /// registered handlers.
+    /// registered handlers. A client without commands skips the sync and
+    /// leaves the registered commands untouched, unless
+    /// [`clear_commands_if_none`](ClientBuilder::clear_commands_if_none)
+    /// is set.
     ///
     /// # Errors
     ///
@@ -854,9 +884,19 @@ impl Client {
         if inner.allow_mass_delete {
             sync = sync.allow_mass_delete();
         }
-        http.sync_commands(capabilities.application_id, &sync, &commands)
-            .await
-            .map_err(|error| Error::from(error).context("syncing the commands"))?;
+        // Without commands there is nothing to sync, and an empty list would
+        // be refused anyway: the registered commands stay, unless the owner
+        // asked to clear them.
+        let sync = match (commands.is_empty(), inner.clear_commands_if_none) {
+            (false, _) => Some(sync),
+            (true, true) => Some(sync.force()),
+            (true, false) => None,
+        };
+        if let Some(sync) = sync {
+            http.sync_commands(capabilities.application_id, &sync, &commands)
+                .await
+                .map_err(|error| Error::from(error).context("syncing the commands"))?;
+        }
         let gateway = http
             .get_bot_gateway()
             .await
