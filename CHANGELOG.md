@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Mass prunes and bulk bans need confirmation: a prune or bulk ban that
+  would remove more than 3 members and more than 20% of the guild fails
+  with a user error and removes nobody unless `Prune::confirm` or
+  `BulkBan::confirm` is called. `search_members` returns up to 25
+  members when no limit is set (Discord alone returns one).
+
 - `GuildIdExt::leave`, `fetch_owner` and `me` (the bot's own member).
 
 - Polls: `rda_http::builders::poll::Poll` (also in the prelude) builds a
@@ -1122,6 +1128,10 @@ All crates in the workspace share one version and one changelog.
   subscriptions, tags and more.
 
 ### Fixed
+
+- An audit log entry with a null action type no longer fails its whole
+  page: `AuditLogEntry::action_type` is an `Option`, and the audit log
+  pager's `next` skips such entries.
 
 - The generated webhook message methods of `Http` (`get_webhook_message`,
   `update_webhook_message`, `delete_webhook_message` and the other routes
