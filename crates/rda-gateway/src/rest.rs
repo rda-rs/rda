@@ -6,7 +6,7 @@
 //! and `GET /users/@me` and `GET /applications/@me` at startup to verify the
 //! token and see which privileged intents are enabled before an IDENTIFY is
 //! spent. The `rda` crate implements the trait over its HTTP client; to use
-//! the gateway on its own, turn on the `http` feature and use [`HttpRest`].
+//! the gateway on its own, turn on the `http` feature and use `HttpRest` (in this module).
 
 use std::fmt;
 use std::time::Duration;
