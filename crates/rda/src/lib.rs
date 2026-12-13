@@ -82,6 +82,7 @@ pub mod prelude {
     pub use rda_http::builders::component::{
         Button, Component, Container, Section, Select, SelectOption,
     };
+    pub use rda_http::builders::poll::Poll;
     pub use rda_http::client::Http;
     pub use rda_model::gateway::Intents;
     pub use rda_model::id::{ChannelId, GuildId, MessageId, RoleId, UserId};
@@ -106,6 +107,10 @@ pub use rda_cache as cache;
 
 /// Message, component, embed and modal builders (from `rda-http`).
 pub use rda_http::builders;
+
+/// Lazy pagers over lists Discord returns a page at a time, such as the
+/// voters of a poll answer (from `rda-http`).
+pub use rda_http::paginate;
 
 /// The stable names of the metrics RDA reports, and of their labels (from
 /// `rda-base`). Renaming one is a breaking change, so dashboards and alerts

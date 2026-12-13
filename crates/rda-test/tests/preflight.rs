@@ -265,3 +265,26 @@ async fn kicking_and_timing_out_need_their_permissions() {
     assert_eq!(error.user_message(), Some("Timeout Members missing"));
     assert!(discord.calls().is_empty(), "nothing reached Discord");
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_poll_needs_send_polls() {
+    use rda_http::builders::Reply;
+    use rda_http::builders::poll::Poll;
+
+    let discord = MockDiscord::new();
+    let via = checked(&discord);
+    let poll = Poll::new("Lunch?").answer("Yes").answer("No");
+
+    // @everyone can send messages but not polls.
+    let error = ChannelId::new(TEXT)
+        .unwrap()
+        .send(&via, Reply::new().poll(poll))
+        .await
+        .unwrap_err();
+    assert_eq!(*error.kind(), ErrorKind::MissingPermissions);
+    assert_eq!(
+        error.user_message(),
+        Some(format!("Send Polls missing in <#{TEXT}>").as_str())
+    );
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}

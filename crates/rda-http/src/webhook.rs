@@ -398,8 +398,10 @@ impl WebhookHttp {
     ///
     /// Only what `message` sets changes; files in it are added to the
     /// message's attachments. Use [`Reply::clear_embeds`] and
-    /// [`Reply::clear_components`] to remove those. For a message in a
-    /// thread, also call [`thread`](WebhookMessageRequest::thread).
+    /// [`Reply::clear_components`] to remove those. A poll cannot be added
+    /// to a sent message, so a reply with one fails before sending. For a
+    /// message in a thread, also call
+    /// [`thread`](WebhookMessageRequest::thread).
     pub fn edit(
         &self,
         message: MessageId,
@@ -408,7 +410,7 @@ impl WebhookHttp {
         let route = self.message_route(Method::Patch, message);
         let mut reply = edit.into();
         let request = reply
-            .validate()
+            .validate_edit()
             .map_err(|error| invalid_body(&route, error.to_string()))
             .map(|()| {
                 let files = reply.take_files();
