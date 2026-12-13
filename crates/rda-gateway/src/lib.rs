@@ -5,7 +5,8 @@
 //! transport decompression, heartbeat, the session state machine, the
 //! reconnect governor and the outgoing command limit; the shard IO task
 //! ([`shard::task`]); the processing task ([`pipeline::process`]) with the
-//! byte budget and the watermark; and the boundary traits [`dispatch`] and
+//! byte budget, the watermark and the parse pool for large payloads
+//! ([`pipeline::parse_pool`]); and the boundary traits [`dispatch`] and
 //! [`rest`].
 
 // The skeleton links its planned dependencies so the crate graph is built and checked

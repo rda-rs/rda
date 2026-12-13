@@ -9,19 +9,28 @@
 //! shard. The frames then pile up against the byte budget, and the shard
 //! task applies backpressure (closing its connection with a resume) until
 //! the dispatcher catches up.
+//!
+//! With a [`ParsePool`] in its stages, the task parses frames of at least
+//! [`LARGE_PAYLOAD_BYTES`] on the pool. Events that arrive meanwhile wait in
+//! a reorder buffer, so the stages and the dispatcher still see every event
+//! strictly in the order the shard received it.
 
+use std::collections::VecDeque;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use rda_base::time::Clock;
+use rda_base::time::{Clock, Mono};
 use rda_model::gateway::{DispatchEvent, EventKind};
 use rda_rt::tokio::Cancellation;
-use tokio::sync::mpsc;
+use tokio::sync::{AcquireError, OwnedSemaphorePermit, TryAcquireError, mpsc, oneshot};
 
 use crate::dispatch::{
     Dispatch, Envelope, EventParseError, Lifecycle, Overflow, Payload, RawDispatch,
 };
+use crate::pipeline::parse_pool::{LARGE_PAYLOAD_BYTES, ParsePool, Parsed};
 use crate::pipeline::quarantine::{QuarantineLog, QuarantineRecord};
 use crate::pipeline::watermark::SeqToken;
 use crate::shard::peek::peek;
@@ -32,6 +41,11 @@ const RETRY_AFTER_OVERFLOW: Duration = Duration::from_millis(10);
 
 /// How often an idle processing task looks for queued cache commands.
 const COMMAND_TICK: Duration = Duration::from_millis(250);
+
+/// How many events may wait behind a large payload still being parsed
+/// before the task stops taking frames. The frames are charged to the byte
+/// budget as well; this only bounds the buffer's length.
+const REORDER_CAPACITY: usize = 256;
 
 /// A test hook run on each payload before the stages.
 #[cfg(test)]
@@ -50,6 +64,7 @@ pub struct Stages {
     #[cfg(feature = "cache")]
     cache: Option<Arc<rda_cache::Cache>>,
     quarantine: Arc<QuarantineLog>,
+    parse_pool: Option<ParsePool>,
     /// Test hook: runs before the other stages.
     #[cfg(test)]
     probe: Option<Arc<Probe>>,
@@ -61,6 +76,7 @@ impl std::fmt::Debug for Stages {
         #[cfg(feature = "cache")]
         debug.field("cache", &self.cache.is_some());
         debug.field("quarantine", &self.quarantine);
+        debug.field("parse_pool", &self.parse_pool);
         debug.finish()
     }
 }
@@ -105,6 +121,26 @@ impl Stages {
     /// recorded in.
     pub fn quarantined(&self) -> &Arc<QuarantineLog> {
         &self.quarantine
+    }
+
+    /// Parses frames of at least [`LARGE_PAYLOAD_BYTES`] on `pool` instead
+    /// of on the processing task. Give every shard's stages the same pool.
+    ///
+    /// The order of events does not change: an event that arrives while a
+    /// large one is still being parsed waits for it, so the cache and the
+    /// dispatcher see every event in the order the shard received it. While
+    /// all of the pool's threads are busy, the task waits for one before it
+    /// takes more frames. If the pool has [shut down](ParsePool::shutdown),
+    /// the task parses large frames itself.
+    ///
+    /// Without a pool, every frame is parsed on the processing task. That
+    /// is also the right choice in tests that pause tokio's clock: work on
+    /// the pool's threads is invisible to the paused clock, which may then
+    /// advance and fire timeouts while a parse is still running.
+    #[must_use]
+    pub fn parse_pool(mut self, pool: ParsePool) -> Self {
+        self.parse_pool = Some(pool);
+        self
     }
 
     /// Runs the queued cache commands of `shard`; returns how many ran.
@@ -168,6 +204,8 @@ pub async fn run(
     cancel: Cancellation,
 ) {
     let mut pending: Option<Envelope> = None;
+    let mut buffer = Reorder::new(stages.parse_pool.clone(), Arc::clone(&clock));
+    let mut closed = false;
     loop {
         if let Some(envelope) = pending.take() {
             if let Err(Overflow(envelope)) = offer(&*dispatch, envelope) {
@@ -180,20 +218,189 @@ pub async fn run(
             }
             continue;
         }
+        // The stages and the dispatcher take events strictly in order.
+        if let Some((event, parsed)) = buffer.pop_ready() {
+            pending = Some(envelope(shard, &stages, &*clock, event, parsed));
+            continue;
+        }
+        if closed && buffer.is_idle() {
+            return;
+        }
         // Cache commands run between events, a bounded number at a time.
         if stages.run_commands(shard) > 0 {
             tokio::task::yield_now().await;
         }
-        let event = tokio::select! {
+        let take_frames = !closed && buffer.has_room();
+        let idle = buffer.is_idle();
+        let (head, admission) = buffer.waits();
+        let wake = tokio::select! {
             biased;
             () = cancel.cancelled() => return,
-            event = events.recv() => event,
-            () = clock.sleep(COMMAND_TICK) => continue,
+            parsed = wait(head) => Wake::Parsed(parsed.ok()),
+            permit = wait(admission) => Wake::Permit(permit.ok()),
+            event = events.recv(), if take_frames => Wake::Event(event),
+            () = clock.sleep(COMMAND_TICK), if idle => continue,
         };
-        let Some(event) = event else {
+        match wake {
+            Wake::Parsed(parsed) => buffer.parsed(parsed),
+            Wake::Permit(permit) => buffer.admit_with(permit),
+            Wake::Event(Some(event)) => buffer.admit(event),
+            Wake::Event(None) => closed = true,
+        }
+    }
+}
+
+/// What woke the processing task.
+enum Wake {
+    /// The pool finished the frame at the front of the buffer; `None` if
+    /// its result was lost.
+    Parsed(Option<Parsed>),
+    /// A pool permit for the waiting large frame; `None` if the pool shut
+    /// down.
+    Permit(Option<OwnedSemaphorePermit>),
+    /// A frame from the shard, or `None` once the shard task is gone.
+    Event(Option<ShardEvent>),
+}
+
+/// Awaits `future` if there is one, and never otherwise.
+async fn wait<F: Future + Unpin>(future: Option<&mut F>) -> F::Output {
+    match future {
+        Some(future) => future.await,
+        None => std::future::pending().await,
+    }
+}
+
+/// A pending acquisition of a pool permit.
+type Acquire = Pin<Box<dyn Future<Output = Result<OwnedSemaphorePermit, AcquireError>> + Send>>;
+
+/// An event in the reorder buffer.
+enum Slot {
+    /// Processed on the task once it reaches the front.
+    Queued(ShardEvent),
+    /// A large frame being parsed on the pool.
+    Parsing {
+        event: ShardEvent,
+        result: oneshot::Receiver<Parsed>,
+    },
+    /// A large frame the pool has parsed; `None` if the result was lost,
+    /// in which case the task parses the frame itself.
+    Parsed {
+        event: ShardEvent,
+        parsed: Option<Parsed>,
+    },
+}
+
+/// The events of one shard between the shard task and the stages, in the
+/// order the shard received them.
+struct Reorder {
+    pool: Option<ParsePool>,
+    clock: Arc<dyn Clock>,
+    slots: VecDeque<Slot>,
+    /// A large frame waiting for a pool permit, with when it was taken. No
+    /// further frames are taken until it has one, which keeps the order.
+    admitting: Option<(ShardEvent, Mono, Acquire)>,
+}
+
+impl Reorder {
+    fn new(pool: Option<ParsePool>, clock: Arc<dyn Clock>) -> Self {
+        Self {
+            pool,
+            clock,
+            slots: VecDeque::new(),
+            admitting: None,
+        }
+    }
+
+    /// Whether no event is buffered or waiting for a permit.
+    fn is_idle(&self) -> bool {
+        self.slots.is_empty() && self.admitting.is_none()
+    }
+
+    /// Whether the task may take another frame.
+    fn has_room(&self) -> bool {
+        self.admitting.is_none() && self.slots.len() < REORDER_CAPACITY
+    }
+
+    /// Removes the front event if it can be processed now, with its pooled
+    /// parse result if it has one.
+    fn pop_ready(&mut self) -> Option<(ShardEvent, Option<Parsed>)> {
+        match self.slots.front()? {
+            Slot::Parsing { .. } => None,
+            Slot::Queued(_) | Slot::Parsed { .. } => match self.slots.pop_front()? {
+                Slot::Queued(event) => Some((event, None)),
+                Slot::Parsed { event, parsed } => Some((event, parsed)),
+                Slot::Parsing { .. } => unreachable!("checked above"),
+            },
+        }
+    }
+
+    /// What the task waits on besides new frames: the parse at the front of
+    /// the buffer and the permit for a waiting large frame.
+    fn waits(&mut self) -> (Option<&mut oneshot::Receiver<Parsed>>, Option<&mut Acquire>) {
+        let head = match self.slots.front_mut() {
+            Some(Slot::Parsing { result, .. }) => Some(result),
+            _ => None,
+        };
+        let admission = self.admitting.as_mut().map(|(_, _, acquire)| acquire);
+        (head, admission)
+    }
+
+    /// Records the result of the parse at the front of the buffer.
+    fn parsed(&mut self, parsed: Option<Parsed>) {
+        if let Some(Slot::Parsing { .. }) = self.slots.front()
+            && let Some(Slot::Parsing { event, .. }) = self.slots.pop_front()
+        {
+            self.slots.push_front(Slot::Parsed { event, parsed });
+        }
+    }
+
+    /// Takes a frame from the shard: a large one goes to the pool when
+    /// there is one, everything else waits for its turn.
+    fn admit(&mut self, event: ShardEvent) {
+        let pool = match (&self.pool, &event) {
+            (Some(pool), ShardEvent::Dispatch { frame, .. })
+                if frame.len() >= LARGE_PAYLOAD_BYTES =>
+            {
+                pool
+            }
+            _ => {
+                self.slots.push_back(Slot::Queued(event));
+                return;
+            }
+        };
+        let admitted_at = self.clock.mono();
+        let permits = pool.permits();
+        match permits.clone().try_acquire_owned() {
+            Ok(permit) => self.submit(event, permit, admitted_at),
+            Err(TryAcquireError::NoPermits) => {
+                self.admitting = Some((event, admitted_at, Box::pin(permits.acquire_owned())));
+            }
+            Err(TryAcquireError::Closed) => self.slots.push_back(Slot::Queued(event)),
+        }
+    }
+
+    /// Hands the frame that waited for a permit to the pool, or queues it
+    /// to be parsed on the task if the pool shut down meanwhile.
+    fn admit_with(&mut self, permit: Option<OwnedSemaphorePermit>) {
+        let Some((event, admitted_at, _)) = self.admitting.take() else {
             return;
         };
-        pending = Some(envelope(shard, &stages, &*clock, event));
+        match permit {
+            Some(permit) => self.submit(event, permit, admitted_at),
+            None => self.slots.push_back(Slot::Queued(event)),
+        }
+    }
+
+    fn submit(&mut self, event: ShardEvent, permit: OwnedSemaphorePermit, admitted_at: Mono) {
+        let (Some(pool), ShardEvent::Dispatch { frame, .. }) = (&self.pool, &event) else {
+            self.slots.push_back(Slot::Queued(event));
+            return;
+        };
+        let slot = match pool.parse(frame.clone(), permit, admitted_at) {
+            Ok(result) => Slot::Parsing { event, result },
+            Err(_) => Slot::Queued(event),
+        };
+        self.slots.push_back(slot);
     }
 }
 
@@ -207,9 +414,15 @@ fn offer(dispatch: &dyn Dispatch, envelope: Envelope) -> Result<(), Overflow> {
     }
 }
 
-/// Turns a shard event into an envelope, parsing dispatches and running
-/// them through `stages`.
-fn envelope(shard: u32, stages: &Stages, clock: &dyn Clock, event: ShardEvent) -> Envelope {
+/// Turns a shard event into an envelope, parsing dispatches (unless the
+/// pool already did: `parsed`) and running them through `stages`.
+fn envelope(
+    shard: u32,
+    stages: &Stages,
+    clock: &dyn Clock,
+    event: ShardEvent,
+    parsed: Option<Parsed>,
+) -> Envelope {
     match event {
         ShardEvent::Dispatch {
             frame,
@@ -218,7 +431,7 @@ fn envelope(shard: u32, stages: &Stages, clock: &dyn Clock, event: ShardEvent) -
             received_at,
         } => {
             #[cfg_attr(not(feature = "cache"), allow(unused_variables))]
-            let (payload, old) = process(shard, stages, frame, seq.as_ref());
+            let (payload, old) = process(shard, stages, frame, seq.as_ref(), parsed);
             Envelope {
                 shard,
                 seq: seq.as_ref().map(|token| token.seq()),
@@ -252,11 +465,29 @@ fn envelope(shard: u32, stages: &Stages, clock: &dyn Clock, event: ShardEvent) -
 /// Parses `frame` and runs it through `stages` behind a panic boundary,
 /// trying once more after a panic; after a second panic the event is
 /// quarantined and a [`Lifecycle::Quarantined`] notice is returned instead.
-fn process(shard: u32, stages: &Stages, frame: Bytes, seq: Option<&SeqToken>) -> (Payload, Old) {
-    // The stages hold no state a panic could leave half-written except the
-    // cache, which marks the guild Suspect before the panic leaves it.
-    let attempt = || stages.run(parse(frame.clone()), seq);
+///
+/// `parsed` is the parse pool's result for the frame, if the pool parsed
+/// it. A parse that panicked on the pool counts as the first attempt, so
+/// the second one parses on the task.
+fn process(
+    shard: u32,
+    stages: &Stages,
+    frame: Bytes,
+    seq: Option<&SeqToken>,
+    parsed: Option<Parsed>,
+) -> (Payload, Old) {
+    let mut parsed = parsed;
     for _ in 0..2 {
+        let payload = match parsed.take() {
+            // The pool's parse panicked: that was the first attempt.
+            Some(None) => continue,
+            Some(Some(payload)) => Some(payload),
+            None => None,
+        };
+        // The stages hold no state a panic could leave half-written except
+        // the cache, which marks the guild Suspect before the panic leaves
+        // it.
+        let attempt = || stages.run(payload.unwrap_or_else(|| parse(frame.clone())), seq);
         if let Ok(processed) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(attempt)) {
             return processed;
         }
@@ -371,7 +602,7 @@ mod tests {
 
         let token = watermark.issue(7, Mono::ZERO);
         let flaky = stages(1);
-        let (payload, _) = process(0, &flaky, frame.clone(), token.as_ref());
+        let (payload, _) = process(0, &flaky, frame.clone(), token.as_ref(), None);
         assert!(matches!(
             payload,
             Payload::Event(DispatchEvent::GuildDelete(_))
@@ -380,7 +611,7 @@ mod tests {
 
         attempts.store(0, Ordering::SeqCst);
         let poison = stages(usize::MAX);
-        let (payload, _) = process(3, &poison, frame, token.as_ref());
+        let (payload, _) = process(3, &poison, frame.clone(), token.as_ref(), None);
         assert_eq!(attempts.load(Ordering::SeqCst), 2, "tried twice, not more");
         let epoch = token.as_ref().unwrap().epoch();
         let expected = QuarantineRecord {
