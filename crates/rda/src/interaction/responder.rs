@@ -396,7 +396,9 @@ impl Responder {
         let mut reply = self
             .outgoing(OutgoingKind::InteractionResponse, self.with_default(reply))
             .await?;
-        reply.validate().map_err(ResponseError::Invalid)?;
+        reply
+            .validate_for(self.http())
+            .map_err(ResponseError::Invalid)?;
         let files = reply.take_files();
         let mut state = self.lock().await?;
         match *state {
@@ -447,7 +449,9 @@ impl Responder {
         let mut reply = self
             .outgoing(OutgoingKind::InteractionResponse, self.with_default(reply))
             .await?;
-        reply.validate().map_err(ResponseError::Invalid)?;
+        reply
+            .validate_for(self.http())
+            .map_err(ResponseError::Invalid)?;
         let files = reply.take_files();
         let mut state = self.lock().await?;
         match *state {

@@ -6,6 +6,7 @@
 //! `type`. Whether a message uses Components V2 follows from its components:
 //! the builder sets the flag (see [`Reply`](super::Reply)).
 
+use super::accessibility::{AccessibilityIssue, AccessibilityProblem, emoji_only};
 use rda_model::component::{
     ButtonStyleType, MessageComponentSeparatorSpacingSize, MessageComponentType,
 };
@@ -112,6 +113,60 @@ pub fn validate(components: &[Component]) -> Result<(), ValidationError> {
         ));
     }
     Ok(())
+}
+
+/// Adds the accessibility problems of `components` to `issues`: emoji-only
+/// button and select option labels, and thumbnails without alt text.
+pub(crate) fn accessibility(components: &[Component], issues: &mut Vec<AccessibilityIssue>) {
+    fn visit(component: &Component, path: &str, issues: &mut Vec<AccessibilityIssue>) {
+        match component {
+            Component::ActionRow(children) => {
+                for (index, child) in children.iter().enumerate() {
+                    visit(child, &format!("{path}.components[{index}]"), issues);
+                }
+            }
+            Component::Container(container) => {
+                for (index, child) in container.children.iter().enumerate() {
+                    visit(child, &format!("{path}.components[{index}]"), issues);
+                }
+            }
+            Component::Section(section) => {
+                visit(&section.accessory, &format!("{path}.accessory"), issues);
+            }
+            Component::Button(button) => {
+                if button.label.as_deref().is_some_and(emoji_only) {
+                    issues.push(AccessibilityIssue::new(
+                        path,
+                        AccessibilityProblem::EmojiOnlyLabel,
+                    ));
+                }
+            }
+            Component::Select(select) => {
+                if let SelectKind::String(options) = &select.kind {
+                    for (index, option) in options.iter().enumerate() {
+                        if emoji_only(&option.label) {
+                            issues.push(AccessibilityIssue::new(
+                                format!("{path}.options[{index}]"),
+                                AccessibilityProblem::EmojiOnlyLabel,
+                            ));
+                        }
+                    }
+                }
+            }
+            Component::Thumbnail(thumbnail) => {
+                if thumbnail.description.is_none() {
+                    issues.push(AccessibilityIssue::new(
+                        path,
+                        AccessibilityProblem::MissingAltText,
+                    ));
+                }
+            }
+            Component::TextDisplay(_) | Component::Separator(_) | Component::Raw(_) => {}
+        }
+    }
+    for (index, component) in components.iter().enumerate() {
+        visit(component, &format!("components[{index}]"), issues);
+    }
 }
 
 #[derive(Default)]

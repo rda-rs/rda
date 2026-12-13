@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Accessibility checks: before sending a reply, RDA logs a warning in
+  debug builds for attached images and thumbnails without alt text and
+  for button or select option labels made only of emoji.
+  `ClientBuilder::strict_accessibility` (or
+  `HttpBuilder::strict_accessibility`) refuses such messages instead;
+  `Reply::accessibility_issues` lists the problems and
+  `Reply::validate_for` runs every check as the send paths do.
+
 - Mass prunes and bulk bans need confirmation: a prune or bulk ban that
   would remove more than 3 members and more than 20% of the guild fails
   with a user error and removes nobody unless `Prune::confirm` or

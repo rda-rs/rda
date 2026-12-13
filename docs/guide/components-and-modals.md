@@ -219,6 +219,29 @@ Discord's Components V2 (`Component::text(..)` is a text block). A message
 that uses them cannot have plain content or embeds; RDA checks this before
 sending. The rustdoc of `rda::builders::component` lists the builders.
 
+## Accessibility
+
+People using a screen reader hear an image's alt text and a button's
+label. RDA checks every reply before sending it and, in debug builds,
+logs a warning for:
+
+- an attached image (`.png`, `.jpg`, `.gif`, `.webp`, `.avif`) or a
+  thumbnail without a description: add `.description("...")`;
+- a button or select option label with only emoji, such as `👍`: put a
+  word in the label and keep the emoji with `.emoji("👍")`.
+
+```rust
+Reply::new()
+    .file(Upload::path("chart.png")?.description("Sign-ups per week"))
+    .component(Component::row([
+        Button::primary("Like", "like").emoji("👍"),
+    ]))
+```
+
+`Client::builder(token).strict_accessibility()` turns the warnings into
+errors (nothing is sent), which is useful in tests and CI.
+`Reply::accessibility_issues()` lists the problems without sending.
+
 ## Without macros
 
 `ComponentBuilder` from `rda::interaction::builder` registers a handler

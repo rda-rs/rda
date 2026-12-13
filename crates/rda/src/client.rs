@@ -176,6 +176,7 @@ pub struct ClientBuilder {
     dev_guild: Option<GuildId>,
     allow_mass_delete: bool,
     clear_commands_if_none: bool,
+    strict_accessibility: bool,
     components: Vec<&'static str>,
     modals: Vec<&'static str>,
     events: Handlers,
@@ -423,6 +424,22 @@ impl ClientBuilder {
         self
     }
 
+    /// Refuses replies with accessibility problems instead of warning
+    /// about them: images without alt text and button or option labels
+    /// made only of emoji. Without it these are logged as warnings in
+    /// debug builds and not checked in release builds. Turn it on in tests
+    /// or CI so they fail; a refused reply is a validation error and
+    /// nothing is sent.
+    ///
+    /// It applies to the REST client [`run`](Client::run) builds; with
+    /// [`run_with_http`](Client::run_with_http), set
+    /// [`HttpBuilder::strict_accessibility`](rda_http::client::HttpBuilder::strict_accessibility)
+    /// on your client instead.
+    pub fn strict_accessibility(mut self) -> Self {
+        self.strict_accessibility = true;
+        self
+    }
+
     /// Lets a client with no commands remove the registered ones when it
     /// starts.
     ///
@@ -565,6 +582,7 @@ impl ClientBuilder {
                 dev_guild: self.dev_guild.or_else(dev_guild_from_env),
                 allow_mass_delete: self.allow_mass_delete,
                 clear_commands_if_none: self.clear_commands_if_none,
+                strict_accessibility: self.strict_accessibility,
                 health,
                 health_address: self.health_address,
                 capabilities: std::sync::Mutex::new(None),
@@ -658,6 +676,7 @@ struct Inner {
     dev_guild: Option<GuildId>,
     allow_mass_delete: bool,
     clear_commands_if_none: bool,
+    strict_accessibility: bool,
     shutdown: Cancellation,
     health: Arc<HealthMonitor>,
     health_address: Option<SocketAddr>,
@@ -741,6 +760,7 @@ impl Client {
             dev_guild: None,
             allow_mass_delete: false,
             clear_commands_if_none: false,
+            strict_accessibility: false,
             components: Vec::new(),
             modals: Vec::new(),
             events: Handlers::default(),
@@ -916,6 +936,7 @@ impl Client {
         let tracker = TaskTracker::new();
         let runtime = TokioRuntime::new(tracker.clone());
         let (http, _http_task) = Http::builder(inner.token.clone())
+            .strict_accessibility(inner.strict_accessibility)
             .build(&runtime, Arc::clone(&inner.clock))
             .map_err(|error| Error::from(error).context("building the HTTP client"))?;
         self.run_on(http, tracker, signal).await

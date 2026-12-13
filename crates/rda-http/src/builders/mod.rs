@@ -5,6 +5,7 @@
 //! update); [`component`] has the components it can carry, [`poll`] the
 //! poll it can carry, and [`modal`] the popup forms.
 
+pub mod accessibility;
 pub mod component;
 pub mod modal;
 pub mod poll;
@@ -56,6 +57,9 @@ pub struct ValidationError {
     pub actual: usize,
     /// For a repeated custom ID, the ID.
     pub duplicate: Option<String>,
+    /// For a message refused by the strict accessibility check, what is
+    /// wrong (the numbers are then 0).
+    pub accessibility: Option<accessibility::AccessibilityProblem>,
 }
 
 impl ValidationError {
@@ -71,6 +75,14 @@ impl ValidationError {
             limit,
             actual,
             duplicate: None,
+            accessibility: None,
+        }
+    }
+
+    pub(crate) fn accessibility(issue: accessibility::AccessibilityIssue) -> Self {
+        Self {
+            accessibility: Some(issue.problem),
+            ..Self::new(issue.path, "accessibility", 0, 0)
         }
     }
 
@@ -84,6 +96,14 @@ impl ValidationError {
 
 impl fmt::Display for ValidationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(problem) = self.accessibility {
+            return write!(
+                f,
+                "{}: {} (strict accessibility checks are on)",
+                self.path,
+                problem.advice()
+            );
+        }
         match &self.duplicate {
             Some(id) => write!(
                 f,
@@ -387,6 +407,76 @@ impl Reply {
             ));
         }
         self.validate()
+    }
+
+    /// The accessibility problems in the message: attached images and
+    /// thumbnails without alt text, and button or select option labels
+    /// with only emoji. Nothing here breaks a Discord limit; see the
+    /// [`accessibility`] module for why they matter.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::Reply;
+    /// use rda_http::builders::accessibility::AccessibilityProblem;
+    /// use rda_http::builders::component::{Button, Component};
+    /// use rda_http::builders::upload::Upload;
+    ///
+    /// let reply = Reply::new()
+    ///     .file(Upload::bytes("chart.png", vec![0u8; 4]))
+    ///     .component(Component::row([Button::primary("👍", "like")]));
+    /// let issues = reply.accessibility_issues();
+    /// assert_eq!(issues[0].path, "files[0]");
+    /// assert_eq!(issues[0].problem, AccessibilityProblem::MissingAltText);
+    /// assert_eq!(issues[1].problem, AccessibilityProblem::EmojiOnlyLabel);
+    /// ```
+    pub fn accessibility_issues(&self) -> Vec<accessibility::AccessibilityIssue> {
+        let mut issues = Vec::new();
+        for (index, file) in self.files.iter().enumerate() {
+            if !file.has_description() && accessibility::is_image(file.name()) {
+                issues.push(accessibility::AccessibilityIssue::new(
+                    format!("files[{index}]"),
+                    accessibility::AccessibilityProblem::MissingAltText,
+                ));
+            }
+        }
+        component::accessibility(&self.components, &mut issues);
+        issues
+    }
+
+    /// [`validate`](Self::validate), then the accessibility checks as
+    /// `http` is set up for them: in debug builds each
+    /// [accessibility issue](Self::accessibility_issues) is logged as a
+    /// warning; with
+    /// [`HttpBuilder::strict_accessibility`](crate::client::HttpBuilder::strict_accessibility)
+    /// the first one refuses the message. Release builds without strict
+    /// checks skip them.
+    ///
+    /// This is what RDA's own send paths call before sending a reply.
+    ///
+    /// # Errors
+    ///
+    /// As [`validate`](Self::validate); with strict accessibility checks,
+    /// also a [`ValidationError`] whose
+    /// [`accessibility`](ValidationError::accessibility) says what is
+    /// wrong.
+    pub fn validate_for(&self, http: &crate::client::Http) -> Result<(), ValidationError> {
+        self.validate()?;
+        let strict = http.strict_accessibility();
+        if !strict && !cfg!(debug_assertions) {
+            return Ok(());
+        }
+        let issues = self.accessibility_issues();
+        if strict {
+            if let Some(issue) = issues.into_iter().next() {
+                return Err(ValidationError::accessibility(issue));
+            }
+            return Ok(());
+        }
+        for issue in issues {
+            tracing::warn!(path = %issue.path, "accessibility: {}", issue.problem.advice());
+        }
+        Ok(())
     }
 
     /// Whether the reply sets components (or clears them).

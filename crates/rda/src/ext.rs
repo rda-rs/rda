@@ -488,7 +488,7 @@ impl IntoFuture for SendMessage {
                 self.reply,
             )
             .await?;
-            reply.validate()?;
+            reply.validate_for(&self.http)?;
             let channel = match self.to {
                 To::Channel(channel) => {
                     self.gate.channel(channel, ChannelAction::SendMessage)?;

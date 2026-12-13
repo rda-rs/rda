@@ -257,9 +257,25 @@ pub struct HttpBuilder {
     user_agent_suffix: Option<String>,
     invalid_request_limit: u32,
     coalesce_gets: bool,
+    strict_accessibility: bool,
 }
 
 impl HttpBuilder {
+    /// Refuses messages with accessibility problems instead of warning
+    /// about them. Off by default.
+    ///
+    /// RDA's send paths check each reply with
+    /// [`Reply::validate_for`](crate::builders::Reply::validate_for): images
+    /// without alt text and labels made only of emoji are logged as
+    /// warnings in debug builds. With this on, in every build, such a
+    /// message fails with a
+    /// [`ValidationError`](crate::builders::ValidationError) and nothing is
+    /// sent, so a test suite or CI run catches it.
+    pub fn strict_accessibility(mut self, strict: bool) -> Self {
+        self.strict_accessibility = strict;
+        self
+    }
+
     /// Whether identical `GET` requests in flight at the same time share one
     /// request to Discord. On by default.
     ///
@@ -360,6 +376,7 @@ impl HttpBuilder {
             clock,
             flights: Flights::default(),
             coalesce_gets: self.coalesce_gets,
+            strict_accessibility: self.strict_accessibility,
             guard: Mutex::new(Guard {
                 auth: Auth::Valid,
                 invalid: InvalidRequests::new(self.invalid_request_limit),
@@ -395,6 +412,7 @@ struct Inner {
     /// The `GET` requests in flight, for coalescing.
     flights: Flights,
     coalesce_gets: bool,
+    strict_accessibility: bool,
     guard: Mutex<Guard>,
 }
 
@@ -458,6 +476,12 @@ impl Http {
         &self.0.clock
     }
 
+    /// Whether messages with accessibility problems are refused; see
+    /// [`HttpBuilder::strict_accessibility`].
+    pub fn strict_accessibility(&self) -> bool {
+        self.0.strict_accessibility
+    }
+
     /// A handle that does not keep the client alive; see [`WeakHttp`].
     pub fn downgrade(&self) -> WeakHttp {
         WeakHttp(Arc::downgrade(&self.0))
@@ -480,6 +504,7 @@ impl Http {
             user_agent_suffix: None,
             invalid_request_limit: INVALID_REQUEST_LIMIT,
             coalesce_gets: true,
+            strict_accessibility: false,
         }
     }
 
