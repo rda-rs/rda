@@ -7,6 +7,7 @@
 //! whether the interaction was deferred.
 
 pub mod collect;
+pub mod command;
 mod responder;
 pub mod router;
 pub mod view;

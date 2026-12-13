@@ -1,0 +1,323 @@
+//! Commands as types: a [`Command`] carries its definition and its handler,
+//! so registering it with the [`Router`](super::router::Router) also makes
+//! it part of command sync, and [`Options`] reads its typed options.
+//!
+//! The `#[command]` macro will generate these implementations; until then
+//! (and whenever full control is wanted) they are written by hand:
+//!
+//! ```
+//! use rda::interaction::Interaction;
+//! use rda::interaction::command::{Command, Options, SlashOption};
+//! use rda_base::rt::BoxFuture;
+//! use rda_model::command::CommandSpec;
+//!
+//! struct Roll;
+//!
+//! impl Command for Roll {
+//!     fn spec(&self) -> CommandSpec {
+//!         CommandSpec::slash("roll", "Roll a die")
+//!             .option(<Option<i64> as SlashOption>::option("sides", "How many sides"))
+//!     }
+//!
+//!     fn call(&self, interaction: Interaction) -> BoxFuture<'static, rda::Result> {
+//!         Box::pin(async move {
+//!             let sides: Option<i64> = Options::of(&interaction).get("sides")?;
+//!             let _ = sides.unwrap_or(6);
+//!             Ok(())
+//!         })
+//!     }
+//! }
+//! ```
+
+use std::fmt;
+
+use rda_base::rt::BoxFuture;
+use rda_model::command::{CommandOption, CommandSpec, OptionKind};
+use rda_model::id::{AttachmentId, ChannelId, GenericId, Id, RoleId, UserId};
+use rda_model::raw::RawValue;
+
+use super::Interaction;
+use crate::error::{Error, Result};
+
+/// A command: its definition and its handler.
+pub trait Command: Send + Sync + 'static {
+    /// The definition registered with Discord.
+    fn spec(&self) -> CommandSpec;
+
+    /// Handles one use of the command.
+    fn call(&self, interaction: Interaction) -> BoxFuture<'static, Result>;
+}
+
+/// A type a slash command option can be read as.
+///
+/// Implemented for `String`, `i64`, `f64`, `bool`, user, channel, role,
+/// mentionable and attachment IDs, and `Option<T>` of these (an optional
+/// option).
+pub trait SlashOption: Sized {
+    /// The option's type.
+    const KIND: OptionKind;
+    /// Whether the user must give it.
+    const REQUIRED: bool = true;
+
+    /// Reads the value Discord sent (`None` when the user left it out).
+    ///
+    /// # Errors
+    ///
+    /// A [`OptionError`] when the value is missing or has the wrong type.
+    fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError>;
+
+    /// The option's definition, for the command's [`CommandSpec`].
+    fn option(name: &str, description: &str) -> CommandOption {
+        let option = CommandOption::new(Self::KIND, name, description);
+        if Self::REQUIRED {
+            option.required()
+        } else {
+            option
+        }
+    }
+}
+
+/// An option that is missing or has an unexpected type: the registered
+/// command and the code disagree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OptionError {
+    /// The option's name.
+    pub name: String,
+    /// What was wrong.
+    pub what: &'static str,
+}
+
+impl fmt::Display for OptionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "option `{}` {}; is the registered command out of date?",
+            self.name, self.what
+        )
+    }
+}
+
+impl std::error::Error for OptionError {}
+
+fn wrong(what: &'static str) -> OptionError {
+    OptionError {
+        name: String::new(),
+        what,
+    }
+}
+
+fn required(value: Option<&RawValue>) -> Result<&RawValue, OptionError> {
+    value.ok_or_else(|| wrong("is missing"))
+}
+
+impl SlashOption for String {
+    const KIND: OptionKind = OptionKind::String;
+
+    fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError> {
+        let text = required(value)?
+            .as_str()
+            .ok_or_else(|| wrong("is not text"))?;
+        Ok(text.to_owned())
+    }
+}
+
+impl SlashOption for i64 {
+    const KIND: OptionKind = OptionKind::Integer;
+
+    fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError> {
+        required(value)?
+            .as_i64()
+            .ok_or_else(|| wrong("is not a whole number"))
+    }
+}
+
+impl SlashOption for f64 {
+    const KIND: OptionKind = OptionKind::Number;
+
+    fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError> {
+        match required(value)? {
+            RawValue::Float(number) => Ok(*number),
+            #[expect(clippy::cast_precision_loss, reason = "Discord numbers are doubles")]
+            RawValue::Int(number) => Ok(*number as f64),
+            _ => Err(wrong("is not a number")),
+        }
+    }
+}
+
+impl SlashOption for bool {
+    const KIND: OptionKind = OptionKind::Boolean;
+
+    fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError> {
+        match required(value)? {
+            RawValue::Bool(value) => Ok(*value),
+            _ => Err(wrong("is not true or false")),
+        }
+    }
+}
+
+/// IDs arrive as strings.
+fn id<M>(value: Option<&RawValue>) -> Result<Id<M>, OptionError> {
+    let text = required(value)?
+        .as_str()
+        .ok_or_else(|| wrong("is not an ID"))?;
+    text.parse().map_err(|_| wrong("is not an ID"))
+}
+
+macro_rules! id_option {
+    ($($type:ty => $kind:ident),* $(,)?) => {$(
+        impl SlashOption for $type {
+            const KIND: OptionKind = OptionKind::$kind;
+
+            fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError> {
+                id(value)
+            }
+        }
+    )*};
+}
+
+id_option! {
+    UserId => User,
+    ChannelId => Channel,
+    RoleId => Role,
+    GenericId => Mentionable,
+    AttachmentId => Attachment,
+}
+
+impl<T: SlashOption> SlashOption for Option<T> {
+    const KIND: OptionKind = T::KIND;
+    const REQUIRED: bool = false;
+
+    fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError> {
+        match value {
+            None | Some(RawValue::Null) => Ok(None),
+            Some(value) => T::from_value(Some(value)).map(Some),
+        }
+    }
+}
+
+/// The options of a slash command use, with subcommands unwrapped.
+#[derive(Clone, Debug)]
+pub struct Options<'a> {
+    subcommand: Vec<&'a str>,
+    options: &'a [RawValue],
+}
+
+impl<'a> Options<'a> {
+    /// The options of `interaction` (none for other interaction types).
+    /// If a subcommand was used, these are the subcommand's options.
+    pub fn of(interaction: &'a Interaction) -> Self {
+        Self::from_data(interaction.payload.get("data"))
+    }
+
+    fn from_data(data: Option<&'a RawValue>) -> Self {
+        let mut subcommand = Vec::new();
+        let mut options = list(data.and_then(|data| data.get("options")));
+        // A subcommand (type 1) or group (type 2) is the only option of its
+        // level; its own options are the real ones.
+        while let [only] = options
+            && let Some(1 | 2) = only.get("type").and_then(RawValue::as_i64)
+        {
+            subcommand.extend(only.get("name").and_then(RawValue::as_str));
+            options = list(only.get("options"));
+        }
+        Self {
+            subcommand,
+            options,
+        }
+    }
+
+    /// The subcommand path used (`["config", "set"]` for
+    /// `/settings config set`), empty without subcommands.
+    pub fn subcommand(&self) -> &[&'a str] {
+        &self.subcommand
+    }
+
+    /// The raw value of option `name`, if given.
+    pub fn raw(&self, name: &str) -> Option<&'a RawValue> {
+        self.options
+            .iter()
+            .find(|option| option.get("name").and_then(RawValue::as_str) == Some(name))?
+            .get("value")
+    }
+
+    /// Option `name` as a `T`; use `Option<T>` for an optional option.
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] wrapping [`OptionError`] when the option is
+    /// missing or has another type, which means the registered command
+    /// does not match the code.
+    pub fn get<T: SlashOption>(&self, name: &str) -> Result<T> {
+        T::from_value(self.raw(name)).map_err(|mut error| {
+            error.name = name.to_owned();
+            Error::from(error)
+        })
+    }
+}
+
+impl<'a> Options<'a> {
+    #[cfg(test)]
+    fn parse(data: &'a RawValue) -> Self {
+        Self::from_data(Some(data))
+    }
+}
+
+fn list(value: Option<&RawValue>) -> &[RawValue] {
+    match value {
+        Some(RawValue::Array(items)) => items,
+        _ => &[],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rda_model::json::FromJson;
+
+    use super::*;
+
+    fn data(json: &str) -> RawValue {
+        RawValue::from_json(&mut json.as_bytes().to_vec()).unwrap()
+    }
+
+    #[test]
+    fn options_read_typed_values_and_unwrap_subcommands() {
+        let plain = data(
+            r#"{"name": "roll", "options": [{"name": "sides", "type": 4, "value": 20},
+            {"name": "label", "type": 3, "value": "d20"}, {"name": "who", "type": 6, "value": "42"}]}"#,
+        );
+        let options = Options::parse(&plain);
+        assert_eq!(options.get::<i64>("sides").unwrap(), 20);
+        assert_eq!(options.get::<f64>("sides").unwrap(), 20.0);
+        assert_eq!(options.get::<String>("label").unwrap(), "d20");
+        assert_eq!(
+            options.get::<UserId>("who").unwrap(),
+            UserId::new(42).unwrap()
+        );
+        assert_eq!(options.get::<Option<bool>>("loud").unwrap(), None);
+        let error = options.get::<bool>("sides").unwrap_err();
+        assert!(!error.is_user());
+        assert!(
+            error
+                .to_string()
+                .contains("option `sides` is not true or false")
+        );
+        assert!(options.subcommand().is_empty());
+
+        let nested = data(
+            r#"{"name": "settings", "options": [{"name": "config", "type": 2, "options": [
+            {"name": "set", "type": 1, "options": [{"name": "key", "type": 3, "value": "lang"}]}]}]}"#,
+        );
+        let options = Options::parse(&nested);
+        assert_eq!(options.subcommand(), ["config", "set"]);
+        assert_eq!(options.get::<String>("key").unwrap(), "lang");
+    }
+
+    #[test]
+    fn option_definitions_follow_the_type() {
+        let required = <i64 as SlashOption>::option("n", "A number");
+        let optional = <Option<i64> as SlashOption>::option("n", "A number");
+        assert_ne!(required, optional);
+        let spec = CommandSpec::slash("x", "x").option(required);
+        assert!(spec.normalized().to_json().contains(r#""required":true"#));
+    }
+}

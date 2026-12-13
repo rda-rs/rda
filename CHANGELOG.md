@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: commands as types (`interaction::command`): the `Command` trait
+  (definition and handler together), `SlashOption` for typed options
+  (`String`, `i64`, `f64`, `bool`, user/channel/role/mentionable/attachment
+  IDs and `Option<T>`), and `Options`, which reads them with subcommands
+  unwrapped. `Router::register` routes a `Command` and collects its
+  definition in `Router::specs` for command sync.
+
 - `rda`: capability discovery (`capabilities`): `capabilities(&http)` reads
   the bot's application and reports privileged intent approvals, whether
   an interactions endpoint URL is set, webhook events, user install,

@@ -23,8 +23,10 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Mono};
 use rda_http::builders::Reply;
+use rda_model::command::CommandSpec;
 use rda_model::interaction::InteractionType;
 
+use super::command::Command;
 use super::{Interaction, InteractionCore, InteractionHandler, Responder, ResponseState};
 use crate::error::{Error, ErrorKind, Result};
 use crate::unwind::CatchUnwind;
@@ -185,6 +187,7 @@ pub struct Router {
     components: Vec<(String, Arc<Route>)>,
     modals: Vec<(String, Arc<Route>)>,
     on_error: Option<Arc<dyn ErrorHandler>>,
+    specs: Vec<CommandSpec>,
 }
 
 impl fmt::Debug for Router {
@@ -214,7 +217,28 @@ impl Router {
             components: Vec::new(),
             modals: Vec::new(),
             on_error: None,
+            specs: Vec::new(),
         }
+    }
+
+    /// Registers `command`: routes its uses to it and adds its definition
+    /// to [`specs`](Self::specs), for command sync.
+    pub fn register(mut self, command: impl Command) -> Self {
+        let spec = command.spec();
+        let name = spec.name().to_owned();
+        self.specs.push(spec);
+        let command = Arc::new(command);
+        self.commands.insert(
+            name,
+            route(move |interaction: Interaction| command.call(interaction)),
+        );
+        self
+    }
+
+    /// The definitions of the registered [`Command`]s, to pass to
+    /// [`Http::sync_commands`](rda_http::client::Http::sync_commands).
+    pub fn specs(&self) -> &[CommandSpec] {
+        &self.specs
     }
 
     /// Handles the command `name` (slash or context menu).

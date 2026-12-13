@@ -79,3 +79,43 @@ async fn commands_and_clicks_report_what_was_sent() {
     assert!(out.reply().unwrap().ephemeral());
     assert_eq!(out.responses().len(), 1);
 }
+
+struct Greet;
+
+impl rda::interaction::command::Command for Greet {
+    fn spec(&self) -> rda_model::command::CommandSpec {
+        use rda::interaction::command::SlashOption;
+        rda_model::command::CommandSpec::slash("greet", "Say hello")
+            .option(<String as SlashOption>::option("name", "Who"))
+    }
+
+    fn call(&self, interaction: Interaction) -> rda_base::rt::BoxFuture<'static, Result> {
+        Box::pin(async move {
+            let name: String = rda::interaction::command::Options::of(&interaction).get("name")?;
+            interaction
+                .responder
+                .reply(Reply::new().content(format!("Hello, {name}!")))
+                .await?;
+            Ok(())
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn registered_commands_read_typed_options() {
+    let bot = TestBot::new(|router| {
+        let router = router.register(Greet);
+        assert_eq!(router.specs()[0].name(), "greet");
+        router
+    });
+    let out = bot.slash("greet").option("name", "Ada").send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Hello, Ada!"));
+    let out = bot.slash("greet").send().await;
+    assert!(
+        out.reply()
+            .unwrap()
+            .content()
+            .unwrap()
+            .starts_with("Something went wrong")
+    );
+}
