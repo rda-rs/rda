@@ -74,6 +74,13 @@ value = 16
 description = "Channel that can only contain threads, similar to GUILD_FORUM channels"
 source = "discord-api-docs developers/resources/channel.mdx, Channel Types"
 
+[[extra_variant]]
+schema = "MessageReferenceType"
+title = "FORWARD"
+value = 1
+description = "Reference used to point to a message at a point in time"
+source = "discord-api-docs developers/resources/message.mdx, Message Reference Types"
+
 # Names of property unions (a `oneOf` of objects, told apart by a field such as
 # `type`), keyed by one `Schema.field` that uses them. Other fields with the
 # same variants share the type. Operation IDs name unions that are a whole

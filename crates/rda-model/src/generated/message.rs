@@ -218,6 +218,10 @@ pub enum MessageReferenceType {
     ///
     /// Discord value: `0`.
     Default,
+    /// Reference used to point to a message at a point in time (source: discord-api-docs developers/resources/message.mdx, Message Reference Types).
+    ///
+    /// Discord value: `1`.
+    Forward,
     /// A value this version of RDA does not know.
     Unknown(UnknownValue<i64>),
 }
@@ -226,6 +230,7 @@ impl MessageReferenceType {
     pub const fn value(self) -> i64 {
         match self {
             Self::Default => 0,
+            Self::Forward => 1,
             Self::Unknown(value) => *value.get(),
         }
     }
@@ -234,6 +239,7 @@ impl MessageReferenceType {
     pub fn from_value(value: i64) -> Self {
         match value {
             0 => Self::Default,
+            1 => Self::Forward,
             other => Self::Unknown(UnknownValue::new(other)),
         }
     }
