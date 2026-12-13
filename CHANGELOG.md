@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Update events now carry `old` from the cache: `GuildUpdate`,
+  `ChannelUpdate` (the cached guild channel), `ThreadUpdate`,
+  `StageInstanceUpdate` and `GuildScheduledEventUpdate`.
+- Changed: `ChannelUpdate::old` is now `Option<Arc<GuildChannel>>`, the
+  type the cache keeps.
+
 - With the `cache` feature, the gateway pipeline reads the value an
   update event replaces just before applying it and hands it on in
   `Envelope::old`.

@@ -697,3 +697,47 @@ async fn ids_send_to_channels_and_open_dms() {
         result.err().map(|error| error.to_string())
     );
 }
+
+#[tokio::test]
+async fn update_handlers_get_the_old_value_from_the_cache() {
+    use rda::event::ChannelUpdate;
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |update: ChannelUpdate| {
+            let seen = seen.clone();
+            async move {
+                let old = update.old.as_ref().map(|old| old.name.to_string());
+                let _ = seen.send(format!("{old:?}"));
+                Ok(())
+            }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    let channel = |name: &str| {
+        format!(r#"{{"id":"2","guild_id":"1","type":0,"name":"{name}","position":0,"flags":0}}"#)
+    };
+    for (kind, data) in [
+        (
+            "GUILD_CREATE",
+            r#"{"id":"1","unavailable":true}"#.to_owned(),
+        ),
+        ("CHANNEL_CREATE", channel("first")),
+        ("CHANNEL_UPDATE", channel("second")),
+        ("CHANNEL_UPDATE", channel("third")),
+    ] {
+        connection.dispatch(kind, &data).await.unwrap();
+    }
+    let mut next = async || timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+    assert_eq!(next().await, r#"Some("first")"#);
+    assert_eq!(next().await, r#"Some("second")"#);
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}

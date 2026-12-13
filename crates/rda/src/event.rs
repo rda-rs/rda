@@ -76,6 +76,15 @@ pub trait Event: Sized + Send + 'static {
         }
     }
 
+    /// Gives an update event the cached value it replaced. The default
+    /// ignores it.
+    #[cfg(feature = "cache")]
+    #[doc(hidden)]
+    fn with_old(self, old: &rda_cache::OldValue) -> Self {
+        let _ = old;
+        self
+    }
+
     /// Gives the event the client's REST client, for helpers such as
     /// [`MessageCreate::reply`]. The default ignores it.
     #[doc(hidden)]
@@ -364,16 +373,52 @@ impl std::future::IntoFuture for MessageReply {
 
 /// Defines update events: the new state, and the old one when known.
 macro_rules! updates {
-    ($($(#[$doc:meta])* $name:ident => $variant:ident($payload:ty);)*) => {$(
+    ($(
+        $(#[$doc:meta])* $name:ident => $variant:ident($payload:ty)
+        $(, old $old_variant:ident($old:ty))?;
+    )*) => {$(
+        updates!(@one $(#[$doc])* $name => $variant($payload) $(, old $old_variant($old))?);
+    )*};
+    (@one $(#[$doc:meta])* $name:ident => $variant:ident($payload:ty), old $old_variant:ident($old:ty)) => {
+        updates!(@define $(#[$doc])*
+            ///
+            /// `old` is the cached value before the change (with the `cache`
+            /// feature). It is `None` when the cache did not have it, the
+            /// event was a repeat, or the event came through a stream or a
+            /// wait rather than a handler.
+            $name => $variant($payload), $old);
+
+        #[cfg(feature = "cache")]
+        impl $name {
+            fn take_old(mut self, old: &rda_cache::OldValue) -> Self {
+                if let rda_cache::OldValue::$old_variant(old) = old {
+                    self.old = Some(Arc::clone(old));
+                }
+                self
+            }
+        }
+    };
+    (@one $(#[$doc:meta])* $name:ident => $variant:ident($payload:ty)) => {
+        updates!(@define $(#[$doc])*
+            ///
+            /// `old` is always `None`: the cache does not keep this kind of
+            /// value.
+            $name => $variant($payload), $payload);
+
+        #[cfg(feature = "cache")]
+        impl $name {
+            fn take_old(self, _: &rda_cache::OldValue) -> Self {
+                self
+            }
+        }
+    };
+    (@define $(#[$doc:meta])* $name:ident => $variant:ident($payload:ty), $old:ty) => {
         $(#[$doc])*
-        ///
-        /// `old` is the state before the change when it is known; it is
-        /// always `None` until the cache provides it.
         #[derive(Clone, Debug)]
         #[non_exhaustive]
         pub struct $name {
             /// The state before the change, if known.
-            pub old: Option<Arc<$payload>>,
+            pub old: Option<Arc<$old>>,
             /// The state after the change.
             pub new: Arc<$payload>,
         }
@@ -399,8 +444,13 @@ macro_rules! updates {
                     _ => None,
                 }
             }
+
+            #[cfg(feature = "cache")]
+            fn with_old(self, old: &rda_cache::OldValue) -> Self {
+                self.take_old(old)
+            }
         }
-    )*};
+    };
 }
 
 // discord: developers/events/gateway-events.mdx, "Receive Events".
@@ -546,26 +596,30 @@ updates! {
     /// A message was edited (`MESSAGE_UPDATE`).
     MessageUpdate => MessageUpdate(rda_model::gateway::MessageCreate);
     /// A guild was changed (`GUILD_UPDATE`).
-    GuildUpdate => GuildUpdate(rda_model::guild::Guild);
-    /// A channel was changed (`CHANNEL_UPDATE`).
-    ChannelUpdate => ChannelUpdate(rda_model::channel::Channel);
+    GuildUpdate => GuildUpdate(rda_model::guild::Guild), old Guild(rda_model::guild::Guild);
+    /// A channel was changed (`CHANNEL_UPDATE`). `old` is the guild channel
+    /// as the cache had it; DM channels have none.
+    ChannelUpdate => ChannelUpdate(rda_model::channel::Channel),
+        old Channel(rda_model::guild::GuildChannel);
     /// An auto moderation rule was changed (`AUTO_MODERATION_RULE_UPDATE`).
     AutoModerationRuleUpdate => AutoModerationRuleUpdate(rda_model::automod::AutoModerationRule);
     /// An entitlement was changed, for example when a subscription renews or ends
     /// (`ENTITLEMENT_UPDATE`).
     EntitlementUpdate => EntitlementUpdate(rda_model::monetization::Entitlement);
     /// A scheduled event was changed (`GUILD_SCHEDULED_EVENT_UPDATE`).
-    GuildScheduledEventUpdate => GuildScheduledEventUpdate(rda_model::scheduled_event::AnyScheduledEvent);
+    GuildScheduledEventUpdate => GuildScheduledEventUpdate(rda_model::scheduled_event::AnyScheduledEvent),
+        old ScheduledEvent(rda_model::scheduled_event::AnyScheduledEvent);
     /// A soundboard sound was changed (`GUILD_SOUNDBOARD_SOUND_UPDATE`).
     GuildSoundboardSoundUpdate => GuildSoundboardSoundUpdate(rda_model::guild::SoundboardSound);
     /// An integration was changed (`INTEGRATION_UPDATE`).
     IntegrationUpdate => IntegrationUpdate(rda_model::gateway::GatewayIntegration);
     /// A stage instance was changed (`STAGE_INSTANCE_UPDATE`).
-    StageInstanceUpdate => StageInstanceUpdate(rda_model::channel::StageInstance);
+    StageInstanceUpdate => StageInstanceUpdate(rda_model::channel::StageInstance),
+        old StageInstance(rda_model::channel::StageInstance);
     /// A subscription was changed (`SUBSCRIPTION_UPDATE`).
     SubscriptionUpdate => SubscriptionUpdate(rda_model::monetization::Subscription);
     /// A thread was changed (`THREAD_UPDATE`).
-    ThreadUpdate => ThreadUpdate(rda_model::channel::Thread);
+    ThreadUpdate => ThreadUpdate(rda_model::channel::Thread), old Thread(rda_model::channel::Thread);
     /// The bot user changed (`USER_UPDATE`).
     UserUpdate => UserUpdate(rda_model::user::User);
 }
@@ -759,8 +813,7 @@ event_fn!(A, B, C, D);
 event_fn!(A, B, C, D, G);
 event_fn!(A, B, C, D, G, H);
 
-type Erased =
-    Arc<dyn Fn(&DispatchEvent, EventCtx) -> Option<BoxFuture<'static, Result>> + Send + Sync>;
+type Erased = Arc<dyn Fn(&Envelope, EventCtx) -> Option<BoxFuture<'static, Result>> + Send + Sync>;
 
 /// What happens to an error an event handler returns.
 pub type EventErrorHandler = Arc<dyn Fn(&Error, &str) + Send + Sync>;
@@ -790,8 +843,16 @@ impl Handlers {
             self.intents |= intents_of::<E>();
             return;
         }
-        let erased: Erased = Arc::new(move |dispatch: &DispatchEvent, ctx: EventCtx| {
+        let erased: Erased = Arc::new(move |envelope: &Envelope, ctx: EventCtx| {
+            let Payload::Event(dispatch) = &envelope.payload else {
+                return None;
+            };
             let event = E::from_dispatch(dispatch)?.with_http(&ctx.http);
+            #[cfg(feature = "cache")]
+            let event = match &envelope.old {
+                Some(old) => event.with_old(old),
+                None => event,
+            };
             Some(Arc::clone(&handler).call(event, ctx))
         });
         if E::KINDS.is_empty() {
@@ -953,7 +1014,7 @@ impl EventHandler for Dispatcher {
             self.feed_streams(dispatch, http);
             let handlers = self.handlers.by_kind.get(&kind).into_iter().flatten();
             for handler in handlers.chain(&self.handlers.any) {
-                work.extend(handler(dispatch, ctx.clone()));
+                work.extend(handler(&envelope, ctx.clone()));
             }
         }
         self.run(work, kind.name().to_owned(), envelope)
