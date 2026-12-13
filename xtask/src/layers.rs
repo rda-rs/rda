@@ -133,6 +133,10 @@ pub(crate) struct Dependency {
     pub(crate) req: String,
     /// Which dependency table it comes from.
     pub(crate) kind: DepKind,
+    /// Whether it is an optional dependency (enabled by a feature).
+    pub(crate) optional: bool,
+    /// Whether it is a path dependency (a workspace crate on disk).
+    pub(crate) path: bool,
 }
 
 /// The parts of a workspace package the checks need.
@@ -197,6 +201,8 @@ pub(crate) fn parse_metadata(metadata: &Value) -> Result<Vec<Package>, String> {
                 name: dep["name"].as_str().unwrap_or_default().to_owned(),
                 req: dep["req"].as_str().unwrap_or("*").to_owned(),
                 kind,
+                optional: dep["optional"].as_bool().unwrap_or(false),
+                path: dep["path"].is_string(),
             });
         }
         out.push(Package {
@@ -311,6 +317,8 @@ mod tests {
                     name: name.to_owned(),
                     req: req.to_owned(),
                     kind,
+                    optional: false,
+                    path: true,
                 })
                 .collect(),
         }
