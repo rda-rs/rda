@@ -1125,6 +1125,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "rda-contract-bot"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "http",
+ "rda",
+ "rda-base",
+ "rda-http",
+ "rda-model",
+ "rda-rt",
+ "rda-test",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "rda-examples"
 version = "0.1.0"
 dependencies = [
