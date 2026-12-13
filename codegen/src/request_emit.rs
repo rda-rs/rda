@@ -64,6 +64,14 @@ pub struct Requests {
     locations: BTreeMap<String, Location>,
 }
 
+impl Requests {
+    /// The Rust path of the model or request type generated for the
+    /// component schema `name`, if there is one.
+    pub fn type_of(&self, name: &str) -> Option<TokenStream> {
+        self.locations.get(name).map(type_path)
+    }
+}
+
 /// Collects the request types of `spec`. `model` holds the locations of the
 /// generated model types; `taken` the names already used in the `api` module.
 ///

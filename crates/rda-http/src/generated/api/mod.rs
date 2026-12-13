@@ -5993,6 +5993,11 @@ impl<'a> GetEntitlements<'a> {
         self.0 = self.0.query("user_id", user_id.get());
         self
     }
+    /// Sets the `sku_ids` query parameter.
+    pub fn sku_ids(mut self, sku_ids: &str) -> Self {
+        self.0 = self.0.query("sku_ids", sku_ids);
+        self
+    }
     /// Sets the `guild_id` query parameter.
     pub fn guild_id<M>(mut self, guild_id: rda_model::id::Id<M>) -> Self {
         self.0 = self.0.query("guild_id", guild_id.get());
@@ -6218,6 +6223,11 @@ impl<'a> ListMessageReactionsByEmoji<'a> {
     /// Sets the `limit` query parameter.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
+        self
+    }
+    /// Sets the `type` query parameter.
+    pub fn kind(mut self, kind: rda_model::message::ReactionType) -> Self {
+        self.0 = self.0.query("type", kind.value());
         self
     }
     /// How long to wait for the rate limit (see
@@ -6586,6 +6596,11 @@ impl<'a> ThreadSearch<'a> {
         self.0 = self.0.query("max_id", max_id.get());
         self
     }
+    /// Sets the `tag` query parameter.
+    pub fn tag(mut self, tag: &str) -> Self {
+        self.0 = self.0.query("tag", tag);
+        self
+    }
     /// Sets the `archived` query parameter.
     pub fn archived(mut self, archived: bool) -> Self {
         self.0 = self.0.query("archived", archived);
@@ -6733,6 +6748,14 @@ impl<'a> ListGuildAuditLogEntries<'a> {
     /// Sets the `target_id` query parameter.
     pub fn target_id<M>(mut self, target_id: rda_model::id::Id<M>) -> Self {
         self.0 = self.0.query("target_id", target_id.get());
+        self
+    }
+    /// Sets the `action_type` query parameter.
+    pub fn action_type(
+        mut self,
+        action_type: rda_model::audit_log::AuditLogActionType,
+    ) -> Self {
+        self.0 = self.0.query("action_type", action_type.value());
         self
     }
     /// Sets the `before` query parameter.
@@ -7011,6 +7034,11 @@ impl<'a> PreviewPruneGuild<'a> {
     /// Sets the `days` query parameter.
     pub fn days(mut self, days: u64) -> Self {
         self.0 = self.0.query("days", days);
+        self
+    }
+    /// Sets the `include_roles` query parameter.
+    pub fn include_roles(mut self, include_roles: &str) -> Self {
+        self.0 = self.0.query("include_roles", include_roles);
         self
     }
     /// How long to wait for the rate limit (see

@@ -88,7 +88,8 @@ pub fn emit(
                 None => quote! { crate::client::RawResponse },
             },
         };
-        let (method, builder) = endpoint(operation, overrides, &output, body.as_ref())?;
+        let query = Query { spec, requests };
+        let (method, builder) = endpoint(operation, overrides, &query, &output, body.as_ref())?;
         methods.push(method);
         builders.extend(builder);
     }
@@ -161,11 +162,41 @@ fn path_param(param: &Param, overrides: &Overrides) -> (TokenStream, TokenStream
     }
 }
 
+/// What query parameter types are resolved against: the spec's component
+/// schemas and the generated types.
+struct Query<'a> {
+    spec: &'a Spec,
+    requests: &'a crate::request_emit::Requests,
+}
+
 /// A query parameter's setter argument type and value expression; `None` for
-/// types not supported yet (enums, lists, dates).
-fn query_param(param: &Param) -> Option<(TokenStream, TokenStream, bool)> {
+/// types not supported yet (string enums, lists, dates).
+///
+/// An integer enum takes the generated model enum and sends its value. A
+/// `oneOf` with a string alternative (Discord's "comma-delimited array of
+/// snowflakes" parameters) takes the string form.
+fn query_param(param: &Param, query: &Query<'_>) -> Option<(TokenStream, TokenStream, bool)> {
     let name = format_ident!("{}", naming::value_name(&param.name));
     Some(match &param.schema {
+        Schema::Ref(target)
+            if matches!(
+                query.spec.schemas.get(target),
+                Some(Schema::Enum { base, .. }) if base == "integer"
+            ) =>
+        {
+            let ty = query.requests.type_of(target)?;
+            (ty, quote! { #name.value() }, false)
+        }
+        Schema::OneOf(alternatives)
+            if alternatives.iter().any(|alternative| {
+                matches!(
+                    alternative,
+                    Schema::Primitive { types, format: None } if types.len() == 1 && types[0] == "string"
+                )
+            }) =>
+        {
+            (quote! { &str }, quote! { #name }, false)
+        }
         Schema::Ref(target) if target == "SnowflakeType" => (
             quote! { rda_model::id::Id<M> },
             quote! { #name.get() },
@@ -186,6 +217,7 @@ fn query_param(param: &Param) -> Option<(TokenStream, TokenStream, bool)> {
 fn endpoint(
     operation: &Operation,
     overrides: &Overrides,
+    query: &Query<'_>,
     output: &TokenStream,
     body: Option<&TokenStream>,
 ) -> Result<(TokenStream, Option<TokenStream>), String> {
@@ -262,7 +294,7 @@ fn endpoint(
     let mut required = Vec::new();
     let mut setters = Vec::new();
     for param in operation.params.iter().filter(|p| p.location == "query") {
-        let Some((ty, value, generic)) = query_param(param) else {
+        let Some((ty, value, generic)) = query_param(param, query) else {
             continue;
         };
         let ident = format_ident!("{}", naming::value_name(&param.name));
