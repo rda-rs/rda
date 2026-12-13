@@ -7,14 +7,16 @@ use std::time::Duration;
 
 use rda_base::rt::{BoxFuture, MaybeSend};
 
-use crate::client::{Body, Http, Priority, RawResponse};
+use crate::client::{Body, Http, Priority, RawResponse, Response};
 use crate::error::HttpError;
 use crate::route::Route;
 
 /// A response type an endpoint can return.
 ///
 /// Implemented for every model type a Discord endpoint returns, for `()`
-/// (the body is ignored, as for `204 No Content`) and for [`RawResponse`].
+/// (the body is ignored, as for `204 No Content`), for [`RawResponse`], and
+/// for [`Response`] around any of these (the body plus the status and
+/// headers).
 pub trait FromResponse: Sized {
     /// Converts a successful response.
     ///
@@ -33,6 +35,15 @@ impl FromResponse for () {
 impl FromResponse for RawResponse {
     fn from_response(_: &Route, response: RawResponse) -> Result<Self, HttpError> {
         Ok(response)
+    }
+}
+
+impl<T: FromResponse> FromResponse for Response<T> {
+    fn from_response(route: &Route, response: RawResponse) -> Result<Self, HttpError> {
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = T::from_response(route, response)?;
+        Ok(Self::new(status, headers, body))
     }
 }
 
@@ -207,6 +218,31 @@ impl<'a, T> Request<'a, T> {
     /// The route this request goes to.
     pub fn route(&self) -> &Route {
         &self.route
+    }
+
+    /// Makes the request return a [`Response`]: the same typed body, plus
+    /// the HTTP status and the response headers. Nothing else about the
+    /// request changes.
+    ///
+    /// ```no_run
+    /// # async fn run(http: rda_http::client::Http) -> Result<(), rda_http::error::HttpError> {
+    /// let response = http.get_my_user().with_headers().await?;
+    /// let bucket = response.headers().get("x-ratelimit-bucket");
+    /// let user = response.body();
+    /// # let _ = (bucket, user);
+    /// # Ok(()) }
+    /// ```
+    pub fn with_headers(self) -> Request<'a, Response<T>> {
+        Request {
+            http: self.http,
+            route: self.route,
+            query: self.query,
+            body: self.body,
+            invalid: self.invalid,
+            priority: self.priority,
+            max_wait: self.max_wait,
+            output: PhantomData,
+        }
     }
 }
 

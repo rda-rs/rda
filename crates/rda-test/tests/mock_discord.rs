@@ -106,3 +106,41 @@ async fn transport_failures_surface_as_transport_errors() {
     // A POST that may have been applied is not retried.
     assert_eq!(discord.calls().len(), 1);
 }
+
+#[tokio::test(start_paused = true)]
+async fn with_headers_returns_the_typed_body_with_status_and_headers() {
+    let discord = MockDiscord::new();
+    discord.respond(
+        Method::Post,
+        "/channels/{channel_id}/messages",
+        MockResponse::json(200, MESSAGE).header("x-custom", "first"),
+    );
+    discord.respond(
+        Method::Get,
+        "/channels/{channel_id}/messages",
+        MockResponse::json(200, format!("[{MESSAGE}]")).header("x-custom", "second"),
+    );
+    let http = client(&discord);
+
+    // A plain request.
+    let response = http
+        .create_message(channel(), MessageCreateRequest::new().content("hi"))
+        .with_headers()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()["x-custom"], "first");
+    assert_eq!(&*response.body().content, "hi");
+
+    // A request builder with optional parameters.
+    let (status, headers, messages) = http
+        .list_messages(channel())
+        .limit(1)
+        .with_headers()
+        .await
+        .unwrap()
+        .into_parts();
+    assert_eq!(status, 200);
+    assert_eq!(headers["x-custom"], "second");
+    assert_eq!(messages.len(), 1);
+}

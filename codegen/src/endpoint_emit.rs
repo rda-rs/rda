@@ -346,6 +346,12 @@ fn endpoint(
                 self.0 = self.0.priority(priority);
                 self
             }
+
+            /// Also returns the HTTP status and response headers (see
+            /// [`Request::with_headers`](crate::request::Request::with_headers)).
+            pub fn with_headers(self) -> crate::request::Request<'a, crate::client::Response<#output>> {
+                self.0.with_headers()
+            }
         }
 
         impl<'a> std::future::IntoFuture for #builder<'a> {
