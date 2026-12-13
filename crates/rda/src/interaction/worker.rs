@@ -25,6 +25,7 @@ use super::command::{Defer, ResponseSettings};
 use super::ctx::{State, States};
 use super::responder::{InteractionKind, InteractionTarget, Responder};
 use super::view::Views;
+use crate::skew::ClockSkewTracker;
 use crate::unwind::CatchUnwind;
 
 /// The default limit of interaction handlers running at once. Interactions
@@ -200,6 +201,13 @@ pub struct WorkerConfig {
     /// without clicks. Set it to share one store between workers or to
     /// choose another timeout.
     pub views: Option<Views>,
+    /// The clock skew estimate. The worker records every interaction's
+    /// creation time in it and, while it is valid, defers interactions
+    /// that were already old on arrival earlier than 2.5 s after receipt.
+    /// Default none: the worker then keeps an estimate of its own, fed
+    /// only by interactions. A [`Client`](crate::client::Client) passes
+    /// its own, which `MESSAGE_CREATE` events feed too.
+    pub clock_skew: Option<ClockSkewTracker>,
 }
 
 impl Default for WorkerConfig {
@@ -211,6 +219,7 @@ impl Default for WorkerConfig {
             ephemeral_defer: false,
             waiters: None,
             views: None,
+            clock_skew: None,
         }
     }
 }
@@ -277,6 +286,9 @@ impl InteractionWorker {
         tracker: TaskTracker,
         mut config: WorkerConfig,
     ) -> Self {
+        if config.clock_skew.is_none() {
+            config.clock_skew = Some(ClockSkewTracker::new(Arc::clone(&clock)));
+        }
         if config.views.is_none() {
             config.views = Some(Views::new(
                 Arc::clone(&clock),
@@ -364,6 +376,14 @@ impl InteractionWorker {
         };
         let mut target =
             InteractionTarget::new(core.id, core.application_id, token, kind, received_at);
+        if let Some(skew) = &inner.config.clock_skew {
+            // The interaction ID's time is when Discord created it.
+            let created_at = core.id.created_at();
+            skew.record(shard, received_at, created_at);
+            if let Some(age) = skew.age_at_receipt(received_at, created_at) {
+                target = target.age_at_receipt(age);
+            }
+        }
         if let Some(message) = core.message_id {
             target = target.source_message(message);
         }
