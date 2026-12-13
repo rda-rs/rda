@@ -274,7 +274,7 @@ impl ClientBuilder {
         self
     }
 
-    /// Uses `locales` for translations (see [`i18n`](crate::i18n)):
+    /// Uses `locales` for translations (see [`i18n`](mod@crate::i18n)):
     /// [`build`](Self::build) fills in every command's names, descriptions
     /// and choice names from the `cmd-...` keys, and handlers translate
     /// messages with [`Ctx::t`](crate::interaction::ctx::Ctx::t).

@@ -8,6 +8,7 @@ mod choice;
 mod command;
 mod component;
 mod group;
+mod i18n;
 mod modal;
 mod settings;
 
@@ -77,4 +78,11 @@ pub fn modal(
 #[proc_macro_derive(Modal, attributes(modal, input))]
 pub fn derive_modal(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
     modal::expand(input.into()).into()
+}
+
+/// Generates typed translation keys from a folder of Fluent files; see
+/// `rda::i18n!` for the documentation.
+#[proc_macro]
+pub fn i18n(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    i18n::expand(input.into()).into()
 }

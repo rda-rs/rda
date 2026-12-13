@@ -349,12 +349,16 @@ cmd-roll-opt-sides-desc = Anzahl der Seiten
 rolled = { $user } hat eine { $number } geworfen.
 ```
 
+`rda::i18n!` reads the folder at compile time and generates a `msg`
+module: one struct per message, with one field per `$variable`, and
+`msg::locales()`, which builds every file into the binary.
+
 ```rust,ignore
-use rda::i18n::Locales;
+rda::i18n!("locales");
 
 let client = Client::builder(token)
     .commands(roll)
-    .locales(Locales::from_dir("locales", "en-US")?)
+    .locales(msg::locales()?)
     .build()?;
 ```
 
@@ -366,21 +370,26 @@ let client = Client::builder(token)
   fine; translations set in code win. `build()` checks translated names
   against Discord's rules, so a capital letter in a translated name is
   caught before the bot starts.
-- **Replies** use `ctx.t(key, args)`, which picks the user's language,
-  falls back to `es-ES` for `es-419` and then to the default locale, and
-  returns the key itself when nothing matches, so a gap shows in the
-  reply:
+- **Replies** use `ctx.t(msg::Key { .. })`. A misspelled key or a missing
+  argument does not compile:
 
   ```rust,ignore
-  ctx.reply(ctx.t("rolled", &[("user", name.into()), ("number", n.into())]))
-      .await?;
+  ctx.reply(ctx.t(msg::Rolled { user: &name, number: 4 })).await?;
   ```
 
-  `ctx.locale()` is the user's language and `ctx.guild_locale()` the
-  server's, for messages everyone in a channel reads.
+  It picks the user's language, falls back to `es-ES` for `es-419` and
+  then to the default locale, and returns the key itself when nothing
+  matches, so a gap shows in the reply. `ctx.t_key("rolled", &[..])`
+  takes a key known only at run time. `ctx.locale()` is the user's
+  language and `ctx.guild_locale()` the server's, for messages everyone in
+  a channel reads.
 
-To build the files into the binary instead of shipping the folder, use
-`Locales::new("en-US")?.add("de", include_str!("../locales/de/main.ftl"))?`.
+Every key must exist in the default locale (`en-US`, or
+`i18n!("locales", default = "en-GB")`); a key only some translation has is
+a compile error. Cargo rebuilds when a file changes; after adding a new
+file, touch the source file that calls `i18n!`. To read the folder at
+start-up instead, use `Locales::from_dir("locales", "en-US")?` with
+`ctx.t_key`.
 
 ## Autocomplete
 

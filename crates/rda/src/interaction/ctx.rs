@@ -205,24 +205,41 @@ impl Ctx {
         self.interaction.payload.get("guild_locale")?.as_str()
     }
 
-    /// The message `key` from the client's translations
+    /// The typed `message` from the client's translations
     /// ([`ClientBuilder::locales`](crate::client::ClientBuilder::locales))
-    /// in the user's language, with `args` filled in. Falls back to the
-    /// default locale; returns `key` itself when no translation has it or
-    /// the client has no translations, so a gap shows up in the reply.
+    /// in the user's language. The structs come from
+    /// [`i18n!`](crate::i18n!), so a misspelled key or a missing argument
+    /// does not compile. Falls back to the default locale; returns the key
+    /// itself when no translation has it or the client has no
+    /// translations, so a gap shows up in the reply.
+    ///
+    /// # Examples
+    ///
+    /// ```ignore
+    /// rda::i18n!("locales"); // rolled = { $user } rolled a { $number }.
+    ///
+    /// let name = ctx.user_id().mention().to_string();
+    /// ctx.reply(ctx.t(msg::Rolled { user: &name, number })).await?;
+    /// ```
+    #[cfg(feature = "i18n")]
+    pub fn t<M: crate::i18n::Message>(&self, message: M) -> String {
+        self.t_key(M::KEY, &message.args())
+    }
+
+    /// The message `key` in the user's language, with `args` filled in:
+    /// [`t`](Self::t) for keys only known at run time.
     ///
     /// # Examples
     ///
     /// ```no_run
     /// # async fn run(ctx: rda::interaction::ctx::Ctx, number: i64) -> rda::error::Result<()> {
-    /// // rolled = { $user } rolled a { $number }.
     /// let name = ctx.user_id().mention().to_string();
-    /// ctx.reply(ctx.t("rolled", &[("user", name.into()), ("number", number.into())]))
+    /// ctx.reply(ctx.t_key("rolled", &[("user", name.into()), ("number", number.into())]))
     ///     .await?;
     /// # Ok(()) }
     /// ```
     #[cfg(feature = "i18n")]
-    pub fn t(&self, key: &str, args: &[(&str, crate::i18n::Arg<'_>)]) -> String {
+    pub fn t_key(&self, key: &str, args: &[(&str, crate::i18n::Arg<'_>)]) -> String {
         match self.state::<crate::i18n::Locales>() {
             Ok(locales) => locales.message(self.locale(), key, args),
             Err(_) => key.to_owned(),

@@ -6,29 +6,20 @@ use rda::interaction::ctx::Ctx;
 use rda_model::secret::Token;
 use rda_test::bot::TestBot;
 
-const EN: &str = "rolled = { $user } rolled { $number }.";
-const DE: &str = "cmd-roll-name = wuerfeln
-cmd-roll-desc = Wirf einen Wuerfel
-cmd-roll-opt-sides-desc = Anzahl der Seiten
-rolled = { $user } hat { $number } geworfen.";
+rda::i18n!("tests/locales");
 
 fn locales() -> Locales {
-    Locales::new("en-US")
-        .unwrap()
-        .add("en-US", EN)
-        .unwrap()
-        .add("de", DE)
-        .unwrap()
+    msg::locales().unwrap()
 }
 
 /// Rolls a die
 #[rda::command]
 async fn roll(ctx: Ctx, #[option(desc = "Number of sides")] sides: Option<i64>) -> rda::Result {
     let number = sides.unwrap_or(6);
-    ctx.reply(ctx.t(
-        "rolled",
-        &[("user", "Ana".into()), ("number", number.into())],
-    ))
+    ctx.reply(ctx.t(msg::Rolled {
+        user: "Ana",
+        number,
+    }))
     .await?;
     Ok(())
 }
@@ -86,4 +77,19 @@ async fn replies_follow_the_user_language() {
         other.reply().unwrap().content(),
         Some("\u{2068}Ana\u{2069} rolled \u{2068}6\u{2069}.")
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn run_time_keys_and_unit_messages_work_too() {
+    /// Greets
+    #[rda::command]
+    async fn greet(ctx: Ctx) -> rda::Result {
+        let typed = ctx.t(msg::Hello);
+        assert_eq!(typed, ctx.t_key("hello", &[]));
+        ctx.reply(typed).await?;
+        Ok(())
+    }
+    let bot = TestBot::new(|router| router.state(locales()).register(greet));
+    let outcome = bot.slash("greet").locale("de").send().await;
+    assert_eq!(outcome.reply().unwrap().content(), Some("Hello!"));
 }

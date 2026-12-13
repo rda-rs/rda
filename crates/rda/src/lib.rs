@@ -299,6 +299,47 @@ pub use rda_macros::component;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use rda_macros::group;
 
+/// Generates typed translation keys from a folder of Fluent files.
+///
+/// `i18n!("locales")` reads `locales/<discord-locale>/*.ftl` (relative to
+/// the crate's `Cargo.toml`) at compile time and expands to a `msg`
+/// module with:
+///
+/// - one struct per message, named after its key (`ticket-created` →
+///   `msg::TicketCreated`), with one public field per `$variable`
+///   (`$user-name` → `user_name`). Fields take any
+///   [`ToArg`](crate::i18n::ToArg) value: `&str`, `String` or a number.
+///   A message without variables is a unit struct.
+/// - `msg::locales()`, every file built into the binary as
+///   [`Locales`](crate::i18n::Locales), ready for
+///   [`ClientBuilder::locales`](crate::client::ClientBuilder::locales).
+///
+/// ```ignore
+/// rda::i18n!("locales");
+///
+/// async fn roll(ctx: Ctx) -> rda::Result {
+///     ctx.reply(ctx.t(msg::Rolled { user: "Ana", number: 4 })).await?;
+///     Ok(())
+/// }
+/// ```
+///
+/// The fields of a message are the variables any locale uses for it.
+/// Keys starting with `cmd-` are command translations and get no struct.
+///
+/// Compile errors: a folder not named after a Discord locale, no folder
+/// for the default locale, a key translated in some locale but missing
+/// from the default one, two keys or variables that become the same Rust
+/// name, and a path outside the crate. Fluent syntax errors are reported
+/// by `msg::locales()` at start-up.
+///
+/// Settings: `default = "en-GB"` picks the default locale (`en-US`
+/// otherwise); `crate = path` names the `rda` crate when it is renamed.
+///
+/// Cargo rebuilds when an existing file changes; after adding a new file
+/// or folder, touch the file that invokes the macro.
+#[cfg(feature = "i18n")]
+pub use rda_macros::i18n;
+
 /// Makes a struct with named fields a group of options
 /// ([`Args`](crate::interaction::command::Args)); as a command parameter
 /// its fields are flattened into the command's options.
