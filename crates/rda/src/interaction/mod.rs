@@ -6,6 +6,7 @@
 //! that state, so handler code can always call `reply` without tracking
 //! whether the interaction was deferred.
 
+pub mod autocomplete;
 pub mod collect;
 pub mod command;
 mod responder;

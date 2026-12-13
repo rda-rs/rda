@@ -29,6 +29,7 @@ rda-store = { workspace = true }
 tokio = { workspace = true, optional = true, features = ["macros", "rt", "sync"] }
 
 [dev-dependencies]
+serde_json = { workspace = true }
 bytes = { workspace = true }
 rda-test = { path = "../rda-test" }
 rda-rt = { workspace = true, features = ["test-util"] }

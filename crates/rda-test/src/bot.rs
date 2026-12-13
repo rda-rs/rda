@@ -159,6 +159,16 @@ impl TestBot {
         )
     }
 
+    /// Starts an autocomplete request for the slash command `name`; set
+    /// the option being typed with [`focused`](Invocation::focused).
+    pub fn autocomplete(&self, name: &str) -> Invocation<'_> {
+        Invocation::new(
+            self,
+            4,
+            json!({"id": "4", "name": name, "type": 1, "options": []}),
+        )
+    }
+
     /// Starts a click on the component with `custom_id` on message
     /// `message`.
     pub fn click(&self, custom_id: &str, message: u64) -> Invocation<'_> {
@@ -241,6 +251,15 @@ impl<'a> Invocation<'a> {
         self
     }
 
+    /// Marks option `name` as the one being typed, with `typed` so far (an
+    /// autocomplete request).
+    pub fn focused(mut self, name: &str, typed: &str) -> Self {
+        if let Some(Value::Array(options)) = self.payload["data"].get_mut("options") {
+            options.push(json!({"name": name, "type": 3, "value": typed, "focused": true}));
+        }
+        self
+    }
+
     /// Sends it as user `user`.
     pub fn user(mut self, user: u64) -> Self {
         self.payload["user"]["id"] = Value::from(user.to_string());
@@ -295,6 +314,28 @@ impl TestOutcome {
         self.responses
             .iter()
             .any(|response| matches!(response.callback_type(), Some(5 | 6)))
+    }
+
+    /// The autocomplete suggestions sent, as `(name, value)`.
+    pub fn suggestions(&self) -> Vec<(String, Value)> {
+        let Some(response) = self
+            .responses
+            .iter()
+            .find(|response| response.callback_type() == Some(8))
+        else {
+            return Vec::new();
+        };
+        let choices = response.body["data"]["choices"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        choices
+            .into_iter()
+            .map(|choice| {
+                let name = choice["name"].as_str().unwrap_or_default().to_owned();
+                (name, choice["value"].clone())
+            })
+            .collect()
     }
 
     /// The modal shown, if any (its `data` object).

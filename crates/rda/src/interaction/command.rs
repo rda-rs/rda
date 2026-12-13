@@ -46,6 +46,26 @@ pub trait Command: Send + Sync + 'static {
 
     /// Handles one use of the command.
     fn call(&self, interaction: Interaction) -> BoxFuture<'static, Result>;
+
+    /// Answers an autocomplete request for one of the command's options
+    /// (see [`autocomplete`](super::autocomplete)). The default answers
+    /// with no suggestions.
+    fn autocomplete(&self, interaction: Interaction) -> BoxFuture<'static, Result> {
+        Box::pin(async move {
+            super::autocomplete::suggest(&interaction.responder, Vec::<String>::new()).await?;
+            Ok(())
+        })
+    }
+}
+
+/// The option being typed in an autocomplete request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Focused {
+    /// The option's name.
+    pub name: String,
+    /// What the user typed so far, as text. For number options it can be
+    /// incomplete (`""`, `"-"`, `"1e"`), so parse it leniently.
+    pub raw: String,
 }
 
 /// A type a slash command option can be read as.
@@ -272,6 +292,32 @@ impl<'a> Options<'a> {
             .iter()
             .find(|option| option.get("name").and_then(RawValue::as_str) == Some(name))?
             .get("value")
+    }
+
+    /// The option being typed, in an autocomplete request.
+    pub fn focused(&self) -> Option<Focused> {
+        let option = self
+            .options
+            .iter()
+            .find(|option| matches!(option.get("focused"), Some(RawValue::Bool(true))))?;
+        let raw = match option.get("value") {
+            Some(RawValue::String(text)) => text.to_string(),
+            Some(RawValue::Int(number)) => number.to_string(),
+            Some(RawValue::Float(number)) => number.to_string(),
+            _ => String::new(),
+        };
+        Some(Focused {
+            name: option.get("name")?.as_str()?.to_owned(),
+            raw,
+        })
+    }
+
+    /// Option `name` as a `T` if it is given and valid, `None` otherwise.
+    /// Never fails: in an autocomplete request the other options may be
+    /// half-typed.
+    pub fn partial<T: SlashOption>(&self, name: &str) -> Option<T> {
+        self.raw(name)
+            .and_then(|value| T::from_value(Some(value)).ok())
     }
 
     /// Option `name` as a `T`; use `Option<T>` for an optional option.

@@ -60,7 +60,10 @@ pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
 /// `user_menu = ".."` and `message_menu = ".."` (context-menu entries, which
 /// take no options), `guild_only`, `nsfw`, `crate = path`. Option keys
 /// (`#[option(..)]`): `name`, `desc` (default: the parameter name), `min`,
-/// `max`, `min_length`, `max_length`. Names, descriptions, option counts and
+/// `max`, `min_length`, `max_length`, and `autocomplete = path` naming an
+/// `async fn(&Interaction, String) -> impl IntoSuggestions` that gets what
+/// the user typed so far (see
+/// [`autocomplete`](crate::interaction::autocomplete)). Names, descriptions, option counts and
 /// option order are checked at compile time.
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use rda_macros::command;
@@ -101,6 +104,7 @@ pub mod __private {
     pub use rda_model::raw::RawValue;
 
     pub use crate::interaction::Interaction;
+    pub use crate::interaction::autocomplete::{IntoSuggestions, Suggestion, suggest};
     pub use crate::interaction::command::{Command, OptionError, Options, SlashOption};
     pub use crate::{Error, Result};
 }

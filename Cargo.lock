@@ -1059,6 +1059,7 @@ dependencies = [
  "rda-rt",
  "rda-store",
  "rda-test",
+ "serde_json",
  "tokio",
 ]
 

@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: autocomplete. `#[option(autocomplete = city_names)]` names an
+  `async fn(&Interaction, String) -> impl IntoSuggestions` that gets what
+  the user typed; the router answers autocomplete requests of registered
+  commands with its suggestions (at most 25, names cut to 100
+  characters). New `interaction::autocomplete` (`Suggestion`,
+  `IntoSuggestions`, `suggest`), `Options::focused` and `Options::partial`
+  (lenient reads of half-typed sibling options), and
+  `Command::autocomplete`, which defaults to no suggestions.
+- `rda-test`: `TestBot::autocomplete`, `Invocation::focused` and
+  `TestOutcome::suggestions`.
+
 - `rda`: `#[derive(rda::Choice)]` for fieldless enums: a string option
   with one predefined choice per variant. The display name is the variant
   name or `#[choice(name = "..")]`; the value is a stable snake_case

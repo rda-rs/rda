@@ -137,3 +137,70 @@ async fn choice_enums_register_choices_and_parse_values() {
             .starts_with("Something went wrong")
     );
 }
+
+const CITIES: [&str; 4] = ["Paris", "Parma", "Berlin", "Porto"];
+
+async fn city_names(interaction: &Interaction, typed: String) -> Vec<String> {
+    let country: Option<String> =
+        rda::interaction::command::Options::of(interaction).partial("country");
+    CITIES
+        .iter()
+        .filter(|city| city.to_lowercase().starts_with(&typed.to_lowercase()))
+        .filter(|city| country.as_deref() != Some("de") || **city == "Berlin")
+        .map(|city| (*city).to_owned())
+        .collect()
+}
+
+/// Shows the weather
+#[rda::command]
+async fn weather(
+    interaction: Interaction,
+    #[option(desc = "City", autocomplete = city_names)] city: String,
+    #[option(desc = "Country code")] country: Option<String>,
+) -> rda::Result {
+    let _ = country;
+    interaction
+        .responder
+        .reply(Reply::new().content(format!("Sunny in {city}")))
+        .await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn autocomplete_suggests_and_the_command_still_runs() {
+    let json = weather.spec().normalized().to_json();
+    assert!(json.contains(r#""autocomplete":true"#), "{json}");
+
+    let bot = TestBot::new(|router| router.register(weather).register(roll));
+    let out = bot
+        .autocomplete("weather")
+        .focused("city", "pa")
+        .send()
+        .await;
+    let names: Vec<_> = out
+        .suggestions()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(names, ["Paris", "Parma"]);
+
+    let out = bot
+        .autocomplete("weather")
+        .option("country", "de")
+        .focused("city", "")
+        .send()
+        .await;
+    assert_eq!(
+        out.suggestions().len(),
+        1,
+        "sibling options narrow the list"
+    );
+
+    // A command without completers answers with no suggestions.
+    let out = bot.autocomplete("roll").focused("sides", "1").send().await;
+    assert_eq!(out.responses().len(), 1);
+    assert!(out.suggestions().is_empty());
+
+    let out = bot.slash("weather").option("city", "Paris").send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Sunny in Paris"));
+}

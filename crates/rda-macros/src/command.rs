@@ -42,6 +42,7 @@ struct OptionParam {
     max: Option<Expr>,
     min_length: Option<Expr>,
     max_length: Option<Expr>,
+    autocomplete: Option<Path>,
     optional: bool,
     span: Span,
 }
@@ -160,6 +161,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             max: None,
             min_length: None,
             max_length: None,
+            autocomplete: None,
             span: param.span(),
         };
         param.attrs.retain(|attr| {
@@ -258,7 +260,42 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             let (min, max) = (length(&option.min_length), length(&option.max_length));
             spec = quote!(#spec.length_range(#min, #max));
         }
+        if option.autocomplete.is_some() {
+            spec = quote!(#spec.autocomplete());
+        }
         quote!(.option(#spec))
+    });
+    // Autocomplete: dispatch on the focused option's name.
+    let completers: Vec<_> = options
+        .iter()
+        .filter_map(|option| Some((&option.name, option.autocomplete.as_ref()?)))
+        .collect();
+    let autocomplete = (!completers.is_empty()).then(|| {
+        let arms = completers.iter().map(|(name, function)| {
+            quote! {
+                ::core::option::Option::Some(focused) if focused.name == #name => {
+                    #krate::__private::IntoSuggestions::into_suggestions(
+                        #function(&interaction, focused.raw).await,
+                    )
+                }
+            }
+        });
+        quote! {
+            fn autocomplete(
+                &self,
+                interaction: #krate::__private::Interaction,
+            ) -> #krate::__private::BoxFuture<'static, #krate::__private::Result> {
+                ::std::boxed::Box::pin(async move {
+                    let focused = #krate::__private::Options::of(&interaction).focused();
+                    let suggestions: ::std::vec::Vec<#krate::__private::Suggestion> = match focused {
+                        #(#arms)*
+                        _ => ::std::vec::Vec::new(),
+                    };
+                    #krate::__private::suggest(&interaction.responder, suggestions).await?;
+                    ::core::result::Result::Ok(())
+                })
+            }
+        }
     });
     let guild_only = args
         .guild_only
@@ -320,6 +357,8 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
                     result.map_err(::core::convert::Into::<#krate::__private::Error>::into)
                 })
             }
+
+            #autocomplete
         }
     }
 }
@@ -352,10 +391,11 @@ fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> syn::Result<
             "max" => option.max = Some(meta.value()?.parse()?),
             "min_length" => option.min_length = Some(meta.value()?.parse()?),
             "max_length" => option.max_length = Some(meta.value()?.parse()?),
+            "autocomplete" => option.autocomplete = Some(meta.value()?.parse()?),
             _ => {
                 return Err(meta.error(
-                    "unknown `#[option]` key; expected name, desc, min, max, min_length or \
-                     max_length",
+                    "unknown `#[option]` key; expected name, desc, min, max, min_length, \
+                     max_length or autocomplete",
                 ));
             }
         }

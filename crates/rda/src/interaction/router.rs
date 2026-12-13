@@ -221,13 +221,19 @@ impl Router {
         }
     }
 
-    /// Registers `command`: routes its uses to it and adds its definition
-    /// to [`specs`](Self::specs), for command sync.
+    /// Registers `command`: routes its uses and its autocomplete requests
+    /// to it and adds its definition to [`specs`](Self::specs), for command
+    /// sync.
     pub fn register(mut self, command: impl Command) -> Self {
         let spec = command.spec();
         let name = spec.name().to_owned();
         self.specs.push(spec);
         let command = Arc::new(command);
+        let for_autocomplete = Arc::clone(&command);
+        self.autocomplete.insert(
+            name.clone(),
+            route(move |interaction: Interaction| for_autocomplete.autocomplete(interaction)),
+        );
         self.commands.insert(
             name,
             route(move |interaction: Interaction| command.call(interaction)),
