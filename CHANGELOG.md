@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_http::oauth::AuthorizationUrl`: builds OAuth2 authorization URLs,
+  such as bot invite links (`AuthorizationUrl::bot(app).permissions(..)
+  .guild(..)`) and the first step of the authorization code grant
+  (`AuthorizationUrl::code(app).scopes(..).redirect_uri(..).state(..)`),
+  with `prompt`, `integration_type` and a PKCE code challenge. `build`
+  rejects combinations Discord does not accept, such as `permissions`
+  without the `bot` scope, with an `AuthorizationUrlError` that says how
+  to fix them.
+
 - `rda::i18n!("locales")`: typed translation keys generated from the
   Fluent files at compile time, used as `ctx.t(msg::Rolled { user,
   number })`; `msg::locales()` builds the files into the binary. A key
