@@ -153,6 +153,9 @@ impl Ctx {
     }
 
     /// The REST client, for Discord calls the context has no helper for.
+    /// Messages sent with it directly do not pass the outgoing middleware;
+    /// pass the context to the message helpers instead
+    /// (`channel.send(&ctx, ..)`, see [`ext`](crate::ext)).
     pub fn http(&self) -> &rda_http::client::Http {
         self.interaction.responder.http()
     }

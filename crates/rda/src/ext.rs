@@ -5,6 +5,16 @@
 //!
 //! The first argument is anything that can reach Discord ([`AsHttp`]): a
 //! handler context or the [`Http`] client itself.
+//!
+//! # Outgoing middleware
+//!
+//! Messages sent or edited through a handler context pass the client's
+//! [outgoing middleware](crate::middleware::point::Outgoing) first, like
+//! interaction replies: a middleware can change them or stop them, and
+//! the helper then fails with the middleware's error. Through the [`Http`]
+//! client they do not: `Http` is the transport layer, usable without a
+//! client, so it knows no client's middleware. Pass the context, not
+//! `ctx.http()`, to keep the middleware in the path.
 
 use std::fmt;
 use std::future::IntoFuture;
@@ -26,12 +36,29 @@ use crate::interaction::autocomplete::AutocompleteCtx;
 use crate::interaction::component::ComponentCtx;
 use crate::interaction::ctx::Ctx;
 use crate::interaction::modal::ModalCtx;
+use crate::middleware::{Chain, OutgoingKind, point};
 
 /// Something that can reach Discord: a handler context or the [`Http`]
 /// client.
+///
+/// Implement it for a type of your own that wraps a context, forwarding
+/// both methods to the context, so that messages sent through your type
+/// still pass the client's outgoing middleware.
 pub trait AsHttp {
     /// The REST client.
     fn as_http(&self) -> &Http;
+
+    /// The client's [outgoing middleware](crate::middleware::point::Outgoing),
+    /// which messages sent or edited through this value pass before they
+    /// are sent; `None` when there are none to run.
+    ///
+    /// The handler contexts return their client's. The default, which
+    /// [`Http`] keeps, is `None`: the REST client belongs to the transport
+    /// layer and knows no client's middleware (see the
+    /// [module docs](self)).
+    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
+        None
+    }
 }
 
 impl AsHttp for Http {
@@ -44,11 +71,19 @@ impl AsHttp for Ctx {
     fn as_http(&self) -> &Http {
         self.http()
     }
+
+    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
+        self.interaction().responder.outgoing_chain()
+    }
 }
 
 impl AsHttp for ComponentCtx {
     fn as_http(&self) -> &Http {
         self.http()
+    }
+
+    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
+        self.interaction().responder.outgoing_chain()
     }
 }
 
@@ -56,17 +91,48 @@ impl AsHttp for ModalCtx {
     fn as_http(&self) -> &Http {
         self.http()
     }
+
+    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
+        self.interaction().responder.outgoing_chain()
+    }
 }
 
 impl AsHttp for AutocompleteCtx {
     fn as_http(&self) -> &Http {
         self.interaction().responder.http()
     }
+
+    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
+        self.interaction().responder.outgoing_chain()
+    }
 }
 
 impl AsHttp for EventCtx {
     fn as_http(&self) -> &Http {
         self.http()
+    }
+
+    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
+        self.outgoing()
+    }
+}
+
+/// The outgoing middleware of `via`, owned, for a helper's future.
+fn outgoing_of(via: &impl AsHttp) -> Option<Chain<point::Outgoing>> {
+    via.outgoing_middleware()
+        .filter(|chain| !chain.is_empty())
+        .cloned()
+}
+
+/// `reply` as the outgoing middleware in `chain` leave it.
+pub(crate) async fn run_outgoing(
+    chain: Option<&Chain<point::Outgoing>>,
+    kind: OutgoingKind,
+    reply: Reply,
+) -> Result<Reply> {
+    match chain {
+        Some(chain) => chain.transform(kind, reply).await,
+        None => Ok(reply),
     }
 }
 
@@ -75,6 +141,10 @@ pub trait ChannelIdExt {
     /// Sends a new message to the channel. Like every outgoing message it
     /// pings nobody unless the [`Reply`] says so. Await it for the sent
     /// message.
+    ///
+    /// Sent through a context, the message passes the client's outgoing
+    /// middleware first (as [`OutgoingKind::ChannelMessage`]); see the
+    /// [module docs](self).
     fn send(self, via: &impl AsHttp, reply: impl Into<Reply>) -> SendMessage;
 
     /// Deletes `messages` from the channel, with as few requests as
@@ -105,6 +175,7 @@ impl ChannelIdExt for ChannelId {
     fn send(self, via: &impl AsHttp, reply: impl Into<Reply>) -> SendMessage {
         SendMessage {
             http: via.as_http().clone(),
+            outgoing: outgoing_of(via),
             to: To::Channel(self),
             reply: reply.into(),
         }
@@ -139,6 +210,10 @@ pub trait UserIdExt {
     /// Fails when the user does not accept DMs from the bot (Discord's
     /// error 50007), which is common: handle that error rather than
     /// relying on DMs.
+    ///
+    /// Sent through a context, the message passes the client's outgoing
+    /// middleware first (as [`OutgoingKind::ChannelMessage`]), before the
+    /// DM channel is opened; see the [module docs](self).
     fn send(self, via: &impl AsHttp, reply: impl Into<Reply>) -> SendMessage;
 }
 
@@ -146,6 +221,7 @@ impl UserIdExt for UserId {
     fn send(self, via: &impl AsHttp, reply: impl Into<Reply>) -> SendMessage {
         SendMessage {
             http: via.as_http().clone(),
+            outgoing: outgoing_of(via),
             to: To::User(self),
             reply: reply.into(),
         }
@@ -163,6 +239,7 @@ enum To {
 #[must_use = "a message is sent only when it is awaited"]
 pub struct SendMessage {
     http: Http,
+    outgoing: Option<Chain<point::Outgoing>>,
     to: To,
     reply: Reply,
 }
@@ -184,10 +261,20 @@ impl IntoFuture for SendMessage {
     ///
     /// # Errors
     ///
-    /// When Discord rejects it: missing permissions in the channel, or a
-    /// user who does not accept DMs.
+    /// The middleware's error when an outgoing middleware stopped the
+    /// message (nothing is sent then); a validation error when the message
+    /// breaks one of Discord's limits; otherwise when Discord rejects it:
+    /// missing permissions in the channel, or a user who does not accept
+    /// DMs.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
+            let mut reply = run_outgoing(
+                self.outgoing.as_ref(),
+                OutgoingKind::ChannelMessage,
+                self.reply,
+            )
+            .await?;
+            reply.validate()?;
             let channel = match self.to {
                 To::Channel(channel) => channel,
                 To::User(user) => {
@@ -202,8 +289,6 @@ impl IntoFuture for SendMessage {
                     }
                 }
             };
-            let mut reply = self.reply;
-            reply.validate()?;
             let files = reply.take_files();
             let body = reply.into_message(None, false);
             Ok(self
@@ -221,9 +306,16 @@ pub trait MessageExt {
     /// only its own messages. Files in `reply` replace the message's
     /// attachments; without files they are kept.
     ///
+    /// Through a context, the edit passes the client's outgoing middleware
+    /// first (as [`OutgoingKind::MessageEdit`]); see the
+    /// [module docs](self).
+    ///
     /// # Errors
     ///
-    /// When Discord rejects the edit, for example on another user's message.
+    /// The middleware's error when an outgoing middleware stopped the edit
+    /// (nothing is sent then); a validation error when the message breaks
+    /// one of Discord's limits; otherwise when Discord rejects the edit,
+    /// for example on another user's message.
     fn edit(
         &self,
         via: &impl AsHttp,
@@ -301,6 +393,9 @@ pub trait MessageExt {
     /// call or activity), and the bot needs the View Channel permission in
     /// the original's channel as well as permission to send in `to`.
     ///
+    /// A forward carries no [`Reply`] of its own, so it does not pass the
+    /// outgoing middleware.
+    ///
     /// # Errors
     ///
     /// A [user error](crate::Error::is_user) when the bot cannot read the
@@ -323,6 +418,9 @@ pub trait MessageExt {
     /// Hides (`true`) or shows again (`false`) the link previews of the
     /// message. On another user's message this needs the Manage Messages
     /// permission. Returns the edited message.
+    ///
+    /// Only a flag changes, not the message's content, so the edit does not
+    /// pass the outgoing middleware.
     ///
     /// # Errors
     ///
@@ -348,6 +446,7 @@ impl MessageExt for Message {
     ) -> BoxFuture<'static, Result<Message>> {
         edit_message(
             via.as_http().clone(),
+            outgoing_of(via),
             self.channel_id,
             self.id,
             reply.into(),
@@ -455,14 +554,15 @@ fn forward_body(channel: ChannelId, message: MessageId) -> MessageCreateRequest 
     MessageCreateRequest::new().message_reference(reference)
 }
 
-pub(crate) fn edit_message(
+fn edit_message(
     http: Http,
+    outgoing: Option<Chain<point::Outgoing>>,
     channel: ChannelId,
     message: MessageId,
     reply: Reply,
 ) -> BoxFuture<'static, Result<Message>> {
     Box::pin(async move {
-        let mut reply = reply;
+        let mut reply = run_outgoing(outgoing.as_ref(), OutgoingKind::MessageEdit, reply).await?;
         reply.validate()?;
         let files = reply.take_files();
         Ok(http

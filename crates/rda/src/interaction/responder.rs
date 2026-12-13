@@ -22,8 +22,7 @@ use rda_model::message::Message;
 use rda_rt::tokio::TaskTracker;
 use tokio::sync::{Mutex, OwnedMutexGuard, oneshot};
 
-use crate::middleware::{Chain, point};
-use crate::unwind::CatchUnwind;
+use crate::middleware::{Chain, OutgoingKind, point};
 
 // discord: developers/interactions/receiving-and-responding.mdx, "Responding
 // to an Interaction": the initial response is due within 3 s of receipt and
@@ -346,20 +345,23 @@ impl Responder {
         let _ = self.inner.outgoing.set(chain);
     }
 
-    /// `reply` as the outgoing middleware leave it. Runs before the state
-    /// is locked: no lock is held while user code runs.
-    async fn outgoing(&self, reply: Reply) -> Result<Reply, ResponseError> {
+    /// The outgoing middleware its messages pass, if any; the message
+    /// helpers called with an interaction context use it too.
+    pub(crate) fn outgoing_chain(&self) -> Option<&Chain<point::Outgoing>> {
+        self.inner.outgoing.get()
+    }
+
+    /// `reply` as the outgoing middleware leave it, for a send of `kind`.
+    /// Runs before the state is locked: no lock is held while user code
+    /// runs.
+    async fn outgoing(&self, kind: OutgoingKind, reply: Reply) -> Result<Reply, ResponseError> {
         let Some(chain) = self.inner.outgoing.get() else {
             return Ok(reply);
         };
-        let run = chain.run(reply, |reply| Box::pin(async move { Ok(reply) }));
-        match CatchUnwind(run).await {
-            Ok(Ok(reply)) => Ok(reply),
-            Ok(Err(error)) => Err(ResponseError::Rejected(Box::new(error))),
-            Err(()) => Err(ResponseError::Rejected(Box::new(crate::Error::internal(
-                "an outgoing middleware panicked",
-            )))),
-        }
+        chain
+            .transform(kind, reply)
+            .await
+            .map_err(|error| ResponseError::Rejected(Box::new(error)))
     }
 
     fn with_default(&self, reply: Reply) -> Reply {
@@ -391,7 +393,9 @@ impl Responder {
     /// [`ResponseError::Rejected`] when an outgoing middleware stopped the
     /// message, and [`ResponseError::Http`] when a request fails.
     pub async fn reply(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
-        let mut reply = self.outgoing(self.with_default(reply)).await?;
+        let mut reply = self
+            .outgoing(OutgoingKind::InteractionResponse, self.with_default(reply))
+            .await?;
         reply.validate().map_err(ResponseError::Invalid)?;
         let files = reply.take_files();
         let mut state = self.lock().await?;
@@ -440,7 +444,9 @@ impl Responder {
     ///
     /// As for [`reply`](Self::reply).
     pub async fn followup(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
-        let mut reply = self.outgoing(self.with_default(reply)).await?;
+        let mut reply = self
+            .outgoing(OutgoingKind::InteractionResponse, self.with_default(reply))
+            .await?;
         reply.validate().map_err(ResponseError::Invalid)?;
         let files = reply.take_files();
         let mut state = self.lock().await?;
@@ -472,7 +478,9 @@ impl Responder {
     /// source message or after a deferred message response; otherwise as
     /// for [`reply`](Self::reply).
     pub async fn update(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
-        let mut reply = self.outgoing(reply).await?;
+        let mut reply = self
+            .outgoing(OutgoingKind::InteractionUpdate, reply)
+            .await?;
         reply.validate().map_err(ResponseError::Invalid)?;
         let files = reply.take_files();
         let Some(source) = self.inner.target.source_message else {

@@ -1,5 +1,5 @@
 //! Middleware: code that runs around every event, command, component
-//! click or outgoing reply, in one place instead of in each handler.
+//! click or outgoing message, in one place instead of in each handler.
 //!
 //! A middleware gets the input of one call and a [`Next`]. It can look at
 //! the input, do something before, call [`Next::run`] to go on to the next
@@ -26,7 +26,7 @@
 //!         let _ = name;
 //!         result
 //!     }))
-//!     // Changes every interaction reply before it is sent.
+//!     // Changes every message the bot sends before it is sent.
 //!     .middleware(middleware::outgoing(async |reply: rda::builders::Reply, next| {
 //!         next.run(reply.content("Sent by the bot")).await
 //!     }))
@@ -45,7 +45,7 @@
 //! | [`point::Event`] | [`event`] | [`AnyEvent`] and [`EventCtx`] | the handlers of one gateway event |
 //! | [`point::Command`] | [`command`] | [`Ctx`] | a slash or context-menu command |
 //! | [`point::Component`] | [`component`] | [`ComponentCtx`] | a routed component click |
-//! | [`point::Outgoing`] | [`outgoing`] | [`Reply`] | each interaction reply, before it is sent |
+//! | [`point::Outgoing`] | [`outgoing`] | [`Reply`] | each message the bot sends or edits, before it is sent |
 //!
 //! # Order
 //!
@@ -66,8 +66,8 @@
 //!   or the default answer, so a user error such as
 //!   `Err(Error::user("Commands are paused."))` is shown to the user. For
 //!   an event, [`on_event_error`](crate::client::ClientBuilder::on_event_error).
-//!   For an outgoing reply, the reply is not sent and the call that sent
-//!   it fails with the error.
+//!   For an outgoing message, the message is not sent and the call that
+//!   sent it fails with the error.
 //! - `Ok(..)`: the call ends quietly. A command or click that was not
 //!   answered gets the same short note as a handler that returned without
 //!   answering.
@@ -132,31 +132,102 @@ pub mod point {
     #[derive(Debug)]
     pub enum Component {}
 
-    /// Around each interaction reply, before it is checked against
-    /// Discord's limits and sent. Input and output: the
+    /// Around each message the bot sends or edits, before it is checked
+    /// against Discord's limits and sent. Input and output: the
     /// [`Reply`](crate::builders::Reply), so a middleware can change it
-    /// and pass the changed reply on.
+    /// and pass the changed reply on. [`Next::kind`](super::Next::kind)
+    /// tells what kind of send it is ([`OutgoingKind`](super::OutgoingKind)).
     ///
-    /// Covers every message an interaction's
-    /// [`Responder`](crate::interaction::Responder) sends with `reply`,
-    /// `followup` or `update`: what handlers send through their context,
-    /// the default error answers and the automatic notes. Messages sent
-    /// to a channel by ID or as a reply to a gateway message do not pass
-    /// through it.
+    /// Covers:
+    ///
+    /// - every message an interaction's
+    ///   [`Responder`](crate::interaction::Responder) sends with `reply`,
+    ///   `followup` or `update`: what handlers send through their context,
+    ///   the default error answers and the automatic notes;
+    /// - messages sent with the message helpers through a handler context
+    ///   ([`EventCtx`](crate::event::EventCtx),
+    ///   [`Ctx`](crate::interaction::ctx::Ctx) and the other interaction
+    ///   contexts): [`ChannelIdExt::send`](crate::ext::ChannelIdExt::send),
+    ///   [`UserIdExt::send`](crate::ext::UserIdExt::send) and
+    ///   [`MessageExt::edit`](crate::ext::MessageExt::edit);
+    /// - replies to gateway messages with
+    ///   [`MessageCreate::reply`](crate::event::MessageCreate::reply).
+    ///
+    /// It does not see calls made on the [`Http`](rda_http::client::Http)
+    /// client directly (`ctx.http().create_message(..)`), nor helpers
+    /// called with the `Http` client instead of a context
+    /// (`channel.send(&http, ..)`): `Http` is the transport layer, shared
+    /// by every client and usable without one, so it does not know any
+    /// client's middleware. Forwards
+    /// ([`MessageExt::forward`](crate::ext::MessageExt::forward)) and
+    /// [`suppress_embeds`](crate::ext::MessageExt::suppress_embeds) carry
+    /// no [`Reply`](crate::builders::Reply) and do not pass through it
+    /// either.
     #[derive(Debug)]
     pub enum Outgoing {}
 }
 
 mod sealed {
     /// Keeps the set of points closed: only the types in `point` are
-    /// points.
+    /// points. Also names what a chain of the point carries besides its
+    /// input, which [`Next`](super::Next) hands to the middleware.
     #[allow(unreachable_pub)]
-    pub trait Sealed {}
+    pub trait Sealed {
+        /// What every call of the point carries besides the input.
+        type Context: Copy + Send + Sync + 'static;
+    }
 
-    impl Sealed for super::point::Event {}
-    impl Sealed for super::point::Command {}
-    impl Sealed for super::point::Component {}
-    impl Sealed for super::point::Outgoing {}
+    impl Sealed for super::point::Event {
+        type Context = ();
+    }
+    impl Sealed for super::point::Command {
+        type Context = ();
+    }
+    impl Sealed for super::point::Component {
+        type Context = ();
+    }
+    impl Sealed for super::point::Outgoing {
+        type Context = super::OutgoingKind;
+    }
+}
+
+/// What kind of send an [outgoing middleware](point::Outgoing) sees; ask
+/// [`Next::kind`]. New kinds may be added, so match with a `_` arm.
+///
+/// ```
+/// use rda::builders::Reply;
+/// use rda::middleware::{self, OutgoingKind};
+///
+/// // Signs new messages, but leaves edits as they are.
+/// let signed = middleware::outgoing(async |reply: Reply, next| {
+///     let reply = match next.kind() {
+///         OutgoingKind::InteractionUpdate | OutgoingKind::MessageEdit => reply,
+///         _ => reply.content("Sent by the bot"),
+///     };
+///     next.run(reply).await
+/// });
+/// # let _ = signed;
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum OutgoingKind {
+    /// A message answering an interaction:
+    /// [`Responder::reply`](crate::interaction::Responder::reply) or
+    /// [`followup`](crate::interaction::Responder::followup), and so
+    /// every `reply`/`followup` of a context, the default error answers
+    /// and the automatic notes.
+    InteractionResponse,
+    /// A change of the message a component is on:
+    /// [`Responder::update`](crate::interaction::Responder::update).
+    InteractionUpdate,
+    /// A new message in a channel or a DM:
+    /// [`ChannelIdExt::send`](crate::ext::ChannelIdExt::send),
+    /// [`UserIdExt::send`](crate::ext::UserIdExt::send) or
+    /// [`MessageCreate::reply`](crate::event::MessageCreate::reply).
+    ChannelMessage,
+    /// An edit of a message the bot sent:
+    /// [`MessageExt::edit`](crate::ext::MessageExt::edit).
+    MessageEdit,
 }
 
 /// A point a middleware can run at: what goes into the chain and what
@@ -253,6 +324,7 @@ pub struct Next<I: Invocation> {
     layers: Arc<[Layer<I>]>,
     index: usize,
     end: End<I>,
+    context: <I as sealed::Sealed>::Context,
 }
 
 impl<I: Invocation> Next<I> {
@@ -274,6 +346,7 @@ impl<I: Invocation> Next<I> {
                 layers: self.layers,
                 index: self.index + 1,
                 end: self.end,
+                context: self.context,
             },
         )
     }
@@ -281,6 +354,14 @@ impl<I: Invocation> Next<I> {
     /// How many middleware are left before the handler.
     pub fn remaining(&self) -> usize {
         self.layers.len().saturating_sub(self.index)
+    }
+}
+
+impl Next<point::Outgoing> {
+    /// What kind of send the message is: an interaction response, a new
+    /// channel message, an edit (see [`OutgoingKind`]).
+    pub fn kind(&self) -> OutgoingKind {
+        self.context
     }
 }
 
@@ -292,9 +373,26 @@ impl<I: Invocation> fmt::Debug for Next<I> {
     }
 }
 
-/// The registered middleware of one point, in order.
-pub(crate) struct Chain<I: Invocation> {
+/// The registered middleware of one point `I`, in order.
+///
+/// The client builds one chain per point from what was registered with
+/// [`ClientBuilder::middleware`](crate::client::ClientBuilder::middleware).
+/// The type has no public methods: it is public so that a context can
+/// hand the client's outgoing chain to the message helpers through
+/// [`AsHttp::outgoing_middleware`](crate::ext::AsHttp::outgoing_middleware),
+/// also from a type of your own that wraps a context. Cloning is cheap
+/// (the middleware are shared); the default chain is empty.
+pub struct Chain<I: Invocation> {
     layers: Arc<[Layer<I>]>,
+}
+
+impl<I: Invocation> fmt::Debug for Chain<I> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Chain")
+            .field("point", &std::any::type_name::<I>())
+            .field("middleware", &self.layers.len())
+            .finish()
+    }
 }
 
 impl<I: Invocation> Clone for Chain<I> {
@@ -319,9 +417,24 @@ impl<I: Invocation> Chain<I> {
         self.layers.is_empty()
     }
 
-    /// Runs the chain with `input`, ending in `end`.
+    /// Runs the chain with `input`, ending in `end`, for points that carry
+    /// no context.
     pub(crate) fn run(
         &self,
+        input: I::Input,
+        end: impl FnOnce(I::Input) -> BoxFuture<'static, Result<I::Output>> + Send + 'static,
+    ) -> BoxFuture<'static, Result<I::Output>>
+    where
+        I: sealed::Sealed<Context = ()>,
+    {
+        self.run_with((), input, end)
+    }
+
+    /// Runs the chain with `input` and the call's `context`, ending in
+    /// `end`.
+    pub(crate) fn run_with(
+        &self,
+        context: <I as sealed::Sealed>::Context,
         input: I::Input,
         end: impl FnOnce(I::Input) -> BoxFuture<'static, Result<I::Output>> + Send + 'static,
     ) -> BoxFuture<'static, Result<I::Output>> {
@@ -329,8 +442,27 @@ impl<I: Invocation> Chain<I> {
             layers: Arc::clone(&self.layers),
             index: 0,
             end: Box::new(end),
+            context,
         }
         .run(input)
+    }
+}
+
+impl Chain<point::Outgoing> {
+    /// `reply` as the outgoing middleware leave it, for a send of `kind`.
+    /// A middleware's error comes back as it is; a panic becomes an
+    /// internal error. No middleware: `reply` unchanged.
+    pub(crate) async fn transform(&self, kind: OutgoingKind, reply: Reply) -> Result<Reply> {
+        if self.is_empty() {
+            return Ok(reply);
+        }
+        let run = self.run_with(kind, reply, |reply| Box::pin(async move { Ok(reply) }));
+        match crate::unwind::CatchUnwind(run).await {
+            Ok(result) => result,
+            Err(()) => Err(crate::error::Error::internal(
+                "an outgoing middleware panicked",
+            )),
+        }
     }
 }
 
@@ -547,8 +679,9 @@ where
 /// # let _ = signed;
 /// ```
 ///
-/// Returning an error instead stops the reply: nothing is sent, and the
-/// `reply`, `followup` or `update` call fails with that error.
+/// [`Next::kind`] tells what kind of send it is. Returning an error
+/// instead stops the message: nothing is sent, and the call that sent it
+/// (`reply`, `followup`, `update`, `send`, `edit`) fails with that error.
 pub fn outgoing<F, Fut>(f: F) -> FromFn<point::Outgoing, F>
 where
     F: Fn(Reply, Next<point::Outgoing>) -> Fut + Send + Sync + 'static,
@@ -613,7 +746,10 @@ mod tests {
         assert!(!chain.is_empty());
         assert!(middlewares.chain::<point::Command>().is_empty());
 
-        let reply = chain.run(Reply::new(), end(&log)).await.unwrap();
+        let reply = chain
+            .run_with(OutgoingKind::ChannelMessage, Reply::new(), end(&log))
+            .await
+            .unwrap();
         assert_eq!(reply, Reply::new());
         assert_eq!(
             *log.lock().unwrap(),
@@ -634,13 +770,17 @@ mod tests {
             next.run(reply.content("changed")).await
         }));
         middlewares.add(outgoing(async |reply: Reply, next| {
+            // The kind given to the chain reaches every middleware.
+            assert_eq!(next.kind(), OutgoingKind::MessageEdit);
             next.run(reply.ephemeral()).await
         }));
         let reply = middlewares
             .chain::<point::Outgoing>()
-            .run(Reply::new().content("original"), |reply| {
-                Box::pin(async move { Ok(reply) })
-            })
+            .run_with(
+                OutgoingKind::MessageEdit,
+                Reply::new().content("original"),
+                |reply| Box::pin(async move { Ok(reply) }),
+            )
             .await
             .unwrap();
         assert_eq!(reply, Reply::new().content("changed").ephemeral());
@@ -658,7 +798,7 @@ mod tests {
         middlewares.add(logging(&log, "inner"));
         let error = middlewares
             .chain::<point::Outgoing>()
-            .run(Reply::new(), end(&log))
+            .run_with(OutgoingKind::ChannelMessage, Reply::new(), end(&log))
             .await
             .unwrap_err();
         assert_eq!(error.user_message(), Some("Not now."));
@@ -670,7 +810,10 @@ mod tests {
         let log = Log::default();
         let chain = Middlewares::default().chain::<point::Outgoing>();
         assert!(chain.is_empty());
-        let reply = chain.run(Reply::new(), end(&log)).await.unwrap();
+        let reply = chain
+            .run_with(OutgoingKind::ChannelMessage, Reply::new(), end(&log))
+            .await
+            .unwrap();
         assert_eq!(reply, Reply::new());
         assert_eq!(*log.lock().unwrap(), ["end"]);
     }
