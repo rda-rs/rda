@@ -186,6 +186,18 @@ impl Ctx {
         Options::of(&self.interaction)
     }
 
+    /// The option `name` as a `T`: `Option<T>` for an optional option
+    /// (`None` when the user left it out). For commands without macros;
+    /// `#[command]` parameters read their options by themselves.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Options::get`]: a required option that is missing or of
+    /// another type.
+    pub fn option<T: super::command::SlashOption>(&self, name: &str) -> Result<T> {
+        self.options().get(name)
+    }
+
     /// Records a use against `cooldown`, keyed by this interaction's user,
     /// server and channel as the cooldown's scope says.
     ///

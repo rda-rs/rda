@@ -7,6 +7,7 @@
 //! whether the interaction was deferred.
 
 pub mod autocomplete;
+pub mod builder;
 pub mod collect;
 pub mod command;
 pub mod component;

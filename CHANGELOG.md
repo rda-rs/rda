@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Commands without macros: `rda::interaction::builder::CommandBuilder`
+  (`slash`, `user_menu`, `message_menu`, `from_spec`, `option`, `defer`,
+  `ephemeral`, `cooldown`) and `.handler(async |ctx: Ctx, ..| ..)` with
+  up to four extractors, giving a `BuiltCommand` that registers like a
+  `#[command]`. `Ctx::option::<T>(name)` reads an option by name.
+- New example `basic_without_macros`, the macro-free twin of `basic`.
+
 - Event handlers: `ClientBuilder::on(handler)` takes an async function or
   closure whose first parameter is an event type from `rda::event`
   (`Ready`, `MessageCreate`, `MessageUpdate`, `MessageDelete`,
