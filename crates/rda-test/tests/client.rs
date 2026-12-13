@@ -421,3 +421,63 @@ async fn handlers_read_the_cache_the_client_fills() {
         .unwrap();
     assert!(without.cache().is_none());
 }
+
+#[tokio::test]
+async fn hidden_and_revealed_channels_replace_the_channel_update() {
+    use rda::event::{ChannelHidden, ChannelRevealed, ChannelUpdate};
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let (hidden, revealed, updated) = (seen.clone(), seen.clone(), seen);
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |event: ChannelHidden| {
+            let hidden = hidden.clone();
+            async move {
+                let _ = hidden.send(format!("hidden {}", event.id.get()));
+                Ok(())
+            }
+        })
+        .on(move |event: ChannelRevealed| {
+            let revealed = revealed.clone();
+            async move {
+                let _ = revealed.send(format!("revealed {}", event.channel.name));
+                Ok(())
+            }
+        })
+        .on(move |_event: ChannelUpdate| {
+            let updated = updated.clone();
+            async move {
+                let _ = updated.send("updated".to_owned());
+                Ok(())
+            }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway) = connected(&client).await;
+    for (kind, data) in [
+        ("GUILD_CREATE", r#"{"id":"1","unavailable":true}"#),
+        (
+            "CHANNEL_UPDATE",
+            r#"{"id":"2","guild_id":"1","type":0,"name":"","position":0,"flags":131072}"#,
+        ),
+        (
+            "CHANNEL_UPDATE",
+            r#"{"id":"2","guild_id":"1","type":0,"name":"general","position":0,"flags":0}"#,
+        ),
+    ] {
+        connection.dispatch(kind, data).await.unwrap();
+    }
+    let mut events = Vec::new();
+    for _ in 0..2 {
+        events.push(timeout(LIMIT, received.recv()).await.unwrap().unwrap());
+    }
+    assert_eq!(events, ["hidden 2", "revealed general"]);
+    assert!(received.try_recv().is_err(), "no plain ChannelUpdate");
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}

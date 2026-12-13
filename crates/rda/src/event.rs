@@ -55,8 +55,92 @@ pub trait Event: Sized + Send + 'static {
     /// the client's.
     const KINDS: &'static [EventKind];
 
+    /// Whether the event comes from the cache ([`ChannelHidden`],
+    /// [`ChannelRevealed`]) rather than from a dispatch. `KINDS` then names
+    /// the dispatches it replaces, for their intents.
+    #[cfg(feature = "cache")]
+    const FROM_CACHE: bool = false;
+
     /// The event for `dispatch`, or `None` if it is a different event.
     fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self>;
+
+    /// The event for a change the cache noticed, or `None` (the default)
+    /// if it is a different event.
+    #[cfg(feature = "cache")]
+    fn from_cache(event: &rda_cache::CacheEvent) -> Option<Self> {
+        let _ = event;
+        None
+    }
+}
+
+/// The bot lost sight of a channel, for example after a permission change:
+/// Discord now sends it with its details hidden. Delivered **instead of**
+/// the [`ChannelUpdate`] that caused it, whose fields would all look
+/// changed, when the cache is on. The cache keeps only the channel's
+/// reliable fields and drops its threads.
+#[cfg(feature = "cache")]
+#[derive(Clone, Debug)]
+pub struct ChannelHidden {
+    /// The channel's guild.
+    pub guild_id: rda_model::id::GuildId,
+    /// The channel's ID.
+    pub id: rda_model::id::ChannelId,
+    /// The channel as it was before it was hidden, if the cache had it.
+    pub last_known: Option<Arc<rda_model::guild::GuildChannel>>,
+}
+
+#[cfg(feature = "cache")]
+impl Event for ChannelHidden {
+    const KINDS: &'static [EventKind] = &[EventKind::ChannelUpdate];
+    const FROM_CACHE: bool = true;
+
+    fn from_dispatch(_: &DispatchEvent) -> Option<Self> {
+        None
+    }
+
+    fn from_cache(event: &rda_cache::CacheEvent) -> Option<Self> {
+        match event {
+            rda_cache::CacheEvent::ChannelHidden {
+                guild_id,
+                id,
+                last_known,
+            } => Some(Self {
+                guild_id: *guild_id,
+                id: *id,
+                last_known: last_known.clone(),
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// The bot can see a channel again, with its full data. Delivered
+/// **instead of** the [`ChannelUpdate`] that caused it when the cache is
+/// on. A hidden parent category gets its own `ChannelRevealed`.
+#[cfg(feature = "cache")]
+#[derive(Clone, Debug)]
+pub struct ChannelRevealed {
+    /// The channel's full data.
+    pub channel: Arc<rda_model::guild::GuildChannel>,
+}
+
+#[cfg(feature = "cache")]
+impl Event for ChannelRevealed {
+    const KINDS: &'static [EventKind] = &[EventKind::ChannelUpdate];
+    const FROM_CACHE: bool = true;
+
+    fn from_dispatch(_: &DispatchEvent) -> Option<Self> {
+        None
+    }
+
+    fn from_cache(event: &rda_cache::CacheEvent) -> Option<Self> {
+        match event {
+            rda_cache::CacheEvent::ChannelRevealed { channel } => Some(Self {
+                channel: Arc::clone(channel),
+            }),
+            _ => None,
+        }
+    }
 }
 
 /// The gateway intents needed to receive `E`.
@@ -498,12 +582,29 @@ pub type EventErrorHandler = Arc<dyn Fn(&Error, EventKind) + Send + Sync>;
 pub(crate) struct Handlers {
     by_kind: HashMap<EventKind, Vec<Erased>>,
     any: Vec<Erased>,
+    /// Handlers of events the cache makes.
+    #[cfg(feature = "cache")]
+    cache: Vec<ErasedCache>,
     intents: Intents,
 }
+
+#[cfg(feature = "cache")]
+type ErasedCache = Arc<
+    dyn Fn(&rda_cache::CacheEvent, EventCtx) -> Option<BoxFuture<'static, Result>> + Send + Sync,
+>;
 
 impl Handlers {
     pub(crate) fn add<E: Event, M>(&mut self, handler: impl EventFn<E, M>) {
         let handler = Arc::new(handler);
+        #[cfg(feature = "cache")]
+        if E::FROM_CACHE {
+            self.cache.push(Arc::new(move |event, ctx| {
+                let event = E::from_cache(event)?;
+                Some(Arc::clone(&handler).call(event, ctx))
+            }));
+            self.intents |= intents_of::<E>();
+            return;
+        }
         let erased: Erased = Arc::new(move |dispatch: &DispatchEvent, ctx: EventCtx| {
             let event = E::from_dispatch(dispatch)?;
             Some(Arc::clone(&handler).call(event, ctx))
@@ -630,6 +731,21 @@ impl Dispatcher {
 
 impl EventHandler for Dispatcher {
     fn handle(&self, envelope: Envelope) -> BoxFuture<'static, ()> {
+        #[cfg(feature = "cache")]
+        if let (Payload::Cache(event), Some(http)) = (&envelope.payload, &self.http) {
+            let ctx = EventCtx {
+                http: http.clone(),
+                states: self.states.clone(),
+                shard: envelope.shard,
+            };
+            let work: Vec<_> = self
+                .handlers
+                .cache
+                .iter()
+                .filter_map(|handler| handler(event, ctx.clone()))
+                .collect();
+            return self.run(work, EventKind::ChannelUpdate, envelope);
+        }
         let (Payload::Event(dispatch), Some(http)) = (&envelope.payload, &self.http) else {
             return Box::pin(async {});
         };
@@ -650,6 +766,18 @@ impl EventHandler for Dispatcher {
                 work.extend(handler(dispatch, ctx.clone()));
             }
         }
+        self.run(work, kind, envelope)
+    }
+}
+
+impl Dispatcher {
+    /// Runs the handlers' `work` in order, then releases `envelope`.
+    fn run(
+        &self,
+        work: Vec<BoxFuture<'static, Result>>,
+        kind: EventKind,
+        envelope: Envelope,
+    ) -> BoxFuture<'static, ()> {
         let on_error = self.on_error.clone();
         Box::pin(async move {
             // Handlers of one event run in registration order.

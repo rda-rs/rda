@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ChannelHidden` and `ChannelRevealed` events (with the `cache`
+  feature): when a permission change hides a channel from the bot or
+  shows it again, handlers get these instead of a `ChannelUpdate` whose
+  fields would all look changed.
+
 - The gateway `Client` now fills an in-memory cache (on by default with
   the `cache` feature): set what it keeps with
   `ClientBuilder::cache(CachePolicy)`, turn it off with `without_cache()`,
