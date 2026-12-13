@@ -1,0 +1,152 @@
+//! `#[derive(Args)]`: a struct whose named fields are options, read as a
+//! group and flattened into the commands that take it as a parameter.
+
+use proc_macro2::TokenStream;
+use quote::quote;
+use syn::spanned::Spanned;
+use syn::{Data, DeriveInput, Fields, Path};
+
+use crate::command::{
+    Errors, OptionParam, check_description, check_slash_name, completer_arms, doc_description,
+    option_spec, parse_option_attr,
+};
+use crate::limits::COMMAND_OPTIONS;
+
+pub(crate) fn expand(input: TokenStream) -> TokenStream {
+    let input = match syn::parse2::<DeriveInput>(input) {
+        Ok(input) => input,
+        Err(error) => return error.to_compile_error(),
+    };
+    let mut errors = Errors::default();
+    let output = generate(&input, &mut errors);
+    match errors.0 {
+        Some(error) => error.to_compile_error(),
+        None => output,
+    }
+}
+
+fn generate(input: &DeriveInput, errors: &mut Errors) -> TokenStream {
+    let mut krate: Path = syn::parse_quote!(::rda);
+    for attr in input
+        .attrs
+        .iter()
+        .filter(|attr| attr.path().is_ident("args"))
+    {
+        let result = attr.parse_nested_meta(|meta| {
+            if meta.path.is_ident("crate") {
+                krate = meta.value()?.parse()?;
+                Ok(())
+            } else {
+                Err(meta.error("unknown `#[args]` key; expected crate"))
+            }
+        });
+        if let Err(error) = result {
+            errors.push(error);
+        }
+    }
+    let fields = match &input.data {
+        Data::Struct(data) => match &data.fields {
+            Fields::Named(fields) => &fields.named,
+            _ => {
+                errors.at(
+                    input.ident.span(),
+                    "`Args` needs a struct with named fields",
+                );
+                return TokenStream::new();
+            }
+        },
+        _ => {
+            errors.at(
+                input.ident.span(),
+                "`Args` can only be derived for a struct",
+            );
+            return TokenStream::new();
+        }
+    };
+    if !input.generics.params.is_empty() {
+        errors.at(input.generics.span(), "an `Args` struct cannot be generic");
+    }
+
+    let mut options = Vec::new();
+    for field in fields {
+        let Some(ident) = field.ident.clone() else {
+            continue;
+        };
+        let mut option = OptionParam::new(ident, field.ty.clone(), field.span());
+        if let Some(desc) = doc_description(&field.attrs) {
+            option.desc = desc;
+        }
+        for attr in field
+            .attrs
+            .iter()
+            .filter(|attr| attr.path().is_ident("option"))
+        {
+            if let Err(error) = parse_option_attr(attr, &mut option) {
+                errors.push(error);
+            }
+        }
+        check_slash_name(&option.name, option.span, errors);
+        check_description(&option.desc, option.span, errors);
+        options.push(option);
+    }
+    if options.len() > COMMAND_OPTIONS {
+        errors.at(
+            input.ident.span(),
+            format!("a command has at most {COMMAND_OPTIONS} options"),
+        );
+    }
+
+    let ident = &input.ident;
+    let specs = options.iter().map(|option| option_spec(option, &krate));
+    let reads = options.iter().map(|option| {
+        let OptionParam {
+            binding, ty, name, ..
+        } = option;
+        quote!(#binding: options.get::<#ty>(#name)?)
+    });
+    let arms = completer_arms(&options, &krate);
+    let names: Vec<_> = options
+        .iter()
+        .filter(|option| option.autocomplete.is_some())
+        .map(|option| &option.name)
+        .collect();
+    let complete = (!arms.is_empty()).then(|| {
+        quote! {
+            fn complete<'a>(
+                interaction: &'a #krate::__private::Interaction,
+                focused: &'a #krate::__private::Focused,
+            ) -> ::core::option::Option<
+                #krate::__private::BoxFuture<'a, ::std::vec::Vec<#krate::__private::Suggestion>>,
+            > {
+                if ![#(#names),*].contains(&focused.name.as_str()) {
+                    return ::core::option::Option::None;
+                }
+                let focused = ::core::option::Option::Some(focused);
+                ::core::option::Option::Some(::std::boxed::Box::pin(async move {
+                    let found: ::core::option::Option<::std::vec::Vec<#krate::__private::Suggestion>> =
+                        match focused {
+                            #(#arms)*
+                            _ => ::core::option::Option::None,
+                        };
+                    found.unwrap_or_default()
+                }))
+            }
+        }
+    });
+
+    quote! {
+        impl #krate::__private::Args for #ident {
+            fn options() -> ::std::vec::Vec<#krate::__private::CommandOption> {
+                ::std::vec![#(#specs),*]
+            }
+
+            fn read(
+                options: &#krate::__private::Options<'_>,
+            ) -> #krate::__private::Result<Self> {
+                ::core::result::Result::Ok(Self { #(#reads),* })
+            }
+
+            #complete
+        }
+    }
+}

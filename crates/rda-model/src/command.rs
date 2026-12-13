@@ -302,6 +302,12 @@ impl CommandSpec {
         self
     }
 
+    /// Adds several options, in order.
+    pub fn options(mut self, options: impl IntoIterator<Item = CommandOption>) -> Self {
+        self.options.extend(options);
+        self
+    }
+
     /// Shows the command only to members with these permissions by default
     /// (server admins can change it). `Permissions::empty()` hides it from
     /// everyone but administrators.

@@ -32,34 +32,132 @@ struct Args {
     krate: Path,
 }
 
-/// One option parameter.
-struct OptionParam {
-    binding: syn::Ident,
-    ty: Type,
-    name: String,
-    desc: String,
+/// One option parameter (or `#[derive(Args)]` field).
+pub(crate) struct OptionParam {
+    pub(crate) binding: syn::Ident,
+    pub(crate) ty: Type,
+    pub(crate) name: String,
+    pub(crate) desc: String,
     min: Option<Expr>,
     max: Option<Expr>,
     min_length: Option<Expr>,
     max_length: Option<Expr>,
-    autocomplete: Option<Path>,
+    pub(crate) autocomplete: Option<Path>,
     optional: bool,
-    span: Span,
+    pub(crate) span: Span,
+}
+
+impl OptionParam {
+    /// An option named after `binding`, with no keys set yet.
+    pub(crate) fn new(binding: syn::Ident, ty: Type, span: Span) -> Self {
+        let name = binding.to_string().trim_start_matches("r#").to_owned();
+        Self {
+            desc: name.clone(),
+            name,
+            optional: is_option(&ty),
+            binding,
+            ty,
+            min: None,
+            max: None,
+            min_length: None,
+            max_length: None,
+            autocomplete: None,
+            span,
+        }
+    }
+
+    /// Whether a key that only a single option can take is set; such a
+    /// parameter is read as a `SlashOption`, never as `Args`.
+    fn is_single(&self) -> bool {
+        self.min.is_some()
+            || self.max.is_some()
+            || self.min_length.is_some()
+            || self.max_length.is_some()
+            || self.autocomplete.is_some()
+    }
+
+    /// Whether the type is recognizably a single option, for the option
+    /// order check (`Args` structs are checked when the command is
+    /// validated).
+    fn is_known_option(&self) -> bool {
+        const KNOWN: [&str; 15] = [
+            "String",
+            "i8",
+            "i16",
+            "i32",
+            "i64",
+            "u8",
+            "u16",
+            "u32",
+            "u64",
+            "f64",
+            "bool",
+            "UserId",
+            "ChannelId",
+            "RoleId",
+            "AttachmentId",
+        ];
+        self.is_single()
+            || self.optional
+            || last_segment(&self.ty).is_some_and(|name| KNOWN.contains(&name.as_str()))
+    }
+}
+
+/// The option definition expression for `option` as a `SlashOption`.
+pub(crate) fn option_spec(option: &OptionParam, krate: &Path) -> TokenStream {
+    let OptionParam { ty, name, desc, .. } = option;
+    let mut spec = quote!(<#ty as #krate::__private::SlashOption>::option(#name, #desc));
+    let float = |value: &Option<Expr>| match value {
+        Some(value) => quote!(::core::option::Option::Some((#value) as f64)),
+        None => quote!(::core::option::Option::None),
+    };
+    if option.min.is_some() || option.max.is_some() {
+        let (min, max) = (float(&option.min), float(&option.max));
+        spec = quote!(#spec.value_range(#min, #max));
+    }
+    if option.min_length.is_some() || option.max_length.is_some() {
+        let length = |value: &Option<Expr>| match value {
+            Some(value) => quote!(::core::option::Option::Some(#value)),
+            None => quote!(::core::option::Option::None),
+        };
+        let (min, max) = (length(&option.min_length), length(&option.max_length));
+        spec = quote!(#spec.length_range(#min, #max));
+    }
+    if option.autocomplete.is_some() {
+        spec = quote!(#spec.autocomplete());
+    }
+    spec
+}
+
+/// `match` arms calling the completers of `options`, on `&focused`.
+pub(crate) fn completer_arms(options: &[OptionParam], krate: &Path) -> Vec<TokenStream> {
+    options.iter().filter_map(|option| {
+        let function = option.autocomplete.as_ref()?;
+        let name = &option.name;
+        Some(quote! {
+            ::core::option::Option::Some(focused) if focused.name == #name => {
+                ::core::option::Option::Some(#krate::__private::IntoSuggestions::into_suggestions(
+                    #function(interaction, focused.raw.clone()).await,
+                ))
+            }
+        })
+    })
+    .collect()
 }
 
 /// Collects every error so they are reported together.
 #[derive(Default)]
-struct Errors(Option<syn::Error>);
+pub(crate) struct Errors(pub(crate) Option<syn::Error>);
 
 impl Errors {
-    fn push(&mut self, error: syn::Error) {
+    pub(crate) fn push(&mut self, error: syn::Error) {
         match &mut self.0 {
             Some(errors) => errors.combine(error),
             None => self.0 = Some(error),
         }
     }
 
-    fn at(&mut self, span: Span, message: impl std::fmt::Display) {
+    pub(crate) fn at(&mut self, span: Span, message: impl std::fmt::Display) {
         self.push(syn::Error::new(span, message));
     }
 }
@@ -150,20 +248,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             errors.at(param.pat.span(), "option parameters must be plain names");
             continue;
         };
-        let binding = pat.ident.clone();
-        let mut option = OptionParam {
-            name: binding.to_string().trim_start_matches("r#").to_owned(),
-            desc: binding.to_string().trim_start_matches("r#").to_owned(),
-            binding,
-            optional: is_option(&param.ty),
-            ty: (*param.ty).clone(),
-            min: None,
-            max: None,
-            min_length: None,
-            max_length: None,
-            autocomplete: None,
-            span: param.span(),
-        };
+        let mut option = OptionParam::new(pat.ident.clone(), (*param.ty).clone(), param.span());
         param.attrs.retain(|attr| {
             if !attr.path().is_ident("option") {
                 return true;
@@ -232,6 +317,9 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
     for option in &options {
         check_slash_name(&option.name, option.span, errors);
         check_description(&option.desc, option.span, errors);
+        if !option.is_known_option() {
+            continue;
+        }
         if !option.optional && optional_seen {
             errors.at(
                 option.span,
@@ -242,61 +330,58 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
     }
 
     let option_specs = options.iter().map(|option| {
-        let OptionParam { ty, name, desc, .. } = option;
-        let mut spec = quote!(<#ty as #krate::__private::SlashOption>::option(#name, #desc));
-        let float = |value: &Option<Expr>| match value {
-            Some(value) => quote!(::core::option::Option::Some((#value) as f64)),
-            None => quote!(::core::option::Option::None),
-        };
-        if option.min.is_some() || option.max.is_some() {
-            let (min, max) = (float(&option.min), float(&option.max));
-            spec = quote!(#spec.value_range(#min, #max));
+        if option.is_single() {
+            let spec = option_spec(option, krate);
+            quote!(.option(#spec))
+        } else {
+            let OptionParam { ty, name, desc, .. } = option;
+            quote!(.options(<#ty as #krate::__private::Param<_>>::param_options(#name, #desc)))
         }
-        if option.min_length.is_some() || option.max_length.is_some() {
-            let length = |value: &Option<Expr>| match value {
-                Some(value) => quote!(::core::option::Option::Some(#value)),
-                None => quote!(::core::option::Option::None),
-            };
-            let (min, max) = (length(&option.min_length), length(&option.max_length));
-            spec = quote!(#spec.length_range(#min, #max));
-        }
-        if option.autocomplete.is_some() {
-            spec = quote!(#spec.autocomplete());
-        }
-        quote!(.option(#spec))
     });
-    // Autocomplete: dispatch on the focused option's name.
-    let completers: Vec<_> = options
-        .iter()
-        .filter_map(|option| Some((&option.name, option.autocomplete.as_ref()?)))
-        .collect();
-    let autocomplete = (!completers.is_empty()).then(|| {
-        let arms = completers.iter().map(|(name, function)| {
-            quote! {
-                ::core::option::Option::Some(focused) if focused.name == #name => {
-                    #krate::__private::IntoSuggestions::into_suggestions(
-                        #function(&interaction, focused.raw).await,
-                    )
-                }
-            }
-        });
+    // Autocomplete: the parameters' own completers first, then any `Args`
+    // group that completes the focused option.
+    let arms = completer_arms(&options, krate);
+    let groups = options.iter().filter(|option| !option.is_single()).map(|option| {
+        let ty = &option.ty;
         quote! {
-            fn autocomplete(
-                &self,
-                interaction: #krate::__private::Interaction,
-            ) -> #krate::__private::BoxFuture<'static, #krate::__private::Result> {
-                ::std::boxed::Box::pin(async move {
-                    let focused = #krate::__private::Options::of(&interaction).focused();
-                    let suggestions: ::std::vec::Vec<#krate::__private::Suggestion> = match focused {
-                        #(#arms)*
-                        _ => ::std::vec::Vec::new(),
-                    };
-                    #krate::__private::suggest(&interaction.responder, suggestions).await?;
-                    ::core::result::Result::Ok(())
-                })
+            if found.is_none() {
+                found = <#ty as #krate::__private::Param<_>>::param_complete(interaction, focused);
             }
         }
     });
+    let autocomplete = quote! {
+        fn autocomplete(
+            &self,
+            interaction: #krate::__private::Interaction,
+        ) -> #krate::__private::BoxFuture<'static, #krate::__private::Result> {
+            ::std::boxed::Box::pin(async move {
+                let interaction = &interaction;
+                let focused = #krate::__private::Options::of(interaction).focused();
+                let own: ::core::option::Option<::std::vec::Vec<#krate::__private::Suggestion>> =
+                    match &focused {
+                        #(#arms)*
+                        _ => ::core::option::Option::None,
+                    };
+                let suggestions = match (own, &focused) {
+                    (::core::option::Option::Some(own), _) => own,
+                    (::core::option::Option::None, ::core::option::Option::Some(focused)) => {
+                        #[allow(unused_mut)]
+                        let mut found: ::core::option::Option<
+                            #krate::__private::BoxFuture<'_, ::std::vec::Vec<#krate::__private::Suggestion>>,
+                        > = ::core::option::Option::None;
+                        #(#groups)*
+                        match found {
+                            ::core::option::Option::Some(future) => future.await,
+                            ::core::option::Option::None => ::std::vec::Vec::new(),
+                        }
+                    }
+                    _ => ::std::vec::Vec::new(),
+                };
+                #krate::__private::suggest(&interaction.responder, suggestions).await?;
+                ::core::result::Result::Ok(())
+            })
+        }
+    };
     let guild_only = args
         .guild_only
         .then(|| quote!(.contexts([#krate::__private::InteractionContextType::Guild])));
@@ -306,7 +391,11 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         let OptionParam {
             binding, ty, name, ..
         } = option;
-        quote!(let #binding: #ty = __options.get::<#ty>(#name)?;)
+        if option.is_single() {
+            quote!(let #binding: #ty = __options.get::<#ty>(#name)?;)
+        } else {
+            quote!(let #binding: #ty = <#ty as #krate::__private::Param<_>>::param_read(&__options, #name)?;)
+        }
     });
     // The options borrow the interaction; read them all before it moves.
     let read_options = (!options.is_empty()).then(|| {
@@ -367,17 +456,17 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
 /// and this decides only the option order check (the runtime uses the
 /// type's own `REQUIRED`).
 fn is_option(ty: &Type) -> bool {
+    last_segment(ty).is_some_and(|name| name == "Option")
+}
+
+fn last_segment(ty: &Type) -> Option<String> {
     match ty {
-        Type::Path(path) => path
-            .path
-            .segments
-            .last()
-            .is_some_and(|segment| segment.ident == "Option"),
-        _ => false,
+        Type::Path(path) => Some(path.path.segments.last()?.ident.to_string()),
+        _ => None,
     }
 }
 
-fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> syn::Result<()> {
+pub(crate) fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> syn::Result<()> {
     attr.parse_nested_meta(|meta| {
         let key = meta
             .path
@@ -404,7 +493,7 @@ fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> syn::Result<
 }
 
 /// The first paragraph of the doc comment, lines joined with spaces.
-fn doc_description(attrs: &[Attribute]) -> Option<String> {
+pub(crate) fn doc_description(attrs: &[Attribute]) -> Option<String> {
     let mut lines = Vec::new();
     for attr in attrs {
         if let Meta::NameValue(pair) = &attr.meta
@@ -446,13 +535,13 @@ pub(crate) fn slash_name_problem(name: &str) -> Option<&'static str> {
     None
 }
 
-fn check_slash_name(name: &str, span: Span, errors: &mut Errors) {
+pub(crate) fn check_slash_name(name: &str, span: Span, errors: &mut Errors) {
     if let Some(problem) = slash_name_problem(name) {
         errors.at(span, format!("invalid name `{name}`: {problem}"));
     }
 }
 
-fn check_description(desc: &str, span: Span, errors: &mut Errors) {
+pub(crate) fn check_description(desc: &str, span: Span, errors: &mut Errors) {
     let length = desc.chars().count();
     if desc.is_empty() {
         return; // already reported as missing

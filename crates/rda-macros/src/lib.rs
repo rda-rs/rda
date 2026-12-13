@@ -3,6 +3,7 @@
 //! This crate is part of RDA and is in early development. The macros are
 //! documented where the `rda` crate re-exports them.
 
+mod args;
 mod choice;
 mod command;
 
@@ -28,4 +29,11 @@ pub fn command(
 #[proc_macro_derive(Choice, attributes(choice))]
 pub fn derive_choice(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
     choice::expand(input.into()).into()
+}
+
+/// Makes a struct a group of options; see `rda::Args` for the
+/// documentation.
+#[proc_macro_derive(Args, attributes(option, args))]
+pub fn derive_args(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    args::expand(input.into()).into()
 }

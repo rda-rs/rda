@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: `#[derive(rda::Args)]`: a struct with named fields becomes a group
+  of options; as a `#[command]` parameter its fields are flattened into
+  the command's options. Fields take the same keys as command parameters
+  (including `autocomplete`) and their doc comments as descriptions. A
+  parameter type that is neither an option nor an `Args` struct gets a
+  clear compile error pointing at the type.
+- `rda-model`: `CommandSpec::options`.
+
 - `rda`: autocomplete. `#[option(autocomplete = city_names)]` names an
   `async fn(&Interaction, String) -> impl IntoSuggestions` that gets what
   the user typed; the router answers autocomplete requests of registered

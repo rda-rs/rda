@@ -94,6 +94,40 @@ pub use rda_macros::command;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use rda_macros::Choice;
 
+/// Makes a struct with named fields a group of options
+/// ([`Args`](crate::interaction::command::Args)); as a command parameter
+/// its fields are flattened into the command's options.
+///
+/// ```
+/// use rda::interaction::Interaction;
+///
+/// #[derive(rda::Args)]
+/// struct Location {
+///     /// City name
+///     city: String,
+///     /// Two-letter country code
+///     #[option(max_length = 2)]
+///     country: Option<String>,
+/// }
+///
+/// /// Shows the weather
+/// #[rda::command]
+/// async fn weather(interaction: Interaction, location: Location) -> rda::Result {
+///     let _ = (interaction, location.city, location.country);
+///     Ok(())
+/// }
+/// ```
+///
+/// Each field is one option, named after the field (or `#[option(name)]`)
+/// and described by the first paragraph of its doc comment (or
+/// `#[option(desc)]`; the field name if neither). The field keys are those
+/// of `#[command]` parameters (`min`, `max`, `min_length`, `max_length`,
+/// `autocomplete`). Several `Args` and plain options can be mixed in one
+/// command; overlapping option names are rejected when the command is
+/// validated. `#[args(crate = path)]` changes the `rda` path.
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub use rda_macros::Args;
+
 /// Items the macros' generated code refers to. Not a public API.
 #[doc(hidden)]
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
@@ -105,7 +139,10 @@ pub mod __private {
 
     pub use crate::interaction::Interaction;
     pub use crate::interaction::autocomplete::{IntoSuggestions, Suggestion, suggest};
-    pub use crate::interaction::command::{Command, OptionError, Options, SlashOption};
+    pub use crate::interaction::command::param::Param;
+    pub use crate::interaction::command::{
+        Args, Command, Focused, OptionError, Options, SlashOption,
+    };
     pub use crate::{Error, Result};
 }
 #[cfg(not(any(

@@ -204,3 +204,70 @@ async fn autocomplete_suggests_and_the_command_still_runs() {
     let out = bot.slash("weather").option("city", "Paris").send().await;
     assert_eq!(out.reply().unwrap().content(), Some("Sunny in Paris"));
 }
+
+#[derive(rda::Args)]
+struct Location {
+    /// City name
+    #[option(autocomplete = city_names)]
+    city: String,
+    /// Two-letter country code
+    #[option(max_length = 2)]
+    country: Option<String>,
+}
+
+/// Shows the forecast
+#[rda::command]
+async fn forecast(
+    interaction: Interaction,
+    location: Location,
+    #[option(desc = "Days ahead", min = 1, max = 7)] days: Option<i64>,
+) -> rda::Result {
+    let text = format!(
+        "{} days in {} ({})",
+        days.unwrap_or(1),
+        location.city,
+        location.country.as_deref().unwrap_or("any")
+    );
+    interaction
+        .responder
+        .reply(Reply::new().content(text))
+        .await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn args_groups_flatten_into_the_command() {
+    let spec = forecast.spec();
+    assert_eq!(spec.validate(), Ok(()));
+    let json = spec.normalized().to_json();
+    let city = json.find(r#""name":"city""#).unwrap();
+    let country = json.find(r#""name":"country""#).unwrap();
+    let days = json.find(r#""name":"days""#).unwrap();
+    assert!(
+        city < country && country < days,
+        "flattened in order: {json}"
+    );
+    assert!(json.contains(r#""description":"City name""#), "{json}");
+
+    let bot = TestBot::new(|router| router.register(forecast));
+    let out = bot
+        .slash("forecast")
+        .option("city", "Porto")
+        .option("country", "pt")
+        .option("days", 3)
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("3 days in Porto (pt)"));
+
+    let out = bot
+        .autocomplete("forecast")
+        .focused("city", "ber")
+        .send()
+        .await;
+    let names: Vec<_> = out
+        .suggestions()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(names, ["Berlin"], "the group's completer answers");
+}

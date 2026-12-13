@@ -37,6 +37,7 @@ use rda_model::id::{AttachmentId, ChannelId, GenericId, Id, RoleId, UserId};
 use rda_model::raw::RawValue;
 
 use super::Interaction;
+use super::autocomplete::Suggestion;
 use crate::error::{Error, Result};
 
 /// A command: its definition and its handler.
@@ -93,6 +94,103 @@ pub trait SlashOption: Sized {
             option.required()
         } else {
             option
+        }
+    }
+}
+
+/// A group of options read together: a struct whose fields are options.
+/// Derive it with `#[derive(rda::Args)]`; as a command parameter its
+/// options are flattened into the command's.
+pub trait Args: Sized {
+    /// The fields' option definitions, in order.
+    fn options() -> Vec<CommandOption>;
+
+    /// Reads every field.
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when an option is missing or mistyped.
+    fn read(options: &Options<'_>) -> Result<Self>;
+
+    /// Suggestions for `focused` if one of the fields completes it.
+    fn complete<'a>(
+        interaction: &'a Interaction,
+        focused: &'a Focused,
+    ) -> Option<BoxFuture<'a, Vec<Suggestion>>> {
+        let _ = (interaction, focused);
+        None
+    }
+}
+
+/// How the `#[command]` macro treats a parameter: as one option
+/// ([`SlashOption`]) or as a flattened group ([`Args`]). The compiler picks
+/// the one impl that applies, which the macro cannot do from tokens.
+#[doc(hidden)]
+pub mod param {
+    use super::{
+        Args, BoxFuture, CommandOption, Focused, Interaction, Options, Result, SlashOption,
+        Suggestion,
+    };
+
+    /// Marks [`SlashOption`] parameters.
+    pub struct OptionMarker;
+    /// Marks [`Args`] parameters.
+    pub struct ArgsMarker;
+
+    /// A command parameter.
+    #[diagnostic::on_unimplemented(
+        message = "`{Self}` can't be a command parameter",
+        label = "not an option type",
+        note = "use a type implementing `SlashOption` (String, integers, f64, bool, IDs, \
+                a `#[derive(Choice)]` enum or `Option` of these) or a `#[derive(Args)]` struct"
+    )]
+    pub trait Param<M>: Sized {
+        /// The parameter's option definitions.
+        fn param_options(name: &str, description: &str) -> Vec<CommandOption>;
+        /// Reads the parameter.
+        ///
+        /// # Errors
+        ///
+        /// As for [`Options::get`].
+        fn param_read(options: &Options<'_>, name: &str) -> Result<Self>;
+        /// Suggestions for `focused`, if the parameter completes it.
+        fn param_complete<'a>(
+            interaction: &'a Interaction,
+            focused: &'a Focused,
+        ) -> Option<BoxFuture<'a, Vec<Suggestion>>>;
+    }
+
+    impl<T: SlashOption> Param<OptionMarker> for T {
+        fn param_options(name: &str, description: &str) -> Vec<CommandOption> {
+            vec![T::option(name, description)]
+        }
+
+        fn param_read(options: &Options<'_>, name: &str) -> Result<Self> {
+            options.get(name)
+        }
+
+        fn param_complete<'a>(
+            _: &'a Interaction,
+            _: &'a Focused,
+        ) -> Option<BoxFuture<'a, Vec<Suggestion>>> {
+            None
+        }
+    }
+
+    impl<T: Args> Param<ArgsMarker> for T {
+        fn param_options(_: &str, _: &str) -> Vec<CommandOption> {
+            T::options()
+        }
+
+        fn param_read(options: &Options<'_>, _: &str) -> Result<Self> {
+            T::read(options)
+        }
+
+        fn param_complete<'a>(
+            interaction: &'a Interaction,
+            focused: &'a Focused,
+        ) -> Option<BoxFuture<'a, Vec<Suggestion>>> {
+            T::complete(interaction, focused)
         }
     }
 }
