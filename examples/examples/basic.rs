@@ -1,6 +1,7 @@
 //! A small bot showing the main building blocks: slash commands with
 //! options and choices, a subcommand group, buttons routed by custom ID, a
-//! modal, shared state and an event handler.
+//! modal, shared state, event handlers, message replies and waiting for
+//! the user's next message.
 //!
 //! Run it with a bot token in `RDA_TOKEN` (or `DISCORD_TOKEN`):
 //!
@@ -10,21 +11,16 @@
 //!
 //! Set `RDA_DEV_GUILD` to a server ID to sync the commands there at once
 //! while developing; otherwise they are synced globally.
+//!
+//! `!ping` and `/guess` read message text, so they need the privileged
+//! Message Content intent: turn it on for the bot in the Developer Portal.
 
 // An example prints to the terminal; the library itself never does.
 #![allow(clippy::print_stdout)]
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use rda::builders::Reply;
-use rda::builders::component::{Button, Component};
-use rda::client::Client;
-use rda::event::Ready;
-use rda::interaction::component::ComponentCtx;
-use rda::interaction::ctx::{Ctx, State};
-use rda::interaction::modal::{Modal, ModalCtx};
-use rda::model::id::GuildId;
-use rda::model::secret::Token;
+use rda::prelude::*;
 
 /// How many polls were started, shared by every handler.
 #[derive(Default)]
@@ -33,26 +29,26 @@ struct Stats {
 }
 
 /// Checks that the bot is alive
-#[rda::command]
-async fn ping(ctx: Ctx) -> rda::Result {
+#[command]
+async fn ping(ctx: Ctx) -> Result {
     ctx.reply("Pong!").await?;
     Ok(())
 }
 
 /// A temperature unit.
-#[derive(rda::Choice, Clone, Copy, Debug)]
+#[derive(Choice, Clone, Copy, Debug)]
 enum Unit {
     Celsius,
     Fahrenheit,
 }
 
 /// Converts a temperature
-#[rda::command]
+#[command]
 async fn convert(
     ctx: Ctx,
     #[option(desc = "The temperature to convert", min = -273, max = 10000)] degrees: f64,
     #[option(desc = "The unit it is in")] from: Unit,
-) -> rda::Result {
+) -> Result {
     let (value, to) = match from {
         Unit::Celsius => (degrees * 9.0 / 5.0 + 32.0, "°F"),
         Unit::Fahrenheit => ((degrees - 32.0) * 5.0 / 9.0, "°C"),
@@ -66,16 +62,16 @@ async fn convert(
 }
 
 /// Quick polls
-#[rda::group(subcommands(poll_start), guild_only)]
+#[group(subcommands(poll_start), guild_only)]
 pub struct poll;
 
 /// Starts a yes/no poll
-#[rda::command(name = "start")]
+#[command(name = "start")]
 async fn poll_start(
     ctx: Ctx,
     State(stats): State<Stats>,
     #[option(desc = "The question", max_length = 200)] question: String,
-) -> rda::Result {
+) -> Result {
     let number = stats.polls.fetch_add(1, Ordering::Relaxed) + 1;
     let buttons = Component::row([
         Button::success("Yes", vote::id(number, true)),
@@ -92,8 +88,8 @@ async fn poll_start(
 
 /// A click on a poll button; works after a restart too, because the poll
 /// number and the answer travel in the custom ID.
-#[rda::component("vote:{number}:{yes}")]
-async fn vote(ctx: ComponentCtx, number: u64, yes: bool) -> rda::Result {
+#[component("vote:{number}:{yes}")]
+async fn vote(ctx: ComponentCtx, number: u64, yes: bool) -> Result {
     let answer = if yes { "yes" } else { "no" };
     ctx.reply(
         Reply::new()
@@ -105,7 +101,7 @@ async fn vote(ctx: ComponentCtx, number: u64, yes: bool) -> rda::Result {
 }
 
 /// The feedback form.
-#[derive(rda::Modal)]
+#[derive(Modal)]
 #[modal(title = "Feedback")]
 struct Feedback {
     #[input(label = "Subject", max_length = 100)]
@@ -115,14 +111,14 @@ struct Feedback {
 }
 
 /// Sends feedback to the developers
-#[rda::command]
-async fn feedback(ctx: Ctx) -> rda::Result {
+#[command]
+async fn feedback(ctx: Ctx) -> Result {
     ctx.show_modal(Feedback::form(feedback_sent::id())).await
 }
 
 /// A submitted feedback form.
-#[rda::modal("feedback")]
-async fn feedback_sent(ctx: ModalCtx, form: Feedback) -> rda::Result {
+#[modal("feedback")]
+async fn feedback_sent(ctx: ModalCtx, form: Feedback) -> Result {
     let details = form.details.as_deref().unwrap_or("no details");
     ctx.reply(
         Reply::new()
@@ -133,15 +129,50 @@ async fn feedback_sent(ctx: ModalCtx, form: Feedback) -> rda::Result {
     Ok(())
 }
 
+/// Guess the number I am thinking of
+#[command]
+async fn guess(ctx: Ctx) -> Result {
+    // Not random, to keep the example free of extra dependencies.
+    let secret = ctx.interaction().core.id.get() % 10 + 1;
+    let user = ctx.user_id();
+    let channel = ctx.channel_id();
+    // Start waiting before asking, so a quick answer is not missed.
+    let answer = ctx
+        .wait_for(move |message: &MessageCreate| {
+            message.author.id == user && Some(message.channel_id) == channel
+        })
+        .timeout(secs(30));
+    ctx.reply("I am thinking of a number from 1 to 10. Type it!")
+        .await?;
+    let Some(message) = answer.await? else {
+        ctx.followup(format!("Too slow! It was {secret}.")).await?;
+        return Ok(());
+    };
+    let text = match message.content.trim().parse::<u64>() {
+        Ok(number) if number == secret => "Right!".to_owned(),
+        Ok(_) => format!("No, it was {secret}."),
+        Err(_) => format!("That is not a number. It was {secret}."),
+    };
+    message.reply(text).await?;
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut builder = Client::builder(Token::from_env()?)
-        .commands((ping, convert, poll, feedback))
+        .intents(Intents::MESSAGE_CONTENT)
+        .commands((ping, convert, poll, feedback, guess))
         .components(vote)
         .modals(feedback_sent)
         .state(Stats::default())
         .on(async |ready: Ready| {
             println!("Logged in as {}", ready.user.username);
+            Ok(())
+        })
+        .on(async |message: MessageCreate| {
+            if message.content == "!ping" {
+                message.reply("Pong!").await?;
+            }
             Ok(())
         });
     if let Some(guild) = std::env::var("RDA_DEV_GUILD")

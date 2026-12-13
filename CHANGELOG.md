@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The `basic` example now uses the prelude and shows `msg.reply`
+  (`!ping`) and waiting for the user's answer (`/guess`). The prelude
+  also exports the `Modal` derive.
+
 - `collect(..).stream()?` reads collected events one at a time with
   `next().await`, under the same max, timeout and idle limits.
 

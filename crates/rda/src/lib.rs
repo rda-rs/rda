@@ -62,6 +62,8 @@ pub mod prelude {
     pub use crate::interaction::component::ComponentCtx;
     pub use crate::interaction::ctx::{Ctx, State};
     pub use crate::interaction::modal::{Modal, ModalCtx};
+    // The derive; the trait of the same name comes from `interaction::modal`.
+    pub use crate::Modal;
     pub use crate::{Args, Choice, command, component, group, modal};
     pub use crate::{Error, OrUser, Result, ResultExt};
 
