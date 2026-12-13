@@ -28,6 +28,13 @@ pub mod interaction;
 mod unwind;
 
 pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
+
+/// The Discord data model: IDs, payload types, permissions, limits and the
+/// bot token (the `rda-model` crate).
+pub use rda_model as model;
+
+/// Message, component, embed and modal builders (from `rda-http`).
+pub use rda_http::builders;
 /// Turns an async function into a slash or context-menu command.
 ///
 /// ```
@@ -71,7 +78,13 @@ pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
 /// administrators), `check = path` (repeatable: an `async fn(Ctx) ->
 /// rda::Result` that must pass before the command runs; its user error is
 /// shown to the user), `crate = path`. The same top-level keys work on
-/// `#[group]`, where checks run before every subcommand's own. Option keys
+/// `#[group]`, where checks run before every subcommand's own.
+///
+/// The command becomes a unit struct of the function's name, so in the
+/// same module no variable or parameter can share that name: Rust reads
+/// such a binding as a pattern matching the struct (a type mismatch error
+/// mentioning the struct). Name parameters differently from commands and
+/// groups. Option keys
 /// (`#[option(..)]`): `name`, `desc` (default: the parameter name), `min`,
 /// `max`, `min_length`, `max_length`, and `autocomplete = path` naming an
 /// `async fn(AutocompleteCtx, String) -> impl IntoSuggestions` that gets what

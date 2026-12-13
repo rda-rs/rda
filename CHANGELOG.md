@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda` re-exports `rda::model` (the `rda-model` crate) and
+  `rda::builders` (message, component and modal builders), so a bot
+  needs only the `rda` dependency.
+- New example `basic` (`cargo run -p rda-examples --example basic`):
+  slash commands with options and a choice, a subcommand group, routed
+  buttons, a typed modal and shared state, run by `Client::builder`.
+
 - `rda-model`: `Token::from_env()` reads the bot token from `RDA_TOKEN`,
   the file named by `RDA_TOKEN_FILE`, or `DISCORD_TOKEN` (first set
   wins); `Token::from_env_var(name)` for another variable. Errors name

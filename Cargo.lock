@@ -1129,6 +1129,7 @@ name = "rda-examples"
 version = "0.0.0"
 dependencies = [
  "rda",
+ "tokio",
 ]
 
 [[package]]
