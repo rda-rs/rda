@@ -26,6 +26,8 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+use crate::capabilities::Capabilities;
+
 use rda_base::time::Clock;
 use rda_gateway::pipeline::process::{self, Stages};
 use rda_gateway::shard::interaction;
@@ -456,6 +458,7 @@ impl ClientBuilder {
                 allow_mass_delete: self.allow_mass_delete,
                 health,
                 health_address: self.health_address,
+                capabilities: std::sync::Mutex::new(None),
                 shutdown: Cancellation::new(),
                 #[cfg(feature = "cache")]
                 cache,
@@ -530,6 +533,8 @@ struct Inner {
     shutdown: Cancellation,
     health: Arc<HealthMonitor>,
     health_address: Option<SocketAddr>,
+    /// What the application is set up for, read when the client starts.
+    capabilities: std::sync::Mutex<Option<Capabilities>>,
     #[cfg(feature = "cache")]
     cache: Option<Arc<rda_cache::Cache>>,
 }
@@ -618,6 +623,25 @@ impl Client {
     /// The gateway intents.
     pub fn intents(&self) -> Intents {
         self.inner.intents
+    }
+
+    /// What the bot's application is set up for in the Developer Portal,
+    /// as read when the client started: the approved privileged intents,
+    /// whether an interactions endpoint URL is set (then interactions do
+    /// not arrive over the gateway), user installs and the event webhook
+    /// status. [`Capabilities::warnings`] explains settings that are likely
+    /// to cause trouble.
+    ///
+    /// Returns `None` until [`run`](Self::run) has read the application,
+    /// which is the first thing it does. To read the capabilities without
+    /// starting the client, call [`capabilities`](crate::capabilities::capabilities)
+    /// with a REST client.
+    pub fn capabilities(&self) -> Option<Capabilities> {
+        self.inner
+            .capabilities
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// The client's health now: its [state](crate::health::HealthState),
@@ -735,6 +759,10 @@ impl Client {
         let capabilities = crate::capabilities::capabilities(&http)
             .await
             .map_err(|error| Error::from(error).context("reading the application"))?;
+        *inner
+            .capabilities
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(capabilities.clone());
         let missing = capabilities.missing_intents(inner.intents);
         if !missing.is_empty() {
             return Err(Error::internal(format!(

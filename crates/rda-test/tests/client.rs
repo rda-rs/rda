@@ -70,6 +70,10 @@ async fn a_client_syncs_connects_answers_and_shuts_down() {
         .dev_guild(GuildId::new(5).unwrap())
         .build()
         .unwrap();
+    assert!(
+        client.capabilities().is_none(),
+        "nothing is read before the client runs"
+    );
     let tracker = TaskTracker::new();
     let runtime = TokioRuntime::new(tracker.clone());
     let (http, _task) = Http::builder(Token::new("test.token").unwrap())
@@ -108,6 +112,8 @@ async fn a_client_syncs_connects_answers_and_shuts_down() {
     connection.ready("session-1", gateway.url()).await.unwrap();
     let put = discord.calls_to(Method::Put, GUILD_COMMANDS);
     assert_eq!(put.len(), 1, "synced to the dev guild in a debug build");
+    let capabilities = client.capabilities().expect("read at startup");
+    assert_eq!(capabilities.application_id.get(), 3);
 
     let interaction = r#"{"id": "50", "application_id": "3", "type": 2, "token": "tok",
         "version": 1, "user": {"id": "7", "username": "tester", "discriminator": "0"},

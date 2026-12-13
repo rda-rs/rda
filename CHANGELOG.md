@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Client::capabilities()` returns what the application is set up for
+  (privileged intents, interactions endpoint, user installs, event webhook
+  status), as read when the client started.
+
 - Contributor documents: a Contributor License Agreement (accepted by opening
   a pull request and confirmed with a checkbox, checked in CI), an entity
   CLA, governance, trademark and code of conduct policies, and a pull request
