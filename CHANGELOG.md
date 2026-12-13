@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda::i18n!("locales")`: typed translation keys generated from the
+  Fluent files at compile time, used as `ctx.t(msg::Rolled { user,
+  number })`; `msg::locales()` builds the files into the binary. A key
+  missing from the default locale is a compile error. `Ctx::t_key`
+  takes a string key.
+
 - Translations (`i18n` feature, Fluent): `rda::i18n::Locales` loads
   `locales/<discord-locale>/*.ftl`; `ClientBuilder::locales` fills in
   command names, descriptions and choice names from `cmd-...` keys, and
