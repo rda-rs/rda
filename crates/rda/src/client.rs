@@ -588,7 +588,9 @@ impl Client {
         self.inner.shutdown.cancel();
     }
 
-    /// Connects and serves until Ctrl-C or [`shutdown`](Self::shutdown).
+    /// Connects and serves until Ctrl-C, SIGTERM (on Unix: what systemd,
+    /// Docker and Kubernetes send to stop a process) or
+    /// [`shutdown`](Self::shutdown); each starts a graceful shutdown.
     ///
     /// It reads the application, checks the intents against what the
     /// developer portal allows, syncs the commands (to the dev guild in
@@ -602,18 +604,11 @@ impl Client {
     /// enabled in the developer portal, command sync fails, or a shard
     /// stops for good (for example an invalid token or disallowed intents).
     pub async fn run(&self) -> Result {
-        self.run_until(async {
-            // No handler for Ctrl-C (an unsupported platform): wait for
-            // `shutdown` alone.
-            if tokio::signal::ctrl_c().await.is_err() {
-                std::future::pending::<()>().await;
-            }
-        })
-        .await
+        self.run_until(shutdown_signal()).await
     }
 
     /// [`run`](Self::run), stopping when `signal` completes instead of on
-    /// Ctrl-C.
+    /// Ctrl-C or SIGTERM.
     ///
     /// # Errors
     ///
@@ -835,6 +830,32 @@ impl Client {
                 SHUTDOWN_ALLOWANCE.as_secs()
             ))
         })
+    }
+}
+
+/// Completes on Ctrl-C, or on Unix also on SIGTERM. A signal that cannot
+/// be listened for (an unsupported platform) never completes, leaving
+/// [`Client::shutdown`] as the way to stop.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {}
+        () = terminate => {}
     }
 }
 

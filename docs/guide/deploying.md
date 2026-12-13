@@ -61,50 +61,19 @@ answer them.
 
 ## Graceful shutdown
 
-`run()` runs until Ctrl-C. On shutdown the client stops taking new work,
-closes its gateway connections and gives running handlers up to ten
-seconds to finish before it returns.
+`run()` runs until Ctrl-C or, on Linux and macOS, `SIGTERM`, which is
+how service managers and container runtimes (systemd, Docker,
+Kubernetes) stop a process. On shutdown the client stops taking new
+work, closes its gateway connections and gives running handlers up to
+ten seconds to finish before it returns.
 
-Ctrl-C is `SIGINT` on Linux and macOS. Service managers and container
-runtimes (systemd, Docker, Kubernetes) stop a process with `SIGTERM`
-instead, which `run()` does not listen for. Pass your own signal to
-`run_until` so the bot also shuts down cleanly there:
+To stop on something else, pass your own future to `run_until`:
 
 ```rust
-use rda::prelude::*;
-
-/// Completes on Ctrl-C, or on SIGTERM where it exists.
-async fn shutdown_signal() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{SignalKind, signal};
-        let mut terminate = signal(SignalKind::terminate()).expect("a SIGTERM handler");
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = terminate.recv() => {}
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
-    }
-}
-
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Client::builder(Token::from_env()?)
-        .commands(hello)
-        .build()?;
-    client
-        .run_until(shutdown_signal())
-        .await
-        .map_err(|error| error.to_string())?;
-    Ok(())
-}
+client.run_until(async { stop_requested.await }).await?;
 ```
 
-This needs Tokio's `signal` feature in your `Cargo.toml`
-(`features = ["macros", "rt-multi-thread", "signal"]`). From other code,
+From other code,
 `client.shutdown()` stops a running client the same way (share the client
 with an `Arc`).
 

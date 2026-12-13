@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Client::run` now also shuts down gracefully on SIGTERM on Unix, so
+  bots stopped by systemd, Docker or Kubernetes drain their work.
+
 - `rda::metrics` (from `rda-base`): stable names for the metrics RDA
   reports, with their label names and a `CATALOG`; renaming one is a
   breaking change.
