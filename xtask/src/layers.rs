@@ -105,7 +105,13 @@ pub(crate) const ALLOWED: &[(&str, &[&str])] = &[
 ];
 
 /// Internal packages: never published and free to depend on any workspace crate.
-pub(crate) const INTERNAL: &[&str] = &["rda-codegen", "xtask", "rda-examples", "rda-bench"];
+pub(crate) const INTERNAL: &[&str] = &[
+    "rda-codegen",
+    "xtask",
+    "rda-examples",
+    "rda-bench",
+    "rda-contract-bot",
+];
 
 /// Crates that must not pull in an async runtime with their default features.
 pub(crate) const RUNTIME_FREE: &[&str] = &["rda-base", "rda-model", "rda-store", "rda-cache"];

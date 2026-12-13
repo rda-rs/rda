@@ -1,0 +1,32 @@
+[package]
+name = "rda-contract-bot"
+description = "Contract bot and canary: checks RDA against the live Discord API (not published)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+# Keep the object keys RDA does not know, so a walk reports them as drift.
+# Off by default because it changes how every workspace crate parses when
+# features are unified; the contract workflow turns it on.
+retain-unknown = ["rda-model/retain-unknown"]
+
+[dependencies]
+rda = { workspace = true, features = ["gateway", "compress-zlib"] }
+rda-base = { workspace = true }
+rda-http = { workspace = true }
+rda-model = { workspace = true }
+rda-rt = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
+
+[dev-dependencies]
+rda-test = { path = "../../crates/rda-test" }
+
+[lints]
+workspace = true
