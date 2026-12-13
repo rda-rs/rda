@@ -21,6 +21,7 @@ use rda_model::raw::RawValue;
 use rda_rt::tokio::{Cancellation, TaskTracker};
 use tokio::sync::{Semaphore, mpsc};
 
+use super::command::{Defer, ResponseSettings};
 use super::ctx::{State, States};
 use super::responder::{InteractionKind, InteractionTarget, Responder};
 use super::view::Views;
@@ -136,6 +137,14 @@ impl Interaction {
 pub trait InteractionHandler: Send + Sync + 'static {
     /// The work for `interaction`.
     fn handle(&self, interaction: Interaction) -> BoxFuture<'static, ()>;
+
+    /// How `interaction` is answered by default; unset fields fall back
+    /// to the [`WorkerConfig`]. Called by the worker before it waits for
+    /// a free slot, so it must be quick. Default: nothing set.
+    fn settings(&self, interaction: &Interaction) -> ResponseSettings {
+        let _ = interaction;
+        ResponseSettings::new()
+    }
 }
 
 impl<F, Fut> InteractionHandler for F
@@ -152,6 +161,10 @@ impl<H: InteractionHandler> InteractionHandler for Arc<H> {
     fn handle(&self, interaction: Interaction) -> BoxFuture<'static, ()> {
         (**self).handle(interaction)
     }
+
+    fn settings(&self, interaction: &Interaction) -> ResponseSettings {
+        (**self).settings(interaction)
+    }
 }
 
 /// Settings of an [`InteractionWorker`].
@@ -164,7 +177,7 @@ pub struct WorkerConfig {
     /// handlers always get [`AUTOCOMPLETE_TIMEOUT`].
     pub timeout: Duration,
     /// Whether to defer interactions that have no answer after 2.5 s.
-    /// Default on.
+    /// Default on. A command's `defer` setting overrides it.
     pub auto_defer: bool,
     /// Whether an automatic defer with a placeholder is ephemeral. Default
     /// off.
@@ -334,11 +347,6 @@ impl InteractionWorker {
             Arc::clone(&inner.clock),
             inner.tracker.clone(),
         );
-        if inner.config.auto_defer {
-            // Armed before the handler waits for a permit: time in the pool
-            // counts against the deadline too.
-            responder.arm_auto_defer(inner.config.ephemeral_defer);
-        }
         let timeout = if kind == InteractionKind::Autocomplete {
             AUTOCOMPLETE_TIMEOUT
         } else {
@@ -352,6 +360,25 @@ impl InteractionWorker {
             responder,
             states: States::default(),
         };
+        let fallback = ResponseSettings::new()
+            .defer(
+                match (inner.config.auto_defer, inner.config.ephemeral_defer) {
+                    (false, _) => Defer::Off,
+                    (true, false) => Defer::Auto,
+                    (true, true) => Defer::Ephemeral,
+                },
+            )
+            .ephemeral(false);
+        let settings = inner.handler.settings(&interaction).or(fallback);
+        let ephemeral = settings.ephemeral == Some(true);
+        interaction.responder.set_ephemeral_by_default(ephemeral);
+        match settings.defer {
+            // Armed before the handler waits for a permit: time in the pool
+            // counts against the deadline too.
+            Some(Defer::Auto) => interaction.responder.arm_auto_defer(ephemeral),
+            Some(Defer::Ephemeral) => interaction.responder.arm_auto_defer(true),
+            _ => {}
+        }
         // Waiters first: a handler waiting for this click must get it even
         // if the pool is busy with handlers.
         let interaction = match &inner.config.waiters {

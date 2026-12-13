@@ -19,10 +19,15 @@ pub(crate) struct TopLevel {
     /// `check = path` (repeatable): `async fn(Ctx) -> Result`s that must
     /// all pass before the handler runs.
     pub(crate) checks: Vec<syn::Path>,
+    /// `defer = off | auto | ephemeral`.
+    defer: Option<Ident>,
+    /// `ephemeral`: answers are seen only by the user.
+    ephemeral: bool,
 }
 
 /// The keys [`TopLevel::parse`] accepts, for error messages.
-pub(crate) const KEYS: &str = "guild_only, nsfw, default_permissions, contexts, install, check";
+pub(crate) const KEYS: &str =
+    "guild_only, nsfw, default_permissions, contexts, install, check, defer, ephemeral";
 
 // discord: developers/interactions/application-commands.mdx, "Interaction
 // Context Types" (GUILD 0, BOT_DM 1, PRIVATE_CHANNEL 2) and resources/
@@ -101,6 +106,17 @@ impl TopLevel {
             "contexts" => self.contexts = Some(list(meta, &CONTEXTS)?),
             "install" => self.install = Some(list(meta, &INSTALLS)?),
             "check" => self.checks.push(meta.value()?.parse()?),
+            "defer" => {
+                let mode: Ident = meta.value()?.parse()?;
+                if !["off", "auto", "ephemeral"].contains(&mode.to_string().as_str()) {
+                    return Err(syn::Error::new(
+                        mode.span(),
+                        "expected `defer = off`, `defer = auto` or `defer = ephemeral`",
+                    ));
+                }
+                self.defer = Some(mode);
+            }
+            "ephemeral" => self.ephemeral = true,
             _ => return Ok(false),
         }
         if self.guild_only && self.contexts.is_some() {
@@ -114,6 +130,24 @@ impl TopLevel {
     pub(crate) fn run_checks(&self) -> TokenStream {
         let checks = &self.checks;
         quote!(#( #checks(::core::clone::Clone::clone(&__ctx)).await?; )*)
+    }
+
+    /// An expression for the `ResponseSettings` set by `defer` and
+    /// `ephemeral`.
+    pub(crate) fn response_settings(&self, private: &TokenStream) -> TokenStream {
+        let mut tokens = quote!(#private::ResponseSettings::new());
+        if let Some(mode) = &self.defer {
+            let variant = match mode.to_string().as_str() {
+                "off" => quote!(Off),
+                "auto" => quote!(Auto),
+                _ => quote!(Ephemeral),
+            };
+            tokens.extend(quote!(.defer(#private::Defer::#variant)));
+        }
+        if self.ephemeral {
+            tokens.extend(quote!(.ephemeral(true)));
+        }
+        tokens
     }
 
     /// The builder calls that apply the keys to a `CommandSpec`.

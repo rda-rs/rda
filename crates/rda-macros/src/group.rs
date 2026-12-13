@@ -125,6 +125,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             })
         }
     };
+    let response_settings = top.response_settings(&private);
     let call = dispatch(quote!(call_at), checked);
     let complete = dispatch(quote!(autocomplete_at), None);
 
@@ -169,6 +170,29 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                 depth: usize,
             ) -> #private::BoxFuture<'static, #private::Result> {
                 #complete
+            }
+
+            fn settings(&self) -> #private::ResponseSettings {
+                #response_settings
+            }
+
+            fn settings_at(
+                &self,
+                interaction: &#private::Interaction,
+                depth: usize,
+            ) -> #private::ResponseSettings {
+                let own = #private::Command::settings(self);
+                let ::core::result::Result::Ok(name) = #private::subcommand_at(interaction, depth)
+                else {
+                    return own;
+                };
+                #(
+                    if #private::Command::spec(&#subcommands).name() == name {
+                        return #private::Command::settings_at(&#subcommands, interaction, depth + 1)
+                            .or(own);
+                    }
+                )*
+                own
             }
         }
     }

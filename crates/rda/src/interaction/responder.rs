@@ -223,6 +223,7 @@ struct Inner {
     clock: Arc<dyn Clock>,
     tracker: TaskTracker,
     state: Arc<Mutex<ResponseState>>,
+    ephemeral: std::sync::atomic::AtomicBool,
 }
 
 impl fmt::Debug for Responder {
@@ -250,7 +251,33 @@ impl Responder {
                 clock,
                 tracker,
                 state: Arc::new(Mutex::new(ResponseState::Pending)),
+                ephemeral: std::sync::atomic::AtomicBool::new(false),
             }),
+        }
+    }
+
+    /// Makes [`reply`](Self::reply) and [`followup`](Self::followup) send
+    /// ephemeral messages (seen only by the user) by default. Set by the
+    /// router for commands marked `ephemeral`.
+    pub fn set_ephemeral_by_default(&self, ephemeral: bool) {
+        self.inner
+            .ephemeral
+            .store(ephemeral, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Whether messages are ephemeral by default (see
+    /// [`set_ephemeral_by_default`](Self::set_ephemeral_by_default)).
+    pub fn is_ephemeral_by_default(&self) -> bool {
+        self.inner
+            .ephemeral
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn with_default(&self, reply: Reply) -> Reply {
+        if self.is_ephemeral_by_default() && !reply.is_ephemeral() {
+            reply.ephemeral()
+        } else {
+            reply
         }
     }
 
@@ -270,6 +297,7 @@ impl Responder {
     /// interaction, [`ResponseError::Expired`] when the interaction expired,
     /// and [`ResponseError::Http`] when a request fails.
     pub async fn reply(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
+        let reply = self.with_default(reply);
         reply.validate().map_err(ResponseError::Invalid)?;
         let mut state = self.lock().await?;
         match *state {
@@ -316,6 +344,7 @@ impl Responder {
     ///
     /// As for [`reply`](Self::reply).
     pub async fn followup(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
+        let reply = self.with_default(reply);
         reply.validate().map_err(ResponseError::Invalid)?;
         let mut state = self.lock().await?;
         match *state {

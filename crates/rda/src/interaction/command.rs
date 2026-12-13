@@ -40,6 +40,85 @@ use super::Interaction;
 use super::autocomplete::{AutocompleteCtx, Suggestion};
 use crate::error::{Error, Result};
 
+/// When an unanswered interaction is deferred automatically.
+///
+/// Discord drops an interaction that is not answered within 3 seconds.
+/// By default a command that has not answered after 2.5 seconds is
+/// deferred: the user sees "thinking…" and the handler has 15 minutes to
+/// edit in the real answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Defer {
+    /// Never deferred automatically. Use it for a handler that may open a
+    /// modal late, or answers with something only a fresh response can
+    /// carry; it must answer within 3 seconds or call
+    /// [`Ctx::defer`](super::ctx::Ctx::defer) itself.
+    Off,
+    /// Deferred after 2.5 seconds, visible to everyone (unless the command
+    /// is ephemeral).
+    Auto,
+    /// Deferred after 2.5 seconds with a placeholder only the user sees;
+    /// the answer that replaces it is then ephemeral too.
+    Ephemeral,
+}
+
+/// How a command's interactions are answered by default: set with the
+/// `defer` and `ephemeral` keys of `#[command]` and `#[group]`, or by
+/// implementing [`Command::settings_at`].
+///
+/// `None` fields are not set here: a subcommand inherits them from its
+/// group, and what is still unset falls back to the
+/// [worker settings](super::worker::WorkerConfig).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct ResponseSettings {
+    /// When an unanswered interaction is deferred.
+    pub defer: Option<Defer>,
+    /// Whether answers are ephemeral (seen only by the user) unless the
+    /// handler says otherwise: replies, followups and the automatic
+    /// defer.
+    pub ephemeral: Option<bool>,
+}
+
+impl ResponseSettings {
+    /// No settings: everything inherited.
+    pub const fn new() -> Self {
+        Self {
+            defer: None,
+            ephemeral: None,
+        }
+    }
+
+    /// Sets [`defer`](Self::defer).
+    #[must_use]
+    pub const fn defer(mut self, defer: Defer) -> Self {
+        self.defer = Some(defer);
+        self
+    }
+
+    /// Sets [`ephemeral`](Self::ephemeral).
+    #[must_use]
+    pub const fn ephemeral(mut self, ephemeral: bool) -> Self {
+        self.ephemeral = Some(ephemeral);
+        self
+    }
+
+    /// These settings, with each unset field taken from `parent`.
+    #[must_use]
+    pub const fn or(self, parent: Self) -> Self {
+        Self {
+            defer: match self.defer {
+                Some(defer) => Some(defer),
+                None => parent.defer,
+            },
+            ephemeral: match self.ephemeral {
+                Some(ephemeral) => Some(ephemeral),
+                None => parent.ephemeral,
+            },
+        }
+    }
+}
+
 /// A command: its definition and its handler.
 pub trait Command: Send + Sync + 'static {
     /// The definition registered with Discord.
@@ -74,6 +153,18 @@ pub trait Command: Send + Sync + 'static {
     ) -> BoxFuture<'static, Result> {
         let _ = depth;
         self.autocomplete(interaction)
+    }
+
+    /// The command's own [`ResponseSettings`]. Default: none set.
+    fn settings(&self) -> ResponseSettings {
+        ResponseSettings::new()
+    }
+
+    /// The settings for a use `depth` levels down a subcommand path: a
+    /// group returns its child's settings, filled in with its own.
+    fn settings_at(&self, interaction: &Interaction, depth: usize) -> ResponseSettings {
+        let _ = (interaction, depth);
+        self.settings()
     }
 }
 

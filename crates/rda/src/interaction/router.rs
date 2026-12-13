@@ -26,7 +26,7 @@ use rda_http::builders::Reply;
 use rda_model::command::CommandSpec;
 use rda_model::interaction::InteractionType;
 
-use super::command::Command;
+use super::command::{Command, ResponseSettings};
 use super::component::Component;
 use super::ctx::States;
 use super::{Interaction, InteractionCore, InteractionHandler, Responder, ResponseState};
@@ -141,8 +141,11 @@ pub async fn present_error(responder: &Responder, error: &Error) {
 }
 
 /// A route: a handler and its panic breaker.
+type SettingsFn = Box<dyn Fn(&Interaction) -> ResponseSettings + Send + Sync>;
+
 struct Route {
     handler: Box<dyn RouteHandler>,
+    settings: Option<SettingsFn>,
     breaker: Mutex<Breaker>,
 }
 
@@ -206,6 +209,7 @@ impl fmt::Debug for Router {
 fn route(handler: impl RouteHandler) -> Arc<Route> {
     Arc::new(Route {
         handler: Box::new(handler),
+        settings: None,
         breaker: Mutex::default(),
     })
 }
@@ -250,14 +254,19 @@ impl Router {
         self.specs.push(spec);
         let command = Arc::new(command);
         let for_autocomplete = Arc::clone(&command);
+        let for_settings = Arc::clone(&command);
         self.autocomplete.insert(
             name.clone(),
             route(move |interaction: Interaction| for_autocomplete.autocomplete(interaction)),
         );
-        self.commands.insert(
-            name,
-            route(move |interaction: Interaction| command.call(interaction)),
-        );
+        let route = Route {
+            handler: Box::new(move |interaction: Interaction| command.call(interaction)),
+            settings: Some(Box::new(move |interaction: &Interaction| {
+                for_settings.settings_at(interaction, 0)
+            })),
+            breaker: Mutex::default(),
+        };
+        self.commands.insert(name, Arc::new(route));
         self
     }
 
@@ -342,6 +351,17 @@ impl Router {
 }
 
 impl InteractionHandler for Router {
+    fn settings(&self, interaction: &Interaction) -> ResponseSettings {
+        self.find(&interaction.core)
+            .and_then(|route| {
+                route
+                    .settings
+                    .as_ref()
+                    .map(|settings| settings(interaction))
+            })
+            .unwrap_or_default()
+    }
+
     fn handle(&self, mut interaction: Interaction) -> BoxFuture<'static, ()> {
         interaction.states = self.states.clone();
         let route = self.find(&interaction.core);

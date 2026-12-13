@@ -646,3 +646,88 @@ async fn checks_run_before_commands_and_groups() {
         Some("❌ You are not allowed to do that.")
     );
 }
+
+async fn wait_five_seconds() {
+    use rda_base::time::Clock as _;
+    rda_rt::tokio::RealClock::new()
+        .sleep(std::time::Duration::from_secs(5))
+        .await;
+}
+
+/// Answers slowly
+#[rda::command]
+async fn slow(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    wait_five_seconds().await;
+    ctx.reply("Done").await?;
+    Ok(())
+}
+
+/// Answers slowly, never deferred
+#[rda::command(defer = off)]
+async fn patient(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    wait_five_seconds().await;
+    ctx.reply("Done").await?;
+    Ok(())
+}
+
+/// Answers only the user
+#[rda::command(ephemeral)]
+async fn secret(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    ctx.reply("Only you see this").await?;
+    ctx.followup("And this").await?;
+    Ok(())
+}
+
+/// Answers only the user, slowly
+#[rda::command(name = "secret-slow", ephemeral)]
+async fn secret_slow(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    wait_five_seconds().await;
+    ctx.reply("Only you see this").await?;
+    Ok(())
+}
+
+/// Shows the settings
+#[rda::command(name = "show")]
+async fn settings_show(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    ctx.reply("Settings").await?;
+    Ok(())
+}
+
+/// Server settings
+#[rda::group(subcommands(settings_show), ephemeral)]
+pub struct preferences;
+
+#[tokio::test(start_paused = true)]
+async fn defer_and_ephemeral_keys_shape_the_answer() {
+    let bot = TestBot::new(|router| {
+        router
+            .register(slow)
+            .register(patient)
+            .register(secret)
+            .register(secret_slow)
+            .register(preferences)
+    });
+    let out = bot.slash("slow").send().await;
+    assert!(out.deferred(), "a slow command is deferred");
+    assert!(!out.responses()[0].body["data"]["flags"].is_u64());
+
+    let out = bot.slash("patient").send().await;
+    assert!(!out.deferred(), "`defer = off` is never deferred");
+    assert_eq!(out.reply().unwrap().content(), Some("Done"));
+
+    let out = bot.slash("secret").send().await;
+    let replies: Vec<_> = out.replies().collect();
+    assert!(replies.iter().all(|reply| reply.ephemeral()), "{replies:?}");
+    assert_eq!(replies.len(), 2);
+
+    let out = bot.slash("secret-slow").send().await;
+    assert!(out.deferred());
+    assert_eq!(
+        out.responses()[0].body["data"]["flags"],
+        64,
+        "the placeholder is ephemeral"
+    );
+
+    let out = bot.subcommand("preferences", &["show"]).send().await;
+    assert!(out.reply().unwrap().ephemeral(), "inherited from the group");
+}

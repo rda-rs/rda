@@ -31,6 +31,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use bytes::Bytes;
+use rda::interaction::command::ResponseSettings;
 use rda::interaction::router::Router;
 use rda::interaction::{Interaction, InteractionHandler, InteractionWorker, WorkerConfig};
 use rda_base::rt::BoxFuture;
@@ -96,6 +97,10 @@ impl InteractionHandler for Tracked {
             work.await;
             drop(notify);
         })
+    }
+
+    fn settings(&self, interaction: &Interaction) -> ResponseSettings {
+        self.router.settings(interaction)
     }
 }
 

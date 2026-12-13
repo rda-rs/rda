@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `#[command]` / `#[group]` keys `defer = off | auto | ephemeral` and
+  `ephemeral`: per-command automatic defer and ephemeral-by-default
+  answers; a group's settings are inherited by its subcommands.
+  `Command::settings` / `settings_at`, `ResponseSettings`, `Defer`,
+  `InteractionHandler::settings`, `Responder::set_ephemeral_by_default`.
+
 - `rda` re-exports `rda::model` (the `rda-model` crate) and
   `rda::builders` (message, component and modal builders), so a bot
   needs only the `rda` dependency.

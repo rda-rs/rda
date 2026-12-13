@@ -398,6 +398,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
     };
     let top_level = args.top.tokens(&quote!(#krate::__private));
     let run_checks = args.top.run_checks();
+    let response_settings = args.top.response_settings(&quote!(#krate::__private));
     let bindings: Vec<_> = options.iter().map(|option| &option.binding).collect();
     let reads = options.iter().map(|option| {
         let OptionParam {
@@ -454,6 +455,10 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
                     let result = #ident::run(__entry, #(#bindings),*).await;
                     result.map_err(::core::convert::Into::<#krate::__private::Error>::into)
                 })
+            }
+
+            fn settings(&self) -> #krate::__private::ResponseSettings {
+                #response_settings
             }
 
             #autocomplete

@@ -77,15 +77,20 @@ pub use rda_http::builders;
 /// KICK_MEMBERS` (who sees it by default; `admins_only` for
 /// administrators), `check = path` (repeatable: an `async fn(Ctx) ->
 /// rda::Result` that must pass before the command runs; its user error is
-/// shown to the user), `crate = path`. The same top-level keys work on
-/// `#[group]`, where checks run before every subcommand's own.
+/// shown to the user), `defer = off | auto | ephemeral` (whether a command
+/// with no answer after 2.5 s is deferred, and how; default `auto`),
+/// `ephemeral` (replies, followups and the automatic defer are seen only
+/// by the user), `crate = path`. The same keys work on `#[group]`, where
+/// checks run before every subcommand's own and `defer`/`ephemeral` are
+/// inherited by subcommands that do not set them.
 ///
 /// The command becomes a unit struct of the function's name, so in the
 /// same module no variable or parameter can share that name: Rust reads
 /// such a binding as a pattern matching the struct (a type mismatch error
 /// mentioning the struct). Name parameters differently from commands and
-/// groups. Option keys
-/// (`#[option(..)]`): `name`, `desc` (default: the parameter name), `min`,
+/// groups.
+///
+/// Option keys (`#[option(..)]`): `name`, `desc` (default: the parameter name), `min`,
 /// `max`, `min_length`, `max_length`, and `autocomplete = path` naming an
 /// `async fn(AutocompleteCtx, String) -> impl IntoSuggestions` that gets what
 /// the user typed so far (see
@@ -201,7 +206,7 @@ pub use rda_macros::component;
 /// takes its name from its own `name` key. Settings only a top-level
 /// command can have (`guild_only`, `nsfw`) go on the top group. Keys:
 /// `subcommands(..)`, `name`, `desc` (default: the first doc paragraph),
-/// `guild_only`, `nsfw`, `crate`.
+/// the top-level keys of [`command`], and `crate`.
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use rda_macros::group;
 
@@ -244,6 +249,8 @@ pub use rda_macros::Args;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod __private {
     pub use rda_base::rt::BoxFuture;
+
+    pub use crate::interaction::command::{Defer, ResponseSettings};
     pub use rda_model::application::ApplicationIntegrationType;
     pub use rda_model::command::{ChoiceValue, CommandOption, CommandSpec, OptionKind};
     pub use rda_model::interaction::InteractionContextType;

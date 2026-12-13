@@ -220,13 +220,14 @@ impl Ctx {
 
     /// Shows "thinking…" before long work; the next [`reply`](Self::reply)
     /// replaces it. Usually unnecessary: an unanswered command is deferred
-    /// after 2.5 s.
+    /// after 2.5 s. The placeholder is ephemeral when the command is.
     ///
     /// # Errors
     ///
     /// As for [`Responder::defer`](super::Responder::defer).
     pub async fn defer(&self) -> Result {
-        Ok(self.interaction.responder.defer(false).await?)
+        let responder = &self.interaction.responder;
+        Ok(responder.defer(responder.is_ephemeral_by_default()).await?)
     }
 
     /// Opens `form` (usually `MyModal::form(handler::id(..))`, see
