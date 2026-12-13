@@ -1,6 +1,21 @@
-//! The `rda` command-line tool: project templates, command sync and configuration checks.
+//! The `rda` command-line tool for RDA bots.
 //!
-//! This crate is part of RDA and is in early development: it has no public API yet.
+//! `main` only dispatches: each command lives in its own module and
+//! returns its exit code, so the commands stay testable without a
+//! process. Exit codes are the same for every command: 0 for success,
+//! 1 when a check found errors, 2 for a usage error or an input that
+//! cannot be read.
+//!
+//! Commands:
+//!
+//! - `rda i18n check [DIR]`: checks Fluent translation files (see
+//!   [`i18n`]).
+
+mod i18n;
+
+use std::ffi::OsString;
+use std::io::Write;
+use std::process::ExitCode;
 
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.
@@ -9,4 +24,130 @@ use rda_model as _;
 use rda_rt as _;
 use rda_store as _;
 
-fn main() {}
+/// Success, or a check with warnings only.
+pub(crate) const EXIT_OK: u8 = 0;
+/// A check found errors.
+pub(crate) const EXIT_FAILED: u8 = 1;
+/// The command line was wrong, or the input could not be read.
+pub(crate) const EXIT_USAGE: u8 = 2;
+
+/// The help text of `rda`.
+const USAGE: &str = "\
+rda: command-line tool for RDA bots
+
+Usage: rda <COMMAND> [ARGS]
+
+Commands:
+  i18n check [DIR]   Check Fluent translation files (DIR defaults to locales)
+  help               Show this help
+
+Options:
+  -h, --help         Show this help
+  -V, --version      Show the version
+
+Run `rda i18n check --help` for the options of a command.";
+
+/// Where a command writes: `out` for its results, `err` for errors and
+/// usage hints.
+pub(crate) struct Streams<'a> {
+    /// The standard output, or a buffer in tests.
+    pub(crate) out: &'a mut dyn Write,
+    /// The standard error, or a buffer in tests.
+    pub(crate) err: &'a mut dyn Write,
+}
+
+fn main() -> ExitCode {
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let mut out = std::io::stdout().lock();
+    let mut err = std::io::stderr().lock();
+    let code = run(
+        &args,
+        &mut Streams {
+            out: &mut out,
+            err: &mut err,
+        },
+    );
+    let _ = out.flush();
+    ExitCode::from(code)
+}
+
+/// Runs `rda <args>` and returns the exit code.
+fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
+    match args.first().map(|arg| arg.to_string_lossy()).as_deref() {
+        Some("i18n") => i18n::run(&args[1..], streams),
+        Some("help" | "-h" | "--help") => {
+            let _ = writeln!(streams.out, "{USAGE}");
+            EXIT_OK
+        }
+        Some("-V" | "--version") => {
+            let _ = writeln!(streams.out, "rda {}", env!("CARGO_PKG_VERSION"));
+            EXIT_OK
+        }
+        Some(other) => {
+            let _ = writeln!(streams.err, "error: unknown command `{other}`\n\n{USAGE}");
+            EXIT_USAGE
+        }
+        None => {
+            let _ = writeln!(streams.err, "error: missing command\n\n{USAGE}");
+            EXIT_USAGE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs the tool with `args`; returns the exit code, stdout and stderr.
+    fn run_with(args: &[&str]) -> (u8, String, String) {
+        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = run(
+            &args,
+            &mut Streams {
+                out: &mut out,
+                err: &mut err,
+            },
+        );
+        (
+            code,
+            String::from_utf8(out).unwrap(),
+            String::from_utf8(err).unwrap(),
+        )
+    }
+
+    #[test]
+    fn help_and_version_succeed() {
+        for args in [&["help"][..], &["--help"], &["-h"]] {
+            let (code, out, _) = run_with(args);
+            assert_eq!(code, EXIT_OK);
+            assert!(out.contains("i18n check [DIR]"), "{out}");
+        }
+        let (code, out, _) = run_with(&["--version"]);
+        assert_eq!(code, EXIT_OK);
+        assert_eq!(out, format!("rda {}\n", env!("CARGO_PKG_VERSION")));
+        let (code, out, _) = run_with(&["i18n", "check", "--help"]);
+        assert_eq!(code, EXIT_OK);
+        assert!(out.contains("--strict"), "{out}");
+    }
+
+    #[test]
+    fn unknown_or_missing_commands_are_usage_errors() {
+        for args in [
+            &[][..],
+            &["deploy"],
+            &["i18n"],
+            &["i18n", "fix"],
+            &["i18n", "check", "--verbose"],
+            &["i18n", "check", "--format", "yaml"],
+            &["i18n", "check", "--default"],
+            &["i18n", "check", "one", "two"],
+        ] {
+            let (code, out, err) = run_with(args);
+            assert_eq!(code, EXIT_USAGE, "{args:?}");
+            assert!(out.is_empty(), "{args:?}: {out}");
+            assert!(err.starts_with("error: "), "{args:?}: {err}");
+            assert!(err.contains("Usage: rda"), "{args:?}: {err}");
+        }
+    }
+}

@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda i18n check [DIR]`, the first command of the `rda` command-line
+  tool (`rda-cli`): a CI report on Fluent translation folders. It reports
+  parse errors with file and line, folders that are not Discord locales,
+  a missing default locale, duplicate keys, keys and `$variables` the
+  default locale does not have (errors), and keys missing from a
+  translation (warnings; errors with `--strict`). Options: `--default`,
+  `--strict` and `--format text|json`; exit code 0 when clean or with
+  warnings only, 1 with errors, 2 for a usage error.
+
 - Mass prunes and bulk bans need confirmation: a prune or bulk ban that
   would remove more than 3 members and more than 20% of the guild fails
   with a user error and removes nobody unless `Prune::confirm` or

@@ -1,0 +1,1 @@
+Not a Fluent file; the check ignores it.

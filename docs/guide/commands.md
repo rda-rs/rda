@@ -391,6 +391,41 @@ file, touch the source file that calls `i18n!`. To read the folder at
 start-up instead, use `Locales::from_dir("locales", "en-US")?` with
 `ctx.t_key`.
 
+### Checking translations in CI
+
+The compiler only checks the default locale. `rda i18n check` (from the
+`rda-cli` crate) checks every language and is made for CI:
+
+```sh
+rda i18n check                       # reads ./locales, default locale en-US
+rda i18n check bot/locales --default en-GB --strict
+rda i18n check --format json         # for CI annotations and dashboards
+```
+
+It fails (exit code 1) for files that are not valid Fluent (with file and
+line), folders that are not Discord locales, a missing default locale
+folder, keys defined twice, keys the default locale does not have, and
+`$variables` a translation uses that the default text does not (callers
+never pass them). Keys missing from a translation are warnings, since the
+default text is shown instead; `--strict` makes them errors. Command keys
+(`cmd-...`) need not be in the default locale, because the default command
+texts are in code. Exit code 2 means a wrong command line or a folder that
+cannot be read.
+
+```yaml
+# .github/workflows/ci.yml
+- run: rda i18n check --strict   # the rda binary of the rda-cli crate
+```
+
+`--format json` prints one line: `version` (1), `dir`,
+`default_locale`, `strict`, `passed`, a `summary` with `locales`, `files`,
+`keys`, `errors` and `warnings`, the same counts per entry of `locales`,
+and `findings`, each with `severity` (`error` or `warning`), `code`
+(`parse-error`, `unknown-locale`, `missing-default-locale`,
+`duplicate-key`, `unknown-key`, `unknown-variable`, `missing-key`),
+`locale`, `file` (relative to `dir`), `line`, `key`, `variable` and a
+`message`. Fields that do not apply are `null`.
+
 ## Autocomplete
 
 For options with too many values for a choice list, suggest values while
