@@ -39,6 +39,7 @@ pub mod automod;
 pub mod channel;
 pub mod command;
 pub mod component;
+pub mod format;
 pub mod gateway;
 pub mod guild;
 pub mod id;

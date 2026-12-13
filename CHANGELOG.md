@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Message formatting helpers in `rda_model::format`: typed mentions
+  (`user_id.mention()`, `role_id.mention()`, `channel_id.mention()`),
+  `command_mention`, `custom_emoji`, timestamps
+  (`timestamp.format(TimestampStyle::Relative)` → `<t:secs:R>`), markdown
+  (`bold`, `italic`, `underline`, `strikethrough`, `spoiler`, `code`,
+  `code_block`, `quote`, `heading`, `subtext`, `hyperlink`) and
+  `escape_markdown` / `escape_mentions`.
+
 - File uploads: `Upload::bytes(name, data)` / `Upload::path(path)` with
   `.description(..)` and `.spoiler()`, attached with `Reply::file(..)`.
   Channel messages (`channel_id.send`, `msg.reply`, `message.edit`) send
