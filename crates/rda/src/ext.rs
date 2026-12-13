@@ -18,16 +18,18 @@
 
 use std::fmt;
 use std::future::IntoFuture;
+use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_http::api::{
-    BulkDeleteMessagesRequest, CreatePrivateChannelRequest, CreateTextThreadWithMessageRequest,
-    MessageCreateRequest, MessageEditRequestPartial, MessageReferenceRequest,
+    BulkBanUsersRequest, BulkDeleteMessagesRequest, CreatePrivateChannelRequest,
+    CreateTextThreadWithMessageRequest, MessageCreateRequest, MessageEditRequestPartial,
+    MessageReferenceRequest,
 };
 use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_model::channel::{DmChannel, Thread};
-use rda_model::id::{ChannelId, MessageId, UserId};
+use rda_model::id::{ChannelId, GuildId, MessageId, UserId};
 use rda_model::message::{Message, MessageReferenceType};
 
 use crate::error::{Error, Result};
@@ -591,4 +593,139 @@ pub(crate) fn react(
             .add_my_message_reaction(channel, message, &emoji)
             .await?)
     })
+}
+
+/// Methods on [`GuildId`].
+pub trait GuildIdExt {
+    /// Bans `users` from the guild with Discord's bulk endpoint, 200 at a
+    /// time. Repeated IDs are dropped. Needs the Ban Members and Manage
+    /// Server permissions. Set how much of their recent messages to delete
+    /// and an audit log reason on the returned [`BulkBan`], then await it.
+    ///
+    /// Users Discord could not ban, including those already banned, are
+    /// listed in [`BulkOutcome::failed`] rather than failing the call.
+    fn bulk_ban(self, via: &impl AsHttp, users: impl IntoIterator<Item = UserId>) -> BulkBan;
+}
+
+impl GuildIdExt for GuildId {
+    fn bulk_ban(self, via: &impl AsHttp, users: impl IntoIterator<Item = UserId>) -> BulkBan {
+        let mut seen = std::collections::HashSet::new();
+        BulkBan {
+            http: via.as_http().clone(),
+            guild: self,
+            users: users.into_iter().filter(|id| seen.insert(*id)).collect(),
+            delete_messages: Duration::ZERO,
+            reason: None,
+        }
+    }
+}
+
+// discord: developers/resources/guild.mdx, "Bulk Guild Ban": up to 200
+// users, messages deleted for 0 to 604800 seconds, error 500000 when none
+// could be banned.
+const BULK_BAN_MAX: usize = 200;
+const DELETE_MESSAGES_MAX: Duration = Duration::from_secs(604_800);
+const FAILED_TO_BAN_USERS: u32 = 500_000;
+
+/// What a bulk operation did: the items it handled and those it could
+/// not. Returned by [`GuildIdExt::bulk_ban`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct BulkOutcome<T> {
+    /// The items the operation succeeded for.
+    pub ok: Vec<T>,
+    /// The items it failed for.
+    pub failed: Vec<T>,
+}
+
+impl<T> Default for BulkOutcome<T> {
+    fn default() -> Self {
+        Self {
+            ok: Vec::new(),
+            failed: Vec::new(),
+        }
+    }
+}
+
+/// A bulk ban from [`GuildIdExt::bulk_ban`]; await it to send.
+#[must_use = "nobody is banned until it is awaited"]
+pub struct BulkBan {
+    http: Http,
+    guild: GuildId,
+    users: Vec<UserId>,
+    delete_messages: Duration,
+    reason: Option<String>,
+}
+
+impl BulkBan {
+    /// Also deletes the messages the users sent in the last `period`, at
+    /// most 7 days (whole seconds; the default deletes none).
+    pub fn delete_messages(mut self, period: Duration) -> Self {
+        self.delete_messages = period;
+        self
+    }
+
+    /// The reason shown in the guild's audit log, 1 to 512 characters.
+    pub fn reason(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
+        self
+    }
+}
+
+impl fmt::Debug for BulkBan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BulkBan")
+            .field("guild", &self.guild)
+            .field("users", &self.users.len())
+            .field("delete_messages", &self.delete_messages)
+            .field("reason", &self.reason)
+            .finish_non_exhaustive()
+    }
+}
+
+impl IntoFuture for BulkBan {
+    type Output = Result<BulkOutcome<UserId>>;
+    type IntoFuture = BoxFuture<'static, Self::Output>;
+
+    /// Sends the bans, one request per 200 users.
+    ///
+    /// # Errors
+    ///
+    /// An internal error, before anything is sent, when the message
+    /// deletion period is longer than 7 days; otherwise when Discord
+    /// rejects a request (for example for missing permissions). Users of
+    /// earlier batches stay banned then.
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            if self.delete_messages > DELETE_MESSAGES_MAX {
+                return Err(Error::internal(
+                    "a bulk ban can delete at most 7 days of messages; shorten `delete_messages`",
+                ));
+            }
+            let seconds = i64::try_from(self.delete_messages.as_secs()).unwrap_or(i64::MAX);
+            let mut outcome = BulkOutcome::default();
+            for batch in self.users.chunks(BULK_BAN_MAX) {
+                let mut body = BulkBanUsersRequest::new(batch.iter().map(|id| id.cast()));
+                if seconds > 0 {
+                    body = body.delete_message_seconds(seconds);
+                }
+                let mut request = self.http.bulk_ban_users_from_guild(self.guild, body);
+                if let Some(reason) = &self.reason {
+                    request = request.reason(reason);
+                }
+                match request.await {
+                    Ok(result) => {
+                        outcome.ok.extend(result.banned_users);
+                        outcome.failed.extend(result.failed_users);
+                    }
+                    // Discord answers with this error when it banned no one.
+                    Err(error) if error.code() == Some(FAILED_TO_BAN_USERS) => {
+                        outcome.failed.extend_from_slice(batch);
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            Ok(outcome)
+        })
+    }
 }

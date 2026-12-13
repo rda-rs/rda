@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Request::reason(text)` on every endpoint sends an audit log reason
+  (`X-Audit-Log-Reason`, URL-encoded, at most 512 characters).
+- `GuildIdExt::bulk_ban(&ctx, users)` bans users with Discord's bulk
+  endpoint, 200 per request, with `.delete_messages(period)` and
+  `.reason(..)`, and returns a `BulkOutcome { ok, failed }`; users Discord
+  could not ban are listed in `failed` instead of failing the call.
+
 - `CommandSync::force()` always sends the bulk overwrite of commands,
   skipping the empty-list and mass-delete guards (IDs and the entry point
   carry-over are kept).
