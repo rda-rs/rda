@@ -891,6 +891,8 @@ async fn message_helpers_pin_crosspost_clear_and_bulk_delete() {
                 notice.crosspost(&ctx).await?;
                 notice.unreact(&ctx, "👍").await?;
                 notice.clear_reactions(&ctx, None).await?;
+                notice.start_thread(&ctx, "Discussion").await?;
+                notice.suppress_embeds(&ctx, true).await?;
                 let ids = (1..=102).chain([5]).map(|id| MessageId::new(id).unwrap());
                 ChannelId::new(20).unwrap().bulk_delete(&ctx, ids).await?;
                 let _ = sent.send(());
@@ -922,6 +924,28 @@ async fn message_helpers_pin_crosspost_clear_and_bulk_delete() {
     discord.respond_always(Method::Delete, own, MockResponse::no_content());
     discord.respond_always(Method::Delete, all, MockResponse::no_content());
     discord.respond_always(Method::Post, bulk, MockResponse::no_content());
+    let thread = "/channels/{channel_id}/messages/{message_id}/threads";
+    discord.respond_always(
+        Method::Post,
+        thread,
+        MockResponse::json(
+            201,
+            serde_json::json!({
+                "id": "950", "type": 11, "guild_id": "5", "parent_id": "20",
+                "name": "Discussion", "owner_id": "1",
+                "thread_metadata": {
+                    "archived": false, "auto_archive_duration": 1440,
+                    "archive_timestamp": "2026-01-01T00:00:00.000000+00:00", "locked": false
+                }
+            })
+            .to_string(),
+        ),
+    );
+    discord.respond_always(
+        Method::Patch,
+        one,
+        MockResponse::json(200, message(900, 1, "News")),
+    );
     discord.respond_always(Method::Delete, one, MockResponse::no_content());
     connection
         .dispatch("MESSAGE_CREATE", &message(100, 40, "hi"))
@@ -944,6 +968,12 @@ async fn message_helpers_pin_crosspost_clear_and_bulk_delete() {
     let second: serde_json::Value = serde_json::from_slice(&batches[1].body).unwrap();
     assert_eq!(second["messages"], serde_json::json!(["101", "102"]));
     assert!(discord.calls_to(Method::Delete, one).is_empty());
+    let started: serde_json::Value =
+        serde_json::from_slice(&discord.calls_to(Method::Post, thread)[0].body).unwrap();
+    assert_eq!(started["name"], "Discussion");
+    let edited: serde_json::Value =
+        serde_json::from_slice(&discord.calls_to(Method::Patch, one)[0].body).unwrap();
+    assert_eq!(edited, serde_json::json!({"flags": 4}));
     stop.send(()).unwrap();
     let result = timeout(LIMIT, running).await.unwrap().unwrap();
     assert!(

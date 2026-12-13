@@ -20,7 +20,7 @@
 
 use std::fmt;
 
-use crate::id::{ChannelId, CommandId, EmojiId, RoleId, UserId};
+use crate::id::{ChannelId, CommandId, EmojiId, GuildId, MessageId, RoleId, UserId};
 use crate::timestamp::Timestamp;
 
 /// A mention, written as Discord's message markup when displayed.
@@ -102,6 +102,23 @@ pub fn command_mention(name: &str, id: CommandId) -> String {
 pub fn custom_emoji(name: &str, id: EmojiId, animated: bool) -> String {
     let prefix = if animated { "a" } else { "" };
     format!("<{prefix}:{name}:{id}>")
+}
+
+/// A link that opens the message in Discord; `guild` is `None` for a
+/// message in a DM.
+pub fn message_link(guild: Option<GuildId>, channel: ChannelId, message: MessageId) -> String {
+    match guild {
+        Some(guild) => format!("https://discord.com/channels/{guild}/{channel}/{message}"),
+        None => format!("https://discord.com/channels/@me/{channel}/{message}"),
+    }
+}
+
+/// A link that opens the channel in Discord; `guild` is `None` for a DM.
+pub fn channel_link(guild: Option<GuildId>, channel: ChannelId) -> String {
+    match guild {
+        Some(guild) => format!("https://discord.com/channels/{guild}/{channel}"),
+        None => format!("https://discord.com/channels/@me/{channel}"),
+    }
 }
 
 /// How a [`Timestamp`] is shown. Every reader sees it in their own time

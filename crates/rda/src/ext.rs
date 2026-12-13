@@ -10,10 +10,13 @@ use std::fmt;
 use std::future::IntoFuture;
 
 use rda_base::rt::BoxFuture;
-use rda_http::api::{BulkDeleteMessagesRequest, CreatePrivateChannelRequest};
+use rda_http::api::{
+    BulkDeleteMessagesRequest, CreatePrivateChannelRequest, CreateTextThreadWithMessageRequest,
+    MessageEditRequestPartial,
+};
 use rda_http::builders::Reply;
 use rda_http::client::Http;
-use rda_model::channel::DmChannel;
+use rda_model::channel::{DmChannel, Thread};
 use rda_model::id::{ChannelId, MessageId, UserId};
 use rda_model::message::Message;
 
@@ -286,7 +289,35 @@ pub trait MessageExt {
     /// published, or missing permissions (Send Messages for the bot's own
     /// messages, Manage Messages for others').
     fn crosspost(&self, via: &impl AsHttp) -> BoxFuture<'static, Result<Message>>;
+
+    /// Starts a thread named `name` from the message (1 to 100 characters).
+    /// Returns the new thread.
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it: the message already has a thread, the name
+    /// is too long, or the Create Public Threads permission is missing.
+    fn start_thread(&self, via: &impl AsHttp, name: &str) -> BoxFuture<'static, Result<Thread>>;
+
+    /// Hides (`true`) or shows again (`false`) the link previews of the
+    /// message. On another user's message this needs the Manage Messages
+    /// permission. Returns the edited message.
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the edit, for example without that permission.
+    fn suppress_embeds(
+        &self,
+        via: &impl AsHttp,
+        suppress: bool,
+    ) -> BoxFuture<'static, Result<Message>>;
 }
+
+// discord: developers/resources/message.mdx, "Message Flags".
+const SUPPRESS_EMBEDS: i64 = 1 << 2;
+// discord: developers/resources/message.mdx, "Edit Message": only these
+// flags can be set on an edit.
+const EDITABLE_FLAGS: i64 = (1 << 2) | (1 << 12) | (1 << 13) | (1 << 15);
 
 impl MessageExt for Message {
     fn edit(
@@ -357,6 +388,32 @@ impl MessageExt for Message {
     fn crosspost(&self, via: &impl AsHttp) -> BoxFuture<'static, Result<Message>> {
         let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
         Box::pin(async move { Ok(http.crosspost_message(channel, message).await?) })
+    }
+
+    fn start_thread(&self, via: &impl AsHttp, name: &str) -> BoxFuture<'static, Result<Thread>> {
+        let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
+        let body = CreateTextThreadWithMessageRequest::new(name.to_owned());
+        Box::pin(async move {
+            Ok(http
+                .create_thread_from_message(channel, message, body)
+                .await?)
+        })
+    }
+
+    fn suppress_embeds(
+        &self,
+        via: &impl AsHttp,
+        suppress: bool,
+    ) -> BoxFuture<'static, Result<Message>> {
+        let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
+        let kept = self.flags & EDITABLE_FLAGS & !SUPPRESS_EMBEDS;
+        let flags = if suppress {
+            kept | SUPPRESS_EMBEDS
+        } else {
+            kept
+        };
+        let body = MessageEditRequestPartial::new().flags(flags);
+        Box::pin(async move { Ok(http.update_message(channel, message, body).await?) })
     }
 }
 

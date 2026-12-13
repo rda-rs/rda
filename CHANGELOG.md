@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `message.start_thread(.., name)`, `message.suppress_embeds(.., bool)`,
+  and `format::message_link` / `format::channel_link`.
+
 - `format::split_message(text, limit)` splits long text into messages,
   cutting at line breaks or spaces and closing and reopening code blocks
   so each chunk renders on its own.
