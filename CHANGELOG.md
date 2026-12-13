@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-cache`: `Cache::stats` (counts per resource) and sweepers
+  (`Sweeper::{ArchivedThreads, FinishedScheduledEvents,
+  OrphanStageInstances, OrphanVoiceStates, Members}`, `Sweeper::defaults`).
+  `Cache::sweep` queues candidates as `CacheCommand::Sweep` for each guild's
+  writer, which checks them again before removing them.
+
 - `rda-cache`: live stage instances and scheduled events
   (`GuildStructure::{stage_instance, stage_instances, scheduled_event,
   scheduled_events}`), kept from GUILD_CREATE and their create, update and

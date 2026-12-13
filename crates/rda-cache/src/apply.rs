@@ -478,6 +478,11 @@ impl Cache {
         }
     }
 
+    /// Removes guild member `user_id`, releasing its user.
+    pub(crate) fn remove_member(&self, cache: &GuildCache, user_id: UserId) {
+        self.store_member(cache, user_id, None);
+    }
+
     /// Releases the users of a guild leaving the cache.
     fn release_members(&self, cache: &GuildCache) {
         let members = std::mem::take(&mut *cache.members.write());

@@ -1,5 +1,5 @@
-//! Cache commands: writes from outside the event stream (REST fills, and
-//! later sweeps), executed by each guild's single writer.
+//! Cache commands: writes from outside the event stream (REST fills and
+//! sweeps), executed by each guild's single writer.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -9,7 +9,11 @@ use rda_model::channel::Thread;
 use rda_model::guild::{GuildChannel, GuildRole};
 use rda_model::id::{ChannelId, GuildId, Id, RoleId};
 
+use rda_base::time::Wall;
+
+use crate::Cache;
 use crate::guild::{CachedChannel, GuildCache};
+use crate::sweep::Sweeper;
 
 /// How many deleted IDs each guild remembers. A tombstone only has to
 /// outlive the REST requests that were in flight when its entity was
@@ -69,6 +73,19 @@ pub enum CacheCommand {
     /// event would ever remove it). Ignored for a guild the cache does not
     /// know.
     FillIfAbsent(CacheEntity),
+    /// Removes the candidates a [`Sweeper`] found, after checking each one
+    /// again. Queued by [`Cache::sweep`](crate::Cache::sweep).
+    Sweep {
+        /// The guild swept.
+        guild_id: GuildId,
+        /// The sweeper that found the candidates.
+        sweeper: Sweeper,
+        /// The time the sweep judges against.
+        now: Wall,
+        /// The candidate IDs (threads, events, stage instances or users,
+        /// as the sweeper says).
+        ids: Vec<u64>,
+    },
 }
 
 impl CacheCommand {
@@ -76,6 +93,7 @@ impl CacheCommand {
     pub fn guild_id(&self) -> GuildId {
         match self {
             Self::FillIfAbsent(entity) => entity.guild_id(),
+            Self::Sweep { guild_id, .. } => *guild_id,
         }
     }
 }
@@ -156,9 +174,14 @@ impl Tombstones {
 }
 
 /// Executes `command` on `cache`, the guild it writes to.
-pub(crate) fn execute(cache: &GuildCache, command: CacheCommand) {
+pub(crate) fn execute(owner: &Cache, cache: &GuildCache, command: CacheCommand) {
     match command {
         CacheCommand::FillIfAbsent(entity) => fill_if_absent(cache, entity),
+        CacheCommand::Sweep {
+            sweeper, now, ids, ..
+        } => {
+            sweeper.remove(owner, cache, now, &ids);
+        }
     }
 }
 

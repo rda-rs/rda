@@ -1,0 +1,266 @@
+//! Sweepers: maintenance that removes what no event will ever remove, and
+//! cache statistics.
+
+use std::time::Duration;
+
+use rda_base::time::{Wall, mins};
+use rda_model::id::{ChannelId, ScheduledEventId, StageInstanceId, UserId};
+use rda_model::scheduled_event::{AnyScheduledEvent, GuildScheduledEventStatus};
+
+use crate::guild::GuildCache;
+use crate::policy::MemberFacts;
+use crate::{Cache, CacheCommand};
+
+/// One kind of cache maintenance. Run it with [`Cache::sweep`].
+///
+/// A sweep reads the cache to find candidates, then queues them as a
+/// [`CacheCommand::Sweep`] for each guild's writer, which checks every
+/// candidate again before removing it: a sweep never races an event.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Sweeper {
+    /// Archived threads archived longer than `older_than` ago. Discord
+    /// sends nothing more about them, so without this they would stay
+    /// forever.
+    ArchivedThreads {
+        /// How long an archived thread is kept.
+        older_than: Duration,
+    },
+    /// Scheduled events that completed or were cancelled.
+    FinishedScheduledEvents,
+    /// Stage instances whose channel no longer exists.
+    OrphanStageInstances,
+    /// Voice states whose channel no longer exists.
+    OrphanVoiceStates,
+    /// Members the [`MemberPolicy`](crate::MemberPolicy) no longer keeps,
+    /// for example after the guild changed owner.
+    Members,
+}
+
+impl Sweeper {
+    /// The sweepers RDA runs by default, each with how often to run it.
+    pub fn defaults() -> [(Self, Duration); 5] {
+        [
+            (
+                Self::ArchivedThreads {
+                    older_than: Duration::from_secs(24 * 60 * 60),
+                },
+                mins(10),
+            ),
+            (Self::FinishedScheduledEvents, mins(10)),
+            (Self::OrphanStageInstances, mins(10)),
+            (Self::OrphanVoiceStates, mins(10)),
+            (Self::Members, mins(10)),
+        ]
+    }
+
+    /// The IDs in `cache` this sweeper would remove at time `now`.
+    pub(crate) fn candidates(self, owner: &Cache, cache: &GuildCache, now: Wall) -> Vec<u64> {
+        let structure = cache.structure();
+        match self {
+            Self::ArchivedThreads { older_than } => cache
+                .threads
+                .read()
+                .threads
+                .values()
+                .filter(|thread| {
+                    let metadata = &thread.thread_metadata;
+                    metadata.archived
+                        && metadata.archive_timestamp.is_some_and(|archived| {
+                            archived.to_wall().saturating_add(older_than) <= now
+                        })
+                })
+                .map(|thread| thread.id.get())
+                .collect(),
+            Self::FinishedScheduledEvents => structure
+                .scheduled_events
+                .iter()
+                .filter(|(_, event)| finished(event))
+                .map(|(id, _)| id.get())
+                .collect(),
+            Self::OrphanStageInstances => structure
+                .stage_instances
+                .values()
+                .filter(|stage| !structure.channels.contains_key(&stage.channel_id))
+                .map(|stage| stage.id.get())
+                .collect(),
+            Self::OrphanVoiceStates => cache
+                .voice_states
+                .read()
+                .values()
+                .filter(|state| {
+                    state
+                        .channel_id
+                        .is_none_or(|channel| !structure.channels.contains_key(&channel))
+                })
+                .map(|state| state.user_id.get())
+                .collect(),
+            Self::Members => {
+                // Copied out first: the policy may run user code, which must
+                // not run under a lock.
+                let members: Vec<_> = cache.members.read().values().cloned().collect();
+                let facts = |user| MemberFacts {
+                    owner: structure.owner_id(),
+                    current_user: owner.current_user_id(),
+                    in_voice: cache.in_voice(user),
+                };
+                members
+                    .iter()
+                    .filter(|member| !owner.policy.members.keeps(member, facts(member.user_id)))
+                    .map(|member| member.user_id.get())
+                    .collect()
+            }
+        }
+    }
+
+    /// Removes the candidates in `ids` that still qualify. Runs on the
+    /// guild's writer.
+    pub(crate) fn remove(self, owner: &Cache, cache: &GuildCache, now: Wall, ids: &[u64]) -> usize {
+        let qualified: Vec<u64> = {
+            let current = self.candidates(owner, cache, now);
+            ids.iter()
+                .copied()
+                .filter(|id| current.contains(id))
+                .collect()
+        };
+        if qualified.is_empty() {
+            return 0;
+        }
+        match self {
+            Self::ArchivedThreads { .. } => {
+                let mut threads = cache.threads.write();
+                for &id in &qualified {
+                    threads.remove(ChannelId::new(id).expect("a cached ID is non-zero"));
+                }
+            }
+            Self::FinishedScheduledEvents => cache.update(|structure| {
+                for &id in &qualified {
+                    structure
+                        .scheduled_events
+                        .remove(&ScheduledEventId::new(id).expect("a cached ID is non-zero"));
+                }
+            }),
+            Self::OrphanStageInstances => cache.update(|structure| {
+                for &id in &qualified {
+                    structure
+                        .stage_instances
+                        .remove(&StageInstanceId::new(id).expect("a cached ID is non-zero"));
+                }
+            }),
+            Self::OrphanVoiceStates => {
+                let mut states = cache.voice_states.write();
+                for &id in &qualified {
+                    states.remove(&UserId::new(id).expect("a cached ID is non-zero"));
+                }
+            }
+            Self::Members => {
+                for &id in &qualified {
+                    owner.remove_member(cache, UserId::new(id).expect("a cached ID is non-zero"));
+                }
+            }
+        }
+        qualified.len()
+    }
+}
+
+fn finished(event: &AnyScheduledEvent) -> bool {
+    let status = match event {
+        AnyScheduledEvent::External(event) => event.status,
+        AnyScheduledEvent::StageInstance(event) => event.status,
+        AnyScheduledEvent::Voice(event) => event.status,
+        _ => return false,
+    };
+    matches!(
+        status,
+        GuildScheduledEventStatus::Completed | GuildScheduledEventStatus::Canceled
+    )
+}
+
+/// How much the cache holds, per resource.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CacheStats {
+    /// Guilds, in any state.
+    pub guilds: usize,
+    /// Guild channels, visible and obfuscated.
+    pub channels: usize,
+    /// Of those, obfuscated channels.
+    pub obfuscated_channels: usize,
+    /// Roles.
+    pub roles: usize,
+    /// Custom emojis.
+    pub emojis: usize,
+    /// Stickers.
+    pub stickers: usize,
+    /// Live stage instances.
+    pub stage_instances: usize,
+    /// Scheduled events.
+    pub scheduled_events: usize,
+    /// Threads.
+    pub threads: usize,
+    /// Members.
+    pub members: usize,
+    /// Users (shared by all guilds).
+    pub users: usize,
+    /// Voice states.
+    pub voice_states: usize,
+}
+
+impl Cache {
+    /// Counts what the cache holds. It visits every guild, so call it for
+    /// metrics or diagnostics, not on a hot path.
+    pub fn stats(&self) -> CacheStats {
+        let mut stats = CacheStats {
+            users: self.user_count(),
+            ..CacheStats::default()
+        };
+        for (_, cache) in self.guilds.pin().iter() {
+            let structure = cache.structure();
+            stats.guilds += 1;
+            stats.channels += structure.channels.len();
+            stats.obfuscated_channels += structure
+                .channels
+                .values()
+                .filter(|channel| channel.visible().is_none())
+                .count();
+            stats.roles += structure.roles.len();
+            stats.emojis += structure.emojis.len();
+            stats.stickers += structure.stickers.len();
+            stats.stage_instances += structure.stage_instances.len();
+            stats.scheduled_events += structure.scheduled_events.len();
+            stats.threads += cache.threads.read().threads.len();
+            stats.members += cache.members.read().len();
+            stats.voice_states += cache.voice_states.read().len();
+        }
+        stats
+    }
+
+    /// Runs `sweeper` at time `now`: finds candidates in every guild and
+    /// queues them for each guild's writer (see [`CacheCommand::Sweep`]).
+    /// Returns how many candidates were queued; guilds whose shard mailbox
+    /// is full are skipped until the next run.
+    ///
+    /// The framework runs [`Sweeper::defaults`] on a timer; call this
+    /// yourself only when you manage the cache directly.
+    pub fn sweep(&self, sweeper: Sweeper, now: Wall) -> usize {
+        let guilds: Vec<_> = self.guilds.pin().values().cloned().collect();
+        let mut queued = 0;
+        for cache in guilds {
+            let ids = sweeper.candidates(self, &cache, now);
+            if ids.is_empty() {
+                continue;
+            }
+            let count = ids.len();
+            let command = CacheCommand::Sweep {
+                guild_id: cache.id(),
+                sweeper,
+                now,
+                ids,
+            };
+            if self.submit(command).is_ok() {
+                queued += count;
+            }
+        }
+        queued
+    }
+}

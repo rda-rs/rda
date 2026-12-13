@@ -38,6 +38,7 @@ mod event;
 mod guild;
 mod member;
 mod policy;
+mod sweep;
 mod user;
 
 use std::sync::Arc;
@@ -56,6 +57,7 @@ pub use self::guild::{
 };
 pub use self::member::CachedMember;
 pub use self::policy::{CachePolicy, MemberPolicy};
+pub use self::sweep::{CacheStats, Sweeper};
 
 /// The in-memory cache. See the [crate docs](crate).
 #[derive(Default)]
@@ -165,7 +167,7 @@ impl Cache {
             };
             ran += 1;
             if let Some(cache) = self.guild(command.guild_id()) {
-                command::execute(&cache, command);
+                command::execute(self, &cache, command);
             }
         }
         ran

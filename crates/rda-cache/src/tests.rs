@@ -876,3 +876,81 @@ fn stage_instances_and_scheduled_events_follow_their_events() {
     ));
     assert_eq!(guild.structure().scheduled_events().count(), 0);
 }
+
+fn far_future() -> Wall {
+    Wall::from_unix_millis(4_102_444_800_000) // 2100-01-01
+}
+
+#[test]
+fn stats_count_each_resource() {
+    let cache = bot_cache();
+    let stats = cache.stats();
+    assert_eq!(
+        (
+            stats.guilds,
+            stats.channels,
+            stats.threads,
+            stats.members,
+            stats.users
+        ),
+        (1, 2, 1, 1, 1)
+    );
+    assert_eq!(stats.roles, 1);
+}
+
+#[test]
+fn sweeps_remove_only_what_still_qualifies_when_the_writer_runs() {
+    let cache = bot_cache();
+    let guild = cache.guild(guild_id()).unwrap();
+    let archived = thread_json(54, 11, false).replace(
+        r#""archived":false"#,
+        r#""archived":true,"archive_timestamp":"2026-01-02T03:04:05.678+00:00""#,
+    );
+    cache.apply(&event(EventKind::ThreadUpdate, &archived));
+    cache.apply(&event(
+        EventKind::ThreadUpdate,
+        &archived.replace("\"54\"", "\"55\""),
+    ));
+    let sweeper = Sweeper::ArchivedThreads {
+        older_than: std::time::Duration::from_secs(3600),
+    };
+    assert_eq!(
+        cache.sweep(sweeper, Wall::from_unix_millis(0)),
+        0,
+        "not old enough"
+    );
+    assert_eq!(cache.sweep(sweeper, far_future()), 2);
+    // Unarchived after the sweep was queued: the writer keeps it.
+    cache.apply(&event(EventKind::ThreadUpdate, &thread_json(55, 11, false)));
+    cache.run_commands(0);
+    assert!(guild.thread(ChannelId::new(54).unwrap()).is_none());
+    assert!(guild.thread(ChannelId::new(55).unwrap()).is_some());
+
+    // A voice state whose channel was deleted.
+    cache.apply(&voice_update(BOT, Some(VOICE), false));
+    cache.apply(&event(EventKind::ChannelDelete, &channel(VOICE, 0)));
+    assert_eq!(cache.sweep(Sweeper::OrphanVoiceStates, far_future()), 1);
+    cache.run_commands(0);
+    assert!(guild.voice_state(UserId::new(BOT).unwrap()).is_none());
+    assert_eq!(Sweeper::defaults().len(), 5);
+}
+
+#[test]
+fn the_member_sweeper_applies_policy_changes_events_cannot() {
+    let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::owner()));
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    let guild = cache.guild(guild_id()).unwrap();
+    let owner = UserId::new(BOT).unwrap();
+    assert!(
+        guild.member(owner).is_some(),
+        "the fixture's member owns it"
+    );
+    // The guild changes owner; no member event says so.
+    let update = FIXTURE.replace(r#""owner_id": "80351110224678912""#, r#""owner_id": "1""#);
+    cache.apply(&event(EventKind::GuildUpdate, &update));
+    assert_eq!(cache.sweep(Sweeper::Members, far_future()), 1);
+    cache.run_commands(0);
+    assert!(guild.member(owner).is_none());
+    assert_eq!(cache.user_count(), 0);
+}
