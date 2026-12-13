@@ -10,6 +10,8 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `GuildIdExt::leave`, `fetch_owner` and `me` (the bot's own member).
+
 - `GuildIdExt::unban`, and the generated `Http::unban_user_from_guild`
   and the external moderation metadata updates, which codegen used to
   skip because their body has no fields.
