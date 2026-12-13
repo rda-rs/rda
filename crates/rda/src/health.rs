@@ -43,9 +43,13 @@
 //! at most 15 seconds after the last guild arrived ([`GUILD_WAIT`]).
 //! Without the `GUILDS` intent no guilds are sent, so the shard is ready
 //! with `READY`.
+//!
+//! The client can serve these answers over HTTP for probes: see
+//! [`ClientBuilder::health_server`](crate::client::ClientBuilder::health_server).
 
 use std::collections::HashSet;
 use std::fmt;
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -53,6 +57,8 @@ use rda_base::time::{Clock, Mono};
 use rda_gateway::dispatch::{Dispatch, Envelope, Lifecycle, Overflow, Payload};
 use rda_model::gateway::{DispatchEvent, EventKind};
 use rda_model::id::GuildId;
+
+pub(crate) mod server;
 
 /// How long a shard waits for the guilds `READY` listed, counted from the
 /// last guild that arrived. After that the shard counts as ready even if
@@ -470,6 +476,8 @@ impl Monitor {
 pub(crate) struct HealthMonitor {
     clock: Arc<dyn Clock>,
     monitor: Mutex<Monitor>,
+    /// The health server's bound address, while it runs.
+    address: Mutex<Option<SocketAddr>>,
 }
 
 impl fmt::Debug for HealthMonitor {
@@ -491,6 +499,7 @@ impl HealthMonitor {
                 wait_for_guilds: true,
                 started: false,
             }),
+            address: Mutex::new(None),
         }
     }
 
@@ -655,6 +664,16 @@ impl HealthMonitor {
             live,
             ready,
         }
+    }
+
+    /// Records the health server's bound address (`None` once it stopped).
+    pub(crate) fn set_address(&self, address: Option<SocketAddr>) {
+        *self.address.lock().unwrap_or_else(PoisonError::into_inner) = address;
+    }
+
+    /// The health server's bound address, while it runs.
+    pub(crate) fn address(&self) -> Option<SocketAddr> {
+        *self.address.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
