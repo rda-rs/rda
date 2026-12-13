@@ -5,6 +5,8 @@
 //!
 //! - [`client`]: [`Http`](client::Http), the bot's REST client.
 //! - [`error`](mod@error): the [`HttpError`](error::HttpError) type.
+//! - [`oauth`]: [`AuthorizationUrl`](oauth::AuthorizationUrl), the builder for
+//!   OAuth2 authorization URLs such as bot invite links.
 //! - [`route`]: [`Route`](route::Route), the method, template, major parameter
 //!   and secret path of one request.
 //! - [`ratelimit`]: the [`RateLimiter`](ratelimit::RateLimiter), rate limit
@@ -31,6 +33,7 @@ mod coalesce;
 pub mod commands;
 pub mod error;
 pub mod interaction;
+pub mod oauth;
 pub mod ratelimit;
 pub mod request;
 pub mod route;
