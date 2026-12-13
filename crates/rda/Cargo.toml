@@ -26,7 +26,7 @@ rda-macros = { workspace = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }
 rda-store = { workspace = true }
-tokio = { workspace = true, optional = true, features = ["macros", "rt", "sync"] }
+tokio = { workspace = true, optional = true, features = ["macros", "rt", "signal", "sync"] }
 
 [dev-dependencies]
 serde_json = { workspace = true }

@@ -225,6 +225,12 @@ impl Router {
         }
     }
 
+    /// Uses `clock` instead of the one given to [`new`](Self::new).
+    pub(crate) fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = clock;
+        self
+    }
+
     /// Provides a shared value to every handler: a
     /// [`State<T>`](super::ctx::State) command parameter, or
     /// [`Ctx::state`](super::ctx::Ctx::state). One value per type; a second

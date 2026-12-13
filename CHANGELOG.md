@@ -10,6 +10,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: `Client` and `ClientBuilder` (`rda::client`):
+  `Client::builder(token).commands((ping, roll)).components((vote,))
+  .modals((feedback_sent,)).state(db).dev_guild(guild).run().await`.
+  `build()` reports every setup problem at once (invalid command
+  definitions, duplicate names, too many commands, overlapping component
+  or modal prefixes). `run()` checks privileged intents against the
+  developer portal, syncs the commands (to the dev guild in debug builds),
+  runs the recommended shards, answers interactions and shuts down on
+  Ctrl-C or `Client::shutdown`.
+
 - `rda`: `check = path` on `#[command]` and `#[group]`: an
   `async fn(Ctx) -> rda::Result` that must pass before the handler runs
   (repeatable; all must pass). A failing check's user error is shown to

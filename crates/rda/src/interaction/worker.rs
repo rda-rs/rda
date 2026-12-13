@@ -148,6 +148,12 @@ where
     }
 }
 
+impl<H: InteractionHandler> InteractionHandler for Arc<H> {
+    fn handle(&self, interaction: Interaction) -> BoxFuture<'static, ()> {
+        (**self).handle(interaction)
+    }
+}
+
 /// Settings of an [`InteractionWorker`].
 #[derive(Clone, Debug)]
 #[non_exhaustive]

@@ -1,0 +1,619 @@
+//! The bot client: one builder for commands, components, modals and shared
+//! state, checked as a whole before the bot connects.
+//!
+//! ```
+//! use rda::client::Client;
+//! use rda::interaction::ctx::Ctx;
+//! use rda_model::secret::Token;
+//!
+//! /// Checks that the bot is alive
+//! #[rda::command]
+//! async fn ping(ctx: Ctx) -> rda::Result {
+//!     ctx.reply("Pong!").await?;
+//!     Ok(())
+//! }
+//!
+//! let client = Client::builder(Token::new("token").unwrap())
+//!     .commands((ping,))
+//!     .build()
+//!     .expect("a valid setup");
+//! assert_eq!(client.commands().len(), 1);
+//! ```
+
+use std::collections::HashMap;
+use std::fmt;
+use std::future::Future;
+use std::sync::Arc;
+
+use rda_base::time::Clock;
+use rda_gateway::shard::interaction;
+use rda_gateway::shard::session::{SessionConfig, ShardId};
+use rda_gateway::shard::task::{self, ShardExit, ShardOptions};
+use rda_http::client::Http;
+use rda_http::commands::CommandSync;
+use rda_model::command::{CommandKind, CommandSpec};
+use rda_model::gateway::Intents;
+use rda_model::id::GuildId;
+use rda_model::limits::{CONTEXT_MENU_COMMANDS, GLOBAL_CHAT_COMMANDS};
+use rda_model::secret::Token;
+use rda_rt::tokio::{Cancellation, RealClock, TaskTracker, TokioRuntime};
+use rda_store::identify::{IdentifyQueue, MemoryIdentifyQueue};
+use tokio::sync::mpsc;
+
+use crate::error::{Error, Result};
+use crate::interaction::{InteractionWorker, WorkerConfig};
+
+use crate::interaction::command::Command;
+use crate::interaction::component::Component;
+use crate::interaction::router::{ErrorHandler, Router};
+
+/// Commands to register: one command or a tuple of up to 32.
+pub trait IntoCommands {
+    /// Adds the commands to `router`.
+    fn register_into(self, router: Router) -> Router;
+}
+
+impl<C: Command> IntoCommands for C {
+    fn register_into(self, router: Router) -> Router {
+        router.register(self)
+    }
+}
+
+/// Component handlers (or modal handlers) to register: one `#[component]`
+/// / `#[modal]` or a tuple of up to 32.
+pub trait IntoComponents {
+    /// Each handler, in order.
+    fn into_components(self) -> Vec<Box<dyn Component>>;
+}
+
+impl<C: Component> IntoComponents for C {
+    fn into_components(self) -> Vec<Box<dyn Component>> {
+        vec![Box::new(self)]
+    }
+}
+
+impl Component for Box<dyn Component> {
+    fn prefix(&self) -> &'static str {
+        (**self).prefix()
+    }
+
+    fn call(
+        &self,
+        interaction: crate::interaction::Interaction,
+    ) -> rda_base::rt::BoxFuture<'static, crate::error::Result> {
+        (**self).call(interaction)
+    }
+}
+
+macro_rules! tuples {
+    ($first:ident $($rest:ident)*) => {
+        impl<$first: IntoCommands, $($rest: IntoCommands),*> IntoCommands for ($first, $($rest,)*) {
+            #[allow(non_snake_case)]
+            fn register_into(self, router: Router) -> Router {
+                let ($first, $($rest,)*) = self;
+                let router = $first.register_into(router);
+                $(let router = $rest.register_into(router);)*
+                router
+            }
+        }
+
+        impl<$first: Component, $($rest: Component),*> IntoComponents for ($first, $($rest,)*) {
+            #[allow(non_snake_case)]
+            fn into_components(self) -> Vec<Box<dyn Component>> {
+                let ($first, $($rest,)*) = self;
+                vec![Box::new($first) as Box<dyn Component>, $(Box::new($rest)),*]
+            }
+        }
+
+        tuples!($($rest)*);
+    };
+    () => {};
+}
+
+tuples!(
+    A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 A14 A15 A16
+    A17 A18 A19 A20 A21 A22 A23 A24 A25 A26 A27 A28 A29 A30 A31 A32
+);
+
+/// Everything wrong with a client setup, found by
+/// [`ClientBuilder::build`]. Its message lists every problem, not just the
+/// first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuildError {
+    problems: Vec<String>,
+}
+
+impl BuildError {
+    /// The problems, one sentence each.
+    pub fn problems(&self) -> &[String] {
+        &self.problems
+    }
+}
+
+impl fmt::Display for BuildError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "the client setup has {} problem(s):",
+            self.problems.len()
+        )?;
+        for problem in &self.problems {
+            write!(f, "\n  - {problem}")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for BuildError {}
+
+/// Builds a [`Client`]; start with [`Client::builder`].
+#[must_use]
+pub struct ClientBuilder {
+    token: Token,
+    clock: Arc<dyn Clock>,
+    router: Router,
+    intents: Intents,
+    dev_guild: Option<GuildId>,
+    components: Vec<&'static str>,
+    modals: Vec<&'static str>,
+}
+
+impl fmt::Debug for ClientBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ClientBuilder")
+            .field("router", &self.router)
+            .field("intents", &self.intents)
+            .field("dev_guild", &self.dev_guild)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ClientBuilder {
+    /// Registers `commands`: one `#[command]`/`#[group]` or a tuple of
+    /// them. Their definitions are synced to Discord when the bot starts.
+    pub fn commands(mut self, commands: impl IntoCommands) -> Self {
+        self.router = commands.register_into(self.router);
+        self
+    }
+
+    /// Registers `#[component]` handlers: one or a tuple of them.
+    pub fn components(mut self, components: impl IntoComponents) -> Self {
+        for component in components.into_components() {
+            self.components.push(component.prefix());
+            self.router = self.router.register_component(component);
+        }
+        self
+    }
+
+    /// Registers `#[modal]` submission handlers: one or a tuple of them.
+    pub fn modals(mut self, modals: impl IntoComponents) -> Self {
+        for modal in modals.into_components() {
+            self.modals.push(modal.prefix());
+            self.router = self.router.register_modal(modal);
+        }
+        self
+    }
+
+    /// Provides a shared value to every handler (a `State<T>` parameter);
+    /// see [`Router::state`].
+    pub fn state<T: Send + Sync + 'static>(mut self, value: T) -> Self {
+        self.router = self.router.state(value);
+        self
+    }
+
+    /// Handles errors that handlers return, instead of the default answer;
+    /// see [`Router::on_error`].
+    pub fn on_error(mut self, handler: impl ErrorHandler) -> Self {
+        self.router = self.router.on_error(handler);
+        self
+    }
+
+    /// Sets the gateway intents: which events Discord sends. Interactions
+    /// need none; the default is [`Intents::GUILDS`]. Privileged intents
+    /// must also be enabled in the developer portal.
+    pub fn intents(mut self, intents: Intents) -> Self {
+        self.intents = intents;
+        self
+    }
+
+    /// Syncs the commands to this guild instead of globally in debug
+    /// builds, where changes show at once. Release builds sync globally.
+    pub fn dev_guild(mut self, guild: GuildId) -> Self {
+        self.dev_guild = Some(guild);
+        self
+    }
+
+    /// Uses `clock` for all timing (tests pass a test clock).
+    pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.router = self.router.with_clock(Arc::clone(&clock));
+        self.clock = clock;
+        self
+    }
+
+    /// Builds the client and runs it until Ctrl-C; see [`Client::run`].
+    ///
+    /// # Errors
+    ///
+    /// The [`BuildError`] (as an internal error) or any error of
+    /// [`Client::run`].
+    pub async fn run(self) -> Result {
+        self.build()?.run().await
+    }
+
+    /// Checks the whole setup and builds the client.
+    ///
+    /// # Errors
+    ///
+    /// A [`BuildError`] listing every problem: a command definition Discord
+    /// would reject, two commands of the same kind with the same name, more
+    /// commands than Discord allows, or two component (or modal) templates
+    /// where one prefix starts the other, so one would take the other's
+    /// clicks.
+    pub fn build(self) -> Result<Client, BuildError> {
+        let mut problems = Vec::new();
+        check_commands(self.router.specs(), &mut problems);
+        check_prefixes("component", &self.components, &mut problems);
+        check_prefixes("modal", &self.modals, &mut problems);
+        if !problems.is_empty() {
+            return Err(BuildError { problems });
+        }
+        Ok(Client {
+            inner: Arc::new(Inner {
+                token: self.token,
+                clock: self.clock,
+                commands: self.router.specs().to_vec(),
+                router: Arc::new(self.router),
+                intents: self.intents,
+                dev_guild: self.dev_guild,
+                shutdown: Cancellation::new(),
+            }),
+        })
+    }
+}
+
+fn check_commands(specs: &[CommandSpec], problems: &mut Vec<String>) {
+    let mut seen: HashMap<(usize, &str), usize> = HashMap::new();
+    let mut counts = [0usize; 3];
+    for spec in specs {
+        if let Err(error) = spec.validate() {
+            problems.push(format!("command `{}`: {error}", spec.name()));
+        }
+        let kind = match spec.kind() {
+            CommandKind::Slash => 0,
+            CommandKind::User => 1,
+            _ => 2,
+        };
+        counts[kind] += 1;
+        *seen.entry((kind, spec.name())).or_default() += 1;
+    }
+    let mut duplicates: Vec<_> = seen.into_iter().filter(|(_, count)| *count > 1).collect();
+    duplicates.sort();
+    for ((_, name), count) in duplicates {
+        problems.push(format!(
+            "`{name}` is registered {count} times; command names must be unique per kind"
+        ));
+    }
+    // discord: interactions/application-commands.mdx, "Registering a
+    // Command": 100 slash commands, 15 user and 15 message commands.
+    let limits = [
+        ("slash", GLOBAL_CHAT_COMMANDS),
+        ("user menu", CONTEXT_MENU_COMMANDS),
+        ("message menu", CONTEXT_MENU_COMMANDS),
+    ];
+    for ((what, limit), count) in limits.into_iter().zip(counts) {
+        if count > limit {
+            problems.push(format!(
+                "{count} {what} commands are registered; Discord allows {limit} (group related \
+                 slash commands as subcommands with #[group])"
+            ));
+        }
+    }
+}
+
+fn check_prefixes(what: &str, prefixes: &[&'static str], problems: &mut Vec<String>) {
+    for (index, first) in prefixes.iter().enumerate() {
+        for second in &prefixes[index + 1..] {
+            if first.starts_with(second) || second.starts_with(first) {
+                problems.push(format!(
+                    "the {what} templates starting `{first}` and `{second}` overlap: one prefix \
+                     starts the other, so one would receive the other's custom IDs; give them \
+                     distinct prefixes"
+                ));
+            }
+        }
+    }
+}
+
+struct Inner {
+    token: Token,
+    clock: Arc<dyn Clock>,
+    commands: Vec<CommandSpec>,
+    router: Arc<Router>,
+    intents: Intents,
+    dev_guild: Option<GuildId>,
+    shutdown: Cancellation,
+}
+
+/// How long shutdown waits for running handlers.
+const SHUTDOWN_ALLOWANCE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How many interaction frames wait for the worker before new ones are shed.
+const INTERACTION_SLOTS: usize = 1024;
+
+/// A bot client: the checked setup, ready to run. Cheap to clone.
+#[derive(Clone)]
+pub struct Client {
+    inner: Arc<Inner>,
+}
+
+impl fmt::Debug for Client {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Client")
+            .field("commands", &self.inner.commands.len())
+            .field("intents", &self.inner.intents)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Client {
+    /// Starts a builder for a bot with `token`.
+    pub fn builder(token: Token) -> ClientBuilder {
+        let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+        ClientBuilder {
+            token,
+            router: Router::new(Arc::clone(&clock)),
+            clock,
+            intents: Intents::GUILDS,
+            dev_guild: None,
+            components: Vec::new(),
+            modals: Vec::new(),
+        }
+    }
+
+    /// The definitions of the registered commands, as synced to Discord.
+    pub fn commands(&self) -> &[CommandSpec] {
+        &self.inner.commands
+    }
+
+    /// The gateway intents.
+    pub fn intents(&self) -> Intents {
+        self.inner.intents
+    }
+
+    /// Stops a running client: [`run`](Self::run) returns once its shards
+    /// have closed.
+    pub fn shutdown(&self) {
+        self.inner.shutdown.cancel();
+    }
+
+    /// Connects and serves until Ctrl-C or [`shutdown`](Self::shutdown).
+    ///
+    /// It reads the application, checks the intents against what the
+    /// developer portal allows, syncs the commands (to the dev guild in
+    /// debug builds if one is set, otherwise globally), and runs the
+    /// shards Discord recommends, answering interactions with the
+    /// registered handlers.
+    ///
+    /// # Errors
+    ///
+    /// An [`Error`] when the token is rejected, a privileged intent is not
+    /// enabled in the developer portal, command sync fails, or a shard
+    /// stops for good (for example an invalid token or disallowed intents).
+    pub async fn run(&self) -> Result {
+        self.run_until(async {
+            // No handler for Ctrl-C (an unsupported platform): wait for
+            // `shutdown` alone.
+            if tokio::signal::ctrl_c().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        })
+        .await
+    }
+
+    /// [`run`](Self::run), stopping when `signal` completes instead of on
+    /// Ctrl-C.
+    ///
+    /// # Errors
+    ///
+    /// As for [`run`](Self::run).
+    pub async fn run_until(&self, signal: impl Future<Output = ()>) -> Result {
+        let inner = &self.inner;
+        let tracker = TaskTracker::new();
+        let runtime = TokioRuntime::new(tracker.clone());
+        let (http, _http_task) = Http::builder(inner.token.clone())
+            .build(&runtime, Arc::clone(&inner.clock))
+            .map_err(|error| Error::from(error).context("building the HTTP client"))?;
+        self.serve(http, tracker, signal).await
+    }
+
+    /// Runs with a given HTTP client (tests pass one on a mock transport).
+    #[doc(hidden)]
+    pub async fn serve(
+        &self,
+        http: Http,
+        tracker: TaskTracker,
+        signal: impl Future<Output = ()>,
+    ) -> Result {
+        let inner = &self.inner;
+        let capabilities = crate::capabilities::capabilities(&http)
+            .await
+            .map_err(|error| Error::from(error).context("reading the application"))?;
+        let missing = capabilities.missing_intents(inner.intents);
+        if !missing.is_empty() {
+            return Err(Error::internal(format!(
+                "the privileged intent(s) {} are not enabled for this bot; enable them in the \
+                 developer portal (Bot page) or remove them from `intents`",
+                missing.join(", ")
+            )));
+        }
+        let sync = match inner.dev_guild {
+            Some(guild) if cfg!(debug_assertions) => CommandSync::guild(guild),
+            _ => CommandSync::global(),
+        };
+        http.sync_commands(capabilities.application_id, &sync, &inner.commands)
+            .await
+            .map_err(|error| Error::from(error).context("syncing the commands"))?;
+        let gateway = http
+            .get_bot_gateway()
+            .await
+            .map_err(|error| Error::from(error).context("reading the gateway URL"))?;
+
+        let cancel = inner.shutdown.child();
+        let (sender, frames) = interaction::channel(INTERACTION_SLOTS);
+        let worker = InteractionWorker::new(
+            http,
+            Arc::clone(&inner.router),
+            Arc::clone(&inner.clock),
+            tracker.clone(),
+            WorkerConfig::default(),
+        );
+        let worker_cancel = cancel.clone();
+        // Tracked: shutdown waits for it.
+        let _ = tracker.spawn(async move { worker.run(frames, worker_cancel).await });
+
+        // discord: topics/gateway.mdx, "Sharding" and "Session Start
+        // Limit": the recommended shard count, and identifies allowed at
+        // once per 5 s.
+        let total = u32::try_from(gateway.shards.max(1)).unwrap_or(1);
+        let concurrency =
+            u16::try_from(gateway.session_start_limit.max_concurrency.max(1)).unwrap_or(1);
+        let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(
+            Arc::clone(&inner.clock),
+            concurrency,
+        ));
+        let (exits, mut exited) = mpsc::unbounded_channel();
+        for number in 0..total {
+            let session = SessionConfig::new(
+                inner.token.clone(),
+                ShardId { number, total },
+                inner.intents,
+            );
+            let mut options = ShardOptions::new(session, gateway.url.to_string());
+            options.interactions = Some(sender.clone());
+            let (events, mut received) = mpsc::channel(64);
+            // No event handlers yet: release every frame's budget and
+            // sequence number at once.
+            // Tracked: shutdown waits for it.
+            let _ = tracker.spawn(async move { while received.recv().await.is_some() {} });
+            let run = task::run(
+                options,
+                Arc::clone(&inner.clock),
+                Arc::clone(&queue),
+                events,
+                cancel.clone(),
+            );
+            let exits = exits.clone();
+            // Tracked: shutdown waits for it.
+            let _ = tracker.spawn(async move {
+                let _ = exits.send(run.await);
+            });
+        }
+        drop((sender, exits));
+
+        let fatal = tokio::select! {
+            () = signal => None,
+            () = cancel.cancelled() => None,
+            exit = exited.recv() => match exit {
+                Some(ShardExit::Fatal(reason)) => Some(reason),
+                _ => None,
+            },
+        };
+        cancel.cancel();
+        let stopped = tracker.shutdown(&*inner.clock, SHUTDOWN_ALLOWANCE).await;
+        if let Some(reason) = fatal {
+            return Err(Error::internal(format!(
+                "a shard stopped for good: {reason}"
+            )));
+        }
+        stopped.map_err(|_| {
+            Error::internal(format!(
+                "some handlers were still running {} s after shutdown began",
+                SHUTDOWN_ALLOWANCE.as_secs()
+            ))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn builder() -> ClientBuilder {
+        Client::builder(Token::new("token").unwrap())
+    }
+
+    struct Fake(CommandSpec);
+
+    impl Command for Fake {
+        fn spec(&self) -> CommandSpec {
+            self.0.clone()
+        }
+
+        fn call(
+            &self,
+            _: crate::interaction::Interaction,
+        ) -> rda_base::rt::BoxFuture<'static, crate::error::Result> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    struct Route(&'static str);
+
+    impl Component for Route {
+        fn prefix(&self) -> &'static str {
+            self.0
+        }
+
+        fn call(
+            &self,
+            _: crate::interaction::Interaction,
+        ) -> rda_base::rt::BoxFuture<'static, crate::error::Result> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[test]
+    fn a_valid_setup_builds() {
+        let client = builder()
+            .commands((
+                Fake(CommandSpec::slash("ping", "Pong")),
+                Fake(CommandSpec::user("ping")),
+            ))
+            .components((Route("vote:"), Route("poll:")))
+            .modals(Route("vote:"))
+            .build()
+            .unwrap();
+        assert_eq!(client.commands().len(), 2, "same name, different kinds");
+    }
+
+    #[test]
+    fn build_lists_every_problem() {
+        let error = builder()
+            .commands((
+                Fake(CommandSpec::slash("ping", "Pong")),
+                Fake(CommandSpec::slash("ping", "Pong again")),
+                Fake(CommandSpec::slash("Bad Name", "Invalid")),
+            ))
+            .components((Route("vote:"), Route("vote:yes:")))
+            .build()
+            .unwrap_err();
+        let text = error.to_string();
+        assert_eq!(error.problems().len(), 3, "{text}");
+        assert!(text.contains("`ping` is registered 2 times"), "{text}");
+        assert!(text.contains("`Bad Name`"), "{text}");
+        assert!(text.contains("`vote:` and `vote:yes:` overlap"), "{text}");
+    }
+
+    #[test]
+    fn too_many_commands_are_rejected() {
+        let menus: Vec<_> = (0..16)
+            .map(|i| Fake(CommandSpec::message(format!("Menu {i}"))))
+            .collect();
+        let mut builder = builder();
+        for menu in menus {
+            builder = builder.commands(menu);
+        }
+        let text = builder.build().unwrap_err().to_string();
+        assert!(text.contains("16 message menu commands"), "{text}");
+    }
+}
