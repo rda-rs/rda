@@ -24,6 +24,8 @@ pub mod event;
 pub mod executor;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod ext;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub mod health;
 #[cfg(feature = "cache")]
 pub mod helpers;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
