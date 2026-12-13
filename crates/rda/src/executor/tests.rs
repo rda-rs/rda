@@ -131,6 +131,33 @@ async fn panics_and_timeouts_lose_only_their_event() {
     assert_eq!(*done.lock().unwrap(), [3]);
     let stats = executor.stats();
     assert_eq!((stats.panics, stats.timeouts, stats.active_keys), (1, 1, 0));
+    assert_eq!(
+        stats.slow_handlers, 1,
+        "the stuck handler held its key past 3 s"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn handlers_holding_their_key_too_long_are_counted_once_and_still_finish() {
+    let done = Arc::new(AtomicU64::new(0));
+    let handler = {
+        let done = Arc::clone(&done);
+        move |envelope: Envelope| {
+            let done = Arc::clone(&done);
+            async move {
+                let seconds = if envelope.seq == Some(1) { 10 } else { 1 };
+                RealClock::new().sleep(Duration::from_secs(seconds)).await;
+                done.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    };
+    let (executor, _tracker) = executor(handler, ExecutorConfig::default());
+    executor.try_dispatch(pins(10, 1)).unwrap();
+    executor.try_dispatch(pins(20, 2)).unwrap();
+    RealClock::new().sleep(Duration::from_secs(11)).await;
+    assert_eq!(done.load(Ordering::Relaxed), 2);
+    let stats = executor.stats();
+    assert_eq!((stats.slow_handlers, stats.timeouts), (1, 0));
 }
 
 #[tokio::test(start_paused = true)]

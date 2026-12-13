@@ -64,6 +64,11 @@ pub const DEFAULT_MAX_CONCURRENT_HANDLERS: NonZeroUsize = NonZeroUsize::new(256)
 /// The default time a handler may run before it is cancelled.
 pub const DEFAULT_HANDLER_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// How long a handler may hold its key before it counts as slow (see
+/// [`ExecutorStats::slow_handlers`]). Work that takes longer should move
+/// off the key, into a task of its own, so the key's later events can run.
+pub const SLOW_HANDLER: Duration = Duration::from_secs(3);
+
 /// The default byte cap of one key's queue: 8 MiB, an eighth of the default
 /// per-shard byte cap of the gateway.
 pub const DEFAULT_KEY_CAP: usize = 8 * 1024 * 1024;
@@ -144,6 +149,11 @@ pub struct ExecutorStats {
     pub panics: u64,
     /// Handlers cancelled after the handler timeout.
     pub timeouts: u64,
+    /// Handlers that held their key longer than [`SLOW_HANDLER`], so the
+    /// key's later events waited. Each handler counts at most once. A rising
+    /// count means a handler should move its slow work into a task of its
+    /// own.
+    pub slow_handlers: u64,
 }
 
 /// A queued event, with its admission through its guild's barrier gate.
@@ -193,6 +203,7 @@ struct Inner {
     barrier_timeouts: AtomicU64,
     panics: AtomicU64,
     timeouts: AtomicU64,
+    slow_handlers: AtomicU64,
 }
 
 /// The keyed executor. See the [module docs](self).
@@ -231,6 +242,7 @@ impl Executor {
                 barrier_timeouts: AtomicU64::new(0),
                 panics: AtomicU64::new(0),
                 timeouts: AtomicU64::new(0),
+                slow_handlers: AtomicU64::new(0),
             }),
         }
     }
@@ -246,6 +258,7 @@ impl Executor {
             barrier_timeouts: inner.barrier_timeouts.load(Ordering::Relaxed),
             panics: inner.panics.load(Ordering::Relaxed),
             timeouts: inner.timeouts.load(Ordering::Relaxed),
+            slow_handlers: inner.slow_handlers.load(Ordering::Relaxed),
         }
     }
 }
@@ -442,21 +455,33 @@ async fn drain(mut guard: DrainGuard) {
 }
 
 /// Runs the handler for one event, isolated from panics and bounded by the
-/// handler timeout.
+/// handler timeout. A handler still running after [`SLOW_HANDLER`] is
+/// counted as slow once and keeps running.
 async fn run(inner: &Inner, mut job: Job) {
     let Some(envelope) = job.envelope.take() else {
         return;
     };
-    let handler = CatchUnwind(inner.handler.handle(envelope));
-    let deadline = inner.clock.mono().saturating_add(inner.timeout);
-    tokio::select! {
-        result = handler => {
-            if result.is_err() {
-                inner.panics.fetch_add(1, Ordering::Relaxed);
+    let mut handler = CatchUnwind(inner.handler.handle(envelope));
+    let start = inner.clock.mono();
+    let deadline = start.saturating_add(inner.timeout);
+    let slow = start.saturating_add(SLOW_HANDLER);
+    let mut counted_slow = false;
+    loop {
+        tokio::select! {
+            result = &mut handler => {
+                if result.is_err() {
+                    inner.panics.fetch_add(1, Ordering::Relaxed);
+                }
+                return;
             }
-        }
-        () = inner.clock.sleep_until(deadline) => {
-            inner.timeouts.fetch_add(1, Ordering::Relaxed);
+            () = inner.clock.sleep_until(deadline) => {
+                inner.timeouts.fetch_add(1, Ordering::Relaxed);
+                return;
+            }
+            () = inner.clock.sleep_until(slow), if !counted_slow && slow < deadline => {
+                counted_slow = true;
+                inner.slow_handlers.fetch_add(1, Ordering::Relaxed);
+            }
         }
     }
 }

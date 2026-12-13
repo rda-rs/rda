@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: `ExecutorStats::slow_handlers` counts handlers that held their key
+  longer than `executor::SLOW_HANDLER` (3 s), so slow work that should move
+  into its own task shows up.
+
 - `rda-cache`: `CacheCommand::Refresh` with `GuildRefresh`: replaces a
   guild's data with a REST copy unless the guild is `Ready` (hidden
   channels are kept), then marks it `Ready`.
