@@ -118,25 +118,25 @@ impl Stages {
     }
 
     /// Runs `payload`, whose sequence token is `seq`, through the stages;
-    /// returns what to dispatch.
-    fn run(&self, payload: Payload, seq: Option<&SeqToken>) -> Payload {
+    /// returns what to dispatch and, for an update, the value it replaced.
+    fn run(&self, payload: Payload, seq: Option<&SeqToken>) -> (Payload, Old) {
         #[cfg(test)]
         if let Some(probe) = &self.probe {
             probe(&payload);
         }
         #[cfg(feature = "cache")]
         if let (Some(cache), Payload::Event(event)) = (&self.cache, &payload) {
+            let at = seq.map(|token| rda_cache::EventPosition::new(token.epoch(), token.seq()));
+            // Read first: applying replaces it.
+            let old = cache.old_value(event, at);
             // A guild's applied position makes a repeated event a no-op.
-            let apply = || match seq {
-                Some(token) => cache.apply_at(
-                    event,
-                    rda_cache::EventPosition::new(token.epoch(), token.seq()),
-                ),
+            let apply = || match at {
+                Some(at) => cache.apply_at(event, at),
                 None => cache.apply(event),
             };
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(apply)) {
-                Ok(Some(replacement)) => return Payload::Cache(replacement),
-                Ok(None) => {}
+                Ok(Some(replacement)) => return (Payload::Cache(replacement), old),
+                Ok(None) => return (payload, old),
                 Err(panic) => {
                     // The guild's data may be torn whatever happens next.
                     if let Some(guild) = event.guild_id() {
@@ -147,9 +147,15 @@ impl Stages {
             }
         }
         let _ = seq;
-        payload
+        (payload, Old::default())
     }
 }
+
+/// The value an update replaced: carried only with the cache.
+#[cfg(feature = "cache")]
+type Old = Option<rda_cache::OldValue>;
+#[cfg(not(feature = "cache"))]
+type Old = ();
 
 /// Runs the processing task of shard `shard` until `events` closes or
 /// `cancel` fires.
@@ -211,7 +217,8 @@ fn envelope(shard: u32, stages: &Stages, clock: &dyn Clock, event: ShardEvent) -
             seq,
             received_at,
         } => {
-            let payload = process(shard, stages, frame, seq.as_ref());
+            #[cfg_attr(not(feature = "cache"), allow(unused_variables))]
+            let (payload, old) = process(shard, stages, frame, seq.as_ref());
             Envelope {
                 shard,
                 seq: seq.as_ref().map(|token| token.seq()),
@@ -219,6 +226,8 @@ fn envelope(shard: u32, stages: &Stages, clock: &dyn Clock, event: ShardEvent) -
                 payload,
                 seq_token: seq,
                 charge: Some(charge),
+                #[cfg(feature = "cache")]
+                old,
             }
         }
         ShardEvent::Disconnected {
@@ -234,6 +243,8 @@ fn envelope(shard: u32, stages: &Stages, clock: &dyn Clock, event: ShardEvent) -
             }),
             seq_token: None,
             charge: None,
+            #[cfg(feature = "cache")]
+            old: None,
         },
     }
 }
@@ -241,13 +252,13 @@ fn envelope(shard: u32, stages: &Stages, clock: &dyn Clock, event: ShardEvent) -
 /// Parses `frame` and runs it through `stages` behind a panic boundary,
 /// trying once more after a panic; after a second panic the event is
 /// quarantined and a [`Lifecycle::Quarantined`] notice is returned instead.
-fn process(shard: u32, stages: &Stages, frame: Bytes, seq: Option<&SeqToken>) -> Payload {
+fn process(shard: u32, stages: &Stages, frame: Bytes, seq: Option<&SeqToken>) -> (Payload, Old) {
     // The stages hold no state a panic could leave half-written except the
     // cache, which marks the guild Suspect before the panic leaves it.
     let attempt = || stages.run(parse(frame.clone()), seq);
     for _ in 0..2 {
-        if let Ok(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(attempt)) {
-            return payload;
+        if let Ok(processed) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(attempt)) {
+            return processed;
         }
     }
     let kind = peek(&frame).ok().and_then(|envelope| {
@@ -260,7 +271,10 @@ fn process(shard: u32, stages: &Stages, frame: Bytes, seq: Option<&SeqToken>) ->
         kind,
     };
     stages.quarantine.push(record);
-    Payload::Lifecycle(Lifecycle::Quarantined(record))
+    (
+        Payload::Lifecycle(Lifecycle::Quarantined(record)),
+        Old::default(),
+    )
 }
 
 /// Parses a dispatch frame: a known event into its type, an unknown one
@@ -357,7 +371,7 @@ mod tests {
 
         let token = watermark.issue(7, Mono::ZERO);
         let flaky = stages(1);
-        let payload = process(0, &flaky, frame.clone(), token.as_ref());
+        let (payload, _) = process(0, &flaky, frame.clone(), token.as_ref());
         assert!(matches!(
             payload,
             Payload::Event(DispatchEvent::GuildDelete(_))
@@ -366,7 +380,7 @@ mod tests {
 
         attempts.store(0, Ordering::SeqCst);
         let poison = stages(usize::MAX);
-        let payload = process(3, &poison, frame, token.as_ref());
+        let (payload, _) = process(3, &poison, frame, token.as_ref());
         assert_eq!(attempts.load(Ordering::SeqCst), 2, "tried twice, not more");
         let epoch = token.as_ref().unwrap().epoch();
         let expected = QuarantineRecord {
@@ -484,6 +498,39 @@ mod tests {
         fn abandon_heaviest_key(&self) -> usize {
             0
         }
+    }
+
+    #[cfg(feature = "cache")]
+    #[test]
+    fn updates_carry_the_value_they_replaced() {
+        let stages = Stages::new().cache(Arc::new(rda_cache::Cache::new()));
+        let frame = |kind: &str, data: &str| {
+            Bytes::from(format!(r#"{{"op":0,"s":1,"t":"{kind}","d":{data}}}"#))
+        };
+        let channel = |name: &str| {
+            format!(
+                r#"{{"id":"2","guild_id":"1","type":0,"name":"{name}","position":0,"flags":0}}"#
+            )
+        };
+        for (kind, data) in [
+            (
+                "GUILD_CREATE",
+                r#"{"id":"1","unavailable":true}"#.to_owned(),
+            ),
+            ("CHANNEL_CREATE", channel("first")),
+        ] {
+            let (_, old) = stages.run(parse(frame(kind, &data)), None);
+            assert!(old.is_none(), "{kind} replaces nothing");
+        }
+        let (payload, old) = stages.run(parse(frame("CHANNEL_UPDATE", &channel("second"))), None);
+        assert!(matches!(
+            payload,
+            Payload::Event(DispatchEvent::ChannelUpdate(_))
+        ));
+        let Some(rda_cache::OldValue::Channel(old)) = old else {
+            panic!("expected the old channel, got {old:?}");
+        };
+        assert_eq!(&*old.name, "first");
     }
 
     #[cfg(feature = "cache")]

@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- With the `cache` feature, the gateway pipeline reads the value an
+  update event replaces just before applying it and hands it on in
+  `Envelope::old`.
+
 - `Cache::old_value(event, at)` returns the cached value an update event
   will replace (`OldValue`: guild, channel, thread, stage instance,
   scheduled event), as the cache's own `Arc`.

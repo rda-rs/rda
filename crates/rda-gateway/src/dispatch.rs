@@ -100,6 +100,12 @@ pub struct Envelope {
     pub seq_token: Option<SeqToken>,
     /// The frame's byte budget charge, released when dropped.
     pub charge: Option<Charge>,
+    /// For an update event, the cached value it replaced, read just before
+    /// the cache applied it (feature `cache`, with
+    /// [`Stages::cache`](crate::pipeline::process::Stages::cache)). `None`
+    /// when the cache does not keep it or the event was a repeat.
+    #[cfg(feature = "cache")]
+    pub old: Option<rda_cache::OldValue>,
 }
 
 impl Envelope {
@@ -114,6 +120,8 @@ impl Envelope {
             payload,
             seq_token: None,
             charge: None,
+            #[cfg(feature = "cache")]
+            old: None,
         }
     }
 }
