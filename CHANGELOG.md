@@ -10,6 +10,20 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Polls: `rda_http::builders::poll::Poll` (also in the prelude) builds a
+  poll with answers, answer emoji, a duration in whole hours and
+  multiselect, attached with `Reply::poll`. Every documented limit
+  (question, answer count and length, emoji name, 1 to 768 hours) is
+  checked before sending, as is a poll in a Components V2 message.
+  `MessageExt::end_poll` ends a poll early, and `MessageExt::poll_voters`
+  (or `Http::answer_voters`) walks the voters of an answer lazily with
+  the new `rda_http::paginate::AnswerVoters` pager (`next`, `collect`,
+  `limit`, `after`, `page_size`, `priority`). Sending a poll through a
+  context checks Send Polls when the preflight is on.
+- `Reply::validate_edit`, which also rejects a poll, since Discord does
+  not let a sent message get or change one; message edits, component
+  updates and webhook message edits use it.
+
 - `GuildIdExt::unban`, and the generated `Http::unban_user_from_guild`
   and the external moderation metadata updates, which codegen used to
   skip because their body has no fields.
