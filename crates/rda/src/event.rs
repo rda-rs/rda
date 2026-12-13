@@ -56,14 +56,25 @@ pub trait Event: Sized + Send + 'static {
     /// the client's.
     const KINDS: &'static [EventKind];
 
-    /// Whether the event comes from the cache ([`ChannelHidden`],
-    /// [`ChannelRevealed`]) rather than from a dispatch. `KINDS` then names
-    /// the dispatches it replaces, for their intents.
-    #[cfg(feature = "cache")]
-    const FROM_CACHE: bool = false;
+    /// Whether the event is made from a parsed dispatch (the default), or
+    /// from another payload: a cache event ([`ChannelHidden`]) or an
+    /// unknown dispatch ([`UnknownEvent`]). For those, `KINDS` only names
+    /// the intents to add.
+    #[doc(hidden)]
+    const DISPATCH: bool = true;
 
     /// The event for `dispatch`, or `None` if it is a different event.
     fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self>;
+
+    /// The event for any payload; the default reads parsed dispatches with
+    /// [`from_dispatch`](Self::from_dispatch).
+    #[doc(hidden)]
+    fn from_payload(payload: &Payload) -> Option<Self> {
+        match payload {
+            Payload::Event(dispatch) => Self::from_dispatch(dispatch),
+            _ => None,
+        }
+    }
 
     /// Gives the event the client's REST client, for helpers such as
     /// [`MessageCreate::reply`]. The default ignores it.
@@ -71,14 +82,6 @@ pub trait Event: Sized + Send + 'static {
     fn with_http(self, http: &Http) -> Self {
         let _ = http;
         self
-    }
-
-    /// The event for a change the cache noticed, or `None` (the default)
-    /// if it is a different event.
-    #[cfg(feature = "cache")]
-    fn from_cache(event: &rda_cache::CacheEvent) -> Option<Self> {
-        let _ = event;
-        None
     }
 }
 
@@ -101,19 +104,19 @@ pub struct ChannelHidden {
 #[cfg(feature = "cache")]
 impl Event for ChannelHidden {
     const KINDS: &'static [EventKind] = &[EventKind::ChannelUpdate];
-    const FROM_CACHE: bool = true;
+    const DISPATCH: bool = false;
 
     fn from_dispatch(_: &DispatchEvent) -> Option<Self> {
         None
     }
 
-    fn from_cache(event: &rda_cache::CacheEvent) -> Option<Self> {
-        match event {
-            rda_cache::CacheEvent::ChannelHidden {
+    fn from_payload(payload: &Payload) -> Option<Self> {
+        match payload {
+            Payload::Cache(rda_cache::CacheEvent::ChannelHidden {
                 guild_id,
                 id,
                 last_known,
-            } => Some(Self {
+            }) => Some(Self {
                 guild_id: *guild_id,
                 id: *id,
                 last_known: last_known.clone(),
@@ -136,15 +139,15 @@ pub struct ChannelRevealed {
 #[cfg(feature = "cache")]
 impl Event for ChannelRevealed {
     const KINDS: &'static [EventKind] = &[EventKind::ChannelUpdate];
-    const FROM_CACHE: bool = true;
+    const DISPATCH: bool = false;
 
     fn from_dispatch(_: &DispatchEvent) -> Option<Self> {
         None
     }
 
-    fn from_cache(event: &rda_cache::CacheEvent) -> Option<Self> {
-        match event {
-            rda_cache::CacheEvent::ChannelRevealed { channel } => Some(Self {
+    fn from_payload(payload: &Payload) -> Option<Self> {
+        match payload {
+            Payload::Cache(rda_cache::CacheEvent::ChannelRevealed { channel }) => Some(Self {
                 channel: Arc::clone(channel),
             }),
             _ => None,
@@ -197,6 +200,47 @@ macro_rules! events {
             }
         }
     )*};
+}
+
+/// A dispatch RDA does not know, such as an event Discord added after this
+/// version: its name and raw JSON. Register a handler for it to see what a
+/// newer API sends; parsed events never come here.
+#[derive(Clone, Debug)]
+pub struct UnknownEvent {
+    name: Arc<str>,
+    data: Arc<str>,
+}
+
+impl UnknownEvent {
+    /// The event's name (`t`), such as `NEW_THING_CREATE`.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The event's data (`d`) as raw JSON.
+    pub fn data(&self) -> &str {
+        &self.data
+    }
+}
+
+impl Event for UnknownEvent {
+    const KINDS: &'static [EventKind] = &[];
+    const DISPATCH: bool = false;
+
+    fn from_dispatch(_: &DispatchEvent) -> Option<Self> {
+        None
+    }
+
+    fn from_payload(payload: &Payload) -> Option<Self> {
+        match payload {
+            Payload::Unknown(raw) => Some(Self {
+                name: raw.t.as_str().into(),
+                // Gateway frames are text, so this is valid UTF-8.
+                data: String::from_utf8_lossy(&raw.d).into(),
+            }),
+            _ => None,
+        }
+    }
 }
 
 /// A message was sent (`MESSAGE_CREATE`). Derefs to Discord's payload.
@@ -698,31 +742,28 @@ type Erased =
     Arc<dyn Fn(&DispatchEvent, EventCtx) -> Option<BoxFuture<'static, Result>> + Send + Sync>;
 
 /// What happens to an error an event handler returns.
-pub type EventErrorHandler = Arc<dyn Fn(&Error, EventKind) + Send + Sync>;
+pub type EventErrorHandler = Arc<dyn Fn(&Error, &str) + Send + Sync>;
 
 /// The registered event handlers, by event kind.
 #[derive(Clone, Default)]
 pub(crate) struct Handlers {
     by_kind: HashMap<EventKind, Vec<Erased>>,
     any: Vec<Erased>,
-    /// Handlers of events the cache makes.
-    #[cfg(feature = "cache")]
-    cache: Vec<ErasedCache>,
+    /// Handlers of events made from other payloads (cache events,
+    /// unknown dispatches).
+    other: Vec<ErasedPayload>,
     intents: Intents,
 }
 
-#[cfg(feature = "cache")]
-type ErasedCache = Arc<
-    dyn Fn(&rda_cache::CacheEvent, EventCtx) -> Option<BoxFuture<'static, Result>> + Send + Sync,
->;
+type ErasedPayload =
+    Arc<dyn Fn(&Payload, EventCtx) -> Option<BoxFuture<'static, Result>> + Send + Sync>;
 
 impl Handlers {
     pub(crate) fn add<E: Event, M>(&mut self, handler: impl EventFn<E, M>) {
         let handler = Arc::new(handler);
-        #[cfg(feature = "cache")]
-        if E::FROM_CACHE {
-            self.cache.push(Arc::new(move |event, ctx| {
-                let event = E::from_cache(event)?;
+        if !E::DISPATCH {
+            self.other.push(Arc::new(move |payload, ctx| {
+                let event = E::from_payload(payload)?.with_http(&ctx.http);
                 Some(Arc::clone(&handler).call(event, ctx))
             }));
             self.intents |= intents_of::<E>();
@@ -854,8 +895,13 @@ impl Dispatcher {
 
 impl EventHandler for Dispatcher {
     fn handle(&self, envelope: Envelope) -> BoxFuture<'static, ()> {
-        #[cfg(feature = "cache")]
-        if let (Payload::Cache(event), Some(http)) = (&envelope.payload, &self.http) {
+        let name = match &envelope.payload {
+            #[cfg(feature = "cache")]
+            Payload::Cache(_) => Some(EventKind::ChannelUpdate.name().to_owned()),
+            Payload::Unknown(raw) => Some(raw.t.clone()),
+            _ => None,
+        };
+        if let (Some(name), Some(http)) = (name, &self.http) {
             let ctx = EventCtx {
                 http: http.clone(),
                 states: self.states.clone(),
@@ -863,11 +909,11 @@ impl EventHandler for Dispatcher {
             };
             let work: Vec<_> = self
                 .handlers
-                .cache
+                .other
                 .iter()
-                .filter_map(|handler| handler(event, ctx.clone()))
+                .filter_map(|handler| handler(&envelope.payload, ctx.clone()))
                 .collect();
-            return self.run(work, EventKind::ChannelUpdate, envelope);
+            return self.run(work, name, envelope);
         }
         let (Payload::Event(dispatch), Some(http)) = (&envelope.payload, &self.http) else {
             return Box::pin(async {});
@@ -889,7 +935,7 @@ impl EventHandler for Dispatcher {
                 work.extend(handler(dispatch, ctx.clone()));
             }
         }
-        self.run(work, kind, envelope)
+        self.run(work, kind.name().to_owned(), envelope)
     }
 }
 
@@ -898,7 +944,7 @@ impl Dispatcher {
     fn run(
         &self,
         work: Vec<BoxFuture<'static, Result>>,
-        kind: EventKind,
+        name: String,
         envelope: Envelope,
     ) -> BoxFuture<'static, ()> {
         let on_error = self.on_error.clone();
@@ -908,7 +954,7 @@ impl Dispatcher {
                 if let Err(error) = future.await
                     && let Some(on_error) = &on_error
                 {
-                    on_error(&error, kind);
+                    on_error(&error, &name);
                 }
             }
             // The envelope completes the event's sequence number when the

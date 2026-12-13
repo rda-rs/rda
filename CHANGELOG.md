@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `UnknownEvent`: a handler for dispatches this version does not know
+  (newer Discord events), with their name and raw JSON.
+- Changed: `ClientBuilder::on_event_error` now passes the event's Discord
+  name (`&str`, such as `MESSAGE_CREATE`) instead of an `EventKind`, so
+  errors from unknown and cache events can be reported too.
+
 - `message.reply("Pong!").await?` on a received `MessageCreate`: replies
   in the message's channel without pinging its author (add
   `.ping_reply()` to ping). `Reply::into_message` builds the body for

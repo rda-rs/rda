@@ -528,3 +528,40 @@ async fn messages_reply_in_their_channel_without_pinging() {
         result.err().map(|error| error.to_string())
     );
 }
+
+#[tokio::test]
+async fn unknown_dispatches_reach_their_handler_and_errors_name_the_event() {
+    use rda::event::UnknownEvent;
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let errors = seen.clone();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |event: UnknownEvent| {
+            let seen = seen.clone();
+            async move {
+                let _ = seen.send(format!("{} {}", event.name(), event.data()));
+                Err(rda::Error::internal("handler failed"))
+            }
+        })
+        .on_event_error(move |_error, name| {
+            let _ = errors.send(format!("error in {name}"));
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    connection
+        .dispatch("NEW_THING_CREATE", r#"{"id":"1"}"#)
+        .await
+        .unwrap();
+    let mut next = async || timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+    assert_eq!(next().await, r#"NEW_THING_CREATE {"id":"1"}"#);
+    assert_eq!(next().await, "error in NEW_THING_CREATE");
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}

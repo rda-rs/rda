@@ -241,10 +241,11 @@ impl ClientBuilder {
     }
 
     /// Calls `handler` with each error an event handler returns, and the
-    /// kind of the event. By default such errors are dropped.
+    /// event's Discord name, such as `MESSAGE_CREATE`. By default such
+    /// errors are dropped.
     pub fn on_event_error(
         mut self,
-        handler: impl Fn(&Error, rda_model::gateway::EventKind) + Send + Sync + 'static,
+        handler: impl Fn(&Error, &str) + Send + Sync + 'static,
     ) -> Self {
         self.on_event_error = Some(Arc::new(handler));
         self
