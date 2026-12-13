@@ -55,8 +55,10 @@ use crate::interaction::ctx::Ctx;
 use crate::interaction::modal::ModalCtx;
 use crate::middleware::{Chain, OutgoingKind, point};
 
+mod audit_log;
 mod members;
 
+pub use audit_log::AuditLog;
 pub use members::{Prune, PruneDryRun, SearchMembers};
 
 /// Something that can reach Discord: a handler context or the [`Http`]
@@ -953,6 +955,14 @@ pub trait GuildIdExt {
     /// # Ok(()) }
     /// ```
     fn search_members(self, via: &impl AsHttp, query: impl Into<String>) -> SearchMembers;
+
+    /// Reads the guild's audit log, newest entry first, a page at a time
+    /// as the returned [`AuditLog`] is read. Narrow it by
+    /// [`user`](AuditLog::user), [`target`](AuditLog::target) and
+    /// [`action`](AuditLog::action) type and bound it with
+    /// [`before`](AuditLog::before), [`after`](AuditLog::after) and
+    /// [`limit`](AuditLog::limit). Needs the View Audit Log permission.
+    fn audit_log(self, via: &impl AsHttp) -> AuditLog;
 }
 
 impl GuildIdExt for GuildId {
@@ -1001,6 +1011,10 @@ impl GuildIdExt for GuildId {
 
     fn search_members(self, via: &impl AsHttp, query: impl Into<String>) -> SearchMembers {
         SearchMembers::new(via.as_http().clone(), self, query.into())
+    }
+
+    fn audit_log(self, via: &impl AsHttp) -> AuditLog {
+        AuditLog::new(via.as_http().clone(), Gate::of(via), self)
     }
 }
 

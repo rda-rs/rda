@@ -8,6 +8,7 @@ use rda::ext::GuildIdExt as _;
 use rda_base::time::Wall;
 use rda_http::client::Http;
 use rda_http::route::Method;
+use rda_model::audit_log::AuditLogActionType;
 use rda_model::id::{GuildId, UserId};
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
@@ -326,4 +327,155 @@ async fn a_member_search_sends_the_query_and_limit() {
         calls[1].path_and_query, "/api/v10/guilds/9/members/search?query=a",
         "no limit, Discord's default"
     );
+}
+
+const AUDIT_LOG: &str = "/guilds/{guild_id}/audit-logs";
+
+/// An audit log page with entries `ids` (newest first), all bans.
+fn audit_page(ids: &[u64]) -> String {
+    let entries: Vec<String> = ids
+        .iter()
+        .map(|id| {
+            format!(
+                r#"{{"id": "{id}", "action_type": 22, "user_id": "5", "target_id": "6", "reason": "Spam"}}"#
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"audit_log_entries": [{}], "users": [], "webhooks": [], "integrations": [],
+        "threads": [], "application_commands": [], "auto_moderation_rules": [],
+        "guild_scheduled_events": []}}"#,
+        entries.join(",")
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_audit_log_pages_newest_first_and_stops_on_a_short_page() {
+    let discord = MockDiscord::new();
+    discord.respond(
+        Method::Get,
+        AUDIT_LOG,
+        MockResponse::json(200, audit_page(&[50, 40])),
+    );
+    // A repeated boundary entry is dropped.
+    discord.respond(
+        Method::Get,
+        AUDIT_LOG,
+        MockResponse::json(200, audit_page(&[40, 30])),
+    );
+    discord.respond(
+        Method::Get,
+        AUDIT_LOG,
+        MockResponse::json(200, audit_page(&[20])),
+    );
+    let http = client(&discord);
+    let mut log = GuildId::new(9)
+        .unwrap()
+        .audit_log(&http)
+        .user(UserId::new(5).unwrap())
+        .action(AuditLogActionType::MemberBanAdd)
+        .target(UserId::new(6).unwrap())
+        .page_size(2);
+
+    let mut seen = Vec::new();
+    while let Some(entry) = log.next().await {
+        let entry = entry.unwrap();
+        assert_eq!(entry.action_type, AuditLogActionType::MemberBanAdd);
+        seen.push(entry.id.get());
+    }
+    assert_eq!(seen, [50, 40, 30, 20]);
+    assert_eq!(log.cursor().map(|id| id.get()), Some(20));
+    let calls = discord.calls_to(Method::Get, AUDIT_LOG);
+    assert_eq!(calls.len(), 3, "the short third page ends the log");
+    assert_eq!(
+        calls[0].path_and_query,
+        "/api/v10/guilds/9/audit-logs?limit=2&user_id=5&target_id=6&action_type=22"
+    );
+    assert!(calls[1].path_and_query.ends_with("&before=40"));
+    assert!(calls[2].path_and_query.ends_with("&before=30"));
+    assert!(log.next().await.is_none(), "an ended pager stays ended");
+    assert_eq!(discord.calls().len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_audit_log_honours_limit_before_and_after() {
+    let discord = MockDiscord::new();
+    discord.respond(
+        Method::Get,
+        AUDIT_LOG,
+        MockResponse::json(200, audit_page(&[90, 80, 70])),
+    );
+    discord.respond(
+        Method::Get,
+        AUDIT_LOG,
+        MockResponse::json(200, audit_page(&[60, 50, 40])),
+    );
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+
+    let entry = |id| rda_model::id::AuditLogEntryId::new(id).unwrap();
+    let mut log = guild
+        .audit_log(&http)
+        .before(entry(100))
+        .after(entry(55))
+        .page_size(3);
+    let first = log.next_page().await.unwrap().unwrap();
+    assert_eq!(first.audit_log_entries.len(), 3);
+    let second = log.next_page().await.unwrap().unwrap();
+    let ids: Vec<u64> = second
+        .audit_log_entries
+        .iter()
+        .map(|e| e.id.get())
+        .collect();
+    assert_eq!(ids, [60], "entries at or below `after` are dropped");
+    assert!(
+        log.next_page().await.unwrap().is_none(),
+        "`after` ends the log"
+    );
+    let calls = discord.calls_to(Method::Get, AUDIT_LOG);
+    assert_eq!(calls.len(), 2);
+    assert_eq!(
+        calls[0].path_and_query,
+        "/api/v10/guilds/9/audit-logs?limit=3&before=100"
+    );
+    assert!(
+        !calls[0].path_and_query.contains("after"),
+        "`after` would flip the order"
+    );
+
+    discord.respond(
+        Method::Get,
+        AUDIT_LOG,
+        MockResponse::json(200, audit_page(&[90, 80])),
+    );
+    let mut log = guild.audit_log(&http).limit(2);
+    assert!(log.next().await.is_some());
+    assert!(log.next().await.is_some());
+    assert!(
+        log.next().await.is_none(),
+        "the limit ends the log without a request"
+    );
+    let last = discord.calls_to(Method::Get, AUDIT_LOG).pop().unwrap();
+    assert_eq!(last.path_and_query, "/api/v10/guilds/9/audit-logs?limit=2");
+    assert_eq!(discord.calls().len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_empty_audit_log_and_a_bad_page_size() {
+    let discord = MockDiscord::new();
+    discord.respond(
+        Method::Get,
+        AUDIT_LOG,
+        MockResponse::json(200, audit_page(&[])),
+    );
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    assert!(guild.audit_log(&http).next().await.is_none());
+
+    for size in [0, 101] {
+        let mut log = guild.audit_log(&http).page_size(size);
+        assert!(log.next().await.unwrap().is_err());
+        assert!(log.next().await.is_none(), "the pager ends after an error");
+    }
+    assert_eq!(discord.calls().len(), 1);
 }

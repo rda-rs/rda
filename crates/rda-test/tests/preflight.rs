@@ -305,3 +305,14 @@ async fn a_prune_needs_manage_guild_and_kick_members_or_administrator() {
     );
     assert!(discord.calls().is_empty(), "nothing reached Discord");
 }
+
+#[tokio::test(start_paused = true)]
+async fn reading_the_audit_log_needs_view_audit_log() {
+    let discord = MockDiscord::new();
+    let via = checked(&discord);
+    let mut log = GuildId::new(GUILD).unwrap().audit_log(&via);
+    let error = log.next().await.unwrap().unwrap_err();
+    assert_eq!(error.user_message(), Some("View Audit Log missing"));
+    assert!(log.next().await.is_none());
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}
