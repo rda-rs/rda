@@ -2,6 +2,7 @@
 //! received them.
 
 pub mod budget;
+pub mod parse_pool;
 pub mod process;
 pub mod quarantine;
 pub mod watermark;
