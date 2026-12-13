@@ -57,6 +57,12 @@ use crate::interaction::ctx::Ctx;
 use crate::interaction::modal::ModalCtx;
 use crate::middleware::{Chain, OutgoingKind, point};
 
+mod audit_log;
+mod members;
+
+pub use audit_log::AuditLog;
+pub use members::{Prune, PruneDryRun, SearchMembers};
+
 /// Something that can reach Discord: a handler context or the [`Http`]
 /// client.
 ///
@@ -242,6 +248,41 @@ impl Gate {
             ));
         }
         let _ = (guild, required);
+        Ok(())
+    }
+
+    /// Fails with a `MissingPermissions` user error when the bot is known
+    /// to be unable to prune `guild`: it needs Manage Guild and Kick
+    /// Members, or Administrator in a guild with the
+    /// `PRUNE_REQUIRES_ADMIN` feature (when the cache knows the guild's
+    /// features).
+    pub(crate) fn prune(&self, guild: GuildId) -> Result {
+        // discord: developers/resources/guild.mdx, "Get Guild Prune Count"
+        // and "Begin Guild Prune": MANAGE_GUILD and KICK_MEMBERS, or
+        // ADMINISTRATOR with the PRUNE_REQUIRES_ADMIN guild feature.
+        #[cfg(feature = "cache")]
+        if let Some(preflighter) = &self.preflighter {
+            let admin_only = preflighter
+                .cache()
+                .guild(guild)
+                .and_then(|cached| {
+                    cached.structure().guild().map(|data| {
+                        data.features
+                            .contains(&rda_model::guild::GuildFeature::PruneRequiresAdmin)
+                    })
+                })
+                .unwrap_or(false);
+            let required = if admin_only {
+                Permissions::ADMINISTRATOR
+            } else {
+                Permissions::MANAGE_GUILD | Permissions::KICK_MEMBERS
+            };
+            return crate::helpers::preflight::enforce(preflighter.guild(
+                guild,
+                rda_model::permissions::preflight::GuildAction::Require(required),
+            ));
+        }
+        let _ = guild;
         Ok(())
     }
 
@@ -977,6 +1018,52 @@ pub trait GuildIdExt {
     /// When either request fails, for example when the bot is not in the
     /// guild.
     fn me(self, via: &impl AsHttp) -> BoxFuture<'static, Result<GuildMember>>;
+
+    /// Prunes the guild: removes the members who have not been seen for a
+    /// number of days (7 unless set with [`Prune::days`]) and have no
+    /// roles (see [`Prune::include_roles`]). Await the returned [`Prune`]
+    /// to prune, or turn it into a [`dry_run`](Prune::dry_run) that only
+    /// counts. Needs the Manage Guild and Kick Members permissions, or
+    /// Administrator in a guild with the `PRUNE_REQUIRES_ADMIN` feature.
+    ///
+    /// For large guilds, Discord advises
+    /// [`compute_prune_count(false)`](Prune::compute_prune_count).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, member_role: rda::model::id::RoleId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let guild = ctx.guild_id()?;
+    /// let count = guild.prune(&ctx).days(14).include_roles([member_role]).dry_run().await?;
+    /// guild.prune(&ctx).days(14).include_roles([member_role]).reason("Cleanup").await?;
+    /// # Ok(()) }
+    /// ```
+    fn prune(self, via: &impl AsHttp) -> Prune;
+
+    /// Searches the guild's members whose username or nickname starts with
+    /// `query` (1 to 100 characters). Discord returns one member unless a
+    /// [`limit`](SearchMembers::limit) of up to 1000 is set.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let members = ctx.guild_id()?.search_members(&ctx, "alex").limit(25).await?;
+    /// # Ok(()) }
+    /// ```
+    fn search_members(self, via: &impl AsHttp, query: impl Into<String>) -> SearchMembers;
+
+    /// Reads the guild's audit log, newest entry first, a page at a time
+    /// as the returned [`AuditLog`] is read. Narrow it by
+    /// [`user`](AuditLog::user), [`target`](AuditLog::target) and
+    /// [`action`](AuditLog::action) type and bound it with
+    /// [`before`](AuditLog::before), [`after`](AuditLog::after) and
+    /// [`limit`](AuditLog::limit). Needs the View Audit Log permission.
+    fn audit_log(self, via: &impl AsHttp) -> AuditLog;
 }
 
 impl GuildIdExt for GuildId {
@@ -1042,6 +1129,18 @@ impl GuildIdExt for GuildId {
             let bot = http.get_my_user().await?.id;
             Ok(http.get_guild_member(self, bot).await?)
         })
+    }
+
+    fn prune(self, via: &impl AsHttp) -> Prune {
+        Prune::new(via.as_http().clone(), Gate::of(via), self)
+    }
+
+    fn search_members(self, via: &impl AsHttp, query: impl Into<String>) -> SearchMembers {
+        SearchMembers::new(via.as_http().clone(), self, query.into())
+    }
+
+    fn audit_log(self, via: &impl AsHttp) -> AuditLog {
+        AuditLog::new(via.as_http().clone(), Gate::of(via), self)
     }
 }
 

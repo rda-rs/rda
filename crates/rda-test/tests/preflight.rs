@@ -47,6 +47,12 @@ fn role(id: u64, position: i64, name: &str, permissions: Permissions) -> String 
 /// A cache where the bot, in a guild it does not own, has the "Bot" role
 /// (Ban Members) below "Mod", and @everyone can view and send but not pin.
 fn cache() -> Arc<Cache> {
+    cache_with_features(r#""COMMUNITY""#)
+}
+
+/// Like [`cache`], with the guild's `features` list replaced by `features`
+/// (JSON strings, comma-separated).
+fn cache_with_features(features: &str) -> Arc<Cache> {
     let cache = Cache::new();
     cache.apply(&event(
         EventKind::Ready,
@@ -66,6 +72,11 @@ fn cache() -> Arc<Cache> {
     ];
     let guild = FIXTURE
         .replace(r#""owner_id": "80351110224678912""#, r#""owner_id": "1""#)
+        .replacen(
+            r#""features": ["COMMUNITY"]"#,
+            &format!(r#""features": [{features}]"#),
+            1,
+        )
         .replacen(
             "\n  \"roles\": [],",
             &format!("\n  \"roles\": [{}],", roles.join(",")),
@@ -102,6 +113,10 @@ impl AsHttp for Checked {
 }
 
 fn checked(discord: &MockDiscord) -> Checked {
+    checked_with(discord, cache())
+}
+
+fn checked_with(discord: &MockDiscord, cache: Arc<Cache>) -> Checked {
     let runtime = TokioRuntime::new(TaskTracker::new());
     let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
         .transport(discord.transport())
@@ -109,7 +124,7 @@ fn checked(discord: &MockDiscord) -> Checked {
         .unwrap();
     Checked {
         http,
-        preflighter: Preflighter::new(cache(), clock()),
+        preflighter: Preflighter::new(cache, clock()),
     }
 }
 
@@ -286,5 +301,41 @@ async fn a_poll_needs_send_polls() {
         error.user_message(),
         Some(format!("Send Polls missing in <#{TEXT}>").as_str())
     );
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_prune_needs_manage_guild_and_kick_members_or_administrator() {
+    let discord = MockDiscord::new();
+    let guild = GuildId::new(GUILD).unwrap();
+
+    let via = checked(&discord);
+    let error = guild.prune(&via).days(7).dry_run().await.unwrap_err();
+    assert_eq!(*error.kind(), ErrorKind::MissingPermissions);
+    let missing = error.user_message().unwrap();
+    assert!(
+        missing.contains("Manage Guild") && missing.contains("Kick Members"),
+        "{missing}"
+    );
+
+    let via = checked_with(&discord, cache_with_features(r#""PRUNE_REQUIRES_ADMIN""#));
+    let error = guild.prune(&via).await.unwrap_err();
+    assert_eq!(*error.kind(), ErrorKind::MissingPermissions);
+    assert!(
+        error.user_message().unwrap().contains("Administrator"),
+        "{:?}",
+        error.user_message()
+    );
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}
+
+#[tokio::test(start_paused = true)]
+async fn reading_the_audit_log_needs_view_audit_log() {
+    let discord = MockDiscord::new();
+    let via = checked(&discord);
+    let mut log = GuildId::new(GUILD).unwrap().audit_log(&via);
+    let error = log.next().await.unwrap().unwrap_err();
+    assert_eq!(error.user_message(), Some("View Audit Log missing"));
+    assert!(log.next().await.is_none());
     assert!(discord.calls().is_empty(), "nothing reached Discord");
 }
