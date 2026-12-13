@@ -834,6 +834,9 @@ impl Client {
                 missing.join(", ")
             )));
         }
+        for warning in capabilities.warnings(inner.intents) {
+            tracing::warn!("{warning}");
+        }
         let (mut sync, commands) = match inner.dev_guild {
             Some(guild) if cfg!(debug_assertions) => {
                 // Discord accepts an entry point command only globally, so a
@@ -857,6 +860,11 @@ impl Client {
         http.sync_commands(capabilities.application_id, &sync, &commands)
             .await
             .map_err(|error| Error::from(error).context("syncing the commands"))?;
+        tracing::info!(
+            commands = commands.len(),
+            guild = ?sync_guild(inner),
+            "synced the commands"
+        );
         let gateway = http
             .get_bot_gateway()
             .await
@@ -988,6 +996,7 @@ impl Client {
                 .fatal(format!("a shard stopped for good: {reason}")),
             None => inner.health.draining(),
         }
+        tracing::info!("shutting down: waiting for running handlers");
         cancel.cancel();
         let stopped = tracker.shutdown(&*inner.clock, SHUTDOWN_ALLOWANCE).await;
         inner.events.close_streams();
@@ -1003,6 +1012,11 @@ impl Client {
             ))
         })
     }
+}
+
+/// The guild commands are synced to, or `None` for global commands.
+fn sync_guild(inner: &Inner) -> Option<GuildId> {
+    inner.dev_guild.filter(|_| cfg!(debug_assertions))
 }
 
 /// The dev guild from `RDA_DEV_GUILD`, read only in debug builds (release

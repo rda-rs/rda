@@ -113,8 +113,8 @@ impl ClockSkewTracker {
             return;
         }
         if let Some(warning) = state.estimator.record(received, received_wall, created_at) {
-            // The WARN log call goes here once the workspace has logging;
-            // until then the warning waits for `take_warning`.
+            // Logged once; also kept for `take_warning`.
+            tracing::warn!("{warning}");
             state.warning = Some(warning);
         }
     }

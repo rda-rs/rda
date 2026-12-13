@@ -941,6 +941,9 @@ pub(crate) struct Dispatcher {
     bot_id: Arc<AtomicU64>,
     /// The open [`EventStream`]s; each returns `false` once closed.
     streams: Arc<std::sync::Mutex<Vec<Sink>>>,
+    /// The kinds of events that failed to parse at least once, so each is
+    /// logged at WARN only the first time.
+    parse_failures: Arc<std::sync::Mutex<std::collections::HashSet<EventKind>>>,
 }
 
 type Sink = Box<dyn Fn(&Payload, &Http) -> bool + Send + Sync>;
@@ -965,6 +968,7 @@ impl Dispatcher {
             middleware,
             bot_id: Arc::default(),
             streams: Arc::default(),
+            parse_failures: Arc::default(),
         }
     }
 
@@ -979,6 +983,30 @@ impl Dispatcher {
             middleware: self.middleware.clone(),
             bot_id: Arc::clone(&self.bot_id),
             streams: Arc::clone(&self.streams),
+            parse_failures: Arc::clone(&self.parse_failures),
+        }
+    }
+
+    /// Logs an event that did not parse: WARN the first time for its kind,
+    /// DEBUG afterwards, so a Discord change that breaks one event does not
+    /// flood the log. The payload is not logged; it may hold message text.
+    fn log_parse_failure(&self, shard: u32, failure: &rda_gateway::dispatch::EventParseError) {
+        let first = self
+            .parse_failures
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(failure.kind);
+        let event = failure.kind.name();
+        if first {
+            tracing::warn!(
+                shard,
+                event,
+                error = %failure.error,
+                "an event did not parse and was skipped; later failures of this event are \
+                 logged at DEBUG"
+            );
+        } else {
+            tracing::debug!(shard, event, error = %failure.error, "an event did not parse");
         }
     }
 
@@ -1039,6 +1067,9 @@ impl Dispatcher {
 
 impl EventHandler for Dispatcher {
     fn handle(&self, envelope: Envelope) -> BoxFuture<'static, ()> {
+        if let Payload::ParseError(failure) = &envelope.payload {
+            self.log_parse_failure(envelope.shard, failure);
+        }
         let name = match &envelope.payload {
             #[cfg(feature = "cache")]
             Payload::Cache(_) => Some(EventKind::ChannelUpdate.name().to_owned()),

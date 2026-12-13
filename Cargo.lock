@@ -1071,6 +1071,7 @@ dependencies = [
  "rda-test",
  "serde_json",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

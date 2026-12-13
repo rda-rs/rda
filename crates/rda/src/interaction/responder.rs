@@ -712,7 +712,18 @@ impl Responder {
             let sleep = responder.inner.clock.sleep_until(deadline);
             if cancel.run_until_cancelled(sleep).await.is_some() {
                 // A failure here shows up again on the handler's next call.
-                let _ = responder.auto_defer(ephemeral).await;
+                match responder.auto_defer(ephemeral).await {
+                    Ok(true) => tracing::debug!(
+                        interaction = responder.inner.target.id.get(),
+                        "deferred the interaction: the handler had not answered in time"
+                    ),
+                    Ok(false) => {}
+                    Err(error) => tracing::debug!(
+                        interaction = responder.inner.target.id.get(),
+                        %error,
+                        "the automatic defer failed"
+                    ),
+                }
             }
         }));
     }

@@ -142,6 +142,24 @@ pub async fn present_error(responder: &Responder, error: &Error) {
         .await;
 }
 
+/// Logs a handler's error at the level its kind calls for: expected
+/// conditions (cooldowns, expired interactions) at DEBUG, errors meant for
+/// the user at INFO, everything else at WARN. The reference is the one the
+/// user sees, so a report can be matched to the log line.
+fn log_handler_error(handler: Option<&str>, error: &Error) {
+    let handler = handler.unwrap_or("?");
+    let reference = error.reference();
+    match error.kind() {
+        ErrorKind::Cooldown { .. } | ErrorKind::InteractionExpired => {
+            tracing::debug!(handler, %reference, %error, "the handler did not run to the end");
+        }
+        _ if error.is_user() => {
+            tracing::info!(handler, %reference, %error, "the handler answered with an error");
+        }
+        _ => tracing::warn!(handler, %reference, error = ?error, "the handler failed"),
+    }
+}
+
 /// A route: a handler and its panic breaker.
 type SettingsFn = Box<dyn Fn(&Interaction) -> ResponseSettings + Send + Sync>;
 
@@ -451,6 +469,7 @@ impl InteractionHandler for Router {
             match result {
                 Ok(()) => responder.answer_missing().await,
                 Err(error) => {
+                    log_handler_error(core.name.as_deref().or(core.custom_id.as_deref()), &error);
                     let handled = match on_error {
                         Some(on_error) => {
                             let ctx = ErrorCtx {

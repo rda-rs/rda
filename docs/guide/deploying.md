@@ -100,6 +100,31 @@ Temporary problems (network errors, Discord restarting a gateway
 connection, rate limits) are handled inside the client: it reconnects and
 resumes the session, and it waits out rate limits before sending.
 
+## Logs
+
+RDA reports what happens through the [`tracing`](https://docs.rs/tracing)
+crate: connections and reconnects, unexpected rate limits, handler errors
+(with the reference the user sees), settings that look wrong at start-up,
+and a system clock that is off from Discord's. Nothing is printed until
+your program installs a subscriber, for example with
+[`tracing-subscriber`](https://docs.rs/tracing-subscriber):
+
+```rust
+tracing_subscriber::fmt()
+    .with_env_filter("info,rda=info")
+    .init();
+```
+
+Levels: ERROR for problems that stop the bot or need you now (an invalid
+token, a shard that stopped for good), WARN for problems to fix (a failing
+handler, a rate limit the client did not predict, an event that did not
+parse), INFO for the life of the bot (connected, synced the commands,
+shutting down, errors shown to users), DEBUG for detail. Repeated
+conditions, such as a connection that keeps dropping, are logged at INFO or
+WARN once and at DEBUG afterwards. Message contents and tokens are never
+logged; requests are named by their route (`GET /channels/{channel_id}`),
+not their path.
+
 ## Not supported in v0.1
 
 This first version is a reliable **single-process** core. Plan around

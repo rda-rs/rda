@@ -30,6 +30,7 @@ rda-macros = { workspace = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }
 rda-store = { workspace = true }
+tracing = { workspace = true }
 tokio = { workspace = true, optional = true, features = ["macros", "net", "rt", "signal", "sync"] }
 
 [dev-dependencies]

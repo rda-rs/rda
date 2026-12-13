@@ -10,6 +10,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Logging through `tracing`: gateway connections, reconnects and fatal
+  closes; unexpected rate limits, Cloudflare bans and invalid tokens; every
+  REST request runs in a `rest.request` span named by its route; handler
+  errors (DEBUG for expected conditions, INFO for user errors, WARN
+  otherwise, with the reference the user sees); start-up capability
+  warnings, command sync and shutdown; the clock skew warning; the automatic
+  defer; events that fail to parse (WARN once per event, then DEBUG). Repeated
+  conditions are logged once at the higher level. Install a subscriber (for
+  example `tracing-subscriber`) to see them; see the deploying guide.
+
 - rda-http: identical `GET` requests in flight at the same time are sent to
   Discord once, and every caller receives the same response or error. The
   shared request keeps running if the caller that started it is dropped;
