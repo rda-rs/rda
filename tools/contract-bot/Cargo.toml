@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[[bin]]
+name = "contract-bot"
+path = "src/main.rs"
+
 [features]
 # Keep the object keys RDA does not know, so a walk reports them as drift.
 # Off by default because it changes how every workspace crate parses when
