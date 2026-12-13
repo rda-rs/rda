@@ -236,7 +236,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         None => {
             errors.at(
                 function.sig.paren_token.span.join(),
-                "a command takes the `Interaction` as its first parameter",
+                "a command takes `Ctx` or `Interaction` as its first parameter",
             );
             None
         }
@@ -296,7 +296,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
                     format!("menu names are 1-{COMMAND_NAME} characters"),
                 );
             }
-            if let Some(option) = options.first() {
+            if let Some(option) = options.iter().find(|option| option.is_known_option()) {
                 errors.at(option.span, "a context-menu command takes no options");
             }
             let method = match &args.kind {
@@ -392,19 +392,12 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             binding, ty, name, ..
         } = option;
         if option.is_single() {
-            quote!(let #binding: #ty = __options.get::<#ty>(#name)?;)
+            quote!(let #binding: #ty = __ctx.options().get::<#ty>(#name)?;)
         } else {
-            quote!(let #binding: #ty = <#ty as #krate::__private::Param<_>>::param_read(&__options, #name)?;)
-        }
-    });
-    // The options borrow the interaction; read them all before it moves.
-    let read_options = (!options.is_empty()).then(|| {
-        quote! {
-            let (#(#bindings,)*) = {
-                let __options = #krate::__private::Options::of(&interaction);
-                #(#reads)*
-                (#(#bindings,)*)
-            };
+            quote! {
+                let #binding: #ty =
+                    <#ty as #krate::__private::Param<_>>::param_read(&__ctx, #name).await?;
+            }
         }
     });
 
@@ -440,9 +433,10 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
                 interaction: #krate::__private::Interaction,
             ) -> #krate::__private::BoxFuture<'static, #krate::__private::Result> {
                 ::std::boxed::Box::pin(async move {
-                    #read_options
-                    let interaction: #interaction_ty = interaction;
-                    let result = #ident::run(interaction, #(#bindings),*).await;
+                    let __ctx = #krate::__private::Ctx::new(interaction)?;
+                    #(#reads)*
+                    let __entry = <#interaction_ty as #krate::__private::Entry>::from_ctx(__ctx);
+                    let result = #ident::run(__entry, #(#bindings),*).await;
                     result.map_err(::core::convert::Into::<#krate::__private::Error>::into)
                 })
             }

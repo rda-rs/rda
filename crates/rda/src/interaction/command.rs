@@ -170,63 +170,64 @@ pub trait Args: Sized {
 /// the one impl that applies, which the macro cannot do from tokens.
 #[doc(hidden)]
 pub mod param {
+    use super::super::ctx::{Ctx, Extract};
     use super::{
-        Args, BoxFuture, CommandOption, Focused, Interaction, Options, Result, SlashOption,
-        Suggestion,
+        Args, BoxFuture, CommandOption, Focused, Interaction, Result, SlashOption, Suggestion,
     };
 
     /// Marks [`SlashOption`] parameters.
     pub struct OptionMarker;
     /// Marks [`Args`] parameters.
     pub struct ArgsMarker;
+    /// Marks [`Extract`] parameters.
+    pub struct ExtractMarker;
 
     /// A command parameter.
     #[diagnostic::on_unimplemented(
         message = "`{Self}` can't be a command parameter",
-        label = "not an option type",
+        label = "not an option or extractor type",
         note = "use a type implementing `SlashOption` (String, integers, f64, bool, IDs, \
-                a `#[derive(Choice)]` enum or `Option` of these) or a `#[derive(Args)]` struct"
+                a `#[derive(Choice)]` enum or `Option` of these), a `#[derive(Args)]` struct \
+                or an extractor (`State<T>` or a type implementing `Extract`)"
     )]
     pub trait Param<M>: Sized {
-        /// The parameter's option definitions.
+        /// The parameter's option definitions (none for extractors).
         fn param_options(name: &str, description: &str) -> Vec<CommandOption>;
-        /// Reads the parameter.
+        /// Reads the parameter for one use.
         ///
         /// # Errors
         ///
-        /// As for [`Options::get`].
-        fn param_read(options: &Options<'_>, name: &str) -> Result<Self>;
+        /// As for [`Options::get`](super::Options::get) or
+        /// [`Extract::extract`].
+        fn param_read<'a>(ctx: &'a Ctx, name: &'a str) -> BoxFuture<'a, Result<Self>>;
         /// Suggestions for `focused`, if the parameter completes it.
         fn param_complete<'a>(
-            interaction: &'a Interaction,
-            focused: &'a Focused,
-        ) -> Option<BoxFuture<'a, Vec<Suggestion>>>;
-    }
-
-    impl<T: SlashOption> Param<OptionMarker> for T {
-        fn param_options(name: &str, description: &str) -> Vec<CommandOption> {
-            vec![T::option(name, description)]
-        }
-
-        fn param_read(options: &Options<'_>, name: &str) -> Result<Self> {
-            options.get(name)
-        }
-
-        fn param_complete<'a>(
-            _: &'a Interaction,
-            _: &'a Focused,
+            _interaction: &'a Interaction,
+            _focused: &'a Focused,
         ) -> Option<BoxFuture<'a, Vec<Suggestion>>> {
             None
         }
     }
 
-    impl<T: Args> Param<ArgsMarker> for T {
+    impl<T: SlashOption + Send + 'static> Param<OptionMarker> for T {
+        fn param_options(name: &str, description: &str) -> Vec<CommandOption> {
+            vec![T::option(name, description)]
+        }
+
+        fn param_read<'a>(ctx: &'a Ctx, name: &'a str) -> BoxFuture<'a, Result<Self>> {
+            let value = ctx.options().get(name);
+            Box::pin(async move { value })
+        }
+    }
+
+    impl<T: Args + Send + 'static> Param<ArgsMarker> for T {
         fn param_options(_: &str, _: &str) -> Vec<CommandOption> {
             T::options()
         }
 
-        fn param_read(options: &Options<'_>, _: &str) -> Result<Self> {
-            T::read(options)
+        fn param_read<'a>(ctx: &'a Ctx, _: &'a str) -> BoxFuture<'a, Result<Self>> {
+            let value = T::read(&ctx.options());
+            Box::pin(async move { value })
         }
 
         fn param_complete<'a>(
@@ -234,6 +235,16 @@ pub mod param {
             focused: &'a Focused,
         ) -> Option<BoxFuture<'a, Vec<Suggestion>>> {
             T::complete(interaction, focused)
+        }
+    }
+
+    impl<T: Extract + Send + 'static> Param<ExtractMarker> for T {
+        fn param_options(_: &str, _: &str) -> Vec<CommandOption> {
+            Vec::new()
+        }
+
+        fn param_read<'a>(ctx: &'a Ctx, _: &'a str) -> BoxFuture<'a, Result<Self>> {
+            Box::pin(T::extract(ctx))
         }
     }
 }

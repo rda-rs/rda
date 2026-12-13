@@ -21,6 +21,7 @@ use rda_model::raw::RawValue;
 use rda_rt::tokio::{Cancellation, TaskTracker};
 use tokio::sync::{Semaphore, mpsc};
 
+use super::ctx::{State, States};
 use super::responder::{InteractionKind, InteractionTarget, Responder};
 use super::view::Views;
 use crate::unwind::CatchUnwind;
@@ -100,7 +101,10 @@ impl InteractionCore {
 }
 
 /// One received interaction, handed to an [`InteractionHandler`].
-#[derive(Debug)]
+///
+/// Cloning it shares the [`Responder`]: every clone answers the same
+/// interaction.
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Interaction {
     /// The shard that received it.
@@ -111,6 +115,21 @@ pub struct Interaction {
     pub payload: RawValue,
     /// Answers it.
     pub responder: Responder,
+    /// Shared values from the router.
+    pub(crate) states: States,
+}
+
+impl Interaction {
+    /// The shared value of type `T`, provided with
+    /// [`Router::state`](super::router::Router::state).
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`](crate::error::Error) when no value of type
+    /// `T` was provided.
+    pub fn state<T: Send + Sync + 'static>(&self) -> crate::error::Result<State<T>> {
+        self.states.get()
+    }
 }
 
 /// Runs the handler for one interaction.
@@ -325,6 +344,7 @@ impl InteractionWorker {
             core,
             payload,
             responder,
+            states: States::default(),
         };
         // Waiters first: a handler waiting for this click must get it even
         // if the pool is busy with handlers.

@@ -10,6 +10,18 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: `Ctx`, the context a command runs with (`rda::interaction::ctx`):
+  `reply`, `followup`, `defer`, `defer_ephemeral`, `user_id`, `guild_id`
+  (a user error "This only works in a server." outside a guild),
+  `channel_id`, `options` and `state`. A `#[command]` takes `Ctx` or
+  `Interaction` as its first parameter.
+- `rda`: extractors: command parameters filled from the context, which
+  add no option. `State<T>` reads a shared value provided with
+  `Router::state(value)`; implement `Extract` for your own; `Option<E>`
+  makes any extractor optional.
+- `rda`: `Interaction` is now `Clone` (clones share the responder) and
+  has `Interaction::state`.
+
 - `rda`: `#[rda::group(subcommands(..))]` on a unit struct makes a slash
   command out of `#[command]` subcommands and nested groups (two levels,
   as Discord allows). Only the top group is registered; uses and

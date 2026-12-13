@@ -1,0 +1,310 @@
+//! [`Ctx`], the context a command runs with, and extractors: parameters
+//! filled from the context instead of from the command's options.
+//!
+//! A `#[command]` takes either `Ctx` or the raw [`Interaction`] as its
+//! first parameter. Every later parameter is an option, an
+//! [`Args`](super::command::Args) group or an extractor ([`Extract`]), such
+//! as [`State`]:
+//!
+//! ```
+//! use rda::interaction::ctx::{Ctx, State};
+//!
+//! struct Greeting(String);
+//!
+//! /// Says hello
+//! #[rda::command]
+//! async fn hello(ctx: Ctx, greeting: State<Greeting>, name: String) -> rda::Result {
+//!     ctx.reply(format!("{}, {name}!", greeting.0)).await?;
+//!     Ok(())
+//! }
+//!
+//! # fn routes(router: rda::interaction::router::Router) -> rda::interaction::router::Router {
+//! router.state(Greeting("Hello".into())).register(hello)
+//! # }
+//! ```
+
+use std::any::{Any, TypeId, type_name};
+use std::collections::HashMap;
+use std::fmt;
+use std::future::Future;
+use std::ops::Deref;
+use std::sync::Arc;
+
+use rda_http::builders::Reply;
+use rda_model::id::{ChannelId, GuildId, UserId};
+use rda_model::message::Message;
+
+use super::Interaction;
+use super::command::Options;
+use crate::error::{Error, Result};
+
+/// The message for a guild-only operation used outside a guild.
+pub const GUILD_ONLY: &str = "This only works in a server.";
+
+/// Shared values provided with [`Router::state`](super::router::Router::state),
+/// one per type.
+#[derive(Clone, Default)]
+pub(crate) struct States(Arc<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>);
+
+impl States {
+    /// Adds `value`, replacing an earlier value of the same type.
+    pub(crate) fn insert<T: Send + Sync + 'static>(&mut self, value: T) {
+        Arc::make_mut(&mut self.0).insert(TypeId::of::<T>(), Arc::new(value));
+    }
+
+    /// The value of type `T`.
+    pub(crate) fn get<T: Send + Sync + 'static>(&self) -> Result<State<T>> {
+        let value = self.0.get(&TypeId::of::<T>()).ok_or_else(|| {
+            Error::internal(format!(
+                "no state of type `{}` was provided; add it with `Router::state`",
+                type_name::<T>()
+            ))
+        })?;
+        let value = Arc::clone(value)
+            .downcast::<T>()
+            .map_err(|_| Error::internal("state map holds a value of the wrong type"))?;
+        Ok(State(value))
+    }
+}
+
+impl fmt::Debug for States {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("States")
+            .field("count", &self.0.len())
+            .finish()
+    }
+}
+
+/// A shared value provided with
+/// [`Router::state`](super::router::Router::state), as a command
+/// parameter or from [`Ctx::state`].
+///
+/// It derefs to the value, which is shared (an `Arc` inside), so cloning a
+/// `State` is cheap and the value does not have to be `Clone`. For a value
+/// that changes, put the synchronization inside it (an atomic, a mutex or a
+/// database pool).
+pub struct State<T: ?Sized>(Arc<T>);
+
+impl<T: ?Sized> State<T> {
+    /// The shared value itself.
+    pub fn into_inner(self) -> Arc<T> {
+        self.0
+    }
+}
+
+impl<T: ?Sized> Clone for State<T> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<T: ?Sized> Deref for State<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T: ?Sized + fmt::Debug> fmt::Debug for State<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&*self.0, f)
+    }
+}
+
+/// The context of a command: the interaction it answers, with shortcuts for
+/// replying, the invoking user and guild, and shared state.
+///
+/// A `Ctx` is cheap to clone (an `Arc` inside) and `'static`, so it can be
+/// moved into a spawned task. Every clone answers the same interaction.
+#[derive(Clone)]
+pub struct Ctx {
+    interaction: Arc<Interaction>,
+    user_id: UserId,
+}
+
+impl Ctx {
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Interaction Object": `member` (with `user`) in a guild, `user` in a
+    // DM; only PING interactions have neither.
+    /// The context for `interaction`.
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when the interaction names no user, which
+    /// Discord only does for PING interactions.
+    pub fn new(interaction: Interaction) -> Result<Self> {
+        let user_id = interaction
+            .core
+            .user_id
+            .ok_or_else(|| Error::internal("the interaction has no user"))?;
+        Ok(Self {
+            interaction: Arc::new(interaction),
+            user_id,
+        })
+    }
+
+    /// The interaction this context answers.
+    pub fn interaction(&self) -> &Interaction {
+        &self.interaction
+    }
+
+    /// The interaction itself: without copying if this is the only clone.
+    pub fn into_interaction(self) -> Interaction {
+        Arc::try_unwrap(self.interaction).unwrap_or_else(|shared| (*shared).clone())
+    }
+
+    /// The user who used the command.
+    pub fn user_id(&self) -> UserId {
+        self.user_id
+    }
+
+    /// The guild the command was used in.
+    ///
+    /// # Errors
+    ///
+    /// A user [`Error`] ("This only works in a server.") outside a guild,
+    /// so `?` answers the user. Make the whole command guild-only with
+    /// `#[command(guild_only)]` to hide it from DMs instead.
+    pub fn guild_id(&self) -> Result<GuildId> {
+        self.interaction
+            .core
+            .guild_id
+            .ok_or_else(|| Error::user(GUILD_ONLY))
+    }
+
+    /// The channel the command was used in, if Discord named one.
+    pub fn channel_id(&self) -> Option<ChannelId> {
+        self.interaction.core.channel_id
+    }
+
+    /// The command's options (see [`Options`]).
+    pub fn options(&self) -> Options<'_> {
+        Options::of(&self.interaction)
+    }
+
+    /// The shared value of type `T`, provided with
+    /// [`Router::state`](super::router::Router::state). Prefer a
+    /// [`State<T>`] parameter; this is for helpers and hand-written
+    /// handlers.
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when no value of type `T` was provided.
+    pub fn state<T: Send + Sync + 'static>(&self) -> Result<State<T>> {
+        self.interaction.states.get()
+    }
+
+    /// Answers the command, whatever its state: the first answer, the
+    /// deferred placeholder, or a followup message once answered. Returns
+    /// the message when Discord sends it back.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Responder::reply`](super::Responder::reply).
+    pub async fn reply(&self, reply: impl Into<Reply>) -> Result<Option<Message>> {
+        Ok(self.interaction.responder.reply(reply.into()).await?)
+    }
+
+    /// Sends an additional message after the first answer.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Responder::followup`](super::Responder::followup).
+    pub async fn followup(&self, reply: impl Into<Reply>) -> Result<Option<Message>> {
+        Ok(self.interaction.responder.followup(reply.into()).await?)
+    }
+
+    /// Shows "thinking…" before long work; the next [`reply`](Self::reply)
+    /// replaces it. Usually unnecessary: an unanswered command is deferred
+    /// after 2.5 s.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Responder::defer`](super::Responder::defer).
+    pub async fn defer(&self) -> Result {
+        Ok(self.interaction.responder.defer(false).await?)
+    }
+
+    /// [`defer`](Self::defer), with an answer only the user sees.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Responder::defer`](super::Responder::defer).
+    pub async fn defer_ephemeral(&self) -> Result {
+        Ok(self.interaction.responder.defer(true).await?)
+    }
+}
+
+impl fmt::Debug for Ctx {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Ctx")
+            .field("name", &self.interaction.core.name)
+            .field("user_id", &self.user_id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A command parameter filled from the [`Ctx`] instead of an option.
+///
+/// Implement it for your own types to share lookups between commands:
+///
+/// ```
+/// use rda::interaction::ctx::{Ctx, Extract};
+///
+/// /// The invoking user's guild, or a user error in DMs.
+/// struct InGuild(rda_model::id::GuildId);
+///
+/// impl Extract for InGuild {
+///     async fn extract(ctx: &Ctx) -> rda::Result<Self> {
+///         Ok(Self(ctx.guild_id()?))
+///     }
+/// }
+/// ```
+///
+/// A failed extraction stops the command; a user error is shown to the
+/// user. `Option<E>` makes any extractor optional: it is `None` instead of
+/// failing.
+pub trait Extract: Sized {
+    /// Builds the value for one use of a command.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]; the command does not run.
+    fn extract(ctx: &Ctx) -> impl Future<Output = Result<Self>> + Send;
+}
+
+impl<T: Send + Sync + 'static> Extract for State<T> {
+    async fn extract(ctx: &Ctx) -> Result<Self> {
+        ctx.state()
+    }
+}
+
+impl<E: Extract> Extract for Option<E> {
+    async fn extract(ctx: &Ctx) -> Result<Self> {
+        Ok(E::extract(ctx).await.ok())
+    }
+}
+
+/// A command's first parameter: [`Ctx`] or the raw [`Interaction`].
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "a command's first parameter must be `Ctx` or `Interaction`, not `{Self}`",
+    label = "not a command context"
+)]
+pub trait Entry: Sized {
+    /// Converts the context into the parameter.
+    fn from_ctx(ctx: Ctx) -> Self;
+}
+
+impl Entry for Ctx {
+    fn from_ctx(ctx: Ctx) -> Self {
+        ctx
+    }
+}
+
+impl Entry for Interaction {
+    fn from_ctx(ctx: Ctx) -> Self {
+        ctx.into_interaction()
+    }
+}

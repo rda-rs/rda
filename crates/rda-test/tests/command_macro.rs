@@ -348,3 +348,75 @@ async fn groups_nest_subcommands_and_route_down_the_path() {
         .collect();
     assert_eq!(names, ["fa-1", "fa-2"]);
 }
+
+struct Counter(std::sync::atomic::AtomicU64);
+
+/// The guild of the user, or a user error in DMs.
+struct InGuild(rda_model::id::GuildId);
+
+impl rda::interaction::ctx::Extract for InGuild {
+    async fn extract(ctx: &rda::interaction::ctx::Ctx) -> rda::Result<Self> {
+        Ok(Self(ctx.guild_id()?))
+    }
+}
+
+/// Counts uses
+#[rda::command]
+async fn count(
+    ctx: rda::interaction::ctx::Ctx,
+    counter: rda::interaction::ctx::State<Counter>,
+    guild: Option<InGuild>,
+    #[option(desc = "How much to add")] step: Option<i64>,
+) -> rda::Result {
+    let step =
+        u64::try_from(step.unwrap_or(1)).map_err(|_| rda::Error::user("Use a positive step."))?;
+    let total = counter
+        .0
+        .fetch_add(step, std::sync::atomic::Ordering::Relaxed)
+        + step;
+    let place = if guild.is_some() { "server" } else { "DM" };
+    ctx.reply(format!("{total} ({place}, by {})", ctx.user_id()))
+        .await?;
+    Ok(())
+}
+
+/// Server only
+#[rda::command]
+async fn server_only(ctx: rda::interaction::ctx::Ctx, guild: InGuild) -> rda::Result {
+    ctx.reply(format!("Guild {}", guild.0)).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn ctx_and_extractors_fill_parameters() {
+    let spec = count.spec();
+    assert_eq!(spec.validate(), Ok(()));
+    let json = spec.normalized().to_json();
+    assert!(json.contains(r#""name":"step""#), "{json}");
+    assert!(
+        !json.contains("counter") && !json.contains("guild"),
+        "extractors add no options: {json}"
+    );
+
+    let bot = TestBot::new(|router| {
+        router
+            .state(Counter(std::sync::atomic::AtomicU64::new(0)))
+            .register(count)
+            .register(server_only)
+    });
+    let out = bot.slash("count").option("step", 2).send().await;
+    let first = out.reply().unwrap().content().unwrap().to_owned();
+    assert!(first.starts_with("2 ("), "{first}");
+    assert!(first.contains("DM"), "no guild by default: {first}");
+    let out = bot.slash("count").user(42).guild(7).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("3 (server, by 42)"));
+
+    let out = bot.slash("server_only").guild(7).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Guild 7"));
+    let out = bot.slash("server_only").send().await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ This only works in a server."),
+        "a failed extractor's user error reaches the user"
+    );
+}

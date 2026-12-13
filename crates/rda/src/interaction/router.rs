@@ -27,6 +27,7 @@ use rda_model::command::CommandSpec;
 use rda_model::interaction::InteractionType;
 
 use super::command::Command;
+use super::ctx::States;
 use super::{Interaction, InteractionCore, InteractionHandler, Responder, ResponseState};
 use crate::error::{Error, ErrorKind, Result};
 use crate::unwind::CatchUnwind;
@@ -188,6 +189,7 @@ pub struct Router {
     modals: Vec<(String, Arc<Route>)>,
     on_error: Option<Arc<dyn ErrorHandler>>,
     specs: Vec<CommandSpec>,
+    states: States,
 }
 
 impl fmt::Debug for Router {
@@ -218,7 +220,18 @@ impl Router {
             modals: Vec::new(),
             on_error: None,
             specs: Vec::new(),
+            states: States::default(),
         }
+    }
+
+    /// Provides a shared value to every handler: a
+    /// [`State<T>`](super::ctx::State) command parameter, or
+    /// [`Ctx::state`](super::ctx::Ctx::state). One value per type; a second
+    /// value of the same type replaces the first. The value is shared, not
+    /// cloned, so it does not have to be `Clone`.
+    pub fn state<T: Send + Sync + 'static>(mut self, value: T) -> Self {
+        self.states.insert(value);
+        self
     }
 
     /// Registers `command`: routes its uses and its autocomplete requests
@@ -303,7 +316,8 @@ impl Router {
 }
 
 impl InteractionHandler for Router {
-    fn handle(&self, interaction: Interaction) -> BoxFuture<'static, ()> {
+    fn handle(&self, mut interaction: Interaction) -> BoxFuture<'static, ()> {
+        interaction.states = self.states.clone();
         let route = self.find(&interaction.core);
         let clock = Arc::clone(&self.clock);
         let on_error = self.on_error.clone();

@@ -50,10 +50,14 @@ pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
 /// macro puts it in an associated function of a unit struct with the
 /// function's name, which implements
 /// [`Command`](crate::interaction::command::Command). The first parameter
-/// receives the [`Interaction`](crate::interaction::Interaction); every
-/// other parameter is an option, read through
+/// is the context: [`Ctx`](crate::interaction::ctx::Ctx) or the raw
+/// [`Interaction`](crate::interaction::Interaction). Every other parameter
+/// is an option read through
 /// [`SlashOption`](crate::interaction::command::SlashOption) (`Option<T>`
-/// makes it optional).
+/// makes it optional), a group of options (`#[derive(Args)]`) or an
+/// extractor filled from the context
+/// ([`Extract`](crate::interaction::ctx::Extract), such as
+/// [`State<T>`](crate::interaction::ctx::State)), which adds no option.
 ///
 /// The description comes from the first paragraph of the doc comment, or
 /// `desc = ".."`. Command keys: `name = ".."`, `desc = ".."`,
@@ -186,6 +190,7 @@ pub mod __private {
         Args, Command, Focused, OptionError, Options, SlashOption,
     };
     pub use crate::interaction::command::{subcommand_at, unknown_subcommand};
+    pub use crate::interaction::ctx::{Ctx, Entry};
     pub use crate::{Error, Result};
 }
 #[cfg(not(any(
