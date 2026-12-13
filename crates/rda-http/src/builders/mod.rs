@@ -79,7 +79,7 @@ impl ValidationError {
         }
     }
 
-    pub(crate) fn accessibility(issue: accessibility::AccessibilityIssue) -> Self {
+    pub(crate) fn from_accessibility(issue: accessibility::AccessibilityIssue) -> Self {
         Self {
             accessibility: Some(issue.problem),
             ..Self::new(issue.path, "accessibility", 0, 0)
@@ -469,7 +469,7 @@ impl Reply {
         let issues = self.accessibility_issues();
         if strict {
             if let Some(issue) = issues.into_iter().next() {
-                return Err(ValidationError::accessibility(issue));
+                return Err(ValidationError::from_accessibility(issue));
             }
             return Ok(());
         }

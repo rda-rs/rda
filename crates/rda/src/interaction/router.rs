@@ -130,7 +130,7 @@ where
 /// The texts are the built-in English ones. Inside a client with
 /// translations, the default presentation (and [`ErrorCtx::reply_default`])
 /// uses the user's language instead; see
-/// [`messages`](super::messages).
+/// [`messages`].
 pub async fn present_error(responder: &Responder, error: &Error) {
     present(responder, error, &Translator::default()).await;
 }
