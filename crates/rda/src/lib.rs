@@ -31,6 +31,53 @@ mod unwind;
 
 pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
 
+/// The names most bots need, in one line: `use rda::prelude::*;`.
+///
+/// It holds the client, the handler contexts and extractors, the
+/// attribute macros and derives, every event type, the common IDs, the
+/// message builders, duration helpers and errors. Only names that are used
+/// often and unlikely to clash with your own go here; everything else lives
+/// in its module. If an event name clashes with a type of yours, your local
+/// type wins.
+///
+/// ```
+/// use rda::prelude::*;
+///
+/// /// Replies with Pong!
+/// #[command]
+/// async fn ping(ctx: Ctx) -> Result {
+///     ctx.reply("Pong!").await?;
+///     Ok(())
+/// }
+/// # let _ = ping;
+/// ```
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub mod prelude {
+    pub use crate::client::{Client, ClientBuilder};
+    pub use crate::event::*;
+    pub use crate::interaction::autocomplete::AutocompleteCtx;
+    pub use crate::interaction::component::ComponentCtx;
+    pub use crate::interaction::ctx::{Ctx, State};
+    pub use crate::interaction::modal::{Modal, ModalCtx};
+    pub use crate::{Args, Choice, command, component, group, modal};
+    pub use crate::{Error, OrUser, Result, ResultExt};
+
+    #[cfg(feature = "cache")]
+    pub use crate::cache::Cache;
+    pub use rda_http::builders::Reply;
+    pub use rda_http::builders::component::{
+        Button, Component, Container, Section, Select, SelectOption,
+    };
+    pub use rda_http::client::Http;
+    pub use rda_model::gateway::Intents;
+    pub use rda_model::id::{ChannelId, GuildId, MessageId, RoleId, UserId};
+    pub use rda_model::permissions::Permissions;
+    pub use rda_model::secret::Token;
+
+    pub use core::time::Duration;
+    pub use rda_base::time::{hours, millis, mins, secs};
+}
+
 /// The Discord data model: IDs, payload types, permissions, limits and the
 /// bot token (the `rda-model` crate).
 pub use rda_model as model;

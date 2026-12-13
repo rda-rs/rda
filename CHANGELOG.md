@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda::prelude`: `use rda::prelude::*;` brings the client, contexts,
+  extractors, macros, event types, common IDs, message builders, duration
+  helpers and errors into scope.
+
 - `ClientBuilder::commands`, `components` and `modals` take tuples of up
   to 64 items (was 32); tuples also nest.
 
