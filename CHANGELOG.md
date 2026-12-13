@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-http`: `builders::Reply`, one message that converts into the
+  initial response, followup, edit and component update bodies. It pings
+  nobody unless allowed, and edits leave out the ephemeral flag.
+
 - `rda-http`: `interaction` module with the endpoints an interaction token
   authorizes: `Http::{create_interaction_response,
   create_interaction_response_with_callback,

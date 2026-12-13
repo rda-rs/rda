@@ -25,6 +25,7 @@
 #[rustfmt::skip]
 #[path = "generated/api/mod.rs"]
 pub mod api;
+pub mod builders;
 pub mod client;
 pub mod error;
 pub mod interaction;
