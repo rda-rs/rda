@@ -947,6 +947,9 @@ pub trait GuildIdExt {
     /// either permission gets a `MissingPermissions` user error and
     /// nothing is sent. The role hierarchy is not checked per user:
     /// Discord lists users above the bot in `failed`.
+    ///
+    /// Banning more than 3 users and more than 20% of the guild's members
+    /// needs [`BulkBan::confirm`].
     fn bulk_ban(self, via: &impl AsHttp, users: impl IntoIterator<Item = UserId>) -> BulkBan;
 
     /// Bans `user` from the guild, member or not. Needs the Ban Members
@@ -1076,6 +1079,7 @@ impl GuildIdExt for GuildId {
             users: users.into_iter().filter(|id| seen.insert(*id)).collect(),
             delete_messages: Duration::ZERO,
             reason: None,
+            confirmed: false,
         }
     }
 
@@ -1349,6 +1353,36 @@ impl IntoFuture for Moderation {
     }
 }
 
+/// A destructive bulk action needs confirmation when it affects more than
+/// this many members...
+const MASS_MIN: u64 = 3;
+/// ...and more than one in this many of the guild's members (20%).
+const MASS_SHARE: u64 = 5;
+
+/// Fails with a user error when removing `affected` members of `guild` is
+/// a mass action: more than 3 and more than 20% of its approximate member
+/// count, which costs one request. `what` names the action in the error.
+async fn guard_mass_action(http: &Http, guild: GuildId, affected: u64, what: &str) -> Result {
+    if affected <= MASS_MIN {
+        return Ok(());
+    }
+    let total = http
+        .get_guild(guild)
+        .with_counts(true)
+        .await?
+        .approximate_member_count;
+    let total = total
+        .and_then(|total| u64::try_from(total).ok())
+        .unwrap_or(0);
+    if affected.saturating_mul(MASS_SHARE) > total {
+        return Err(Error::user(format!(
+            "This {what} would affect {affected} of about {total} members, more than 20%. \
+             Nothing was done; confirm it to go ahead."
+        )));
+    }
+    Ok(())
+}
+
 // discord: developers/resources/guild.mdx, "Bulk Guild Ban": up to 200
 // users, messages deleted for 0 to 604800 seconds, error 500000 when none
 // could be banned.
@@ -1385,9 +1419,21 @@ pub struct BulkBan {
     users: Vec<UserId>,
     delete_messages: Duration,
     reason: Option<String>,
+    confirmed: bool,
 }
 
 impl BulkBan {
+    /// Confirms a mass ban. Without it, banning more than 3 users and more
+    /// than 20% of the guild's approximate member count fails with a user
+    /// error and bans nobody, so a bug or a mistyped list cannot empty the
+    /// guild. Checking costs one extra request (the member count) when
+    /// more than 3 users are banned. Call it once a moderator has
+    /// confirmed, for example with a button.
+    pub fn confirm(mut self) -> Self {
+        self.confirmed = true;
+        self
+    }
+
     /// Also deletes the messages the users sent in the last `period`, at
     /// most 7 days (whole seconds; the default deletes none).
     pub fn delete_messages(mut self, period: Duration) -> Self {
@@ -1422,9 +1468,10 @@ impl IntoFuture for BulkBan {
     /// # Errors
     ///
     /// An internal error, before anything is sent, when the message
-    /// deletion period is longer than 7 days; otherwise when Discord
-    /// rejects a request (for example for missing permissions). Users of
-    /// earlier batches stay banned then.
+    /// deletion period is longer than 7 days; a user error, before any ban,
+    /// for an unconfirmed mass ban (see [`BulkBan::confirm`]); otherwise
+    /// when Discord rejects a request (for example for missing
+    /// permissions). Users of earlier batches stay banned then.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             if self.delete_messages > DELETE_MESSAGES_MAX {
@@ -1438,6 +1485,10 @@ impl IntoFuture for BulkBan {
                 self.guild,
                 Permissions::BAN_MEMBERS | Permissions::MANAGE_GUILD,
             )?;
+            if !self.confirmed {
+                let affected = u64::try_from(self.users.len()).unwrap_or(u64::MAX);
+                guard_mass_action(&self.http, self.guild, affected, "ban").await?;
+            }
             let seconds = i64::try_from(self.delete_messages.as_secs()).unwrap_or(i64::MAX);
             let mut outcome = BulkOutcome::default();
             for batch in self.users.chunks(BULK_BAN_MAX) {

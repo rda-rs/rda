@@ -524,6 +524,12 @@ the user typed can be passed straight through. With
 to sit below the target in the role hierarchy, gets a
 `MissingPermissions` user error and nothing is sent.
 
+A bulk ban or a prune that would remove more than 3 members and more
+than 20% of the guild fails with a user error and removes nobody, unless
+you add `.confirm()`. Ask the moderator first (a button works well), then
+send the confirmed version. This keeps a bug or a mistyped number from
+emptying a server.
+
 Pruning removes members who have been inactive for a number of days (1
 to 30, 7 by default) and have no roles beyond those you include. Count
 first with a dry run; on large guilds, Discord advises not counting the

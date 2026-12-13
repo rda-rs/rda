@@ -61,6 +61,7 @@ async fn a_bulk_ban_sends_batches_of_200_with_the_reason() {
         .bulk_ban(&http, list)
         .delete_messages(Duration::from_secs(3600))
         .reason("Raid: spam links / 50%")
+        .confirm()
         .await
         .unwrap();
 
@@ -299,6 +300,7 @@ async fn a_dry_run_counts_with_a_query_and_a_prune_posts_a_body() {
         .days(14)
         .include_roles(roles(&[3]))
         .reason("Cleanup")
+        .confirm()
         .await
         .unwrap();
     assert_eq!(pruned, Some(12));
@@ -311,7 +313,12 @@ async fn a_dry_run_counts_with_a_query_and_a_prune_posts_a_body() {
     );
     assert_eq!(calls[0].headers["x-audit-log-reason"], "Cleanup");
 
-    let uncounted = guild.prune(&http).compute_prune_count(false).await.unwrap();
+    let uncounted = guild
+        .prune(&http)
+        .compute_prune_count(false)
+        .confirm()
+        .await
+        .unwrap();
     assert_eq!(uncounted, None);
     let body: serde_json::Value =
         serde_json::from_slice(&discord.calls_to(Method::Post, PRUNE)[1].body).unwrap();
@@ -530,4 +537,63 @@ async fn an_empty_audit_log_and_a_bad_page_size() {
         assert!(log.next().await.is_none(), "the pager ends after an error");
     }
     assert_eq!(discord.calls().len(), 1);
+}
+
+fn guild_with_members(count: u64) -> String {
+    GUILD_FIXTURE.replacen(
+        "{\n",
+        &format!(
+            "{{\n  \"approximate_member_count\": {count}, \"approximate_presence_count\": 1,\n"
+        ),
+        1,
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn mass_prunes_and_bans_need_confirmation() {
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Get,
+        PRUNE,
+        MockResponse::json(200, r#"{"pruned": 30}"#),
+    );
+    discord.respond_always(
+        Method::Get,
+        "/guilds/{guild_id}",
+        MockResponse::json(200, guild_with_members(100)),
+    );
+    discord.respond_always(
+        Method::Post,
+        PRUNE,
+        MockResponse::json(200, r#"{"pruned": 30}"#),
+    );
+    discord.respond_always(
+        Method::Post,
+        BULK_BAN,
+        MockResponse::json(200, r#"{"banned_users": [], "failed_users": []}"#),
+    );
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+
+    // 30 of 100 members is more than 20%.
+    let error = guild.prune(&http).days(1).await.unwrap_err();
+    assert!(error.is_user(), "{error}");
+    assert!(error.to_string().contains("30 of about 100"), "{error}");
+    let error = guild.bulk_ban(&http, users(1..=25)).await.unwrap_err();
+    assert!(error.to_string().contains("25 of about 100"), "{error}");
+    assert!(
+        discord.calls_to(Method::Post, PRUNE).is_empty(),
+        "nobody pruned"
+    );
+    assert!(
+        discord.calls_to(Method::Post, BULK_BAN).is_empty(),
+        "nobody banned"
+    );
+
+    // Confirmed, or small enough, they go ahead.
+    guild.prune(&http).days(1).confirm().await.unwrap();
+    guild.bulk_ban(&http, users(1..=20)).await.unwrap();
+    guild.bulk_ban(&http, users(1..=3)).await.unwrap();
+    assert_eq!(discord.calls_to(Method::Post, PRUNE).len(), 1);
+    assert_eq!(discord.calls_to(Method::Post, BULK_BAN).len(), 2);
 }

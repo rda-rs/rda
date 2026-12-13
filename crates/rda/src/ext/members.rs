@@ -43,6 +43,7 @@ pub struct Prune {
     roles: Vec<RoleId>,
     compute_prune_count: bool,
     reason: Option<String>,
+    confirmed: bool,
 }
 
 impl Prune {
@@ -55,7 +56,20 @@ impl Prune {
             roles: Vec::new(),
             compute_prune_count: true,
             reason: None,
+            confirmed: false,
         }
+    }
+
+    /// Confirms a mass prune. Without it, the prune first counts the
+    /// members it would remove (a dry run) and fails with a user error,
+    /// removing nobody, when that is more than 3 and more than 20% of the
+    /// guild's approximate member count; so a bug or a mistyped number of
+    /// days cannot empty the guild. The check costs two extra requests;
+    /// a confirmed prune skips it. Call it once a moderator has confirmed,
+    /// for example with a button.
+    pub fn confirm(mut self) -> Self {
+        self.confirmed = true;
+        self
     }
 
     /// Prunes members inactive for at least `days` days, 1 to 30. Without
@@ -141,6 +155,7 @@ impl fmt::Debug for Prune {
             .field("roles", &self.roles)
             .field("compute_prune_count", &self.compute_prune_count)
             .field("reason", &self.reason)
+            .field("confirmed", &self.confirmed)
             .finish_non_exhaustive()
     }
 }
@@ -156,12 +171,17 @@ impl IntoFuture for Prune {
     /// # Errors
     ///
     /// A user error, before anything is sent, for days outside 1 to 30 or
-    /// more than 100 roles; a `MissingPermissions` user error when the
-    /// preflight knows the bot cannot prune; otherwise when Discord
-    /// rejects the request.
+    /// more than 100 roles; a user error, before anyone is pruned, for an
+    /// unconfirmed mass prune (see [`Prune::confirm`]); a
+    /// `MissingPermissions` user error when the preflight knows the bot
+    /// cannot prune; otherwise when Discord rejects the request.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             self.check()?;
+            if !self.confirmed {
+                let affected = count(&self).await?;
+                super::guard_mass_action(&self.http, self.guild, affected, "prune").await?;
+            }
             let mut body = PruneGuildRequest::new();
             if let Some(days) = self.days {
                 body = body.days(i64::from(days));
@@ -214,28 +234,33 @@ impl IntoFuture for PruneDryRun {
         let prune = self.0;
         Box::pin(async move {
             prune.check()?;
-            let mut request = prune.http.preview_prune_guild(prune.guild);
-            if let Some(days) = prune.days {
-                request = request.days(u64::from(days));
-            }
-            if !prune.roles.is_empty() {
-                // discord: developers/resources/guild.mdx, "Get Guild Prune
-                // Count": include_roles is a comma-delimited list here.
-                let roles = prune
-                    .roles
-                    .iter()
-                    .map(|role| role.get().to_string())
-                    .collect::<Vec<_>>()
-                    .join(",");
-                request = request.include_roles(&roles);
-            }
-            let result = request.await?;
-            result
-                .pruned
-                .and_then(|count| u64::try_from(count).ok())
-                .ok_or_else(|| Error::internal("Discord sent no prune count"))
+            count(&prune).await
         })
     }
+}
+
+/// How many members `prune` would remove, from Discord's prune count.
+async fn count(prune: &Prune) -> Result<u64> {
+    let mut request = prune.http.preview_prune_guild(prune.guild);
+    if let Some(days) = prune.days {
+        request = request.days(u64::from(days));
+    }
+    if !prune.roles.is_empty() {
+        // discord: developers/resources/guild.mdx, "Get Guild Prune
+        // Count": include_roles is a comma-delimited list here.
+        let roles = prune
+            .roles
+            .iter()
+            .map(|role| role.get().to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        request = request.include_roles(&roles);
+    }
+    let result = request.await?;
+    result
+        .pruned
+        .and_then(|count| u64::try_from(count).ok())
+        .ok_or_else(|| Error::internal("Discord sent no prune count"))
 }
 
 /// A member search from
