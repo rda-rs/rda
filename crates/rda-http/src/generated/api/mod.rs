@@ -3123,6 +3123,25 @@ impl crate::client::Http {
             )
             .json(&body)
     }
+    /// `DELETE /guilds/{guild_id}/bans/{user_id}` (`unban_user_from_guild`).
+    pub fn unban_user_from_guild(
+        &self,
+        guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
+        user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+    ) -> crate::request::Request<'_, ()> {
+        crate::request::Request::new(
+            self,
+            crate::route::Route::new(
+                crate::route::Method::Delete,
+                "/guilds/{guild_id}/bans/{user_id}",
+                crate::route::Major::Guild(guild_id.get()),
+                crate::route::RouteKind::Standard,
+                crate::request::join(
+                    &[&"/guilds/", &guild_id.get(), &"/bans/", &user_id.get()],
+                ),
+            ),
+        )
+    }
     /// `POST /guilds/{guild_id}/bulk-ban` (`bulk_ban_users_from_guild`).
     pub fn bulk_ban_users_from_guild(
         &self,
@@ -5072,6 +5091,31 @@ impl crate::client::Http {
             )
             .json(&body)
     }
+    /// `PUT /lobbies/{lobby_id}/messages/{message_id}/moderation-metadata` (`update_lobby_message_external_moderation_metadata`).
+    pub fn update_lobby_message_external_moderation_metadata(
+        &self,
+        lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
+        message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
+    ) -> crate::request::Request<'_, ()> {
+        crate::request::Request::new(
+            self,
+            crate::route::Route::new(
+                crate::route::Method::Put,
+                "/lobbies/{lobby_id}/messages/{message_id}/moderation-metadata",
+                crate::route::Major::None,
+                crate::route::RouteKind::Standard,
+                crate::request::join(
+                    &[
+                        &"/lobbies/",
+                        &lobby_id.get(),
+                        &"/messages/",
+                        &message_id.get(),
+                        &"/moderation-metadata",
+                    ],
+                ),
+            ),
+        )
+    }
     /// `GET /oauth2/@me` (`get_my_oauth2_authorization`).
     pub fn get_my_oauth2_authorization(
         &self,
@@ -5129,6 +5173,34 @@ impl crate::client::Http {
                 crate::route::Major::None,
                 crate::route::RouteKind::Standard,
                 "/oauth2/userinfo".to_owned(),
+            ),
+        )
+    }
+    /// `PUT /partner-sdk/dms/{user_id_1}/{user_id_2}/messages/{message_id}/moderation-metadata` (`update_user_message_external_moderation_metadata`).
+    pub fn update_user_message_external_moderation_metadata(
+        &self,
+        user_id_1: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        user_id_2: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
+    ) -> crate::request::Request<'_, ()> {
+        crate::request::Request::new(
+            self,
+            crate::route::Route::new(
+                crate::route::Method::Put,
+                "/partner-sdk/dms/{user_id_1}/{user_id_2}/messages/{message_id}/moderation-metadata",
+                crate::route::Major::None,
+                crate::route::RouteKind::Standard,
+                crate::request::join(
+                    &[
+                        &"/partner-sdk/dms/",
+                        &user_id_1.get(),
+                        &"/",
+                        &user_id_2.get(),
+                        &"/messages/",
+                        &message_id.get(),
+                        &"/moderation-metadata",
+                    ],
+                ),
             ),
         )
     }
@@ -5559,7 +5631,7 @@ impl crate::client::Http {
                 crate::route::Method::Get,
                 "/webhooks/{webhook_id}/{webhook_token}",
                 crate::route::Major::webhook(webhook_id.get(), Some(webhook_token)),
-                crate::route::RouteKind::Standard,
+                crate::route::RouteKind::Webhook,
                 crate::request::join(
                     &[
                         &"/webhooks/",
@@ -5583,7 +5655,7 @@ impl crate::client::Http {
                 crate::route::Method::Delete,
                 "/webhooks/{webhook_id}/{webhook_token}",
                 crate::route::Major::webhook(webhook_id.get(), Some(webhook_token)),
-                crate::route::RouteKind::Standard,
+                crate::route::RouteKind::Webhook,
                 crate::request::join(
                     &[
                         &"/webhooks/",
@@ -5608,7 +5680,7 @@ impl crate::client::Http {
                     crate::route::Method::Patch,
                     "/webhooks/{webhook_id}/{webhook_token}",
                     crate::route::Major::webhook(webhook_id.get(), Some(webhook_token)),
-                    crate::route::RouteKind::Standard,
+                    crate::route::RouteKind::Webhook,
                     crate::request::join(
                         &[
                             &"/webhooks/",
@@ -5638,7 +5710,7 @@ impl crate::client::Http {
                             webhook_id.get(),
                             Some(webhook_token),
                         ),
-                        crate::route::RouteKind::Standard,
+                        crate::route::RouteKind::Webhook,
                         crate::request::join(
                             &[
                                 &"/webhooks/",
@@ -5666,7 +5738,7 @@ impl crate::client::Http {
                     crate::route::Method::Get,
                     "/webhooks/{webhook_id}/{webhook_token}/messages/@original",
                     crate::route::Major::webhook(webhook_id.get(), Some(webhook_token)),
-                    crate::route::RouteKind::Standard,
+                    crate::route::RouteKind::Webhook,
                     crate::request::join(
                         &[
                             &"/webhooks/",
@@ -5693,7 +5765,7 @@ impl crate::client::Http {
                     crate::route::Method::Delete,
                     "/webhooks/{webhook_id}/{webhook_token}/messages/@original",
                     crate::route::Major::webhook(webhook_id.get(), Some(webhook_token)),
-                    crate::route::RouteKind::Standard,
+                    crate::route::RouteKind::Webhook,
                     crate::request::join(
                         &[
                             &"/webhooks/",
@@ -5724,7 +5796,7 @@ impl crate::client::Http {
                             webhook_id.get(),
                             Some(webhook_token),
                         ),
-                        crate::route::RouteKind::Standard,
+                        crate::route::RouteKind::Webhook,
                         crate::request::join(
                             &[
                                 &"/webhooks/",
@@ -5753,7 +5825,7 @@ impl crate::client::Http {
                     crate::route::Method::Get,
                     "/webhooks/{webhook_id}/{webhook_token}/messages/{message_id}",
                     crate::route::Major::webhook(webhook_id.get(), Some(webhook_token)),
-                    crate::route::RouteKind::Standard,
+                    crate::route::RouteKind::Webhook,
                     crate::request::join(
                         &[
                             &"/webhooks/",
@@ -5782,7 +5854,7 @@ impl crate::client::Http {
                     crate::route::Method::Delete,
                     "/webhooks/{webhook_id}/{webhook_token}/messages/{message_id}",
                     crate::route::Major::webhook(webhook_id.get(), Some(webhook_token)),
-                    crate::route::RouteKind::Standard,
+                    crate::route::RouteKind::Webhook,
                     crate::request::join(
                         &[
                             &"/webhooks/",
@@ -5815,7 +5887,7 @@ impl crate::client::Http {
                             webhook_id.get(),
                             Some(webhook_token),
                         ),
-                        crate::route::RouteKind::Standard,
+                        crate::route::RouteKind::Webhook,
                         crate::request::join(
                             &[
                                 &"/webhooks/",
@@ -5848,7 +5920,7 @@ impl crate::client::Http {
                             webhook_id.get(),
                             Some(webhook_token),
                         ),
-                        crate::route::RouteKind::Standard,
+                        crate::route::RouteKind::Webhook,
                         crate::request::join(
                             &[
                                 &"/webhooks/",

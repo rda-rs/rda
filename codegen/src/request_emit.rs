@@ -46,6 +46,10 @@ pub struct RequestDef {
 pub enum BodyType {
     /// A generated request struct or a model type, as tokens.
     Typed(TokenStream),
+    /// An object with no properties: the endpoint takes no body, so none
+    /// is sent (Discord's spec declares such bodies, for example for
+    /// `unban_user_from_guild`).
+    Empty,
     /// Not supported yet, with the reason.
     Unsupported(String),
 }
@@ -152,7 +156,12 @@ pub fn collect(
         let body = match schema {
             Schema::Ref(name) => match locations.get(name) {
                 Some(location) => BodyType::Typed(type_path(location)),
-                None => BodyType::Unsupported(format!("body schema `{name}` is not an object")),
+                None => match spec.schemas.get(name) {
+                    Some(Schema::Object { properties, .. }) if properties.is_empty() => {
+                        BodyType::Empty
+                    }
+                    _ => BodyType::Unsupported(format!("body schema `{name}` is not an object")),
+                },
             },
             Schema::Object {
                 properties,
@@ -179,6 +188,7 @@ pub fn collect(
                 )?;
                 BodyType::Typed(path)
             }
+            Schema::Object { properties, .. } if properties.is_empty() => BodyType::Empty,
             _ => BodyType::Unsupported("the body is not an object".to_owned()),
         };
         bodies.insert(operation.id.clone(), body);

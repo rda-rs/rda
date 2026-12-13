@@ -263,3 +263,26 @@ async fn the_token_never_shows_in_debug_or_errors() {
     }
     assert!(webhook.is_gone());
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_bots_own_webhook_token_routes_send_no_bot_token() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Delete, MESSAGE_ROUTE, MockResponse::no_content());
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .build(&runtime, clock())
+        .unwrap();
+    http.delete_webhook_message(
+        WebhookId::new(1).unwrap(),
+        TOKEN,
+        MessageId::new(5).unwrap(),
+    )
+    .await
+    .unwrap();
+    let calls = discord.calls_to(Method::Delete, MESSAGE_ROUTE);
+    assert!(
+        !calls[0].headers.contains_key("authorization"),
+        "the token in the path authorizes it"
+    );
+}

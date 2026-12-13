@@ -67,6 +67,7 @@ pub fn emit(
         } else {
             match requests.bodies.get(&operation.id) {
                 Some(crate::request_emit::BodyType::Typed(ty)) => Some(ty.clone()),
+                Some(crate::request_emit::BodyType::Empty) => None,
                 Some(crate::request_emit::BodyType::Unsupported(reason)) => {
                     skipped.push(format!("{}: {reason}", operation.id));
                     continue;
@@ -244,8 +245,15 @@ fn endpoint(
     } else {
         quote! { crate::route::Major::None }
     };
+    // The token in the path authorizes webhook routes: no bot token, and
+    // the bot's global limit does not apply.
+    // discord: developers/resources/webhook.mdx (token routes need no
+    // authentication) and developers/topics/rate-limits.mdx (the global
+    // limit is per bot)
     let kind = if has("interaction_token") {
         quote! { crate::route::RouteKind::Interaction }
+    } else if has("webhook_token") {
+        quote! { crate::route::RouteKind::Webhook }
     } else {
         quote! { crate::route::RouteKind::Standard }
     };
