@@ -27,6 +27,7 @@
 pub mod api;
 pub mod client;
 pub mod error;
+pub mod interaction;
 pub mod ratelimit;
 pub mod request;
 pub mod route;

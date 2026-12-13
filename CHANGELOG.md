@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-http`: `interaction` module with the endpoints an interaction token
+  authorizes: `Http::{create_interaction_response,
+  create_interaction_response_with_callback,
+  get/update/delete_original_interaction_response, create_followup_message,
+  get/update/delete_followup_message}` and the `InteractionResponse` body.
+  They send no bot authorization and use the interaction priority.
+
 - `rda-gateway`: poison event quarantine. The processing task retries an
   event whose processing panicked once; after a second panic the event is
   recorded in a `QuarantineLog` (IDs only) and replaced by a
