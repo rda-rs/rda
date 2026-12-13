@@ -40,6 +40,19 @@ pub struct InteractionFrame {
     pub seq: Option<SeqToken>,
 }
 
+impl InteractionFrame {
+    /// A frame received by `shard` at `received_at`, with its sequence
+    /// token. The shard task builds these; other sources (and tests) can too.
+    pub fn new(shard: u32, frame: Bytes, received_at: Mono, seq: Option<SeqToken>) -> Self {
+        Self {
+            shard,
+            frame,
+            received_at,
+            seq,
+        }
+    }
+}
+
 /// The sending side of the interaction channel, shared by the shards of a
 /// client.
 #[derive(Clone, Debug)]

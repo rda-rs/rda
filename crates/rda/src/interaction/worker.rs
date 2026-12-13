@@ -1,0 +1,335 @@
+//! The interaction worker: takes `INTERACTION_CREATE` frames from the
+//! gateway's interaction channel, reads their core, arms the automatic
+//! defer and runs the handler in a pool of its own.
+
+use std::fmt;
+use std::num::NonZeroUsize;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use rda_base::rt::BoxFuture;
+use rda_base::time::Clock;
+use rda_gateway::shard::interaction::InteractionFrame;
+use rda_gateway::shard::peek::peek;
+use rda_http::client::Http;
+use rda_model::id::{ApplicationId, ChannelId, GuildId, InteractionId, MessageId};
+use rda_model::interaction::InteractionType;
+use rda_model::json::FromJson;
+use rda_model::raw::RawValue;
+use rda_rt::tokio::{Cancellation, TaskTracker};
+use tokio::sync::{Semaphore, mpsc};
+
+use super::responder::{InteractionKind, InteractionTarget, Responder};
+use crate::unwind::CatchUnwind;
+
+/// The default limit of interaction handlers running at once. Interactions
+/// have a pool of their own, so slow event handlers never delay them.
+pub const DEFAULT_MAX_CONCURRENT_INTERACTIONS: NonZeroUsize = NonZeroUsize::new(128).unwrap();
+
+/// The default time an interaction handler may run: a little less than the
+/// interaction token's fifteen minutes.
+pub const DEFAULT_INTERACTION_TIMEOUT: Duration = Duration::from_secs(14 * 60);
+
+/// The time an autocomplete handler may run: its answer cannot be
+/// deferred, so it is due within Discord's three seconds.
+pub const AUTOCOMPLETE_TIMEOUT: Duration = Duration::from_millis(2500);
+
+/// The fields every interaction has, read strictly before anything else so
+/// that a field RDA cannot parse elsewhere in the payload never costs the
+/// three-second window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct InteractionCore {
+    /// The interaction's ID.
+    pub id: InteractionId,
+    /// The application it belongs to.
+    pub application_id: ApplicationId,
+    /// Its type.
+    pub kind: InteractionType,
+    /// The command name (`data.name`), for commands and autocomplete.
+    pub name: Option<String>,
+    /// The developer-defined ID (`data.custom_id`), for components and
+    /// modals.
+    pub custom_id: Option<String>,
+    /// The guild it happened in, if any.
+    pub guild_id: Option<GuildId>,
+    /// The channel it happened in, if any.
+    pub channel_id: Option<ChannelId>,
+    /// The message a component is on (`message.id`), if any.
+    pub message_id: Option<MessageId>,
+}
+
+impl InteractionCore {
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Interaction Object": id, application_id, type and token are always
+    // present; data.name for commands, data.custom_id for components and
+    // modals, message for components.
+    /// Reads the core and the token from an interaction payload; `None`
+    /// when a required field (`id`, `application_id`, `type`, `token`) is
+    /// missing or malformed.
+    pub fn parse(payload: &RawValue) -> Option<(Self, String)> {
+        fn id<M>(value: Option<&RawValue>) -> Option<rda_model::id::Id<M>> {
+            value?.as_str()?.parse().ok()
+        }
+        let text = |value: Option<&RawValue>| value?.as_str().map(str::to_owned);
+        let data = payload.get("data");
+        let core = Self {
+            id: id(payload.get("id"))?,
+            application_id: id(payload.get("application_id"))?,
+            kind: InteractionType::from_value(payload.get("type")?.as_i64()?),
+            name: text(data.and_then(|data| data.get("name"))),
+            custom_id: text(data.and_then(|data| data.get("custom_id"))),
+            guild_id: id(payload.get("guild_id")),
+            channel_id: id(payload.get("channel_id")),
+            message_id: id(payload.get("message").and_then(|message| message.get("id"))),
+        };
+        let token = payload.get("token")?.as_str()?.to_owned();
+        Some((core, token))
+    }
+}
+
+/// One received interaction, handed to an [`InteractionHandler`].
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct Interaction {
+    /// The shard that received it.
+    pub shard: u32,
+    /// Its core fields.
+    pub core: InteractionCore,
+    /// The whole payload.
+    pub payload: RawValue,
+    /// Answers it.
+    pub responder: Responder,
+}
+
+/// Runs the handler for one interaction.
+pub trait InteractionHandler: Send + Sync + 'static {
+    /// The work for `interaction`.
+    fn handle(&self, interaction: Interaction) -> BoxFuture<'static, ()>;
+}
+
+impl<F, Fut> InteractionHandler for F
+where
+    F: Fn(Interaction) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    fn handle(&self, interaction: Interaction) -> BoxFuture<'static, ()> {
+        Box::pin(self(interaction))
+    }
+}
+
+/// Settings of an [`InteractionWorker`].
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct WorkerConfig {
+    /// The most interaction handlers running at once. Default 128.
+    pub max_concurrent: NonZeroUsize,
+    /// How long a handler may run. Default 14 minutes; autocomplete
+    /// handlers always get [`AUTOCOMPLETE_TIMEOUT`].
+    pub timeout: Duration,
+    /// Whether to defer interactions that have no answer after 2.5 s.
+    /// Default on.
+    pub auto_defer: bool,
+    /// Whether an automatic defer with a placeholder is ephemeral. Default
+    /// off.
+    pub ephemeral_defer: bool,
+}
+
+impl Default for WorkerConfig {
+    fn default() -> Self {
+        Self {
+            max_concurrent: DEFAULT_MAX_CONCURRENT_INTERACTIONS,
+            timeout: DEFAULT_INTERACTION_TIMEOUT,
+            auto_defer: true,
+            ephemeral_defer: false,
+        }
+    }
+}
+
+/// Counters of an [`InteractionWorker`].
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct WorkerStats {
+    /// Interactions handed to the handler.
+    pub handled: u64,
+    /// Frames whose core could not be read; they cannot be answered.
+    pub malformed: u64,
+    /// Interactions of a type the worker does not handle (pings over the
+    /// gateway, or types newer than RDA); nothing answers them.
+    pub unknown_kind: u64,
+    /// Handlers that panicked.
+    pub panics: u64,
+    /// Handlers cancelled after their timeout.
+    pub timeouts: u64,
+}
+
+/// Takes interaction frames and runs a handler for each. See the
+/// [module docs](crate::interaction). Cloning gives another handle to the
+/// same worker.
+#[derive(Clone)]
+pub struct InteractionWorker {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    http: Http,
+    handler: Arc<dyn InteractionHandler>,
+    clock: Arc<dyn Clock>,
+    tracker: TaskTracker,
+    permits: Arc<Semaphore>,
+    config: WorkerConfig,
+    handled: AtomicU64,
+    malformed: AtomicU64,
+    unknown_kind: AtomicU64,
+    panics: AtomicU64,
+    timeouts: AtomicU64,
+}
+
+impl fmt::Debug for InteractionWorker {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("InteractionWorker")
+            .field("stats", &self.stats())
+            .finish_non_exhaustive()
+    }
+}
+
+impl InteractionWorker {
+    /// A worker that answers with `http` and runs `handler` for every
+    /// interaction, in tasks of `tracker`.
+    pub fn new(
+        http: Http,
+        handler: impl InteractionHandler,
+        clock: Arc<dyn Clock>,
+        tracker: TaskTracker,
+        config: WorkerConfig,
+    ) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                http,
+                handler: Arc::new(handler),
+                clock,
+                tracker,
+                permits: Arc::new(Semaphore::new(config.max_concurrent.get())),
+                config,
+                handled: AtomicU64::new(0),
+                malformed: AtomicU64::new(0),
+                unknown_kind: AtomicU64::new(0),
+                panics: AtomicU64::new(0),
+                timeouts: AtomicU64::new(0),
+            }),
+        }
+    }
+
+    /// The worker's counters.
+    pub fn stats(&self) -> WorkerStats {
+        let inner = &self.inner;
+        WorkerStats {
+            handled: inner.handled.load(Ordering::Relaxed),
+            malformed: inner.malformed.load(Ordering::Relaxed),
+            unknown_kind: inner.unknown_kind.load(Ordering::Relaxed),
+            panics: inner.panics.load(Ordering::Relaxed),
+            timeouts: inner.timeouts.load(Ordering::Relaxed),
+        }
+    }
+
+    /// Takes frames from `frames` until it closes or `cancel` fires.
+    pub async fn run(&self, mut frames: mpsc::Receiver<InteractionFrame>, cancel: Cancellation) {
+        while let Some(Some(frame)) = cancel.run_until_cancelled(frames.recv()).await {
+            self.accept(frame);
+        }
+    }
+
+    /// Reads one frame and, if it is an interaction the worker handles,
+    /// starts its handler.
+    pub fn accept(&self, frame: InteractionFrame) {
+        let inner = &self.inner;
+        let InteractionFrame {
+            shard,
+            frame: bytes,
+            received_at,
+            seq,
+            ..
+        } = frame;
+        let parsed = peek(&bytes)
+            .ok()
+            .and_then(|envelope| envelope.data)
+            .and_then(|range| RawValue::from_json(&mut bytes[range].to_vec()).ok())
+            .and_then(|payload| InteractionCore::parse(&payload).map(|core| (core, payload)));
+        // The sequence number is complete once the frame is read: handling
+        // an interaction never holds the watermark back.
+        drop(seq);
+        let Some(((core, token), payload)) = parsed else {
+            inner.malformed.fetch_add(1, Ordering::Relaxed);
+            return;
+        };
+        let kind = match core.kind {
+            InteractionType::ApplicationCommand => InteractionKind::Command,
+            InteractionType::MessageComponent => InteractionKind::Component,
+            InteractionType::ModalSubmit => InteractionKind::ModalSubmit,
+            InteractionType::ApplicationCommandAutocomplete => InteractionKind::Autocomplete,
+            _ => {
+                inner.unknown_kind.fetch_add(1, Ordering::Relaxed);
+                return;
+            }
+        };
+        let mut target =
+            InteractionTarget::new(core.id, core.application_id, token, kind, received_at);
+        if let Some(message) = core.message_id {
+            target = target.source_message(message);
+        }
+        let responder = Responder::new(
+            inner.http.clone(),
+            target,
+            Arc::clone(&inner.clock),
+            inner.tracker.clone(),
+        );
+        if inner.config.auto_defer {
+            // Armed before the handler waits for a permit: time in the pool
+            // counts against the deadline too.
+            responder.arm_auto_defer(inner.config.ephemeral_defer);
+        }
+        let timeout = if kind == InteractionKind::Autocomplete {
+            AUTOCOMPLETE_TIMEOUT
+        } else {
+            inner.config.timeout
+        };
+        let deadline = received_at.saturating_add(timeout);
+        let interaction = Interaction {
+            shard,
+            core,
+            payload,
+            responder,
+        };
+        inner.handled.fetch_add(1, Ordering::Relaxed);
+        let task = Arc::clone(inner);
+        let cancel = inner.tracker.cancellation().clone();
+        drop(inner.tracker.spawn(async move {
+            let inner = task;
+            let Some(Ok(_permit)) = cancel
+                .run_until_cancelled(Arc::clone(&inner.permits).acquire_owned())
+                .await
+            else {
+                return;
+            };
+            let responder = interaction.responder.clone();
+            let handler = CatchUnwind(inner.handler.handle(interaction));
+            let failed = tokio::select! {
+                result = handler => {
+                    let panicked = result.is_err();
+                    if panicked {
+                        inner.panics.fetch_add(1, Ordering::Relaxed);
+                    }
+                    panicked
+                }
+                () = inner.clock.sleep_until(deadline) => {
+                    inner.timeouts.fetch_add(1, Ordering::Relaxed);
+                    true
+                }
+            };
+            if failed {
+                responder.answer_failure().await;
+            }
+        }));
+    }
+}

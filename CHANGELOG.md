@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: `interaction::InteractionWorker`, which reads each interaction's
+  core (`InteractionCore`), arms the automatic defer, and runs the
+  `InteractionHandler` in a pool of its own (128 by default) with a
+  14-minute timeout (2.5 s for autocomplete). A handler that panics or
+  times out without answering leaves the user an ephemeral error message.
+- `rda-gateway`: `InteractionFrame::new`.
+
 - `rda`: `interaction::Responder`, which answers one interaction in
   whatever state it is in: `reply`, `followup`, `update`, `defer`,
   `defer_update`, `modal`, `autocomplete`, and the automatic defer at

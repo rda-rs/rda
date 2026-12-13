@@ -1,4 +1,5 @@
-//! Interactions: answering them through a [`Responder`].
+//! Interactions: the [`InteractionWorker`] that receives them, and the
+//! [`Responder`] that answers each one.
 //!
 //! A [`Responder`] owns the answer to one interaction. It knows what was
 //! sent already and turns each call into the request Discord accepts in
@@ -6,7 +7,12 @@
 //! whether the interaction was deferred.
 
 mod responder;
+mod worker;
 
 pub use self::responder::{
     AUTO_DEFER_AFTER, InteractionKind, InteractionTarget, Responder, ResponseError, ResponseState,
+};
+pub use self::worker::{
+    AUTOCOMPLETE_TIMEOUT, DEFAULT_INTERACTION_TIMEOUT, DEFAULT_MAX_CONCURRENT_INTERACTIONS,
+    Interaction, InteractionCore, InteractionHandler, InteractionWorker, WorkerConfig, WorkerStats,
 };

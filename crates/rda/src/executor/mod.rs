@@ -40,11 +40,8 @@ mod lanes;
 use std::collections::HashSet;
 use std::future::Future;
 use std::num::NonZeroUsize;
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::task::{Context, Poll};
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
@@ -461,7 +458,7 @@ async fn run(inner: &Inner, mut job: Job) {
     let Some(envelope) = job.envelope.take() else {
         return;
     };
-    let mut handler = CatchUnwind(inner.handler.handle(envelope));
+    let mut handler = crate::unwind::CatchUnwind(inner.handler.handle(envelope));
     let start = inner.clock.mono();
     let deadline = start.saturating_add(inner.timeout);
     let slow = start.saturating_add(SLOW_HANDLER);
@@ -482,22 +479,6 @@ async fn run(inner: &Inner, mut job: Job) {
                 counted_slow = true;
                 inner.slow_handlers.fetch_add(1, Ordering::Relaxed);
             }
-        }
-    }
-}
-
-/// Polls a future inside `catch_unwind`; `Err` if it panicked.
-struct CatchUnwind(BoxFuture<'static, ()>);
-
-impl Future for CatchUnwind {
-    type Output = Result<(), ()>;
-
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        let future = &mut self.0;
-        match catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(cx))) {
-            Ok(Poll::Ready(())) => Poll::Ready(Ok(())),
-            Ok(Poll::Pending) => Poll::Pending,
-            Err(_) => Poll::Ready(Err(())),
         }
     }
 }

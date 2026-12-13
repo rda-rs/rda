@@ -20,6 +20,8 @@ pub mod executor;
 pub mod helpers;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod interaction;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+mod unwind;
 #[cfg(not(any(
     feature = "cache",
     all(feature = "gateway", not(target_arch = "wasm32"))

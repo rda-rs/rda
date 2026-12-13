@@ -30,6 +30,9 @@ pub const AUTO_DEFER_AFTER: Duration = Duration::from_millis(2500);
 /// How long after receipt an ambiguous initial response may be sent again.
 const RETRY_BUDGET: Duration = Duration::from_millis(2800);
 
+/// What the user sees when a handler fails without answering.
+const FAILURE_TEXT: &str = "Something went wrong while handling this.";
+
 /// How long an interaction token works.
 const TOKEN_LIFETIME: Duration = Duration::from_secs(15 * 60);
 
@@ -516,6 +519,24 @@ impl Responder {
         }));
     }
 
+    /// Tells the user that handling failed, if they were told nothing yet:
+    /// called after the handler panicked or timed out. Autocomplete
+    /// requests are left alone (choices are the only possible answer).
+    pub(crate) async fn answer_failure(&self) {
+        if self.inner.target.kind == InteractionKind::Autocomplete {
+            return;
+        }
+        let state = self.state().await;
+        if matches!(
+            state,
+            ResponseState::Pending | ResponseState::Deferred { filled: false, .. }
+        ) {
+            let reply = Reply::new().content(FAILURE_TEXT).ephemeral();
+            // Nothing more can be done if this fails too.
+            let _ = self.reply(reply).await;
+        }
+    }
+
     /// Locks the state, failing if the interaction expired.
     async fn lock(&self) -> Result<OwnedMutexGuard<ResponseState>, ResponseError> {
         let state = Arc::clone(&self.inner.state).lock_owned().await;
@@ -646,6 +667,9 @@ impl Inner {
             };
             let error = match result {
                 Ok(message) => return Ok(message),
+                // A success whose body did not parse: the response was
+                // accepted, only its message is unknown.
+                Err(HttpError::Json { .. }) => return Ok(None),
                 Err(error) => error,
             };
             match error.code() {
