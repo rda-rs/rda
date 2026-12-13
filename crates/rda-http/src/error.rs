@@ -107,6 +107,14 @@ pub enum HttpError {
         /// The raw response body.
         body: Bytes,
     },
+    /// The webhook was deleted or its token is invalid: Discord said so
+    /// earlier (error 10015 or 50027), so the request was not sent. Discord
+    /// restricts clients that keep using such a webhook. Create a new
+    /// webhook and use its URL.
+    WebhookGone {
+        /// The route, as `METHOD /template`.
+        route: String,
+    },
     /// Discord answered with an error status.
     Status {
         /// The route, as `METHOD /template`.
@@ -170,6 +178,11 @@ impl fmt::Display for HttpError {
                 write!(f, "{route}: the request body is invalid and was not sent: {message}")
             }
             Self::Json { route, source, .. } => write!(f, "{route}: Discord's response could not be read: {source}"),
+            Self::WebhookGone { route } => write!(
+                f,
+                "{route}: the webhook was deleted or its token is invalid, so the request was \
+                 not sent; create a new webhook and use its URL"
+            ),
             Self::Status {
                 route,
                 status,

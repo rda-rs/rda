@@ -317,8 +317,13 @@ impl Reply {
         component::validate(&self.components)
     }
 
+    /// Whether the reply sets components (or clears them).
+    pub(crate) fn has_components(&self) -> bool {
+        self.replace_components || !self.components.is_empty()
+    }
+
     /// The flags to send: the chosen ones, plus V2 when needed.
-    fn effective_flags(&self) -> i64 {
+    pub(crate) fn effective_flags(&self) -> i64 {
         if self.is_v2() {
             self.flags | IS_COMPONENTS_V2
         } else {
