@@ -35,6 +35,8 @@ pub mod interaction;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod middleware;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub mod plugin;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod skew;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 mod unwind;
@@ -73,6 +75,7 @@ pub mod prelude {
     // The derive; the trait of the same name comes from `interaction::modal`.
     pub use crate::Modal;
     pub use crate::interaction::component::Selected;
+    pub use crate::plugin::{App, Plugin};
     pub use crate::{Args, Choice, command, component, group, modal};
     pub use crate::{Error, OrUser, Result, ResultExt, bail, ensure};
 

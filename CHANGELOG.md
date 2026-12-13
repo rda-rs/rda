@@ -24,6 +24,14 @@ All crates in the workspace share one version and one changelog.
   `Reply::accessibility_issues` lists the problems and
   `Reply::validate_for` runs every check as the send paths do.
 
+- Plugins: `Plugin` and `App` (both in the prelude) package a feature's
+  commands, components, modals, event handlers, middleware, state and
+  intents as one value, added with `ClientBuilder::plugin`. Closures
+  taking `&mut App` are plugins too. `ClientBuilder::build` reports a
+  plugin whose setup failed, two plugins with the same name and a
+  missing `App::depends_on` dependency. Plugin intents are combined with
+  the builder's and survive a later `ClientBuilder::intents`.
+
 - Mass prunes and bulk bans need confirmation: a prune or bulk ban that
   would remove more than 3 members and more than 20% of the guild fails
   with a user error and removes nobody unless `Prune::confirm` or

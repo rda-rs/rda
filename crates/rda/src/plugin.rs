@@ -1,0 +1,307 @@
+//! Plugins: a feature packaged as one value that registers its commands,
+//! components, event handlers, middleware and state on the client.
+//!
+//! A plugin is any type that implements [`Plugin`], or a closure taking
+//! `&mut App`. Its [`build`](Plugin::build) gets an [`App`], which has the
+//! same registration methods as [`ClientBuilder`], as `&mut self` chains.
+//! Add a plugin with [`ClientBuilder::plugin`]:
+//!
+//! ```
+//! use rda::prelude::*;
+//!
+//! /// Shows your rank
+//! #[command]
+//! async fn rank(ctx: Ctx, State(leveling): State<Leveling>) -> Result {
+//!     ctx.reply(format!("You earn {} XP per message.", leveling.xp_per_message))
+//!         .await?;
+//!     Ok(())
+//! }
+//!
+//! pub struct Leveling {
+//!     pub xp_per_message: u32,
+//! }
+//!
+//! impl Plugin for Leveling {
+//!     fn build(self, app: &mut App) -> Result {
+//!         app.state(self).commands(rank);
+//!         Ok(())
+//!     }
+//! }
+//!
+//! let client = Client::builder(Token::new("token").unwrap())
+//!     .plugin(Leveling { xp_per_message: 5 })
+//!     // A closure is a plugin too.
+//!     .plugin(|app: &mut App| {
+//!         app.listen::<GuildMemberAdd>();
+//!         Ok(())
+//!     })
+//!     .build()
+//!     .expect("a valid setup");
+//! assert_eq!(client.commands().len(), 1);
+//! ```
+//!
+//! # Setup order
+//!
+//! A plugin's `build` runs at once, inside [`ClientBuilder::plugin`], so
+//! plugins set up in the order they are added, and what they register
+//! (middleware in particular) keeps that order. Problems are collected and
+//! reported together by [`ClientBuilder::build`]: a plugin whose `build`
+//! fails, two plugins with the same [name](Plugin::name), and a plugin that
+//! [depends on](App::depends_on) one that was never added.
+//!
+//! # Lifecycle
+//!
+//! There are no setup or teardown hooks besides `build`. A plugin that
+//! needs to act when the bot is connected listens to
+//! [`Ready`](crate::event::Ready) with [`App::on`], like any other handler.
+
+use std::any::TypeId;
+
+use rda_base::rt::MaybeSend;
+use rda_model::gateway::Intents;
+
+use crate::client::{ClientBuilder, IntoCommands, IntoComponents};
+use crate::error::Result;
+use crate::event::{Event, EventFn};
+use crate::middleware::{Invocation, Middleware};
+
+/// A feature that registers itself on a client: commands, components,
+/// modals, event handlers, middleware, shared state and intents.
+///
+/// Implement it for a type that holds the plugin's settings, and register
+/// everything in [`build`](Self::build). A closure
+/// `FnOnce(&mut App) -> Result` is a plugin too, for small setups that need
+/// no type. Add a plugin with [`ClientBuilder::plugin`]; see the
+/// [module](self) for an example and the setup order.
+///
+/// The trait has no async methods: `build` only registers things. Work
+/// that needs the connection belongs in an event handler, such as one for
+/// [`Ready`](crate::event::Ready).
+pub trait Plugin: MaybeSend + 'static {
+    /// The plugin's name, used in [`BuildError`](crate::client::BuildError)
+    /// messages and to find a plugin added twice. Defaults to the type's
+    /// path, such as `my_bot::leveling::Leveling`.
+    ///
+    /// Two plugins with the same name are a build error, so override it
+    /// only with a name that is unique among the bot's plugins. Closure
+    /// plugins are exempt from this check: their default name is the
+    /// enclosing function's, which several closures can share.
+    fn name(&self) -> &'static str {
+        core::any::type_name::<Self>()
+    }
+
+    /// Registers the plugin's parts on `app`. Called once, when the plugin
+    /// is added with [`ClientBuilder::plugin`].
+    ///
+    /// # Errors
+    ///
+    /// Return an error when the plugin cannot set up, for example because
+    /// its settings are invalid. [`ClientBuilder::build`] then fails with a
+    /// [`BuildError`](crate::client::BuildError) naming the plugin and
+    /// quoting the error.
+    fn build(self, app: &mut App<'_>) -> Result;
+
+    /// Whether this plugin is a closure, which has no name of its own.
+    #[doc(hidden)]
+    fn is_closure(&self) -> bool {
+        false
+    }
+}
+
+impl<F> Plugin for F
+where
+    F: FnOnce(&mut App<'_>) -> Result + MaybeSend + 'static,
+{
+    fn build(self, app: &mut App<'_>) -> Result {
+        self(app)
+    }
+
+    fn is_closure(&self) -> bool {
+        true
+    }
+}
+
+/// What the client keeps about one added plugin, for the checks of
+/// [`ClientBuilder::build`].
+pub(crate) struct PluginRecord {
+    name: &'static str,
+    closure: bool,
+    type_id: TypeId,
+    /// The plugin types this one depends on, with their names.
+    needs: Vec<(TypeId, &'static str)>,
+    /// The error its `build` returned.
+    failure: Option<String>,
+}
+
+/// Adds `plugin` to `builder`: records it and runs its `build`.
+pub(crate) fn add<P: Plugin>(builder: &mut ClientBuilder, plugin: P) {
+    let index = builder.plugins.len();
+    builder.plugins.push(PluginRecord {
+        name: plugin.name(),
+        closure: plugin.is_closure(),
+        type_id: TypeId::of::<P>(),
+        needs: Vec::new(),
+        failure: None,
+    });
+    let mut app = App {
+        builder: &mut *builder,
+        index,
+    };
+    if let Err(error) = plugin.build(&mut app) {
+        builder.plugins[index].failure = Some(error.to_string());
+    }
+}
+
+/// Adds a sentence to `problems` for each failed plugin, duplicate name and
+/// missing dependency, in the order the plugins were added.
+pub(crate) fn check(plugins: &[PluginRecord], problems: &mut Vec<String>) {
+    for (index, plugin) in plugins.iter().enumerate() {
+        if let Some(failure) = &plugin.failure {
+            problems.push(format!(
+                "the plugin `{}` failed to set up: {failure}",
+                plugin.name
+            ));
+        }
+        let first = plugins
+            .iter()
+            .position(|other| !other.closure && other.name == plugin.name);
+        if !plugin.closure && first.is_some_and(|first| first < index) {
+            problems.push(format!(
+                "the plugin `{}` is added more than once; add each plugin once, and give \
+                 different plugins different names (`Plugin::name`)",
+                plugin.name
+            ));
+        }
+        for (needed, needed_name) in &plugin.needs {
+            if !plugins.iter().any(|other| other.type_id == *needed) {
+                problems.push(format!(
+                    "the plugin `{}` depends on the plugin `{needed_name}`, which is not added; \
+                     add it with `.plugin(..)`",
+                    plugin.name
+                ));
+            }
+        }
+    }
+}
+
+/// The registration surface a [`Plugin`] gets in [`build`](Plugin::build):
+/// the registration methods of [`ClientBuilder`], as `&mut self` chains.
+///
+/// Everything registered here goes to the same client as what is
+/// registered on the builder directly, and is checked together by
+/// [`ClientBuilder::build`]: a command name used by two plugins is a build
+/// error like any other duplicate.
+///
+/// Settings that belong to the whole bot (token, clock, dev guild, cache
+/// policy, health server, error handler) are only on [`ClientBuilder`].
+#[must_use = "an App registers through its methods; it does nothing by itself"]
+pub struct App<'a> {
+    builder: &'a mut ClientBuilder,
+    /// The plugin being set up, in `builder.plugins`.
+    index: usize,
+}
+
+impl std::fmt::Debug for App<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("App")
+            .field("plugin", &self.name())
+            .finish_non_exhaustive()
+    }
+}
+
+impl App<'_> {
+    /// The [name](Plugin::name) of the plugin being set up.
+    pub fn name(&self) -> &'static str {
+        self.builder.plugins[self.index].name
+    }
+
+    /// Registers `commands`: one `#[command]`/`#[group]` or a tuple of them.
+    /// Works like [`ClientBuilder::commands`]; names must be unique across
+    /// the whole bot, plugins included.
+    pub fn commands(&mut self, commands: impl IntoCommands) -> &mut Self {
+        self.builder.add_commands(commands);
+        self
+    }
+
+    /// Registers `#[component]` handlers: one or a tuple of them. Works
+    /// like [`ClientBuilder::components`]; a prefix that overlaps one of
+    /// another plugin is a build error.
+    pub fn components(&mut self, components: impl IntoComponents) -> &mut Self {
+        self.builder.add_components(components);
+        self
+    }
+
+    /// Registers `#[modal]` submission handlers: one or a tuple of them.
+    /// Works like [`ClientBuilder::modals`].
+    pub fn modals(&mut self, modals: impl IntoComponents) -> &mut Self {
+        self.builder.add_modals(modals);
+        self
+    }
+
+    /// Provides a shared value to every handler (a `State<T>` parameter),
+    /// like [`ClientBuilder::state`]. There is one value per type for the
+    /// whole bot: a later value of the same type, from any plugin or the
+    /// builder, replaces this one. Use a type of the plugin's own (such as
+    /// the plugin itself) to avoid clashes.
+    pub fn state<T: Send + Sync + 'static>(&mut self, value: T) -> &mut Self {
+        self.builder.add_state(value);
+        self
+    }
+
+    /// Registers an event handler, like [`ClientBuilder::on`]. The intents
+    /// the event needs are added to the client's.
+    pub fn on<E: Event, M>(&mut self, handler: impl EventFn<E, M>) -> &mut Self {
+        self.builder.add_handler(handler);
+        self
+    }
+
+    /// Adds a middleware, like [`ClientBuilder::middleware`].
+    ///
+    /// The middleware runs around every call of its point in the whole
+    /// bot, not only around this plugin's commands, in the order of
+    /// registration across the builder and all plugins.
+    pub fn middleware<I: Invocation>(&mut self, middleware: impl Middleware<I>) -> &mut Self {
+        self.builder.add_middleware(middleware);
+        self
+    }
+
+    /// Adds the intents needed to receive `E` without a handler, like
+    /// [`ClientBuilder::listen`].
+    pub fn listen<E: Event>(&mut self) -> &mut Self {
+        self.builder.add_intents(crate::event::intents_of::<E>());
+        self
+    }
+
+    /// Adds `intents` to the client's. Unlike
+    /// [`ClientBuilder::intents`], this never removes any: the intents of
+    /// the builder and of every plugin are combined, so each plugin gets
+    /// what it asked for. Privileged intents must also be enabled in the
+    /// developer portal.
+    pub fn intents(&mut self, intents: Intents) -> &mut Self {
+        self.builder.add_intents(intents);
+        self
+    }
+
+    /// Adds another plugin, like [`ClientBuilder::plugin`]: its `build`
+    /// runs at once, before the rest of this plugin's.
+    pub fn plugin(&mut self, plugin: impl Plugin) -> &mut Self {
+        add(self.builder, plugin);
+        self
+    }
+
+    /// Declares that this plugin needs the plugin type `P`, for example
+    /// because it reads `P`'s state. If no plugin of type `P` is added to
+    /// the client, before or after this one, [`ClientBuilder::build`]
+    /// fails naming both plugins.
+    ///
+    /// Plugins are not reordered: every plugin sets up when it is added,
+    /// so a plugin must not rely on `P`'s registrations inside its own
+    /// `build`. Handlers run only after the client is built, when all
+    /// plugins are set up.
+    pub fn depends_on<P: Plugin>(&mut self) -> &mut Self {
+        self.builder.plugins[self.index]
+            .needs
+            .push((TypeId::of::<P>(), core::any::type_name::<P>()));
+        self
+    }
+}
