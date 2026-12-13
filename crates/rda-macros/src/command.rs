@@ -21,6 +21,7 @@ enum Kind {
     Slash,
     UserMenu(LitStr),
     MessageMenu(LitStr),
+    EntryPoint,
 }
 
 /// The parsed `#[command(..)]` keys.
@@ -199,11 +200,12 @@ fn parse_args(attr: TokenStream, errors: &mut Errors) -> Args {
             "desc" => args.desc = Some(meta.value()?.parse()?),
             "user_menu" => args.kind = Kind::UserMenu(meta.value()?.parse()?),
             "message_menu" => args.kind = Kind::MessageMenu(meta.value()?.parse()?),
+            "entry_point" => args.kind = Kind::EntryPoint,
             "crate" => args.krate = meta.value()?.parse()?,
             _ => {
                 if !args.top.parse(&key, &meta)? {
                     return Err(meta.error(format!(
-                        "unknown `#[command]` key; expected name, desc, user_menu, message_menu, \
+                        "unknown `#[command]` key; expected name, desc, user_menu, message_menu, entry_point, \
                          {KEYS} or crate"
                     )));
                 }
@@ -311,6 +313,33 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
                 _ => format_ident!("message"),
             };
             quote!(#krate::__private::CommandSpec::#method(#menu))
+        }
+        Kind::EntryPoint => {
+            let length = name.chars().count();
+            if !(1..=COMMAND_NAME).contains(&length) {
+                errors.at(
+                    name_span,
+                    format!("command names are 1-{COMMAND_NAME} characters"),
+                );
+            }
+            let desc = args.desc.as_ref().map(LitStr::value).or(doc);
+            let desc = desc.unwrap_or_else(|| {
+                errors.at(
+                    ident.span(),
+                    "an entry point command needs a description: add a doc comment or \
+                     `desc = \"..\"`",
+                );
+                String::new()
+            });
+            check_description(
+                &desc,
+                args.desc.as_ref().map_or(ident.span(), LitStr::span),
+                errors,
+            );
+            if let Some(option) = options.iter().find(|option| option.is_known_option()) {
+                errors.at(option.span, "an entry point command takes no options");
+            }
+            quote!(#krate::__private::CommandSpec::entry_point(#name, #desc))
         }
     };
 

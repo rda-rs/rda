@@ -508,6 +508,17 @@ impl Ctx {
         Ok(self.interaction.responder.modal(form).await?)
     }
 
+    /// Launches the app's Activity as the answer, typically in the handler
+    /// of an entry point command (`#[command(entry_point)]`). It must be the
+    /// first answer, and the app must have Activities enabled.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Responder::launch_activity`](super::Responder::launch_activity).
+    pub async fn launch_activity(&self) -> Result {
+        Ok(self.interaction.responder.launch_activity().await?)
+    }
+
     /// [`defer`](Self::defer), with an answer only the user sees.
     ///
     /// # Errors

@@ -956,6 +956,30 @@ async fn context_menus_read_their_target() {
     assert_eq!(out.reply().unwrap().content(), Some("3 words"));
 }
 
+/// Open the game
+#[rda::command(entry_point, name = "Launch")]
+async fn launch(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    ctx.launch_activity().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_entry_point_launches_the_activity() {
+    use rda::interaction::command::Command;
+
+    let spec = launch.spec();
+    let value = spec.normalized();
+    assert_eq!(value.kind(), 4);
+    assert_eq!(value.name(), "Launch");
+    assert_eq!(value.as_value()["description"], "Open the game");
+    assert_eq!(value.as_value()["handler"], 1, "the app answers it");
+
+    let bot = TestBot::new(|router| router.register(launch));
+    let out = bot.entry_point("Launch").send().await;
+    assert_eq!(out.responses().len(), 1);
+    assert_eq!(out.responses()[0].callback_type(), Some(12));
+}
+
 #[tokio::test]
 async fn a_target_outside_its_menu_is_an_internal_error() {
     #[rda::command(user_menu = "Wrong kind")]

@@ -197,6 +197,11 @@ impl TestBot {
         )
     }
 
+    /// Starts the entry point command `name` (an app's Activity launcher).
+    pub fn entry_point(&self, name: &str) -> Invocation<'_> {
+        Invocation::new(self, 2, json!({"id": "4", "name": name, "type": 4}))
+    }
+
     /// Starts the message context-menu command `name` used on message
     /// `target` with the text `content` in channel 20.
     pub fn message_menu(&self, name: &str, target: u64, content: &str) -> Invocation<'_> {

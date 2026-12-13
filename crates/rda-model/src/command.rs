@@ -16,7 +16,7 @@ use std::fmt;
 use serde_json::{Map, Value};
 
 use crate::application::ApplicationIntegrationType;
-use crate::interaction::InteractionContextType;
+use crate::interaction::{ApplicationCommandHandler, InteractionContextType};
 use crate::permissions::Permissions;
 
 // discord: developers/interactions/application-commands.mdx, "Application
@@ -44,6 +44,10 @@ pub enum CommandKind {
     User,
     /// An entry in a message's context menu (type 3).
     Message,
+    /// The primary entry point of an app with an Activity (type 4): the
+    /// command that launches the Activity from the App Launcher. An app
+    /// has at most one, and it can only be registered globally.
+    EntryPoint,
 }
 
 impl CommandKind {
@@ -53,6 +57,7 @@ impl CommandKind {
             Self::Slash => 1,
             Self::User => 2,
             Self::Message => 3,
+            Self::EntryPoint => 4,
         }
     }
 }
@@ -253,6 +258,8 @@ pub struct CommandSpec {
     contexts: Option<Vec<InteractionContextType>>,
     integration_types: Option<Vec<ApplicationIntegrationType>>,
     nsfw: bool,
+    /// Who answers an entry point command; `None` for other kinds.
+    handler: Option<ApplicationCommandHandler>,
 }
 
 impl CommandSpec {
@@ -273,6 +280,37 @@ impl CommandSpec {
         Self::new(CommandKind::Message, name, String::new())
     }
 
+    /// The primary entry point command of an app with an Activity: the
+    /// command that opens the Activity from the App Launcher. An app has at
+    /// most one; Discord accepts it only as a global command, and only for
+    /// an app with Activities enabled. The name may contain spaces and
+    /// capitals (Discord's default is "Launch"); the description is
+    /// required and takes no options.
+    ///
+    /// By default the app answers the command itself
+    /// ([`ApplicationCommandHandler::AppHandler`]), usually by launching
+    /// the Activity; use [`handler`](Self::handler) to let Discord launch it
+    /// instead.
+    pub fn entry_point(name: impl Into<String>, description: impl Into<String>) -> Self {
+        let mut spec = Self::new(CommandKind::EntryPoint, name, description.into());
+        spec.handler = Some(ApplicationCommandHandler::AppHandler);
+        spec
+    }
+
+    /// Who answers an entry point command:
+    /// [`AppHandler`](ApplicationCommandHandler::AppHandler), the default,
+    /// sends the interaction to the bot, which answers it (for example by
+    /// launching the Activity); with
+    /// [`DiscordLaunchActivity`](ApplicationCommandHandler::DiscordLaunchActivity)
+    /// Discord launches the Activity and posts a message itself, and the
+    /// bot receives nothing. Ignored for other kinds of commands.
+    pub fn handler(mut self, handler: ApplicationCommandHandler) -> Self {
+        if self.kind == CommandKind::EntryPoint {
+            self.handler = Some(handler);
+        }
+        self
+    }
+
     fn new(kind: CommandKind, name: impl Into<String>, description: String) -> Self {
         Self {
             kind,
@@ -283,6 +321,7 @@ impl CommandSpec {
             contexts: None,
             integration_types: None,
             nsfw: false,
+            handler: None,
         }
     }
 
@@ -399,6 +438,19 @@ impl CommandSpec {
                 check_name(&self.name, &path)?;
                 check_description(&self.description, &path)?;
             }
+            // discord: interactions/application-commands.mdx, "Entry Point
+            // Commands": an option-less command of type 4.
+            CommandKind::EntryPoint => {
+                let length = self.name.default.chars().count();
+                if !(1..=NAME_MAX).contains(&length) {
+                    return fail(&path, "the name must be 1-32 characters");
+                }
+                check_locales(&self.name, &path)?;
+                check_description(&self.description, &path)?;
+                if !self.options.is_empty() {
+                    return fail(&path, "an entry point command has no options");
+                }
+            }
             _ => {
                 let length = self.name.default.chars().count();
                 if !(1..=NAME_MAX).contains(&length) {
@@ -446,6 +498,9 @@ impl CommandSpec {
             object.insert("integration_types".into(), to_value(types));
         }
         object.insert("nsfw".into(), self.nsfw.into());
+        if let Some(handler) = self.handler {
+            object.insert("handler".into(), handler.value().into());
+        }
         NormalizedCommand::from_value(Value::Object(object))
     }
 }
@@ -790,6 +845,34 @@ mod tests {
                     .value_range(Some(0.0), Some(7.0)),
             )
             .name_localization("en-GB", "ban-member")
+    }
+
+    #[test]
+    fn entry_points_carry_their_handler_and_take_no_options() {
+        let launch = CommandSpec::entry_point("Launch", "Open the game");
+        assert_eq!(launch.validate(), Ok(()));
+        let value = launch.normalized();
+        assert_eq!(value.kind(), 4);
+        assert_eq!(value.as_value()["handler"], 1);
+        let by_discord = CommandSpec::entry_point("Launch", "Open the game")
+            .handler(ApplicationCommandHandler::DiscordLaunchActivity);
+        assert_eq!(by_discord.normalized().as_value()["handler"], 2);
+        assert!(
+            CommandSpec::entry_point("Launch", "").validate().is_err(),
+            "the description is required"
+        );
+        let with_option = CommandSpec::entry_point("Launch", "Open the game")
+            .option(CommandOption::new(OptionKind::String, "mode", "Game mode"));
+        assert!(with_option.validate().is_err());
+        assert!(
+            CommandSpec::slash("ban", "Ban a member")
+                .handler(ApplicationCommandHandler::AppHandler)
+                .normalized()
+                .as_value()
+                .get("handler")
+                .is_none(),
+            "only entry points have a handler"
+        );
     }
 
     #[test]

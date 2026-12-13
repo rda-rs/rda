@@ -7,8 +7,8 @@ use std::time::Duration;
 use rda_base::time::{Clock, Mono};
 use rda_http::api::{
     ApplicationCommandAutocompleteCallbackRequest, CreateMessageInteractionCallbackRequest,
-    IncomingWebhookInteractionRequest, ModalInteractionCallbackRequest,
-    UpdateMessageInteractionCallbackRequest,
+    IncomingWebhookInteractionRequest, LaunchActivityInteractionCallbackRequest,
+    ModalInteractionCallbackRequest, UpdateMessageInteractionCallbackRequest,
 };
 use rda_http::builders::modal::Modal;
 use rda_http::builders::upload::Upload;
@@ -88,6 +88,8 @@ pub enum ResponseState {
     Modal,
     /// Answered with autocomplete choices.
     Autocomplete,
+    /// Answered by launching the app's Activity.
+    ActivityLaunched,
     /// The interaction expired: Discord no longer accepts anything for it.
     Expired,
 }
@@ -552,6 +554,45 @@ impl Responder {
         self.send_initial(state, body.into(), ResponseState::Modal, false, Vec::new())
             .await
             .map(drop)
+    }
+
+    /// Answers by launching the app's Activity (the `LAUNCH_ACTIVITY`
+    /// callback), usually from the handler of an
+    /// [entry point command](rda_model::command::CommandSpec::entry_point).
+    /// It must be the first answer. Discord accepts it only for apps with
+    /// Activities enabled. Followups can still be sent afterwards.
+    ///
+    /// # Errors
+    ///
+    /// [`ResponseError::InvalidResponse`] for an autocomplete request or
+    /// when something was sent already; otherwise as for
+    /// [`reply`](Self::reply), including when Discord refuses it because
+    /// the app has no Activity.
+    pub async fn launch_activity(&self) -> Result<(), ResponseError> {
+        if self.inner.target.kind == InteractionKind::Autocomplete {
+            return Err(ResponseError::InvalidResponse(
+                "an autocomplete request cannot launch an activity",
+            ));
+        }
+        let state = self.lock().await?;
+        if !state.is_pending() {
+            return Err(ResponseError::InvalidResponse(
+                "an activity can only be launched as the first answer",
+            ));
+        }
+        // discord: interactions/receiving-and-responding.mdx, "Interaction
+        // Callback Type": LAUNCH_ACTIVITY (12).
+        let body =
+            LaunchActivityInteractionCallbackRequest::new(InteractionCallbackType::LaunchActivity);
+        self.send_initial(
+            state,
+            body.into(),
+            ResponseState::ActivityLaunched,
+            false,
+            Vec::new(),
+        )
+        .await
+        .map(drop)
     }
 
     /// Answers an autocomplete request with `choices`.

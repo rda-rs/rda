@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Entry point commands for apps with an Activity: `#[command(entry_point)]`,
+  `CommandSpec::entry_point` and `CommandBuilder::entry_point` (with
+  `CommandSpec::handler` to let Discord launch the Activity), answered with
+  `ctx.launch_activity()`. At most one per app; synced only globally (a
+  development guild skips it). `TestBot::entry_point` drives one in tests.
+
 - Fixed: event streams and waits (`client.events`, `wait_for`, collectors)
   never received `UnknownEvent`, `ChannelHidden` or `ChannelRevealed`;
   they only looked at parsed dispatches.

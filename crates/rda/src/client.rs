@@ -340,6 +340,9 @@ impl ClientBuilder {
     /// Commands synced to the dev guild stay there after the bot moves to
     /// global commands, so the guild shows them twice; remove them once
     /// with [`Http::clear_commands`](rda_http::client::Http::clear_commands).
+    ///
+    /// An entry point command is not synced to the dev guild: Discord
+    /// accepts it only as a global command.
     pub fn dev_guild(mut self, guild: GuildId) -> Self {
         self.dev_guild = Some(guild);
         self
@@ -470,6 +473,7 @@ impl ClientBuilder {
 fn check_commands(specs: &[CommandSpec], problems: &mut Vec<String>) {
     let mut seen: HashMap<(usize, &str), usize> = HashMap::new();
     let mut counts = [0usize; 3];
+    let mut entry_points = 0usize;
     for spec in specs {
         if let Err(error) = spec.validate() {
             problems.push(format!("command `{}`: {error}", spec.name()));
@@ -477,10 +481,23 @@ fn check_commands(specs: &[CommandSpec], problems: &mut Vec<String>) {
         let kind = match spec.kind() {
             CommandKind::Slash => 0,
             CommandKind::User => 1,
-            _ => 2,
+            CommandKind::Message => 2,
+            _ => {
+                entry_points += 1;
+                3
+            }
         };
-        counts[kind] += 1;
+        if kind < 3 {
+            counts[kind] += 1;
+        }
         *seen.entry((kind, spec.name())).or_default() += 1;
+    }
+    // discord: interactions/application-commands.mdx, "Entry Point
+    // Commands": an app has one entry point command.
+    if entry_points > 1 {
+        problems.push(format!(
+            "{entry_points} entry point commands are registered; an app has at most one"
+        ));
     }
     let mut duplicates: Vec<_> = seen.into_iter().filter(|(_, count)| *count > 1).collect();
     duplicates.sort();
@@ -771,14 +788,27 @@ impl Client {
                 missing.join(", ")
             )));
         }
-        let mut sync = match inner.dev_guild {
-            Some(guild) if cfg!(debug_assertions) => CommandSync::guild(guild),
-            _ => CommandSync::global(),
+        let (mut sync, commands) = match inner.dev_guild {
+            Some(guild) if cfg!(debug_assertions) => {
+                // Discord accepts an entry point command only globally, so a
+                // development guild gets the other commands.
+                let commands = inner
+                    .commands
+                    .iter()
+                    .filter(|spec| spec.kind() != CommandKind::EntryPoint)
+                    .cloned()
+                    .collect();
+                (CommandSync::guild(guild), std::borrow::Cow::Owned(commands))
+            }
+            _ => (
+                CommandSync::global(),
+                std::borrow::Cow::Borrowed(inner.commands.as_slice()),
+            ),
         };
         if inner.allow_mass_delete {
             sync = sync.allow_mass_delete();
         }
-        http.sync_commands(capabilities.application_id, &sync, &inner.commands)
+        http.sync_commands(capabilities.application_id, &sync, &commands)
             .await
             .map_err(|error| Error::from(error).context("syncing the commands"))?;
         let gateway = http

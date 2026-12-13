@@ -119,6 +119,15 @@ impl CommandBuilder {
         Self::from_spec(CommandSpec::message(name))
     }
 
+    /// The primary entry point command `name` of an app with an Activity,
+    /// answered by the app; see
+    /// [`CommandSpec::entry_point`](rda_model::command::CommandSpec::entry_point).
+    /// Its handler usually calls
+    /// [`Ctx::launch_activity`](super::ctx::Ctx::launch_activity).
+    pub fn entry_point(name: impl Into<String>, description: impl Into<String>) -> Self {
+        Self::from_spec(CommandSpec::entry_point(name, description))
+    }
+
     /// A builder for a definition made elsewhere, for settings
     /// `CommandSpec` has and this builder does not wrap (permissions,
     /// contexts, localizations).

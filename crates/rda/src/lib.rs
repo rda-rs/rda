@@ -143,7 +143,11 @@ pub use rda_base::metrics;
 /// The description comes from the first paragraph of the doc comment, or
 /// `desc = ".."`. Command keys: `name = ".."`, `desc = ".."`,
 /// `user_menu = ".."` and `message_menu = ".."` (context-menu entries, which
-/// take no options), `guild_only`, `nsfw`, `contexts = [guild, bot_dm,
+/// take no options), `entry_point` (the command that launches the app's
+/// Activity; it takes no options, needs a description, is synced only
+/// globally, and its handler usually calls
+/// [`Ctx::launch_activity`](crate::interaction::ctx::Ctx::launch_activity)),
+/// `guild_only`, `nsfw`, `contexts = [guild, bot_dm,
 /// private_channel]` (where it can be used), `install = [guild, user]`
 /// (which installations show it), `default_permissions = BAN_MEMBERS |
 /// KICK_MEMBERS` (who sees it by default; `admins_only` for

@@ -293,6 +293,27 @@ Register them with `.commands(..)` like slash commands. The text of a
 message target is included even without the Message Content intent. See
 the [`context_menu`](../../examples/examples/context_menu.rs) example.
 
+## Entry point (Activities)
+
+An app with an [Activity](https://discord.com/developers/docs/activities/overview)
+has one entry point command: the command that opens the Activity from the
+App Launcher. Mark it with `entry_point`; it takes no options and needs a
+description. Its handler usually launches the Activity:
+
+```rust
+/// Open the game
+#[command(entry_point, name = "Launch")]
+async fn launch(ctx: Ctx) -> Result {
+    ctx.launch_activity().await?;
+    Ok(())
+}
+```
+
+Discord accepts the entry point command only as a global command, so it is
+not synced to a development guild. If your app keeps an entry point command
+that the bot does not define, for example the one Discord creates when
+Activities are turned on, command sync leaves it in place.
+
 ## Autocomplete
 
 For options with too many values for a choice list, suggest values while
