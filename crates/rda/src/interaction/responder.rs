@@ -33,6 +33,7 @@ const RETRY_BUDGET: Duration = Duration::from_millis(2800);
 
 /// What the user sees when a handler fails without answering.
 const FAILURE_TEXT: &str = "Something went wrong while handling this.";
+const NO_RESPONSE_TEXT: &str = "Done, but there was nothing to show.";
 
 /// How long an interaction token works.
 const TOKEN_LIFETIME: Duration = Duration::from_secs(15 * 60);
@@ -546,6 +547,44 @@ impl Responder {
             let reply = Reply::new().content(FAILURE_TEXT).ephemeral();
             // Nothing more can be done if this fails too.
             let _ = self.reply(reply).await;
+        }
+    }
+
+    /// Resolves an interaction its handler returned from without
+    /// answering: a short ephemeral note if nothing was sent, or the
+    /// removal of an unfilled "thinking..." placeholder.
+    pub(crate) async fn answer_missing(&self) {
+        if self.inner.target.kind == InteractionKind::Autocomplete {
+            return;
+        }
+        let Ok(mut state) = self.lock().await else {
+            return;
+        };
+        match *state {
+            ResponseState::Pending => {
+                drop(state);
+                let reply = Reply::new().content(NO_RESPONSE_TEXT).ephemeral();
+                let _ = self.reply(reply).await;
+            }
+            ResponseState::Deferred {
+                ephemeral,
+                filled: false,
+            } => {
+                if let Ok((application, token)) = self.credentials() {
+                    let http = &self.inner.http;
+                    if http
+                        .delete_original_interaction_response(application, token)
+                        .await
+                        .is_ok()
+                    {
+                        *state = ResponseState::Deferred {
+                            ephemeral,
+                            filled: true,
+                        };
+                    }
+                }
+            }
+            _ => {}
         }
     }
 

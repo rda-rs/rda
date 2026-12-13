@@ -1,0 +1,331 @@
+//! The interaction router: picks a handler for each command, autocomplete
+//! request, component click and modal submission, and turns handler errors
+//! into answers.
+//!
+//! Handlers return [`rda::Result`](crate::Result). On `Err`, the router's
+//! error handler ([`Router::on_error`]) runs, or the default presentation
+//! ([`present_error`]): a user error is shown to the user as `❌ {message}`,
+//! an internal error as a generic message with a short reference. A handler
+//! that returns `Ok` without answering gets a short ephemeral note, or its
+//! unfilled "thinking..." placeholder removed.
+//!
+//! A handler that panics 20 times within a minute is switched off for a
+//! while (30 seconds, doubling on each trip, at most 15 minutes); its
+//! interactions are answered with "temporarily unavailable" meanwhile, so a
+//! crashing handler cannot turn every use into a silent failure.
+
+use std::collections::{HashMap, VecDeque};
+use std::fmt;
+use std::future::Future;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use rda_base::rt::BoxFuture;
+use rda_base::time::{Clock, Mono};
+use rda_http::builders::Reply;
+use rda_model::interaction::InteractionType;
+
+use super::{Interaction, InteractionCore, InteractionHandler, Responder, ResponseState};
+use crate::error::{Error, ErrorKind, Result};
+use crate::unwind::CatchUnwind;
+
+const UNAVAILABLE: &str = "This is temporarily unavailable. Please try again later.";
+const UNKNOWN: &str = "This isn't available right now.";
+const BREAKER_PANICS: usize = 20;
+const BREAKER_WINDOW: Duration = Duration::from_secs(60);
+const BREAKER_BASE: Duration = Duration::from_secs(30);
+const BREAKER_MAX: Duration = Duration::from_secs(15 * 60);
+
+/// A handler the [`Router`] calls. Implemented for async closures taking an
+/// [`Interaction`] and returning [`Result`].
+pub trait RouteHandler: Send + Sync + 'static {
+    /// Handles `interaction`.
+    fn call(&self, interaction: Interaction) -> BoxFuture<'static, Result>;
+}
+
+impl<F, Fut> RouteHandler for F
+where
+    F: Fn(Interaction) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result> + Send + 'static,
+{
+    fn call(&self, interaction: Interaction) -> BoxFuture<'static, Result> {
+        Box::pin(self(interaction))
+    }
+}
+
+/// What an error handler gets: the error and a way to answer.
+#[derive(Debug)]
+pub struct ErrorCtx {
+    error: Error,
+    core: InteractionCore,
+    responder: Responder,
+}
+
+impl ErrorCtx {
+    /// The error.
+    pub fn error(&self) -> &Error {
+        &self.error
+    }
+
+    /// The interaction the error happened for.
+    pub fn interaction(&self) -> &InteractionCore {
+        &self.core
+    }
+
+    /// The interaction's responder, to answer differently from the
+    /// default.
+    pub fn responder(&self) -> &Responder {
+        &self.responder
+    }
+
+    /// Answers with the default presentation ([`present_error`]).
+    pub async fn reply_default(&self) {
+        present_error(&self.responder, &self.error).await;
+    }
+
+    /// Hands the error on: return this from the error handler to have the
+    /// default presentation answer it.
+    ///
+    /// # Errors
+    ///
+    /// Always: the error itself.
+    pub fn propagate(self) -> Result {
+        Err(self.error)
+    }
+}
+
+/// An error handler of a [`Router`]. Implemented for async closures taking
+/// an [`ErrorCtx`] and returning [`Result`]. When it returns an error
+/// (such as through [`ErrorCtx::propagate`]), that error gets the default
+/// presentation.
+pub trait ErrorHandler: Send + Sync + 'static {
+    /// Handles the error in `ctx`.
+    fn call(&self, ctx: ErrorCtx) -> BoxFuture<'static, Result>;
+}
+
+impl<F, Fut> ErrorHandler for F
+where
+    F: Fn(ErrorCtx) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result> + Send + 'static,
+{
+    fn call(&self, ctx: ErrorCtx) -> BoxFuture<'static, Result> {
+        Box::pin(self(ctx))
+    }
+}
+
+/// Answers `error` the default way: a user error as an ephemeral
+/// `❌ {message}`, an internal one as an ephemeral generic message with
+/// [`Error::reference`]. The responder picks the request (initial
+/// response, placeholder edit or followup); nothing is sent for an expired
+/// interaction or an autocomplete request.
+pub async fn present_error(responder: &Responder, error: &Error) {
+    if *error.kind() == ErrorKind::InteractionExpired
+        || matches!(
+            responder.state().await,
+            ResponseState::Expired | ResponseState::Autocomplete
+        )
+    {
+        return;
+    }
+    let text = match error.user_message() {
+        Some(message) => format!("❌ {message}"),
+        None => format!("Something went wrong (ref `{}`).", error.reference()),
+    };
+    let _ = responder
+        .reply(Reply::new().content(text).ephemeral())
+        .await;
+}
+
+/// A route: a handler and its panic breaker.
+struct Route {
+    handler: Box<dyn RouteHandler>,
+    breaker: Mutex<Breaker>,
+}
+
+#[derive(Default)]
+struct Breaker {
+    panics: VecDeque<Mono>,
+    open_until: Option<Mono>,
+    trips: u32,
+}
+
+impl Breaker {
+    fn is_open(&self, now: Mono) -> bool {
+        self.open_until.is_some_and(|until| now < until)
+    }
+
+    fn record_panic(&mut self, now: Mono) {
+        while self
+            .panics
+            .front()
+            .is_some_and(|&at| now.saturating_duration_since(at) >= BREAKER_WINDOW)
+        {
+            self.panics.pop_front();
+        }
+        self.panics.push_back(now);
+        if self.panics.len() >= BREAKER_PANICS {
+            self.panics.clear();
+            let cooldown = BREAKER_BASE
+                .saturating_mul(1 << self.trips.min(10))
+                .min(BREAKER_MAX);
+            self.trips += 1;
+            self.open_until = Some(now.saturating_add(cooldown));
+        }
+    }
+}
+
+/// Routes interactions to handlers by command name or custom ID prefix.
+/// Build it, then give it to the
+/// [`InteractionWorker`](super::InteractionWorker) as its handler.
+#[must_use]
+pub struct Router {
+    clock: Arc<dyn Clock>,
+    commands: HashMap<String, Arc<Route>>,
+    autocomplete: HashMap<String, Arc<Route>>,
+    components: Vec<(String, Arc<Route>)>,
+    modals: Vec<(String, Arc<Route>)>,
+    on_error: Option<Arc<dyn ErrorHandler>>,
+}
+
+impl fmt::Debug for Router {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Router")
+            .field("commands", &self.commands.keys().collect::<Vec<_>>())
+            .field("components", &self.components.len())
+            .field("modals", &self.modals.len())
+            .finish_non_exhaustive()
+    }
+}
+
+fn route(handler: impl RouteHandler) -> Arc<Route> {
+    Arc::new(Route {
+        handler: Box::new(handler),
+        breaker: Mutex::default(),
+    })
+}
+
+impl Router {
+    /// A router with no routes.
+    pub fn new(clock: Arc<dyn Clock>) -> Self {
+        Self {
+            clock,
+            commands: HashMap::new(),
+            autocomplete: HashMap::new(),
+            components: Vec::new(),
+            modals: Vec::new(),
+            on_error: None,
+        }
+    }
+
+    /// Handles the command `name` (slash or context menu).
+    pub fn command(mut self, name: impl Into<String>, handler: impl RouteHandler) -> Self {
+        self.commands.insert(name.into(), route(handler));
+        self
+    }
+
+    /// Handles autocomplete requests of the command `name`.
+    pub fn autocomplete(mut self, name: impl Into<String>, handler: impl RouteHandler) -> Self {
+        self.autocomplete.insert(name.into(), route(handler));
+        self
+    }
+
+    /// Handles component clicks whose custom ID starts with `prefix`; the
+    /// longest matching prefix wins.
+    pub fn component(mut self, prefix: impl Into<String>, handler: impl RouteHandler) -> Self {
+        self.components.push((prefix.into(), route(handler)));
+        self
+    }
+
+    /// Handles modal submissions whose custom ID starts with `prefix`; the
+    /// longest matching prefix wins.
+    pub fn modal(mut self, prefix: impl Into<String>, handler: impl RouteHandler) -> Self {
+        self.modals.push((prefix.into(), route(handler)));
+        self
+    }
+
+    /// Handles errors of every route instead of the default presentation.
+    pub fn on_error(mut self, handler: impl ErrorHandler) -> Self {
+        self.on_error = Some(Arc::new(handler));
+        self
+    }
+
+    fn find(&self, core: &InteractionCore) -> Option<Arc<Route>> {
+        let by_prefix = |routes: &[(String, Arc<Route>)]| {
+            let custom_id = core.custom_id.as_deref()?;
+            routes
+                .iter()
+                .filter(|(prefix, _)| custom_id.starts_with(prefix.as_str()))
+                .max_by_key(|(prefix, _)| prefix.len())
+                .map(|(_, route)| Arc::clone(route))
+        };
+        match core.kind {
+            InteractionType::ApplicationCommand => {
+                self.commands.get(core.name.as_deref()?).cloned()
+            }
+            InteractionType::ApplicationCommandAutocomplete => {
+                self.autocomplete.get(core.name.as_deref()?).cloned()
+            }
+            InteractionType::MessageComponent => by_prefix(&self.components),
+            InteractionType::ModalSubmit => by_prefix(&self.modals),
+            _ => None,
+        }
+    }
+}
+
+impl InteractionHandler for Router {
+    fn handle(&self, interaction: Interaction) -> BoxFuture<'static, ()> {
+        let route = self.find(&interaction.core);
+        let clock = Arc::clone(&self.clock);
+        let on_error = self.on_error.clone();
+        Box::pin(async move {
+            let responder = interaction.responder.clone();
+            let Some(route) = route else {
+                let unknown = Reply::new().content(UNKNOWN).ephemeral();
+                if interaction.core.kind != InteractionType::ApplicationCommandAutocomplete {
+                    let _ = responder.reply(unknown).await;
+                }
+                return;
+            };
+            let breaker = || route.breaker.lock().unwrap_or_else(PoisonError::into_inner);
+            if breaker().is_open(clock.mono()) {
+                let _ = responder
+                    .reply(Reply::new().content(UNAVAILABLE).ephemeral())
+                    .await;
+                return;
+            }
+            let core = interaction.core.clone();
+            let result = match CatchUnwind(route.handler.call(interaction)).await {
+                Ok(result) => result,
+                Err(()) => {
+                    breaker().record_panic(clock.mono());
+                    Err(Error::internal(format!(
+                        "the handler for `{}` panicked",
+                        core.name
+                            .as_deref()
+                            .or(core.custom_id.as_deref())
+                            .unwrap_or("?")
+                    )))
+                }
+            };
+            match result {
+                Ok(()) => responder.answer_missing().await,
+                Err(error) => {
+                    let handled = match on_error {
+                        Some(on_error) => {
+                            let ctx = ErrorCtx {
+                                error,
+                                core,
+                                responder: responder.clone(),
+                            };
+                            on_error.call(ctx).await
+                        }
+                        None => Err(error),
+                    };
+                    if let Err(error) = handled {
+                        present_error(&responder, &error).await;
+                    }
+                }
+            }
+        })
+    }
+}

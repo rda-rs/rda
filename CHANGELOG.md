@@ -10,6 +10,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: the interaction router (`interaction::router`): `Router` routes
+  commands and autocomplete by name and components and modals by the
+  longest custom ID prefix to handlers returning `rda::Result`. Errors go
+  to `Router::on_error` (`ErrorCtx` with `reply_default` and `propagate`)
+  or the default presentation (`present_error`): user errors as an
+  ephemeral `❌ message`, internal ones as a generic message with a
+  reference. Handlers that return without answering get a short note, and
+  a handler that panics 20 times in a minute is switched off for a growing
+  cooldown.
+
 - `rda-http`: the command sync engine (`commands`): `Http::sync_commands`
   fetches the registered commands, does nothing when they match the local
   `CommandSpec`s, and otherwise sends one bulk overwrite that keeps the IDs

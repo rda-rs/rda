@@ -8,6 +8,7 @@
 
 pub mod collect;
 mod responder;
+pub mod router;
 pub mod view;
 mod worker;
 
