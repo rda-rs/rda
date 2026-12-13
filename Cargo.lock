@@ -1356,6 +1356,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-websockets",
+ "tracing",
 ]
 
 [[package]]

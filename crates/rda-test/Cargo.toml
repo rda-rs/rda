@@ -49,6 +49,7 @@ tokio = { workspace = true, features = ["rt", "time", "macros", "test-util", "sy
 rda-gateway = { path = "../rda-gateway", default-features = false, features = ["compress-zlib"] }
 rda-store = { path = "../rda-store" }
 serde_json = { workspace = true }
+tracing = { workspace = true }
 
 [lints]
 workspace = true

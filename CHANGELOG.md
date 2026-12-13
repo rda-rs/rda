@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Tracing spans: every event handler runs in an `event.dispatch` span
+  (`event`, `shard`) and every interaction handler in a `handler` span
+  (`kind`, command `name`, `shard`, `guild`, `interaction`), so log lines
+  from handlers carry that context; REST requests keep their
+  `rest.request` span.
+
 - Accessibility checks: before sending a reply, RDA logs a warning in
   debug builds for attached images and thumbnails without alt text and
   for button or select option labels made only of emoji.

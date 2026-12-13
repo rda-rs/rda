@@ -51,6 +51,7 @@ use rda_model::gateway::{EventKind, Key};
 use rda_model::id::GuildId;
 use rda_rt::tokio::TaskTracker;
 use tokio::sync::Semaphore;
+use tracing::Instrument as _;
 
 use self::barrier::{Gates, Pass, Released};
 use self::lanes::{Lanes, Weigh};
@@ -451,6 +452,20 @@ async fn drain(mut guard: DrainGuard) {
     }
 }
 
+/// The event's name for logs and spans: Discord's name (`MESSAGE_CREATE`)
+/// for dispatches, known or not.
+fn event_name(payload: &Payload) -> &str {
+    match payload {
+        Payload::Event(event) => event.kind().name(),
+        Payload::Unknown(raw) => &raw.t,
+        Payload::ParseError(error) => error.kind.name(),
+        Payload::Lifecycle(_) => "lifecycle",
+        #[cfg(feature = "cache")]
+        Payload::Cache(_) => "cache",
+        _ => "other",
+    }
+}
+
 /// Runs the handler for one event, isolated from panics and bounded by the
 /// handler timeout. A handler still running after [`SLOW_HANDLER`] is
 /// counted as slow once and keeps running.
@@ -458,7 +473,13 @@ async fn run(inner: &Inner, mut job: Job) {
     let Some(envelope) = job.envelope.take() else {
         return;
     };
-    let mut handler = crate::unwind::CatchUnwind(inner.handler.handle(envelope));
+    let span = tracing::debug_span!(
+        "event.dispatch",
+        event = event_name(&envelope.payload),
+        shard = envelope.shard,
+    );
+    let mut handler =
+        crate::unwind::CatchUnwind(Box::pin(inner.handler.handle(envelope).instrument(span)));
     let start = inner.clock.mono();
     let deadline = start.saturating_add(inner.timeout);
     let slow = start.saturating_add(SLOW_HANDLER);

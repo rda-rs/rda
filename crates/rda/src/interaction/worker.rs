@@ -20,6 +20,7 @@ use rda_model::json::FromJson;
 use rda_model::raw::RawValue;
 use rda_rt::tokio::{Cancellation, TaskTracker};
 use tokio::sync::{Semaphore, mpsc};
+use tracing::Instrument as _;
 
 use super::command::{Defer, ResponseSettings};
 use super::ctx::{State, States};
@@ -460,6 +461,16 @@ impl InteractionWorker {
                 return;
             };
             let responder = interaction.responder.clone();
+            // The command name, never the custom ID: custom IDs can carry
+            // data the bot put there.
+            let span = tracing::info_span!(
+                "handler",
+                kind = ?interaction.core.kind,
+                name = interaction.core.name.as_deref(),
+                shard = interaction.shard,
+                guild = interaction.core.guild_id.map(|id| id.get()),
+                interaction = interaction.core.id.get(),
+            );
             let to_view = interaction
                 .core
                 .custom_id
@@ -472,7 +483,7 @@ impl InteractionWorker {
                 }
                 _ => inner.handler.handle(interaction),
             };
-            let handler = CatchUnwind(work);
+            let handler = CatchUnwind(Box::pin(work.instrument(span)));
             let failed = tokio::select! {
                 result = handler => {
                     let panicked = result.is_err();
