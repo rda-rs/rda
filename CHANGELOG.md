@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Context-menu commands take their target as a `Target<User>` or
+  `Target<Message>` parameter; `Ctx::target_id()` gives the target's ID.
+  `TestBot::user_menu` and `TestBot::message_menu` drive them in tests.
+  The prelude now has `Target`, `User` and `Message`.
+- `RawValue::into_typed` converts raw JSON into a model type.
+
 - `rda` features `compress-zlib` (default) and `compress-zstd`: gateway
   traffic is now compressed by default when using `rda`.
 - The prelude now includes `bail!`, `ensure!` and `Selected`.

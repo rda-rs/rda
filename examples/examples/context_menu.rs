@@ -6,44 +6,33 @@
 //! RDA_TOKEN=... cargo run -p rda-examples --example context_menu
 //! ```
 //!
-//! This version of RDA has no typed accessor for the target yet, so the
-//! example reads it from the raw interaction payload (`data.target_id`
-//! and `data.resolved`).
+//! A `Target<User>` or `Target<Message>` parameter is the user or message
+//! the menu was opened on; Discord sends it with the interaction.
 
 // An example prints to the terminal; the library itself never does.
 #![allow(clippy::print_stdout)]
 
-use rda::model::raw::RawValue;
+use rda::model::format::TimestampStyle;
+use rda::model::timestamp::Timestamp;
 use rda::prelude::*;
-
-/// The `data` object of the interaction: Discord puts the target there.
-fn data(ctx: &Ctx) -> Option<&RawValue> {
-    ctx.interaction().payload.get("data")
-}
-
-/// The ID of the user or message the menu was opened on.
-fn target_id(ctx: &Ctx) -> Result<&str> {
-    data(ctx)
-        .and_then(|data| data.get("target_id"))
-        .and_then(RawValue::as_str)
-        .ok_or_else(|| Error::internal("a context menu interaction without `data.target_id`"))
-}
 
 /// Shows when an account was created. Menu entries are named with
 /// `user_menu` (or `message_menu`); the name may contain spaces and capital
 /// letters.
 #[command(user_menu = "Account age")]
-async fn account_age(ctx: Ctx) -> Result {
-    let user: UserId = target_id(&ctx)?
-        .parse()
-        .map_err(|_| Error::internal("the target is not a user ID"))?;
+async fn account_age(ctx: Ctx, target: Target<User>) -> Result {
     // Every Discord ID holds the time it was created.
-    let created = user.created_at().as_unix_millis() / 1000;
+    let created = Timestamp::from_wall(target.id.created_at())
+        .ok_or_else(|| Error::internal("the account creation time is out of range"))?;
     ctx.reply(
         Reply::new()
-            // `<t:..:R>` makes Discord show the time relative to now, in
-            // the reader's time zone.
-            .content(format!("<@{user}>'s account was created <t:{created}:R>."))
+            // A formatted timestamp shows in the reader's time zone and
+            // language; `Relative` reads like "3 years ago".
+            .content(format!(
+                "{}'s account was created {}.",
+                target.id.mention(),
+                created.format(TimestampStyle::Relative)
+            ))
             .ephemeral(),
     )
     .await?;
@@ -52,21 +41,11 @@ async fn account_age(ctx: Ctx) -> Result {
 
 /// Counts the words of a message.
 #[command(message_menu = "Count words")]
-async fn count_words(ctx: Ctx) -> Result {
-    let id = target_id(&ctx)?;
-    // The target message itself is in `data.resolved.messages`, keyed by
-    // its ID.
-    let content = data(&ctx)
-        .and_then(|data| data.get("resolved"))
-        .and_then(|resolved| resolved.get("messages"))
-        .and_then(|messages| messages.get(id))
-        .and_then(|message| message.get("content"))
-        .and_then(RawValue::as_str)
-        .unwrap_or_default();
+async fn count_words(ctx: Ctx, target: Target<Message>) -> Result {
     // The text of the message a menu is used on is sent even without the
     // privileged Message Content intent.
     // discord: developers/events/gateway.mdx, "Message Content Intent".
-    let words = content.split_whitespace().count();
+    let words = target.content.split_whitespace().count();
     ctx.reply(
         Reply::new()
             .content(format!("That message has {words} words."))

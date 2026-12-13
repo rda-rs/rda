@@ -184,6 +184,37 @@ impl TestBot {
         )
     }
 
+    /// Starts the user context-menu command `name` used on the user
+    /// `target` (sent in the interaction's resolved data with the name
+    /// `user-<target>`).
+    pub fn user_menu(&self, name: &str, target: u64) -> Invocation<'_> {
+        let id = target.to_string();
+        let user = json!({"id": id, "username": format!("user-{target}"), "discriminator": "0", "avatar": null, "global_name": null});
+        Invocation::new(
+            self,
+            2,
+            json!({"id": "4", "name": name, "type": 2, "target_id": id, "resolved": {"users": {id.clone(): user}}}),
+        )
+    }
+
+    /// Starts the message context-menu command `name` used on message
+    /// `target` with the text `content` in channel 20.
+    pub fn message_menu(&self, name: &str, target: u64, content: &str) -> Invocation<'_> {
+        let id = target.to_string();
+        let message = json!({
+            "id": id, "channel_id": "20", "type": 0, "content": content,
+            "author": {"id": "1", "username": "author", "discriminator": "0", "avatar": null, "global_name": null},
+            "timestamp": "2026-01-01T00:00:00.000000+00:00", "edited_timestamp": null,
+            "tts": false, "mention_everyone": false, "mentions": [], "mention_roles": [],
+            "attachments": [], "embeds": [], "pinned": false, "flags": 0, "components": []
+        });
+        Invocation::new(
+            self,
+            2,
+            json!({"id": "4", "name": name, "type": 3, "target_id": id, "resolved": {"messages": {id.clone(): message}}}),
+        )
+    }
+
     /// Starts a click on the component with `custom_id` on message
     /// `message`.
     pub fn click(&self, custom_id: &str, message: u64) -> Invocation<'_> {

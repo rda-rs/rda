@@ -31,7 +31,7 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use rda_http::builders::Reply;
-use rda_model::id::{ChannelId, GuildId, UserId};
+use rda_model::id::{ChannelId, GenericId, GuildId, UserId};
 use rda_model::message::Message;
 
 use super::Interaction;
@@ -184,6 +184,19 @@ impl Ctx {
     /// The channel the command was used in, if Discord named one.
     pub fn channel_id(&self) -> Option<ChannelId> {
         self.interaction.core.channel_id
+    }
+
+    /// For a context-menu command, the ID of the user or message the menu
+    /// was opened on; `None` for other commands. Take a [`Target`]
+    /// parameter for the user or message itself.
+    pub fn target_id(&self) -> Option<GenericId> {
+        self.interaction
+            .payload
+            .get("data")?
+            .get("target_id")?
+            .as_str()?
+            .parse()
+            .ok()
     }
 
     /// The command's options (see [`Options`]).
@@ -430,6 +443,86 @@ pub(crate) fn cache_from(states: &States) -> Result<Arc<rda_cache::Cache>> {
 impl Extract for rda_http::client::Http {
     async fn extract(ctx: &Ctx) -> Result<Self> {
         Ok(ctx.http().clone())
+    }
+}
+
+/// The user or message a context-menu command was used on: take
+/// `Target<User>` in a `user_menu` command and `Target<Message>` in a
+/// `message_menu` command. It derefs to the value.
+///
+/// Discord sends the target with the interaction, so reading it makes no
+/// request. A message target carries its content even without the Message
+/// Content intent.
+///
+/// # Examples
+///
+/// ```no_run
+/// use rda::interaction::ctx::Target;
+/// use rda::model::user::User;
+/// use rda::prelude::*;
+///
+/// #[command(user_menu = "Show name")]
+/// async fn show_name(ctx: Ctx, target: Target<User>) -> Result {
+///     ctx.reply(format!("That is {}.", target.username)).await?;
+///     Ok(())
+/// }
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct Target<T>(pub T);
+
+impl<T> Deref for Target<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T> Target<T> {
+    /// The target value.
+    pub fn into_inner(self) -> T {
+        self.0
+    }
+}
+
+/// Reads the menu target from `data.resolved.<kind>`, keyed by
+/// `data.target_id`.
+// discord: developers/interactions/receiving-and-responding.mdx,
+// "Interaction Data": `target_id` with the target in `resolved` for user
+// and message commands.
+fn resolved_target(ctx: &Ctx, kind: &str, what: &str) -> Result<rda_model::raw::RawValue> {
+    let data = ctx.interaction.payload.get("data");
+    let target = data
+        .and_then(|data| data.get("target_id"))
+        .and_then(|id| id.as_str())
+        .and_then(|id| data?.get("resolved")?.get(kind)?.get(id));
+    let Some(target) = target else {
+        return Err(Error::internal(format!(
+            "`Target<{what}>` is only for {what} context-menu commands"
+        )));
+    };
+    Ok(target.clone())
+}
+
+fn unreadable(what: &str, error: rda_model::raw::RawError) -> Error {
+    Error::internal(format!("the {what} target could not be read: {error}"))
+}
+
+impl Extract for Target<rda_model::user::User> {
+    async fn extract(ctx: &Ctx) -> Result<Self> {
+        let raw = resolved_target(ctx, "users", "user")?;
+        raw.into_typed()
+            .map(Target)
+            .map_err(|error| unreadable("user", error))
+    }
+}
+
+impl Extract for Target<Message> {
+    async fn extract(ctx: &Ctx) -> Result<Self> {
+        let raw = resolved_target(ctx, "messages", "message")?;
+        raw.into_typed()
+            .map(Target)
+            .map_err(|error| unreadable("message", error))
     }
 }
 

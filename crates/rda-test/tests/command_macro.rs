@@ -925,3 +925,47 @@ async fn a_modal_can_open_filled_in() {
     assert_eq!(inputs[0]["value"], "Crash on start");
     assert!(inputs[1].get("value").is_none(), "empty values stay empty");
 }
+
+#[rda::command(user_menu = "Show name")]
+async fn show_name(ctx: rda::interaction::ctx::Ctx, target: Target<User>) -> rda::Result {
+    let id = ctx.target_id().map(|id| id.get());
+    ctx.reply(format!("{} ({id:?})", target.username)).await?;
+    Ok(())
+}
+
+#[rda::command(message_menu = "Count words")]
+async fn count_words(ctx: rda::interaction::ctx::Ctx, target: Target<Message>) -> rda::Result {
+    let words = target.content.split_whitespace().count();
+    ctx.reply(format!("{words} words")).await?;
+    Ok(())
+}
+
+use rda::interaction::ctx::Target;
+use rda_model::message::Message;
+use rda_model::user::User;
+
+#[tokio::test]
+async fn context_menus_read_their_target() {
+    let bot = TestBot::new(|router| router.register(show_name).register(count_words));
+    let out = bot.user_menu("Show name", 77).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("user-77 (Some(77))"));
+    let out = bot
+        .message_menu("Count words", 88, "one two three")
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("3 words"));
+}
+
+#[tokio::test]
+async fn a_target_outside_its_menu_is_an_internal_error() {
+    #[rda::command(user_menu = "Wrong kind")]
+    async fn wrong_kind(ctx: rda::interaction::ctx::Ctx, target: Target<Message>) -> rda::Result {
+        ctx.reply(target.content.to_string()).await?;
+        Ok(())
+    }
+    let bot = TestBot::new(|router| router.register(wrong_kind));
+    let out = bot.user_menu("Wrong kind", 77).send().await;
+    let reply = out.reply().unwrap();
+    assert!(reply.ephemeral(), "the default error answer is ephemeral");
+    assert_ne!(reply.content(), Some(""));
+}

@@ -62,7 +62,7 @@ pub mod prelude {
     pub use crate::ext::{AsHttp as _, ChannelIdExt, MessageExt, UserIdExt};
     pub use crate::interaction::autocomplete::AutocompleteCtx;
     pub use crate::interaction::component::ComponentCtx;
-    pub use crate::interaction::ctx::{Ctx, State};
+    pub use crate::interaction::ctx::{Ctx, State, Target};
     pub use crate::interaction::modal::{Modal, ModalCtx};
     // The derive; the trait of the same name comes from `interaction::modal`.
     pub use crate::Modal;
@@ -79,8 +79,10 @@ pub mod prelude {
     pub use rda_http::client::Http;
     pub use rda_model::gateway::Intents;
     pub use rda_model::id::{ChannelId, GuildId, MessageId, RoleId, UserId};
+    pub use rda_model::message::Message;
     pub use rda_model::permissions::Permissions;
     pub use rda_model::secret::Token;
+    pub use rda_model::user::User;
 
     pub use core::time::Duration;
     pub use rda_base::time::{hours, millis, mins, secs};

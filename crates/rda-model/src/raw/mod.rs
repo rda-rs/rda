@@ -129,6 +129,17 @@ impl RawValue {
     pub fn is_null(&self) -> bool {
         matches!(self, Self::Null)
     }
+
+    /// Converts the value into a model type, such as a
+    /// [`User`](crate::user::User) read from an interaction's resolved data.
+    ///
+    /// # Errors
+    ///
+    /// [`RawError`] when the value does not have the type's shape, for
+    /// example a missing required field.
+    pub fn into_typed<T: serde_core::de::DeserializeOwned>(self) -> Result<T, RawError> {
+        T::deserialize(self)
+    }
 }
 
 /// The object keys of a response that this version of RDA does not know,

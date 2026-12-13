@@ -270,25 +270,28 @@ A context menu command appears in the **Apps** menu of a user or message.
 It takes no options; name it with `user_menu` or `message_menu` (the name
 may contain spaces and capitals):
 
+Take the user or message the menu was opened on as a `Target<User>` or
+`Target<Message>` parameter; it derefs to the value, and Discord sends it
+with the interaction, so no request is made:
+
 ```rust
 #[command(user_menu = "Account age")]
-async fn account_age(ctx: Ctx) -> Result {
-    // ...
+async fn account_age(ctx: Ctx, target: Target<User>) -> Result {
+    ctx.reply(format!("{} joined Discord a while ago.", target.username)).await?;
     Ok(())
 }
 
 #[command(message_menu = "Count words")]
-async fn count_words(ctx: Ctx) -> Result {
-    // ...
+async fn count_words(ctx: Ctx, target: Target<Message>) -> Result {
+    let words = target.content.split_whitespace().count();
+    ctx.reply(format!("That message has {words} words.")).await?;
     Ok(())
 }
 ```
 
-Register them with `.commands(..)` like slash commands. This version of
-RDA has no typed accessor for the target yet: read `data.target_id` (and
-`data.resolved` for the full user or message) from
-`ctx.interaction().payload`, as the
-[`context_menu`](../../examples/examples/context_menu.rs) example shows.
+Register them with `.commands(..)` like slash commands. The text of a
+message target is included even without the Message Content intent. See
+the [`context_menu`](../../examples/examples/context_menu.rs) example.
 
 ## Autocomplete
 
