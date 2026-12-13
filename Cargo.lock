@@ -1160,6 +1160,7 @@ dependencies = [
 name = "rda-cli"
 version = "0.1.0"
 dependencies = [
+ "fluent-bundle",
  "rda-http",
  "rda-model",
  "rda-rt",

@@ -1,0 +1,1 @@
+Plain files next to the locale folders are ignored.

@@ -19,6 +19,7 @@ path = "src/main.rs"
 doc = false
 
 [dependencies]
+fluent-bundle = { workspace = true }
 rda-http = { workspace = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }
