@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Event streams: `client.events::<MessageCreate>()` gives an
+  `EventStream` to read with `while let Some(message) = stream.next().await`,
+  instead of a handler. It holds up to 256 events (counting what it
+  drops while full) and ends when the client stops.
+
 - Groups without macros: `GroupBuilder::new("tag", "..").subcommand(add)
   .subcommand(config).build()` makes a `BuiltGroup` from any commands
   (built or from the macros), with `check`, `cooldown`, `concurrency`,

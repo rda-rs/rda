@@ -204,6 +204,7 @@ async fn event_handlers_get_gateway_events_but_not_own_messages() {
             .contains(Intents::GUILDS | Intents::GUILD_MESSAGES),
         "the handlers' intents are added"
     );
+    let mut stream = client.events::<MessageCreate>();
     let tracker = TaskTracker::new();
     let runtime = TokioRuntime::new(tracker.clone());
     let (http, _task) = Http::builder(Token::new("test.token").unwrap())
@@ -243,6 +244,13 @@ async fn event_handlers_get_gateway_events_but_not_own_messages() {
     // One channel: the handlers run in order, so "own" was skipped.
     assert_eq!(next().await, "hello! on shard 0");
     assert_eq!(next().await, "again! on shard 0");
+    let streamed = timeout(LIMIT, stream.next()).await.unwrap().unwrap();
+    assert_eq!(&*streamed.content, "hello", "streams see events too");
+    let streamed = timeout(LIMIT, stream.next()).await.unwrap().unwrap();
+    assert_eq!(
+        &*streamed.content, "again",
+        "but not the bot's own messages"
+    );
 
     stop.send(()).unwrap();
     let result = timeout(LIMIT, running).await.unwrap().unwrap();
@@ -250,5 +258,9 @@ async fn event_handlers_get_gateway_events_but_not_own_messages() {
         result.is_ok(),
         "{:?}",
         result.err().map(|error| error.to_string())
+    );
+    assert!(
+        stream.next().await.is_none(),
+        "the stream ends with the client"
     );
 }

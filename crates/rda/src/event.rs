@@ -490,10 +490,6 @@ impl Handlers {
     pub(crate) fn intents(&self) -> Intents {
         self.intents
     }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.by_kind.is_empty() && self.any.is_empty()
-    }
 }
 
 /// Runs the handlers for each event the executor hands over.
@@ -505,7 +501,14 @@ pub(crate) struct Dispatcher {
     include_own_messages: bool,
     /// The bot's user ID, learned from `READY`; 0 until then.
     bot_id: Arc<AtomicU64>,
+    /// The open [`EventStream`]s; each returns `false` once closed.
+    streams: Arc<std::sync::Mutex<Vec<Sink>>>,
 }
+
+type Sink = Box<dyn Fn(&DispatchEvent) -> bool + Send + Sync>;
+
+/// How many events an [`EventStream`] holds before it drops new ones.
+pub const STREAM_CAPACITY: usize = 256;
 
 impl Dispatcher {
     pub(crate) fn new(
@@ -521,6 +524,7 @@ impl Dispatcher {
             on_error,
             include_own_messages,
             bot_id: Arc::default(),
+            streams: Arc::default(),
         }
     }
 
@@ -533,11 +537,50 @@ impl Dispatcher {
             on_error: self.on_error.clone(),
             include_own_messages: self.include_own_messages,
             bot_id: Arc::clone(&self.bot_id),
+            streams: Arc::clone(&self.streams),
         }
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.handlers.is_empty()
+    /// Opens a stream of `E`.
+    pub(crate) fn subscribe<E: Event + Sync>(&self) -> EventStream<E> {
+        let (sender, receiver) = tokio::sync::mpsc::channel(STREAM_CAPACITY);
+        let dropped = Arc::new(AtomicU64::new(0));
+        let counter = Arc::clone(&dropped);
+        let sink: Sink = Box::new(move |dispatch| {
+            if sender.is_closed() {
+                return false;
+            }
+            if let Some(event) = E::from_dispatch(dispatch)
+                && sender.try_send(event).is_err()
+            {
+                // Full: the reader is behind; the event is dropped.
+                counter.fetch_add(1, Ordering::Relaxed);
+            }
+            true
+        });
+        self.streams
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(sink);
+        EventStream { receiver, dropped }
+    }
+
+    /// Ends every open stream (the client stopped).
+    pub(crate) fn close_streams(&self) {
+        self.streams
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
+
+    fn feed_streams(&self, dispatch: &DispatchEvent) {
+        let mut streams = self
+            .streams
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !streams.is_empty() {
+            streams.retain(|sink| sink(dispatch));
+        }
     }
 
     fn is_own_message(&self, dispatch: &DispatchEvent) -> bool {
@@ -566,6 +609,7 @@ impl EventHandler for Dispatcher {
         };
         let mut work: Vec<BoxFuture<'static, Result>> = Vec::new();
         if !self.is_own_message(dispatch) {
+            self.feed_streams(dispatch);
             let handlers = self.handlers.by_kind.get(&kind).into_iter().flatten();
             for handler in handlers.chain(&self.handlers.any) {
                 work.extend(handler(dispatch, ctx.clone()));
@@ -585,6 +629,47 @@ impl EventHandler for Dispatcher {
             // handlers are done.
             drop(envelope);
         })
+    }
+}
+
+/// A stream of one event type, from
+/// [`Client::events`](crate::client::Client::events): a loop instead of a
+/// handler.
+///
+/// ```ignore
+/// let mut messages = client.events::<MessageCreate>();
+/// while let Some(message) = messages.next().await {
+///     // ..
+/// }
+/// ```
+///
+/// It sees events in the order of their keys like handlers do, holds up
+/// to [`STREAM_CAPACITY`] events, and drops new ones while full (counted
+/// in [`dropped`](Self::dropped)). Dropping the stream unsubscribes it. It
+/// does not add intents: the event's intents must be in the client's
+/// (from [`intents`](crate::client::ClientBuilder::intents) or a handler).
+pub struct EventStream<E> {
+    receiver: tokio::sync::mpsc::Receiver<E>,
+    dropped: Arc<AtomicU64>,
+}
+
+impl<E> EventStream<E> {
+    /// The next event; `None` once the client has stopped.
+    pub async fn next(&mut self) -> Option<E> {
+        self.receiver.recv().await
+    }
+
+    /// How many events were dropped because the stream was full.
+    pub fn dropped(&self) -> u64 {
+        self.dropped.load(Ordering::Relaxed)
+    }
+}
+
+impl<E> fmt::Debug for EventStream<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EventStream")
+            .field("dropped", &self.dropped())
+            .finish_non_exhaustive()
     }
 }
 

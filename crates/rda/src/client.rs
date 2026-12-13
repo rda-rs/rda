@@ -418,6 +418,13 @@ impl Client {
         }
     }
 
+    /// A stream of the events of type `E`, for a loop instead of a
+    /// handler; see [`EventStream`](crate::event::EventStream). Open it
+    /// before or while the client runs; it ends when the client stops.
+    pub fn events<E: crate::event::Event + Sync>(&self) -> crate::event::EventStream<E> {
+        self.inner.events.subscribe()
+    }
+
     /// The definitions of the registered commands, as synced to Discord.
     pub fn commands(&self) -> &[CommandSpec] {
         &self.inner.commands
@@ -508,14 +515,12 @@ impl Client {
 
         let cancel = inner.shutdown.child();
         let (sender, frames) = interaction::channel(INTERACTION_SLOTS);
-        let executor = (!inner.events.is_empty()).then(|| {
-            Arc::new(Executor::new(
-                inner.events.with_http(http.clone()),
-                Arc::clone(&inner.clock),
-                tracker.clone(),
-                ExecutorConfig::default(),
-            ))
-        });
+        let executor = Some(Arc::new(Executor::new(
+            inner.events.with_http(http.clone()),
+            Arc::clone(&inner.clock),
+            tracker.clone(),
+            ExecutorConfig::default(),
+        )));
         let worker = InteractionWorker::new(
             http,
             Arc::clone(&inner.router),
@@ -601,6 +606,7 @@ impl Client {
         };
         cancel.cancel();
         let stopped = tracker.shutdown(&*inner.clock, SHUTDOWN_ALLOWANCE).await;
+        inner.events.close_streams();
         if let Some(reason) = fatal {
             return Err(Error::internal(format!(
                 "a shard stopped for good: {reason}"
