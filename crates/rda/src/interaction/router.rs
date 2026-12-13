@@ -27,11 +27,11 @@ use rda_model::command::CommandSpec;
 use rda_model::interaction::InteractionType;
 
 use super::command::{Command, ResponseSettings};
-use super::component::Component;
-use super::ctx::States;
+use super::component::{Component, ComponentCtx};
+use super::ctx::{Ctx, Entry, States};
 use super::{Interaction, InteractionCore, InteractionHandler, Responder, ResponseState};
 use crate::error::{Error, ErrorKind, Result};
-use crate::middleware::{Invocation, Middleware, Middlewares, point};
+use crate::middleware::{Chain, Invocation, Middleware, Middlewares, point};
 use crate::unwind::CatchUnwind;
 
 const UNAVAILABLE: &str = "This is temporarily unavailable. Please try again later.";
@@ -410,6 +410,8 @@ impl InteractionHandler for Router {
         let route = self.find(&interaction.core);
         let clock = Arc::clone(&self.clock);
         let on_error = self.on_error.clone();
+        let commands = self.middlewares.chain::<point::Command>();
+        let components = self.middlewares.chain::<point::Component>();
         Box::pin(async move {
             let responder = interaction.responder.clone();
             let Some(route) = route else {
@@ -427,7 +429,8 @@ impl InteractionHandler for Router {
                 return;
             }
             let core = interaction.core.clone();
-            let result = match CatchUnwind(route.handler.call(interaction)).await {
+            let call = invoke(Arc::clone(&route), interaction, &commands, &components);
+            let result = match CatchUnwind(call).await {
                 Ok(result) => result,
                 Err(()) => {
                     breaker().record_panic(clock.mono());
@@ -459,6 +462,35 @@ impl InteractionHandler for Router {
                     }
                 }
             }
+        })
+    }
+}
+
+/// Calls `route` for `interaction`, through the command or component
+/// middleware when there are any.
+fn invoke(
+    route: Arc<Route>,
+    interaction: Interaction,
+    commands: &Chain<point::Command>,
+    components: &Chain<point::Component>,
+) -> BoxFuture<'static, Result> {
+    let kind = interaction.core.kind;
+    let through_commands = kind == InteractionType::ApplicationCommand && !commands.is_empty();
+    let through_components = kind == InteractionType::MessageComponent && !components.is_empty();
+    if !through_commands && !through_components {
+        return route.handler.call(interaction);
+    }
+    let ctx = match Ctx::new(interaction) {
+        Ok(ctx) => ctx,
+        Err(error) => return Box::pin(async move { Err(error) }),
+    };
+    if through_commands {
+        commands.run(ctx, move |ctx: Ctx| {
+            route.handler.call(ctx.into_interaction())
+        })
+    } else {
+        components.run(ComponentCtx::from_ctx(ctx), move |ctx: ComponentCtx| {
+            route.handler.call(ctx.into_ctx().into_interaction())
         })
     }
 }
