@@ -1,0 +1,161 @@
+//! The command sync engine of `rda_http::commands`.
+
+use std::sync::Arc;
+
+use rda_base::time::Wall;
+use rda_http::client::Http;
+use rda_http::commands::{CommandSync, SyncError};
+use rda_http::route::Method;
+use rda_model::command::{CommandOption, CommandSpec, OptionKind};
+use rda_model::id::{ApplicationId, GuildId};
+use rda_model::secret::Token;
+use rda_rt::test::TestClock;
+use rda_rt::tokio::{TaskTracker, TokioRuntime};
+use rda_test::mock::{MockDiscord, MockResponse};
+
+const GUILD: &str = "/applications/{application_id}/guilds/{guild_id}/commands";
+
+fn client(discord: &MockDiscord) -> Http {
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    http
+}
+
+fn ping() -> CommandSpec {
+    CommandSpec::slash("ping", "Check the bot")
+}
+
+fn ban() -> CommandSpec {
+    CommandSpec::slash("ban", "Ban a member")
+        .option(CommandOption::new(OptionKind::User, "member", "Who").required())
+}
+
+const REMOTE: &str = r#"[
+    {"id": "11", "application_id": "1", "version": "1", "type": 1, "name": "ping",
+     "description": "Check the bot", "nsfw": false, "integration_types": [0]},
+    {"id": "12", "application_id": "1", "version": "1", "type": 4, "name": "launch",
+     "description": "Start", "handler": 2}
+]"#;
+
+#[tokio::test(start_paused = true)]
+async fn matching_commands_send_nothing_and_changes_send_one_overwrite() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Get, GUILD, MockResponse::json(200, REMOTE));
+    let http = client(&discord);
+    let application = ApplicationId::new(1).unwrap();
+    let sync = CommandSync::guild(GuildId::new(5).unwrap());
+
+    let report = http
+        .sync_commands(application, &sync, &[ping()])
+        .await
+        .unwrap();
+    assert!(!report.changed);
+    assert_eq!(report.commands.len(), 2);
+    assert!(discord.calls_to(Method::Put, GUILD).is_empty());
+    let get = &discord.calls_to(Method::Get, GUILD)[0];
+    assert!(
+        get.path_and_query.ends_with("?with_localizations=true"),
+        "{}",
+        get.path_and_query
+    );
+
+    discord.respond(
+        Method::Put,
+        GUILD,
+        MockResponse::json(
+            200,
+            r#"[{"id": "11", "type": 1, "name": "ping", "description": "Check the bot"},
+                {"id": "13", "type": 1, "name": "ban", "description": "Ban a member"},
+                {"id": "12", "type": 4, "name": "launch", "description": "Start", "handler": 2}]"#,
+        ),
+    );
+    let report = http
+        .sync_commands(application, &sync, &[ping(), ban()])
+        .await
+        .unwrap();
+    assert!(report.changed);
+    assert_eq!(report.created, ["ban"]);
+    assert!(report.updated.is_empty() && report.deleted.is_empty());
+    assert_eq!(report.commands.len(), 3);
+    let body: serde_json::Value =
+        serde_json::from_slice(&discord.calls_to(Method::Put, GUILD)[0].body).unwrap();
+    let body = body.as_array().unwrap();
+    assert_eq!(
+        body.len(),
+        3,
+        "both local commands and the carried entry point"
+    );
+    assert_eq!(body[0]["id"], "11", "the kept command keeps its ID");
+    assert!(body[1].get("id").is_none());
+    assert_eq!(body[2]["type"], 4);
+}
+
+#[tokio::test(start_paused = true)]
+async fn guards_refuse_wiping_commands() {
+    let discord = MockDiscord::new();
+    let many: Vec<String> = (0..6)
+        .map(|i| {
+            format!(
+                r#"{{"id": "{}", "type": 1, "name": "c{i}", "description": "x"}}"#,
+                20 + i
+            )
+        })
+        .collect();
+    discord.respond_always(
+        Method::Get,
+        GUILD,
+        MockResponse::json(200, format!("[{}]", many.join(","))),
+    );
+    let http = client(&discord);
+    let application = ApplicationId::new(1).unwrap();
+    let sync = CommandSync::guild(GuildId::new(5).unwrap());
+
+    let empty = http
+        .sync_commands(application, &sync, &[])
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(empty, SyncError::EmptyLocal { registered: 6 }),
+        "{empty:?}"
+    );
+    let mass = http
+        .sync_commands(application, &sync, &[ping()])
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            mass,
+            SyncError::MassDelete {
+                registered: 6,
+                removing: 6
+            }
+        ),
+        "{mass:?}"
+    );
+    assert!(discord.calls_to(Method::Put, GUILD).is_empty());
+
+    let duplicate = http
+        .sync_commands(application, &sync, &[ping(), ping()])
+        .await
+        .unwrap_err();
+    assert!(matches!(duplicate, SyncError::Duplicate { .. }));
+    let invalid = http
+        .sync_commands(application, &sync, &[CommandSpec::slash("Ping", "x")])
+        .await
+        .unwrap_err();
+    assert!(matches!(invalid, SyncError::Invalid(_)));
+
+    discord.respond(Method::Put, GUILD, MockResponse::json(200, "[]"));
+    let allowed = sync.allow_mass_delete();
+    let report = http
+        .sync_commands(application, &allowed, &[ping()])
+        .await
+        .unwrap();
+    assert_eq!(report.deleted.len(), 6);
+}

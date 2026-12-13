@@ -45,6 +45,7 @@ rda-rt = { workspace = true, features = ["test-util"] }
 tokio = { workspace = true, features = ["rt", "time", "macros", "test-util", "sync", "net"] }
 rda-gateway = { workspace = true, features = ["compress-zlib"] }
 rda-store = { workspace = true }
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

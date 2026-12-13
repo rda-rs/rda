@@ -1,0 +1,330 @@
+//! The command sync engine: registers a bot's application commands with as
+//! few requests as possible.
+//!
+//! [`Http::sync_commands`] fetches the commands registered now, compares
+//! them with the local [`CommandSpec`]s in normalized form, and does
+//! nothing when they match. Otherwise it sends one bulk overwrite, which
+//! keeps the IDs of commands that stay (only new commands count against
+//! Discord's daily creation limit). Two guards protect against a
+//! misconfigured deployment wiping a bot's commands: an empty local list is
+//! never synced over registered commands, and removing more than 20% of
+//! them (and more than three) needs [`CommandSync::allow_mass_delete`].
+//! An Activity's entry-point command that exists remotely but not locally
+//! is carried over unchanged, because Discord rejects an overwrite without
+//! it.
+
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+
+use rda_model::command::{CommandError, CommandSpec, NormalizedCommand};
+use rda_model::id::{ApplicationId, CommandId, GuildId};
+use serde_json::Value;
+
+use crate::client::{Http, RawResponse};
+use crate::error::HttpError;
+use crate::request::{Request, join};
+use crate::route::{Major, Method, Route, RouteKind};
+
+// discord: developers/interactions/application-commands.mdx, "Application
+// Command Types" (PRIMARY_ENTRY_POINT is type 4).
+const ENTRY_POINT: u64 = 4;
+
+/// Where and how to sync commands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[must_use]
+pub struct CommandSync {
+    guild: Option<GuildId>,
+    allow_mass_delete: bool,
+}
+
+impl CommandSync {
+    /// Syncs the global commands (available everywhere; changes can take a
+    /// moment to show in clients).
+    pub fn global() -> Self {
+        Self {
+            guild: None,
+            allow_mass_delete: false,
+        }
+    }
+
+    /// Syncs the commands of one guild (visible at once; use it for a
+    /// development server).
+    pub fn guild(guild: GuildId) -> Self {
+        Self {
+            guild: Some(guild),
+            allow_mass_delete: false,
+        }
+    }
+
+    /// Allows a sync that removes more than 20% (and more than three) of
+    /// the registered commands.
+    pub fn allow_mass_delete(mut self) -> Self {
+        self.allow_mass_delete = true;
+        self
+    }
+}
+
+/// A command as registered with Discord.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RegisteredCommand {
+    /// Its ID, for mentions such as `</name:id>`.
+    pub id: CommandId,
+    /// Its name.
+    pub name: String,
+    /// Its type (1 slash, 2 user, 3 message, 4 entry point).
+    pub kind: u64,
+}
+
+/// What a sync did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SyncReport {
+    /// Whether a request changed anything; `false` when the commands
+    /// already matched.
+    pub changed: bool,
+    /// Names of commands that were new.
+    pub created: Vec<String>,
+    /// Names of commands whose definition changed.
+    pub updated: Vec<String>,
+    /// Names of commands that were removed.
+    pub deleted: Vec<String>,
+    /// The registered commands after the sync.
+    pub commands: Vec<RegisteredCommand>,
+}
+
+/// Why a sync did not happen.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum SyncError {
+    /// A local command breaks Discord's limits.
+    Invalid(CommandError),
+    /// Two local commands of the same type share a name.
+    Duplicate {
+        /// The name.
+        name: String,
+    },
+    /// The local list is empty but commands are registered; nothing was
+    /// changed. Remove commands deliberately, not through an empty list.
+    EmptyLocal {
+        /// How many commands are registered.
+        registered: usize,
+    },
+    /// The sync would remove many commands; nothing was changed. Use
+    /// [`CommandSync::allow_mass_delete`] if this is intended.
+    MassDelete {
+        /// How many commands are registered.
+        registered: usize,
+        /// How many would be removed.
+        removing: usize,
+    },
+    /// A request failed.
+    Http(HttpError),
+    /// Discord returned a command list that could not be read.
+    Malformed,
+}
+
+impl fmt::Display for SyncError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(error) => write!(f, "{error}"),
+            Self::Duplicate { name } => write!(f, "two commands are named `{name}`"),
+            Self::EmptyLocal { registered } => write!(
+                f,
+                "refusing to remove all {registered} registered commands: the local list is empty"
+            ),
+            Self::MassDelete {
+                registered,
+                removing,
+            } => write!(
+                f,
+                "refusing to remove {removing} of {registered} registered commands; \
+                 allow it with CommandSync::allow_mass_delete"
+            ),
+            Self::Http(error) => write!(f, "command sync request failed: {error}"),
+            Self::Malformed => f.write_str("Discord returned an unreadable command list"),
+        }
+    }
+}
+
+impl std::error::Error for SyncError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Invalid(error) => Some(error),
+            Self::Http(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<HttpError> for SyncError {
+    fn from(error: HttpError) -> Self {
+        Self::Http(error)
+    }
+}
+
+/// A command Discord returned: its ID and normalized form.
+struct Remote {
+    id: CommandId,
+    command: NormalizedCommand,
+}
+
+impl Http {
+    /// Makes the registered commands of `application` (globally or in one
+    /// guild) match `commands`, with at most two requests: a fetch, and a
+    /// bulk overwrite only if something differs. See the
+    /// [module docs](crate::commands) for the guards.
+    ///
+    /// # Errors
+    ///
+    /// [`SyncError`]: an invalid or duplicate local command, a refused
+    /// removal, or a failed request.
+    pub async fn sync_commands(
+        &self,
+        application: ApplicationId,
+        sync: &CommandSync,
+        commands: &[CommandSpec],
+    ) -> Result<SyncReport, SyncError> {
+        let mut seen = HashSet::new();
+        let mut local = Vec::with_capacity(commands.len());
+        for spec in commands {
+            spec.validate().map_err(SyncError::Invalid)?;
+            let command = spec.normalized();
+            if !seen.insert((command.kind(), command.name().to_owned())) {
+                return Err(SyncError::Duplicate {
+                    name: command.name().to_owned(),
+                });
+            }
+            local.push(command);
+        }
+
+        let list =
+            Request::<RawResponse>::new(self, self.commands_route(application, sync, Method::Get))
+                .query("with_localizations", true)
+                .await?;
+        let remote = parse(list.bytes())?;
+        let by_key: HashMap<_, _> = remote
+            .iter()
+            .map(|remote| ((remote.command.kind(), remote.command.name()), remote))
+            .collect();
+
+        let mut report = SyncReport::default();
+        let mut body = Vec::with_capacity(local.len() + 1);
+        for command in &local {
+            let mut value = command.as_value().clone();
+            match by_key.get(&(command.kind(), command.name())) {
+                Some(existing) => {
+                    if existing.command != *command {
+                        report.updated.push(command.name().to_owned());
+                    }
+                    if let Value::Object(object) = &mut value {
+                        object.insert("id".into(), existing.id.get().to_string().into());
+                    }
+                }
+                None => report.created.push(command.name().to_owned()),
+            }
+            body.push(value);
+        }
+        let mut registered = 0;
+        for existing in &remote {
+            if seen.contains(&(existing.command.kind(), existing.command.name().to_owned())) {
+                registered += 1;
+            } else if existing.command.kind() == ENTRY_POINT {
+                // Carried over: Discord rejects an overwrite that drops it.
+                let mut value = existing.command.as_value().clone();
+                if let Value::Object(object) = &mut value {
+                    object.insert("id".into(), existing.id.get().to_string().into());
+                }
+                body.push(value);
+            } else {
+                registered += 1;
+                report.deleted.push(existing.command.name().to_owned());
+            }
+        }
+
+        if report.created.is_empty() && report.updated.is_empty() && report.deleted.is_empty() {
+            report.commands = remote.iter().map(registered_command).collect();
+            return Ok(report);
+        }
+        let removing = report.deleted.len();
+        if local.is_empty() && registered > 0 {
+            return Err(SyncError::EmptyLocal { registered });
+        }
+        if !sync.allow_mass_delete && removing > 3 && removing * 5 > registered {
+            return Err(SyncError::MassDelete {
+                registered,
+                removing,
+            });
+        }
+
+        let response =
+            Request::<RawResponse>::new(self, self.commands_route(application, sync, Method::Put))
+                .json(&body)
+                .await?;
+        report.changed = true;
+        report.commands = parse(response.bytes())?
+            .iter()
+            .map(registered_command)
+            .collect();
+        Ok(report)
+    }
+
+    fn commands_route(
+        &self,
+        application: ApplicationId,
+        sync: &CommandSync,
+        method: Method,
+    ) -> Route {
+        match sync.guild {
+            None => Route::new(
+                method,
+                "/applications/{application_id}/commands",
+                Major::None,
+                RouteKind::Standard,
+                join(&[&"/applications/", &application.get(), &"/commands"]),
+            ),
+            Some(guild) => Route::new(
+                method,
+                "/applications/{application_id}/guilds/{guild_id}/commands",
+                Major::Guild(guild.get()),
+                RouteKind::Standard,
+                join(&[
+                    &"/applications/",
+                    &application.get(),
+                    &"/guilds/",
+                    &guild.get(),
+                    &"/commands",
+                ]),
+            ),
+        }
+    }
+}
+
+fn registered_command(remote: &Remote) -> RegisteredCommand {
+    RegisteredCommand {
+        id: remote.id,
+        name: remote.command.name().to_owned(),
+        kind: remote.command.kind(),
+    }
+}
+
+/// Reads a command list: each object's ID and normalized form.
+fn parse(body: &[u8]) -> Result<Vec<Remote>, SyncError> {
+    let Ok(Value::Array(items)) = serde_json::from_slice::<Value>(body) else {
+        return Err(SyncError::Malformed);
+    };
+    items
+        .into_iter()
+        .map(|item| {
+            let id = item
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(|id| id.parse::<u64>().ok())
+                .and_then(CommandId::new)
+                .ok_or(SyncError::Malformed)?;
+            Ok(Remote {
+                id,
+                command: NormalizedCommand::from_value(item),
+            })
+        })
+        .collect()
+}

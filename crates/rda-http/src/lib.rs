@@ -27,6 +27,7 @@
 pub mod api;
 pub mod builders;
 pub mod client;
+pub mod commands;
 pub mod error;
 pub mod interaction;
 pub mod ratelimit;

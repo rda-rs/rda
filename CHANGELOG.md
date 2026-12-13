@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-http`: the command sync engine (`commands`): `Http::sync_commands`
+  fetches the registered commands, does nothing when they match the local
+  `CommandSpec`s, and otherwise sends one bulk overwrite that keeps the IDs
+  of remaining commands. It refuses an empty local list over registered
+  commands and large removals unless `CommandSync::allow_mass_delete` is
+  set, and carries over an Activity's entry-point command.
+
 - `rda-model`: application command definitions in `command`:
   `CommandSpec` (slash, user and message commands), `CommandOption`,
   `ChoiceValue`, and `CommandSpec::validate`, which checks Discord's
