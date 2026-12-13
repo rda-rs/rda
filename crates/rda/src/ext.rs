@@ -40,6 +40,7 @@ use rda_http::api::{
 };
 use rda_http::builders::Reply;
 use rda_http::client::Http;
+use rda_http::paginate::AnswerVoters;
 use rda_model::channel::{DmChannel, Thread};
 use rda_model::id::{ChannelId, GuildId, MessageId, UserId};
 use rda_model::message::{Message, MessageReferenceType};
@@ -432,7 +433,8 @@ impl IntoFuture for SendMessage {
     /// [`MissingPermissions`](crate::error::ErrorKind::MissingPermissions)
     /// user error when the [preflight](self#permission-preflight) knows the
     /// bot cannot send in the channel (View Channel and Send Messages, or
-    /// Send Messages In Threads in a thread); otherwise when Discord
+    /// Send Messages In Threads in a thread, and Send Polls for a message
+    /// with a [poll](Reply::poll)); otherwise when Discord
     /// rejects it:
     /// missing permissions in the channel, or a user who does not accept
     /// DMs.
@@ -448,6 +450,12 @@ impl IntoFuture for SendMessage {
             let channel = match self.to {
                 To::Channel(channel) => {
                     self.gate.channel(channel, ChannelAction::SendMessage)?;
+                    if reply.has_poll() {
+                        // discord: developers/topics/permissions.mdx,
+                        // "Bitwise Permission Flags" (SEND_POLLS).
+                        let required = ChannelAction::Require(Permissions::SEND_POLLS);
+                        self.gate.channel(channel, required)?;
+                    }
                     channel
                 }
                 To::User(user) => {
@@ -496,7 +504,8 @@ pub trait MessageExt {
     ///
     /// The middleware's error when an outgoing middleware stopped the edit
     /// (nothing is sent then); a validation error when the message breaks
-    /// one of Discord's limits; otherwise when Discord rejects the edit,
+    /// one of Discord's limits or carries a poll (a sent message cannot
+    /// get one); otherwise when Discord rejects the edit,
     /// for example on another user's message.
     fn edit(
         &self,
@@ -612,6 +621,60 @@ pub trait MessageExt {
         via: &impl AsHttp,
         suppress: bool,
     ) -> BoxFuture<'static, Result<Message>>;
+
+    /// Ends the message's poll now, instead of when its duration runs out.
+    /// Returns the message with the closed poll. Discord then counts the
+    /// final votes and posts a poll result message, which arrives as a
+    /// [`PollEnded`](crate::event::PollEnded) event.
+    ///
+    /// The bot can end only the polls it sent itself. Ending a poll that
+    /// has already ended, or a message without a poll, is rejected by
+    /// Discord; this does not check first, because a message received
+    /// without the Message Content intent shows no poll even when it has
+    /// one.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use rda::prelude::*;
+    /// # use rda::builders::poll::Poll;
+    /// # async fn run(ctx: Ctx, channel: ChannelId) -> Result {
+    /// let poll = Poll::new("Ship it today?").answer("Yes").answer("No");
+    /// let message = channel.send(&ctx, Reply::new().poll(poll)).await?;
+    /// // .. later, once enough people have voted:
+    /// message.end_poll(&ctx).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it: the poll is another user's, it has already
+    /// ended, or the message has no poll.
+    fn end_poll(&self, via: &impl AsHttp) -> BoxFuture<'static, Result<Message>>;
+
+    /// The users who voted for answer `answer` of the message's poll, as a
+    /// lazy pager that fetches up to 100 voters per request while it is
+    /// read; see [`AnswerVoters`] for limits, order and page size.
+    ///
+    /// Answer IDs are numbered from 1 in the order the answers were added;
+    /// a received poll lists them in its answers' `answer_id`.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use rda::prelude::*;
+    /// # async fn run(ctx: Ctx, message: Message) -> Result {
+    /// let mut voters = message.poll_voters(&ctx, 1);
+    /// while let Some(user) = voters.next().await {
+    ///     println!("{} picked the first answer", user?.username);
+    /// }
+    /// let everyone = message.poll_voters(&ctx, 2).collect().await?;
+    /// # let _ = everyone;
+    /// # Ok(())
+    /// # }
+    /// ```
+    fn poll_voters(&self, via: &impl AsHttp, answer: u64) -> AnswerVoters;
 }
 
 // discord: developers/resources/message.mdx, "Pin Message", "Unpin
@@ -766,6 +829,16 @@ impl MessageExt for Message {
             Ok(http.update_message(channel, message, body).await?)
         })
     }
+
+    fn end_poll(&self, via: &impl AsHttp) -> BoxFuture<'static, Result<Message>> {
+        let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
+        Box::pin(async move { Ok(http.poll_expire(channel, message).await?) })
+    }
+
+    fn poll_voters(&self, via: &impl AsHttp, answer: u64) -> AnswerVoters {
+        via.as_http()
+            .answer_voters(self.channel_id, self.id, answer)
+    }
 }
 
 // discord: developers/resources/message.mdx, "Forwards": a forward is a new
@@ -788,7 +861,7 @@ fn edit_message(
 ) -> BoxFuture<'static, Result<Message>> {
     Box::pin(async move {
         let mut reply = run_outgoing(outgoing.as_ref(), OutgoingKind::MessageEdit, reply).await?;
-        reply.validate()?;
+        reply.validate_edit()?;
         let files = reply.take_files();
         Ok(http
             .update_message(channel, message, reply.into())

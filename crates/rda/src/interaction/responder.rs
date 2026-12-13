@@ -481,7 +481,7 @@ impl Responder {
         let mut reply = self
             .outgoing(OutgoingKind::InteractionUpdate, reply)
             .await?;
-        reply.validate().map_err(ResponseError::Invalid)?;
+        reply.validate_edit().map_err(ResponseError::Invalid)?;
         let files = reply.take_files();
         let Some(source) = self.inner.target.source_message else {
             return Err(ResponseError::InvalidResponse(

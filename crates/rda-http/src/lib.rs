@@ -7,6 +7,8 @@
 //! - [`error`](mod@error): the [`HttpError`](error::HttpError) type.
 //! - [`oauth`]: [`AuthorizationUrl`](oauth::AuthorizationUrl), the builder for
 //!   OAuth2 authorization URLs such as bot invite links.
+//! - [`paginate`]: lazy pagers over lists Discord returns a page at a time,
+//!   such as [`AnswerVoters`](paginate::AnswerVoters) for poll voters.
 //! - [`route`]: [`Route`](route::Route), the method, template, major parameter
 //!   and secret path of one request.
 //! - [`ratelimit`]: the [`RateLimiter`](ratelimit::RateLimiter), rate limit
@@ -36,6 +38,7 @@ pub mod commands;
 pub mod error;
 pub mod interaction;
 pub mod oauth;
+pub mod paginate;
 pub mod ratelimit;
 pub mod request;
 pub mod route;
