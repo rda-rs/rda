@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Message helpers: `message.pin(..)`, `unpin`, `crosspost`, `unreact`,
+  `clear_reactions(.., None | Some(emoji))`, and
+  `channel_id.bulk_delete(.., ids)`, which drops repeated IDs, deletes a
+  single message on its own and larger sets 100 at a time.
+
 - Message formatting helpers in `rda_model::format`: typed mentions
   (`user_id.mention()`, `role_id.mention()`, `channel_id.mention()`),
   `command_mention`, `custom_emoji`, timestamps

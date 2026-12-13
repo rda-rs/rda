@@ -875,3 +875,80 @@ async fn messages_carry_files_as_multipart() {
         result.err().map(|error| error.to_string())
     );
 }
+
+#[tokio::test]
+async fn message_helpers_pin_crosspost_clear_and_bulk_delete() {
+    use rda::prelude::*;
+
+    let (sent, mut done) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |_: MessageCreate, ctx: EventCtx| {
+            let sent = sent.clone();
+            async move {
+                let notice = ChannelId::new(20).unwrap().send(&ctx, "News").await?;
+                notice.pin(&ctx).await?;
+                notice.unpin(&ctx).await?;
+                notice.crosspost(&ctx).await?;
+                notice.unreact(&ctx, "👍").await?;
+                notice.clear_reactions(&ctx, None).await?;
+                let ids = (1..=102).chain([5]).map(|id| MessageId::new(id).unwrap());
+                ChannelId::new(20).unwrap().bulk_delete(&ctx, ids).await?;
+                let _ = sent.send(());
+                Ok(())
+            }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, discord) = connected(&client).await;
+    let pin = "/channels/{channel_id}/messages/pins/{message_id}";
+    let own = "/channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me";
+    let all = "/channels/{channel_id}/messages/{message_id}/reactions";
+    let crosspost = "/channels/{channel_id}/messages/{message_id}/crosspost";
+    let bulk = "/channels/{channel_id}/messages/bulk-delete";
+    let one = "/channels/{channel_id}/messages/{message_id}";
+    discord.respond_always(
+        Method::Post,
+        "/channels/{channel_id}/messages",
+        MockResponse::json(200, message(900, 1, "News")),
+    );
+    discord.respond_always(Method::Put, pin, MockResponse::no_content());
+    discord.respond_always(Method::Delete, pin, MockResponse::no_content());
+    discord.respond_always(
+        Method::Post,
+        crosspost,
+        MockResponse::json(200, message(900, 1, "News")),
+    );
+    discord.respond_always(Method::Delete, own, MockResponse::no_content());
+    discord.respond_always(Method::Delete, all, MockResponse::no_content());
+    discord.respond_always(Method::Post, bulk, MockResponse::no_content());
+    discord.respond_always(Method::Delete, one, MockResponse::no_content());
+    connection
+        .dispatch("MESSAGE_CREATE", &message(100, 40, "hi"))
+        .await
+        .unwrap();
+    timeout(LIMIT, done.recv()).await.unwrap().unwrap();
+    for (method, template) in [
+        (Method::Put, pin),
+        (Method::Delete, pin),
+        (Method::Post, crosspost),
+        (Method::Delete, own),
+        (Method::Delete, all),
+    ] {
+        assert_eq!(discord.calls_to(method, template).len(), 1, "{template}");
+    }
+    let batches = discord.calls_to(Method::Post, bulk);
+    assert_eq!(batches.len(), 2, "102 unique IDs make two requests");
+    let first: serde_json::Value = serde_json::from_slice(&batches[0].body).unwrap();
+    assert_eq!(first["messages"].as_array().unwrap().len(), 100);
+    let second: serde_json::Value = serde_json::from_slice(&batches[1].body).unwrap();
+    assert_eq!(second["messages"], serde_json::json!(["101", "102"]));
+    assert!(discord.calls_to(Method::Delete, one).is_empty());
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}

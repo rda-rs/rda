@@ -10,7 +10,7 @@ use std::fmt;
 use std::future::IntoFuture;
 
 use rda_base::rt::BoxFuture;
-use rda_http::api::CreatePrivateChannelRequest;
+use rda_http::api::{BulkDeleteMessagesRequest, CreatePrivateChannelRequest};
 use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_model::channel::DmChannel;
@@ -73,7 +73,30 @@ pub trait ChannelIdExt {
     /// pings nobody unless the [`Reply`] says so. Await it for the sent
     /// message.
     fn send(self, via: &impl AsHttp, reply: impl Into<Reply>) -> SendMessage;
+
+    /// Deletes `messages` from the channel, with as few requests as
+    /// possible: repeated IDs are dropped, a single message is deleted on
+    /// its own, and more are deleted in bulk 100 at a time. Needs the
+    /// Manage Messages permission.
+    ///
+    /// Discord deletes nothing in bulk that is older than two weeks: a
+    /// batch with such a message fails as a whole, so leave old messages
+    /// out (a message ID's [`created_at`](rda_model::id::Id::created_at)
+    /// tells its age) or delete them one by one.
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects a request; batches before it stay deleted.
+    fn bulk_delete(
+        self,
+        via: &impl AsHttp,
+        messages: impl IntoIterator<Item = MessageId>,
+    ) -> BoxFuture<'static, Result>;
 }
+
+// discord: developers/resources/message.mdx, "Bulk Delete Messages": 2 to
+// 100 IDs per request, no duplicates, none older than two weeks.
+const BULK_DELETE_MAX: usize = 100;
 
 impl ChannelIdExt for ChannelId {
     fn send(self, via: &impl AsHttp, reply: impl Into<Reply>) -> SendMessage {
@@ -82,6 +105,28 @@ impl ChannelIdExt for ChannelId {
             to: To::Channel(self),
             reply: reply.into(),
         }
+    }
+
+    fn bulk_delete(
+        self,
+        via: &impl AsHttp,
+        messages: impl IntoIterator<Item = MessageId>,
+    ) -> BoxFuture<'static, Result> {
+        let http = via.as_http().clone();
+        let mut seen = std::collections::HashSet::new();
+        let messages: Vec<MessageId> = messages.into_iter().filter(|id| seen.insert(*id)).collect();
+        Box::pin(async move {
+            for batch in messages.chunks(BULK_DELETE_MAX) {
+                match batch {
+                    [single] => http.delete_message(self, *single).await?,
+                    _ => {
+                        let body = BulkDeleteMessagesRequest::new(batch.iter().map(|id| id.cast()));
+                        http.bulk_delete_messages(self, body).await?;
+                    }
+                }
+            }
+            Ok(())
+        })
     }
 }
 
@@ -198,6 +243,49 @@ pub trait MessageExt {
     /// When Discord rejects it: an unknown emoji, or missing the Add
     /// Reactions or Read Message History permission.
     fn react(&self, via: &impl AsHttp, emoji: &str) -> BoxFuture<'static, Result>;
+
+    /// Removes the bot's own `emoji` reaction (same format as
+    /// [`react`](Self::react)).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it, for example for an unknown emoji.
+    fn unreact(&self, via: &impl AsHttp, emoji: &str) -> BoxFuture<'static, Result>;
+
+    /// Removes every reaction from the message, or with `Some(emoji)` only
+    /// that emoji's. Needs the Manage Messages permission.
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it, for example without that permission.
+    fn clear_reactions(&self, via: &impl AsHttp, emoji: Option<&str>)
+    -> BoxFuture<'static, Result>;
+
+    /// Pins the message in its channel. Needs the Pin Messages permission.
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it: missing the permission, or the channel
+    /// already has the most pins Discord allows.
+    fn pin(&self, via: &impl AsHttp) -> BoxFuture<'static, Result>;
+
+    /// Unpins the message.
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it, for example without the Pin Messages
+    /// permission.
+    fn unpin(&self, via: &impl AsHttp) -> BoxFuture<'static, Result>;
+
+    /// Publishes a message in an announcement channel to the channels that
+    /// follow it. Returns the published message.
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it: not an announcement channel, already
+    /// published, or missing permissions (Send Messages for the bot's own
+    /// messages, Manage Messages for others').
+    fn crosspost(&self, via: &impl AsHttp) -> BoxFuture<'static, Result<Message>>;
 }
 
 impl MessageExt for Message {
@@ -225,6 +313,50 @@ impl MessageExt for Message {
             self.id,
             emoji.to_owned(),
         )
+    }
+
+    fn unreact(&self, via: &impl AsHttp, emoji: &str) -> BoxFuture<'static, Result> {
+        let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
+        let emoji = emoji.to_owned();
+        Box::pin(async move {
+            Ok(http
+                .delete_my_message_reaction(channel, message, &emoji)
+                .await?)
+        })
+    }
+
+    fn clear_reactions(
+        &self,
+        via: &impl AsHttp,
+        emoji: Option<&str>,
+    ) -> BoxFuture<'static, Result> {
+        let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
+        let emoji = emoji.map(str::to_owned);
+        Box::pin(async move {
+            match emoji {
+                Some(emoji) => {
+                    http.delete_all_message_reactions_by_emoji(channel, message, &emoji)
+                        .await?
+                }
+                None => http.delete_all_message_reactions(channel, message).await?,
+            }
+            Ok(())
+        })
+    }
+
+    fn pin(&self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
+        let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
+        Box::pin(async move { Ok(http.create_pin(channel, message).await?) })
+    }
+
+    fn unpin(&self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
+        let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
+        Box::pin(async move { Ok(http.delete_pin(channel, message).await?) })
+    }
+
+    fn crosspost(&self, via: &impl AsHttp) -> BoxFuture<'static, Result<Message>> {
+        let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
+        Box::pin(async move { Ok(http.crosspost_message(channel, message).await?) })
     }
 }
 
