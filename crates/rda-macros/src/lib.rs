@@ -3,6 +3,7 @@
 //! This crate is part of RDA and is in early development. The macros are
 //! documented where the `rda` crate re-exports them.
 
+mod choice;
 mod command;
 
 /// Discord limits the macros check at expansion time, generated from the same
@@ -20,4 +21,11 @@ pub fn command(
     item: proc_macro::TokenStream,
 ) -> proc_macro::TokenStream {
     command::expand(attr.into(), item.into()).into()
+}
+
+/// Makes a fieldless enum a slash command option with predefined choices;
+/// see `rda::Choice` for the documentation.
+#[proc_macro_derive(Choice, attributes(choice))]
+pub fn derive_choice(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    choice::expand(input.into()).into()
 }

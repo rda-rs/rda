@@ -177,6 +177,12 @@ impl CommandOption {
         self
     }
 
+    /// Makes the parameter optional again (the default).
+    pub fn optional(mut self) -> Self {
+        self.required = false;
+        self
+    }
+
     /// Asks the bot for suggestions while the user types (not together
     /// with choices).
     pub fn autocomplete(mut self) -> Self {

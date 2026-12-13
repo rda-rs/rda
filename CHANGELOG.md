@@ -10,6 +10,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: `#[derive(rda::Choice)]` for fieldless enums: a string option
+  with one predefined choice per variant. The display name is the variant
+  name or `#[choice(name = "..")]`; the value is a stable snake_case
+  string or `#[choice(value = "..")]`, so reordering variants keeps
+  registered choices valid. Limits are checked at compile time. Adds
+  `choice_name()`.
+- `rda`: `Option<T>` options keep `T`'s full definition (choices, ranges),
+  and the narrow integer types register their value range.
+- `rda-model`: `CommandOption::optional`.
+
 - `rda`: the `#[rda::command]` attribute. An async function whose first
   parameter is the `Interaction` and whose other parameters are options
   becomes a command: a unit struct named like the function, implementing

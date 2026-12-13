@@ -78,3 +78,62 @@ async fn macro_commands_run_with_typed_options() {
     // The original function is still callable.
     let _future = roll::run;
 }
+
+#[derive(rda::Choice, Debug, PartialEq, Clone, Copy)]
+enum Unit {
+    Celsius,
+    #[choice(name = "°F")]
+    Fahrenheit,
+    #[choice(name = "Kelvin", value = "k")]
+    AbsoluteScale,
+}
+
+/// Converts a temperature
+#[rda::command]
+async fn convert(
+    interaction: Interaction,
+    #[option(desc = "Degrees")] degrees: f64,
+    #[option(desc = "Target unit")] unit: Option<Unit>,
+) -> rda::Result {
+    let unit = unit.unwrap_or(Unit::Celsius);
+    interaction
+        .responder
+        .reply(Reply::new().content(format!("{degrees} {}", unit.choice_name())))
+        .await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn choice_enums_register_choices_and_parse_values() {
+    let json = convert.spec().normalized().to_json();
+    assert!(
+        json.contains(r#"{"name":"°F","value":"fahrenheit"}"#),
+        "{json}"
+    );
+    assert!(json.contains(r#"{"name":"Kelvin","value":"k"}"#), "{json}");
+    assert_eq!(convert.spec().validate(), Ok(()));
+
+    let bot = TestBot::new(|router| router.register(convert));
+    let out = bot
+        .slash("convert")
+        .option("degrees", 1.5)
+        .option("unit", "k")
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("1.5 Kelvin"));
+    let out = bot.slash("convert").option("degrees", 2.5).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("2.5 Celsius"));
+    let out = bot
+        .slash("convert")
+        .option("degrees", 2.5)
+        .option("unit", "x")
+        .send()
+        .await;
+    assert!(
+        out.reply()
+            .unwrap()
+            .content()
+            .unwrap()
+            .starts_with("Something went wrong")
+    );
+}

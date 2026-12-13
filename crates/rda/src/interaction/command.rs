@@ -157,14 +157,26 @@ impl SlashOption for bool {
 
 macro_rules! narrow_integer {
     ($($type:ty),* $(,)?) => {$(
-        /// Read as `i64` and checked to fit; give the option a matching
-        /// range so Discord rejects other values up front.
+        /// Read as `i64` and checked to fit.
         impl SlashOption for $type {
             const KIND: OptionKind = OptionKind::Integer;
 
             fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError> {
                 let number = i64::from_value(value)?;
                 <$type>::try_from(number).map_err(|_| wrong("is out of range"))
+            }
+
+            /// Limited to the type's range, so Discord rejects other
+            /// values before the bot sees them.
+            fn option(name: &str, description: &str) -> CommandOption {
+                // discord: developers/interactions/application-commands.mdx,
+                // INTEGER options take values between -2^53 and 2^53.
+                const LIMIT: f64 = 9_007_199_254_740_992.0;
+                #[allow(clippy::cast_precision_loss, reason = "only u64 loses precision, and it is clamped to Discord's range")]
+                let range = ((<$type>::MIN as f64).max(-LIMIT), (<$type>::MAX as f64).min(LIMIT));
+                CommandOption::new(OptionKind::Integer, name, description)
+                    .required()
+                    .value_range(Some(range.0), Some(range.1))
             }
         }
     )*};
@@ -203,6 +215,11 @@ id_option! {
 impl<T: SlashOption> SlashOption for Option<T> {
     const KIND: OptionKind = T::KIND;
     const REQUIRED: bool = false;
+
+    /// `T`'s definition (choices, ranges and all), made optional.
+    fn option(name: &str, description: &str) -> CommandOption {
+        T::option(name, description).optional()
+    }
 
     fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError> {
         match value {

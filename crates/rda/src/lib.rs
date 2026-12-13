@@ -65,16 +65,43 @@ pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use rda_macros::command;
 
+/// Makes a fieldless enum a slash command option with one predefined
+/// choice per variant.
+///
+/// ```
+/// #[derive(rda::Choice, Debug, PartialEq)]
+/// enum Unit {
+///     Celsius,
+///     #[choice(name = "°F")]
+///     Fahrenheit,
+/// }
+///
+/// assert_eq!(Unit::Fahrenheit.choice_name(), "°F");
+/// ```
+///
+/// The user sees each variant's name (or `#[choice(name = "..")]`); the
+/// value Discord sends back is the variant name in snake_case (or
+/// `#[choice(value = "..")]`). Values are stable strings, not positions, so
+/// adding or reordering variants keeps registered choices meaning the same;
+/// renaming a variant changes its value unless `value` pins it. At most 25
+/// variants (use autocomplete for more); names and values are 1-100
+/// characters and values must be unique, all checked at compile time.
+/// `Option<Unit>` makes the option optional. The derive also adds
+/// `choice_name()`, the name shown for a value.
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub use rda_macros::Choice;
+
 /// Items the macros' generated code refers to. Not a public API.
 #[doc(hidden)]
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod __private {
     pub use rda_base::rt::BoxFuture;
-    pub use rda_model::command::{CommandSpec, OptionKind};
+    pub use rda_model::command::{ChoiceValue, CommandOption, CommandSpec, OptionKind};
     pub use rda_model::interaction::InteractionContextType;
+    pub use rda_model::raw::RawValue;
 
     pub use crate::interaction::Interaction;
-    pub use crate::interaction::command::{Command, Options, SlashOption};
+    pub use crate::interaction::command::{Command, OptionError, Options, SlashOption};
     pub use crate::{Error, Result};
 }
 #[cfg(not(any(
