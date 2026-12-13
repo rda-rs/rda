@@ -11,6 +11,49 @@
 //! A View closes after five minutes without clicks (the time restarts on
 //! every click). Views do not survive a restart: a click on a View that is
 //! gone gets an ephemeral "expired" answer.
+//!
+//! Every interaction worker, and so every [`Client`](crate::client::Client),
+//! has a View store. Open a View from a handler with
+//! [`Ctx::reply_view`](super::ctx::Ctx::reply_view):
+//!
+//! ```no_run
+//! use rda::interaction::Interaction;
+//! use rda::interaction::view::{Ui, View};
+//! use rda::prelude::*;
+//! use rda_base::rt::BoxFuture;
+//!
+//! struct Counter {
+//!     count: i64,
+//! }
+//!
+//! impl View for Counter {
+//!     fn render(&self, ui: &mut Ui) {
+//!         ui.content(format!("Count: **{}**", self.count));
+//!         ui.buttons([("+1", "inc"), ("-1", "dec")]);
+//!     }
+//!
+//!     fn on_action<'a>(
+//!         &'a mut self,
+//!         action: &'a str,
+//!         _interaction: &'a Interaction,
+//!     ) -> BoxFuture<'a, ()> {
+//!         match action {
+//!             "inc" => self.count += 1,
+//!             "dec" => self.count -= 1,
+//!             _ => {}
+//!         }
+//!         // Nothing sent: the message is updated to the new render.
+//!         Box::pin(async {})
+//!     }
+//! }
+//!
+//! /// A counter with buttons
+//! #[command]
+//! async fn counter(ctx: Ctx) -> Result {
+//!     ctx.reply_view(Counter { count: 0 }).await?;
+//!     Ok(())
+//! }
+//! ```
 
 use std::collections::HashMap;
 use std::fmt;
@@ -26,6 +69,7 @@ use rda_model::id::UserId;
 use rda_rt::tokio::TaskTracker;
 
 use super::Interaction;
+use super::ctx::States;
 
 /// The prefix of the custom IDs of View components.
 pub const VIEW_PREFIX: &str = "v:";
@@ -99,6 +143,9 @@ impl Ui {
 struct Slot {
     view: tokio::sync::Mutex<Box<dyn View>>,
     owner: Option<UserId>,
+    /// The shared values of the handler that opened the View, for its
+    /// actions; `None` when opened outside a handler.
+    states: Option<States>,
     /// Nanoseconds of the `Mono` deadline, moved forward on every click.
     deadline: AtomicU64,
 }
@@ -153,13 +200,29 @@ impl Views {
 
     /// Opens `view`, owned by `owner` if given (others' clicks are turned
     /// away), and returns its first render: send it as a reply.
+    ///
+    /// Actions of a View opened here see no shared values
+    /// ([`Interaction::state`] fails); open it with
+    /// [`Ctx::open_view`](super::ctx::Ctx::open_view) for that.
     pub fn open(&self, view: impl View, owner: Option<UserId>) -> Reply {
+        self.open_with_states(view, owner, None)
+    }
+
+    /// [`open`](Self::open), with the shared values the View's actions
+    /// see.
+    pub(crate) fn open_with_states(
+        &self,
+        view: impl View,
+        owner: Option<UserId>,
+        states: Option<States>,
+    ) -> Reply {
         let id = self.inner.next.fetch_add(1, Ordering::Relaxed);
         let reply = render(&view, id);
         let deadline = self.inner.clock.mono().saturating_add(self.inner.timeout);
         let slot = Arc::new(Slot {
             view: tokio::sync::Mutex::new(Box::new(view)),
             owner,
+            states,
             deadline: AtomicU64::new(deadline.as_nanos()),
         });
         self.slots().insert(id, Arc::clone(&slot));
@@ -176,7 +239,7 @@ impl Views {
     /// action, and updates the message to the new render if the action
     /// sent nothing. A click on a closed View gets an ephemeral "expired"
     /// answer.
-    pub async fn dispatch(&self, interaction: Interaction) {
+    pub async fn dispatch(&self, mut interaction: Interaction) {
         let Some((id, action)) = interaction
             .core
             .custom_id
@@ -199,6 +262,9 @@ impl Views {
                 .reply(Reply::new().content(NOT_YOURS).ephemeral())
                 .await;
             return;
+        }
+        if let Some(states) = &slot.states {
+            interaction.states = states.clone();
         }
         let deadline = self.inner.clock.mono().saturating_add(self.inner.timeout);
         slot.deadline.store(deadline.as_nanos(), Ordering::Relaxed);

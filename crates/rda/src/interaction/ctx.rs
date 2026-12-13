@@ -240,6 +240,151 @@ impl Ctx {
         crate::event::collect(&self.interaction.states, filter)
     }
 
+    /// Waits for the next click (or select choice) on `source`: a sent
+    /// [`Message`] or its ID (any component on it), or a custom ID (that
+    /// component on any message); see
+    /// [`ComponentSource`](super::collect::ComponentSource). `.await` gives
+    /// the click as a [`ComponentCtx`](super::component::ComponentCtx) to
+    /// answer, or `None` when the time ran out (five minutes unless set
+    /// with [`timeout`](super::collect::WaitForComponent::timeout)) or the
+    /// client shut down.
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Rolls a die until you stop
+    /// #[command]
+    /// async fn roll(ctx: Ctx) -> Result {
+    ///     let again = Component::row([Button::primary("Again", "roll-again")]);
+    ///     let sent = ctx
+    ///         .reply(Reply::new().content("You rolled a 4.").component(again))
+    ///         .await?
+    ///         .ok_or_else(|| Error::internal("Discord returned no message"))?;
+    ///     // Only the user who ran the command; others' clicks go on to
+    ///     // the handlers.
+    ///     if let Some(click) = ctx
+    ///         .wait_for_component(&sent)
+    ///         .only_invoker()
+    ///         .timeout(secs(30))
+    ///         .await?
+    ///     {
+    ///         click.update(Reply::new().content("You rolled a 2.")).await?;
+    ///     }
+    ///     Ok(())
+    /// }
+    /// ```
+    ///
+    /// The wait starts when this is called, not at `.await`, so a click
+    /// between the call and the `.await` is not missed; waiting by custom
+    /// ID can start before the message is sent. A click the wait takes
+    /// does not reach any `#[component]` handler. Without a user filter
+    /// ([`only_invoker`](super::collect::WaitForComponent::only_invoker) or
+    /// [`user`](super::collect::WaitForComponent::user)) anyone's click
+    /// counts. The wait counts against the invoking user's limit of open
+    /// waits (16 by default).
+    ///
+    /// Errors (outside a gateway client, too many open waits) surface at
+    /// the `.await`.
+    pub fn wait_for_component(
+        &self,
+        source: impl Into<super::collect::ComponentSource>,
+    ) -> super::collect::WaitForComponent {
+        super::collect::WaitForComponent::new(self, source.into())
+    }
+
+    /// Collects clicks (and select choices) on `source` until a limit is
+    /// reached: [`max`](super::collect::CollectComponents::max) clicks,
+    /// the [`timeout`](super::collect::CollectComponents::timeout)
+    /// (default five minutes), an
+    /// [`idle`](super::collect::CollectComponents::idle) gap, or the
+    /// client's shutdown. Like [`wait_for_component`](Self::wait_for_component)
+    /// it starts at the call, takes clicks before the handlers do and
+    /// accepts the same filters.
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Counts clicks for a minute
+    /// #[command]
+    /// async fn clicker(ctx: Ctx) -> Result {
+    ///     let button = Component::row([Button::primary("Click", "clicker-click")]);
+    ///     ctx.reply(Reply::new().content("Clicks: 0").component(button))
+    ///         .await?;
+    ///     let mut clicks = ctx
+    ///         .collect_components("clicker-click")
+    ///         .timeout(mins(1))
+    ///         .max(100)
+    ///         .stream()?;
+    ///     let mut count = 0;
+    ///     while let Some(click) = clicks.next().await {
+    ///         count += 1;
+    ///         click.update(Reply::new().content(format!("Clicks: {count}")))
+    ///             .await?;
+    ///     }
+    ///     Ok(())
+    /// }
+    /// ```
+    ///
+    /// Errors (outside a gateway client, too many open waits) surface at
+    /// the `.await` or at [`stream`](super::collect::CollectComponents::stream).
+    pub fn collect_components(
+        &self,
+        source: impl Into<super::collect::ComponentSource>,
+    ) -> super::collect::CollectComponents {
+        super::collect::CollectComponents::new(self, source.into())
+    }
+
+    /// The client's open in-memory Views, for opening a View with options
+    /// [`reply_view`](Self::reply_view) does not cover, such as one
+    /// anyone may click: `ctx.views()?.open(view, None)`.
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when the interaction did not come through an
+    /// interaction worker (every [`Client`](crate::client::Client) has
+    /// one).
+    pub fn views(&self) -> Result<super::view::Views> {
+        self.interaction.views.clone().ok_or_else(|| {
+            Error::internal(
+                "Views need the interaction worker's View store; run the bot with `Client`",
+            )
+        })
+    }
+
+    /// Opens `view`, owned by the invoking user (others' clicks get an
+    /// ephemeral "This menu isn't yours."), and returns its first render
+    /// to send: change it before sending, for example to make it
+    /// ephemeral with `.ephemeral()`, then pass it to
+    /// [`reply`](Self::reply) or a component's `update`. The View's
+    /// actions see the same shared values as this handler.
+    ///
+    /// The View closes after five minutes without clicks, and with the
+    /// process; a View whose render is never sent closes the same way.
+    ///
+    /// # Errors
+    ///
+    /// As for [`views`](Self::views).
+    pub fn open_view(&self, view: impl super::view::View) -> Result<Reply> {
+        let views = self.views()?;
+        Ok(views.open_with_states(
+            view,
+            Some(self.user_id),
+            Some(self.interaction.states.clone()),
+        ))
+    }
+
+    /// Opens `view` as with [`open_view`](Self::open_view) and answers
+    /// with its first render. Clicks on its components run the View's
+    /// actions, one at a time, and update the message to the new render.
+    ///
+    /// # Errors
+    ///
+    /// As for [`views`](Self::views) and [`reply`](Self::reply).
+    pub async fn reply_view(&self, view: impl super::view::View) -> Result<Option<Message>> {
+        let reply = self.open_view(view)?;
+        self.reply(reply).await
+    }
+
     /// Records a use against `cooldown`, keyed by this interaction's user,
     /// server and channel as the cooldown's scope says.
     ///
