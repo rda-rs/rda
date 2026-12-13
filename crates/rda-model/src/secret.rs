@@ -188,6 +188,101 @@ impl fmt::Display for InvalidToken {
 
 impl std::error::Error for InvalidToken {}
 
+/// The variables [`Token::from_env`] reads, in order. A `_FILE` variable
+/// names a file holding the token (for container secrets).
+pub const TOKEN_VARIABLES: [&str; 3] = ["RDA_TOKEN", "RDA_TOKEN_FILE", "DISCORD_TOKEN"];
+
+impl Token {
+    /// Reads the token from the environment: `RDA_TOKEN`, then the file
+    /// named by `RDA_TOKEN_FILE`, then `DISCORD_TOKEN`; the first one set
+    /// wins. The value is trimmed and validated as in [`Token::new`].
+    ///
+    /// # Errors
+    ///
+    /// A [`TokenFromEnvError`] when none is set, the file cannot be read,
+    /// or the value is not a valid token. Its message names the variable,
+    /// never the value.
+    pub fn from_env() -> Result<Self, TokenFromEnvError> {
+        Self::from_lookup(
+            &TOKEN_VARIABLES,
+            |name| std::env::var(name).ok(),
+            |path| std::fs::read_to_string(path),
+        )
+    }
+
+    /// Reads the token from the environment variable `name` (or, if `name`
+    /// ends in `_FILE`, from the file it names).
+    ///
+    /// # Errors
+    ///
+    /// As for [`from_env`](Self::from_env).
+    pub fn from_env_var(name: &str) -> Result<Self, TokenFromEnvError> {
+        Self::from_lookup(
+            &[name],
+            |name| std::env::var(name).ok(),
+            |path| std::fs::read_to_string(path),
+        )
+    }
+
+    fn from_lookup(
+        names: &[&str],
+        lookup: impl Fn(&str) -> Option<String>,
+        read: impl Fn(&str) -> std::io::Result<String>,
+    ) -> Result<Self, TokenFromEnvError> {
+        for name in names {
+            let Some(value) = lookup(name).filter(|value| !value.trim().is_empty()) else {
+                continue;
+            };
+            let variable = (*name).to_owned();
+            let text = if name.ends_with("_FILE") {
+                read(value.trim()).map_err(|error| TokenFromEnvError {
+                    problem: Problem::File(variable.clone(), error.to_string()),
+                })?
+            } else {
+                value
+            };
+            return Self::new(&text).map_err(|error| TokenFromEnvError {
+                problem: Problem::Invalid(variable, error),
+            });
+        }
+        Err(TokenFromEnvError {
+            problem: Problem::Missing(names.iter().map(|name| (*name).to_owned()).collect()),
+        })
+    }
+}
+
+/// The error returned by [`Token::from_env`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TokenFromEnvError {
+    problem: Problem,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Problem {
+    Missing(Vec<String>),
+    File(String, String),
+    Invalid(String, InvalidToken),
+}
+
+impl fmt::Display for TokenFromEnvError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.problem {
+            Problem::Missing(names) => write!(
+                f,
+                "no bot token found: set {} (for example in your shell or service \
+                 configuration) to the token from the Bot page of the Discord Developer Portal",
+                names.join(" or ")
+            ),
+            Problem::File(name, error) => {
+                write!(f, "cannot read the token file named by {name}: {error}")
+            }
+            Problem::Invalid(name, error) => write!(f, "{name}: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for TokenFromEnvError {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,6 +292,35 @@ mod tests {
         assert_eq!(Token::new("abc.def").unwrap().expose_secret(), "abc.def");
         assert_eq!(Token::new("bOt   abc").unwrap().expose_secret(), "abc");
         assert_eq!(Token::new("\tabc\r\n").unwrap().expose_secret(), "abc");
+        let lookup = |name: &str| match name {
+            "RDA_TOKEN_FILE" => Some("/run/secrets/token".to_owned()),
+            "DISCORD_TOKEN" => Some("ignored.token".to_owned()),
+            _ => None,
+        };
+        let token =
+            Token::from_lookup(&TOKEN_VARIABLES, lookup, |_| Ok("file.token\n".into())).unwrap();
+        assert_eq!(
+            token.expose_secret(),
+            "file.token",
+            "the first set variable wins"
+        );
+        let missing = Token::from_lookup(&TOKEN_VARIABLES, |_| None, |_| Ok(String::new()));
+        assert!(
+            missing
+                .unwrap_err()
+                .to_string()
+                .contains("RDA_TOKEN or RDA_TOKEN_FILE")
+        );
+        let invalid = Token::from_lookup(
+            &["RDA_TOKEN"],
+            |_| Some("a b".into()),
+            |_| Ok(String::new()),
+        );
+        let message = invalid.unwrap_err().to_string();
+        assert!(
+            message.starts_with("RDA_TOKEN: ") && !message.contains("a b"),
+            "{message}"
+        );
         // A token that merely starts with "Bot" but has no space keeps it.
         assert_eq!(Token::new("Botabc").unwrap().expose_secret(), "Botabc");
     }

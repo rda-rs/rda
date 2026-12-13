@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-model`: `Token::from_env()` reads the bot token from `RDA_TOKEN`,
+  the file named by `RDA_TOKEN_FILE`, or `DISCORD_TOKEN` (first set
+  wins); `Token::from_env_var(name)` for another variable. Errors name
+  the variable, never the value.
+
 - `rda`: `Client` and `ClientBuilder` (`rda::client`):
   `Client::builder(token).commands((ping, roll)).components((vote,))
   .modals((feedback_sent,)).state(db).dev_guild(guild).run().await`.
