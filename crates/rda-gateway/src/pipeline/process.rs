@@ -22,6 +22,7 @@ use tokio::sync::mpsc;
 use crate::dispatch::{
     Dispatch, Envelope, EventParseError, Lifecycle, Overflow, Payload, RawDispatch,
 };
+use crate::pipeline::quarantine::{QuarantineLog, QuarantineRecord};
 use crate::pipeline::watermark::SeqToken;
 use crate::shard::peek::peek;
 use crate::shard::task::ShardEvent;
@@ -31,6 +32,10 @@ const RETRY_AFTER_OVERFLOW: Duration = Duration::from_millis(10);
 
 /// How often an idle processing task looks for queued cache commands.
 const COMMAND_TICK: Duration = Duration::from_millis(250);
+
+/// A test hook run on each payload before the stages.
+#[cfg(test)]
+type Probe = dyn Fn(&Payload) + Send + Sync;
 
 /// What the processing task does with each event before handing it to the
 /// dispatcher.
@@ -44,6 +49,10 @@ const COMMAND_TICK: Duration = Duration::from_millis(250);
 pub struct Stages {
     #[cfg(feature = "cache")]
     cache: Option<Arc<rda_cache::Cache>>,
+    quarantine: Arc<QuarantineLog>,
+    /// Test hook: runs before the other stages.
+    #[cfg(test)]
+    probe: Option<Arc<Probe>>,
 }
 
 impl std::fmt::Debug for Stages {
@@ -51,6 +60,7 @@ impl std::fmt::Debug for Stages {
         let mut debug = f.debug_struct("Stages");
         #[cfg(feature = "cache")]
         debug.field("cache", &self.cache.is_some());
+        debug.field("quarantine", &self.quarantine);
         debug.finish()
     }
 }
@@ -71,15 +81,30 @@ impl Stages {
     ///
     /// The task also executes the shard's queued
     /// [cache commands](rda_cache::Cache::submit) between events, and every
-    /// 250 ms while no events arrive. If applying an event panics (a bug), the panic is
-    /// caught, the event's guild is marked
-    /// [`Suspect`](rda_cache::GuildCacheState::Suspect) because its data
-    /// may be torn, and the event is still dispatched.
+    /// 250 ms while no events arrive. If applying an event panics (a bug), the event's guild
+    /// is marked [`Suspect`](rda_cache::GuildCacheState::Suspect) because
+    /// its data may be torn, and the event is processed once more; a second
+    /// panic [quarantines](crate::pipeline::quarantine) it.
     #[cfg(feature = "cache")]
     #[must_use]
     pub fn cache(mut self, cache: Arc<rda_cache::Cache>) -> Self {
         self.cache = Some(cache);
         self
+    }
+
+    /// Records [quarantined](crate::pipeline::quarantine) events in `log`
+    /// instead of a log of this `Stages` alone. Give every shard's stages the
+    /// same log to see all poison events in one place.
+    #[must_use]
+    pub fn quarantine_log(mut self, log: Arc<QuarantineLog>) -> Self {
+        self.quarantine = log;
+        self
+    }
+
+    /// The log [quarantined](crate::pipeline::quarantine) events are
+    /// recorded in.
+    pub fn quarantined(&self) -> &Arc<QuarantineLog> {
+        &self.quarantine
     }
 
     /// Runs the queued cache commands of `shard`; returns how many ran.
@@ -95,6 +120,10 @@ impl Stages {
     /// Runs `payload`, whose sequence token is `seq`, through the stages;
     /// returns what to dispatch.
     fn run(&self, payload: Payload, seq: Option<&SeqToken>) -> Payload {
+        #[cfg(test)]
+        if let Some(probe) = &self.probe {
+            probe(&payload);
+        }
         #[cfg(feature = "cache")]
         if let (Some(cache), Payload::Event(event)) = (&self.cache, &payload) {
             // A guild's applied position makes a repeated event a no-op.
@@ -108,10 +137,12 @@ impl Stages {
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(apply)) {
                 Ok(Some(replacement)) => return Payload::Cache(replacement),
                 Ok(None) => {}
-                Err(_) => {
+                Err(panic) => {
+                    // The guild's data may be torn whatever happens next.
                     if let Some(guild) = event.guild_id() {
                         cache.mark_suspect(guild);
                     }
+                    std::panic::resume_unwind(panic);
                 }
             }
         }
@@ -180,7 +211,7 @@ fn envelope(shard: u32, stages: &Stages, clock: &dyn Clock, event: ShardEvent) -
             seq,
             received_at,
         } => {
-            let payload = stages.run(parse(frame), seq.as_ref());
+            let payload = process(shard, stages, frame, seq.as_ref());
             Envelope {
                 shard,
                 seq: seq.as_ref().map(|token| token.seq()),
@@ -205,6 +236,31 @@ fn envelope(shard: u32, stages: &Stages, clock: &dyn Clock, event: ShardEvent) -
             charge: None,
         },
     }
+}
+
+/// Parses `frame` and runs it through `stages` behind a panic boundary,
+/// trying once more after a panic; after a second panic the event is
+/// quarantined and a [`Lifecycle::Quarantined`] notice is returned instead.
+fn process(shard: u32, stages: &Stages, frame: Bytes, seq: Option<&SeqToken>) -> Payload {
+    // The stages hold no state a panic could leave half-written except the
+    // cache, which marks the guild Suspect before the panic leaves it.
+    let attempt = || stages.run(parse(frame.clone()), seq);
+    for _ in 0..2 {
+        if let Ok(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(attempt)) {
+            return payload;
+        }
+    }
+    let kind = peek(&frame).ok().and_then(|envelope| {
+        let name = envelope.event_name(&frame)?;
+        EventKind::from_name(std::str::from_utf8(name).ok()?)
+    });
+    let record = QuarantineRecord {
+        shard,
+        position: seq.map(|token| (token.epoch(), token.seq())),
+        kind,
+    };
+    stages.quarantine.push(record);
+    Payload::Lifecycle(Lifecycle::Quarantined(record))
 }
 
 /// Parses a dispatch frame: a known event into its type, an unknown one
@@ -280,6 +336,49 @@ mod tests {
             broken,
             Payload::ParseError(error) if error.kind == EventKind::GuildDelete
         ));
+    }
+
+    #[test]
+    fn an_event_that_panics_twice_is_quarantined_and_once_is_retried() {
+        let mut watermark = Watermark::new(64);
+        let frame = Bytes::from_static(br#"{"op":0,"s":7,"t":"GUILD_DELETE","d":{"id":"1"}}"#);
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let stages = |fail_times: usize| {
+            let attempts = Arc::clone(&attempts);
+            Stages {
+                probe: Some(Arc::new(move |_: &Payload| {
+                    if attempts.fetch_add(1, Ordering::SeqCst) < fail_times {
+                        panic!("poison");
+                    }
+                })),
+                ..Stages::new()
+            }
+        };
+
+        let token = watermark.issue(7, Mono::ZERO);
+        let flaky = stages(1);
+        let payload = process(0, &flaky, frame.clone(), token.as_ref());
+        assert!(matches!(
+            payload,
+            Payload::Event(DispatchEvent::GuildDelete(_))
+        ));
+        assert_eq!(flaky.quarantined().total(), 0);
+
+        attempts.store(0, Ordering::SeqCst);
+        let poison = stages(usize::MAX);
+        let payload = process(3, &poison, frame, token.as_ref());
+        assert_eq!(attempts.load(Ordering::SeqCst), 2, "tried twice, not more");
+        let epoch = token.as_ref().unwrap().epoch();
+        let expected = QuarantineRecord {
+            shard: 3,
+            position: Some((epoch, 7)),
+            kind: Some(EventKind::GuildDelete),
+        };
+        assert!(matches!(
+            payload,
+            Payload::Lifecycle(Lifecycle::Quarantined(record)) if record == expected
+        ));
+        assert_eq!(poison.quarantined().records(), [expected]);
     }
 
     /// Takes at most `room` events at a time, recording sequence numbers.

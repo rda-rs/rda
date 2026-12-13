@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-gateway`: poison event quarantine. The processing task retries an
+  event whose processing panicked once; after a second panic the event is
+  recorded in a `QuarantineLog` (IDs only) and replaced by a
+  `Lifecycle::Quarantined` notice, so the shard keeps running and the
+  watermark moves past it. `Stages::{quarantine_log, quarantined}`.
+
 - `rda`: `ExecutorStats::slow_handlers` counts handlers that held their key
   longer than `executor::SLOW_HANDLER` (3 s), so slow work that should move
   into its own task shows up.

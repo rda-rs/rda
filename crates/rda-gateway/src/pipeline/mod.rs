@@ -3,4 +3,5 @@
 
 pub mod budget;
 pub mod process;
+pub mod quarantine;
 pub mod watermark;

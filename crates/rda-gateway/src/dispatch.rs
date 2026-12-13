@@ -54,6 +54,10 @@ pub enum Lifecycle {
         /// Whether the shard will reconnect.
         will_reconnect: bool,
     },
+    /// Processing an event panicked twice, so it was not dispatched; this
+    /// notice takes its place and its sequence number. See
+    /// [`quarantine`](crate::pipeline::quarantine).
+    Quarantined(crate::pipeline::quarantine::QuarantineRecord),
 }
 
 /// What an [`Envelope`] carries.
