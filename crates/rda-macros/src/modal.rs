@@ -190,7 +190,8 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
     }
 
     let private = quote!(#krate::__private);
-    let fields = inputs.iter().map(|item| {
+    // `prefill`: whether the input starts with the field's value in `self`.
+    let field_tokens = |item: &Input, prefill: bool| {
         let id = item.ident.to_string();
         let constructor = if item.paragraph {
             quote!(paragraph)
@@ -215,13 +216,30 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
         if item.optional {
             input = quote!(#input.optional());
         }
+        if prefill {
+            let name = &item.ident;
+            let value = if item.optional {
+                quote!(self.#name.as_deref())
+            } else {
+                quote!(::core::option::Option::Some(self.#name.as_str()))
+            };
+            input = quote! {{
+                let input = #input;
+                match #value.filter(|value| !value.is_empty()) {
+                    ::core::option::Option::Some(value) => input.value(value.to_owned()),
+                    ::core::option::Option::None => input,
+                }
+            }};
+        }
         let label = &item.label;
         let mut field = quote!(#private::Label::new(#label, #input));
         if let Some(description) = &item.description {
             field = quote!(#field.description(#description));
         }
         quote!(.field(#field))
-    });
+    };
+    let fields = inputs.iter().map(|item| field_tokens(item, false));
+    let prefilled = inputs.iter().map(|item| field_tokens(item, true));
     let reads = inputs.iter().map(|item| {
         let field = &item.ident;
         let id = field.to_string();
@@ -236,6 +254,10 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
         impl #private::Modal for #ident {
             fn form(custom_id: #private::ComponentId) -> #private::ModalForm {
                 #private::ModalForm::new(custom_id, #title) #(#fields)*
+            }
+
+            fn prefilled(&self, custom_id: #private::ComponentId) -> #private::ModalForm {
+                #private::ModalForm::new(custom_id, #title) #(#prefilled)*
             }
 
             fn read(

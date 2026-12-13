@@ -56,6 +56,14 @@ pub trait Modal: Sized {
     /// `#[rda::modal]` handler's generated `id(..)`).
     fn form(custom_id: ComponentId) -> Form;
 
+    /// The form with each input filled in from `self` (empty values left
+    /// empty), for editing something the user entered before. The default
+    /// is the empty [`form`](Self::form); `#[derive(Modal)]` fills it in.
+    fn prefilled(&self, custom_id: ComponentId) -> Form {
+        let _ = self;
+        Self::form(custom_id)
+    }
+
     /// Reads a submission of this form.
     ///
     /// # Errors
@@ -182,7 +190,7 @@ impl Ctx {
         ModalRequest {
             ctx: self,
             timeout: DEFAULT_MODAL_TIMEOUT,
-            form: std::marker::PhantomData,
+            prefill: None,
         }
     }
 }
@@ -192,13 +200,19 @@ impl Ctx {
 pub struct ModalRequest<'a, M> {
     ctx: &'a Ctx,
     timeout: Duration,
-    form: std::marker::PhantomData<fn() -> M>,
+    prefill: Option<M>,
 }
 
 impl<M> ModalRequest<'_, M> {
     /// How long to wait for the submission, at most 15 minutes.
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout.min(MAX_MODAL_TIMEOUT);
+        self
+    }
+
+    /// Opens the form filled in with `values` (see [`Modal::prefilled`]).
+    pub fn prefill(mut self, values: M) -> Self {
+        self.prefill = Some(values);
         self
     }
 }
@@ -234,9 +248,12 @@ impl<'a, M: Modal + Send + 'a> IntoFuture for ModalRequest<'a, M> {
                 self.ctx.user_id(),
                 self.timeout,
             )?;
-            self.ctx
-                .show_modal(M::form(ComponentId::new(custom_id)))
-                .await?;
+            let id = ComponentId::new(custom_id);
+            let form = match &self.prefill {
+                Some(values) => values.prefilled(id),
+                None => M::form(id),
+            };
+            self.ctx.show_modal(form).await?;
             let submitted = subscription
                 .next()
                 .await

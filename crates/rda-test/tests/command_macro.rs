@@ -893,3 +893,35 @@ async fn a_full_concurrency_limit_rejects_the_second_use() {
         .any(|call| String::from_utf8_lossy(&call.body).contains("Finished"));
     assert!(finished, "the first use ran to the end");
 }
+
+/// Edits a bug report
+#[rda::command(name = "edit-report")]
+async fn edit_report(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    let previous = Feedback {
+        subject: "Crash on start".into(),
+        details: None,
+    };
+    let (form, ctx) = ctx
+        .modal::<Feedback>()
+        .prefill(previous)
+        .timeout(rda_base::time::mins(1))
+        .await?;
+    ctx.reply(format!("Now “{}”", form.subject)).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_modal_can_open_filled_in() {
+    let bot = TestBot::new(|router| router.register(edit_report));
+    // Nobody submits: only the opened form matters here.
+    let out = bot.slash("edit-report").send().await;
+    let form = &out.responses()[0].body["data"];
+    let inputs: Vec<_> = form["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|label| label["component"].clone())
+        .collect();
+    assert_eq!(inputs[0]["value"], "Crash on start");
+    assert!(inputs[1].get("value").is_none(), "empty values stay empty");
+}
