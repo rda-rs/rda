@@ -12,9 +12,13 @@ categories = ["api-bindings"]
 publish = false
 
 [features]
-default = ["gateway", "cache"]
+default = ["gateway", "cache", "compress-zlib"]
 cache = ["dep:rda-cache", "rda-gateway?/cache"]
 gateway = ["dep:rda-gateway", "dep:tokio"]
+# zlib-stream gateway compression (pure Rust); needs `gateway` to matter.
+compress-zlib = ["rda-gateway?/compress-zlib"]
+# zstd-stream gateway compression (compiles the C zstd library).
+compress-zstd = ["rda-gateway?/compress-zstd"]
 test-util = ["rda-rt/test-util"]
 
 [dependencies]

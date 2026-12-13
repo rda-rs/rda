@@ -66,8 +66,9 @@ pub mod prelude {
     pub use crate::interaction::modal::{Modal, ModalCtx};
     // The derive; the trait of the same name comes from `interaction::modal`.
     pub use crate::Modal;
+    pub use crate::interaction::component::Selected;
     pub use crate::{Args, Choice, command, component, group, modal};
-    pub use crate::{Error, OrUser, Result, ResultExt};
+    pub use crate::{Error, OrUser, Result, ResultExt, bail, ensure};
 
     #[cfg(feature = "cache")]
     pub use crate::cache::Cache;

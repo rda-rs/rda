@@ -44,6 +44,8 @@ Fields Discord adds later do not break parsing.
 |---|---|---|
 | `gateway` | yes | The gateway `Client`, event handlers, commands, components, modals and the prelude (native targets). |
 | `cache` | yes | The in-memory cache (`rda::cache`, `Arc<Cache>` parameters, old values on update events). |
+| `compress-zlib` | yes | zlib-stream compression of gateway traffic (pure Rust). |
+| `compress-zstd` | no | zstd-stream compression of gateway traffic; compiles the C zstd library. |
 | `test-util` | no | Test helpers such as a controllable clock. Never enable it in production builds. |
 
 Features are additive: enabling one never removes or changes anything
@@ -51,8 +53,7 @@ another provides. With `default-features = false`, `rda` still gives you
 the data model (`rda::model`), the builders (`rda::builders`) and the
 error types.
 
-Lower-level crates have their own features, for example `compress-zlib`
-and `compress-zstd` (gateway transport compression) on `rda-gateway`, and
+Lower-level crates have their own features, for example
 `json-simd`, `json-sonic` and `retain-unknown` on `rda-model`. See each
 crate's documentation.
 

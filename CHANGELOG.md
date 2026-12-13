@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda` features `compress-zlib` (default) and `compress-zstd`: gateway
+  traffic is now compressed by default when using `rda`.
+- The prelude now includes `bail!`, `ensure!` and `Selected`.
+
 - Middleware: `ClientBuilder::middleware` / `Router::middleware` take code
   that runs around every gateway event (`middleware::event`), slash or
   context-menu command (`middleware::command`), routed component click
