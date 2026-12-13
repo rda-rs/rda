@@ -6,6 +6,7 @@
 //! talk to a mock Discord, and how a recording or dry-run layer is added.
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -46,10 +47,15 @@ pub enum TransportErrorKind {
 /// A failure to exchange a request and response.
 ///
 /// Its message never contains the request URL.
-#[derive(Debug)]
+///
+/// Cloning is cheap: the underlying error is shared, not copied. This lets
+/// the client hand the same failure to every caller of a coalesced `GET`.
+#[derive(Clone, Debug)]
 pub struct TransportError {
     kind: TransportErrorKind,
-    source: Option<Box<dyn std::error::Error + Send + Sync>>,
+    // Shared rather than boxed so the error can be cloned without requiring
+    // the source to be `Clone`.
+    source: Option<Arc<dyn std::error::Error + Send + Sync>>,
 }
 
 impl TransportError {
@@ -58,7 +64,10 @@ impl TransportError {
         kind: TransportErrorKind,
         source: Option<Box<dyn std::error::Error + Send + Sync>>,
     ) -> Self {
-        Self { kind, source }
+        Self {
+            kind,
+            source: source.map(Arc::from),
+        }
     }
 
     /// What went wrong.
