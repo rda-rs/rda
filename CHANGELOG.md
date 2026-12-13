@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Contributor documents: a Contributor License Agreement (accepted by opening
+  a pull request and confirmed with a checkbox, checked in CI), an entity
+  CLA, governance, trademark and code of conduct policies, and a pull request
+  template. Community documents now live in `.github/`.
+
 - Release tooling: `cargo xtask publish-check` verifies offline that the
   published crates are ready for crates.io (metadata, lockstep pins,
   published-only dependencies) and prints the publish order; CI runs a

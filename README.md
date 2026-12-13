@@ -78,12 +78,12 @@ crates: [docs/guide/compatibility.md](docs/guide/compatibility.md).
 
 ## Security
 
-To report a vulnerability, see [SECURITY.md](SECURITY.md). Please don't use
+To report a vulnerability, see [SECURITY.md](.github/SECURITY.md). Please don't use
 public issues for security problems.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 ## License
 
@@ -94,8 +94,12 @@ Licensed under either of
 
 at your option.
 
-Unless you explicitly state otherwise, any contribution intentionally submitted
-for inclusion in the work by you, as defined in the Apache-2.0 license, shall be
-dual licensed as above, without any additional terms or conditions.
+RDA will always be available under an open source license approved by the
+Open Source Initiative. Contributions are accepted under the
+[Contributor License Agreement](.github/CLA.md); see [CONTRIBUTING.md](.github/CONTRIBUTING.md)
+for what it means and why it exists. The project's governance is described in
+[GOVERNANCE.md](.github/GOVERNANCE.md), the use of the RDA name in
+[TRADEMARKS.md](.github/TRADEMARKS.md), and the code of conduct in
+[CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md).
 
 RDA is not affiliated with or endorsed by Discord Inc.

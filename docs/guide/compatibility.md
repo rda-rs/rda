@@ -61,6 +61,6 @@ crate's documentation.
 
 RDA follows semantic versioning. Before 1.0, a minor release (0.x) may
 contain breaking changes, and only the latest release gets fixes; see
-[SECURITY.md](../../SECURITY.md). The crates of one release are published
+[SECURITY.md](../../.github/SECURITY.md). The crates of one release are published
 together and pin each other's exact versions, so always upgrade them
 together (depending only on `rda` does this for you).

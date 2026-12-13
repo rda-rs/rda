@@ -1,0 +1,46 @@
+# Checks that the author of a pull request has confirmed the Contributor
+# License Agreement (.github/CLA.md) by ticking its box in the pull request
+# description. Opening a pull request is acceptance of the CLA; the box is the
+# explicit confirmation, and the pull request itself is the public record.
+#
+# The check passes without the box for organization owners and members and
+# for bots. It fails with an explanation otherwise, and runs again whenever
+# the description is edited.
+#
+# Maintainer setup once the repository is public: make the "CLA accepted"
+# status check required in the branch protection rules of `main`.
+#
+# Security: the workflow only reads the event payload. Untrusted values are
+# passed through environment variables, never interpolated into the script,
+# and no code from the pull request is checked out or run.
+
+name: CLA
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  cla:
+    name: CLA accepted
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the CLA confirmation
+        env:
+          ASSOCIATION: ${{ github.event.pull_request.author_association }}
+          AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if [ "$ASSOCIATION" = "OWNER" ] || [ "$ASSOCIATION" = "MEMBER" ] || [ "$AUTHOR_TYPE" = "Bot" ]; then
+            echo "Author is a project member or a bot; no confirmation needed."
+            exit 0
+          fi
+          if printf '%s\n' "$BODY" | grep -Eiq '^[[:space:]]*[-*][[:space:]]+\[x\][[:space:]]+I accept the .*Contributor License Agreement'; then
+            echo "The author has confirmed the Contributor License Agreement."
+            exit 0
+          fi
+          echo "::error title=CLA not confirmed::Please read the Contributor License Agreement (https://github.com/rda-rs/rda/blob/main/.github/CLA.md) and tick its box in the pull request description. Editing the description runs this check again."
+          exit 1
