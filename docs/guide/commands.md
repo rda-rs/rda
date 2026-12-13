@@ -521,6 +521,43 @@ the user typed can be passed straight through. With
 to sit below the target in the role hierarchy, gets a
 `MissingPermissions` user error and nothing is sent.
 
+Pruning removes members who have been inactive for a number of days (1
+to 30, 7 by default) and have no roles beyond those you include. Count
+first with a dry run; on large guilds, Discord advises not counting the
+real prune:
+
+```rust,ignore
+let count = guild.prune(&ctx).days(30).include_roles([member_role]).dry_run().await?;
+guild.prune(&ctx).days(30).include_roles([member_role]).reason("Inactive").await?;
+guild.prune(&ctx).days(30).compute_prune_count(false).await?; // returns None
+```
+
+`search_members` finds members whose username or nickname starts with
+a name. Discord returns a single member unless you set a limit (up to
+1000):
+
+```rust,ignore
+let members = guild.search_members(&ctx, "alex").limit(25).await?;
+```
+
+`audit_log` reads the guild's audit log newest first, a page at a time
+as you go, filtered by user, target or action type:
+
+```rust,ignore
+use rda::model::audit_log::AuditLogActionType;
+
+let mut bans = guild.audit_log(&ctx).action(AuditLogActionType::MemberBanAdd).limit(50);
+while let Some(entry) = bans.next().await {
+    let entry = entry?;
+    // entry.user_id banned entry.target_id, entry.reason says why
+}
+```
+
+Use `next_page` instead of `next` to get whole pages with the users and
+other objects the entries refer to, and `cursor` with `before` to resume
+later. Days, limits and search names out of range are user errors and
+nothing is sent.
+
 ## Commands without macros
 
 Commands decided at run time, or code that avoids procedural macros, can
