@@ -10,6 +10,23 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `CommandSync::force()` always sends the bulk overwrite of commands,
+  skipping the empty-list and mass-delete guards (IDs and the entry point
+  carry-over are kept).
+- `ClientBuilder::clear_commands_if_none()` lets a client without commands
+  remove the registered ones at start-up. Without it, a client with no
+  commands no longer syncs at all, so the commands registered with Discord
+  stay untouched (start-up used to fail when the application had commands).
+- `Client::run_with_http(http, signal)` runs a client over a REST client you
+  built (custom transport, proxy base URL, recording).
+- `Request::with_headers()` and `rda_http::client::Response<T>` return the
+  HTTP status and response headers with the typed body, on every endpoint.
+- `Client::reconnect_shard(shard, Reconnect::Resume | Reconnect::Identify)`
+  and `rda_gateway::shard::control` (`ShardHandle::reconnect`) force a shard
+  to reconnect, resuming or with a new session.
+- `EventParseError` event and `Client::parse_failures()`: gateway events that
+  failed to parse are delivered to handlers and streams, and counted.
+
 - Outgoing middleware also run for messages sent or edited through a handler
   context: `ChannelIdExt::send`, `UserIdExt::send`, `MessageExt::edit` and
   `MessageCreate::reply`; a middleware error stops the message. Raw `Http`
