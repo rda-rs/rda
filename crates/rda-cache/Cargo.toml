@@ -13,7 +13,9 @@ publish = false
 
 [dependencies]
 arc-swap = { workspace = true }
+hashbrown = { workspace = true }
 papaya = { workspace = true }
+parking_lot = { workspace = true }
 rda-base = { workspace = true }
 rda-model = { workspace = true }
 

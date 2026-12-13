@@ -1,15 +1,17 @@
 //! An in-memory Discord cache with per-resource policies, sweepers and snapshots. It is synchronous and has no runtime dependency.
 //!
 //! This crate is part of RDA and is in early development. So far the
-//! [`Cache`] keeps guilds with their state, metadata, roles and channels
+//! [`Cache`] keeps guilds with their state, metadata, roles, channels
 //! (including channels Discord obfuscates because the bot cannot see them),
-//! updated from gateway events with [`Cache::apply`].
+//! active threads, and the bot's own membership, updated from gateway events
+//! with [`Cache::apply`]. It computes permissions from that data.
 //!
 //! # Reading and writing
 //!
 //! Reads never block on writes: a guild's structure is an immutable version
 //! behind an atomic pointer, and a reader keeps the version it loaded for as
-//! long as it likes. Each guild has **one writer**, the processing task of
+//! long as it likes. Threads and members are maps behind short locks that
+//! are never held across a call into your code. Each guild has **one writer**, the processing task of
 //! its shard, which applies events in the order Discord sent them; nothing
 //! else writes. A structure write copies the guild's roles and channels,
 //! which is cheap because those change rarely.
@@ -29,31 +31,35 @@
 //! assert_eq!(guild.state(), GuildCacheState::Unavailable);
 //! ```
 
+mod apply;
 mod guild;
+mod member;
 
-use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use rda_base as _;
-use rda_model::channel::Channel;
-use rda_model::gateway::{DispatchEvent, GuildCreate, Ready};
-use rda_model::guild::{GuildChannel, GuildRole};
-use rda_model::id::GuildId;
+use rda_base::time::Wall;
+use rda_model::id::{ChannelId, GuildId, UserId};
+use rda_model::permissions::{ChannelPermissions, MemberView, UnknownReason};
 
 pub use self::guild::{
     CachedChannel, GuildCache, GuildCacheState, GuildStructure, ObfuscatedChannel,
 };
+pub use self::member::CachedMember;
 
 /// The in-memory cache. See the [crate docs](crate).
 #[derive(Default)]
 pub struct Cache {
     guilds: papaya::HashMap<GuildId, Arc<GuildCache>>,
+    /// The bot's user ID from `READY`; 0 until then.
+    current_user: AtomicU64,
 }
 
 impl std::fmt::Debug for Cache {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Cache")
             .field("guilds", &self.guilds.len())
+            .field("current_user", &self.current_user_id())
             .finish_non_exhaustive()
     }
 }
@@ -74,185 +80,58 @@ impl Cache {
         self.guilds.len()
     }
 
-    /// Updates the cache from a gateway event.
+    /// The bot's user ID, once a `READY` was applied.
+    pub fn current_user_id(&self) -> Option<UserId> {
+        UserId::new(self.current_user.load(Ordering::Acquire))
+    }
+
+    /// The bot's own membership in guild `guild`, if cached.
+    pub fn current_member(&self, guild: GuildId) -> Option<Arc<CachedMember>> {
+        self.guild(guild)?.member(self.current_user_id()?)
+    }
+
+    /// The permissions of `member` in channel or thread `channel` of guild
+    /// `guild` at time `now` (which decides whether a timeout is over).
     ///
-    /// Call it for every event of a shard, in the order Discord sent them,
-    /// from one task per shard (a guild belongs to one shard, so each guild
-    /// has a single writer). Events the cache does not keep are ignored, as
-    /// are changes to guilds it does not know.
-    pub fn apply(&self, event: &DispatchEvent) {
-        match event {
-            DispatchEvent::Ready(ready) => self.ready(ready),
-            DispatchEvent::GuildCreate(guild) => self.guild_create(guild),
-            DispatchEvent::GuildUpdate(guild) => self.with_guild(guild.id, |cache| {
-                cache.update(|structure| {
-                    structure.name = guild.name.clone();
-                    structure.owner_id = Some(guild.owner_id);
-                    structure.roles = roles(&guild.roles);
-                });
-            }),
-            DispatchEvent::GuildDelete(guild) => {
-                // discord: developers/events/gateway-events.mdx, "Guild
-                // Delete": `unavailable` set means an outage; unset means
-                // the bot left or was removed.
-                if guild.unavailable == Some(true) {
-                    self.with_guild(guild.id, |cache| {
-                        cache.set_state(GuildCacheState::Unavailable)
-                    });
-                } else {
-                    self.guilds.pin().remove(&guild.id);
-                }
-            }
-            DispatchEvent::ChannelCreate(channel) | DispatchEvent::ChannelUpdate(channel) => {
-                if let Channel::Guild(channel) = &**channel {
-                    self.with_guild(channel.guild_id, |cache| {
-                        cache.update(|structure| {
-                            structure
-                                .channels
-                                .insert(channel.id, CachedChannel::from_channel(channel));
-                        });
-                    });
-                }
-            }
-            DispatchEvent::ChannelDelete(channel) => {
-                if let Channel::Guild(channel) = &**channel {
-                    self.with_guild(channel.guild_id, |cache| {
-                        cache.update(|structure| {
-                            structure.channels.remove(&channel.id);
-                        });
-                    });
-                }
-            }
-            DispatchEvent::GuildRoleCreate(event) | DispatchEvent::GuildRoleUpdate(event) => {
-                self.with_guild(event.guild_id, |cache| {
-                    cache.update(|structure| {
-                        structure
-                            .roles
-                            .insert(event.role.id, Arc::new(event.role.clone()));
-                    });
-                });
-            }
-            DispatchEvent::GuildRoleDelete(event) => self.with_guild(event.guild_id, |cache| {
-                cache.update(|structure| {
-                    structure.roles.remove(&event.role_id);
-                });
-            }),
-            _ => {}
+    /// The answer is `Unknown` rather than a guess when the cache cannot be
+    /// sure: the guild is missing or not [`Ready`](GuildCacheState::Ready),
+    /// the channel is obfuscated or missing, or a private thread's
+    /// membership is not known (only the bot's own thread memberships are
+    /// cached).
+    pub fn permissions_in(
+        &self,
+        guild: GuildId,
+        member: &MemberView<'_>,
+        channel: ChannelId,
+        now: Wall,
+    ) -> ChannelPermissions {
+        match self.guild(guild) {
+            Some(cache) => cache.permissions_in(member, channel, now, self.current_user_id()),
+            None => ChannelPermissions::Unknown(UnknownReason::GuildNotReady),
         }
     }
 
-    /// A new session: the guilds `READY` lists are loading (or stale, if the
-    /// cache has them from an earlier session), and guilds of the same shard
-    /// that it does not list are gone.
-    fn ready(&self, ready: &Ready) {
-        let listed: std::collections::HashSet<GuildId> =
-            ready.guilds.iter().map(|guild| guild.id).collect();
-        let shard = match ready.shard.as_deref() {
-            Some(&[number, total]) if total > 0 => Some((number, total)),
-            _ => None,
+    /// The bot's own permissions in channel or thread `channel` of guild
+    /// `guild`; `Unknown(MemberMissing)` if the bot's membership is not
+    /// cached. See [`permissions_in`](Self::permissions_in).
+    pub fn current_permissions_in(
+        &self,
+        guild: GuildId,
+        channel: ChannelId,
+        now: Wall,
+    ) -> ChannelPermissions {
+        let Some(cache) = self
+            .guild(guild)
+            .filter(|cache| cache.state() == GuildCacheState::Ready)
+        else {
+            return ChannelPermissions::Unknown(UnknownReason::GuildNotReady);
         };
-        let guilds = self.guilds.pin();
-        for (id, cache) in guilds.iter() {
-            if listed.contains(id) {
-                cache.set_state(GuildCacheState::Stale);
-            } else if shard.is_none_or(|(number, total)| shard_of(*id, total) == number) {
-                guilds.remove(id);
-            }
-        }
-        for id in listed {
-            if !guilds.contains_key(&id) {
-                guilds.insert(
-                    id,
-                    Arc::new(GuildCache::new(empty(id), GuildCacheState::Loading)),
-                );
-            }
-        }
+        let current_user = self.current_user_id();
+        let Some(member) = current_user.and_then(|user| cache.member(user)) else {
+            return ChannelPermissions::Unknown(UnknownReason::MemberMissing);
+        };
+        cache.permissions_in(&member.view(), channel, now, current_user)
     }
-
-    fn guild_create(&self, guild: &GuildCreate) {
-        match guild {
-            GuildCreate::Available(guild) => {
-                let channels = guild
-                    .channels
-                    .iter()
-                    .filter_map(|channel| match channel {
-                        Channel::Guild(channel) => Some(channel),
-                        _ => None,
-                    })
-                    .map(|channel: &GuildChannel| {
-                        (channel.id, CachedChannel::from_channel(channel))
-                    })
-                    .collect();
-                let structure = GuildStructure {
-                    id: guild.id,
-                    name: guild.name.clone(),
-                    owner_id: Some(guild.owner_id),
-                    roles: roles(&guild.roles),
-                    channels,
-                };
-                let guilds = self.guilds.pin();
-                match guilds.get(&guild.id) {
-                    // Readers holding the old entry see the new version too.
-                    Some(cache) => {
-                        cache.replace(structure);
-                        cache.set_state(GuildCacheState::Ready);
-                    }
-                    None => {
-                        guilds.insert(
-                            guild.id,
-                            Arc::new(GuildCache::new(structure, GuildCacheState::Ready)),
-                        );
-                    }
-                }
-            }
-            GuildCreate::Unavailable(guild) => {
-                let guilds = self.guilds.pin();
-                match guilds.get(&guild.id) {
-                    Some(cache) => cache.set_state(GuildCacheState::Unavailable),
-                    None => {
-                        guilds.insert(
-                            guild.id,
-                            Arc::new(GuildCache::new(
-                                empty(guild.id),
-                                GuildCacheState::Unavailable,
-                            )),
-                        );
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn with_guild(&self, id: GuildId, change: impl FnOnce(&GuildCache)) {
-        if let Some(cache) = self.guilds.pin().get(&id) {
-            change(cache);
-        }
-    }
-}
-
-fn roles(roles: &[GuildRole]) -> HashMap<rda_model::id::RoleId, Arc<GuildRole>> {
-    roles
-        .iter()
-        .map(|role| (role.id, Arc::new(role.clone())))
-        .collect()
-}
-
-/// The structure of a guild whose data has not arrived.
-fn empty(id: GuildId) -> GuildStructure {
-    GuildStructure {
-        id,
-        name: rda_model::str::Str::default(),
-        owner_id: None,
-        roles: HashMap::new(),
-        channels: HashMap::new(),
-    }
-}
-
-// discord: developers/events/gateway.mdx, "Sharding":
-// shard_id = (guild_id >> 22) % num_shards
-fn shard_of(guild: GuildId, total: i64) -> i64 {
-    i64::try_from((guild.get() >> 22) % total.unsigned_abs()).unwrap_or(-1)
 }
 
 #[cfg(test)]

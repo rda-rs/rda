@@ -5,11 +5,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use arc_swap::ArcSwap;
-use rda_model::channel::ChannelType;
+use parking_lot::RwLock;
+use rda_base::time::Wall;
+use rda_model::channel::{ChannelType, Thread};
 use rda_model::guild::{GuildChannel, GuildRole};
 use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
-use rda_model::permissions::{ChannelView, GuildView, Permissions, VisibleChannel};
+use rda_model::permissions::{
+    ChannelPermissions, ChannelView, GuildView, MemberView, Permissions, UnknownReason,
+    VisibleChannel, permissions_in,
+};
 use rda_model::str::Str;
+
+use crate::member::CachedMember;
 
 /// How complete and current a cached guild is.
 ///
@@ -184,6 +191,9 @@ impl GuildStructure {
     }
 }
 
+/// Channels only: threads live outside the structure, so through this view
+/// a thread is not known. [`Cache::permissions_in`](crate::Cache::permissions_in)
+/// covers threads too.
 impl GuildView for GuildStructure {
     fn id(&self) -> GuildId {
         self.id
@@ -208,12 +218,83 @@ impl GuildView for GuildStructure {
     }
 }
 
+/// A guild's active threads and the ones the bot joined.
+#[derive(Debug, Default)]
+pub(crate) struct Threads {
+    pub(crate) threads: hashbrown::HashMap<ChannelId, Arc<Thread>>,
+    /// Threads the bot is a member of. Kept apart from the thread objects
+    /// because `THREAD_UPDATE` does not say whether the bot joined.
+    pub(crate) joined: hashbrown::HashSet<ChannelId>,
+}
+
+impl Threads {
+    pub(crate) fn remove(&mut self, id: ChannelId) {
+        self.threads.remove(&id);
+        self.joined.remove(&id);
+    }
+}
+
+/// What the permission computation needs of one thread, copied out of the
+/// thread map so no lock is held while computing.
+#[derive(Copy, Clone, Debug)]
+struct ThreadInfo {
+    id: ChannelId,
+    kind: ChannelType,
+    parent_id: Option<ChannelId>,
+    locked: bool,
+    joined: bool,
+}
+
+/// A guild structure plus at most one thread, as one [`GuildView`].
+struct PermissionView<'a> {
+    structure: &'a GuildStructure,
+    thread: Option<ThreadInfo>,
+    current_user: Option<UserId>,
+}
+
+impl GuildView for PermissionView<'_> {
+    fn id(&self) -> GuildId {
+        self.structure.id
+    }
+
+    fn owner_id(&self) -> Option<UserId> {
+        self.structure.owner_id
+    }
+
+    fn role_permissions(&self, role: RoleId) -> Option<Permissions> {
+        self.structure.role_permissions(role)
+    }
+
+    fn channel(&self, channel: ChannelId) -> Option<ChannelView<'_>> {
+        match self.thread {
+            Some(thread) if thread.id == channel => {
+                // Threads have no overwrites of their own; the computation
+                // takes the parent's.
+                let mut view = VisibleChannel::new(thread.kind, &[]).locked(thread.locked);
+                if let Some(parent) = thread.parent_id {
+                    view = view.thread_of(parent);
+                }
+                Some(ChannelView::Visible(view))
+            }
+            _ => GuildView::channel(self.structure, channel),
+        }
+    }
+
+    fn is_thread_member(&self, thread: ChannelId, user: UserId) -> Option<bool> {
+        // Only the bot's own thread memberships are cached.
+        let info = self.thread.filter(|info| info.id == thread)?;
+        (self.current_user == Some(user)).then_some(info.joined)
+    }
+}
+
 /// One cached guild. See [`Cache::guild`](crate::Cache::guild).
 #[derive(Debug)]
 pub struct GuildCache {
     id: GuildId,
     state: AtomicU8,
     structure: ArcSwap<GuildStructure>,
+    pub(crate) threads: RwLock<Threads>,
+    pub(crate) members: RwLock<hashbrown::HashMap<UserId, Arc<CachedMember>>>,
 }
 
 impl GuildCache {
@@ -222,6 +303,8 @@ impl GuildCache {
             id: structure.id,
             state: AtomicU8::new(state.to_u8()),
             structure: ArcSwap::from_pointee(structure),
+            threads: RwLock::default(),
+            members: RwLock::default(),
         }
     }
 
@@ -239,6 +322,62 @@ impl GuildCache {
     /// blocks the cache; it just stays the version it was.
     pub fn structure(&self) -> Arc<GuildStructure> {
         self.structure.load_full()
+    }
+
+    /// Active thread `id`, if the cache has it. Archived threads are kept
+    /// only while Discord keeps sending them.
+    pub fn thread(&self, id: ChannelId) -> Option<Arc<Thread>> {
+        self.threads.read().threads.get(&id).cloned()
+    }
+
+    /// The guild's cached threads, copied out (in no particular order).
+    pub fn threads(&self) -> Vec<Arc<Thread>> {
+        self.threads.read().threads.values().cloned().collect()
+    }
+
+    /// Whether the bot is a member of thread `id`.
+    pub fn joined_thread(&self, id: ChannelId) -> bool {
+        self.threads.read().joined.contains(&id)
+    }
+
+    /// The cached member `user`. For now only the bot's own membership is
+    /// cached; see [`Cache::current_member`](crate::Cache::current_member).
+    pub fn member(&self, user: UserId) -> Option<Arc<CachedMember>> {
+        self.members.read().get(&user).cloned()
+    }
+
+    /// The permissions of `member` in channel or thread `channel`, from one
+    /// version of the structure (`Unknown` unless the guild is
+    /// [`Ready`](GuildCacheState::Ready)).
+    pub(crate) fn permissions_in(
+        &self,
+        member: &MemberView<'_>,
+        channel: ChannelId,
+        now: Wall,
+        current_user: Option<UserId>,
+    ) -> ChannelPermissions {
+        if self.state() != GuildCacheState::Ready {
+            return ChannelPermissions::Unknown(UnknownReason::GuildNotReady);
+        }
+        let structure = self.structure.load();
+        let thread = if structure.channels.contains_key(&channel) {
+            None
+        } else {
+            let threads = self.threads.read();
+            threads.threads.get(&channel).map(|thread| ThreadInfo {
+                id: thread.id,
+                kind: thread.kind,
+                parent_id: thread.parent_id,
+                locked: thread.thread_metadata.locked,
+                joined: threads.joined.contains(&channel),
+            })
+        };
+        let view = PermissionView {
+            structure: &structure,
+            thread,
+            current_user,
+        };
+        permissions_in(&view, member, channel, now)
     }
 
     pub(crate) fn set_state(&self, state: GuildCacheState) {

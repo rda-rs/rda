@@ -5,6 +5,8 @@ use rda_model::permissions::{
     ChannelPermissions, MemberView, Permissions, UnknownReason, permissions_in,
 };
 
+use rda_model::gateway::DispatchEvent;
+
 use super::*;
 
 const GUILD: u64 = 197_038_439_483_310_086;
@@ -212,5 +214,194 @@ fn ready_marks_listed_guilds_and_prunes_unlisted_ones_of_its_shard_only() {
     assert!(
         cache.guild(GuildId::new(other_shard).unwrap()).is_some(),
         "another shard's guild stays"
+    );
+}
+
+const BOT: u64 = 80_351_110_224_678_912;
+const THREAD: u64 = 41_771_983_423_143_939;
+
+fn ready_json(user: u64) -> String {
+    format!(
+        r#"{{"v":10,"session_id":"s","resume_gateway_url":"wss://x","guilds":[{{"id":"{GUILD}","unavailable":true}}],"user":{{"id":"{user}","username":"bot","discriminator":"0","global_name":null,"avatar":null}},"application":{{"id":"1","flags":0}}}}"#
+    )
+}
+
+/// A cache after READY for the bot (the fixture's only member) and the
+/// fixture guild, owned by someone else.
+fn bot_cache() -> Cache {
+    let cache = Cache::new();
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    assert_eq!(
+        cache.guild(guild_id()).unwrap().state(),
+        GuildCacheState::Loading
+    );
+    let json = FIXTURE
+        .replace(r#""owner_id": "80351110224678912""#, r#""owner_id": "1""#)
+        .replacen(
+            "\n  \"roles\": [],",
+            &format!("\n  \"roles\": [{}],", role(GUILD, 3072 | (1 << 38))),
+            1,
+        );
+    cache.apply(&event(EventKind::GuildCreate, &json));
+    cache
+}
+
+fn bot_permissions(cache: &Cache, channel: u64) -> ChannelPermissions {
+    cache.current_permissions_in(
+        guild_id(),
+        ChannelId::new(channel).unwrap(),
+        Wall::from_unix_millis(0),
+    )
+}
+
+fn thread_json(id: u64, kind: u8, member: bool) -> String {
+    let member = if member {
+        format!(
+            r#","member":{{"id":"{id}","user_id":"{BOT}","join_timestamp":"2026-01-02T03:04:05.678+00:00","flags":0}}"#
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        r#"{{"id":"{id}","guild_id":"{GUILD}","type":{kind},"name":"t","parent_id":"{TEXT}","owner_id":"1","message_count":0,"member_count":1,"flags":0,"total_message_sent":0,"thread_metadata":{{"archived":false,"auto_archive_duration":60,"locked":false}}{member}}}"#
+    )
+}
+
+#[test]
+fn the_bots_membership_gives_its_permissions_and_follows_member_updates() {
+    let cache = bot_cache();
+    assert_eq!(cache.current_user_id(), UserId::new(BOT));
+    assert!(
+        cache
+            .current_member(guild_id())
+            .unwrap()
+            .joined_at
+            .is_some()
+    );
+    let everyone = Permissions::VIEW_CHANNEL
+        | Permissions::SEND_MESSAGES
+        | Permissions::SEND_MESSAGES_IN_THREADS;
+    assert_eq!(bot_permissions(&cache, TEXT).known(), Some(everyone));
+
+    cache.apply(&event(
+        EventKind::GuildRoleCreate,
+        &format!(r#"{{"guild_id":"{GUILD}","role":{}}}"#, role(7, 8)),
+    ));
+    let update = format!(
+        r#"{{"guild_id":"{GUILD}","roles":["7"],"user":{{"id":"{BOT}","username":"bot","discriminator":"0","global_name":null,"avatar":null}},"nick":"n","avatar":null,"premium_since":null,"pending":false,"deaf":false,"mute":false,"flags":0}}"#
+    );
+    cache.apply(&event(EventKind::GuildMemberUpdate, &update));
+    let member = cache.current_member(guild_id()).unwrap();
+    assert_eq!(member.nick.as_deref(), Some("n"));
+    assert!(
+        member.joined_at.is_some(),
+        "kept when the update leaves it out"
+    );
+    assert_eq!(
+        bot_permissions(&cache, TEXT).known(),
+        Some(Permissions::all())
+    );
+
+    // Other members are not cached yet.
+    let other = update.replace(&BOT.to_string(), "5");
+    cache.apply(&event(EventKind::GuildMemberUpdate, &other));
+    assert!(
+        cache
+            .guild(guild_id())
+            .unwrap()
+            .member(UserId::new(5).unwrap())
+            .is_none()
+    );
+}
+
+#[test]
+fn threads_follow_their_events_and_private_ones_need_membership() {
+    let cache = bot_cache();
+    let guild = cache.guild(guild_id()).unwrap();
+    assert_eq!(guild.threads().len(), 1);
+    assert!(
+        bot_permissions(&cache, THREAD).known().is_some(),
+        "public thread"
+    );
+
+    // A private thread the bot was not added to is invisible.
+    let private = 50;
+    cache.apply(&event(
+        EventKind::ThreadCreate,
+        &thread_json(private, 12, false),
+    ));
+    assert_eq!(
+        bot_permissions(&cache, private).known(),
+        Some(Permissions::empty())
+    );
+    cache.apply(&event(EventKind::ThreadMemberUpdate, &format!(
+        r#"{{"id":"{private}","guild_id":"{GUILD}","user_id":"{BOT}","join_timestamp":"2026-01-02T03:04:05.678+00:00","flags":0}}"#
+    )));
+    assert!(guild.joined_thread(ChannelId::new(private).unwrap()));
+    assert!(
+        bot_permissions(&cache, private)
+            .known()
+            .unwrap()
+            .contains(Permissions::VIEW_CHANNEL)
+    );
+    // An update says nothing about membership; it is kept.
+    cache.apply(&event(
+        EventKind::ThreadUpdate,
+        &thread_json(private, 12, false),
+    ));
+    assert!(guild.joined_thread(ChannelId::new(private).unwrap()));
+    cache.apply(&event(EventKind::ThreadMembersUpdate, &format!(
+        r#"{{"id":"{private}","guild_id":"{GUILD}","member_count":0,"removed_member_ids":["{BOT}"]}}"#
+    )));
+    assert!(!guild.joined_thread(ChannelId::new(private).unwrap()));
+    assert_eq!(
+        guild
+            .thread(ChannelId::new(private).unwrap())
+            .unwrap()
+            .member_count,
+        0
+    );
+
+    // A sync of the parent replaces its active threads.
+    cache.apply(&event(EventKind::ThreadListSync, &format!(
+        r#"{{"guild_id":"{GUILD}","channel_ids":["{TEXT}"],"threads":[{}],"members":[{{"id":"51","user_id":"{BOT}","join_timestamp":"2026-01-02T03:04:05.678+00:00","flags":0}}]}}"#,
+        thread_json(51, 11, false)
+    )));
+    let ids: Vec<u64> = guild
+        .threads()
+        .iter()
+        .map(|thread| thread.id.get())
+        .collect();
+    assert_eq!(ids, [51]);
+    assert!(guild.joined_thread(ChannelId::new(51).unwrap()));
+
+    cache.apply(&event(EventKind::ThreadCreate, &thread_json(52, 11, true)));
+    assert!(guild.joined_thread(ChannelId::new(52).unwrap()));
+    cache.apply(&event(
+        EventKind::ThreadDelete,
+        &format!(r#"{{"id":"52","guild_id":"{GUILD}","parent_id":"{TEXT}","type":11}}"#),
+    ));
+    assert!(guild.thread(ChannelId::new(52).unwrap()).is_none());
+    // Deleting the parent deletes its threads.
+    cache.apply(&event(EventKind::ChannelDelete, &channel(TEXT, 0)));
+    assert!(guild.threads().is_empty());
+}
+
+#[test]
+fn permissions_are_unknown_until_the_guild_is_ready() {
+    let cache = Cache::new();
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    let member = MemberView::new(UserId::new(BOT).unwrap(), &[]);
+    let channel = ChannelId::new(TEXT).unwrap();
+    let now = Wall::from_unix_millis(0);
+    let not_ready = ChannelPermissions::Unknown(UnknownReason::GuildNotReady);
+    assert_eq!(
+        cache.permissions_in(guild_id(), &member, channel, now),
+        not_ready
+    );
+    assert_eq!(bot_permissions(&cache, TEXT), not_ready);
+    assert_eq!(
+        cache.permissions_in(GuildId::new(9).unwrap(), &member, channel, now),
+        not_ready
     );
 }

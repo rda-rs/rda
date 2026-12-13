@@ -1,0 +1,105 @@
+//! Cached guild members.
+
+use rda_model::gateway::{GuildMemberAdd, GuildMemberUpdate};
+use rda_model::guild::GuildMember;
+use rda_model::id::{RoleId, UserId};
+use rda_model::image_hash::ImageHash;
+use rda_model::permissions::MemberView;
+use rda_model::str::Str;
+use rda_model::timestamp::Timestamp;
+
+/// A cached guild member: the member's guild-specific data, without the
+/// user object (users are kept once for all guilds).
+///
+/// For now the cache keeps only the bot's own membership in each guild,
+/// which is what permission checks for the bot need.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CachedMember {
+    /// The member's user ID.
+    pub user_id: UserId,
+    /// The member's nickname in the guild.
+    pub nick: Option<Str>,
+    /// The member's guild avatar.
+    pub avatar: Option<ImageHash>,
+    /// The member's roles, without the @everyone role.
+    pub roles: Box<[RoleId]>,
+    /// When the member joined; `None` when Discord left it out of an update
+    /// to a member the cache did not have.
+    pub joined_at: Option<Timestamp>,
+    /// When the member started boosting the guild.
+    pub premium_since: Option<Timestamp>,
+    /// Until when the member is timed out. A past time means no timeout.
+    pub communication_disabled_until: Option<Timestamp>,
+    /// Whether the member has not yet passed the guild's membership
+    /// screening.
+    pub pending: bool,
+    /// Whether the member is deafened in voice channels.
+    pub deaf: bool,
+    /// Whether the member is muted in voice channels.
+    pub mute: bool,
+    /// The member's flags, as Discord's raw bit field.
+    pub flags: i64,
+}
+
+impl CachedMember {
+    /// The member as the permission computation sees it. Voice state is not
+    /// cached yet, so a member in a voice channel it cannot otherwise see
+    /// gets that channel's permissions only from its roles.
+    pub fn view(&self) -> MemberView<'_> {
+        MemberView::new(self.user_id, &self.roles)
+            .timed_out_until(self.communication_disabled_until)
+    }
+
+    pub(crate) fn from_member(member: &GuildMember) -> Self {
+        Self {
+            user_id: member.user.id,
+            nick: member.nick.clone(),
+            avatar: member.avatar.clone(),
+            roles: member.roles.clone().into_boxed_slice(),
+            joined_at: Some(member.joined_at),
+            premium_since: member.premium_since,
+            communication_disabled_until: member.communication_disabled_until,
+            pending: member.pending,
+            deaf: member.deaf,
+            mute: member.mute,
+            flags: member.flags,
+        }
+    }
+
+    pub(crate) fn from_add(member: &GuildMemberAdd) -> Self {
+        Self {
+            user_id: member.user.id,
+            nick: member.nick.clone(),
+            avatar: member.avatar.clone(),
+            roles: member.roles.clone().into_boxed_slice(),
+            joined_at: Some(member.joined_at),
+            premium_since: member.premium_since,
+            communication_disabled_until: member.communication_disabled_until,
+            pending: member.pending,
+            deaf: member.deaf,
+            mute: member.mute,
+            flags: member.flags,
+        }
+    }
+
+    /// The member after `update`. `joined_at` is kept from `old` when the
+    /// update leaves it out.
+    pub(crate) fn from_update(update: &GuildMemberUpdate, old: Option<&Self>) -> Self {
+        Self {
+            user_id: update.user.id,
+            nick: update.nick.clone(),
+            avatar: update.avatar.clone(),
+            roles: update.roles.clone().into_boxed_slice(),
+            joined_at: update
+                .joined_at
+                .or_else(|| old.and_then(|old| old.joined_at)),
+            premium_since: update.premium_since,
+            communication_disabled_until: update.communication_disabled_until,
+            pending: update.pending,
+            deaf: update.deaf,
+            mute: update.mute,
+            flags: update.flags,
+        }
+    }
+}

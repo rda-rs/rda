@@ -1,0 +1,352 @@
+//! Applying gateway events to the cache.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use rda_model::channel::{Channel, Thread};
+use rda_model::gateway::{DispatchEvent, GuildCreate, Ready, ThreadListSync, ThreadMembersUpdate};
+use rda_model::guild::{GuildChannel, GuildRole};
+use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
+use rda_model::str::Str;
+
+use crate::Cache;
+use crate::guild::{CachedChannel, GuildCache, GuildCacheState, GuildStructure, Threads};
+use crate::member::CachedMember;
+
+impl Cache {
+    /// Updates the cache from a gateway event.
+    ///
+    /// Call it for every event of a shard, in the order Discord sent them,
+    /// from one task per shard (a guild belongs to one shard, so each guild
+    /// has a single writer). Events the cache does not keep are ignored, as
+    /// are changes to guilds it does not know.
+    pub fn apply(&self, event: &DispatchEvent) {
+        match event {
+            DispatchEvent::Ready(ready) => self.ready(ready),
+            DispatchEvent::GuildCreate(guild) => self.guild_create(guild),
+            DispatchEvent::GuildUpdate(guild) => self.with_guild(guild.id, |cache| {
+                cache.update(|structure| {
+                    structure.name = guild.name.clone();
+                    structure.owner_id = Some(guild.owner_id);
+                    structure.roles = roles(&guild.roles);
+                });
+            }),
+            DispatchEvent::GuildDelete(guild) => {
+                // discord: developers/events/gateway-events.mdx, "Guild
+                // Delete": `unavailable` set means an outage; unset means
+                // the bot left or was removed.
+                if guild.unavailable == Some(true) {
+                    self.with_guild(guild.id, |cache| {
+                        cache.set_state(GuildCacheState::Unavailable);
+                    });
+                } else {
+                    self.guilds.pin().remove(&guild.id);
+                }
+            }
+            DispatchEvent::ChannelCreate(channel) | DispatchEvent::ChannelUpdate(channel) => {
+                if let Channel::Guild(channel) = &**channel {
+                    self.with_guild(channel.guild_id, |cache| {
+                        cache.update(|structure| {
+                            structure
+                                .channels
+                                .insert(channel.id, CachedChannel::from_channel(channel));
+                        });
+                    });
+                }
+            }
+            DispatchEvent::ChannelDelete(channel) => {
+                if let Channel::Guild(channel) = &**channel {
+                    self.with_guild(channel.guild_id, |cache| {
+                        cache.update(|structure| {
+                            structure.channels.remove(&channel.id);
+                        });
+                        // The channel's threads go with it.
+                        let mut threads = cache.threads.write();
+                        let gone: Vec<ChannelId> = threads
+                            .threads
+                            .values()
+                            .filter(|thread| thread.parent_id == Some(channel.id))
+                            .map(|thread| thread.id)
+                            .collect();
+                        for id in gone {
+                            threads.remove(id);
+                        }
+                    });
+                }
+            }
+            DispatchEvent::GuildRoleCreate(event) | DispatchEvent::GuildRoleUpdate(event) => {
+                self.with_guild(event.guild_id, |cache| {
+                    cache.update(|structure| {
+                        structure
+                            .roles
+                            .insert(event.role.id, Arc::new(event.role.clone()));
+                    });
+                });
+            }
+            DispatchEvent::GuildRoleDelete(event) => self.with_guild(event.guild_id, |cache| {
+                cache.update(|structure| {
+                    structure.roles.remove(&event.role_id);
+                });
+            }),
+            DispatchEvent::ThreadCreate(thread) => self.with_guild(thread.guild_id, |cache| {
+                let mut threads = cache.threads.write();
+                // discord: developers/events/gateway-events.mdx, "Thread
+                // Create": also sent when the bot is added to a thread, then
+                // with the bot's thread member.
+                if thread.member.is_some() {
+                    threads.joined.insert(thread.id);
+                }
+                threads
+                    .threads
+                    .insert(thread.id, Arc::new(Thread::from(&**thread)));
+            }),
+            DispatchEvent::ThreadUpdate(thread) => self.with_guild(thread.guild_id, |cache| {
+                let mut threads = cache.threads.write();
+                threads
+                    .threads
+                    .insert(thread.id, Arc::new(Thread::clone(thread)));
+            }),
+            DispatchEvent::ThreadDelete(thread) => self.with_guild(thread.guild_id, |cache| {
+                cache.threads.write().remove(thread.id);
+            }),
+            DispatchEvent::ThreadListSync(sync) => {
+                self.with_guild(sync.guild_id, |cache| thread_list_sync(cache, sync));
+            }
+            DispatchEvent::ThreadMemberUpdate(member) => {
+                // discord: developers/events/gateway-events.mdx, "Thread
+                // Member Update": always the bot's own thread member.
+                self.with_guild(member.guild_id, |cache| {
+                    cache.threads.write().joined.insert(member.id);
+                });
+            }
+            DispatchEvent::ThreadMembersUpdate(update) => {
+                let current_user = self.current_user_id();
+                self.with_guild(update.guild_id, |cache| {
+                    thread_members_update(cache, update, current_user);
+                });
+            }
+            DispatchEvent::GuildMemberAdd(member) if self.is_current_user(member.user.id) => {
+                self.with_guild(member.guild_id, |cache| {
+                    let member = Arc::new(CachedMember::from_add(member));
+                    cache.members.write().insert(member.user_id, member);
+                });
+            }
+            DispatchEvent::GuildMemberUpdate(update) if self.is_current_user(update.user.id) => {
+                self.with_guild(update.guild_id, |cache| {
+                    let mut members = cache.members.write();
+                    let old = members.get(&update.user.id).cloned();
+                    let member = CachedMember::from_update(update, old.as_deref());
+                    members.insert(member.user_id, Arc::new(member));
+                });
+            }
+            DispatchEvent::GuildMemberRemove(member) => {
+                self.with_guild(member.guild_id, |cache| {
+                    cache.members.write().remove(&member.user.id);
+                });
+            }
+            _ => {}
+        }
+    }
+
+    /// A new session: the guilds `READY` lists are loading (or stale, if the
+    /// cache has them from an earlier session), and guilds of the same shard
+    /// that it does not list are gone.
+    fn ready(&self, ready: &Ready) {
+        self.current_user
+            .store(ready.user.id.get(), Ordering::Release);
+        let listed: HashSet<GuildId> = ready.guilds.iter().map(|guild| guild.id).collect();
+        let shard = match ready.shard.as_deref() {
+            Some(&[number, total]) if total > 0 => Some((number, total)),
+            _ => None,
+        };
+        let guilds = self.guilds.pin();
+        for (id, cache) in guilds.iter() {
+            if listed.contains(id) {
+                cache.set_state(GuildCacheState::Stale);
+            } else if shard.is_none_or(|(number, total)| shard_of(*id, total) == number) {
+                guilds.remove(id);
+            }
+        }
+        for id in listed {
+            if !guilds.contains_key(&id) {
+                guilds.insert(
+                    id,
+                    Arc::new(GuildCache::new(empty(id), GuildCacheState::Loading)),
+                );
+            }
+        }
+    }
+
+    fn guild_create(&self, guild: &GuildCreate) {
+        match guild {
+            GuildCreate::Available(guild) => {
+                let channels = guild
+                    .channels
+                    .iter()
+                    .filter_map(|channel| match channel {
+                        Channel::Guild(channel) => Some(channel),
+                        _ => None,
+                    })
+                    .map(|channel: &GuildChannel| {
+                        (channel.id, CachedChannel::from_channel(channel))
+                    })
+                    .collect();
+                let structure = GuildStructure {
+                    id: guild.id,
+                    name: guild.name.clone(),
+                    owner_id: Some(guild.owner_id),
+                    roles: roles(&guild.roles),
+                    channels,
+                };
+                let threads = Threads {
+                    joined: guild
+                        .threads
+                        .iter()
+                        .filter(|thread| thread.member.is_some())
+                        .map(|thread| thread.id)
+                        .collect(),
+                    threads: guild
+                        .threads
+                        .iter()
+                        .map(|thread| (thread.id, Arc::new(thread.clone())))
+                        .collect(),
+                };
+                let current_user = self.current_user_id();
+                let members = guild
+                    .members
+                    .iter()
+                    .filter(|member| Some(member.user.id) == current_user)
+                    .map(|member| (member.user.id, Arc::new(CachedMember::from_member(member))))
+                    .collect();
+
+                let guilds = self.guilds.pin();
+                // A full replacement, not a merge. Readers holding the old
+                // entry see the new data too.
+                let cache = match guilds.get(&guild.id) {
+                    Some(cache) => {
+                        cache.replace(structure);
+                        cache
+                    }
+                    None => guilds.get_or_insert(
+                        guild.id,
+                        Arc::new(GuildCache::new(structure, GuildCacheState::Loading)),
+                    ),
+                };
+                *cache.threads.write() = threads;
+                *cache.members.write() = members;
+                cache.set_state(GuildCacheState::Ready);
+            }
+            GuildCreate::Unavailable(guild) => {
+                let guilds = self.guilds.pin();
+                match guilds.get(&guild.id) {
+                    Some(cache) => cache.set_state(GuildCacheState::Unavailable),
+                    None => {
+                        guilds.insert(
+                            guild.id,
+                            Arc::new(GuildCache::new(
+                                empty(guild.id),
+                                GuildCacheState::Unavailable,
+                            )),
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn with_guild(&self, id: GuildId, change: impl FnOnce(&GuildCache)) {
+        if let Some(cache) = self.guilds.pin().get(&id) {
+            change(cache);
+        }
+    }
+
+    fn is_current_user(&self, user: UserId) -> bool {
+        self.current_user_id() == Some(user)
+    }
+}
+
+/// `THREAD_LIST_SYNC`: the active threads of some parent channels (or of the
+/// whole guild) are replaced.
+fn thread_list_sync(cache: &GuildCache, sync: &ThreadListSync) {
+    let mut threads = cache.threads.write();
+    // discord: developers/events/gateway-events.mdx, "Thread List Sync":
+    // without `channel_ids`, the threads of the whole guild are synced.
+    let synced = |thread: &Thread| match (&sync.channel_ids, thread.parent_id) {
+        (None, _) => true,
+        (Some(parents), Some(parent)) => parents.contains(&parent),
+        (Some(_), None) => false,
+    };
+    let stale: Vec<ChannelId> = threads
+        .threads
+        .values()
+        .filter(|thread| !thread.thread_metadata.archived && synced(thread))
+        .map(|thread| thread.id)
+        .collect();
+    for id in stale {
+        threads.remove(id);
+    }
+    for thread in &sync.threads {
+        threads.joined.remove(&thread.id);
+        threads.threads.insert(thread.id, Arc::new(thread.clone()));
+    }
+    for member in &sync.members {
+        threads.joined.insert(member.id.cast());
+    }
+}
+
+/// `THREAD_MEMBERS_UPDATE`: the member count, and the bot's membership if
+/// the bot was added or removed.
+fn thread_members_update(
+    cache: &GuildCache,
+    update: &ThreadMembersUpdate,
+    current_user: Option<UserId>,
+) {
+    let mut threads = cache.threads.write();
+    if let Some(thread) = threads.threads.get_mut(&update.id) {
+        Arc::make_mut(thread).member_count = update.member_count;
+    }
+    let Some(current_user) = current_user else {
+        return;
+    };
+    let added = update
+        .added_members
+        .iter()
+        .flatten()
+        .any(|member| member.user_id == current_user);
+    let removed = update
+        .removed_member_ids
+        .iter()
+        .flatten()
+        .any(|user| *user == current_user);
+    if added {
+        threads.joined.insert(update.id);
+    } else if removed {
+        threads.joined.remove(&update.id);
+    }
+}
+
+fn roles(roles: &[GuildRole]) -> HashMap<RoleId, Arc<GuildRole>> {
+    roles
+        .iter()
+        .map(|role| (role.id, Arc::new(role.clone())))
+        .collect()
+}
+
+/// The structure of a guild whose data has not arrived.
+fn empty(id: GuildId) -> GuildStructure {
+    GuildStructure {
+        id,
+        name: Str::default(),
+        owner_id: None,
+        roles: HashMap::new(),
+        channels: HashMap::new(),
+    }
+}
+
+// discord: developers/events/gateway.mdx, "Sharding":
+// shard_id = (guild_id >> 22) % num_shards
+fn shard_of(guild: GuildId, total: i64) -> i64 {
+    i64::try_from((guild.get() >> 22) % total.unsigned_abs()).unwrap_or(-1)
+}

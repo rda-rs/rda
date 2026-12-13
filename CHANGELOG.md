@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-cache`: active threads (with the bot's thread memberships) and the
+  bot's own membership in each guild. `Cache::permissions_in` and
+  `Cache::current_permissions_in` compute permissions in channels and
+  threads, and answer `Unknown` while a guild is not ready. Deleting a
+  channel deletes its threads; `THREAD_LIST_SYNC` replaces the synced
+  threads.
+- `rda-model`: `From<&ThreadCreate> for Thread`.
+
 - `rda-cache`: the first part of the in-memory cache. `Cache::apply` keeps
   guilds from gateway events (READY, GUILD_CREATE/UPDATE/DELETE, channel and
   role events) with a state (`Loading`, `Ready`, `Stale`, `Suspect`,

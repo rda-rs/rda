@@ -158,3 +158,35 @@ fn fill_raw(entries: &mut [(crate::str::Str, RawValue)], id: &RawValue) {
         }
     }
 }
+
+impl From<&ThreadCreate> for crate::channel::Thread {
+    /// The thread of a `THREAD_CREATE`, without the event-only
+    /// `newly_created` flag: the shape `THREAD_UPDATE` and the thread lists
+    /// use, so a cache can keep one type.
+    fn from(thread: &ThreadCreate) -> Self {
+        Self {
+            applied_tags: thread.applied_tags.clone(),
+            bitrate: thread.bitrate,
+            flags: thread.flags,
+            guild_id: thread.guild_id,
+            id: thread.id,
+            last_message_id: thread.last_message_id,
+            last_pin_timestamp: thread.last_pin_timestamp,
+            member: thread.member.clone(),
+            member_count: thread.member_count,
+            message_count: thread.message_count,
+            name: thread.name.clone(),
+            owner_id: thread.owner_id,
+            parent_id: thread.parent_id,
+            permissions: thread.permissions,
+            rate_limit_per_user: thread.rate_limit_per_user,
+            rtc_region: thread.rtc_region.clone(),
+            thread_metadata: thread.thread_metadata.clone(),
+            total_message_sent: thread.total_message_sent,
+            kind: thread.kind,
+            user_limit: thread.user_limit,
+            video_quality_mode: thread.video_quality_mode,
+            extra: thread.extra.clone(),
+        }
+    }
+}
