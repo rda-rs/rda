@@ -565,3 +565,59 @@ async fn unknown_dispatches_reach_their_handler_and_errors_name_the_event() {
         result.err().map(|error| error.to_string())
     );
 }
+
+#[tokio::test]
+async fn a_handler_can_collect_several_messages() {
+    use rda::event::{EventCtx, MessageCreate};
+    use rda_base::time::secs;
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |message: MessageCreate, ctx: EventCtx| {
+            let seen = seen.clone();
+            async move {
+                if &*message.content != "vote" {
+                    return Ok(());
+                }
+                let votes = ctx
+                    .collect(|next: &MessageCreate| next.content.starts_with("option"))
+                    .max(2)
+                    .idle(secs(5))
+                    .timeout(secs(30));
+                let _ = seen.send("collecting".to_owned());
+                let votes = votes.await?;
+                let contents: Vec<_> = votes.iter().map(|vote| vote.content.to_string()).collect();
+                let _ = seen.send(contents.join(","));
+                Ok(())
+            }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    connection
+        .dispatch("MESSAGE_CREATE", &message(100, 40, "vote"))
+        .await
+        .unwrap();
+    let mut next = async || timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+    assert_eq!(next().await, "collecting");
+    for (id, content) in [
+        (101, "option a"),
+        (102, "chatter"),
+        (103, "option b"),
+        (104, "option c"),
+    ] {
+        connection
+            .dispatch("MESSAGE_CREATE", &message(id, 41, content))
+            .await
+            .unwrap();
+    }
+    assert_eq!(next().await, "option a,option b");
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}

@@ -644,6 +644,27 @@ impl EventCtx {
         wait_for(&self.states, filter)
     }
 
+    /// Collects every event of type `E` that `filter` accepts until a limit
+    /// is reached: [`max`](Collect::max) events, the
+    /// [`timeout`](Collect::timeout) (default [`DEFAULT_WAIT`]) or an
+    /// [`idle`](Collect::idle) gap. Like [`wait_for`](Self::wait_for) it
+    /// starts at the call and sees events before handlers.
+    ///
+    /// ```ignore
+    /// let votes = ctx
+    ///     .collect(move |reaction: &ReactionAdd| reaction.message_id == poll)
+    ///     .max(10)
+    ///     .timeout(mins(1))
+    ///     .await?;
+    /// ```
+    pub fn collect<E, F>(&self, filter: F) -> Collect<E>
+    where
+        E: Event,
+        F: Fn(&E) -> bool + Send + 'static,
+    {
+        collect(&self.states, filter)
+    }
+
     /// The shared value of type `T`, provided with
     /// [`ClientBuilder::state`](crate::client::ClientBuilder::state).
     ///
@@ -1064,6 +1085,34 @@ impl EventWaiters {
                 _ => true,
             }
         });
+        self.push(waiter)?;
+        Ok(receiver)
+    }
+
+    /// Registers a wait that takes every matching event until its receiver
+    /// is dropped.
+    fn register_many<E, F>(&self, filter: F) -> Result<tokio::sync::mpsc::UnboundedReceiver<E>>
+    where
+        E: Event,
+        F: Fn(&E) -> bool + Send + 'static,
+    {
+        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+        let waiter: Waiter = Box::new(move |dispatch, http| {
+            if sender.is_closed() {
+                return false;
+            }
+            if let Some(event) = E::from_dispatch(dispatch).map(|event| event.with_http(http))
+                && filter(&event)
+            {
+                let _ = sender.send(event);
+            }
+            true
+        });
+        self.push(waiter)?;
+        Ok(receiver)
+    }
+
+    fn push(&self, waiter: Waiter) -> Result<()> {
         let mut waiters = self
             .waiters
             .lock()
@@ -1074,7 +1123,104 @@ impl EventWaiters {
             )));
         }
         waiters.push(waiter);
-        Ok(receiver)
+        Ok(())
+    }
+}
+
+/// Starts collecting every `E` that `filter` accepts; see
+/// [`EventCtx::collect`].
+pub(crate) fn collect<E, F>(states: &States, filter: F) -> Collect<E>
+where
+    E: Event,
+    F: Fn(&E) -> bool + Send + 'static,
+{
+    let registered = states
+        .get::<EventWaiters>()
+        .and_then(|waiters| Ok((waiters.register_many(filter)?, Arc::clone(&waiters.clock))));
+    Collect {
+        registered,
+        timeout: DEFAULT_WAIT,
+        idle: None,
+        max: None,
+    }
+}
+
+/// A collection of events: see [`EventCtx::collect`]. It ends at the first
+/// of: [`max`](Self::max) events, the [`timeout`](Self::timeout) (default
+/// [`DEFAULT_WAIT`]), or no new event for the [`idle`](Self::idle) time.
+#[must_use = "a collection does nothing until it is awaited"]
+pub struct Collect<E> {
+    registered: Result<(tokio::sync::mpsc::UnboundedReceiver<E>, Arc<dyn Clock>)>,
+    timeout: Duration,
+    idle: Option<Duration>,
+    max: Option<usize>,
+}
+
+impl<E> Collect<E> {
+    /// Stops after `max` events.
+    pub fn max(mut self, max: usize) -> Self {
+        self.max = Some(max);
+        self
+    }
+
+    /// Stops when the whole collection has taken `timeout`.
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    /// Stops when no matching event came for `idle`.
+    pub fn idle(mut self, idle: Duration) -> Self {
+        self.idle = Some(idle);
+        self
+    }
+}
+
+impl<E> fmt::Debug for Collect<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Collect")
+            .field("timeout", &self.timeout)
+            .field("idle", &self.idle)
+            .field("max", &self.max)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<E: Send + 'static> std::future::IntoFuture for Collect<E> {
+    type Output = Result<Vec<E>>;
+    type IntoFuture = BoxFuture<'static, Self::Output>;
+
+    /// The events collected, in the order they arrived; possibly none.
+    ///
+    /// # Errors
+    ///
+    /// Outside a gateway client, or when too many waits are open.
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let (mut receiver, clock) = self.registered?;
+            let max = self.max.unwrap_or(usize::MAX);
+            let mut events = Vec::new();
+            let deadline = clock.sleep(self.timeout);
+            tokio::pin!(deadline);
+            while events.len() < max {
+                let idle = async {
+                    match self.idle {
+                        Some(idle) => clock.sleep(idle).await,
+                        None => std::future::pending().await,
+                    }
+                };
+                tokio::select! {
+                    event = receiver.recv() => match event {
+                        Some(event) => events.push(event),
+                        None => break,
+                    },
+                    () = &mut deadline => break,
+                    () = idle => break,
+                }
+            }
+            // Dropping the receiver ends the wait at the next event.
+            Ok(events)
+        })
     }
 }
 

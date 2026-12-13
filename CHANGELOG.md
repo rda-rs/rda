@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Collecting events: `ctx.collect(|m: &MessageCreate| ..).max(10)
+  .idle(secs(30)).timeout(mins(2)).await?` gathers every matching event
+  until the first limit, from event handlers and commands.
+
 - `UnknownEvent`: a handler for dispatches this version does not know
   (newer Discord events), with their name and raw JSON.
 - Changed: `ClientBuilder::on_event_error` now passes the event's Discord

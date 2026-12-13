@@ -211,6 +211,17 @@ impl Ctx {
         crate::event::wait_for(&self.interaction.states, filter)
     }
 
+    /// Collects every gateway event of type `E` that `filter` accepts
+    /// until a limit is reached; see
+    /// [`EventCtx::collect`](crate::event::EventCtx::collect).
+    pub fn collect<E, F>(&self, filter: F) -> crate::event::Collect<E>
+    where
+        E: crate::event::Event,
+        F: Fn(&E) -> bool + Send + 'static,
+    {
+        crate::event::collect(&self.interaction.states, filter)
+    }
+
     /// Records a use against `cooldown`, keyed by this interaction's user,
     /// server and channel as the cooldown's scope says.
     ///
