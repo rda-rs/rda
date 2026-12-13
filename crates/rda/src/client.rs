@@ -294,18 +294,21 @@ impl ClientBuilder {
         if !problems.is_empty() {
             return Err(BuildError { problems });
         }
+        let router = self
+            .router
+            .state(crate::event::EventWaiters::new(Arc::clone(&self.clock)));
         Ok(Client {
             inner: Arc::new(Inner {
                 token: self.token,
                 clock: self.clock,
-                commands: self.router.specs().to_vec(),
+                commands: router.specs().to_vec(),
                 events: Arc::new(Dispatcher::new(
                     self.events.clone(),
-                    self.router.states(),
+                    router.states(),
                     self.on_event_error,
                     self.include_own_messages,
                 )),
-                router: Arc::new(self.router),
+                router: Arc::new(router),
                 intents: self.intents | self.events.intents(),
                 dev_guild: self.dev_guild,
                 shutdown: Cancellation::new(),
@@ -515,12 +518,16 @@ impl Client {
 
         let cancel = inner.shutdown.child();
         let (sender, frames) = interaction::channel(INTERACTION_SLOTS);
-        let executor = Some(Arc::new(Executor::new(
-            inner.events.with_http(http.clone()),
-            Arc::clone(&inner.clock),
-            tracker.clone(),
-            ExecutorConfig::default(),
-        )));
+        let executor: Option<Arc<dyn rda_gateway::dispatch::Dispatch>> =
+            Some(Arc::new(crate::event::WaitingDispatch {
+                waiters: inner.router.states().get()?,
+                executor: Arc::new(Executor::new(
+                    inner.events.with_http(http.clone()),
+                    Arc::clone(&inner.clock),
+                    tracker.clone(),
+                    ExecutorConfig::default(),
+                )),
+            }));
         let worker = InteractionWorker::new(
             http,
             Arc::clone(&inner.router),
@@ -563,7 +570,7 @@ impl Client {
                     let processing = process::run(
                         number,
                         received,
-                        Arc::clone(executor) as Arc<dyn rda_gateway::dispatch::Dispatch>,
+                        Arc::clone(executor),
                         Stages::new(),
                         Arc::clone(&inner.clock),
                         cancel.clone(),

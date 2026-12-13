@@ -198,6 +198,19 @@ impl Ctx {
         self.options().get(name)
     }
 
+    /// Waits for the first gateway event of type `E` that `filter`
+    /// accepts, such as the user's next message; see
+    /// [`EventCtx::wait_for`](crate::event::EventCtx::wait_for). Needs a
+    /// gateway [`Client`](crate::client::Client); the event's intents must
+    /// be enabled.
+    pub fn wait_for<E, F>(&self, filter: F) -> crate::event::WaitFor<E>
+    where
+        E: crate::event::Event,
+        F: Fn(&E) -> bool + Send + 'static,
+    {
+        crate::event::wait_for(&self.interaction.states, filter)
+    }
+
     /// Records a use against `cooldown`, keyed by this interaction's user,
     /// server and channel as the cooldown's scope says.
     ///

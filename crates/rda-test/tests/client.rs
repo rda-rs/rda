@@ -264,3 +264,116 @@ async fn event_handlers_get_gateway_events_but_not_own_messages() {
         "the stream ends with the client"
     );
 }
+
+/// A mock Discord and fake gateway with `client` connected and ready;
+/// returns the connection, the running client and its stop switch.
+async fn connected(
+    client: &Client,
+) -> (
+    rda_test::gateway::Connection,
+    tokio::task::JoinHandle<rda::Result>,
+    oneshot::Sender<()>,
+    FakeGateway,
+) {
+    let gateway = FakeGateway::start().await.unwrap();
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Get,
+        "/applications/@me",
+        MockResponse::json(200, APPLICATION),
+    );
+    discord.respond_always(Method::Get, GUILD_COMMANDS, MockResponse::json(200, "[]"));
+    discord.respond_always(Method::Put, GUILD_COMMANDS, MockResponse::json(200, "[]"));
+    let bot_gateway = format!(
+        r#"{{"url": "{}", "shards": 1, "session_start_limit":
+            {{"total": 1000, "remaining": 999, "reset_after": 0, "max_concurrency": 1}}}}"#,
+        gateway.url()
+    );
+    discord.respond_always(
+        Method::Get,
+        "/gateway/bot",
+        MockResponse::json(200, bot_gateway),
+    );
+    let tracker = TaskTracker::new();
+    let runtime = TokioRuntime::new(tracker.clone());
+    let (http, _task) = Http::builder(Token::new("test.token").unwrap())
+        .transport(discord.transport())
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let running = tokio::spawn({
+        let client = client.clone();
+        async move {
+            client
+                .serve(http, tracker, async {
+                    let _ = stopped.await;
+                })
+                .await
+        }
+    });
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    connection.ready("session-1", gateway.url()).await.unwrap();
+    (connection, running, stop, gateway)
+}
+
+#[tokio::test]
+async fn a_handler_can_wait_for_the_next_message_of_its_channel() {
+    use rda::event::{EventCtx, MessageCreate};
+    use rda_base::time::secs;
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |message: MessageCreate, ctx: EventCtx| {
+            let seen = seen.clone();
+            async move {
+                if &*message.content != "start" {
+                    return Ok(());
+                }
+                let author = message.author.id;
+                // Registered here, before the answer can arrive.
+                let wait = ctx
+                    .wait_for(move |next: &MessageCreate| next.author.id == author)
+                    .timeout(secs(5));
+                let _ = seen.send("waiting".to_owned());
+                let answer = wait.await?;
+                let _ = seen
+                    .send(answer.map_or("timed out".to_owned(), |next| next.content.to_string()));
+                Ok(())
+            }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway) = connected(&client).await;
+    connection
+        .dispatch("MESSAGE_CREATE", &message(100, 40, "start"))
+        .await
+        .unwrap();
+    let waiting = timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+    assert_eq!(waiting, "waiting");
+    for (id, author, content) in [(101, 41, "other user"), (102, 40, "blue")] {
+        connection
+            .dispatch("MESSAGE_CREATE", &message(id, author, content))
+            .await
+            .unwrap();
+    }
+    // Same channel: without waits fed before the lanes this would hang.
+    let answer = timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+    assert_eq!(answer, "blue");
+
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}

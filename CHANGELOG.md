@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Waiting for an event: `ctx.wait_for(|m: &MessageCreate| m.author.id == user)
+  .timeout(mins(1)).await?` gives `Some(event)` or `None` after the
+  timeout, from event handlers (`EventCtx`) and from commands (`Ctx`).
+  Waits see events before handlers do, so waiting for the next message
+  of the handler's own channel does not deadlock.
+
 - Event streams: `client.events::<MessageCreate>()` gives an
   `EventStream` to read with `while let Some(message) = stream.next().await`,
   instead of a handler. It holds up to 256 events (counting what it

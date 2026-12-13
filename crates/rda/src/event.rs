@@ -39,9 +39,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rda_base::rt::BoxFuture;
+use rda_base::time::Clock;
 use rda_gateway::dispatch::{Envelope, Payload};
 use rda_http::client::Http;
 use rda_model::gateway::{DispatchEvent, EventKind, Intents};
+use std::time::Duration;
 
 use crate::error::{Error, Result};
 use crate::executor::EventHandler;
@@ -366,6 +368,31 @@ impl EventCtx {
         self.shard
     }
 
+    /// Waits for the first event of type `E` that `filter` accepts, for
+    /// at most [`DEFAULT_WAIT`] or the [`timeout`](WaitFor::timeout) you
+    /// set; `.await` gives `None` when the time runs out.
+    ///
+    /// ```ignore
+    /// let answer = ctx
+    ///     .wait_for(move |reply: &MessageCreate| reply.author.id == user)
+    ///     .timeout(mins(1))
+    ///     .await?;
+    /// ```
+    ///
+    /// Waits see events before handlers do, so waiting for the next message
+    /// of the handler's own channel works.
+    ///
+    /// The wait starts when `wait_for` is called, not at `.await`: events
+    /// that arrived before the call are not seen, so call it before asking
+    /// the user for an answer.
+    pub fn wait_for<E, F>(&self, filter: F) -> WaitFor<E>
+    where
+        E: Event,
+        F: Fn(&E) -> bool + Send + 'static,
+    {
+        wait_for(&self.states, filter)
+    }
+
     /// The shared value of type `T`, provided with
     /// [`ClientBuilder::state`](crate::client::ClientBuilder::state).
     ///
@@ -670,6 +697,160 @@ impl<E> fmt::Debug for EventStream<E> {
         f.debug_struct("EventStream")
             .field("dropped", &self.dropped())
             .finish_non_exhaustive()
+    }
+}
+
+/// The default time [`wait_for`](EventCtx::wait_for) waits: five minutes.
+pub const DEFAULT_WAIT: Duration = Duration::from_secs(5 * 60);
+
+/// The most waits open at once; more fail with
+/// [`ErrorKind::CapacityExceeded`](crate::error::ErrorKind::CapacityExceeded).
+pub const MAX_WAITERS: usize = 10_000;
+
+type Waiter = Box<dyn FnMut(&DispatchEvent) -> bool + Send>;
+
+/// The open waits of a client, fed before the executor's lanes so a
+/// handler waiting for the next message of its own channel does not wait
+/// for itself.
+pub(crate) struct EventWaiters {
+    waiters: std::sync::Mutex<Vec<Waiter>>,
+    clock: Arc<dyn Clock>,
+}
+
+impl EventWaiters {
+    pub(crate) fn new(clock: Arc<dyn Clock>) -> Self {
+        Self {
+            waiters: std::sync::Mutex::default(),
+            clock,
+        }
+    }
+
+    /// Offers `dispatch` to every wait; a wait that takes it, or whose
+    /// waiter is gone, is removed.
+    pub(crate) fn feed(&self, dispatch: &DispatchEvent) {
+        let mut waiters = self
+            .waiters
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !waiters.is_empty() {
+            waiters.retain_mut(|waiter| waiter(dispatch));
+        }
+    }
+
+    fn register<E, F>(&self, filter: F) -> Result<tokio::sync::oneshot::Receiver<E>>
+    where
+        E: Event,
+        F: Fn(&E) -> bool + Send + 'static,
+    {
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        let mut sender = Some(sender);
+        let waiter: Waiter = Box::new(move |dispatch| {
+            let Some(open) = &sender else { return false };
+            if open.is_closed() {
+                return false;
+            }
+            match E::from_dispatch(dispatch) {
+                Some(event) if filter(&event) => {
+                    if let Some(sender) = sender.take() {
+                        let _ = sender.send(event);
+                    }
+                    false
+                }
+                _ => true,
+            }
+        });
+        let mut waiters = self
+            .waiters
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if waiters.len() >= MAX_WAITERS {
+            return Err(Error::capacity_exceeded(format!(
+                "{MAX_WAITERS} waits for events are open already; give waits a timeout"
+            )));
+        }
+        waiters.push(waiter);
+        Ok(receiver)
+    }
+}
+
+/// Starts waiting for the first `E` that `filter` accepts. Registered at
+/// once, so an event arriving before the `.await` is not missed.
+pub(crate) fn wait_for<E, F>(states: &States, filter: F) -> WaitFor<E>
+where
+    E: Event,
+    F: Fn(&E) -> bool + Send + 'static,
+{
+    let registered = states
+        .get::<EventWaiters>()
+        .and_then(|waiters| Ok((waiters.register(filter)?, Arc::clone(&waiters.clock))));
+    WaitFor {
+        registered,
+        timeout: DEFAULT_WAIT,
+    }
+}
+
+/// A wait for one event: see [`EventCtx::wait_for`].
+#[must_use = "a wait does nothing until it is awaited"]
+pub struct WaitFor<E> {
+    registered: Result<(tokio::sync::oneshot::Receiver<E>, Arc<dyn Clock>)>,
+    timeout: Duration,
+}
+
+impl<E> WaitFor<E> {
+    /// How long to wait; default [`DEFAULT_WAIT`].
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+}
+
+impl<E> fmt::Debug for WaitFor<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WaitFor")
+            .field("timeout", &self.timeout)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<E: Send + 'static> std::future::IntoFuture for WaitFor<E> {
+    type Output = Result<Option<E>>;
+    type IntoFuture = BoxFuture<'static, Self::Output>;
+
+    /// The event, or `None` when the timeout passes first (not an error).
+    ///
+    /// # Errors
+    ///
+    /// Outside a gateway client, or when too many waits are open.
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let (receiver, clock) = self.registered?;
+            tokio::select! {
+                event = receiver => Ok(event.ok()),
+                () = clock.sleep(self.timeout) => Ok(None),
+            }
+        })
+    }
+}
+
+/// The executor behind a gate that feeds the waits first.
+pub(crate) struct WaitingDispatch {
+    pub(crate) waiters: State<EventWaiters>,
+    pub(crate) executor: Arc<crate::executor::Executor>,
+}
+
+impl rda_gateway::dispatch::Dispatch for WaitingDispatch {
+    fn try_dispatch(
+        &self,
+        envelope: Envelope,
+    ) -> std::result::Result<(), rda_gateway::dispatch::Overflow> {
+        if let Payload::Event(dispatch) = &envelope.payload {
+            self.waiters.feed(dispatch);
+        }
+        self.executor.try_dispatch(envelope)
+    }
+
+    fn abandon_heaviest_key(&self) -> usize {
+        self.executor.abandon_heaviest_key()
     }
 }
 

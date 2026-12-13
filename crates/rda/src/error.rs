@@ -115,6 +115,12 @@ impl Error {
         Self::new(ErrorKind::TimedOut, Some(message.into()), None)
     }
 
+    /// A [`CapacityExceeded`](ErrorKind::CapacityExceeded) error described
+    /// by `message`.
+    pub(crate) fn capacity_exceeded(message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::CapacityExceeded, Some(message.into()), None)
+    }
+
     /// An internal error described by `message` (for the log only).
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::Internal, Some(message.into()), None)
