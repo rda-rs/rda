@@ -157,6 +157,18 @@ pub async fn wait_for_modal(
     user: UserId,
     timeout: Duration,
 ) -> Result<Option<Interaction>, CapacityExceeded> {
+    let mut subscription = modal_subscription(waiters, custom_id, user, timeout)?;
+    Ok(subscription.next().await)
+}
+
+/// Registers a wait for `user` to submit the modal with `custom_id`, at
+/// once; the submission is the subscription's next item.
+pub(crate) fn modal_subscription(
+    waiters: &Registry<Interaction>,
+    custom_id: &str,
+    user: UserId,
+    timeout: Duration,
+) -> Result<Subscription<Interaction>, CapacityExceeded> {
     let expected = custom_id.to_owned();
     let wait = WaitOptions::new(
         Mode::Exclusive,
@@ -171,6 +183,5 @@ pub async fn wait_for_modal(
             && core.custom_id.as_deref() == Some(expected.as_str())
             && core.user_id == Some(user)
     });
-    let mut subscription = waiters.subscribe(wait)?;
-    Ok(subscription.next().await)
+    waiters.subscribe(wait)
 }

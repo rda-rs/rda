@@ -57,6 +57,9 @@ pub enum ErrorKind {
     InvalidMessage,
     /// Too many collectors, menus or modals are open.
     CapacityExceeded,
+    /// Waiting for the user timed out, for example for a modal they closed
+    /// without sending. Nothing is shown to them.
+    TimedOut,
     /// A command was used again before its cooldown ran out. A user
     /// error: the user is told how long to wait.
     Cooldown {
@@ -104,6 +107,12 @@ impl Error {
             )
         };
         Self::new(ErrorKind::Cooldown { remaining }, Some(message), None)
+    }
+
+    /// A [`TimedOut`](ErrorKind::TimedOut) error described by `message`
+    /// (for the log only).
+    pub(crate) fn timed_out(message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::TimedOut, Some(message.into()), None)
     }
 
     /// An internal error described by `message` (for the log only).

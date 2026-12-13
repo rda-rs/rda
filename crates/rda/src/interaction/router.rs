@@ -123,12 +123,13 @@ where
 /// response, placeholder edit or followup); nothing is sent for an expired
 /// interaction or an autocomplete request.
 pub async fn present_error(responder: &Responder, error: &Error) {
-    if *error.kind() == ErrorKind::InteractionExpired
-        || matches!(
-            responder.state().await,
-            ResponseState::Expired | ResponseState::Autocomplete
-        )
-    {
+    if matches!(
+        error.kind(),
+        ErrorKind::InteractionExpired | ErrorKind::TimedOut
+    ) || matches!(
+        responder.state().await,
+        ResponseState::Expired | ResponseState::Autocomplete
+    ) {
         return;
     }
     let text = match error.user_message() {

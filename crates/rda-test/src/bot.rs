@@ -133,13 +133,12 @@ impl TestBot {
             router: routes(Router::new(Arc::clone(&clock))),
             done: sender,
         };
-        let worker = InteractionWorker::new(
-            http,
-            handler,
-            Arc::clone(&clock),
-            tracker,
-            WorkerConfig::default(),
-        );
+        let worker = InteractionWorker::new(http, handler, Arc::clone(&clock), tracker, {
+            let mut config = WorkerConfig::default();
+            // Collectors and awaited modals need the registry.
+            config.waiters = Some(rda_gateway::waiter::Registry::new(Arc::clone(&clock)));
+            config
+        });
         Self {
             discord,
             worker,
@@ -226,12 +225,16 @@ impl TestBot {
         )
     }
 
-    async fn run(&self, payload: Value) -> TestOutcome {
-        let before = self.discord.calls().len();
+    fn accept(&self, payload: &Value) {
         let frame = json!({"op": 0, "s": 1, "t": "INTERACTION_CREATE", "d": payload});
         let frame =
             InteractionFrame::new(0, Bytes::from(frame.to_string()), self.clock.mono(), None);
         self.worker.accept(frame);
+    }
+
+    async fn run(&self, payload: Value) -> TestOutcome {
+        let before = self.discord.calls().len();
+        self.accept(&payload);
         // The worker drops malformed interactions without running anything.
         let mut done = self.done.lock().await;
         let _ = done.recv().await;
@@ -335,6 +338,13 @@ impl<'a> Invocation<'a> {
     /// Delivers the interaction and waits for its handler to finish.
     pub async fn send(self) -> TestOutcome {
         self.bot.run(self.payload).await
+    }
+
+    /// Delivers the interaction without waiting for anything: for one a
+    /// waiting handler takes (a modal submission it awaits, a click it
+    /// collects), which no handler of its own will finish.
+    pub fn deliver(self) {
+        self.bot.accept(&self.payload);
     }
 }
 

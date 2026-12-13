@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Ctx::modal::<M>()` opens a `#[derive(Modal)]` form and awaits the
+  submission: `let (form, ctx) = ctx.modal::<Feedback>().timeout(mins(5)).await?;`
+  (default 10 minutes, at most 15). A modal the user closes ends in the
+  new `ErrorKind::TimedOut`, which shows nothing to the user. `Client`
+  now runs with the collector registry, so collectors and awaited modals
+  work there.
+- `rda-test`: `Invocation::deliver()` sends an interaction without
+  waiting for a handler (for submissions and clicks a handler awaits).
+
 - Commands without macros: `rda::interaction::builder::CommandBuilder`
   (`slash`, `user_menu`, `message_menu`, `from_spec`, `option`, `defer`,
   `ephemeral`, `cooldown`) and `.handler(async |ctx: Ctx, ..| ..)` with

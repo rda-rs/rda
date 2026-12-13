@@ -780,3 +780,49 @@ async fn cooldowns_reject_early_uses_after_checks() {
             .contains("Slow down")
     );
 }
+
+/// Asks for feedback and waits for it
+#[rda::command(name = "ask-feedback")]
+async fn ask_feedback(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    let (form, ctx) = ctx
+        .modal::<Feedback>()
+        .timeout(rda_base::time::mins(1))
+        .await?;
+    ctx.reply(format!("Got “{}”", form.subject)).await?;
+    Ok(())
+}
+
+/// The custom ID of the first modal the bot opened, once it has.
+async fn opened_modal(bot: &TestBot) -> String {
+    use rda_base::time::Clock as _;
+    let clock = rda_rt::tokio::RealClock::new();
+    loop {
+        let opened = bot.discord().calls().into_iter().find_map(|call| {
+            let body: serde_json::Value = serde_json::from_slice(&call.body).ok()?;
+            (body["type"] == 9).then(|| body["data"]["custom_id"].as_str().unwrap().to_owned())
+        });
+        if let Some(custom_id) = opened {
+            return custom_id;
+        }
+        clock.sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_command_can_await_its_modal() {
+    let bot = TestBot::new(|router| router.register(ask_feedback));
+    let submit = async {
+        let custom_id = opened_modal(&bot).await;
+        assert!(custom_id.starts_with("rda:modal:"), "{custom_id}");
+        bot.submit(&custom_id, &[("subject", "Crash on start")])
+            .deliver();
+    };
+    let (out, ()) = tokio::join!(bot.slash("ask-feedback").send(), submit);
+    assert_eq!(out.responses()[0].callback_type(), Some(9));
+    assert_eq!(out.reply().unwrap().content(), Some("Got “Crash on start”"));
+
+    // Closed without sending: the wait times out and nothing is shown.
+    let bot = TestBot::new(|router| router.register(ask_feedback));
+    let out = bot.slash("ask-feedback").send().await;
+    assert_eq!(out.responses().len(), 1, "only the modal was sent");
+}

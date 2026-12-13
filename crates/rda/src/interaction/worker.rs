@@ -118,6 +118,8 @@ pub struct Interaction {
     pub responder: Responder,
     /// Shared values from the router.
     pub(crate) states: States,
+    /// The collectors' registry, for awaiting a modal from the handler.
+    pub(crate) waiters: Option<Registry<Interaction>>,
 }
 
 impl Interaction {
@@ -359,6 +361,7 @@ impl InteractionWorker {
             payload,
             responder,
             states: States::default(),
+            waiters: inner.config.waiters.clone(),
         };
         let fallback = ResponseSettings::new()
             .defer(

@@ -520,7 +520,13 @@ impl Client {
             Arc::clone(&inner.router),
             Arc::clone(&inner.clock),
             tracker.clone(),
-            WorkerConfig::default(),
+            {
+                // Collectors and awaited modals need the registry.
+                WorkerConfig {
+                    waiters: Some(rda_gateway::waiter::Registry::new(Arc::clone(&inner.clock))),
+                    ..WorkerConfig::default()
+                }
+            },
         );
         let worker_cancel = cancel.clone();
         // Tracked: shutdown waits for it.

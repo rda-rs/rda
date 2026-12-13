@@ -36,7 +36,9 @@
 //! Field types: `String` is a required text input, `Option<String>` an
 //! optional one (`None` when left empty).
 
+use std::future::IntoFuture;
 use std::ops::Deref;
+use std::time::Duration;
 
 use rda_http::builders::Reply;
 use rda_http::builders::modal::Modal as Form;
@@ -149,6 +151,100 @@ impl ModalCtx {
     /// The plain context.
     pub fn into_ctx(self) -> Ctx {
         self.0
+    }
+}
+
+/// The default time [`Ctx::modal`] waits for the submission.
+pub const DEFAULT_MODAL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// The longest a modal can be waited for: an interaction token lasts 15
+/// minutes.
+// discord: developers/interactions/receiving-and-responding.mdx,
+// "Interaction tokens are valid for 15 minutes".
+const MAX_MODAL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
+impl Ctx {
+    /// Opens the modal `M` and waits for the user to send it: `.await`
+    /// gives the filled-in form and a [`ModalCtx`] to answer the
+    /// submission with. Waits ten minutes by default; set another time
+    /// with [`timeout`](ModalRequest::timeout).
+    ///
+    /// The modal must be the first answer (Discord's rule): open it before
+    /// anything else, within 3 seconds. Use [`show_modal`](Ctx::show_modal)
+    /// with a `#[modal]` handler instead when the submission should be
+    /// handled even after a restart.
+    ///
+    /// ```ignore
+    /// let (form, ctx) = ctx.modal::<Feedback>().timeout(mins(5)).await?;
+    /// ctx.reply(format!("Thanks for “{}”", form.subject)).await?;
+    /// ```
+    pub fn modal<M: Modal>(&self) -> ModalRequest<'_, M> {
+        ModalRequest {
+            ctx: self,
+            timeout: DEFAULT_MODAL_TIMEOUT,
+            form: std::marker::PhantomData,
+        }
+    }
+}
+
+/// A modal to open and wait for: see [`Ctx::modal`].
+#[must_use = "a modal request does nothing until it is awaited"]
+pub struct ModalRequest<'a, M> {
+    ctx: &'a Ctx,
+    timeout: Duration,
+    form: std::marker::PhantomData<fn() -> M>,
+}
+
+impl<M> ModalRequest<'_, M> {
+    /// How long to wait for the submission, at most 15 minutes.
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout.min(MAX_MODAL_TIMEOUT);
+        self
+    }
+}
+
+impl<'a, M: Modal + Send + 'a> IntoFuture for ModalRequest<'a, M> {
+    type Output = Result<(M, ModalCtx)>;
+    type IntoFuture = rda_base::rt::BoxFuture<'a, Self::Output>;
+
+    /// # Errors
+    ///
+    /// [`ErrorKind::TimedOut`](crate::error::ErrorKind::TimedOut) when the
+    /// user does not send the modal in time (nothing is shown to them);
+    /// [`ErrorKind::ModalTooLate`](crate::error::ErrorKind::ModalTooLate)
+    /// when the interaction was already answered; an internal error
+    /// outside a gateway client, which alone can receive the submission.
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let interaction = self.ctx.interaction();
+            let waiters = interaction.waiters.as_ref().ok_or_else(|| {
+                Error::internal(
+                    "awaiting a modal needs the gateway client's collectors; use \
+                     `show_modal` with a `#[modal]` handler instead",
+                )
+            })?;
+            // Unique per interaction, and outside any template's prefix
+            // ("rda:" is reserved for the library).
+            let custom_id = format!("rda:modal:{}", interaction.core.id);
+            // Registered before the modal opens, so a fast submission is
+            // not missed.
+            let mut subscription = super::collect::modal_subscription(
+                waiters,
+                &custom_id,
+                self.ctx.user_id(),
+                self.timeout,
+            )?;
+            self.ctx
+                .show_modal(M::form(ComponentId::new(custom_id)))
+                .await?;
+            let submitted = subscription
+                .next()
+                .await
+                .ok_or_else(|| Error::timed_out("the user did not send the modal in time"))?;
+            let ctx = ModalCtx(Ctx::new(submitted)?);
+            let form = ctx.form::<M>()?;
+            Ok((form, ctx))
+        })
     }
 }
 
