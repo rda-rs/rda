@@ -508,6 +508,41 @@ impl Ctx {
         Ok(self.interaction.responder.modal(form).await?)
     }
 
+    /// A clickable mention of the slash command `command`, such as
+    /// `</roll:123>`, which fills in the command when a user clicks it.
+    ///
+    /// # Errors
+    ///
+    /// An internal error when `command` is not a slash command or has no ID
+    /// yet (see [`CommandIds::mention`](super::mention::CommandIds::mention)).
+    pub fn mention_command<C: super::command::Command>(&self, command: C) -> Result<String> {
+        self.command_ids()?.mention(&command.spec(), None)
+    }
+
+    /// A clickable mention of the subcommand `path` (`"add"` or
+    /// `"group add"`) of the slash command `command`: `</tag add:123>`.
+    ///
+    /// # Errors
+    ///
+    /// As for [`mention_command`](Self::mention_command).
+    pub fn mention_subcommand<C: super::command::Command>(
+        &self,
+        command: C,
+        path: &str,
+    ) -> Result<String> {
+        self.command_ids()?.mention(&command.spec(), Some(path))
+    }
+
+    /// The command ID registry the client provides.
+    fn command_ids(&self) -> Result<State<super::mention::CommandIds>> {
+        self.interaction
+            .states
+            .get::<super::mention::CommandIds>()
+            .map_err(|_| {
+                Error::internal("command mentions need a client: the commands are not synced")
+            })
+    }
+
     /// Launches the app's Activity as the answer, typically in the handler
     /// of an entry point command (`#[command(entry_point)]`). It must be the
     /// first answer, and the app must have Activities enabled.

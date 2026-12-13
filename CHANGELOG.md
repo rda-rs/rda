@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Typed command mentions: `ctx.mention_command(roll)` gives `</roll:ID>` and
+  `ctx.mention_subcommand(tag, "add")` gives `</tag add:ID>`, using the IDs
+  the client learned from its command sync (`rda::interaction::mention::
+  CommandIds`, also available as `Client::command_ids`).
+
 - Logging through `tracing`: gateway connections, reconnects and fatal
   closes; unexpected rate limits, Cloudflare bans and invalid tokens; every
   REST request runs in a `rest.request` span named by its route; handler

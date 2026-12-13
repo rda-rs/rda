@@ -14,6 +14,7 @@ pub mod component;
 pub mod concurrency;
 pub mod cooldown;
 pub mod ctx;
+pub mod mention;
 pub mod modal;
 mod responder;
 pub mod router;

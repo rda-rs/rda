@@ -27,6 +27,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use crate::capabilities::Capabilities;
+use crate::interaction::mention::CommandIds;
 
 use rda_base::time::Clock;
 use rda_gateway::pipeline::parse_pool::ParsePool;
@@ -432,9 +433,11 @@ impl ClientBuilder {
         if !problems.is_empty() {
             return Err(BuildError { problems });
         }
+        let command_ids = CommandIds::default();
         let router = self
             .router
-            .state(crate::event::EventWaiters::new(Arc::clone(&self.clock)));
+            .state(crate::event::EventWaiters::new(Arc::clone(&self.clock)))
+            .state(command_ids.clone());
         #[cfg(feature = "cache")]
         let cache = self
             .cache
@@ -467,6 +470,7 @@ impl ClientBuilder {
                 capabilities: std::sync::Mutex::new(None),
                 clock_skew,
                 parse_pool: std::sync::Mutex::new(None),
+                command_ids,
                 shutdown: Cancellation::new(),
                 #[cfg(feature = "cache")]
                 cache,
@@ -559,6 +563,8 @@ struct Inner {
     capabilities: std::sync::Mutex<Option<Capabilities>>,
     /// Fed by live events, read by the interaction worker.
     clock_skew: ClockSkewTracker,
+    /// The IDs of the synced commands, for mentions.
+    command_ids: CommandIds,
     /// Parses large gateway payloads off the processing tasks while
     /// [`Client::run`] runs; `None` otherwise, so frames are parsed inline.
     parse_pool: std::sync::Mutex<Option<ParsePool>>,
@@ -667,6 +673,13 @@ impl Client {
     /// The gateway intents.
     pub fn intents(&self) -> Intents {
         self.inner.intents
+    }
+
+    /// The IDs of the commands the client synced at start-up, for clickable
+    /// command mentions (`</name:id>`); empty until then. Handlers use
+    /// [`Ctx::mention_command`](crate::interaction::ctx::Ctx::mention_command).
+    pub fn command_ids(&self) -> &CommandIds {
+        &self.inner.command_ids
     }
 
     /// What the bot's application is set up for in the Developer Portal,
@@ -857,9 +870,11 @@ impl Client {
         if inner.allow_mass_delete {
             sync = sync.allow_mass_delete();
         }
-        http.sync_commands(capabilities.application_id, &sync, &commands)
+        let report = http
+            .sync_commands(capabilities.application_id, &sync, &commands)
             .await
             .map_err(|error| Error::from(error).context("syncing the commands"))?;
+        inner.command_ids.replace(&report.commands);
         tracing::info!(
             commands = commands.len(),
             guild = ?sync_guild(inner),

@@ -293,6 +293,21 @@ Register them with `.commands(..)` like slash commands. The text of a
 message target is included even without the Message Content intent. See
 the [`context_menu`](../../examples/examples/context_menu.rs) example.
 
+## Mentioning commands
+
+A command mention (`</roll:123>`) shows as a link that fills in the command
+when clicked. It needs the ID Discord gave the command, which the client
+learns when it syncs the commands at start-up:
+
+```rust
+ctx.reply(format!("Try {}!", ctx.mention_command(roll)?)).await?;
+ctx.reply(format!("Add one with {}.", ctx.mention_subcommand(tag, "add")?)).await?;
+```
+
+Only slash commands can be mentioned. In a debug build with a development
+guild the IDs are those of the guild's commands, so the links work in that
+guild. Outside handlers, use `client.command_ids()`.
+
 ## Entry point (Activities)
 
 An app with an [Activity](https://discord.com/developers/docs/activities/overview)

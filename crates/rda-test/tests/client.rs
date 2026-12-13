@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rda::client::Client;
+use rda::interaction::command::Command as _;
 use rda::interaction::ctx::Ctx;
 use rda_base::time::{Clock, Wall};
 use rda_http::client::Http;
@@ -114,6 +115,11 @@ async fn a_client_syncs_connects_answers_and_shuts_down() {
     assert_eq!(put.len(), 1, "synced to the dev guild in a debug build");
     let capabilities = client.capabilities().expect("read at startup");
     assert_eq!(capabilities.application_id.get(), 3);
+    assert_eq!(
+        client.command_ids().mention(&ping.spec(), None).unwrap(),
+        "</ping:11>",
+        "the IDs of the synced commands are kept for mentions"
+    );
 
     let interaction = r#"{"id": "50", "application_id": "3", "type": 2, "token": "tok",
         "version": 1, "user": {"id": "7", "username": "tester", "discriminator": "0"},
