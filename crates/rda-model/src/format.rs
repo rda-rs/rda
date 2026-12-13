@@ -44,6 +44,32 @@ impl fmt::Display for Mention {
     }
 }
 
+impl Mention {
+    /// The mentioned user, for a user mention.
+    pub const fn user(self) -> Option<UserId> {
+        match self.0 {
+            MentionKind::User(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// The mentioned role, for a role mention.
+    pub const fn role(self) -> Option<RoleId> {
+        match self.0 {
+            MentionKind::Role(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// The linked channel, for a channel mention.
+    pub const fn channel(self) -> Option<ChannelId> {
+        match self.0 {
+            MentionKind::Channel(id) => Some(id),
+            _ => None,
+        }
+    }
+}
+
 impl UserId {
     /// The user's mention, `<@id>`.
     pub const fn mention(self) -> Mention {

@@ -14,6 +14,7 @@ use std::fmt;
 use rda_model::raw::RawValue;
 
 use self::component::Component;
+use rda_model::format::Mention;
 use rda_model::str::Str;
 
 use crate::api::{
@@ -130,6 +131,7 @@ pub struct Reply {
     components: Vec<Component>,
     flags: i64,
     mentions: Option<MessageAllowedMentionsRequest>,
+    pings: Vec<Mention>,
     tts: bool,
     files: Vec<upload::Upload>,
 }
@@ -305,6 +307,33 @@ impl Reply {
         self
     }
 
+    /// Lets the message ping `target`, a user or role mention such as
+    /// `user_id.mention()`; everyone else stays unpinged. Put the mention in
+    /// the content as well, since only mentions in the text notify anyone.
+    /// A channel mention never pings and is ignored.
+    ///
+    /// When [`mentions`](Self::mentions) is set too, it decides alone and
+    /// these targets are not added.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::Reply;
+    /// use rda_model::id::UserId;
+    ///
+    /// let winner = UserId::new(80351110224678912).unwrap().mention();
+    /// let reply = Reply::new()
+    ///     .content(format!("{winner} won the raffle!"))
+    ///     .ping(winner);
+    /// # let _ = reply;
+    /// ```
+    pub fn ping(mut self, target: Mention) -> Self {
+        if target.channel().is_none() && !self.pings.contains(&target) {
+            self.pings.push(target);
+        }
+        self
+    }
+
     /// Sets who the message may ping, replacing the default of nobody.
     pub fn mentions(mut self, mentions: MessageAllowedMentionsRequest) -> Self {
         self.mentions = Some(mentions);
@@ -317,11 +346,30 @@ impl Reply {
         self
     }
 
-    /// The allowed mentions to send: the chosen ones, or nobody.
+    /// The allowed mentions to send: the chosen ones, else the pinged
+    /// targets, else nobody.
     fn allowed_mentions(&self) -> MessageAllowedMentionsRequest {
-        self.mentions
-            .clone()
-            .unwrap_or_else(|| MessageAllowedMentionsRequest::new().parse([]))
+        if let Some(mentions) = &self.mentions {
+            return mentions.clone();
+        }
+        let mut allowed = MessageAllowedMentionsRequest::new().parse([]);
+        let users: Vec<_> = self
+            .pings
+            .iter()
+            .filter_map(|ping| ping.user().map(|id| Some(id.cast())))
+            .collect();
+        let roles: Vec<_> = self
+            .pings
+            .iter()
+            .filter_map(|ping| ping.role().map(Some))
+            .collect();
+        if !users.is_empty() {
+            allowed = allowed.users(users);
+        }
+        if !roles.is_empty() {
+            allowed = allowed.roles(roles);
+        }
+        allowed
     }
 }
 
@@ -470,6 +518,26 @@ impl From<Reply> for IncomingWebhookUpdateForInteractionCallbackRequestPartial {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pings_allow_only_the_typed_targets() {
+        use rda_model::id::{ChannelId, RoleId, UserId};
+        let user = UserId::new(7).unwrap().mention();
+        let role = RoleId::new(8).unwrap().mention();
+        let reply = Reply::new()
+            .content(format!("{user} {role}"))
+            .ping(user)
+            .ping(user)
+            .ping(role)
+            .ping(ChannelId::new(9).unwrap().mention());
+        let json = serde_json::to_value(reply.allowed_mentions()).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"parse": [], "users": ["7"], "roles": ["8"]})
+        );
+        let quiet = serde_json::to_value(Reply::new().allowed_mentions()).unwrap();
+        assert_eq!(quiet, serde_json::json!({"parse": []}));
+    }
 
     fn json(body: &impl serde_core::Serialize) -> String {
         serde_json::to_string(body).unwrap()

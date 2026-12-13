@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Reply::ping(user_id.mention())` lets a message ping exactly the given
+  users and roles while everyone else stays unpinged; `Mention::user()`,
+  `role()` and `channel()` tell what a mention points at.
+
 - Message helpers: `message.pin(..)`, `unpin`, `crosspost`, `unreact`,
   `clear_reactions(.., None | Some(emoji))`, and
   `channel_id.bulk_delete(.., ids)`, which drops repeated IDs, deletes a
