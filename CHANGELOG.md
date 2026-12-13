@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The gateway `Client` now fills an in-memory cache (on by default with
+  the `cache` feature): set what it keeps with
+  `ClientBuilder::cache(CachePolicy)`, turn it off with `without_cache()`,
+  read it with `client.cache()` or by taking an `Arc<Cache>` parameter in
+  commands and event handlers. `rda::cache` re-exports the cache crate.
+
 - Waiting for an event: `ctx.wait_for(|m: &MessageCreate| m.author.id == user)
   .timeout(mins(1)).await?` gives `Some(event)` or `None` after the
   timeout, from event handlers (`EventCtx`) and from commands (`Ctx`).

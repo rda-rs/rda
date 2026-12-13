@@ -35,6 +35,12 @@ pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
 /// bot token (the `rda-model` crate).
 pub use rda_model as model;
 
+/// The in-memory cache (the `rda-cache` crate). A gateway
+/// [`Client`](client::Client) fills it; handlers read it by taking an
+/// `Arc<Cache>` parameter.
+#[cfg(feature = "cache")]
+pub use rda_cache as cache;
+
 /// Message, component, embed and modal builders (from `rda-http`).
 pub use rda_http::builders;
 /// Turns an async function into a slash or context-menu command.

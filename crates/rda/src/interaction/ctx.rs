@@ -388,6 +388,28 @@ impl<T: Send + Sync + 'static> Extract for State<T> {
     }
 }
 
+/// The client's in-memory cache. Fails with an internal error when the
+/// cache was turned off.
+#[cfg(feature = "cache")]
+impl Extract for Arc<rda_cache::Cache> {
+    async fn extract(ctx: &Ctx) -> Result<Self> {
+        cache_from(&ctx.interaction.states)
+    }
+}
+
+/// The cache stored in `states` by the client.
+#[cfg(feature = "cache")]
+pub(crate) fn cache_from(states: &States) -> Result<Arc<rda_cache::Cache>> {
+    states
+        .get::<Arc<rda_cache::Cache>>()
+        .map(|state| Arc::clone(&*state.0))
+        .map_err(|_| {
+            Error::internal(
+                "the cache is off; remove `ClientBuilder::without_cache` to use it in handlers",
+            )
+        })
+}
+
 impl<E: Extract> Extract for Option<E> {
     async fn extract(ctx: &Ctx) -> Result<Self> {
         Ok(E::extract(ctx).await.ok())

@@ -163,6 +163,9 @@ pub struct ClientBuilder {
     events: Handlers,
     on_event_error: Option<EventErrorHandler>,
     include_own_messages: bool,
+    /// What the cache keeps; `None` turns it off.
+    #[cfg(feature = "cache")]
+    cache: Option<rda_cache::CachePolicy>,
 }
 
 impl fmt::Debug for ClientBuilder {
@@ -198,6 +201,24 @@ impl ClientBuilder {
             self.modals.push(modal.prefix());
             self.router = self.router.register_modal(modal);
         }
+        self
+    }
+
+    /// Sets what the in-memory cache keeps. The cache is on by default
+    /// with [`CachePolicy::default`](rda_cache::CachePolicy::default); it
+    /// is filled from gateway events, so the matching intents must be on
+    /// (`GUILDS` for guilds and channels, `GUILD_MEMBERS` for members).
+    #[cfg(feature = "cache")]
+    pub fn cache(mut self, policy: rda_cache::CachePolicy) -> Self {
+        self.cache = Some(policy);
+        self
+    }
+
+    /// Turns the cache off, for bots that never read it. Handlers that take
+    /// the cache then fail with an internal error.
+    #[cfg(feature = "cache")]
+    pub fn without_cache(mut self) -> Self {
+        self.cache = None;
         self
     }
 
@@ -297,6 +318,15 @@ impl ClientBuilder {
         let router = self
             .router
             .state(crate::event::EventWaiters::new(Arc::clone(&self.clock)));
+        #[cfg(feature = "cache")]
+        let cache = self
+            .cache
+            .map(|policy| Arc::new(rda_cache::Cache::with_policy(policy)));
+        #[cfg(feature = "cache")]
+        let router = match &cache {
+            Some(cache) => router.state(Arc::clone(cache)),
+            None => router,
+        };
         Ok(Client {
             inner: Arc::new(Inner {
                 token: self.token,
@@ -312,6 +342,8 @@ impl ClientBuilder {
                 intents: self.intents | self.events.intents(),
                 dev_guild: self.dev_guild,
                 shutdown: Cancellation::new(),
+                #[cfg(feature = "cache")]
+                cache,
             }),
         })
     }
@@ -380,6 +412,21 @@ struct Inner {
     intents: Intents,
     dev_guild: Option<GuildId>,
     shutdown: Cancellation,
+    #[cfg(feature = "cache")]
+    cache: Option<Arc<rda_cache::Cache>>,
+}
+
+impl Inner {
+    /// The pipeline stages of one shard: the cache, when it is on.
+    fn stages(&self) -> Stages {
+        let stages = Stages::new();
+        #[cfg(feature = "cache")]
+        let stages = match &self.cache {
+            Some(cache) => stages.cache(Arc::clone(cache)),
+            None => stages,
+        };
+        stages
+    }
 }
 
 /// How long shutdown waits for running handlers.
@@ -418,6 +465,8 @@ impl Client {
             events: Handlers::default(),
             on_event_error: None,
             include_own_messages: false,
+            #[cfg(feature = "cache")]
+            cache: Some(rda_cache::CachePolicy::default()),
         }
     }
 
@@ -431,6 +480,14 @@ impl Client {
     /// The definitions of the registered commands, as synced to Discord.
     pub fn commands(&self) -> &[CommandSpec] {
         &self.inner.commands
+    }
+
+    /// The in-memory cache, or `None` if it was turned off with
+    /// [`without_cache`](ClientBuilder::without_cache). It fills while the
+    /// client runs; reads before `READY` find it empty.
+    #[cfg(feature = "cache")]
+    pub fn cache(&self) -> Option<&Arc<rda_cache::Cache>> {
+        self.inner.cache.as_ref()
     }
 
     /// The gateway intents.
@@ -571,7 +628,7 @@ impl Client {
                         number,
                         received,
                         Arc::clone(executor),
-                        Stages::new(),
+                        inner.stages(),
                         Arc::clone(&inner.clock),
                         cancel.clone(),
                     );

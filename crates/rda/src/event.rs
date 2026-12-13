@@ -437,6 +437,14 @@ impl<T: Send + Sync + 'static> FromEventCtx for State<T> {
     }
 }
 
+/// The client's in-memory cache; see the `Extract` impl for commands.
+#[cfg(feature = "cache")]
+impl FromEventCtx for Arc<rda_cache::Cache> {
+    async fn from_event_ctx(ctx: &EventCtx) -> Result<Self> {
+        crate::interaction::ctx::cache_from(&ctx.states)
+    }
+}
+
 impl FromEventCtx for Http {
     async fn from_event_ctx(ctx: &EventCtx) -> Result<Self> {
         Ok(ctx.http.clone())

@@ -377,3 +377,47 @@ async fn a_handler_can_wait_for_the_next_message_of_its_channel() {
         result.err().map(|error| error.to_string())
     );
 }
+
+#[tokio::test]
+async fn handlers_read_the_cache_the_client_fills() {
+    use rda::cache::Cache;
+    use rda::event::MessageCreate;
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<Option<u64>>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |_message: MessageCreate, cache: Arc<Cache>| {
+            let seen = seen.clone();
+            async move {
+                let _ = seen.send(cache.current_user_id().map(|id| id.get()));
+                Ok(())
+            }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    assert!(client.cache().is_some(), "the cache is on by default");
+    let (mut connection, running, stop, _gateway) = connected(&client).await;
+    connection
+        .dispatch("MESSAGE_CREATE", &message(100, 40, "hello"))
+        .await
+        .unwrap();
+    let current = timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+    assert_eq!(
+        current,
+        Some(1),
+        "READY filled the cache before the message"
+    );
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+
+    let without = Client::builder(Token::new("test.token").unwrap())
+        .without_cache()
+        .build()
+        .unwrap();
+    assert!(without.cache().is_none());
+}
