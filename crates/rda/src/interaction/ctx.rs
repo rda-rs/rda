@@ -13,7 +13,7 @@
 //!
 //! /// Says hello
 //! #[rda::command]
-//! async fn hello(ctx: Ctx, greeting: State<Greeting>, name: String) -> rda::Result {
+//! async fn hello(ctx: Ctx, State(greeting): State<Greeting>, name: String) -> rda::Result {
 //!     ctx.reply(format!("{}, {name}!", greeting.0)).await?;
 //!     Ok(())
 //! }
@@ -83,7 +83,10 @@ impl fmt::Debug for States {
 /// `State` is cheap and the value does not have to be `Clone`. For a value
 /// that changes, put the synchronization inside it (an atomic, a mutex or a
 /// database pool).
-pub struct State<T: ?Sized>(Arc<T>);
+///
+/// The field is public so a parameter can destructure it:
+/// `State(db): State<Db>` gives the `Arc<Db>`.
+pub struct State<T: ?Sized>(pub Arc<T>);
 
 impl<T: ?Sized> State<T> {
     /// The shared value itself.

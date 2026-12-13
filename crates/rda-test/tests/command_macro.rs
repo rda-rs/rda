@@ -364,7 +364,7 @@ impl rda::interaction::ctx::Extract for InGuild {
 #[rda::command]
 async fn count(
     ctx: rda::interaction::ctx::Ctx,
-    counter: rda::interaction::ctx::State<Counter>,
+    rda::interaction::ctx::State(counter): rda::interaction::ctx::State<Counter>,
     guild: Option<InGuild>,
     #[option(desc = "How much to add")] step: Option<i64>,
 ) -> rda::Result {
@@ -424,7 +424,7 @@ async fn ctx_and_extractors_fill_parameters() {
 #[rda::component("vote:{poll}:{choice}")]
 async fn vote(
     ctx: rda::interaction::component::ComponentCtx,
-    counter: rda::interaction::ctx::State<Counter>,
+    rda::interaction::ctx::State(counter): rda::interaction::ctx::State<Counter>,
     poll: u64,
     choice: bool,
 ) -> rda::Result {
@@ -468,6 +468,36 @@ async fn components_route_by_template_and_parse_placeholders() {
     assert_eq!(out.reply().unwrap().content(), Some("9: a:b"));
 
     let out = bot.click("vote:42:maybe", 100).send().await;
+    assert!(
+        out.reply()
+            .unwrap()
+            .content()
+            .unwrap()
+            .starts_with("Something went wrong")
+    );
+}
+
+#[rda::component("units")]
+async fn pick_units(
+    ctx: rda::interaction::component::ComponentCtx,
+    rda::interaction::component::Selected(units): rda::interaction::component::Selected<Unit>,
+) -> rda::Result {
+    let names: Vec<_> = units.iter().map(Unit::choice_name).collect();
+    ctx.reply(names.join(", ")).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn selected_values_parse_into_choices() {
+    assert_eq!("fahrenheit".parse::<Unit>().ok(), Some(Unit::Fahrenheit));
+    assert_eq!(Unit::Celsius.choice_value(), "celsius");
+    let bot = TestBot::new(|router| router.register_component(pick_units));
+    let out = bot
+        .select("units", 5, &["celsius", "fahrenheit"])
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("Celsius, °F"));
+    let out = bot.select("units", 5, &["kelvin"]).send().await;
     assert!(
         out.reply()
             .unwrap()

@@ -32,15 +32,17 @@
 
 use std::fmt;
 use std::ops::Deref;
+use std::str::FromStr;
 
 use rda_base::rt::BoxFuture;
 use rda_http::builders::Reply;
 use rda_model::id::{Id, MessageId};
 use rda_model::message::Message;
+use rda_model::raw::RawValue;
 use rda_model::str::Str;
 
 use super::Interaction;
-use super::ctx::{Ctx, Entry};
+use super::ctx::{Ctx, Entry, Extract};
 use crate::error::{Error, Result};
 
 /// A component's custom ID, built by the generated `id` function.
@@ -256,6 +258,19 @@ impl ComponentCtx {
         Ok(self.0.interaction().responder.defer_update().await?)
     }
 
+    /// The values chosen in a select menu, parsed as `T`: the option
+    /// values for a string select (a `#[derive(Choice)]` enum or `String`),
+    /// IDs for user, role, mentionable and channel selects. Prefer a
+    /// [`Selected<T>`] parameter.
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when the interaction is not from a select
+    /// menu or a value is not a `T`.
+    pub fn values<T: FromStr>(&self) -> Result<Vec<T>> {
+        select_values(&self.0)
+    }
+
     /// The plain context.
     pub fn into_ctx(self) -> Ctx {
         self.0
@@ -267,6 +282,45 @@ impl Deref for ComponentCtx {
 
     fn deref(&self) -> &Ctx {
         &self.0
+    }
+}
+
+// discord: developers/interactions/receiving-and-responding.mdx, "Message
+// Component Data Structure": `values` (strings) is always present for
+// select menus; option values for string selects, IDs for the others.
+fn select_values<T: FromStr>(ctx: &Ctx) -> Result<Vec<T>> {
+    let values = ctx
+        .interaction()
+        .payload
+        .get("data")
+        .and_then(|data| data.get("values"))
+        .and_then(|values| match values {
+            RawValue::Array(values) => Some(values),
+            _ => None,
+        })
+        .ok_or_else(|| Error::internal("the interaction is not from a select menu"))?;
+    values
+        .iter()
+        .map(|value| {
+            let text = value.as_str().unwrap_or_default();
+            text.parse().map_err(|_| {
+                Error::internal(format!(
+                    "select value `{text}` is not a `{}`",
+                    std::any::type_name::<T>()
+                ))
+            })
+        })
+        .collect()
+}
+
+/// The values chosen in a select menu, as a component parameter:
+/// `Selected(roles): Selected<RoleId>`. See [`ComponentCtx::values`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Selected<T>(pub Vec<T>);
+
+impl<T: FromStr + Send> Extract for Selected<T> {
+    async fn extract(ctx: &Ctx) -> Result<Self> {
+        select_values(ctx).map(Selected)
     }
 }
 

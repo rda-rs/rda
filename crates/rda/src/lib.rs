@@ -210,7 +210,7 @@ pub mod __private {
     pub use crate::interaction::component::{
         Component, ComponentId, IdSegment, parse_segment, split_custom_id,
     };
-    pub use crate::interaction::ctx::{Ctx, Entry};
+    pub use crate::interaction::ctx::{Ctx, Entry, Extract};
     pub use crate::{Error, Result};
 }
 #[cfg(not(any(

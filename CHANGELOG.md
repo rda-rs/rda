@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: `Selected<T>` extractor and `ComponentCtx::values::<T>()` read
+  the values chosen in a select menu: option values parsed into a
+  `#[derive(Choice)]` enum or `String`, or IDs for user, role,
+  mentionable and channel selects.
+- `rda`: extractor parameters can destructure, as in
+  `State(db): State<Db>` or `Selected(roles): Selected<RoleId>`, in
+  `#[command]` and `#[component]`; `State`'s field is now public.
+- `rda`: `#[derive(Choice)]` also generates `FromStr` and
+  `choice_value()`.
+- `rda-test`: `TestBot::select`.
+
 - `rda-http`: **breaking:** `Button::primary/secondary/success/danger`
   now take the label first and the custom ID second
   (`Button::primary("Yes", vote::id(7, 1))`), and `Button::link` takes

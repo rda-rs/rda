@@ -156,16 +156,23 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             syn::parse_quote!(())
         }
     };
-    let mut params: Vec<(Ident, Type)> = Vec::new();
-    for input in inputs {
+    // (binding, type, whether it is a destructuring pattern)
+    let mut params: Vec<(Ident, Type, bool)> = Vec::new();
+    for (index, input) in inputs.enumerate() {
         let FnArg::Typed(param) = input else { continue };
-        let Pat::Ident(pat) = &*param.pat else {
-            errors.at(param.pat.span(), "component parameters must be plain names");
-            continue;
-        };
-        params.push((pat.ident.clone(), (*param.ty).clone()));
+        match &*param.pat {
+            Pat::Ident(pat) => params.push((pat.ident.clone(), (*param.ty).clone(), false)),
+            // A pattern such as `Selected(roles): Selected<RoleId>` is an
+            // extractor.
+            _ => params.push((format_ident!("__param{}", index), (*param.ty).clone(), true)),
+        }
     }
-    let find = |name: &str| params.iter().find(|(ident, _)| ident == name);
+    let find = |name: &str| {
+        params
+            .iter()
+            .find(|(ident, _, pattern)| !pattern && ident == name)
+            .map(|(ident, ty, _)| (ident, ty))
+    };
     let mut slots = Vec::new();
     for (index, name) in template.placeholders.iter().enumerate() {
         let Some((ident, ty)) = find(name) else {
@@ -240,7 +247,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     // Reads in parameter order: placeholders from the ID, others extracted.
     let reads =
         params.iter().map(
-            |(name, ty)| match slots.iter().find(|(_, slot, _)| slot == name) {
+            |(name, ty, _)| match slots.iter().find(|(_, slot, _)| slot == name) {
                 Some((index, _, _)) => {
                     let text = name.to_string();
                     quote! {
@@ -256,7 +263,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                 }
             },
         );
-    let bindings = params.iter().map(|(name, _)| name);
+    let bindings = params.iter().map(|(name, _, _)| name);
 
     let vis = function.vis.clone();
     let docs: Vec<&Attribute> = function

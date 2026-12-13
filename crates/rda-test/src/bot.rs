@@ -192,6 +192,19 @@ impl TestBot {
         invocation
     }
 
+    /// Starts a choice of `values` in the string select `custom_id` on
+    /// message `message`. For user, role, mentionable and channel selects
+    /// the values are IDs.
+    pub fn select(&self, custom_id: &str, message: u64, values: &[&str]) -> Invocation<'_> {
+        let mut invocation = Invocation::new(
+            self,
+            3,
+            json!({"custom_id": custom_id, "component_type": 3, "values": values}),
+        );
+        invocation.payload["message"] = json!({"id": message.to_string()});
+        invocation
+    }
+
     /// Starts the submission of the modal with `custom_id`, with text
     /// input `fields` as `(custom_id, value)`.
     pub fn submit(&self, custom_id: &str, fields: &[(&str, &str)]) -> Invocation<'_> {

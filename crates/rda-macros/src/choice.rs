@@ -178,6 +178,29 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
                     #( Self::#idents => #names, )*
                 }
             }
+
+            /// The value sent to Discord for this choice (also usable as a
+            /// select option value).
+            #[allow(dead_code)]
+            pub fn choice_value(&self) -> &'static str {
+                match self {
+                    #( Self::#idents => #values, )*
+                }
+            }
+        }
+
+        impl ::core::str::FromStr for #ident {
+            type Err = #private::OptionError;
+
+            fn from_str(text: &str) -> ::core::result::Result<Self, Self::Err> {
+                match text {
+                    #( #values => ::core::result::Result::Ok(Self::#idents), )*
+                    _ => ::core::result::Result::Err(#private::OptionError {
+                        name: ::std::string::String::new(),
+                        what: "is not one of the choices",
+                    }),
+                }
+            }
         }
     })
 }

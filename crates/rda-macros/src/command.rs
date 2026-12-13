@@ -45,6 +45,9 @@ pub(crate) struct OptionParam {
     pub(crate) autocomplete: Option<Path>,
     optional: bool,
     pub(crate) span: Span,
+    /// A destructuring pattern (`State(db): State<Db>`): only an extractor
+    /// can fill it, and it adds no option.
+    pub(crate) extractor_only: bool,
 }
 
 impl OptionParam {
@@ -63,6 +66,7 @@ impl OptionParam {
             max_length: None,
             autocomplete: None,
             span,
+            extractor_only: false,
         }
     }
 
@@ -242,10 +246,14 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         }
     };
     let mut options = Vec::new();
-    for input in inputs {
+    for (index, input) in inputs.enumerate() {
         let FnArg::Typed(param) = input else { continue };
         let Pat::Ident(pat) = &*param.pat else {
-            errors.at(param.pat.span(), "option parameters must be plain names");
+            // A pattern such as `State(db): State<Db>` is an extractor.
+            let binding = format_ident!("__param{}", index);
+            let mut option = OptionParam::new(binding, (*param.ty).clone(), param.span());
+            option.extractor_only = true;
+            options.push(option);
             continue;
         };
         let mut option = OptionParam::new(pat.ident.clone(), (*param.ty).clone(), param.span());
@@ -314,7 +322,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         );
     }
     let mut optional_seen = false;
-    for option in &options {
+    for option in options.iter().filter(|option| !option.extractor_only) {
         check_slash_name(&option.name, option.span, errors);
         check_description(&option.desc, option.span, errors);
         if !option.is_known_option() {
@@ -329,19 +337,25 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         optional_seen |= option.optional;
     }
 
-    let option_specs = options.iter().map(|option| {
-        if option.is_single() {
-            let spec = option_spec(option, krate);
-            quote!(.option(#spec))
-        } else {
-            let OptionParam { ty, name, desc, .. } = option;
-            quote!(.options(<#ty as #krate::__private::Param<_>>::param_options(#name, #desc)))
-        }
-    });
+    let option_specs = options
+        .iter()
+        .filter(|option| !option.extractor_only)
+        .map(|option| {
+            if option.is_single() {
+                let spec = option_spec(option, krate);
+                quote!(.option(#spec))
+            } else {
+                let OptionParam { ty, name, desc, .. } = option;
+                quote!(.options(<#ty as #krate::__private::Param<_>>::param_options(#name, #desc)))
+            }
+        });
     // Autocomplete: the parameters' own completers first, then any `Args`
     // group that completes the focused option.
     let arms = completer_arms(&options, krate);
-    let groups = options.iter().filter(|option| !option.is_single()).map(|option| {
+    let groups = options
+        .iter()
+        .filter(|option| !option.is_single() && !option.extractor_only)
+        .map(|option| {
         let ty = &option.ty;
         quote! {
             if found.is_none() {
@@ -391,7 +405,9 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         let OptionParam {
             binding, ty, name, ..
         } = option;
-        if option.is_single() {
+        if option.extractor_only {
+            quote!(let #binding: #ty = <#ty as #krate::__private::Extract>::extract(&__ctx).await?;)
+        } else if option.is_single() {
             quote!(let #binding: #ty = __ctx.options().get::<#ty>(#name)?;)
         } else {
             quote! {
