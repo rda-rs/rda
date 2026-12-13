@@ -34,20 +34,73 @@ use rda_base::rt::BoxFuture;
 use rda_model::command::{CommandOption, CommandSpec};
 
 use super::Interaction;
+use super::autocomplete::{AutocompleteCtx, IntoSuggestions, Suggestion, suggest};
 use super::command::{Command, Defer, ResponseSettings};
 use super::component::Component;
+use super::concurrency::{Concurrency, ConcurrencyPermit};
 use super::cooldown::Cooldown;
 use super::ctx::{Ctx, Entry, Extract};
 use crate::error::Result;
 
 /// Builds a [`Command`] from a definition and a handler. See the
 /// [module documentation](self).
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 #[must_use]
 pub struct CommandBuilder {
     spec: CommandSpec,
     settings: ResponseSettings,
+    guards: Guards,
+    completers: Vec<(String, Completer)>,
+}
+
+impl fmt::Debug for CommandBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CommandBuilder")
+            .field("spec", &self.spec)
+            .field("settings", &self.settings)
+            .field("guards", &self.guards)
+            .finish_non_exhaustive()
+    }
+}
+
+type CheckFn = Arc<dyn Fn(Ctx) -> BoxFuture<'static, Result> + Send + Sync>;
+type Completer =
+    Arc<dyn Fn(AutocompleteCtx, String) -> BoxFuture<'static, Vec<Suggestion>> + Send + Sync>;
+
+/// What runs before a built handler, in the built-in order: checks, then
+/// the cooldown, then the concurrency limit.
+#[derive(Clone, Default)]
+struct Guards {
+    checks: Vec<CheckFn>,
     cooldown: Option<Arc<Cooldown>>,
+    concurrency: Option<Arc<Concurrency>>,
+}
+
+impl fmt::Debug for Guards {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Guards")
+            .field("checks", &self.checks.len())
+            .field("cooldown", &self.cooldown)
+            .field("concurrency", &self.concurrency)
+            .finish()
+    }
+}
+
+impl Guards {
+    /// Runs the guards on `ctx`; the permit, if any, must be kept while
+    /// the handler runs.
+    async fn run(&self, ctx: &Ctx) -> Result<Option<ConcurrencyPermit>> {
+        for check in &self.checks {
+            check(ctx.clone()).await?;
+        }
+        if let Some(cooldown) = &self.cooldown {
+            ctx.check_cooldown(cooldown)?;
+        }
+        match &self.concurrency {
+            Some(limit) => Ok(Some(ctx.acquire(limit).await?)),
+            None => Ok(None),
+        }
+    }
 }
 
 impl CommandBuilder {
@@ -73,7 +126,8 @@ impl CommandBuilder {
         Self {
             spec,
             settings: ResponseSettings::new(),
-            cooldown: None,
+            guards: Guards::default(),
+            completers: Vec::new(),
         }
     }
 
@@ -98,7 +152,47 @@ impl CommandBuilder {
 
     /// Limits how often the command may be used (the `cooldown` key).
     pub fn cooldown(mut self, cooldown: Cooldown) -> Self {
-        self.cooldown = Some(Arc::new(cooldown));
+        self.guards.cooldown = Some(Arc::new(cooldown));
+        self
+    }
+
+    /// Adds a check: an `async fn(Ctx) -> Result` that must pass before
+    /// the handler runs (the `check` key). Checks run in the order added;
+    /// the first rejection is shown to the user.
+    pub fn check<F, Fut>(mut self, check: F) -> Self
+    where
+        F: Fn(Ctx) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        self.guards
+            .checks
+            .push(Arc::new(move |ctx: Ctx| -> BoxFuture<'static, Result> {
+                Box::pin(check(ctx))
+            }));
+        self
+    }
+
+    /// Limits how many uses run at once (the `concurrency` key).
+    pub fn concurrency(mut self, limit: Concurrency) -> Self {
+        self.guards.concurrency = Some(Arc::new(limit));
+        self
+    }
+
+    /// Suggests values for the option `option` while the user types:
+    /// `completer` gets an [`AutocompleteCtx`] and the typed text and
+    /// returns [`IntoSuggestions`]. The option itself must be added with
+    /// [`CommandOption::autocomplete`] set.
+    pub fn autocomplete<F, Fut>(mut self, option: impl Into<String>, completer: F) -> Self
+    where
+        F: Fn(AutocompleteCtx, String) -> Fut + Send + Sync + 'static,
+        Fut: Future + Send + 'static,
+        Fut::Output: IntoSuggestions,
+    {
+        let completer: Completer = Arc::new(move |ctx, typed| {
+            let suggestions = completer(ctx, typed);
+            Box::pin(async move { suggestions.await.into_suggestions() })
+        });
+        self.completers.push((option.into(), completer));
         self
     }
 
@@ -112,7 +206,8 @@ impl CommandBuilder {
         BuiltCommand {
             spec: self.spec,
             settings: self.settings,
-            cooldown: self.cooldown,
+            guards: self.guards,
+            completers: Arc::new(self.completers),
             handler: Arc::new(Erase(Arc::new(handler), std::marker::PhantomData)),
         }
     }
@@ -124,7 +219,8 @@ impl CommandBuilder {
 pub struct BuiltCommand {
     spec: CommandSpec,
     settings: ResponseSettings,
-    cooldown: Option<Arc<Cooldown>>,
+    guards: Guards,
+    completers: Arc<Vec<(String, Completer)>>,
     handler: Arc<dyn Run>,
 }
 
@@ -144,13 +240,29 @@ impl Command for BuiltCommand {
 
     fn call(&self, interaction: Interaction) -> BoxFuture<'static, Result> {
         let handler = Arc::clone(&self.handler);
-        let cooldown = self.cooldown.clone();
+        let guards = self.guards.clone();
         Box::pin(async move {
             let ctx = Ctx::new(interaction)?;
-            if let Some(cooldown) = &cooldown {
-                ctx.check_cooldown(cooldown)?;
-            }
+            let _permit = guards.run(&ctx).await?;
             handler.run(ctx).await
+        })
+    }
+
+    fn autocomplete(&self, interaction: Interaction) -> BoxFuture<'static, Result> {
+        let completers = Arc::clone(&self.completers);
+        Box::pin(async move {
+            let ctx = AutocompleteCtx::new(interaction)?;
+            let focused = ctx.focused();
+            let completer = completers
+                .iter()
+                .find(|(name, _)| *name == focused.name)
+                .map(|(_, completer)| Arc::clone(completer));
+            let suggestions = match completer {
+                Some(completer) => completer(ctx.clone(), focused.raw).await,
+                None => Vec::new(),
+            };
+            suggest(&ctx.interaction().responder, suggestions).await?;
+            Ok(())
         })
     }
 

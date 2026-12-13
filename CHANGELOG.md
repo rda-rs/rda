@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `CommandBuilder` gained `check(..)`, `concurrency(..)` and
+  `autocomplete(option, completer)`, matching the `check`,
+  `concurrency` and `autocomplete` keys of `#[command]`.
+
 - Components and modals without macros:
   `ComponentBuilder::new("vote:").handler(async |ctx: ComponentCtx, ..| ..)`
   (or `ctx: ModalCtx` for a modal) gives a `BuiltComponent` to register

@@ -99,3 +99,56 @@ async fn built_components_and_modals_route_by_prefix() {
     let out = bot.submit("rename", &[("name", "General")]).send().await;
     assert_eq!(out.reply().unwrap().content(), Some("Renamed to General"));
 }
+
+#[tokio::test(start_paused = true)]
+async fn built_commands_run_checks_and_complete_options() {
+    use rda::interaction::autocomplete::AutocompleteCtx;
+
+    let colors = ["red", "green", "blue"];
+    let paint = CommandBuilder::slash("paint", "Paints in a color")
+        .option(
+            CommandOption::new(OptionKind::String, "color", "The color")
+                .required()
+                .autocomplete(),
+        )
+        .check(async |ctx: Ctx| ctx.guild_id().map(|_| ()))
+        .autocomplete(
+            "color",
+            move |_ctx: AutocompleteCtx, typed: String| async move {
+                colors
+                    .iter()
+                    .filter(|color| color.starts_with(&typed))
+                    .copied()
+                    .collect::<Vec<_>>()
+            },
+        )
+        .handler(async |ctx: Ctx| {
+            let color: String = ctx.option("color")?;
+            ctx.reply(format!("Painted {color}")).await?;
+            Ok(())
+        });
+    let bot = TestBot::new(|router| router.register(paint));
+    let out = bot.slash("paint").option("color", "red").send().await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ This only works in a server.")
+    );
+    let out = bot
+        .slash("paint")
+        .option("color", "red")
+        .guild(4)
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("Painted red"));
+    let out = bot
+        .autocomplete("paint")
+        .focused("color", "gr")
+        .send()
+        .await;
+    let names: Vec<_> = out
+        .suggestions()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(names, ["green"]);
+}
