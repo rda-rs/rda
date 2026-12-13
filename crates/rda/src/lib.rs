@@ -33,6 +33,8 @@ pub mod interaction;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod middleware;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub mod skew;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 mod unwind;
 
 pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
