@@ -397,7 +397,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         }
     };
     let top_level = args.top.tokens(&quote!(#krate::__private));
-    let run_checks = args.top.run_checks();
+    let run_checks = args.top.run_checks(&quote!(#krate::__private));
     let response_settings = args.top.response_settings(&quote!(#krate::__private));
     let bindings: Vec<_> = options.iter().map(|option| &option.binding).collect();
     let reads = options.iter().map(|option| {

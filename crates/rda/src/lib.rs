@@ -80,7 +80,10 @@ pub use rda_http::builders;
 /// shown to the user), `defer = off | auto | ephemeral` (whether a command
 /// with no answer after 2.5 s is deferred, and how; default `auto`),
 /// `ephemeral` (replies, followups and the automatic defer are seen only
-/// by the user), `crate = path`. The same keys work on `#[group]`, where
+/// by the user), `cooldown = per_user(secs(5))` (also `per_member`,
+/// `per_channel`, `per_guild`, `global`, and `.uses(3)` for 3 uses per
+/// period; see [`Cooldown`](crate::interaction::cooldown::Cooldown); on a
+/// group one count covers all its subcommands), `crate = path`. The same keys work on `#[group]`, where
 /// checks run before every subcommand's own and `defer`/`ephemeral` are
 /// inherited by subcommands that do not set them.
 ///
@@ -251,6 +254,8 @@ pub mod __private {
     pub use rda_base::rt::BoxFuture;
 
     pub use crate::interaction::command::{Defer, ResponseSettings};
+    pub use crate::interaction::cooldown::Cooldown;
+    pub use rda_base::time::{hours, millis, mins, secs};
     pub use rda_model::application::ApplicationIntegrationType;
     pub use rda_model::command::{ChoiceValue, CommandOption, CommandSpec, OptionKind};
     pub use rda_model::interaction::InteractionContextType;

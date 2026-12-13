@@ -186,6 +186,37 @@ impl Ctx {
         Options::of(&self.interaction)
     }
 
+    /// Records a use against `cooldown`, keyed by this interaction's user,
+    /// server and channel as the cooldown's scope says.
+    ///
+    /// # Errors
+    ///
+    /// A user error of kind
+    /// [`ErrorKind::Cooldown`](crate::error::ErrorKind::Cooldown) when the
+    /// allowance is used up.
+    pub fn check_cooldown(&self, cooldown: &super::cooldown::Cooldown) -> Result {
+        let core = &self.interaction.core;
+        let key = cooldown.key(self.user_id(), core.guild_id, core.channel_id);
+        cooldown
+            .check(key, self.interaction.responder.now())
+            .map_err(Error::cooldown)
+    }
+
+    /// [`check_cooldown`](Self::check_cooldown) for the cooldown a command
+    /// declared with the `cooldown` key; `id` names the command.
+    #[doc(hidden)]
+    pub fn command_cooldown(
+        &self,
+        id: std::any::TypeId,
+        make: impl FnOnce() -> super::cooldown::Cooldown,
+    ) -> Result {
+        let cooldowns = self
+            .interaction
+            .states
+            .get::<super::cooldown::CommandCooldowns>()?;
+        self.check_cooldown(&cooldowns.get(id, make))
+    }
+
     /// The shared value of type `T`, provided with
     /// [`Router::state`](super::router::Router::state). Prefer a
     /// [`State<T>`] parameter; this is for helpers and hand-written

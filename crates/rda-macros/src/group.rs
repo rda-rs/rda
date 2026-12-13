@@ -96,9 +96,9 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 
     let private = quote!(#krate::__private);
     let top_level = top.tokens(&private);
-    let run_checks = top.run_checks();
+    let run_checks = top.run_checks(&private);
     // The group's checks run before the subcommand's own.
-    let checked = (!top.checks.is_empty()).then(|| {
+    let checked = top.has_guards().then(|| {
         quote! {
             // Each group on the path is reached once, so its checks run once.
             let interaction = {

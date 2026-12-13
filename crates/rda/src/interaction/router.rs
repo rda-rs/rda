@@ -225,7 +225,11 @@ impl Router {
             modals: Vec::new(),
             on_error: None,
             specs: Vec::new(),
-            states: States::default(),
+            states: {
+                let mut states = States::default();
+                states.insert(super::cooldown::CommandCooldowns::default());
+                states
+            },
         }
     }
 

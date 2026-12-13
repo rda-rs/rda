@@ -57,6 +57,12 @@ pub enum ErrorKind {
     InvalidMessage,
     /// Too many collectors, menus or modals are open.
     CapacityExceeded,
+    /// A command was used again before its cooldown ran out. A user
+    /// error: the user is told how long to wait.
+    Cooldown {
+        /// How long until it can be used.
+        remaining: Duration,
+    },
 }
 
 /// A handler error. See the [module docs](self).
@@ -82,6 +88,24 @@ impl Error {
         Self::new(ErrorKind::User, Some(message.into()), None)
     }
 
+    /// The user error for a use rejected by a cooldown with `remaining`
+    /// time left.
+    pub fn cooldown(remaining: Duration) -> Self {
+        // Whole seconds, rounded up: "0 s" would read as "now".
+        let seconds = remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0);
+        let message = if seconds <= 1 {
+            "Slow down! You can use this again in a second.".to_owned()
+        } else if seconds < 120 {
+            format!("Slow down! You can use this again in {seconds} seconds.")
+        } else {
+            format!(
+                "Slow down! You can use this again in {} minutes.",
+                seconds.div_ceil(60)
+            )
+        };
+        Self::new(ErrorKind::Cooldown { remaining }, Some(message), None)
+    }
+
     /// An internal error described by `message` (for the log only).
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::Internal, Some(message.into()), None)
@@ -104,7 +128,10 @@ impl Error {
 
     /// Whether the error is meant for the user.
     pub fn is_user(&self) -> bool {
-        self.inner.kind == ErrorKind::User
+        matches!(
+            self.inner.kind,
+            ErrorKind::User | ErrorKind::Cooldown { .. }
+        )
     }
 
     /// The error's kind.

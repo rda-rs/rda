@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Cooldowns: `rda::interaction::cooldown::Cooldown` (GCRA; `per_user`,
+  `per_member`, `per_channel`, `per_guild`, `global`, `.uses(n)` for n
+  uses per period) and the `cooldown = ..` key of `#[command]` and
+  `#[group]`. An early use is a user error of the new kind
+  `ErrorKind::Cooldown { remaining }` ("Slow down! You can use this again
+  in N seconds."). `Ctx::check_cooldown` for cooldowns used by hand.
+
 - `#[command]` / `#[group]` keys `defer = off | auto | ephemeral` and
   `ephemeral`: per-command automatic defer and ephemeral-by-default
   answers; a group's settings are inherited by its subcommands.

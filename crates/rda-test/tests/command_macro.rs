@@ -731,3 +731,52 @@ async fn defer_and_ephemeral_keys_shape_the_answer() {
     let out = bot.subcommand("preferences", &["show"]).send().await;
     assert!(out.reply().unwrap().ephemeral(), "inherited from the group");
 }
+
+/// Rolls once per minute
+#[rda::command(cooldown = per_user(mins(1)))]
+async fn daily(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    ctx.reply("Rolled").await?;
+    Ok(())
+}
+
+/// Busy server command
+#[rda::command(cooldown = per_guild(secs(10)).uses(2), check = in_guild)]
+async fn busy(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    ctx.reply("Busy").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn cooldowns_reject_early_uses_after_checks() {
+    let bot = TestBot::new(|router| router.register(daily).register(busy));
+    let out = bot.slash("daily").user(1).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Rolled"));
+    let out = bot.slash("daily").user(1).send().await;
+    let reply = out.reply().unwrap();
+    assert_eq!(
+        reply.content(),
+        Some("❌ Slow down! You can use this again in 60 seconds.")
+    );
+    assert!(reply.ephemeral());
+    let out = bot.slash("daily").user(2).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Rolled"), "per user");
+
+    // A use the check rejects (outside a server) costs nothing.
+    let out = bot.slash("busy").send().await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ This only works in a server.")
+    );
+    for user in [1, 2] {
+        let out = bot.slash("busy").guild(9).user(user).send().await;
+        assert_eq!(out.reply().unwrap().content(), Some("Busy"));
+    }
+    let out = bot.slash("busy").guild(9).user(3).send().await;
+    assert!(
+        out.reply()
+            .unwrap()
+            .content()
+            .unwrap()
+            .contains("Slow down")
+    );
+}

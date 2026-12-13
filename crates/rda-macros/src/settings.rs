@@ -23,11 +23,13 @@ pub(crate) struct TopLevel {
     defer: Option<Ident>,
     /// `ephemeral`: answers are seen only by the user.
     ephemeral: bool,
+    /// `cooldown = per_user(secs(5))`: a `Cooldown` constructor call.
+    cooldown: Option<Expr>,
 }
 
 /// The keys [`TopLevel::parse`] accepts, for error messages.
 pub(crate) const KEYS: &str =
-    "guild_only, nsfw, default_permissions, contexts, install, check, defer, ephemeral";
+    "guild_only, nsfw, default_permissions, contexts, install, check, cooldown, defer, ephemeral";
 
 // discord: developers/interactions/application-commands.mdx, "Interaction
 // Context Types" (GUILD 0, BOT_DM 1, PRIVATE_CHANNEL 2) and resources/
@@ -117,6 +119,17 @@ impl TopLevel {
                 self.defer = Some(mode);
             }
             "ephemeral" => self.ephemeral = true,
+            "cooldown" => {
+                let expr: Expr = meta.value()?.parse()?;
+                if !starts_with_call(&expr) {
+                    return Err(syn::Error::new_spanned(
+                        expr,
+                        "expected a cooldown such as `per_user(secs(5))`, `per_guild(mins(1)).uses(3)` \
+                         or `global(secs(10))`",
+                    ));
+                }
+                self.cooldown = Some(expr);
+            }
             _ => return Ok(false),
         }
         if self.guild_only && self.contexts.is_some() {
@@ -125,11 +138,27 @@ impl TopLevel {
         Ok(true)
     }
 
+    /// Whether anything runs before the handler: checks or a cooldown.
+    pub(crate) fn has_guards(&self) -> bool {
+        !self.checks.is_empty() || self.cooldown.is_some()
+    }
+
     /// Statements running the checks on `__ctx`, stopping at the first
-    /// failure.
-    pub(crate) fn run_checks(&self) -> TokenStream {
+    /// failure, then recording a use against the cooldown (after the
+    /// checks, so a rejected use costs nothing). Used inside an `impl` of
+    /// the command, where `Self` names it.
+    pub(crate) fn run_checks(&self, private: &TokenStream) -> TokenStream {
         let checks = &self.checks;
-        quote!(#( #checks(::core::clone::Clone::clone(&__ctx)).await?; )*)
+        let cooldown = self.cooldown.as_ref().map(|expr| {
+            quote! {
+                __ctx.command_cooldown(::core::any::TypeId::of::<Self>(), || {
+                    #[allow(unused_imports)]
+                    use #private::{hours, millis, mins, secs};
+                    #private::Cooldown::#expr
+                })?;
+            }
+        });
+        quote!(#( #checks(::core::clone::Clone::clone(&__ctx)).await?; )* #cooldown)
     }
 
     /// An expression for the `ResponseSettings` set by `defer` and
@@ -172,5 +201,17 @@ impl TopLevel {
             tokens.extend(quote!(.nsfw()));
         }
         tokens
+    }
+}
+
+/// Whether `expr` is a call like `per_user(..)`, possibly followed by
+/// method calls: the macro puts `Cooldown::` in front of it.
+fn starts_with_call(expr: &Expr) -> bool {
+    match expr {
+        Expr::Call(call) => {
+            matches!(&*call.func, Expr::Path(path) if path.path.get_ident().is_some())
+        }
+        Expr::MethodCall(call) => starts_with_call(&call.receiver),
+        _ => false,
     }
 }

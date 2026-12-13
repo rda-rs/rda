@@ -10,6 +10,7 @@ pub mod autocomplete;
 pub mod collect;
 pub mod command;
 pub mod component;
+pub mod cooldown;
 pub mod ctx;
 pub mod modal;
 mod responder;
