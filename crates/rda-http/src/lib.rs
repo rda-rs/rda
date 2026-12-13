@@ -11,6 +11,8 @@
 //!   headers and 429 classification.
 //! - [`transport`]: [`Transport`](transport::Transport), the layer that sends
 //!   one request, and the default `ReqwestTransport`.
+//! - [`webhook`]: [`WebhookCredentials`](webhook::WebhookCredentials), a
+//!   webhook's ID and token read from its URL.
 
 /// The request builders that endpoint methods with optional query parameters
 /// return, such as [`ListMessages`](api::ListMessages) from
@@ -36,6 +38,7 @@ pub mod request;
 pub mod route;
 mod sync;
 pub mod transport;
+pub mod webhook;
 
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.
