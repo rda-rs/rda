@@ -229,6 +229,18 @@ impl Ctx {
         Ok(self.interaction.responder.defer(false).await?)
     }
 
+    /// Opens `form` (usually `MyModal::form(handler::id(..))`, see
+    /// [`modal`](super::modal)) as the answer. It must be the first answer,
+    /// within 3 seconds of the use.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Responder::modal`](super::Responder::modal), including when
+    /// the command was already answered or deferred.
+    pub async fn show_modal(&self, form: rda_http::builders::modal::Modal) -> Result {
+        Ok(self.interaction.responder.modal(form).await?)
+    }
+
     /// [`defer`](Self::defer), with an answer only the user sees.
     ///
     /// # Errors

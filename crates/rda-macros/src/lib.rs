@@ -8,6 +8,7 @@ mod choice;
 mod command;
 mod component;
 mod group;
+mod modal;
 
 /// Discord limits the macros check at expansion time, generated from the same
 /// source as `rda_model::limits` (a proc-macro cannot depend on the model
@@ -57,5 +58,22 @@ pub fn component(
     attr: proc_macro::TokenStream,
     item: proc_macro::TokenStream,
 ) -> proc_macro::TokenStream {
-    component::expand(attr.into(), item.into()).into()
+    component::expand(attr.into(), item.into(), component::Routed::Component).into()
+}
+
+/// Makes an `async fn` a modal submission handler routed by its custom ID
+/// template; see `rda::modal` for the documentation.
+#[proc_macro_attribute]
+pub fn modal(
+    attr: proc_macro::TokenStream,
+    item: proc_macro::TokenStream,
+) -> proc_macro::TokenStream {
+    component::expand(attr.into(), item.into(), component::Routed::Modal).into()
+}
+
+/// Makes a struct a typed modal form; see `rda::Modal` for the
+/// documentation.
+#[proc_macro_derive(Modal, attributes(modal, input))]
+pub fn derive_modal(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    modal::expand(input.into()).into()
 }

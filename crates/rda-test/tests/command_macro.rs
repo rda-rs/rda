@@ -512,3 +512,58 @@ async fn selected_values_parse_into_choices() {
             .starts_with("Something went wrong")
     );
 }
+
+#[derive(rda::Modal)]
+#[modal(title = "Feedback")]
+struct Feedback {
+    #[input(label = "Subject", max_length = 100)]
+    subject: String,
+    #[input(label = "Details", description = "Steps to reproduce", paragraph)]
+    details: Option<String>,
+}
+
+#[rda::modal("feedback:{ticket}")]
+async fn feedback_sent(
+    ctx: rda::interaction::modal::ModalCtx,
+    form: Feedback,
+    ticket: u64,
+) -> rda::Result {
+    let details = form.details.as_deref().unwrap_or("none");
+    ctx.reply(format!("#{ticket}: {} ({details})", form.subject))
+        .await?;
+    Ok(())
+}
+
+/// Sends feedback
+#[rda::command]
+async fn feedback(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    use rda::interaction::modal::Modal as _;
+    ctx.show_modal(Feedback::form(feedback_sent::id(7))).await
+}
+
+#[tokio::test(start_paused = true)]
+async fn modals_open_and_route_submissions_into_the_form() {
+    let bot = TestBot::new(|router| router.register(feedback).register_modal(feedback_sent));
+    let out = bot.slash("feedback").send().await;
+    let modal = out.modal().expect("a modal").to_string();
+    assert!(modal.contains(r#""custom_id":"feedback:7""#), "{modal}");
+    assert!(modal.contains(r#""title":"Feedback""#), "{modal}");
+    assert!(
+        modal.contains(r#""custom_id":"subject""#) && modal.contains(r#""max_length":100"#),
+        "{modal}"
+    );
+
+    let out = bot
+        .submit("feedback:7", &[("subject", "Crash"), ("details", "")])
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("#7: Crash (none)"));
+    let out = bot
+        .submit(
+            "feedback:7",
+            &[("subject", "Typo"), ("details", "On page 2")],
+        )
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("#7: Typo (On page 2)"));
+}

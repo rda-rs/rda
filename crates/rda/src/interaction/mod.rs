@@ -11,6 +11,7 @@ pub mod collect;
 pub mod command;
 pub mod component;
 pub mod ctx;
+pub mod modal;
 mod responder;
 pub mod router;
 pub mod view;

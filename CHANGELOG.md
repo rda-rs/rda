@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: typed modals. `#[derive(rda::Modal)]` with
+  `#[modal(title = "..")]` turns a struct into a form: `String` fields are
+  required text inputs, `Option<String>` optional ones, configured with
+  `#[input(label, description, placeholder, paragraph, min_length,
+  max_length)]` and checked against Discord's limits when compiled.
+  `MyModal::form(id)` builds it and `Ctx::show_modal` opens it.
+- `rda`: `#[rda::modal("feedback:{ticket}")]` routes submissions like
+  `#[component]` routes clicks, with the parsed form as a parameter;
+  `ModalCtx` (`form`, `update`, `custom_id`; derefs to `Ctx`) and
+  `Router::register_modal`.
+
 - `rda`: **breaking:** autocomplete completers now take an
   `AutocompleteCtx` instead of `&Interaction`:
   `async fn(ctx: AutocompleteCtx, typed: String) -> impl IntoSuggestions`.

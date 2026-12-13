@@ -171,6 +171,7 @@ pub trait Args: Sized {
 #[doc(hidden)]
 pub mod param {
     use super::super::ctx::{Ctx, Extract};
+    use super::super::modal::Modal;
     use super::{
         Args, AutocompleteCtx, BoxFuture, CommandOption, Focused, Result, SlashOption, Suggestion,
     };
@@ -181,6 +182,8 @@ pub mod param {
     pub struct ArgsMarker;
     /// Marks [`Extract`] parameters.
     pub struct ExtractMarker;
+    /// Marks [`Modal`] form parameters.
+    pub struct ModalMarker;
 
     /// A command parameter.
     #[diagnostic::on_unimplemented(
@@ -235,6 +238,17 @@ pub mod param {
             focused: &'a Focused,
         ) -> Option<BoxFuture<'a, Vec<Suggestion>>> {
             T::complete(ctx, focused)
+        }
+    }
+
+    impl<T: Modal + Send + 'static> Param<ModalMarker> for T {
+        fn param_options(_: &str, _: &str) -> Vec<CommandOption> {
+            Vec::new()
+        }
+
+        fn param_read<'a>(ctx: &'a Ctx, _: &'a str) -> BoxFuture<'a, Result<Self>> {
+            let form = T::read(ctx.interaction());
+            Box::pin(async move { form })
         }
     }
 

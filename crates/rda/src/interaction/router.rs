@@ -265,6 +265,15 @@ impl Router {
         })
     }
 
+    /// Registers a routed modal handler (from `#[rda::modal]`): submissions
+    /// whose custom ID starts with its template's static prefix reach it.
+    pub fn register_modal(self, handler: impl Component) -> Self {
+        let prefix = handler.prefix();
+        self.modal(prefix, move |interaction: Interaction| {
+            handler.call(interaction)
+        })
+    }
+
     /// The definitions of the registered [`Command`]s, to pass to
     /// [`Http::sync_commands`](rda_http::client::Http::sync_commands).
     pub fn specs(&self) -> &[CommandSpec] {

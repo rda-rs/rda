@@ -98,6 +98,32 @@ pub use rda_macros::command;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use rda_macros::Choice;
 
+/// Makes a struct with named fields a typed modal form
+/// ([`Modal`](crate::interaction::modal::Modal)); see
+/// [`interaction::modal`].
+///
+/// `#[modal(title = "..")]` (1-45 characters) on the struct; each field is
+/// a text input in a label: `String` is required, `Option<String>`
+/// optional (`None` when left empty). Field keys (`#[input(..)]`): `label`
+/// (required, 1-45 characters), `description` (up to 100), `placeholder`
+/// (up to 100), `paragraph` (a multi-line box), `min_length`,
+/// `max_length` (up to 4000). At most 5 fields. `#[modal(crate = path)]`
+/// changes the `rda` path.
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub use rda_macros::Modal;
+
+/// Makes an `async fn` a modal submission handler routed by a custom ID
+/// template, with a typed `id(..)` builder; see [`interaction::modal`].
+///
+/// The template works as in [`component`]; the first parameter is
+/// [`ModalCtx`](crate::interaction::modal::ModalCtx), `Ctx` or
+/// `Interaction`, and a parameter whose type derives
+/// [`Modal`](crate::interaction::modal::Modal) receives the parsed form.
+/// Register it with
+/// [`Router::register_modal`](crate::interaction::router::Router::register_modal).
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub use rda_macros::modal;
+
 /// Makes an `async fn` a component handler routed by a custom ID template,
 /// with a typed `id(..)` builder; see
 /// [`interaction::component`].
@@ -213,7 +239,9 @@ pub mod __private {
         Component, ComponentId, IdSegment, parse_segment, split_custom_id,
     };
     pub use crate::interaction::ctx::{Ctx, Entry, Extract};
+    pub use crate::interaction::modal::{Modal, optional_text, required_text};
     pub use crate::{Error, Result};
+    pub use rda_http::builders::modal::{Label, Modal as ModalForm, TextInput};
 }
 #[cfg(not(any(
     feature = "cache",

@@ -75,7 +75,31 @@ fn last_segment_is(ty: &Type, name: &str) -> bool {
     }
 }
 
-pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
+/// What a template routes: component clicks or modal submissions.
+#[derive(Clone, Copy)]
+pub(crate) enum Routed {
+    Component,
+    Modal,
+}
+
+impl Routed {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Component => "component",
+            Self::Modal => "modal",
+        }
+    }
+
+    fn context(self) -> &'static str {
+        match self {
+            Self::Component => "ComponentCtx",
+            Self::Modal => "ModalCtx",
+        }
+    }
+}
+
+pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> TokenStream {
+    let what = routed.name();
     let mut errors = Errors::default();
     let mut template: Option<LitStr> = None;
     let mut unbounded = false;
@@ -86,7 +110,9 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         } else if meta.path.is_ident("crate") {
             krate = meta.value()?.parse()?;
         } else {
-            return Err(meta.error("unknown `#[component]` key; expected unbounded or crate"));
+            return Err(meta.error(format!(
+                "unknown `#[{what}]` key; expected unbounded or crate"
+            )));
         }
         Ok(())
     });
@@ -98,7 +124,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             Ok(literal) => template = Some(literal),
             Err(_) => errors.at(
                 Span::call_site(),
-                "`#[component]` needs a custom ID template: `#[component(\"vote:{poll}\")]`",
+                format!("`#[{what}]` needs a custom ID template: `#[{what}(\"vote:{{poll}}\")]`"),
             ),
         }
         // Skip the comma after the template.
@@ -134,13 +160,13 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     if function.sig.asyncness.is_none() {
         errors.at(
             function.sig.fn_token.span,
-            "a component must be an `async fn`",
+            format!("a {what} handler must be an `async fn`"),
         );
     }
     if !function.sig.generics.params.is_empty() {
         errors.at(
             function.sig.generics.span(),
-            "a component cannot be generic",
+            format!("a {what} handler cannot be generic"),
         );
     }
 
@@ -151,7 +177,10 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         _ => {
             errors.at(
                 function.sig.paren_token.span.join(),
-                "a component takes `ComponentCtx`, `Ctx` or `Interaction` as its first parameter",
+                format!(
+                    "a {what} handler takes `{}`, `Ctx` or `Interaction` as its first parameter",
+                    routed.context()
+                ),
             );
             syn::parse_quote!(())
         }
