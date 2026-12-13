@@ -26,6 +26,12 @@ pub type Result<T = (), E = Error> = core::result::Result<T, E>;
 const MISSING_ACCESS: u32 = 50001;
 const MISSING_PERMISSIONS: u32 = 50013;
 const UNKNOWN_INTERACTION: u32 = 10062;
+const CANNOT_FORWARD_UNREADABLE: u32 = 160014;
+
+/// What the user sees when the bot was asked to forward a message whose
+/// content it cannot read.
+const CANNOT_FORWARD_TEXT: &str =
+    "I can't forward that message because I'm not allowed to read its content.";
 
 /// What kind of error an [`Error`] is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -212,6 +218,17 @@ impl<E: StdError + Send + Sync + 'static> From<E> for Error {
                 None => unreachable!("the slot is only emptied for a rejected response"),
             }
         };
+        // A forward of a message the bot cannot read: tell the user why,
+        // and keep Discord's error as the source for the log.
+        if let Some(http) = (&error as &(dyn StdError + 'static)).downcast_ref::<HttpError>()
+            && http.code() == Some(CANNOT_FORWARD_UNREADABLE)
+        {
+            return Self::new(
+                ErrorKind::User,
+                Some(CANNOT_FORWARD_TEXT.to_owned()),
+                Some(Box::new(error)),
+            );
+        }
         let kind = classify(&error);
         Self::new(kind, None, Some(Box::new(error)))
     }
@@ -409,6 +426,17 @@ mod tests {
             ErrorKind::InteractionExpired
         );
         assert_eq!(*Error::from(status(10003)).kind(), ErrorKind::Http);
+
+        let unreadable = Error::from(status(160014));
+        assert!(unreadable.is_user());
+        assert_eq!(unreadable.user_message(), Some(CANNOT_FORWARD_TEXT));
+        assert_eq!(
+            unreadable
+                .downcast_ref::<HttpError>()
+                .and_then(HttpError::code),
+            Some(160014),
+            "Discord's error stays the source"
+        );
     }
 
     fn bytes_body() -> bytes::Bytes {

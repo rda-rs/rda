@@ -449,8 +449,11 @@ pub struct Response {
     pub method: Method,
     /// The route template it matched.
     pub template: &'static str,
-    /// The JSON body (`null` for none).
+    /// The JSON body (`null` for none). For a request that carries files,
+    /// the JSON of its `payload_json` part.
     pub body: Value,
+    /// The files sent with it, as `(file name, contents)`, in order.
+    pub files: Vec<(String, Bytes)>,
 }
 
 impl Response {
@@ -458,10 +461,24 @@ impl Response {
         let template = call
             .template
             .filter(|t| [CALLBACK, FOLLOWUP, ORIGINAL].contains(t))?;
+        let boundary = call
+            .headers
+            .get(http::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("multipart/form-data; boundary="))
+            .map(str::to_owned);
+        let (body, files) = match boundary {
+            Some(boundary) => read_multipart(&call.body, &boundary),
+            None => (
+                serde_json::from_slice(&call.body).unwrap_or(Value::Null),
+                Vec::new(),
+            ),
+        };
         Some(Self {
             method: call.method,
             template,
-            body: serde_json::from_slice(&call.body).unwrap_or(Value::Null),
+            body,
+            files,
         })
     }
 
@@ -496,4 +513,48 @@ impl Response {
             .and_then(|message| message.get("flags")?.as_u64());
         flags.unwrap_or(0) & 64 != 0
     }
+}
+
+/// The `payload_json` and the files of a `multipart/form-data` body.
+fn read_multipart(body: &[u8], boundary: &str) -> (Value, Vec<(String, Bytes)>) {
+    let delimiter = format!("--{boundary}");
+    let mut payload = Value::Null;
+    let mut files = Vec::new();
+    for part in split(body, delimiter.as_bytes()) {
+        let Some(end) = find(part, b"\r\n\r\n") else {
+            continue;
+        };
+        let head = String::from_utf8_lossy(&part[..end]);
+        // Each part ends with the line break before the next delimiter.
+        let data = part[end + 4..]
+            .strip_suffix(b"\r\n")
+            .unwrap_or(&part[end + 4..]);
+        if head.contains(r#"name="payload_json""#) {
+            payload = serde_json::from_slice(data).unwrap_or(Value::Null);
+        } else if let Some(name) = head
+            .split("filename=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+        {
+            files.push((name.to_owned(), Bytes::copy_from_slice(data)));
+        }
+    }
+    (payload, files)
+}
+
+/// The pieces of `haystack` between occurrences of `delimiter`.
+fn split<'a>(mut haystack: &'a [u8], delimiter: &[u8]) -> Vec<&'a [u8]> {
+    let mut pieces = Vec::new();
+    while let Some(index) = find(haystack, delimiter) {
+        pieces.push(&haystack[..index]);
+        haystack = &haystack[index + delimiter.len()..];
+    }
+    pieces.push(haystack);
+    pieces
+}
+
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
 }

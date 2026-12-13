@@ -12,13 +12,13 @@ use std::future::IntoFuture;
 use rda_base::rt::BoxFuture;
 use rda_http::api::{
     BulkDeleteMessagesRequest, CreatePrivateChannelRequest, CreateTextThreadWithMessageRequest,
-    MessageEditRequestPartial,
+    MessageCreateRequest, MessageEditRequestPartial, MessageReferenceRequest,
 };
 use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_model::channel::{DmChannel, Thread};
 use rda_model::id::{ChannelId, MessageId, UserId};
-use rda_model::message::Message;
+use rda_model::message::{Message, MessageReferenceType};
 
 use crate::error::{Error, Result};
 use crate::event::EventCtx;
@@ -290,6 +290,27 @@ pub trait MessageExt {
     /// messages, Manage Messages for others').
     fn crosspost(&self, via: &impl AsHttp) -> BoxFuture<'static, Result<Message>>;
 
+    /// Forwards the message to the channel `to`, the way the client's
+    /// "Forward" does: a new message in `to` that carries a snapshot of
+    /// this one (its [`message_snapshots`](Message::message_snapshots)).
+    /// Returns the forwarding message.
+    ///
+    /// The snapshot is taken when the forward is sent; later edits of the
+    /// original do not reach it. Only plain messages can be forwarded
+    /// (default messages, replies and command responses, without a poll,
+    /// call or activity), and the bot needs the View Channel permission in
+    /// the original's channel as well as permission to send in `to`.
+    ///
+    /// # Errors
+    ///
+    /// A [user error](crate::Error::is_user) when the bot cannot read the
+    /// message's content (Discord error 160014): in a server, enable the
+    /// Message Content intent for the bot or forward only messages that
+    /// mention it or that it sent. Otherwise an error when Discord rejects
+    /// the forward: a kind of message that cannot be forwarded, or missing
+    /// permissions.
+    fn forward(&self, via: &impl AsHttp, to: ChannelId) -> BoxFuture<'static, Result<Message>>;
+
     /// Starts a thread named `name` from the message (1 to 100 characters).
     /// Returns the new thread.
     ///
@@ -390,6 +411,12 @@ impl MessageExt for Message {
         Box::pin(async move { Ok(http.crosspost_message(channel, message).await?) })
     }
 
+    fn forward(&self, via: &impl AsHttp, to: ChannelId) -> BoxFuture<'static, Result<Message>> {
+        let http = via.as_http().clone();
+        let body = forward_body(self.channel_id, self.id);
+        Box::pin(async move { Ok(http.create_message(to, body).await?) })
+    }
+
     fn start_thread(&self, via: &impl AsHttp, name: &str) -> BoxFuture<'static, Result<Thread>> {
         let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
         let body = CreateTextThreadWithMessageRequest::new(name.to_owned());
@@ -415,6 +442,17 @@ impl MessageExt for Message {
         let body = MessageEditRequestPartial::new().flags(flags);
         Box::pin(async move { Ok(http.update_message(channel, message, body).await?) })
     }
+}
+
+// discord: developers/resources/message.mdx, "Forwards": a forward is a new
+// message whose reference has type FORWARD and names the original's
+// message and channel; it carries no content of its own.
+/// The body of a message that forwards `message` from `channel`.
+fn forward_body(channel: ChannelId, message: MessageId) -> MessageCreateRequest {
+    let reference = MessageReferenceRequest::new(message)
+        .channel_id(channel)
+        .kind(MessageReferenceType::Forward);
+    MessageCreateRequest::new().message_reference(reference)
 }
 
 pub(crate) fn edit_message(

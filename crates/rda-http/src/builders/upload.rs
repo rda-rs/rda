@@ -151,9 +151,15 @@ const BOUNDARIES: [(&str, &str); 3] = [
 
 /// Wraps the JSON message `payload` and `files` into a multipart body:
 /// `payload_json` with an `attachments` list (`id` = the file's index),
-/// then `files[n]`. `None` when `payload` is not a JSON object, or every
-/// boundary occurs in the data (practically never).
-pub(crate) fn multipart(payload: &[u8], files: &[Upload]) -> Option<Body> {
+/// then `files[n]`. With `inside`, the list goes into that object of the
+/// payload (created if missing) instead of the top level: an interaction
+/// callback carries its message in `data`. `None` when `payload` (or the
+/// `inside` member) is not a JSON object, or every boundary occurs in the
+/// data (practically never).
+///
+/// The output depends only on the input, so encoding the same message
+/// twice (a retried request) gives the same bytes.
+pub(crate) fn multipart(payload: &[u8], files: &[Upload], inside: Option<&str>) -> Option<Body> {
     let mut json: serde_json::Value = if payload.is_empty() {
         serde_json::Value::Object(serde_json::Map::new())
     } else {
@@ -173,8 +179,14 @@ pub(crate) fn multipart(payload: &[u8], files: &[Upload]) -> Option<Body> {
             attachment
         })
         .collect::<Vec<_>>();
-    json.as_object_mut()?
-        .insert("attachments".to_owned(), attachments.into());
+    let mut message = json.as_object_mut()?;
+    if let Some(key) = inside {
+        message = message
+            .entry(key)
+            .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()))
+            .as_object_mut()?;
+    }
+    message.insert("attachments".to_owned(), attachments.into());
     let payload = serde_json::to_vec(&json).ok()?;
     let (boundary, content_type) = BOUNDARIES.into_iter().find(|(boundary, _)| {
         let needle = boundary.as_bytes();
@@ -260,7 +272,7 @@ mod tests {
             Upload::bytes("a.txt", "first").description("The first"),
             Upload::bytes("b.png", "second").spoiler(),
         ];
-        let body = multipart(br#"{"content":"hi"}"#, &files).unwrap();
+        let body = multipart(br#"{"content":"hi"}"#, &files, None).unwrap();
         let boundary = body.content_type.rsplit('=').next().unwrap();
         let text = String::from_utf8(body.bytes.to_vec()).unwrap();
         let parts: Vec<_> = text.split(&format!("--{boundary}")).collect();
@@ -278,7 +290,27 @@ mod tests {
     #[test]
     fn a_boundary_in_the_data_is_avoided() {
         let tricky = Upload::bytes("x.bin", BOUNDARIES[0].0);
-        let body = multipart(b"{}", &[tricky]).unwrap();
+        let body = multipart(b"{}", &[tricky], None).unwrap();
         assert_eq!(body.content_type, BOUNDARIES[1].1);
+    }
+
+    #[test]
+    fn callback_attachments_go_inside_data_and_encode_the_same_twice() {
+        let files = [Upload::bytes("chart.png", "png")];
+        let payload = br#"{"type":4,"data":{"content":"hi"}}"#;
+        let body = multipart(payload, &files, Some("data")).unwrap();
+        let text = String::from_utf8(body.bytes.to_vec()).unwrap();
+        assert!(text.contains(
+            r#"{"data":{"attachments":[{"filename":"chart.png","id":0}],"content":"hi"},"type":4}"#
+        ));
+        let again = multipart(payload, &files, Some("data")).unwrap();
+        assert_eq!(body.bytes, again.bytes, "a retry resends the same body");
+
+        let without_data = multipart(br#"{"type":7}"#, &files, Some("data")).unwrap();
+        let text = String::from_utf8(without_data.bytes.to_vec()).unwrap();
+        assert!(
+            text.contains(r#"{"data":{"attachments":[{"filename":"chart.png","id":0}]},"type":7}"#)
+        );
+        assert!(multipart(br#"{"data":1}"#, &files, Some("data")).is_none());
     }
 }

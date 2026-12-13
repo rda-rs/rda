@@ -11,6 +11,7 @@ use rda_http::api::{
     UpdateMessageInteractionCallbackRequest,
 };
 use rda_http::builders::modal::Modal;
+use rda_http::builders::upload::Upload;
 use rda_http::builders::{EPHEMERAL, Reply, ValidationError};
 use rda_http::client::Http;
 use rda_http::error::HttpError;
@@ -332,6 +333,10 @@ impl Responder {
     /// [type docs](Self)). Returns the message sent or edited, when Discord
     /// returned it.
     ///
+    /// Files attached to `reply` ([`Reply::file`]) are sent with it in every
+    /// state. When the reply fills in a deferred placeholder they become
+    /// the message's attachments.
+    ///
     /// # Errors
     ///
     /// [`ResponseError::Invalid`] when `reply` breaks one of Discord's
@@ -340,11 +345,12 @@ impl Responder {
     /// [`ResponseError::Rejected`] when an outgoing middleware stopped the
     /// message, and [`ResponseError::Http`] when a request fails.
     pub async fn reply(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
-        let reply = self.outgoing(self.with_default(reply)).await?;
+        let mut reply = self.outgoing(self.with_default(reply)).await?;
         reply.validate().map_err(ResponseError::Invalid)?;
+        let files = reply.take_files();
         let mut state = self.lock().await?;
         match *state {
-            ResponseState::Pending => self.send_message(state, reply).await,
+            ResponseState::Pending => self.send_message(state, reply, files).await,
             ResponseState::Autocomplete => Err(ResponseError::InvalidResponse(
                 "an autocomplete interaction can only be answered with choices",
             )),
@@ -362,6 +368,7 @@ impl Responder {
                     let body = reply.into();
                     let message = http
                         .update_original_interaction_response(application, token, &body)
+                        .files(&files)
                         .await
                         .map_err(ResponseError::Http)?;
                     return Ok(Some(message));
@@ -371,9 +378,9 @@ impl Responder {
                 http.delete_original_interaction_response(application, token)
                     .await
                     .map_err(ResponseError::Http)?;
-                self.send_followup(reply).await.map(Some)
+                self.send_followup(reply, &files).await.map(Some)
             }
-            _ => self.send_followup(reply).await.map(Some),
+            _ => self.send_followup(reply, &files).await.map(Some),
         }
     }
 
@@ -387,11 +394,12 @@ impl Responder {
     ///
     /// As for [`reply`](Self::reply).
     pub async fn followup(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
-        let reply = self.outgoing(self.with_default(reply)).await?;
+        let mut reply = self.outgoing(self.with_default(reply)).await?;
         reply.validate().map_err(ResponseError::Invalid)?;
+        let files = reply.take_files();
         let mut state = self.lock().await?;
         match *state {
-            ResponseState::Pending => self.send_message(state, reply).await,
+            ResponseState::Pending => self.send_message(state, reply, files).await,
             ResponseState::Autocomplete => Err(ResponseError::InvalidResponse(
                 "an autocomplete interaction can only be answered with choices",
             )),
@@ -400,14 +408,17 @@ impl Responder {
                     ephemeral,
                     filled: true,
                 };
-                self.send_followup(reply).await.map(Some)
+                self.send_followup(reply, &files).await.map(Some)
             }
-            _ => self.send_followup(reply).await.map(Some),
+            _ => self.send_followup(reply, &files).await.map(Some),
         }
     }
 
     /// Changes the message the component is on (or, for a submitted modal,
     /// the message of the component that opened it).
+    ///
+    /// Files attached to `reply` ([`Reply::file`]) replace the message's
+    /// attachments; without files the attachments are kept.
     ///
     /// # Errors
     ///
@@ -415,8 +426,9 @@ impl Responder {
     /// source message or after a deferred message response; otherwise as
     /// for [`reply`](Self::reply).
     pub async fn update(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
-        let reply = self.outgoing(reply).await?;
+        let mut reply = self.outgoing(reply).await?;
         reply.validate().map_err(ResponseError::Invalid)?;
+        let files = reply.take_files();
         let Some(source) = self.inner.target.source_message else {
             return Err(ResponseError::InvalidResponse(
                 "only a component, or a modal opened from one, has a message to update",
@@ -430,7 +442,7 @@ impl Responder {
                     InteractionCallbackType::UpdateMessage,
                 )
                 .data(data);
-                self.send_initial(state, body.into(), ResponseState::Updated, true)
+                self.send_initial(state, body.into(), ResponseState::Updated, true, files)
                     .await
             }
             ResponseState::Deferred { .. } => Err(ResponseError::InvalidResponse(
@@ -443,6 +455,7 @@ impl Responder {
                     .inner
                     .http
                     .update_original_interaction_response(application, token, &reply.into())
+                    .files(&files)
                     .await
                     .map_err(ResponseError::Http)?;
                 Ok(Some(message))
@@ -454,6 +467,7 @@ impl Responder {
                     .inner
                     .http
                     .update_followup_message(application, token, source, &reply.into())
+                    .files(&files)
                     .await
                     .map_err(ResponseError::Http)?;
                 Ok(Some(message))
@@ -496,9 +510,15 @@ impl Responder {
         let body = CreateMessageInteractionCallbackRequest::new(
             InteractionCallbackType::DeferredUpdateMessage,
         );
-        self.send_initial(state, body.into(), ResponseState::DeferredUpdate, false)
-            .await
-            .map(drop)
+        self.send_initial(
+            state,
+            body.into(),
+            ResponseState::DeferredUpdate,
+            false,
+            Vec::new(),
+        )
+        .await
+        .map(drop)
     }
 
     /// Answers with a modal.
@@ -529,7 +549,7 @@ impl Responder {
             return Err(ResponseError::ModalTooLate { elapsed });
         }
         let body = ModalInteractionCallbackRequest::from(modal);
-        self.send_initial(state, body.into(), ResponseState::Modal, false)
+        self.send_initial(state, body.into(), ResponseState::Modal, false, Vec::new())
             .await
             .map(drop)
     }
@@ -555,9 +575,15 @@ impl Responder {
                 "the choices were sent already",
             ));
         }
-        self.send_initial(state, choices.into(), ResponseState::Autocomplete, false)
-            .await
-            .map(drop)
+        self.send_initial(
+            state,
+            choices.into(),
+            ResponseState::Autocomplete,
+            false,
+            Vec::new(),
+        )
+        .await
+        .map(drop)
     }
 
     /// Defers the interaction in the way its kind calls for, if nothing was
@@ -690,11 +716,16 @@ impl Responder {
         Ok((target.application_id, &target.token))
     }
 
-    async fn send_followup(&self, reply: Reply) -> Result<Message, ResponseError> {
+    async fn send_followup(
+        &self,
+        reply: Reply,
+        files: &[Upload],
+    ) -> Result<Message, ResponseError> {
         let (application, token) = self.credentials()?;
         self.inner
             .http
             .create_followup_message(application, token, &reply.into())
+            .files(files)
             .await
             .map_err(ResponseError::Http)
     }
@@ -703,6 +734,7 @@ impl Responder {
         &self,
         state: OwnedMutexGuard<ResponseState>,
         reply: Reply,
+        files: Vec<Upload>,
     ) -> Result<Option<Message>, ResponseError> {
         let ephemeral = reply.is_ephemeral();
         let data: IncomingWebhookInteractionRequest = reply.into();
@@ -715,6 +747,7 @@ impl Responder {
             body.into(),
             ResponseState::Replied { ephemeral },
             true,
+            files,
         )
         .await
     }
@@ -734,24 +767,26 @@ impl Responder {
             ephemeral,
             filled: false,
         };
-        self.send_initial(state, body.into(), next, false)
+        self.send_initial(state, body.into(), next, false, Vec::new())
             .await
             .map(drop)
     }
 
-    /// Sends the initial response `body` in a task of its own, holding the
-    /// state lock until it completes; on success the state becomes `next`.
+    /// Sends the initial response `body` with `files` in a task of its own,
+    /// holding the state lock until it completes; on success the state
+    /// becomes `next`.
     async fn send_initial(
         &self,
         mut state: OwnedMutexGuard<ResponseState>,
         body: InteractionResponse,
         next: ResponseState,
         want_message: bool,
+        files: Vec<Upload>,
     ) -> Result<Option<Message>, ResponseError> {
         let inner = Arc::clone(&self.inner);
         let (sender, receiver) = oneshot::channel();
         drop(self.inner.tracker.spawn(async move {
-            let result = inner.callback(&body, want_message).await;
+            let result = inner.callback(&body, want_message, &files).await;
             match &result {
                 Ok(_) => *state = next,
                 Err(ResponseError::Expired) => *state = ResponseState::Expired,
@@ -765,12 +800,14 @@ impl Responder {
 }
 
 impl Inner {
-    /// Posts the initial response, once more if its outcome is unknown and
-    /// there is time.
+    /// Posts the initial response with `files`, once more if its outcome is
+    /// unknown and there is time. A retry sends the same body, since the
+    /// multipart encoding depends only on the message and the files.
     async fn callback(
         &self,
         body: &InteractionResponse,
         want_message: bool,
+        files: &[Upload],
     ) -> Result<Option<Message>, ResponseError> {
         let (id, token) = (self.target.id, self.target.token.as_str());
         let mut retried = false;
@@ -778,6 +815,7 @@ impl Inner {
             let result = if want_message {
                 self.http
                     .create_interaction_response_with_callback(id, token, body)
+                    .callback_files(files)
                     .await
                     .map(|callback| match callback.resource {
                         Some(InteractionCallbackResource::ChannelMessageWithSource(created)) => {
@@ -791,6 +829,7 @@ impl Inner {
             } else {
                 self.http
                     .create_interaction_response(id, token, body)
+                    .callback_files(files)
                     .await
                     .map(|()| None)
             };
