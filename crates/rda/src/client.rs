@@ -210,7 +210,8 @@ impl ClientBuilder {
 
     /// Registers an event handler: an async function or closure taking an
     /// event type such as [`MessageCreate`](crate::event::MessageCreate),
-    /// and optionally an [`EventCtx`](crate::event::EventCtx). The intents
+    /// then up to six values such as [`EventCtx`](crate::event::EventCtx)
+    /// or `State<T>` ([`FromEventCtx`](crate::event::FromEventCtx)). The intents
     /// the event needs are added to the client's. See the
     /// [`event`](crate::event) module.
     pub fn on<E: Event, M>(mut self, handler: impl EventFn<E, M>) -> Self {

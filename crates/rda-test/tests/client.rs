@@ -149,6 +149,9 @@ fn message(id: u64, author: u64, content: &str) -> String {
 #[tokio::test]
 async fn event_handlers_get_gateway_events_but_not_own_messages() {
     use rda::event::{EventCtx, MessageCreate, Ready};
+    use rda::interaction::ctx::State;
+
+    struct Suffix(&'static str);
     use rda_model::gateway::Intents;
 
     let gateway = FakeGateway::start().await.unwrap();
@@ -181,13 +184,17 @@ async fn event_handlers_get_gateway_events_but_not_own_messages() {
                 Ok(())
             }
         })
-        .on(move |message: MessageCreate, ctx: EventCtx| {
-            let seen = seen.clone();
-            async move {
-                let _ = seen.send(format!("{} on shard {}", message.content, ctx.shard()));
-                Ok(())
-            }
-        })
+        .state(Suffix("!"))
+        .on(
+            move |message: MessageCreate, ctx: EventCtx, State(suffix): State<Suffix>| {
+                let seen = seen.clone();
+                async move {
+                    let text = format!("{}{} on shard {}", message.content, suffix.0, ctx.shard());
+                    let _ = seen.send(text);
+                    Ok(())
+                }
+            },
+        )
         .dev_guild(GuildId::new(5).unwrap())
         .build()
         .unwrap();
@@ -234,8 +241,8 @@ async fn event_handlers_get_gateway_events_but_not_own_messages() {
             .unwrap();
     }
     // One channel: the handlers run in order, so "own" was skipped.
-    assert_eq!(next().await, "hello on shard 0");
-    assert_eq!(next().await, "again on shard 0");
+    assert_eq!(next().await, "hello! on shard 0");
+    assert_eq!(next().await, "again! on shard 0");
 
     stop.send(()).unwrap();
     let result = timeout(LIMIT, running).await.unwrap().unwrap();

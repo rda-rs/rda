@@ -2,7 +2,8 @@
 //! [`ClientBuilder::on`](crate::client::ClientBuilder::on).
 //!
 //! A handler is an async function or closure whose first parameter is an
-//! event type, optionally followed by an [`EventCtx`]:
+//! event type, followed by up to six values built from the context
+//! ([`FromEventCtx`]: [`EventCtx`], [`State<T>`], [`Http`]):
 //!
 //! ```ignore
 //! Client::builder(token)
@@ -10,8 +11,7 @@
 //!         println!("{}: {}", message.author.username, message.content);
 //!         Ok(())
 //!     })
-//!     .on(async |member: GuildMemberAdd, ctx: EventCtx| {
-//!         let greeting: State<Greeting> = ctx.state()?;
+//!     .on(async |member: GuildMemberAdd, State(greeting): State<Greeting>| {
 //!         // ..
 //!         Ok(())
 //!     })
@@ -261,35 +261,72 @@ impl fmt::Debug for EventCtx {
     }
 }
 
-/// An async function usable as an event handler: `async fn(E) -> Result`
-/// or `async fn(E, EventCtx) -> Result`. `Marker` tells the two apart and
-/// is inferred.
+/// A value an event handler can take after the event: [`EventCtx`],
+/// [`State<T>`] or [`Http`]. Implement it for your own types built from
+/// the context.
+pub trait FromEventCtx: Sized + Send {
+    /// Builds the value for one event.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]; the handler does not run, and the error goes to
+    /// [`on_event_error`](crate::client::ClientBuilder::on_event_error).
+    fn from_event_ctx(ctx: &EventCtx) -> impl Future<Output = Result<Self>> + Send;
+}
+
+impl FromEventCtx for EventCtx {
+    async fn from_event_ctx(ctx: &EventCtx) -> Result<Self> {
+        Ok(ctx.clone())
+    }
+}
+
+impl<T: Send + Sync + 'static> FromEventCtx for State<T> {
+    async fn from_event_ctx(ctx: &EventCtx) -> Result<Self> {
+        ctx.state()
+    }
+}
+
+impl FromEventCtx for Http {
+    async fn from_event_ctx(ctx: &EventCtx) -> Result<Self> {
+        Ok(ctx.http.clone())
+    }
+}
+
+/// An async function usable as an event handler: an [`Event`] followed by
+/// up to six [`FromEventCtx`] values, returning [`Result`]. `Marker` tells
+/// the forms apart and is inferred.
 pub trait EventFn<E: Event, Marker>: Send + Sync + 'static {
-    /// Runs the handler.
-    fn call(&self, event: E, ctx: EventCtx) -> BoxFuture<'static, Result>;
+    /// Builds the parameters and runs the handler.
+    fn call(self: Arc<Self>, event: E, ctx: EventCtx) -> BoxFuture<'static, Result>;
 }
 
-impl<E, F, Fut> EventFn<E, fn(E)> for F
-where
-    E: Event,
-    F: Fn(E) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result> + Send + 'static,
-{
-    fn call(&self, event: E, _ctx: EventCtx) -> BoxFuture<'static, Result> {
-        Box::pin(self(event))
-    }
+macro_rules! event_fn {
+    ($($param:ident),*) => {
+        impl<E, F, Fut, $($param,)*> EventFn<E, fn(E, $($param,)*)> for F
+        where
+            E: Event,
+            F: Fn(E, $($param,)*) -> Fut + Send + Sync + 'static,
+            Fut: Future<Output = Result> + Send + 'static,
+            $($param: FromEventCtx + 'static,)*
+        {
+            #[allow(non_snake_case, unused_variables)]
+            fn call(self: Arc<Self>, event: E, ctx: EventCtx) -> BoxFuture<'static, Result> {
+                Box::pin(async move {
+                    $(let $param = <$param as FromEventCtx>::from_event_ctx(&ctx).await?;)*
+                    self(event, $($param,)*).await
+                })
+            }
+        }
+    };
 }
 
-impl<E, F, Fut> EventFn<E, fn(E, EventCtx)> for F
-where
-    E: Event,
-    F: Fn(E, EventCtx) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result> + Send + 'static,
-{
-    fn call(&self, event: E, ctx: EventCtx) -> BoxFuture<'static, Result> {
-        Box::pin(self(event, ctx))
-    }
-}
+event_fn!();
+event_fn!(A);
+event_fn!(A, B);
+event_fn!(A, B, C);
+event_fn!(A, B, C, D);
+event_fn!(A, B, C, D, G);
+event_fn!(A, B, C, D, G, H);
 
 type Erased =
     Arc<dyn Fn(&DispatchEvent, EventCtx) -> Option<BoxFuture<'static, Result>> + Send + Sync>;
@@ -310,7 +347,7 @@ impl Handlers {
         let handler = Arc::new(handler);
         let erased: Erased = Arc::new(move |dispatch: &DispatchEvent, ctx: EventCtx| {
             let event = E::from_dispatch(dispatch)?;
-            Some(handler.call(event, ctx))
+            Some(Arc::clone(&handler).call(event, ctx))
         });
         if E::KINDS.is_empty() {
             self.any.push(erased);

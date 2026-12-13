@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Event handlers take up to six values after the event:
+  `EventCtx`, `State<T>`, `Http`, or your own `FromEventCtx` type, e.g.
+  `.on(async |member: GuildMemberAdd, State(config): State<Config>| ..)`.
+
 - `Ctx::modal::<M>()` opens a `#[derive(Modal)]` form and awaits the
   submission: `let (form, ctx) = ctx.modal::<Feedback>().timeout(mins(5)).await?;`
   (default 10 minutes, at most 15). A modal the user closes ends in the
