@@ -1,0 +1,356 @@
+//! The error type of handlers: [`Error`], with two kinds the user sees.
+//!
+//! - A **user error** is meant for the person who used the bot: a refusal
+//!   or a correction such as "You can't ban yourself." Create one with
+//!   [`bail!`](crate::bail), [`ensure!`](crate::ensure),
+//!   [`OrUser::or_user`] or [`Error::user`]. Its text is shown to them as
+//!   is, so it must not contain internal details.
+//! - An **internal error** is everything else, typically arriving through
+//!   `?` from any `std::error::Error`. The person sees only a generic
+//!   message with a short reference ([`Error::reference`]) that also
+//!   appears in the log, so a report can be matched to its log line.
+//!
+//! [`Error::kind`] tells finer cases apart (missing permissions, an expired
+//! interaction, a rate limit) for code that wants to react to them.
+
+use std::error::Error as StdError;
+use std::fmt;
+use std::time::Duration;
+
+use rda_http::error::HttpError;
+
+/// A handler's result. `Result` alone means `Result<(), rda::Error>`.
+pub type Result<T = (), E = Error> = core::result::Result<T, E>;
+
+// discord: developers/topics/opcodes-and-status-codes.mdx, "JSON Error Codes".
+const MISSING_ACCESS: u32 = 50001;
+const MISSING_PERMISSIONS: u32 = 50013;
+const UNKNOWN_INTERACTION: u32 = 10062;
+
+/// What kind of error an [`Error`] is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ErrorKind {
+    /// A message for the user (see the [module docs](self)).
+    User,
+    /// An internal error with no finer kind.
+    Internal,
+    /// A REST request failed.
+    Http,
+    /// A REST request would have waited too long for a rate limit.
+    RateLimited {
+        /// When it could go.
+        retry_after: Duration,
+    },
+    /// The bot lacks a permission for what it tried (Discord error 50013).
+    MissingPermissions,
+    /// The bot cannot see the resource (Discord error 50001).
+    MissingAccess,
+    /// The interaction expired; nothing can be sent for it.
+    InteractionExpired,
+    /// A modal was requested after the interaction was already answered.
+    ModalTooLate {
+        /// How long after receipt.
+        elapsed: Duration,
+    },
+    /// A message or modal broke one of Discord's limits; it was not sent.
+    InvalidMessage,
+    /// Too many collectors, menus or modals are open.
+    CapacityExceeded,
+}
+
+/// A handler error. See the [module docs](self).
+///
+/// Any `std::error::Error + Send + Sync + 'static` converts into it with
+/// `?`. It deliberately does not implement `std::error::Error` itself (that
+/// would conflict with the conversion); use [`source`](Self::source) or
+/// [`downcast_ref`](Self::downcast_ref) to look inside.
+pub struct Error {
+    inner: Box<Inner>,
+}
+
+struct Inner {
+    kind: ErrorKind,
+    message: Option<String>,
+    source: Option<Box<dyn StdError + Send + Sync>>,
+    context: Vec<String>,
+}
+
+impl Error {
+    /// A user error with `message`, shown to the user as is.
+    pub fn user(message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::User, Some(message.into()), None)
+    }
+
+    /// An internal error described by `message` (for the log only).
+    pub fn internal(message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::Internal, Some(message.into()), None)
+    }
+
+    fn new(
+        kind: ErrorKind,
+        message: Option<String>,
+        source: Option<Box<dyn StdError + Send + Sync>>,
+    ) -> Self {
+        Self {
+            inner: Box::new(Inner {
+                kind,
+                message,
+                source,
+                context: Vec::new(),
+            }),
+        }
+    }
+
+    /// Whether the error is meant for the user.
+    pub fn is_user(&self) -> bool {
+        self.inner.kind == ErrorKind::User
+    }
+
+    /// The error's kind.
+    pub fn kind(&self) -> &ErrorKind {
+        &self.inner.kind
+    }
+
+    /// The message for the user, for a user error.
+    pub fn user_message(&self) -> Option<&str> {
+        if self.is_user() {
+            self.inner.message.as_deref()
+        } else {
+            None
+        }
+    }
+
+    /// The underlying error, if the error came from one.
+    pub fn source(&self) -> Option<&(dyn StdError + Send + Sync + 'static)> {
+        self.inner.source.as_deref()
+    }
+
+    /// The underlying error as a `T`, if it is one.
+    pub fn downcast_ref<T: StdError + 'static>(&self) -> Option<&T> {
+        self.inner.source.as_deref()?.downcast_ref()
+    }
+
+    /// Adds `context` (what was being done) to the error, for the log.
+    #[must_use]
+    pub fn context(mut self, context: impl Into<String>) -> Self {
+        self.inner.context.push(context.into());
+        self
+    }
+
+    /// A short reference for this error, six hex digits, shown to the user
+    /// with an internal error and written to the log with it, so the two
+    /// can be matched.
+    pub fn reference(&self) -> String {
+        // The error's heap address is unique among live errors; mixing it
+        // spreads nearby addresses over the six digits.
+        let address = std::ptr::from_ref::<Inner>(&self.inner) as usize as u64;
+        let mixed = address.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40;
+        format!("{mixed:06x}")
+    }
+}
+
+impl<E: StdError + Send + Sync + 'static> From<E> for Error {
+    fn from(error: E) -> Self {
+        let kind = classify(&error);
+        Self::new(kind, None, Some(Box::new(error)))
+    }
+}
+
+/// The kind of a converted error, read from the known error types.
+fn classify(error: &(dyn StdError + 'static)) -> ErrorKind {
+    if let Some(error) = error.downcast_ref::<HttpError>() {
+        return match error {
+            HttpError::RateLimited { retry_after, .. } => ErrorKind::RateLimited {
+                retry_after: *retry_after,
+            },
+            _ => match error.code() {
+                Some(MISSING_PERMISSIONS) => ErrorKind::MissingPermissions,
+                Some(MISSING_ACCESS) => ErrorKind::MissingAccess,
+                Some(UNKNOWN_INTERACTION) => ErrorKind::InteractionExpired,
+                _ => ErrorKind::Http,
+            },
+        };
+    }
+    if error.is::<rda_http::builders::ValidationError>() {
+        return ErrorKind::InvalidMessage;
+    }
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    {
+        use crate::interaction::ResponseError;
+        if error.is::<rda_gateway::waiter::CapacityExceeded>() {
+            return ErrorKind::CapacityExceeded;
+        }
+        if let Some(error) = error.downcast_ref::<ResponseError>() {
+            return match error {
+                ResponseError::Expired => ErrorKind::InteractionExpired,
+                ResponseError::ModalTooLate { elapsed } => {
+                    ErrorKind::ModalTooLate { elapsed: *elapsed }
+                }
+                ResponseError::Invalid(_) => ErrorKind::InvalidMessage,
+                ResponseError::Http(error) => classify(error),
+                _ => ErrorKind::Internal,
+            };
+        }
+    }
+    ErrorKind::Internal
+}
+
+impl fmt::Display for Error {
+    /// A user error shows its message; an internal one its context chain
+    /// and cause, for the log.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for context in self.inner.context.iter().rev() {
+            write!(f, "{context}: ")?;
+        }
+        match (&self.inner.message, &self.inner.source) {
+            (Some(message), _) => f.write_str(message),
+            (None, Some(source)) => write!(f, "{source}"),
+            (None, None) => f.write_str("unknown error"),
+        }
+    }
+}
+
+impl fmt::Debug for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Error")
+            .field("kind", &self.inner.kind)
+            .field("message", &self.inner.message)
+            .field("context", &self.inner.context)
+            .field("source", &self.inner.source)
+            .finish()
+    }
+}
+
+/// Turns a missing value into a user error.
+pub trait OrUser<T> {
+    /// The value, or a user error with `message`.
+    ///
+    /// # Errors
+    ///
+    /// A user error with `message` when there is no value.
+    fn or_user(self, message: impl Into<String>) -> Result<T>;
+}
+
+impl<T> OrUser<T> for Option<T> {
+    fn or_user(self, message: impl Into<String>) -> Result<T> {
+        self.ok_or_else(|| Error::user(message))
+    }
+}
+
+impl<T, E> OrUser<T> for core::result::Result<T, E> {
+    fn or_user(self, message: impl Into<String>) -> Result<T> {
+        self.map_err(|_| Error::user(message))
+    }
+}
+
+/// Adds context to the error of a `Result`.
+pub trait ResultExt<T> {
+    /// Converts the error and adds `context` (what was being done).
+    ///
+    /// # Errors
+    ///
+    /// The converted error, with `context`, when there was one.
+    fn context(self, context: impl Into<String>) -> Result<T>;
+}
+
+impl<T, E: Into<Error>> ResultExt<T> for core::result::Result<T, E> {
+    fn context(self, context: impl Into<String>) -> Result<T> {
+        self.map_err(|error| error.into().context(context))
+    }
+}
+
+/// Returns early with a user error: `bail!("Unknown song `{q}`")`.
+///
+/// The text is shown to the user as is; do not put internal details in it.
+#[macro_export]
+macro_rules! bail {
+    ($message:literal $(,)?) => {
+        return ::core::result::Result::Err($crate::Error::user(::std::format!($message)))
+    };
+    ($format:literal, $($argument:tt)+) => {
+        return ::core::result::Result::Err($crate::Error::user(::std::format!($format, $($argument)+)))
+    };
+    ($message:expr $(,)?) => {
+        return ::core::result::Result::Err($crate::Error::user($message))
+    };
+}
+
+/// Returns early with a user error unless `condition` holds:
+/// `ensure!(!target.bot, "I don't ban bots.")`.
+#[macro_export]
+macro_rules! ensure {
+    ($condition:expr, $($message:tt)+) => {
+        if !$condition {
+            $crate::bail!($($message)+);
+        }
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check(age: u32) -> Result<u32> {
+        ensure!(age >= 13, "You must be at least 13, not {age}.");
+        if age > 150 {
+            bail!("That's not an age.");
+        }
+        Ok(age)
+    }
+
+    #[test]
+    fn user_errors_carry_their_message_and_internal_ones_their_cause() {
+        let error = check(9).unwrap_err();
+        assert!(error.is_user());
+        assert_eq!(
+            error.user_message(),
+            Some("You must be at least 13, not 9.")
+        );
+        assert_eq!(check(200).unwrap_err().to_string(), "That's not an age.");
+
+        let parsed: Result<u32> = "x".parse::<u32>().context("reading the age");
+        let error = parsed.unwrap_err();
+        assert_eq!(*error.kind(), ErrorKind::Internal);
+        assert!(error.user_message().is_none());
+        assert!(error.downcast_ref::<std::num::ParseIntError>().is_some());
+        assert!(error.to_string().starts_with("reading the age: "));
+        assert_eq!(error.reference().len(), 6);
+
+        let missing: Option<u8> = None;
+        assert_eq!(
+            missing
+                .or_user("Set a channel first.")
+                .unwrap_err()
+                .user_message(),
+            Some("Set a channel first.")
+        );
+    }
+
+    #[test]
+    fn discord_codes_become_kinds() {
+        let status = |code: u32| HttpError::Status {
+            route: "POST /x".into(),
+            status: 403,
+            error: Some(rda_http::error::DiscordError::parse(
+                format!(r#"{{"code": {code}, "message": "m"}}"#).as_bytes(),
+            ))
+            .flatten(),
+            body: bytes_body(),
+        };
+        assert_eq!(
+            *Error::from(status(50013)).kind(),
+            ErrorKind::MissingPermissions
+        );
+        assert_eq!(*Error::from(status(50001)).kind(), ErrorKind::MissingAccess);
+        assert_eq!(
+            *Error::from(status(10062)).kind(),
+            ErrorKind::InteractionExpired
+        );
+        assert_eq!(*Error::from(status(10003)).kind(), ErrorKind::Http);
+    }
+
+    fn bytes_body() -> bytes::Bytes {
+        bytes::Bytes::new()
+    }
+}

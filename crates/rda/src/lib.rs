@@ -14,6 +14,7 @@ use rda_store as _;
 #[cfg(all(feature = "gateway", target_arch = "wasm32"))]
 use {rda_gateway as _, tokio as _};
 
+pub mod error;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod executor;
 #[cfg(feature = "cache")]
@@ -22,11 +23,8 @@ pub mod helpers;
 pub mod interaction;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 mod unwind;
-#[cfg(not(any(
-    feature = "cache",
-    all(feature = "gateway", not(target_arch = "wasm32"))
-)))]
-use rda_http as _;
+
+pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
 #[cfg(not(any(
     feature = "cache",
     all(feature = "gateway", not(target_arch = "wasm32"))

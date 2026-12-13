@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: the handler error model: `rda::Error` and `rda::Result`, with
+  user errors (`bail!`, `ensure!`, `OrUser::or_user`, `Error::user`) shown
+  to the user as is, and internal errors (anything converted with `?`,
+  `ResultExt::context`) shown only as a short `Error::reference`.
+  `Error::kind` maps Discord errors 50013, 50001 and 10062, rate limits,
+  invalid messages, expired interactions and late modals to `ErrorKind`.
+
 - `rda`: in-memory Views (`interaction::view`): implement `View` (`render`
   with a `Ui`, `on_action`) on a state struct and open it with
   `Views::open`. Clicks run one at a time per View, are turned away for
