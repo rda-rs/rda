@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `GuildIdExt::unban`, and the generated `Http::unban_user_from_guild`
+  and the external moderation metadata updates, which codegen used to
+  skip because their body has no fields.
+
 - Member moderation: `GuildIdExt::ban` (with `delete_messages` and
   `reason`), `kick`, `timeout` (at most 28 days) and `remove_timeout`,
   checked by the permission preflight when it is on.
@@ -1087,3 +1091,11 @@ All crates in the workspace share one version and one changelog.
 - `rda-model`: `RawValue`, an owned JSON value for data the model does not
   type (it can be deserialized into any model type), and ID kinds for attachments, commands, entitlements, lobbies, SKUs,
   subscriptions, tags and more.
+
+### Fixed
+
+- The generated webhook message methods of `Http` (`get_webhook_message`,
+  `update_webhook_message`, `delete_webhook_message` and the other routes
+  with a webhook token in the path) no longer send the bot token and no
+  longer count against the bot's global rate limit; the token in the path
+  authorizes them.
