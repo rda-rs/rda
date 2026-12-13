@@ -10,6 +10,26 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Opt-in permission preflight: with `ClientBuilder::preflight(true)`, the
+  message helpers called through a handler context (send, delete, bulk
+  delete, pin and unpin, react, clear reactions, crosspost, forward, start
+  thread, suppress embeds) and `bulk_ban` first check the bot's permissions
+  against the cache. When the bot is known to lack a permission, nothing is
+  sent and the helper returns a `MissingPermissions` user error that says
+  why, such as "Pin Messages missing in <#123>"; when the cache cannot tell,
+  the request is sent. The preflight never grants permission.
+- `rda::helpers::preflight` (`Preflighter`, `enforce`) and
+  `Error::missing_permissions` for checking kick, ban, timeout, nickname and
+  role actions, role hierarchy included, before a request.
+- `rda_model::permissions::preflight`: pure checks (`check_channel`,
+  `check_guild`, `check_member`, `check_role`) returning
+  `Preflight::{Allowed, Denied(Denial), Unknown}`, covering the role
+  hierarchy, the owner and administrator rules and the split
+  CREATE_GUILD_EXPRESSIONS / CREATE_EVENTS permissions; `GuildView::role`,
+  `RoleView`, `UnknownReason::likely_missing`.
+- `Cache::preflight_channel`, `preflight_guild`, `preflight_member`,
+  `preflight_role` and `Cache::guild_of_channel`.
+
 - `rda-model`: CDN URL builder `cdn::CdnUrl` for every Discord image
   endpoint, applying each endpoint's allowed formats (`ImageFormat`: PNG,
   JPEG, WebP, GIF, AVIF, Lottie), animated WebP by default for animated

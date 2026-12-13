@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use rda::cache::Cache;
 use rda::error::ErrorKind;
-use rda::ext::{AsHttp, ChannelIdExt as _, MessageExt as _};
+use rda::ext::{AsHttp, ChannelIdExt as _, GuildIdExt as _, MessageExt as _};
 use rda::helpers::preflight::{Preflighter, enforce};
 use rda_base::time::{Clock, Wall};
 use rda_http::api::BanUserFromGuildRequest;
@@ -230,4 +230,22 @@ async fn bans_follow_the_role_hierarchy() {
         .await
         .unwrap();
     assert_eq!(discord.calls_to(Method::Put, BANS).len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_bulk_ban_needs_manage_guild_too() {
+    let discord = MockDiscord::new();
+    let via = checked(&discord);
+    let error = GuildId::new(GUILD)
+        .unwrap()
+        .bulk_ban(&via, [UserId::new(9).unwrap()])
+        .await
+        .unwrap_err();
+    assert_eq!(*error.kind(), ErrorKind::MissingPermissions);
+    assert!(
+        error.user_message().unwrap().contains("Manage Guild"),
+        "{:?}",
+        error.user_message()
+    );
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
 }

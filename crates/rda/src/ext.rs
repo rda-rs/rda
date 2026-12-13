@@ -211,6 +211,20 @@ impl Gate {
         Ok(())
     }
 
+    /// Fails with a `MissingPermissions` user error when the bot is known
+    /// to lack `required` in `guild`.
+    pub(crate) fn guild(&self, guild: GuildId, required: Permissions) -> Result {
+        #[cfg(feature = "cache")]
+        if let Some(preflighter) = &self.preflighter {
+            return crate::helpers::preflight::enforce(preflighter.guild(
+                guild,
+                rda_model::permissions::preflight::GuildAction::Require(required),
+            ));
+        }
+        let _ = (guild, required);
+        Ok(())
+    }
+
     /// Like [`channel`](Self::channel) with `required` for a message by
     /// `author`, only when the bot did not write it (its own messages need
     /// no extra permission). An unknown bot user checks `required`.
@@ -790,11 +804,16 @@ pub(crate) fn react(
 pub trait GuildIdExt {
     /// Bans `users` from the guild with Discord's bulk endpoint, 200 at a
     /// time. Repeated IDs are dropped. Needs the Ban Members and Manage
-    /// Server permissions. Set how much of their recent messages to delete
+    /// Guild permissions. Set how much of their recent messages to delete
     /// and an audit log reason on the returned [`BulkBan`], then await it.
     ///
     /// Users Discord could not ban, including those already banned, are
     /// listed in [`BulkOutcome::failed`] rather than failing the call.
+    ///
+    /// With the client's permission preflight on, a bot known to lack
+    /// either permission gets a `MissingPermissions` user error and
+    /// nothing is sent. The role hierarchy is not checked per user:
+    /// Discord lists users above the bot in `failed`.
     fn bulk_ban(self, via: &impl AsHttp, users: impl IntoIterator<Item = UserId>) -> BulkBan;
 }
 
@@ -803,6 +822,7 @@ impl GuildIdExt for GuildId {
         let mut seen = std::collections::HashSet::new();
         BulkBan {
             http: via.as_http().clone(),
+            gate: Gate::of(via),
             guild: self,
             users: users.into_iter().filter(|id| seen.insert(*id)).collect(),
             delete_messages: Duration::ZERO,
@@ -842,6 +862,7 @@ impl<T> Default for BulkOutcome<T> {
 #[must_use = "nobody is banned until it is awaited"]
 pub struct BulkBan {
     http: Http,
+    gate: Gate,
     guild: GuildId,
     users: Vec<UserId>,
     delete_messages: Duration,
@@ -893,6 +914,12 @@ impl IntoFuture for BulkBan {
                     "a bulk ban can delete at most 7 days of messages; shorten `delete_messages`",
                 ));
             }
+            // discord: developers/resources/guild.mdx, "Bulk Guild Ban":
+            // needs both Ban Members and Manage Guild.
+            self.gate.guild(
+                self.guild,
+                Permissions::BAN_MEMBERS | Permissions::MANAGE_GUILD,
+            )?;
             let seconds = i64::try_from(self.delete_messages.as_secs()).unwrap_or(i64::MAX);
             let mut outcome = BulkOutcome::default();
             for batch in self.users.chunks(BULK_BAN_MAX) {
