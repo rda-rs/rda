@@ -46,6 +46,7 @@ use rda_store::identify::{IdentifyQueue, MemoryIdentifyQueue};
 use crate::event::{Dispatcher, Event, EventErrorHandler, EventFn, Handlers};
 use crate::executor::{Executor, ExecutorConfig};
 use crate::health::{Health, HealthMonitor};
+use crate::skew::ClockSkewTracker;
 use tokio::sync::mpsc;
 
 use crate::error::{Error, Result};
@@ -443,6 +444,7 @@ impl ClientBuilder {
             None => router,
         };
         let health = Arc::new(HealthMonitor::new(Arc::clone(&self.clock)));
+        let clock_skew = ClockSkewTracker::new(Arc::clone(&self.clock));
         Ok(Client {
             inner: Arc::new(Inner {
                 token: self.token,
@@ -462,6 +464,7 @@ impl ClientBuilder {
                 health,
                 health_address: self.health_address,
                 capabilities: std::sync::Mutex::new(None),
+                clock_skew,
                 shutdown: Cancellation::new(),
                 #[cfg(feature = "cache")]
                 cache,
@@ -552,6 +555,8 @@ struct Inner {
     health_address: Option<SocketAddr>,
     /// What the application is set up for, read when the client starts.
     capabilities: std::sync::Mutex<Option<Capabilities>>,
+    /// Fed by live events, read by the interaction worker.
+    clock_skew: ClockSkewTracker,
     #[cfg(feature = "cache")]
     cache: Option<Arc<rda_cache::Cache>>,
 }
@@ -681,6 +686,15 @@ impl Client {
     /// have closed.
     pub fn shutdown(&self) {
         self.inner.shutdown.cancel();
+    }
+
+    /// How far the local clock is estimated to be from Discord's, measured
+    /// from the IDs of live messages and interactions; see
+    /// [`ClockSkewTracker`]. Its [`estimate`](ClockSkewTracker::estimate)
+    /// is the value of the `clock_skew_seconds` metric. An estimate over 2
+    /// seconds means the system clock is wrong: enable NTP.
+    pub fn clock_skew(&self) -> &ClockSkewTracker {
+        &self.inner.clock_skew
     }
 
     /// Connects and serves until Ctrl-C, SIGTERM (on Unix: what systemd,
@@ -829,6 +843,16 @@ impl Client {
                     ExecutorConfig::default(),
                 )),
             }));
+        // The skew tracker sees live MESSAGE_CREATEs and where replays
+        // begin and end.
+        let executor: Option<Arc<dyn rda_gateway::dispatch::Dispatch>> = executor.map(
+            |inner_dispatch| -> Arc<dyn rda_gateway::dispatch::Dispatch> {
+                Arc::new(crate::skew::SkewObserved {
+                    tracker: inner.clock_skew.clone(),
+                    inner: inner_dispatch,
+                })
+            },
+        );
         // The health monitor sees each event first: READY, guilds and
         // disconnects move the shards through their readiness.
         let executor: Option<Arc<dyn rda_gateway::dispatch::Dispatch>> = executor.map(
@@ -848,6 +872,7 @@ impl Client {
                 // Collectors and awaited modals need the registry.
                 WorkerConfig {
                     waiters: Some(rda_gateway::waiter::Registry::new(Arc::clone(&inner.clock))),
+                    clock_skew: Some(inner.clock_skew.clone()),
                     ..WorkerConfig::default()
                 }
             },

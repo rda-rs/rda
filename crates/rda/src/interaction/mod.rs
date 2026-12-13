@@ -21,7 +21,8 @@ pub mod view;
 mod worker;
 
 pub use self::responder::{
-    AUTO_DEFER_AFTER, InteractionKind, InteractionTarget, Responder, ResponseError, ResponseState,
+    AUTO_DEFER_AFTER, InteractionKind, InteractionTarget, MIN_AUTO_DEFER_AFTER, Responder,
+    ResponseError, ResponseState, auto_defer_after,
 };
 pub use self::worker::{
     AUTOCOMPLETE_TIMEOUT, DEFAULT_INTERACTION_TIMEOUT, DEFAULT_MAX_CONCURRENT_INTERACTIONS,

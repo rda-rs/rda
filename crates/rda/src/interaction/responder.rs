@@ -32,6 +32,35 @@ use crate::unwind::CatchUnwind;
 /// its receipt: half a second before Discord's three-second limit.
 pub const AUTO_DEFER_AFTER: Duration = Duration::from_millis(2500);
 
+/// The shortest wait before an automatic defer, however old the
+/// interaction already was when it arrived: enough for a handler that
+/// answers at once to win, so a fast answer is never replaced by a
+/// "thinking..." placeholder.
+pub const MIN_AUTO_DEFER_AFTER: Duration = Duration::from_millis(50);
+
+/// How long after receipt an unanswered interaction that was already
+/// `age_at_receipt` old on arrival is deferred:
+/// [`AUTO_DEFER_AFTER`] minus that age, but at least
+/// [`MIN_AUTO_DEFER_AFTER`]. With an unknown age (`None`) the plain
+/// [`AUTO_DEFER_AFTER`] applies.
+///
+/// ```
+/// use rda::interaction::auto_defer_after;
+/// use std::time::Duration;
+///
+/// assert_eq!(auto_defer_after(None), Duration::from_millis(2500));
+/// assert_eq!(auto_defer_after(Some(Duration::from_millis(1000))), Duration::from_millis(1500));
+/// assert_eq!(auto_defer_after(Some(Duration::from_secs(3))), Duration::from_millis(50));
+/// ```
+pub fn auto_defer_after(age_at_receipt: Option<Duration>) -> Duration {
+    match age_at_receipt {
+        Some(age) => AUTO_DEFER_AFTER
+            .saturating_sub(age)
+            .max(MIN_AUTO_DEFER_AFTER),
+        None => AUTO_DEFER_AFTER,
+    }
+}
+
 /// How long after receipt an ambiguous initial response may be sent again.
 const RETRY_BUDGET: Duration = Duration::from_millis(2800);
 
@@ -176,6 +205,12 @@ pub struct InteractionTarget {
     pub source_message: Option<MessageId>,
     /// When it was received; its deadlines count from here.
     pub received_at: Mono,
+    /// How old it already was when it arrived, by Discord's clock and
+    /// corrected for clock skew (see
+    /// [`ClockSkewTracker`](crate::skew::ClockSkewTracker)); `None` when
+    /// that is unknown. The automatic defer comes that much earlier (see
+    /// [`auto_defer_after`]).
+    pub age_at_receipt: Option<Duration>,
 }
 
 impl InteractionTarget {
@@ -194,7 +229,16 @@ impl InteractionTarget {
             kind,
             source_message: None,
             received_at,
+            age_at_receipt: None,
         }
+    }
+
+    /// Sets how old the interaction already was when it arrived (see
+    /// [`age_at_receipt`](Self::age_at_receipt)).
+    #[must_use]
+    pub fn age_at_receipt(mut self, age: Duration) -> Self {
+        self.age_at_receipt = Some(age);
+        self
     }
 
     /// Sets the message the component, or the modal's component, is on.
@@ -654,14 +698,15 @@ impl Responder {
     }
 
     /// Starts a task that calls [`auto_defer`](Self::auto_defer) when
-    /// [`AUTO_DEFER_AFTER`] has passed since receipt.
+    /// [`AUTO_DEFER_AFTER`] has passed since receipt, or earlier for an
+    /// interaction that was already old when it arrived (see
+    /// [`auto_defer_after`]).
     pub fn arm_auto_defer(&self, ephemeral: bool) {
         let responder = self.clone();
-        let deadline = self
-            .inner
-            .target
+        let target = &self.inner.target;
+        let deadline = target
             .received_at
-            .saturating_add(AUTO_DEFER_AFTER);
+            .saturating_add(auto_defer_after(target.age_at_receipt));
         let cancel = self.inner.tracker.cancellation().clone();
         drop(self.inner.tracker.spawn(async move {
             let sleep = responder.inner.clock.sleep_until(deadline);
