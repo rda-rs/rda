@@ -1,0 +1,340 @@
+//! `#[component("prefix:{a}:{b}")]`: an `async fn` becomes a routed
+//! component, and a typed `id(a, b)` builds its custom IDs.
+//!
+//! The template is split here into static literals and placeholders. Each
+//! placeholder names a parameter of the function; the other parameters
+//! after the first are extractors. The worst-case custom ID length is the
+//! literals plus each placeholder type's `IdSegment::MAX_LEN`, checked
+//! against Discord's limit with a `const` assert (the macro cannot see the
+//! types' widths).
+
+use proc_macro2::{Span, TokenStream};
+use quote::{format_ident, quote};
+use syn::spanned::Spanned;
+use syn::{Attribute, FnArg, Ident, ItemFn, LitStr, Pat, Path, Type};
+
+use crate::command::Errors;
+use crate::limits::CUSTOM_ID;
+
+/// A template split into literals (one more than the placeholders).
+struct Template {
+    literals: Vec<String>,
+    placeholders: Vec<String>,
+}
+
+fn parse_template(text: &str) -> Result<Template, String> {
+    let mut literals = vec![String::new()];
+    let mut placeholders = Vec::new();
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '{' => {
+                let mut name = String::new();
+                loop {
+                    match chars.next() {
+                        Some('}') => break,
+                        Some(c) if c == '_' || c.is_ascii_alphanumeric() => name.push(c),
+                        _ => {
+                            return Err("a placeholder is `{name}`, with a parameter's name".into());
+                        }
+                    }
+                }
+                if name.is_empty() {
+                    return Err("a placeholder needs a name: `{name}`".into());
+                }
+                if literals.last().is_some_and(String::is_empty) && !placeholders.is_empty() {
+                    return Err("placeholders need a separator between them, such as `:`".into());
+                }
+                if placeholders.contains(&name) {
+                    return Err(format!("placeholder `{name}` appears twice"));
+                }
+                placeholders.push(name);
+                literals.push(String::new());
+            }
+            '}' => return Err("unmatched `}` in the template".into()),
+            c => literals.last_mut().map_or((), |literal| literal.push(c)),
+        }
+    }
+    if literals[0].is_empty() {
+        return Err("the template must start with a fixed prefix, such as `vote:`".into());
+    }
+    Ok(Template {
+        literals,
+        placeholders,
+    })
+}
+
+fn last_segment_is(ty: &Type, name: &str) -> bool {
+    match ty {
+        Type::Path(path) => path
+            .path
+            .segments
+            .last()
+            .is_some_and(|segment| segment.ident == name),
+        _ => false,
+    }
+}
+
+pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
+    let mut errors = Errors::default();
+    let mut template: Option<LitStr> = None;
+    let mut unbounded = false;
+    let mut krate: Path = syn::parse_quote!(::rda);
+    let parser = syn::meta::parser(|meta| {
+        if meta.path.is_ident("unbounded") {
+            unbounded = true;
+        } else if meta.path.is_ident("crate") {
+            krate = meta.value()?.parse()?;
+        } else {
+            return Err(meta.error("unknown `#[component]` key; expected unbounded or crate"));
+        }
+        Ok(())
+    });
+    // The template comes first: `#[component("vote:{poll}", unbounded)]`.
+    let attr = {
+        let mut tokens = attr.into_iter().peekable();
+        let first: TokenStream = tokens.next().into_iter().collect();
+        match syn::parse2::<LitStr>(first) {
+            Ok(literal) => template = Some(literal),
+            Err(_) => errors.at(
+                Span::call_site(),
+                "`#[component]` needs a custom ID template: `#[component(\"vote:{poll}\")]`",
+            ),
+        }
+        // Skip the comma after the template.
+        if tokens.peek().is_some_and(|token| token.to_string() == ",") {
+            tokens.next();
+        }
+        tokens.collect::<TokenStream>()
+    };
+    if let Err(error) = syn::parse::Parser::parse2(parser, attr) {
+        errors.push(error);
+    }
+    let mut function = match syn::parse2::<ItemFn>(item) {
+        Ok(function) => function,
+        Err(error) => return error.to_compile_error(),
+    };
+    let Some(template_literal) = template else {
+        return errors
+            .0
+            .map(|error| error.to_compile_error())
+            .unwrap_or_default();
+    };
+    let template_text = template_literal.value();
+    let template = match parse_template(&template_text) {
+        Ok(template) => template,
+        Err(message) => {
+            errors.at(template_literal.span(), message);
+            return errors
+                .0
+                .map(|error| error.to_compile_error())
+                .unwrap_or_default();
+        }
+    };
+    if function.sig.asyncness.is_none() {
+        errors.at(
+            function.sig.fn_token.span,
+            "a component must be an `async fn`",
+        );
+    }
+    if !function.sig.generics.params.is_empty() {
+        errors.at(
+            function.sig.generics.span(),
+            "a component cannot be generic",
+        );
+    }
+
+    // Parameters: the context first; then placeholders and extractors.
+    let mut inputs = function.sig.inputs.iter();
+    let entry_ty: Type = match inputs.next() {
+        Some(FnArg::Typed(first)) => (*first.ty).clone(),
+        _ => {
+            errors.at(
+                function.sig.paren_token.span.join(),
+                "a component takes `ComponentCtx`, `Ctx` or `Interaction` as its first parameter",
+            );
+            syn::parse_quote!(())
+        }
+    };
+    let mut params: Vec<(Ident, Type)> = Vec::new();
+    for input in inputs {
+        let FnArg::Typed(param) = input else { continue };
+        let Pat::Ident(pat) = &*param.pat else {
+            errors.at(param.pat.span(), "component parameters must be plain names");
+            continue;
+        };
+        params.push((pat.ident.clone(), (*param.ty).clone()));
+    }
+    let find = |name: &str| params.iter().find(|(ident, _)| ident == name);
+    let mut slots = Vec::new();
+    for (index, name) in template.placeholders.iter().enumerate() {
+        let Some((ident, ty)) = find(name) else {
+            errors.at(
+                template_literal.span(),
+                format!("placeholder `{name}` has no parameter of that name"),
+            );
+            continue;
+        };
+        if last_segment_is(ty, "String") {
+            if !unbounded {
+                errors.at(
+                    ty.span(),
+                    format!(
+                        "`{name}` is a String, which has no length bound; use a bounded type \
+                         or add `unbounded` (Discord then rejects IDs over {CUSTOM_ID} characters)"
+                    ),
+                );
+            }
+            if index + 1 != template.placeholders.len() {
+                errors.at(
+                    ty.span(),
+                    "a String placeholder must be the template's last one",
+                );
+            }
+        }
+        slots.push((index, ident.clone(), ty.clone()));
+    }
+    let literal_len: usize = template
+        .literals
+        .iter()
+        .map(|literal| literal.chars().count())
+        .sum();
+    if literal_len > CUSTOM_ID {
+        errors.at(
+            template_literal.span(),
+            format!("the template's fixed text is over Discord's {CUSTOM_ID}-character limit"),
+        );
+    }
+    if let Some(error) = errors.0 {
+        return error.to_compile_error();
+    }
+
+    let private = quote!(#krate::__private);
+    let ident = function.sig.ident.clone();
+    let literals = &template.literals;
+    let prefix = &template.literals[0];
+    // id(): the placeholders in template order.
+    let id_params = slots.iter().map(|(_, ident, ty)| quote!(#ident: #ty));
+    let id_body = template
+        .literals
+        .iter()
+        .enumerate()
+        .map(|(index, literal)| {
+            let push = quote!(__id.push_str(#literal););
+            match slots.get(index) {
+                Some((_, ident, ty)) => {
+                    quote!(#push <#ty as #private::IdSegment>::write(&#ident, &mut __id);)
+                }
+                None => push,
+            }
+        });
+    let widths = slots
+        .iter()
+        .map(|(_, _, ty)| quote!(+ <#ty as #private::IdSegment>::MAX_LEN));
+    let message = format!(
+        "custom_id template \"{template_text}\" can exceed Discord's limit of {CUSTOM_ID} \
+         characters; shorten the prefix or drop a placeholder"
+    )
+    .replace('{', "{{")
+    .replace('}', "}}");
+    // Reads in parameter order: placeholders from the ID, others extracted.
+    let reads =
+        params.iter().map(
+            |(name, ty)| match slots.iter().find(|(_, slot, _)| slot == name) {
+                Some((index, _, _)) => {
+                    let text = name.to_string();
+                    quote! {
+                        let #name: #ty = #private::parse_segment(__segments[#index], #text)?;
+                    }
+                }
+                None => {
+                    let text = name.to_string();
+                    quote! {
+                        let #name: #ty =
+                            <#ty as #private::Param<_>>::param_read(&__ctx, #text).await?;
+                    }
+                }
+            },
+        );
+    let bindings = params.iter().map(|(name, _)| name);
+
+    let vis = function.vis.clone();
+    let docs: Vec<&Attribute> = function
+        .attrs
+        .iter()
+        .filter(|attr| attr.path().is_ident("doc"))
+        .collect();
+    let docs: Vec<Attribute> = docs.into_iter().cloned().collect();
+    function.sig.ident = format_ident!("run", span = ident.span());
+    function.vis = syn::parse_quote!(pub);
+
+    quote! {
+        #(#docs)*
+        #[allow(non_camel_case_types)]
+        #[derive(Clone, Copy, Debug)]
+        #vis struct #ident;
+
+        impl #ident {
+            /// The custom ID for a component that this handler answers.
+            pub fn id(#(#id_params),*) -> #private::ComponentId {
+                let mut __id = ::std::string::String::new();
+                #(#id_body)*
+                #private::ComponentId::new(__id)
+            }
+
+            #function
+        }
+
+        const _: () = {
+            let width: usize = #literal_len #(#widths)*;
+            if width > #CUSTOM_ID {
+                ::core::panic!(#message);
+            }
+        };
+
+        impl #private::Component for #ident {
+            fn prefix(&self) -> &'static str {
+                #prefix
+            }
+
+            fn call(
+                &self,
+                interaction: #private::Interaction,
+            ) -> #private::BoxFuture<'static, #private::Result> {
+                ::std::boxed::Box::pin(async move {
+                    let __ctx = #private::Ctx::new(interaction)?;
+                    let __custom_id = __ctx
+                        .interaction()
+                        .core
+                        .custom_id
+                        .clone()
+                        .unwrap_or_default();
+                    let __segments = #private::split_custom_id(&__custom_id, &[#(#literals),*])?;
+                    let _ = &__segments;
+                    #(#reads)*
+                    let __entry = <#entry_ty as #private::Entry>::from_ctx(__ctx);
+                    let result = #ident::run(__entry, #(#bindings),*).await;
+                    result.map_err(::core::convert::Into::<#private::Error>::into)
+                })
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_template;
+
+    #[test]
+    fn splits_templates() {
+        let template = parse_template("vote:{poll}:{choice}").unwrap();
+        assert_eq!(template.literals, ["vote:", ":", ""]);
+        assert_eq!(template.placeholders, ["poll", "choice"]);
+        assert_eq!(parse_template("ping").unwrap().literals, ["ping"]);
+        assert!(parse_template("{poll}").is_err(), "needs a prefix");
+        assert!(parse_template("a:{x}{y}").is_err(), "needs a separator");
+        assert!(parse_template("a:{x}:{x}").is_err(), "duplicate");
+        assert!(parse_template("a:{x").is_err());
+        assert!(parse_template("a:}").is_err());
+    }
+}

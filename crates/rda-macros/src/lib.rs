@@ -6,6 +6,7 @@
 mod args;
 mod choice;
 mod command;
+mod component;
 mod group;
 
 /// Discord limits the macros check at expansion time, generated from the same
@@ -47,4 +48,14 @@ pub fn group(
     item: proc_macro::TokenStream,
 ) -> proc_macro::TokenStream {
     group::expand(attr.into(), item.into()).into()
+}
+
+/// Makes an `async fn` a component routed by its custom ID template; see
+/// `rda::component` for the documentation.
+#[proc_macro_attribute]
+pub fn component(
+    attr: proc_macro::TokenStream,
+    item: proc_macro::TokenStream,
+) -> proc_macro::TokenStream {
+    component::expand(attr.into(), item.into()).into()
 }

@@ -9,6 +9,7 @@
 pub mod autocomplete;
 pub mod collect;
 pub mod command;
+pub mod component;
 pub mod ctx;
 mod responder;
 pub mod router;

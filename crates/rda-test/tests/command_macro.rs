@@ -420,3 +420,59 @@ async fn ctx_and_extractors_fill_parameters() {
         "a failed extractor's user error reaches the user"
     );
 }
+
+#[rda::component("vote:{poll}:{choice}")]
+async fn vote(
+    ctx: rda::interaction::component::ComponentCtx,
+    counter: rda::interaction::ctx::State<Counter>,
+    poll: u64,
+    choice: bool,
+) -> rda::Result {
+    counter.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let answer = if choice { "yes" } else { "no" };
+    ctx.reply(format!("Voted {answer} in poll {poll}")).await?;
+    Ok(())
+}
+
+#[rda::component("note:{user}:{text}", unbounded)]
+async fn note(
+    ctx: rda::interaction::component::ComponentCtx,
+    user: rda_model::id::UserId,
+    text: String,
+) -> rda::Result {
+    ctx.update(format!("{user}: {text}")).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn components_route_by_template_and_parse_placeholders() {
+    assert_eq!(vote::id(42, true).as_str(), "vote:42:1");
+    let note_id = note::id(rda_model::id::UserId::new(9).unwrap(), "a:b".to_owned());
+    assert_eq!(note_id.as_str(), "note:9:a:b");
+
+    let bot = TestBot::new(|router| {
+        router
+            .state(Counter(std::sync::atomic::AtomicU64::new(0)))
+            .register_component(vote)
+            .register_component(note)
+    });
+    let out = bot.click(vote::id(42, false).as_str(), 100).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Voted no in poll 42"));
+
+    let out = bot.click(note_id.as_str(), 100).send().await;
+    assert_eq!(
+        out.reply().unwrap().callback_type(),
+        Some(7),
+        "update edits the message"
+    );
+    assert_eq!(out.reply().unwrap().content(), Some("9: a:b"));
+
+    let out = bot.click("vote:42:maybe", 100).send().await;
+    assert!(
+        out.reply()
+            .unwrap()
+            .content()
+            .unwrap()
+            .starts_with("Something went wrong")
+    );
+}

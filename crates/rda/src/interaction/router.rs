@@ -27,6 +27,7 @@ use rda_model::command::CommandSpec;
 use rda_model::interaction::InteractionType;
 
 use super::command::Command;
+use super::component::Component;
 use super::ctx::States;
 use super::{Interaction, InteractionCore, InteractionHandler, Responder, ResponseState};
 use crate::error::{Error, ErrorKind, Result};
@@ -252,6 +253,16 @@ impl Router {
             route(move |interaction: Interaction| command.call(interaction)),
         );
         self
+    }
+
+    /// Registers a routed `component` (from `#[rda::component]`): clicks
+    /// whose custom ID starts with its template's static prefix reach it.
+    /// When several prefixes match, the longest wins.
+    pub fn register_component(self, component: impl Component) -> Self {
+        let prefix = component.prefix();
+        self.component(prefix, move |interaction: Interaction| {
+            component.call(interaction)
+        })
     }
 
     /// The definitions of the registered [`Command`]s, to pass to

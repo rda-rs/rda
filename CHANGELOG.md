@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: `#[rda::component("vote:{poll}:{choice}")]` makes an `async fn` a
+  component handler routed by its custom ID, also after a restart. The
+  placeholders are parsed into the parameters of the same name; other
+  parameters are extractors. The generated `vote::id(poll, choice)`
+  builds the custom ID (`ComponentId`) for buttons and selects. A
+  template whose longest ID can exceed 100 characters does not compile;
+  a `String` placeholder needs `unbounded` and must come last.
+- `rda`: `ComponentCtx` (`update`, `defer_update`, `custom_id`,
+  `message_id`; derefs to `Ctx`), `IdSegment` for placeholder types,
+  `Router::register_component`.
+
 - `rda`: `Ctx`, the context a command runs with (`rda::interaction::ctx`):
   `reply`, `followup`, `defer`, `defer_ephemeral`, `user_id`, `guild_id`
   (a user error "This only works in a server." outside a guild),

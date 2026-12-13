@@ -98,6 +98,23 @@ pub use rda_macros::command;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use rda_macros::Choice;
 
+/// Makes an `async fn` a component handler routed by a custom ID template,
+/// with a typed `id(..)` builder; see
+/// [`interaction::component`].
+///
+/// `#[component("vote:{poll}:{choice}")]`: the template starts with a fixed
+/// prefix, and each `{name}` placeholder is a parameter of that name whose
+/// type implements
+/// [`IdSegment`](crate::interaction::component::IdSegment); placeholders
+/// are separated by fixed text. The first parameter is the context
+/// ([`ComponentCtx`](crate::interaction::component::ComponentCtx), `Ctx` or
+/// `Interaction`); the other parameters are extractors. Keys after the
+/// template: `unbounded` (allows a last `String` placeholder) and
+/// `crate = path`. A template whose longest ID exceeds 100 characters does
+/// not compile.
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub use rda_macros::component;
+
 /// Makes a unit struct a slash command made of subcommands.
 ///
 /// ```
@@ -190,6 +207,9 @@ pub mod __private {
         Args, Command, Focused, OptionError, Options, SlashOption,
     };
     pub use crate::interaction::command::{subcommand_at, unknown_subcommand};
+    pub use crate::interaction::component::{
+        Component, ComponentId, IdSegment, parse_segment, split_custom_id,
+    };
     pub use crate::interaction::ctx::{Ctx, Entry};
     pub use crate::{Error, Result};
 }
