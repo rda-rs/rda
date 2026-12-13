@@ -443,6 +443,13 @@ impl fmt::Debug for WeakHttp {
 }
 
 impl Http {
+    /// The clock the client was built with: what it waits on for rate
+    /// limits, and the time helpers use for request fields such as the
+    /// end of a timeout.
+    pub fn clock(&self) -> &Arc<dyn Clock> {
+        &self.0.clock
+    }
+
     /// A handle that does not keep the client alive; see [`WeakHttp`].
     pub fn downgrade(&self) -> WeakHttp {
         WeakHttp(Arc::downgrade(&self.0))

@@ -249,3 +249,19 @@ async fn a_bulk_ban_needs_manage_guild_too() {
     );
     assert!(discord.calls().is_empty(), "nothing reached Discord");
 }
+
+#[tokio::test(start_paused = true)]
+async fn kicking_and_timing_out_need_their_permissions() {
+    let discord = MockDiscord::new();
+    let via = checked(&discord);
+    let guild = GuildId::new(GUILD).unwrap();
+    let user = UserId::new(9).unwrap();
+    let error = guild.kick(&via, user).await.unwrap_err();
+    assert_eq!(error.user_message(), Some("Kick Members missing"));
+    let error = guild
+        .timeout(&via, user, std::time::Duration::from_secs(60))
+        .await
+        .unwrap_err();
+    assert_eq!(error.user_message(), Some("Timeout Members missing"));
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}

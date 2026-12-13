@@ -120,3 +120,71 @@ async fn invalid_settings_send_nothing() {
     assert!(reason.is_err(), "a reason over 512 characters is refused");
     assert!(discord.calls().is_empty());
 }
+
+const BAN: &str = "/guilds/{guild_id}/bans/{user_id}";
+const MEMBER: &str = "/guilds/{guild_id}/members/{user_id}";
+const MEMBER_JSON: &str = r#"{"user": {"id": "5", "username": "a", "discriminator": "0"},
+    "roles": [], "joined_at": "2026-01-01T00:00:00Z", "deaf": false, "mute": false, "flags": 0}"#;
+
+#[tokio::test(start_paused = true)]
+async fn ban_kick_and_timeout_send_their_requests() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Put, BAN, MockResponse::no_content());
+    discord.respond(Method::Delete, MEMBER, MockResponse::no_content());
+    discord.respond_always(Method::Patch, MEMBER, MockResponse::json(200, MEMBER_JSON));
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let user = UserId::new(5).unwrap();
+
+    guild
+        .ban(&http, user)
+        .delete_messages(Duration::from_secs(60))
+        .reason("Spam")
+        .await
+        .unwrap();
+    let ban = &discord.calls_to(Method::Put, BAN)[0];
+    let body: serde_json::Value = serde_json::from_slice(&ban.body).unwrap();
+    assert_eq!(body["delete_message_seconds"], 60);
+    assert_eq!(ban.headers["x-audit-log-reason"], "Spam");
+
+    guild.kick(&http, user).await.unwrap();
+    assert_eq!(discord.calls_to(Method::Delete, MEMBER).len(), 1);
+
+    // The test clock stands at the Unix epoch.
+    guild
+        .timeout(&http, user, Duration::from_secs(600))
+        .await
+        .unwrap();
+    guild.remove_timeout(&http, user).await.unwrap();
+    let patches = discord.calls_to(Method::Patch, MEMBER);
+    let set: serde_json::Value = serde_json::from_slice(&patches[0].body).unwrap();
+    let cleared: serde_json::Value = serde_json::from_slice(&patches[1].body).unwrap();
+    assert_eq!(
+        set["communication_disabled_until"],
+        "1970-01-01T00:10:00.000+00:00"
+    );
+    assert!(cleared["communication_disabled_until"].is_null());
+    assert!(
+        cleared.get("communication_disabled_until").is_some(),
+        "sent as null"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn timeouts_beyond_28_days_are_refused_before_sending() {
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let user = UserId::new(5).unwrap();
+    for duration in [Duration::ZERO, Duration::from_secs(28 * 24 * 3600 + 1)] {
+        let error = guild.timeout(&http, user, duration).await.unwrap_err();
+        assert!(error.is_user(), "{error}");
+    }
+    let error = guild
+        .ban(&http, user)
+        .delete_messages(Duration::from_secs(8 * 24 * 3600))
+        .await
+        .unwrap_err();
+    assert!(!error.is_user());
+    assert!(discord.calls().is_empty());
+}

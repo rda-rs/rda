@@ -34,9 +34,9 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_http::api::{
-    BulkBanUsersRequest, BulkDeleteMessagesRequest, CreatePrivateChannelRequest,
-    CreateTextThreadWithMessageRequest, MessageCreateRequest, MessageEditRequestPartial,
-    MessageReferenceRequest,
+    BanUserFromGuildRequest, BulkBanUsersRequest, BulkDeleteMessagesRequest,
+    CreatePrivateChannelRequest, CreateTextThreadWithMessageRequest, MessageCreateRequest,
+    MessageEditRequestPartial, MessageReferenceRequest, UpdateGuildMemberRequest,
 };
 use rda_http::builders::Reply;
 use rda_http::client::Http;
@@ -44,7 +44,8 @@ use rda_model::channel::{DmChannel, Thread};
 use rda_model::id::{ChannelId, GuildId, MessageId, UserId};
 use rda_model::message::{Message, MessageReferenceType};
 use rda_model::permissions::Permissions;
-use rda_model::permissions::preflight::ChannelAction;
+use rda_model::permissions::preflight::{ChannelAction, MemberAction};
+use rda_model::timestamp::Timestamp;
 
 use crate::error::{Error, Result};
 use crate::event::EventCtx;
@@ -208,6 +209,23 @@ impl Gate {
             return crate::helpers::preflight::enforce(preflighter.channel(channel, action));
         }
         let _ = (channel, action);
+        Ok(())
+    }
+
+    /// Fails with a `MissingPermissions` user error when the bot is known
+    /// to be unable to do `action` to `user` in `guild` (permission, role
+    /// hierarchy, owner). The target's roles come from the cache; when it
+    /// lacks them, only the permission is checked.
+    pub(crate) fn member(&self, guild: GuildId, user: UserId, action: MemberAction) -> Result {
+        #[cfg(feature = "cache")]
+        if let Some(preflighter) = &self.preflighter {
+            return crate::helpers::preflight::enforce(preflighter.member(
+                guild,
+                rda_model::permissions::preflight::Target::Unknown(user),
+                action,
+            ));
+        }
+        let _ = (guild, user, action);
         Ok(())
     }
 
@@ -815,6 +833,44 @@ pub trait GuildIdExt {
     /// nothing is sent. The role hierarchy is not checked per user:
     /// Discord lists users above the bot in `failed`.
     fn bulk_ban(self, via: &impl AsHttp, users: impl IntoIterator<Item = UserId>) -> BulkBan;
+
+    /// Bans `user` from the guild, member or not. Needs the Ban Members
+    /// permission and, for a member, a highest role above theirs. Set how
+    /// much of their recent messages to delete and an audit log reason on
+    /// the returned [`Ban`], then await it.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, user: rda::model::id::UserId) -> rda::Result {
+    /// use std::time::Duration;
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?
+    ///     .ban(&ctx, user)
+    ///     .delete_messages(Duration::from_secs(24 * 60 * 60))
+    ///     .reason("Spam")
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    fn ban(self, via: &impl AsHttp, user: UserId) -> Ban;
+
+    /// Kicks member `user` from the guild; they can join again with an
+    /// invite. Needs the Kick Members permission and a highest role above
+    /// theirs. Set an audit log reason on the returned [`Moderation`],
+    /// then await it.
+    fn kick(self, via: &impl AsHttp, user: UserId) -> Moderation;
+
+    /// Times member `user` out for `duration` (more than zero, at most 28
+    /// days): they cannot send messages, react or speak until it ends.
+    /// Needs the Moderate Members permission (shown as Timeout Members);
+    /// the owner and administrators cannot be timed out. A new timeout
+    /// replaces a running one.
+    fn timeout(self, via: &impl AsHttp, user: UserId, duration: Duration) -> Moderation;
+
+    /// Ends member `user`'s timeout now. Needs the Moderate Members
+    /// permission.
+    fn remove_timeout(self, via: &impl AsHttp, user: UserId) -> Moderation;
 }
 
 impl GuildIdExt for GuildId {
@@ -828,6 +884,222 @@ impl GuildIdExt for GuildId {
             delete_messages: Duration::ZERO,
             reason: None,
         }
+    }
+
+    fn ban(self, via: &impl AsHttp, user: UserId) -> Ban {
+        Ban {
+            http: via.as_http().clone(),
+            gate: Gate::of(via),
+            guild: self,
+            user,
+            delete_messages: Duration::ZERO,
+            reason: None,
+        }
+    }
+
+    fn kick(self, via: &impl AsHttp, user: UserId) -> Moderation {
+        Moderation::new(via, self, user, Act::Kick)
+    }
+
+    fn timeout(self, via: &impl AsHttp, user: UserId, duration: Duration) -> Moderation {
+        Moderation::new(via, self, user, Act::Timeout(Some(duration)))
+    }
+
+    fn remove_timeout(self, via: &impl AsHttp, user: UserId) -> Moderation {
+        Moderation::new(via, self, user, Act::Timeout(None))
+    }
+}
+
+// discord: developers/resources/guild.mdx, "Modify Guild Member":
+// communication_disabled_until is at most 28 days in the future.
+const TIMEOUT_MAX: Duration = Duration::from_secs(28 * 24 * 60 * 60);
+
+/// A ban from [`GuildIdExt::ban`]; await it to send.
+#[must_use = "nobody is banned until it is awaited"]
+pub struct Ban {
+    http: Http,
+    gate: Gate,
+    guild: GuildId,
+    user: UserId,
+    delete_messages: Duration,
+    reason: Option<String>,
+}
+
+impl Ban {
+    /// Also deletes the messages the user sent in the last `period`, at
+    /// most 7 days (whole seconds; the default deletes none).
+    pub fn delete_messages(mut self, period: Duration) -> Self {
+        self.delete_messages = period;
+        self
+    }
+
+    /// The reason shown in the guild's audit log, up to 512 characters.
+    pub fn reason(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
+        self
+    }
+}
+
+impl fmt::Debug for Ban {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Ban")
+            .field("guild", &self.guild)
+            .field("user", &self.user)
+            .field("delete_messages", &self.delete_messages)
+            .field("reason", &self.reason)
+            .finish_non_exhaustive()
+    }
+}
+
+impl IntoFuture for Ban {
+    type Output = Result;
+    type IntoFuture = BoxFuture<'static, Self::Output>;
+
+    /// Sends the ban.
+    ///
+    /// # Errors
+    ///
+    /// An internal error, before anything is sent, when the message
+    /// deletion period is longer than 7 days; a `MissingPermissions` user
+    /// error when the preflight knows the bot cannot ban the user;
+    /// otherwise when Discord rejects the request.
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            if self.delete_messages > DELETE_MESSAGES_MAX {
+                return Err(Error::internal(
+                    "a ban can delete at most 7 days of messages; shorten `delete_messages`",
+                ));
+            }
+            self.gate.member(self.guild, self.user, MemberAction::Ban)?;
+            let mut body = BanUserFromGuildRequest::new();
+            let seconds = i64::try_from(self.delete_messages.as_secs()).unwrap_or(i64::MAX);
+            if seconds > 0 {
+                body = body.delete_message_seconds(seconds);
+            }
+            let mut request = self.http.ban_user_from_guild(self.guild, self.user, body);
+            if let Some(reason) = &self.reason {
+                request = request.reason(reason);
+            }
+            request.await?;
+            Ok(())
+        })
+    }
+}
+
+/// What a [`Moderation`] does.
+#[derive(Clone, Copy, Debug)]
+enum Act {
+    Kick,
+    /// A timeout of this length, or `None` to end one.
+    Timeout(Option<Duration>),
+}
+
+/// A kick or a timeout change from [`GuildIdExt`]; await it to send.
+#[must_use = "nothing happens until it is awaited"]
+pub struct Moderation {
+    http: Http,
+    gate: Gate,
+    guild: GuildId,
+    user: UserId,
+    act: Act,
+    reason: Option<String>,
+}
+
+impl Moderation {
+    fn new(via: &impl AsHttp, guild: GuildId, user: UserId, act: Act) -> Self {
+        Self {
+            http: via.as_http().clone(),
+            gate: Gate::of(via),
+            guild,
+            user,
+            act,
+            reason: None,
+        }
+    }
+
+    /// The reason shown in the guild's audit log, up to 512 characters.
+    pub fn reason(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
+        self
+    }
+}
+
+impl fmt::Debug for Moderation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Moderation")
+            .field("guild", &self.guild)
+            .field("user", &self.user)
+            .field("act", &self.act)
+            .field("reason", &self.reason)
+            .finish_non_exhaustive()
+    }
+}
+
+impl IntoFuture for Moderation {
+    type Output = Result;
+    type IntoFuture = BoxFuture<'static, Self::Output>;
+
+    /// Sends the request.
+    ///
+    /// # Errors
+    ///
+    /// A user error, before anything is sent, for a timeout of zero or of
+    /// more than 28 days (so a length the user typed can be passed
+    /// through); a `MissingPermissions` user error when the preflight
+    /// knows the bot cannot do it; otherwise when Discord rejects the
+    /// request.
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let reason = self.reason.as_deref();
+            match self.act {
+                Act::Kick => {
+                    self.gate
+                        .member(self.guild, self.user, MemberAction::Kick)?;
+                    let mut request = self.http.delete_guild_member(self.guild, self.user);
+                    if let Some(reason) = reason {
+                        request = request.reason(reason);
+                    }
+                    request.await?;
+                }
+                Act::Timeout(duration) => {
+                    let mut body = UpdateGuildMemberRequest::new();
+                    match duration {
+                        Some(duration) => {
+                            if duration.is_zero() || duration > TIMEOUT_MAX {
+                                return Err(Error::user(
+                                    "A timeout lasts more than zero seconds and at most 28 days.",
+                                ));
+                            }
+                            self.gate
+                                .member(self.guild, self.user, MemberAction::Timeout)?;
+                            // At most 28 days, so the milliseconds fit an i64.
+                            let millis = i64::try_from(duration.as_millis()).unwrap_or(i64::MAX);
+                            let until = self
+                                .http
+                                .clock()
+                                .wall()
+                                .as_unix_millis()
+                                .checked_add(millis)
+                                .and_then(Timestamp::from_unix_millis)
+                                .ok_or_else(|| {
+                                    Error::internal("the timeout end is out of range")
+                                })?;
+                            body = body.communication_disabled_until(until);
+                        }
+                        None => {
+                            self.gate.guild(self.guild, Permissions::MODERATE_MEMBERS)?;
+                            body = body.clear_communication_disabled_until();
+                        }
+                    }
+                    let mut request = self.http.update_guild_member(self.guild, self.user, body);
+                    if let Some(reason) = reason {
+                        request = request.reason(reason);
+                    }
+                    request.await?;
+                }
+            }
+            Ok(())
+        })
     }
 }
 

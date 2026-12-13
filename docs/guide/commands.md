@@ -501,6 +501,26 @@ Client::builder(Token::from_env()?)
     })
 ```
 
+## Moderation
+
+`GuildIdExt` (in the prelude) bans, kicks and times out, with an optional
+audit log reason:
+
+```rust,ignore
+let guild = ctx.guild_id()?;
+guild.ban(&ctx, user).delete_messages(Duration::from_secs(86_400)).reason("Spam").await?;
+guild.kick(&ctx, user).reason("Asked to leave").await?;
+guild.timeout(&ctx, user, Duration::from_secs(600)).await?;
+guild.remove_timeout(&ctx, user).await?;
+let outcome = guild.bulk_ban(&ctx, users).reason("Raid").await?; // ok / failed
+```
+
+A timeout of zero or longer than 28 days is a user error, so a length
+the user typed can be passed straight through. With
+`ClientBuilder::preflight(true)`, a bot known to lack the permission, or
+to sit below the target in the role hierarchy, gets a
+`MissingPermissions` user error and nothing is sent.
+
 ## Commands without macros
 
 Commands decided at run time, or code that avoids procedural macros, can
