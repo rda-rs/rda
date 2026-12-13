@@ -189,6 +189,46 @@ impl Ctx {
         self.interaction.core.channel_id
     }
 
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Interaction Object": `locale` (the user's selected language, on
+    // every interaction but PING) and `guild_locale` (in a guild).
+    /// The language the user has Discord set to, as a Discord locale tag
+    /// (`en-US`, `de`, `pt-BR`, ...); `None` if Discord sent none.
+    pub fn locale(&self) -> Option<&str> {
+        self.interaction.payload.get("locale")?.as_str()
+    }
+
+    /// The guild's preferred language, as a Discord locale tag; `None`
+    /// outside a guild. Use it for messages the whole server sees, and
+    /// [`locale`](Self::locale) for messages only the user sees.
+    pub fn guild_locale(&self) -> Option<&str> {
+        self.interaction.payload.get("guild_locale")?.as_str()
+    }
+
+    /// The message `key` from the client's translations
+    /// ([`ClientBuilder::locales`](crate::client::ClientBuilder::locales))
+    /// in the user's language, with `args` filled in. Falls back to the
+    /// default locale; returns `key` itself when no translation has it or
+    /// the client has no translations, so a gap shows up in the reply.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, number: i64) -> rda::error::Result<()> {
+    /// // rolled = { $user } rolled a { $number }.
+    /// let name = ctx.user_id().mention().to_string();
+    /// ctx.reply(ctx.t("rolled", &[("user", name.into()), ("number", number.into())]))
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    #[cfg(feature = "i18n")]
+    pub fn t(&self, key: &str, args: &[(&str, crate::i18n::Arg<'_>)]) -> String {
+        match self.state::<crate::i18n::Locales>() {
+            Ok(locales) => locales.message(self.locale(), key, args),
+            Err(_) => key.to_owned(),
+        }
+    }
+
     /// For a context-menu command, the ID of the user or message the menu
     /// was opened on; `None` for other commands. Take a [`Target`]
     /// parameter for the user or message itself.

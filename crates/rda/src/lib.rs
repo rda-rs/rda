@@ -28,6 +28,8 @@ pub mod ext;
 pub mod health;
 #[cfg(feature = "cache")]
 pub mod helpers;
+#[cfg(feature = "i18n")]
+pub mod i18n;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod interaction;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]

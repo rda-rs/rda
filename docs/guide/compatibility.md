@@ -46,6 +46,7 @@ Fields Discord adds later do not break parsing.
 | `cache` | yes | The in-memory cache (`rda::cache`, `Arc<Cache>` parameters, old values on update events). |
 | `compress-zlib` | yes | zlib-stream compression of gateway traffic (pure Rust). |
 | `compress-zstd` | no | zstd-stream compression of gateway traffic; compiles the C zstd library. |
+| `i18n` | no | Translations from Fluent files: command names, descriptions and choices for every Discord locale, and `Ctx::t` for replies in the user's language. |
 | `test-util` | no | Test helpers such as a controllable clock. Never enable it in production builds. |
 
 Features are additive: enabling one never removes or changes anything

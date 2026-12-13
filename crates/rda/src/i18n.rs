@@ -1,0 +1,431 @@
+//! Translations from [Fluent](https://projectfluent.org) files: command
+//! names and descriptions in every language Discord shows, and messages in
+//! the user's language.
+//!
+//! Put one folder per Discord locale under `locales/`, named exactly like
+//! Discord's locale tags (`de`, `es-ES`, `pt-BR`, ...), with any number of
+//! `.ftl` files in each:
+//!
+//! ```text
+//! locales/
+//!   en-US/main.ftl
+//!   de/main.ftl
+//! ```
+//!
+//! ```ftl
+//! # locales/de/main.ftl
+//! cmd-roll-name = wuerfeln
+//! cmd-roll-desc = Wirf einen Wuerfel
+//! cmd-roll-opt-sides-desc = Anzahl der Seiten
+//! rolled = { $user } hat eine { $number } geworfen.
+//! ```
+//!
+//! Load them with [`Locales::from_dir`] (read at start-up, so ship the
+//! folder with the bot) or [`Locales::add`] with `include_str!` (built
+//! into the binary), and hand them to
+//! [`ClientBuilder::locales`](crate::client::ClientBuilder::locales):
+//!
+//! - Every command gets its translations from the keys described at
+//!   [`CommandSpec::localized`](rda_model::command::CommandSpec::localized)
+//!   (`cmd-roll-name`, `cmd-roll-desc`, `cmd-roll-opt-sides-desc`, ...).
+//!   Translations set in code win, and `build()` checks the translated
+//!   names against Discord's rules.
+//! - Handlers translate messages with
+//!   [`Ctx::t`](crate::interaction::ctx::Ctx::t), in the user's language.
+//!
+//! The default locale's texts are the fallback for a message missing in
+//! the user's language; the default command texts are the ones in code.
+
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+use fluent_bundle::concurrent::FluentBundle;
+use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
+use rda_model::command::CommandSpec;
+
+/// Discord's locale tags; a locale folder must be named after one.
+// discord: developers/reference.mdx, "Locales".
+const DISCORD_LOCALES: [&str; 32] = [
+    "id", "da", "de", "en-GB", "en-US", "es-ES", "es-419", "fr", "hr", "it", "lt", "hu", "nl",
+    "no", "pl", "pt-BR", "ro", "fi", "sv-SE", "vi", "tr", "cs", "el", "bg", "ru", "uk", "hi", "th",
+    "zh-CN", "ja", "zh-TW", "ko",
+];
+
+/// Translations for every loaded locale. Cheap to share with an `Arc`;
+/// the client keeps one.
+pub struct Locales {
+    default: String,
+    bundles: BTreeMap<String, FluentBundle<FluentResource>>,
+}
+
+impl Locales {
+    /// No translations yet, with `default` as the fallback locale for
+    /// messages (usually the language the code's texts are in, such as
+    /// `en-US`).
+    ///
+    /// # Errors
+    ///
+    /// [`I18nError::UnknownLocale`] when `default` is not a Discord locale.
+    pub fn new(default: &str) -> Result<Self, I18nError> {
+        check_locale(default)?;
+        Ok(Self {
+            default: default.to_owned(),
+            bundles: BTreeMap::new(),
+        })
+    }
+
+    /// Loads `dir/<locale>/*.ftl` for every locale folder in `dir`, with
+    /// `default` as the fallback locale. Files are read in name order;
+    /// other files and folders are errors, so a misnamed folder is not
+    /// silently ignored.
+    ///
+    /// # Errors
+    ///
+    /// [`I18nError::Io`] when a file cannot be read,
+    /// [`I18nError::UnknownLocale`] for a folder that is not named after a
+    /// Discord locale, and the errors of [`add`](Self::add).
+    pub fn from_dir(dir: impl AsRef<Path>, default: &str) -> Result<Self, I18nError> {
+        let dir = dir.as_ref();
+        let mut locales = Self::new(default)?;
+        for folder in sorted_entries(dir)? {
+            let locale = folder
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or_default()
+                .to_owned();
+            if !folder.is_dir() {
+                continue;
+            }
+            check_locale(&locale)?;
+            for file in sorted_entries(&folder)? {
+                if file.extension().and_then(|extension| extension.to_str()) != Some("ftl") {
+                    continue;
+                }
+                let source = std::fs::read_to_string(&file).map_err(|source| I18nError::Io {
+                    path: file.clone(),
+                    source,
+                })?;
+                locales = locales.add(&locale, source)?;
+            }
+        }
+        Ok(locales)
+    }
+
+    /// Adds the Fluent `source` to `locale`; call it several times to add
+    /// several files. Use it with `include_str!` to build the translations
+    /// into the binary.
+    ///
+    /// # Errors
+    ///
+    /// [`I18nError::UnknownLocale`] when `locale` is not a Discord locale,
+    /// [`I18nError::Syntax`] when `source` is not valid Fluent, and
+    /// [`I18nError::Duplicate`] when a key is already defined for the
+    /// locale.
+    pub fn add(mut self, locale: &str, source: impl Into<String>) -> Result<Self, I18nError> {
+        check_locale(locale)?;
+        let resource =
+            FluentResource::try_new(source.into()).map_err(|(_, errors)| I18nError::Syntax {
+                locale: locale.to_owned(),
+                message: errors.first().map(ToString::to_string).unwrap_or_default(),
+            })?;
+        let bundle = self.bundles.entry(locale.to_owned()).or_insert_with(|| {
+            let tag = locale.parse().unwrap_or_default();
+            FluentBundle::new_concurrent(vec![tag])
+        });
+        bundle
+            .add_resource(resource)
+            .map_err(|errors| I18nError::Duplicate {
+                locale: locale.to_owned(),
+                message: errors.first().map(ToString::to_string).unwrap_or_default(),
+            })?;
+        Ok(self)
+    }
+
+    /// The fallback locale.
+    pub fn default_locale(&self) -> &str {
+        &self.default
+    }
+
+    /// The locales that have translations, in tag order.
+    pub fn locales(&self) -> impl Iterator<Item = &str> {
+        self.bundles.keys().map(String::as_str)
+    }
+
+    /// The text of `key` in exactly `locale`, without arguments or
+    /// fallback; `None` when that locale lacks it.
+    pub fn get(&self, locale: &str, key: &str) -> Option<String> {
+        self.format(locale, key, None)
+    }
+
+    /// The message `key` in `locale`, with `args` filled in. Falls back to
+    /// a related locale (`es-419` to `es-ES`), then to the default locale;
+    /// when no locale has the key, returns the key itself, so a missing
+    /// translation shows up instead of an empty message.
+    ///
+    /// Arguments are isolated from the surrounding text with Unicode
+    /// direction marks, so a right-to-left username cannot reorder the
+    /// sentence.
+    pub fn message(&self, locale: Option<&str>, key: &str, args: &[(&str, Arg<'_>)]) -> String {
+        let mut fluent = FluentArgs::new();
+        for (name, value) in args {
+            fluent.set(*name, value.to_fluent());
+        }
+        let args = (!args.is_empty()).then_some(&fluent);
+        let chain = locale
+            .into_iter()
+            .chain(locale.and_then(related))
+            .chain([self.default.as_str()]);
+        for candidate in chain {
+            if let Some(text) = self.format(candidate, key, args) {
+                return text;
+            }
+        }
+        key.to_owned()
+    }
+
+    /// `spec` with its translations from every loaded locale filled in;
+    /// see [`CommandSpec::localized`] for the keys.
+    pub fn localize(&self, spec: CommandSpec) -> CommandSpec {
+        let locales: Vec<&str> = self.locales().collect();
+        spec.localized(&locales, |locale, key| self.get(locale, key))
+    }
+
+    fn format(&self, locale: &str, key: &str, args: Option<&FluentArgs<'_>>) -> Option<String> {
+        let bundle = self.bundles.get(locale)?;
+        let pattern = bundle.get_message(key)?.value()?;
+        let mut errors = Vec::new();
+        let text = bundle.format_pattern(pattern, args, &mut errors);
+        // A missing argument leaves a visible `{$name}` placeholder, which
+        // is better than dropping the message.
+        Some(text.into_owned())
+    }
+}
+
+impl fmt::Debug for Locales {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Locales")
+            .field("default", &self.default)
+            .field("locales", &self.bundles.keys().collect::<Vec<_>>())
+            .finish()
+    }
+}
+
+/// A value for a placeholder in a message: text or a number.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum Arg<'a> {
+    /// Text, inserted as it is.
+    Text(Cow<'a, str>),
+    /// A number, which Fluent can also use to pick a plural form.
+    Number(f64),
+}
+
+impl Arg<'_> {
+    fn to_fluent(&self) -> FluentValue<'_> {
+        match self {
+            Self::Text(text) => FluentValue::from(text.as_ref()),
+            Self::Number(number) => FluentValue::from(*number),
+        }
+    }
+}
+
+impl<'a> From<&'a str> for Arg<'a> {
+    fn from(text: &'a str) -> Self {
+        Self::Text(Cow::Borrowed(text))
+    }
+}
+
+impl From<String> for Arg<'_> {
+    fn from(text: String) -> Self {
+        Self::Text(Cow::Owned(text))
+    }
+}
+
+macro_rules! number_args {
+    ($($number:ty),*) => {$(
+        impl From<$number> for Arg<'_> {
+            fn from(number: $number) -> Self {
+                // Counts and amounts in messages fit an f64 exactly up to 2^53.
+                #[allow(clippy::cast_precision_loss, clippy::cast_lossless)]
+                Self::Number(number as f64)
+            }
+        }
+    )*};
+}
+
+number_args!(i32, i64, u32, u64, usize, f32, f64);
+
+/// Why translations could not be loaded.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum I18nError {
+    /// A locale folder or tag is not one of Discord's locales.
+    UnknownLocale(String),
+    /// A file or folder could not be read.
+    Io {
+        /// The path.
+        path: PathBuf,
+        /// The operating system's error.
+        source: std::io::Error,
+    },
+    /// A Fluent source has a syntax error.
+    Syntax {
+        /// The locale it was added to.
+        locale: String,
+        /// The first error, as Fluent describes it.
+        message: String,
+    },
+    /// A key is defined twice for one locale.
+    Duplicate {
+        /// The locale.
+        locale: String,
+        /// The first error, as Fluent describes it.
+        message: String,
+    },
+}
+
+impl fmt::Display for I18nError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownLocale(locale) => write!(
+                f,
+                "`{locale}` is not a Discord locale; name locale folders exactly like Discord's \
+                 locale tags, such as `de`, `es-ES` or `pt-BR`"
+            ),
+            Self::Io { path, source } => {
+                write!(
+                    f,
+                    "cannot read the translations at `{}`: {source}",
+                    path.display()
+                )
+            }
+            Self::Syntax { locale, message } => {
+                write!(
+                    f,
+                    "a `{locale}` translation file is not valid Fluent: {message}"
+                )
+            }
+            Self::Duplicate { locale, message } => {
+                write!(
+                    f,
+                    "a `{locale}` translation key is defined twice: {message}"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for I18nError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
+
+fn check_locale(locale: &str) -> Result<(), I18nError> {
+    if DISCORD_LOCALES.contains(&locale) {
+        Ok(())
+    } else {
+        Err(I18nError::UnknownLocale(locale.to_owned()))
+    }
+}
+
+/// The locale to try after `locale` before the default one.
+fn related(locale: &str) -> Option<&'static str> {
+    // Latin American Spanish reads European Spanish; Traditional Chinese
+    // never falls back to Simplified.
+    (locale == "es-419").then_some("es-ES")
+}
+
+/// The entries of `dir`, sorted by name.
+fn sorted_entries(dir: &Path) -> Result<Vec<PathBuf>, I18nError> {
+    let io = |source| I18nError::Io {
+        path: dir.to_owned(),
+        source,
+    };
+    let mut entries = std::fs::read_dir(dir)
+        .map_err(io)?
+        .map(|entry| entry.map(|entry| entry.path()).map_err(io))
+        .collect::<Result<Vec<_>, _>>()?;
+    entries.sort();
+    Ok(entries)
+}
+
+#[cfg(test)]
+mod tests {
+    use rda_model::command::{CommandOption, OptionKind};
+
+    use super::*;
+
+    fn locales() -> Locales {
+        Locales::new("en-US")
+            .unwrap()
+            .add(
+                "en-US",
+                "rolled = { $user } rolled { $number }.\nhello = Hello!",
+            )
+            .unwrap()
+            .add(
+                "de",
+                "cmd-roll-name = wuerfeln\ncmd-roll-opt-sides-desc = Anzahl der Seiten\n\
+                 rolled = { $user } hat { $number } geworfen.",
+            )
+            .unwrap()
+            .add("es-ES", "hello = ¡Hola!")
+            .unwrap()
+    }
+
+    #[test]
+    fn messages_fall_back_and_fill_in_arguments() {
+        let locales = locales();
+        let args = [("user", Arg::from("Ana")), ("number", Arg::from(4))];
+        assert_eq!(
+            locales.message(Some("de"), "rolled", &args),
+            "\u{2068}Ana\u{2069} hat \u{2068}4\u{2069} geworfen."
+        );
+        assert_eq!(locales.message(Some("es-419"), "hello", &[]), "¡Hola!");
+        assert_eq!(locales.message(Some("fr"), "hello", &[]), "Hello!");
+        assert_eq!(locales.message(None, "hello", &[]), "Hello!");
+        assert_eq!(locales.message(Some("de"), "missing", &[]), "missing");
+    }
+
+    #[test]
+    fn commands_get_their_translations() {
+        let spec = CommandSpec::slash("roll", "Roll a die").option(CommandOption::new(
+            OptionKind::Integer,
+            "sides",
+            "Number of sides",
+        ));
+        let json = locales().localize(spec).normalized();
+        let json = json.as_value();
+        assert_eq!(json["name_localizations"]["de"], "wuerfeln");
+        assert_eq!(
+            json["options"][0]["description_localizations"]["de"],
+            "Anzahl der Seiten"
+        );
+        assert!(json["name_localizations"].get("en-US").is_none());
+    }
+
+    #[test]
+    fn bad_input_is_reported() {
+        assert!(matches!(
+            Locales::new("english"),
+            Err(I18nError::UnknownLocale(_))
+        ));
+        let base = Locales::new("en-US").unwrap();
+        assert!(matches!(
+            base.add("en-US", "= broken"),
+            Err(I18nError::Syntax { .. })
+        ));
+        let twice = Locales::new("en-US")
+            .unwrap()
+            .add("en-US", "hello = Hi")
+            .unwrap()
+            .add("en-US", "hello = Hello");
+        assert!(matches!(twice, Err(I18nError::Duplicate { .. })));
+    }
+}

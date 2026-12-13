@@ -369,6 +369,13 @@ impl<'a> Invocation<'a> {
         self
     }
 
+    /// Sends it from a user whose Discord is set to `locale` (a Discord
+    /// locale tag such as `de`).
+    pub fn locale(mut self, locale: &str) -> Self {
+        self.payload["locale"] = Value::from(locale);
+        self
+    }
+
     /// Sends it from guild `guild` (as a member there).
     pub fn guild(mut self, guild: u64) -> Self {
         let user = self.payload["user"].take();

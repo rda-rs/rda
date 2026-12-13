@@ -321,6 +321,16 @@ impl Router {
         })
     }
 
+    /// Replaces every command definition with `change(definition)`; the
+    /// client uses it to add translations.
+    #[cfg_attr(not(feature = "i18n"), allow(dead_code))]
+    pub(crate) fn map_specs(&mut self, mut change: impl FnMut(CommandSpec) -> CommandSpec) {
+        self.specs = std::mem::take(&mut self.specs)
+            .into_iter()
+            .map(&mut change)
+            .collect();
+    }
+
     /// The definitions of the registered [`Command`]s, to pass to
     /// [`Http::sync_commands`](rda_http::client::Http::sync_commands).
     pub fn specs(&self) -> &[CommandSpec] {

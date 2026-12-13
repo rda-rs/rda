@@ -19,10 +19,13 @@ gateway = ["dep:rda-gateway", "dep:tokio"]
 compress-zlib = ["rda-gateway?/compress-zlib"]
 # zstd-stream gateway compression (compiles the C zstd library).
 compress-zstd = ["rda-gateway?/compress-zstd"]
+# Command localization and translated messages from Fluent files.
+i18n = ["dep:fluent-bundle"]
 test-util = ["rda-rt/test-util"]
 
 [dependencies]
 rda-base = { workspace = true }
+fluent-bundle = { workspace = true, optional = true }
 rda-cache = { workspace = true, optional = true }
 rda-gateway = { workspace = true, optional = true }
 rda-http = { workspace = true }

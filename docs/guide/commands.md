@@ -329,6 +329,59 @@ not synced to a development guild. If your app keeps an entry point command
 that the bot does not define, for example the one Discord creates when
 Activities are turned on, command sync leaves it in place.
 
+## Translations
+
+With the `i18n` feature, commands and replies can be translated from
+[Fluent](https://projectfluent.org) files. Make one folder per Discord
+locale, named exactly like Discord's locale tags:
+
+```text
+locales/
+  en-US/main.ftl
+  de/main.ftl
+```
+
+```ftl
+# locales/de/main.ftl
+cmd-roll-name = wuerfeln
+cmd-roll-desc = Wirf einen Wuerfel
+cmd-roll-opt-sides-desc = Anzahl der Seiten
+rolled = { $user } hat eine { $number } geworfen.
+```
+
+```rust,ignore
+use rda::i18n::Locales;
+
+let client = Client::builder(token)
+    .commands(roll)
+    .locales(Locales::from_dir("locales", "en-US")?)
+    .build()?;
+```
+
+- **Commands** get their translations from keys that follow their shape:
+  `cmd-<command>-name` and `-desc`, `cmd-<command>-opt-<option>-name` and
+  `-desc`, `cmd-<command>-opt-<option>-choice-<value>` for a choice, and
+  `cmd-<command>-<subcommand>-...` inside groups. Names with spaces use `-`
+  (`cmd-report-user-name` for the `Report user` menu). Missing keys are
+  fine; translations set in code win. `build()` checks translated names
+  against Discord's rules, so a capital letter in a translated name is
+  caught before the bot starts.
+- **Replies** use `ctx.t(key, args)`, which picks the user's language,
+  falls back to `es-ES` for `es-419` and then to the default locale, and
+  returns the key itself when nothing matches, so a gap shows in the
+  reply:
+
+  ```rust,ignore
+  ctx.reply(ctx.t("rolled", &[("user", name.into()), ("number", n.into())]))
+      .await?;
+  ```
+
+  `ctx.locale()` is the user's language and `ctx.guild_locale()` the
+  server's, for messages everyone in a channel reads.
+
+To build the files into the binary instead of shipping the folder, use
+`Locales::new("en-US")?.add("de", include_str!("../locales/de/main.ftl"))?`.
+
 ## Autocomplete
 
 For options with too many values for a choice list, suggest values while

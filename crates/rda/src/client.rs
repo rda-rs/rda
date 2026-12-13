@@ -188,6 +188,9 @@ pub struct ClientBuilder {
     /// Whether mutating helpers check permissions against the cache first.
     #[cfg(feature = "cache")]
     preflight: bool,
+    /// Translations for the commands and for `Ctx::t`.
+    #[cfg(feature = "i18n")]
+    locales: Option<crate::i18n::Locales>,
 }
 
 impl fmt::Debug for ClientBuilder {
@@ -268,6 +271,31 @@ impl ClientBuilder {
     #[cfg(feature = "cache")]
     pub fn preflight(mut self, on: bool) -> Self {
         self.preflight = on;
+        self
+    }
+
+    /// Uses `locales` for translations (see [`i18n`](crate::i18n)):
+    /// [`build`](Self::build) fills in every command's names, descriptions
+    /// and choice names from the `cmd-...` keys, and handlers translate
+    /// messages with [`Ctx::t`](crate::interaction::ctx::Ctx::t).
+    /// Translations set in code win. Translated names are checked like the
+    /// default ones, so a bad one makes `build()` fail with the command
+    /// named.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # fn run(token: rda::model::secret::Token) -> Result<(), Box<dyn std::error::Error>> {
+    /// use rda::i18n::Locales;
+    ///
+    /// let client = rda::client::Client::builder(token)
+    ///     .locales(Locales::from_dir("locales", "en-US")?)
+    ///     .build()?;
+    /// # Ok(()) }
+    /// ```
+    #[cfg(feature = "i18n")]
+    pub fn locales(mut self, locales: crate::i18n::Locales) -> Self {
+        self.locales = Some(locales);
         self
     }
 
@@ -479,7 +507,13 @@ impl ClientBuilder {
     /// commands than Discord allows, or two component (or modal) templates
     /// where one prefix starts the other, so one would take the other's
     /// clicks.
-    pub fn build(self) -> Result<Client, BuildError> {
+    #[cfg_attr(not(feature = "i18n"), allow(unused_mut))]
+    pub fn build(mut self) -> Result<Client, BuildError> {
+        #[cfg(feature = "i18n")]
+        if let Some(locales) = self.locales.take() {
+            self.router.map_specs(|spec| locales.localize(spec));
+            self.router = self.router.state(locales);
+        }
         let mut problems = Vec::new();
         check_commands(self.router.specs(), &mut problems);
         check_prefixes("component", &self.components, &mut problems);
@@ -717,6 +751,8 @@ impl Client {
             cache: Some(rda_cache::CachePolicy::default()),
             #[cfg(feature = "cache")]
             preflight: false,
+            #[cfg(feature = "i18n")]
+            locales: None,
         }
     }
 
