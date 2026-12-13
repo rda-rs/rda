@@ -27,6 +27,7 @@
 pub mod api;
 pub mod builders;
 pub mod client;
+mod coalesce;
 pub mod commands;
 pub mod error;
 pub mod interaction;

@@ -14,6 +14,7 @@ use rda_base::time::Clock;
 use rda_model::json::{FromJson, JsonError};
 use rda_model::secret::Token;
 
+use crate::coalesce::{FlightKey, Flights};
 use crate::error::{DiscordError, HttpError};
 use crate::ratelimit::{
     AcquireError, BrakeLevel, DEFAULT_GLOBAL_PER_SECOND, INVALID_REQUEST_LIMIT, InvalidRequests,
@@ -176,9 +177,26 @@ pub struct HttpBuilder {
     transport: Option<Arc<dyn Transport>>,
     user_agent_suffix: Option<String>,
     invalid_request_limit: u32,
+    coalesce_gets: bool,
 }
 
 impl HttpBuilder {
+    /// Whether identical `GET` requests in flight at the same time share one
+    /// request to Discord. On by default.
+    ///
+    /// Two `GET`s are identical when they have the same real path, query
+    /// string and kind of credentials ([`RouteKind`]). While the first is in
+    /// flight, later ones send nothing and receive a copy of its outcome:
+    /// the same response, or the same error. A request that starts after
+    /// the first one finished is sent anew; nothing is cached.
+    ///
+    /// Turn it off only if every call must reach Discord on its own, for
+    /// example to measure latency.
+    pub fn coalesce_gets(mut self, enabled: bool) -> Self {
+        self.coalesce_gets = enabled;
+        self
+    }
+
     /// Lowers the number of invalid requests (401, 403, 429) per ten minutes
     /// the brakes allow, from Discord's 10,000. Use it when several processes
     /// share one IP address, giving each its share.
@@ -256,6 +274,8 @@ impl HttpBuilder {
             transport,
             limiter,
             clock,
+            flights: Flights::default(),
+            coalesce_gets: self.coalesce_gets,
             guard: Mutex::new(Guard {
                 auth: Auth::Valid,
                 invalid: InvalidRequests::new(self.invalid_request_limit),
@@ -287,6 +307,9 @@ struct Inner {
     transport: Arc<dyn Transport>,
     limiter: RateLimiter,
     clock: Arc<dyn Clock>,
+    /// The `GET` requests in flight, for coalescing.
+    flights: Flights,
+    coalesce_gets: bool,
     guard: Mutex<Guard>,
 }
 
@@ -310,6 +333,13 @@ struct Inner {
 ///   fails too, the token is invalid and every later request fails with
 ///   [`HttpError::Unauthorized`] without being sent; otherwise only the one
 ///   request fails.
+/// - Identical `GET` requests (same path, query string and kind of
+///   credentials) that are in flight at the same time are sent once, and
+///   every caller receives a copy of the outcome; see
+///   [`HttpBuilder::coalesce_gets`]. The shared request runs with the
+///   priority and `max_wait` of the caller that started it, and it keeps
+///   running for the others if that caller is dropped. Requests with a body
+///   and other methods are never shared.
 #[derive(Clone)]
 pub struct Http(Arc<Inner>);
 
@@ -350,6 +380,7 @@ impl Http {
             transport: None,
             user_agent_suffix: None,
             invalid_request_limit: INVALID_REQUEST_LIMIT,
+            coalesce_gets: true,
         }
     }
 
@@ -373,7 +404,50 @@ impl Http {
 
     /// [`request`](Self::request) with a query string (`?a=1&b=2`, already
     /// encoded), used by [`Request`](crate::request::Request).
+    ///
+    /// Joins an identical `GET` already in flight instead of sending another.
     pub(crate) async fn execute(
+        &self,
+        route: &Route,
+        query: &str,
+        body: Option<Body>,
+        priority: Priority,
+        max_wait: Duration,
+    ) -> Result<RawResponse, HttpError> {
+        // Only a body-less GET is safe to share: it has no effect on Discord's
+        // side, so one response answers every caller.
+        if !self.0.coalesce_gets || route.method() != Method::Get || body.is_some() {
+            return self.send(route, query, body, priority, max_wait).await;
+        }
+        let key = FlightKey {
+            kind: route.kind(),
+            path: route.path().to_owned(),
+            query: query.to_owned(),
+        };
+        let waiter = self.0.flights.join(key, || {
+            // The shared request owns everything it needs, so it does not
+            // borrow from the caller that started it and can outlive it.
+            let http = self.clone();
+            let route = Route::new(
+                route.method(),
+                route.template(),
+                route.major(),
+                route.kind(),
+                route.path().to_owned(),
+            );
+            let query = query.to_owned();
+            Box::pin(async move { http.send(&route, &query, None, priority, max_wait).await })
+        });
+        match waiter.await {
+            Some(outcome) => outcome,
+            // The shared request panicked in another caller; send our own.
+            None => self.send(route, query, None, priority, max_wait).await,
+        }
+    }
+
+    /// Sends one request, with rate limiting, retries and 401 verification
+    /// but without coalescing.
+    async fn send(
         &self,
         route: &Route,
         query: &str,
