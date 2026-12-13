@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-cache`: live stage instances and scheduled events
+  (`GuildStructure::{stage_instance, stage_instances, scheduled_event,
+  scheduled_events}`), kept from GUILD_CREATE and their create, update and
+  delete events.
+
 - `rda-cache`: voice states (`GuildCache::{voice_state, voice_states,
   voice_channel_states}`): the bot's own always, every member's with
   `CachePolicy::voice_states(true)`. `MemberPolicy::voice()` keeps members

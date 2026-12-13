@@ -7,6 +7,7 @@ use rda_model::permissions::{
 
 use rda_model::channel::Thread;
 use rda_model::gateway::DispatchEvent;
+use rda_model::scheduled_event::AnyScheduledEvent;
 
 use super::*;
 
@@ -834,4 +835,44 @@ fn only_the_bots_voice_state_is_kept_by_default() {
     assert!(guild.voice_state(UserId::new(5).unwrap()).is_none());
     assert!(guild.voice_state(UserId::new(BOT).unwrap()).is_some());
     assert!(bot_permissions(&cache, VOICE).known().is_some());
+}
+
+#[test]
+fn stage_instances_and_scheduled_events_follow_their_events() {
+    let cache = cache();
+    let guild = cache.guild(guild_id()).unwrap();
+    let stage = format!(
+        r#"{{"id":"40","guild_id":"{GUILD}","channel_id":"{VOICE}","topic":"t","privacy_level":2,"discoverable_disabled":false,"guild_scheduled_event_id":null}}"#
+    );
+    cache.apply(&event(EventKind::StageInstanceCreate, &stage));
+    let id = rda_model::id::StageInstanceId::new(40).unwrap();
+    assert_eq!(&*guild.structure().stage_instance(id).unwrap().topic, "t");
+    cache.apply(&event(EventKind::StageInstanceDelete, &stage));
+    assert_eq!(guild.structure().stage_instances().count(), 0);
+
+    let scheduled = |name: &str| {
+        format!(
+            r#"{{"id":"41","guild_id":"{GUILD}","channel_id":null,"creator_id":null,"name":"{name}","description":null,"scheduled_start_time":"2026-01-02T03:04:05.678+00:00","scheduled_end_time":"2026-01-02T05:04:05.678+00:00","privacy_level":2,"status":1,"entity_type":3,"entity_id":null,"entity_metadata":{{"location":"park"}},"guild_scheduled_event_exceptions":[]}}"#
+        )
+    };
+    let id = rda_model::id::ScheduledEventId::new(41).unwrap();
+    cache.apply(&event(
+        EventKind::GuildScheduledEventCreate,
+        &scheduled("a"),
+    ));
+    cache.apply(&event(
+        EventKind::GuildScheduledEventUpdate,
+        &scheduled("b"),
+    ));
+    let structure = guild.structure();
+    let Some(AnyScheduledEvent::External(external)) = structure.scheduled_event(id).map(|e| &**e)
+    else {
+        panic!("expected the external event");
+    };
+    assert_eq!(&*external.name, "b");
+    cache.apply(&event(
+        EventKind::GuildScheduledEventDelete,
+        &scheduled("b"),
+    ));
+    assert_eq!(guild.structure().scheduled_events().count(), 0);
 }

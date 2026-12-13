@@ -7,13 +7,16 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use arc_swap::ArcSwap;
 use parking_lot::RwLock;
 use rda_base::time::Wall;
-use rda_model::channel::{ChannelType, Thread};
+use rda_model::channel::{ChannelType, StageInstance, Thread};
 use rda_model::guild::{Emoji, Guild, GuildChannel, GuildRole, GuildSticker};
-use rda_model::id::{ChannelId, EmojiId, GuildId, RoleId, StickerId, UserId};
+use rda_model::id::{
+    ChannelId, EmojiId, GuildId, RoleId, ScheduledEventId, StageInstanceId, StickerId, UserId,
+};
 use rda_model::permissions::{
     ChannelPermissions, ChannelView, GuildView, MemberView, Permissions, UnknownReason,
     VisibleChannel, permissions_in,
 };
+use rda_model::scheduled_event::AnyScheduledEvent;
 use rda_model::voice::VoiceState;
 
 use crate::command::Tombstones;
@@ -152,7 +155,8 @@ impl CachedChannel {
 }
 
 /// The rarely changing part of a cached guild, as one consistent version:
-/// metadata, roles, channels, emojis and stickers.
+/// metadata, roles, channels, emojis, stickers, stage instances and
+/// scheduled events.
 ///
 /// A [`GuildCache`] swaps in a new version on every change, so a structure a
 /// reader holds never changes under it, and a permission computed from it
@@ -167,6 +171,8 @@ pub struct GuildStructure {
     pub(crate) channels: HashMap<ChannelId, CachedChannel>,
     pub(crate) emojis: HashMap<EmojiId, Arc<Emoji>>,
     pub(crate) stickers: HashMap<StickerId, Arc<GuildSticker>>,
+    pub(crate) stage_instances: HashMap<StageInstanceId, Arc<StageInstance>>,
+    pub(crate) scheduled_events: HashMap<ScheduledEventId, Arc<AnyScheduledEvent>>,
 }
 
 impl GuildStructure {
@@ -179,6 +185,8 @@ impl GuildStructure {
             channels: HashMap::new(),
             emojis: HashMap::new(),
             stickers: HashMap::new(),
+            stage_instances: HashMap::new(),
+            scheduled_events: HashMap::new(),
         }
     }
 
@@ -236,6 +244,27 @@ impl GuildStructure {
     /// The guild's stickers, in no particular order.
     pub fn stickers(&self) -> impl Iterator<Item = &Arc<GuildSticker>> {
         self.stickers.values()
+    }
+
+    /// Live stage instance `id`, if the guild has it.
+    pub fn stage_instance(&self, id: StageInstanceId) -> Option<&Arc<StageInstance>> {
+        self.stage_instances.get(&id)
+    }
+
+    /// The guild's live stage instances, in no particular order.
+    pub fn stage_instances(&self) -> impl Iterator<Item = &Arc<StageInstance>> {
+        self.stage_instances.values()
+    }
+
+    /// Scheduled event `id`, if the guild has it. Events of a kind this
+    /// version of RDA does not know are not cached.
+    pub fn scheduled_event(&self, id: ScheduledEventId) -> Option<&Arc<AnyScheduledEvent>> {
+        self.scheduled_events.get(&id)
+    }
+
+    /// The guild's scheduled events, in no particular order.
+    pub fn scheduled_events(&self) -> impl Iterator<Item = &Arc<AnyScheduledEvent>> {
+        self.scheduled_events.values()
     }
 
     /// Role `id`, if the guild has it.

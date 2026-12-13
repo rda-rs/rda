@@ -4,10 +4,11 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use rda_model::channel::{Channel, Thread};
+use rda_model::channel::{Channel, StageInstance, Thread};
 use rda_model::gateway::{DispatchEvent, GuildCreate, Ready, ThreadListSync, ThreadMembersUpdate};
 use rda_model::guild::{Guild, GuildChannel};
-use rda_model::id::{ChannelId, GuildId, UserId};
+use rda_model::id::{ChannelId, GuildId, ScheduledEventId, UserId};
+use rda_model::scheduled_event::AnyScheduledEvent;
 use rda_model::user::User;
 use rda_model::voice::VoiceState;
 
@@ -108,6 +109,42 @@ impl Cache {
                         .collect();
                 });
             }),
+            DispatchEvent::StageInstanceCreate(stage)
+            | DispatchEvent::StageInstanceUpdate(stage) => {
+                self.with_guild(stage.guild_id, |cache| {
+                    cache.update(|structure| {
+                        structure
+                            .stage_instances
+                            .insert(stage.id, Arc::new(StageInstance::clone(stage)));
+                    });
+                });
+            }
+            DispatchEvent::StageInstanceDelete(stage) => self.with_guild(stage.guild_id, |cache| {
+                cache.update(|structure| {
+                    structure.stage_instances.remove(&stage.id);
+                });
+            }),
+            DispatchEvent::GuildScheduledEventCreate(event)
+            | DispatchEvent::GuildScheduledEventUpdate(event) => {
+                if let Some((guild, id)) = scheduled_event_ids(event) {
+                    self.with_guild(guild, |cache| {
+                        cache.update(|structure| {
+                            structure
+                                .scheduled_events
+                                .insert(id, Arc::new(AnyScheduledEvent::clone(event)));
+                        });
+                    });
+                }
+            }
+            DispatchEvent::GuildScheduledEventDelete(event) => {
+                if let Some((guild, id)) = scheduled_event_ids(event) {
+                    self.with_guild(guild, |cache| {
+                        cache.update(|structure| {
+                            structure.scheduled_events.remove(&id);
+                        });
+                    });
+                }
+            }
             DispatchEvent::GuildRoleDelete(event) => self.with_guild(event.guild_id, |cache| {
                 cache.update(|structure| {
                     structure.roles.remove(&event.role_id);
@@ -273,6 +310,19 @@ impl Cache {
                 let mut structure = GuildStructure::empty(guild.id);
                 structure.set_guild(Guild::from(&**guild));
                 structure.channels = channels;
+                structure.stage_instances = guild
+                    .stage_instances
+                    .iter()
+                    .map(|stage| (stage.id, Arc::new(stage.clone())))
+                    .collect();
+                structure.scheduled_events = guild
+                    .guild_scheduled_events
+                    .iter()
+                    .filter_map(|event| {
+                        let (_, id) = scheduled_event_ids(event)?;
+                        Some((id, Arc::new(event.clone())))
+                    })
+                    .collect();
                 let threads = Threads {
                     joined: guild
                         .threads
@@ -531,6 +581,16 @@ fn thread_members_update(
         threads.joined.insert(update.id);
     } else if removed {
         threads.joined.remove(&update.id);
+    }
+}
+
+/// The guild and ID of a scheduled event of a known kind.
+fn scheduled_event_ids(event: &AnyScheduledEvent) -> Option<(GuildId, ScheduledEventId)> {
+    match event {
+        AnyScheduledEvent::External(event) => Some((event.guild_id, event.id)),
+        AnyScheduledEvent::StageInstance(event) => Some((event.guild_id, event.id)),
+        AnyScheduledEvent::Voice(event) => Some((event.guild_id, event.id)),
+        _ => None,
     }
 }
 
