@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-cache`: the first part of the in-memory cache. `Cache::apply` keeps
+  guilds from gateway events (READY, GUILD_CREATE/UPDATE/DELETE, channel and
+  role events) with a state (`Loading`, `Ready`, `Stale`, `Suspect`,
+  `Unavailable`) and a copy-on-write structure of metadata, roles and
+  channels that readers hold without blocking writes. Channels Discord
+  obfuscates are kept as `CachedChannel::Obfuscated` with only their reliable
+  fields. `GuildStructure` implements the model's `GuildView`, so permissions
+  can be computed from the cache.
+
 - `rda-model`: `DispatchEvent::guild_id`, the guild a gateway event belongs
   to (`None` for DMs and events without a guild).
 - `rda`: guild barriers in the executor now also hold events of the guild's
