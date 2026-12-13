@@ -269,6 +269,95 @@ pub fn escape_mentions(text: &str) -> String {
     text.replace('@', "@\u{200b}")
 }
 
+/// The smallest limit [`split_message`] accepts: room for a reopened code
+/// block fence, its closing fence and some text.
+pub const MIN_SPLIT_LIMIT: usize = 32;
+
+/// Splits `text` into messages of at most `limit` characters (Discord's is
+/// 2000 for message content).
+///
+/// It cuts after the last line break that fits, else after the last
+/// space, else in the middle of a word. A code block open at a cut is
+/// closed at the end of that chunk and reopened, with its language, at the
+/// start of the next, so every chunk renders on its own. Line breaks at a
+/// cut are dropped; text that fits is returned whole.
+///
+/// # Panics
+///
+/// When `limit` is below [`MIN_SPLIT_LIMIT`].
+///
+/// # Examples
+///
+/// ```
+/// use rda_model::format::split_message;
+///
+/// let text = format!("```rs\n{}```", "let x = 1;\n".repeat(10));
+/// let chunks = split_message(&text, 64);
+/// assert!(chunks.iter().all(|chunk| chunk.chars().count() <= 64));
+/// assert!(chunks.iter().all(|chunk| chunk.starts_with("```rs\n") && chunk.ends_with("```")));
+/// ```
+pub fn split_message(text: &str, limit: usize) -> Vec<String> {
+    assert!(
+        limit >= MIN_SPLIT_LIMIT,
+        "split_message limit {limit} is below the minimum of {MIN_SPLIT_LIMIT}"
+    );
+    const CLOSE: &str = "\n```";
+    let mut chunks = Vec::new();
+    let mut rest = text;
+    // The language of the code block open at the start of `rest`.
+    let mut open: Option<String> = None;
+    loop {
+        let prefix = open.as_ref().map(|language| format!("```{language}\n"));
+        let prefix_len = prefix.as_ref().map_or(0, |prefix| prefix.chars().count());
+        if prefix_len + rest.chars().count() <= limit {
+            if !rest.is_empty() || prefix.is_none() {
+                chunks.push(format!("{}{rest}", prefix.unwrap_or_default()));
+            }
+            break;
+        }
+        // Leave room to close a block that is open at the cut.
+        let budget = limit - prefix_len - CLOSE.len();
+        let window_end = rest
+            .char_indices()
+            .nth(budget)
+            .map_or(rest.len(), |(index, _)| index);
+        let window = &rest[..window_end];
+        let cut = window
+            .rfind('\n')
+            .or_else(|| window.rfind(' '))
+            .filter(|&index| index > 0)
+            .map_or(window_end, |index| index + 1);
+        let piece = &rest[..cut];
+        open = fence_state(piece, open);
+        let mut chunk = prefix.unwrap_or_default();
+        chunk.push_str(piece.trim_end_matches(['\n', ' ']));
+        if open.is_some() {
+            chunk.push_str(CLOSE);
+        }
+        chunks.push(chunk);
+        rest = rest[cut..].trim_start_matches('\n');
+    }
+    chunks
+}
+
+/// Which code block is open after `piece`, given the one open before it:
+/// each ``` toggles, and an opening fence's language is the word after it.
+fn fence_state(piece: &str, mut open: Option<String>) -> Option<String> {
+    let mut rest = piece;
+    while let Some(index) = rest.find("```") {
+        rest = &rest[index + 3..];
+        open = match open {
+            Some(_) => None,
+            None => Some(
+                rest.chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '_'))
+                    .collect(),
+            ),
+        };
+    }
+    open
+}
+
 fn longest_run(text: &str, target: char) -> usize {
     let (mut longest, mut run) = (0, 0);
     for c in text.chars() {
@@ -281,6 +370,47 @@ fn longest_run(text: &str, target: char) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn split_prefers_line_breaks_then_spaces() {
+        let text = format!("{}\n{}", "a".repeat(20), "b ".repeat(30));
+        let chunks = split_message(&text, 32);
+        assert_eq!(chunks[0], "a".repeat(20));
+        assert!(
+            chunks.iter().all(|chunk| chunk.chars().count() <= 32),
+            "{chunks:?}"
+        );
+        assert_eq!(chunks.concat().replace([' ', 'a'], "").len(), 30);
+        assert_eq!(split_message("short", 2000), ["short"]);
+        assert_eq!(split_message("", 2000), [""]);
+        let word = "x".repeat(70);
+        let parts = split_message(&word, 32);
+        assert_eq!(parts.concat(), word);
+    }
+
+    #[test]
+    fn split_closes_and_reopens_code_blocks() {
+        let text = format!("Intro\n```py\n{}```\nAfter", "print(1)\n".repeat(12));
+        let chunks = split_message(&text, 48);
+        assert!(
+            chunks.iter().all(|chunk| chunk.chars().count() <= 48),
+            "{chunks:?}"
+        );
+        for chunk in &chunks {
+            assert_eq!(chunk.matches("```").count() % 2, 0, "unbalanced: {chunk:?}");
+        }
+        assert!(
+            chunks[1..chunks.len() - 1]
+                .iter()
+                .all(|chunk| chunk.starts_with("```py\n"))
+        );
+        assert!(chunks.last().unwrap().ends_with("After"));
+        let lines: usize = chunks
+            .iter()
+            .map(|chunk| chunk.matches("print(1)").count())
+            .sum();
+        assert_eq!(lines, 12);
+    }
 
     #[test]
     fn mentions_follow_discords_markup() {

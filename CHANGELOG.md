@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `format::split_message(text, limit)` splits long text into messages,
+  cutting at line breaks or spaces and closing and reopening code blocks
+  so each chunk renders on its own.
+
 - `Reply::ping(user_id.mention())` lets a message ping exactly the given
   users and roles while everyone else stays unpinged; `Mention::user()`,
   `role()` and `channel()` tell what a mention points at.
