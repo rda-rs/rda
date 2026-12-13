@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Fixed: event streams and waits (`client.events`, `wait_for`, collectors)
+  never received `UnknownEvent`, `ChannelHidden` or `ChannelRevealed`;
+  they only looked at parsed dispatches.
+
 - `Client::capabilities()` returns what the application is set up for
   (privileged intents, interactions endpoint, user installs, event webhook
   status), as read when the client started.

@@ -943,7 +943,7 @@ pub(crate) struct Dispatcher {
     streams: Arc<std::sync::Mutex<Vec<Sink>>>,
 }
 
-type Sink = Box<dyn Fn(&DispatchEvent, &Http) -> bool + Send + Sync>;
+type Sink = Box<dyn Fn(&Payload, &Http) -> bool + Send + Sync>;
 
 /// How many events an [`EventStream`] holds before it drops new ones.
 pub const STREAM_CAPACITY: usize = 256;
@@ -987,11 +987,11 @@ impl Dispatcher {
         let (sender, receiver) = tokio::sync::mpsc::channel(STREAM_CAPACITY);
         let dropped = Arc::new(AtomicU64::new(0));
         let counter = Arc::clone(&dropped);
-        let sink: Sink = Box::new(move |dispatch, http| {
+        let sink: Sink = Box::new(move |payload, http| {
             if sender.is_closed() {
                 return false;
             }
-            if let Some(event) = E::from_dispatch(dispatch).map(|event| event.with_http(http))
+            if let Some(event) = E::from_payload(payload).map(|event| event.with_http(http))
                 && sender.try_send(event).is_err()
             {
                 // Full: the reader is behind; the event is dropped.
@@ -1014,13 +1014,16 @@ impl Dispatcher {
             .clear();
     }
 
-    fn feed_streams(&self, dispatch: &DispatchEvent, http: &Http) {
+    /// Offers `payload` to every open stream: parsed dispatches, unknown
+    /// dispatches and the cache's events alike, so streams of
+    /// [`UnknownEvent`], [`ChannelHidden`] and [`ChannelRevealed`] work.
+    fn feed_streams(&self, payload: &Payload, http: &Http) {
         let mut streams = self
             .streams
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !streams.is_empty() {
-            streams.retain(|sink| sink(dispatch, http));
+            streams.retain(|sink| sink(payload, http));
         }
     }
 
@@ -1043,6 +1046,7 @@ impl EventHandler for Dispatcher {
             _ => None,
         };
         if let (Some(name), Some(http)) = (name, &self.http) {
+            self.feed_streams(&envelope.payload, http);
             let ctx = EventCtx {
                 http: http.clone(),
                 states: self.states.clone(),
@@ -1070,7 +1074,7 @@ impl EventHandler for Dispatcher {
         };
         let mut work: Vec<BoxFuture<'static, Result>> = Vec::new();
         if !self.is_own_message(dispatch) {
-            self.feed_streams(dispatch, http);
+            self.feed_streams(&envelope.payload, http);
             let handlers = self.handlers.by_kind.get(&kind).into_iter().flatten();
             for handler in handlers.chain(&self.handlers.any) {
                 work.extend(handler(&envelope, ctx.clone()));
@@ -1179,7 +1183,7 @@ pub const DEFAULT_WAIT: Duration = Duration::from_secs(5 * 60);
 /// [`ErrorKind::CapacityExceeded`](crate::error::ErrorKind::CapacityExceeded).
 pub const MAX_WAITERS: usize = 10_000;
 
-type Waiter = Box<dyn FnMut(&DispatchEvent, &Http) -> bool + Send>;
+type Waiter = Box<dyn FnMut(&Payload, &Http) -> bool + Send>;
 
 /// The open waits of a client, fed before the executor's lanes so a
 /// handler waiting for the next message of its own channel does not wait
@@ -1197,15 +1201,15 @@ impl EventWaiters {
         }
     }
 
-    /// Offers `dispatch` to every wait; a wait that takes it, or whose
+    /// Offers `payload` to every wait; a wait that takes it, or whose
     /// waiter is gone, is removed.
-    pub(crate) fn feed(&self, dispatch: &DispatchEvent, http: &Http) {
+    pub(crate) fn feed(&self, payload: &Payload, http: &Http) {
         let mut waiters = self
             .waiters
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !waiters.is_empty() {
-            waiters.retain_mut(|waiter| waiter(dispatch, http));
+            waiters.retain_mut(|waiter| waiter(payload, http));
         }
     }
 
@@ -1216,12 +1220,12 @@ impl EventWaiters {
     {
         let (sender, receiver) = tokio::sync::oneshot::channel();
         let mut sender = Some(sender);
-        let waiter: Waiter = Box::new(move |dispatch, http| {
+        let waiter: Waiter = Box::new(move |payload, http| {
             let Some(open) = &sender else { return false };
             if open.is_closed() {
                 return false;
             }
-            match E::from_dispatch(dispatch).map(|event| event.with_http(http)) {
+            match E::from_payload(payload).map(|event| event.with_http(http)) {
                 Some(event) if filter(&event) => {
                     if let Some(sender) = sender.take() {
                         let _ = sender.send(event);
@@ -1243,11 +1247,11 @@ impl EventWaiters {
         F: Fn(&E) -> bool + Send + 'static,
     {
         let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
-        let waiter: Waiter = Box::new(move |dispatch, http| {
+        let waiter: Waiter = Box::new(move |payload, http| {
             if sender.is_closed() {
                 return false;
             }
-            if let Some(event) = E::from_dispatch(dispatch).map(|event| event.with_http(http))
+            if let Some(event) = E::from_payload(payload).map(|event| event.with_http(http))
                 && filter(&event)
             {
                 let _ = sender.send(event);
@@ -1490,9 +1494,7 @@ impl rda_gateway::dispatch::Dispatch for WaitingDispatch {
         &self,
         envelope: Envelope,
     ) -> std::result::Result<(), rda_gateway::dispatch::Overflow> {
-        if let Payload::Event(dispatch) = &envelope.payload {
-            self.waiters.feed(dispatch, &self.http);
-        }
+        self.waiters.feed(&envelope.payload, &self.http);
         self.executor.try_dispatch(envelope)
     }
 

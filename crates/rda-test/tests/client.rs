@@ -573,6 +573,36 @@ async fn unknown_dispatches_reach_their_handler_and_errors_name_the_event() {
 }
 
 #[tokio::test]
+async fn streams_of_unknown_dispatches_receive_them() {
+    use rda::event::UnknownEvent;
+
+    // No handler for the event: only the stream listens.
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let mut unknown = client.events::<UnknownEvent>();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    connection
+        .dispatch("NEW_THING_CREATE", r#"{"id":"1"}"#)
+        .await
+        .unwrap();
+    let event = timeout(LIMIT, unknown.next())
+        .await
+        .expect("the stream receives the unknown dispatch")
+        .expect("the stream is open");
+    assert_eq!(event.name(), "NEW_THING_CREATE");
+    assert_eq!(event.data(), r#"{"id":"1"}"#);
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}
+
+#[tokio::test]
 async fn a_handler_can_collect_several_messages() {
     use rda::event::{EventCtx, MessageCreate};
     use rda_base::time::secs;
