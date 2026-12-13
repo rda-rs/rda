@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: in-memory Views (`interaction::view`): implement `View` (`render`
+  with a `Ui`, `on_action`) on a state struct and open it with
+  `Views::open`. Clicks run one at a time per View, are turned away for
+  other users when the View has an owner, and update the message to the
+  new render. A View closes after a timeout without clicks (5 minutes by
+  default), and clicks on a closed View get an ephemeral "expired" answer.
+  `WorkerConfig::views` routes `v:` custom IDs to them.
+
 - `rda`: collectors in `interaction::collect` (`ComponentCollector`,
   `CollectorOptions`, `wait_for_component`, `wait_for_modal`). The
   interaction worker offers each interaction to the waiter registry

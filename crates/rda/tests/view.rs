@@ -1,0 +1,114 @@
+//! In-memory Views driven through the interaction worker.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use bytes::Bytes;
+use rda::interaction::view::{Ui, View, Views};
+use rda::interaction::{Interaction, InteractionWorker, WorkerConfig};
+use rda_base::rt::BoxFuture;
+use rda_base::time::{Clock, Wall};
+use rda_gateway::shard::interaction::InteractionFrame;
+use rda_http::client::Http;
+use rda_http::route::Method;
+use rda_model::id::UserId;
+use rda_model::secret::Token;
+use rda_rt::test::TestClock;
+use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
+use rda_test::mock::{MockDiscord, MockResponse};
+
+const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
+
+struct Counter(u32, Arc<std::sync::Mutex<String>>);
+
+impl View for Counter {
+    fn render(&self, ui: &mut Ui) {
+        *self.1.lock().unwrap() = ui.custom_id("inc");
+        ui.content(format!("count: {}", self.0));
+        ui.buttons([("+1", "inc")]);
+    }
+
+    fn on_action<'a>(&'a mut self, action: &'a str, _: &'a Interaction) -> BoxFuture<'a, ()> {
+        if action == "inc" {
+            self.0 += 1;
+        }
+        Box::pin(async {})
+    }
+}
+
+fn click(clock: &dyn Clock, custom_id: &str, user: u64) -> InteractionFrame {
+    let frame = format!(
+        r#"{{"op":0,"s":1,"t":"INTERACTION_CREATE","d":{{"id":"8","application_id":"3","type":3,
+        "token":"tok","user":{{"id":"{user}","username":"u","discriminator":"0"}},
+        "message":{{"id":"9"}},"data":{{"custom_id":"{custom_id}","component_type":2}}}}}}"#
+    );
+    InteractionFrame::new(0, Bytes::from(frame), clock.mono(), None)
+}
+
+fn bodies(discord: &MockDiscord) -> Vec<String> {
+    discord
+        .calls_to(Method::Post, CALLBACK)
+        .iter()
+        .map(|call| String::from_utf8(call.body.to_vec()).unwrap())
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_view_updates_its_message_checks_its_owner_and_expires() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+    let tracker = TaskTracker::new();
+    let runtime = TokioRuntime::new(tracker.clone());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let views = Views::new(Arc::clone(&clock), tracker.clone(), Duration::from_secs(60));
+    let mut config = WorkerConfig::default();
+    config.views = Some(views.clone());
+    config.auto_defer = false;
+    let worker = InteractionWorker::new(
+        http,
+        |_: Interaction| Box::pin(async {}) as BoxFuture<'static, ()>,
+        Arc::clone(&clock),
+        tracker,
+        config,
+    );
+
+    let seen = Arc::new(std::sync::Mutex::new(String::new()));
+    let _first = views.open(
+        Counter(0, Arc::clone(&seen)),
+        Some(UserId::new(42).unwrap()),
+    );
+    let custom_id = seen.lock().unwrap().clone();
+    assert!(
+        custom_id.starts_with("v:") && custom_id.ends_with(":inc"),
+        "{custom_id}"
+    );
+
+    worker.accept(click(&*clock, &custom_id, 42));
+    RealClock::new().sleep(Duration::from_millis(10)).await;
+    worker.accept(click(&*clock, &custom_id, 7));
+    RealClock::new().sleep(Duration::from_millis(10)).await;
+    let sent = bodies(&discord);
+    assert!(
+        sent[0].contains(r#""type":7"#) && sent[0].contains("count: 1"),
+        "{}",
+        sent[0]
+    );
+    assert!(
+        sent[1].contains("isn't yours") && sent[1].contains(r#""flags":64"#),
+        "{}",
+        sent[1]
+    );
+
+    RealClock::new().sleep(Duration::from_secs(61)).await;
+    assert!(views.is_empty(), "closed after the timeout");
+    worker.accept(click(&*clock, &custom_id, 42));
+    RealClock::new().sleep(Duration::from_millis(10)).await;
+    assert!(bodies(&discord)[2].contains("expired"));
+}

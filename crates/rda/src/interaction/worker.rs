@@ -22,6 +22,7 @@ use rda_rt::tokio::{Cancellation, TaskTracker};
 use tokio::sync::{Semaphore, mpsc};
 
 use super::responder::{InteractionKind, InteractionTarget, Responder};
+use super::view::Views;
 use crate::unwind::CatchUnwind;
 
 /// The default limit of interaction handlers running at once. Interactions
@@ -147,6 +148,10 @@ pub struct WorkerConfig {
     /// [`collect`](crate::interaction::collect)). An interaction a waiter
     /// claims goes to it instead of the handler. Default none.
     pub waiters: Option<Registry<Interaction>>,
+    /// Open in-memory Views. Clicks on View components (custom IDs
+    /// starting with `v:`) go to them instead of the handler. Default
+    /// none.
+    pub views: Option<Views>,
 }
 
 impl Default for WorkerConfig {
@@ -157,6 +162,7 @@ impl Default for WorkerConfig {
             auto_defer: true,
             ephemeral_defer: false,
             waiters: None,
+            views: None,
         }
     }
 }
@@ -353,7 +359,19 @@ impl InteractionWorker {
                 return;
             };
             let responder = interaction.responder.clone();
-            let handler = CatchUnwind(inner.handler.handle(interaction));
+            let to_view = interaction
+                .core
+                .custom_id
+                .as_deref()
+                .is_some_and(Views::is_view_id);
+            let work = match &inner.config.views {
+                Some(views) if to_view => {
+                    let views = views.clone();
+                    Box::pin(async move { views.dispatch(interaction).await })
+                }
+                _ => inner.handler.handle(interaction),
+            };
+            let handler = CatchUnwind(work);
             let failed = tokio::select! {
                 result = handler => {
                     let panicked = result.is_err();

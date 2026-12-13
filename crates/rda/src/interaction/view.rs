@@ -1,0 +1,276 @@
+//! In-memory Views: a message whose buttons drive a state struct.
+//!
+//! A [`View`] renders its state into components with a [`Ui`] and handles
+//! the actions its buttons and selects name. [`Views`] keeps open Views in
+//! memory, gives their components custom IDs of the form
+//! `v:{view id}:{action}`, and routes clicks back: one click at a time per
+//! View (so `&mut self` needs no lock), only from the View's owner if it has
+//! one, and with the message updated to the new render afterwards unless
+//! the action answered itself.
+//!
+//! A View closes after five minutes without clicks (the time restarts on
+//! every click). Views do not survive a restart: a click on a View that is
+//! gone gets an ephemeral "expired" answer.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use rda_base::rt::BoxFuture;
+use rda_base::time::{Clock, Mono};
+use rda_http::builders::Reply;
+use rda_http::builders::component::{Button, Component, Select};
+use rda_model::id::UserId;
+use rda_rt::tokio::TaskTracker;
+
+use super::Interaction;
+
+/// The prefix of the custom IDs of View components.
+pub const VIEW_PREFIX: &str = "v:";
+
+/// How long a View stays open without clicks.
+pub const DEFAULT_VIEW_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+
+const NOT_YOURS: &str = "This menu isn't yours.";
+const EXPIRED: &str = "This menu expired.";
+
+/// A message whose components drive a state: implement it on the state
+/// struct.
+pub trait View: Send + 'static {
+    /// Builds the message for the current state. Name each interactive
+    /// component's action through `ui`.
+    fn render(&self, ui: &mut Ui);
+
+    /// Handles a click on the component with `action`. Answer through
+    /// `interaction.responder` only to send something besides the new
+    /// render (such as an ephemeral note): if the action sends nothing, the
+    /// View's message is updated to the new render.
+    fn on_action<'a>(
+        &'a mut self,
+        action: &'a str,
+        interaction: &'a Interaction,
+    ) -> BoxFuture<'a, ()>;
+}
+
+/// Collects a View's message while it renders.
+#[derive(Debug)]
+pub struct Ui {
+    prefix: String,
+    reply: Reply,
+}
+
+impl Ui {
+    /// The custom ID for `action` of this View.
+    pub fn custom_id(&self, action: &str) -> String {
+        format!("{}{action}", self.prefix)
+    }
+
+    /// Sets the message text.
+    pub fn content(&mut self, content: impl Into<rda_model::str::Str>) {
+        self.reply = std::mem::take(&mut self.reply).content(content);
+    }
+
+    /// Adds a component as is (for components that name no action, or
+    /// whose custom IDs came from [`custom_id`](Self::custom_id)).
+    pub fn component(&mut self, component: impl Into<Component>) {
+        self.reply = std::mem::take(&mut self.reply).component(component);
+    }
+
+    /// Adds a row of buttons, each `(label, action)` a primary button.
+    pub fn buttons<'a>(&mut self, buttons: impl IntoIterator<Item = (&'a str, &'a str)>) {
+        let row: Vec<Component> = buttons
+            .into_iter()
+            .map(|(label, action)| Button::primary(self.custom_id(action), label).into())
+            .collect();
+        self.component(Component::ActionRow(row));
+    }
+
+    /// Adds a select menu built by `select` from the custom ID of `action`,
+    /// alone in its row.
+    pub fn select(&mut self, action: &str, select: impl FnOnce(String) -> Select) {
+        let select = select(self.custom_id(action));
+        self.component(Component::row([select]));
+    }
+}
+
+/// An open View.
+struct Slot {
+    view: tokio::sync::Mutex<Box<dyn View>>,
+    owner: Option<UserId>,
+    /// Nanoseconds of the `Mono` deadline, moved forward on every click.
+    deadline: AtomicU64,
+}
+
+/// The open in-memory Views of a client. Cloning gives another handle to
+/// the same set.
+#[derive(Clone)]
+pub struct Views {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    slots: Mutex<HashMap<u64, Arc<Slot>>>,
+    next: AtomicU64,
+    clock: Arc<dyn Clock>,
+    tracker: TaskTracker,
+    timeout: Duration,
+}
+
+impl fmt::Debug for Views {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Views").field("open", &self.len()).finish()
+    }
+}
+
+impl Views {
+    /// No open Views; Views close after `timeout` without clicks.
+    pub fn new(clock: Arc<dyn Clock>, tracker: TaskTracker, timeout: Duration) -> Self {
+        // A per-process random start keeps IDs of a restarted process from
+        // matching old messages' IDs.
+        let start = clock.mono().as_nanos() ^ u64::from(std::process::id()).rotate_left(32);
+        Self {
+            inner: Arc::new(Inner {
+                slots: Mutex::default(),
+                next: AtomicU64::new(start),
+                clock,
+                tracker,
+                timeout,
+            }),
+        }
+    }
+
+    /// How many Views are open.
+    pub fn len(&self) -> usize {
+        self.slots().len()
+    }
+
+    /// Whether no View is open.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Opens `view`, owned by `owner` if given (others' clicks are turned
+    /// away), and returns its first render: send it as a reply.
+    pub fn open(&self, view: impl View, owner: Option<UserId>) -> Reply {
+        let id = self.inner.next.fetch_add(1, Ordering::Relaxed);
+        let reply = render(&view, id);
+        let deadline = self.inner.clock.mono().saturating_add(self.inner.timeout);
+        let slot = Arc::new(Slot {
+            view: tokio::sync::Mutex::new(Box::new(view)),
+            owner,
+            deadline: AtomicU64::new(deadline.as_nanos()),
+        });
+        self.slots().insert(id, Arc::clone(&slot));
+        self.expire_later(id, slot);
+        reply
+    }
+
+    /// Whether `custom_id` belongs to a View (open or not).
+    pub fn is_view_id(custom_id: &str) -> bool {
+        custom_id.starts_with(VIEW_PREFIX)
+    }
+
+    /// Handles a click on a View component: checks the owner, runs the
+    /// action, and updates the message to the new render if the action
+    /// sent nothing. A click on a closed View gets an ephemeral "expired"
+    /// answer.
+    pub async fn dispatch(&self, interaction: Interaction) {
+        let Some((id, action)) = interaction
+            .core
+            .custom_id
+            .as_deref()
+            .and_then(parse_custom_id)
+        else {
+            return;
+        };
+        let action = action.to_owned();
+        let slot = self.slots().get(&id).cloned();
+        let responder = interaction.responder.clone();
+        let Some(slot) = slot else {
+            let _ = responder
+                .reply(Reply::new().content(EXPIRED).ephemeral())
+                .await;
+            return;
+        };
+        if slot.owner.is_some() && slot.owner != interaction.core.user_id {
+            let _ = responder
+                .reply(Reply::new().content(NOT_YOURS).ephemeral())
+                .await;
+            return;
+        }
+        let deadline = self.inner.clock.mono().saturating_add(self.inner.timeout);
+        slot.deadline.store(deadline.as_nanos(), Ordering::Relaxed);
+        // One click at a time per View.
+        let mut view = slot.view.lock().await;
+        view.on_action(&action, &interaction).await;
+        let reply = render(&**view, id);
+        drop(view);
+        // Pending: the update is the click's answer. If the action answered
+        // already, the responder edits the View's message by its ID instead
+        // (the action's answer is now the interaction's response).
+        let _ = responder.update(reply).await;
+    }
+
+    fn slots(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Arc<Slot>>> {
+        self.inner
+            .slots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Closes the View when its deadline passes, waiting again whenever a
+    /// click moved the deadline.
+    fn expire_later(&self, id: u64, slot: Arc<Slot>) {
+        let inner = Arc::clone(&self.inner);
+        let cancel = inner.tracker.cancellation().clone();
+        drop(self.inner.tracker.spawn(async move {
+            loop {
+                let deadline = Mono::from_nanos(slot.deadline.load(Ordering::Relaxed));
+                let sleep = inner.clock.sleep_until(deadline);
+                if cancel.run_until_cancelled(sleep).await.is_none() {
+                    return;
+                }
+                if slot.deadline.load(Ordering::Relaxed) <= inner.clock.mono().as_nanos() {
+                    inner
+                        .slots
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .remove(&id);
+                    return;
+                }
+            }
+        }));
+    }
+}
+
+/// Renders `view` with the custom IDs of View `id`.
+fn render(view: &dyn View, id: u64) -> Reply {
+    let mut ui = Ui {
+        prefix: format!("{VIEW_PREFIX}{id:x}:"),
+        reply: Reply::new(),
+    };
+    view.render(&mut ui);
+    ui.reply
+}
+
+/// Splits `v:{id}:{action}` into the View ID and the action.
+fn parse_custom_id(custom_id: &str) -> Option<(u64, &str)> {
+    let rest = custom_id.strip_prefix(VIEW_PREFIX)?;
+    let (id, action) = rest.split_once(':')?;
+    Some((u64::from_str_radix(id, 16).ok()?, action))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn view_custom_ids_round_trip() {
+        assert_eq!(parse_custom_id("v:ff:inc"), Some((255, "inc")));
+        assert_eq!(parse_custom_id("v:ff:a:b"), Some((255, "a:b")));
+        assert_eq!(parse_custom_id("x:ff:inc"), None);
+        assert_eq!(parse_custom_id("v:zz:inc"), None);
+    }
+}

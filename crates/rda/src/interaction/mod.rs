@@ -8,6 +8,7 @@
 
 pub mod collect;
 mod responder;
+pub mod view;
 mod worker;
 
 pub use self::responder::{
