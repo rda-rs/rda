@@ -395,6 +395,10 @@ impl Select {
         self
     }
 
+    pub(crate) fn custom_id(&self) -> &str {
+        &self.custom_id
+    }
+
     pub(crate) fn options(&self) -> Option<&[SelectOption]> {
         match &self.kind {
             SelectKind::String(options) => Some(options),

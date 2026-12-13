@@ -2,9 +2,11 @@
 //!
 //! [`Reply`] is one message that converts into each body an interaction
 //! response can take (initial response, followup, edit, and component
-//! update); [`component`] has the components it can carry.
+//! update); [`component`] has the components it can carry, and [`modal`]
+//! the popup forms.
 
 pub mod component;
+pub mod modal;
 
 use std::fmt;
 

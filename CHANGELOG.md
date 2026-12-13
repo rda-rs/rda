@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-http`: modal builder `builders::modal` (`Modal`, `Label`,
+  `TextInput`, `ModalInput`) with `Modal::validate` (custom ID, 45-character
+  title and labels, 1–5 components, input lengths, unique custom IDs).
+- `rda`: `Responder::modal` takes a `Modal` and validates it before
+  sending.
+
 - `rda-http`: typed message components in `builders::component`
   (`Component`, `Button`, `Select`, `SelectOption`, `Section`, `Container`,
   `Separator`, `Thumbnail`) with `validate` for Discord's limits (40

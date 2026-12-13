@@ -10,6 +10,7 @@ use rda_http::api::{
     IncomingWebhookInteractionRequest, ModalInteractionCallbackRequest,
     UpdateMessageInteractionCallbackRequest,
 };
+use rda_http::builders::modal::Modal;
 use rda_http::builders::{EPHEMERAL, Reply, ValidationError};
 use rda_http::client::Http;
 use rda_http::error::HttpError;
@@ -430,10 +431,12 @@ impl Responder {
     ///
     /// # Errors
     ///
-    /// [`ResponseError::ModalTooLate`] if something was sent already,
-    /// [`ResponseError::InvalidResponse`] for a submitted modal or an
-    /// autocomplete interaction; otherwise as for [`reply`](Self::reply).
-    pub async fn modal(&self, modal: ModalInteractionCallbackRequest) -> Result<(), ResponseError> {
+    /// [`ResponseError::Invalid`] if the modal breaks one of Discord's
+    /// limits, [`ResponseError::ModalTooLate`] if something was sent
+    /// already, [`ResponseError::InvalidResponse`] for a submitted modal or
+    /// an autocomplete interaction; otherwise as for [`reply`](Self::reply).
+    pub async fn modal(&self, modal: Modal) -> Result<(), ResponseError> {
+        modal.validate().map_err(ResponseError::Invalid)?;
         if matches!(
             self.inner.target.kind,
             InteractionKind::ModalSubmit | InteractionKind::Autocomplete
@@ -451,7 +454,8 @@ impl Responder {
                 .saturating_duration_since(self.inner.target.received_at);
             return Err(ResponseError::ModalTooLate { elapsed });
         }
-        self.send_initial(state, modal.into(), ResponseState::Modal, false)
+        let body = ModalInteractionCallbackRequest::from(modal);
+        self.send_initial(state, body.into(), ResponseState::Modal, false)
             .await
             .map(drop)
     }

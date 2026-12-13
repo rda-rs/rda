@@ -133,10 +133,7 @@ async fn auto_defer_fits_the_kind_and_a_modal_after_it_is_too_late() {
     component.update("new".into()).await.unwrap();
     assert_eq!(discord.calls_to(Method::Patch, ORIGINAL).len(), 1);
     let error = component
-        .modal(rda_http::api::ModalInteractionCallbackRequest::new(
-            rda_http::api::ModalInteractionCallbackRequestData::new([], "id", "title"),
-            rda_model::interaction::InteractionCallbackType::Modal,
-        ))
+        .modal(rda_http::builders::modal::Modal::new("id", "title").text("hi"))
         .await
         .unwrap_err();
     assert!(
