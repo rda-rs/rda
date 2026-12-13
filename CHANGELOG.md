@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_http::webhook::WebhookHttp`: post through a webhook with only its
+  URL, no bot token. `WebhookHttp::from_url(url)?.build(..)` (or
+  `with_http` to share a bot's client) gives `send(..)` with `username`,
+  `avatar_url`, `thread`, `thread_name` and `wait()` for the created
+  message, plus `get_message`, `edit` and `delete`. The token is never
+  sent as a header or shown in `Debug`, logs or errors; a bad URL fails
+  with `InvalidWebhookUrl`, and after Discord reports the webhook deleted
+  further requests fail with `HttpError::WebhookGone` without being sent.
+
 - `rda::i18n!("locales")`: typed translation keys generated from the
   Fluent files at compile time, used as `ctx.t(msg::Rolled { user,
   number })`; `msg::locales()` builds the files into the binary. A key
