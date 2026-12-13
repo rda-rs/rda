@@ -1046,8 +1046,8 @@ pub trait GuildIdExt {
     fn prune(self, via: &impl AsHttp) -> Prune;
 
     /// Searches the guild's members whose username or nickname starts with
-    /// `query` (1 to 100 characters). Discord returns one member unless a
-    /// [`limit`](SearchMembers::limit) of up to 1000 is set.
+    /// `query` (1 to 100 characters): up to 25 members, or up to a
+    /// [`limit`](SearchMembers::limit) of 1 to 1000.
     ///
     /// # Examples
     ///

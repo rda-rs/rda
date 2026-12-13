@@ -383,8 +383,8 @@ async fn a_member_search_sends_the_query_and_limit() {
         "/api/v10/guilds/9/members/search?query=%C4%B0nfo%20%26%20co&limit=1000"
     );
     assert_eq!(
-        calls[1].path_and_query, "/api/v10/guilds/9/members/search?query=a",
-        "no limit, Discord's default"
+        calls[1].path_and_query, "/api/v10/guilds/9/members/search?query=a&limit=25",
+        "25 when no limit is set, not Discord's single member"
     );
 }
 

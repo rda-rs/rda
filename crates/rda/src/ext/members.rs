@@ -27,6 +27,9 @@ const PRUNE_ROLES_MAX: usize = 100;
 // characters.
 const SEARCH_LIMIT: std::ops::RangeInclusive<u16> = 1..=1000;
 const SEARCH_QUERY_MAX: usize = 100;
+/// The search limit when none is set. Discord's own default is one member,
+/// which surprises; 25 fills an autocomplete list, the most common use.
+const SEARCH_LIMIT_DEFAULT: u16 = 25;
 
 /// A prune from [`GuildIdExt::prune`](super::GuildIdExt::prune): removes
 /// the members who have been inactive for a number of days. Await it to
@@ -271,7 +274,7 @@ pub struct SearchMembers {
     http: Http,
     guild: GuildId,
     query: String,
-    limit: Option<u16>,
+    limit: u16,
 }
 
 impl SearchMembers {
@@ -280,15 +283,15 @@ impl SearchMembers {
             http,
             guild,
             query,
-            limit: None,
+            limit: SEARCH_LIMIT_DEFAULT,
         }
     }
 
-    /// Returns at most `limit` members, 1 to 1000. Without it Discord
-    /// returns **one** member, so set it whenever you want a list. A value
-    /// out of range fails with a user error when the search is awaited.
+    /// Returns at most `limit` members, 1 to 1000 (25 when not set, where
+    /// Discord itself would return only one). A value out of range fails
+    /// with a user error when the search is awaited.
     pub fn limit(mut self, limit: u16) -> Self {
-        self.limit = Some(limit);
+        self.limit = limit;
         self
     }
 }
@@ -322,16 +325,16 @@ impl IntoFuture for SearchMembers {
                     "A member search needs a name of 1 to 100 characters.",
                 ));
             }
-            let mut request = self.http.search_guild_members(self.guild, &self.query);
-            if let Some(limit) = self.limit {
-                if !SEARCH_LIMIT.contains(&limit) {
-                    return Err(Error::user(
-                        "A member search returns 1 to 1000 members; pick a limit in that range.",
-                    ));
-                }
-                request = request.limit(u64::from(limit));
+            if !SEARCH_LIMIT.contains(&self.limit) {
+                return Err(Error::user(
+                    "A member search returns 1 to 1000 members; pick a limit in that range.",
+                ));
             }
-            Ok(request.await?)
+            Ok(self
+                .http
+                .search_guild_members(self.guild, &self.query)
+                .limit(u64::from(self.limit))
+                .await?)
         })
     }
 }

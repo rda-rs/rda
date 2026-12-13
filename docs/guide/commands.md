@@ -542,8 +542,8 @@ guild.prune(&ctx).days(30).compute_prune_count(false).await?; // returns None
 ```
 
 `search_members` finds members whose username or nickname starts with
-a name. Discord returns a single member unless you set a limit (up to
-1000):
+a name. It returns up to 25 members (Discord alone would return one);
+set a limit of up to 1000 for more:
 
 ```rust,ignore
 let members = guild.search_members(&ctx, "alex").limit(25).await?;

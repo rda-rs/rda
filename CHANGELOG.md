@@ -28,7 +28,7 @@ All crates in the workspace share one version and one changelog.
 
 - Moderation helpers on `GuildIdExt`: `prune` (days 1 to 30,
   `include_roles`, `compute_prune_count`, `reason`) with a `dry_run`
-  that only counts; `search_members` (`limit` 1 to 1000); and
+  that only counts; `search_members` (up to 25 members, `limit` 1 to 1000); and
   `audit_log`, a pager over the audit log, newest first, filtered by
   `user`, `target` and `action` type, bounded by `before`, `after` and
   `limit`, read by entry (`next`) or by page (`next_page`). Settings
