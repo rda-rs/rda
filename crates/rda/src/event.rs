@@ -182,6 +182,111 @@ events! {
     TypingStart => TypingStart(rda_model::gateway::TypingStart);
     /// A user's voice state changed (`VOICE_STATE_UPDATE`).
     VoiceStateUpdate => VoiceStateUpdate(rda_model::voice::VoiceState);
+    /// The permissions of an application command changed
+    /// (`APPLICATION_COMMAND_PERMISSIONS_UPDATE`).
+    ApplicationCommandPermissionsUpdate => ApplicationCommandPermissionsUpdate(rda_model::interaction::CommandPermissions);
+    /// An auto moderation rule acted on a message (`AUTO_MODERATION_ACTION_EXECUTION`).
+    AutoModerationActionExecution => AutoModerationActionExecution(rda_model::gateway::AutoModerationActionExecution);
+    /// An auto moderation rule was created (`AUTO_MODERATION_RULE_CREATE`).
+    AutoModerationRuleCreate => AutoModerationRuleCreate(rda_model::automod::AutoModerationRule);
+    /// An auto moderation rule was deleted (`AUTO_MODERATION_RULE_DELETE`).
+    AutoModerationRuleDelete => AutoModerationRuleDelete(rda_model::automod::AutoModerationRule);
+    /// The answer to a request for the status and start time of a guild's voice channels
+    /// (`CHANNEL_INFO`).
+    ChannelInfo => ChannelInfo(rda_model::gateway::ChannelInfo);
+    /// A message was pinned or unpinned (`CHANNEL_PINS_UPDATE`).
+    ChannelPinsUpdate => ChannelPinsUpdate(rda_model::gateway::ChannelPinsUpdate);
+    /// A user or guild got an entitlement (subscribed or bought something) (`ENTITLEMENT_CREATE`).
+    EntitlementCreate => EntitlementCreate(rda_model::monetization::Entitlement);
+    /// An entitlement was deleted (`ENTITLEMENT_DELETE`).
+    EntitlementDelete => EntitlementDelete(rda_model::monetization::Entitlement);
+    /// An audit log entry was created (`GUILD_AUDIT_LOG_ENTRY_CREATE`).
+    GuildAuditLogEntryCreate => GuildAuditLogEntryCreate(rda_model::gateway::GuildAuditLogEntryCreate);
+    /// A user was banned from a guild (`GUILD_BAN_ADD`).
+    GuildBanAdd => GuildBanAdd(rda_model::gateway::GuildBanEvent);
+    /// A user was unbanned from a guild (`GUILD_BAN_REMOVE`).
+    GuildBanRemove => GuildBanRemove(rda_model::gateway::GuildBanEvent);
+    /// A guild's emojis changed; the payload has the whole new list (`GUILD_EMOJIS_UPDATE`).
+    GuildEmojisUpdate => GuildEmojisUpdate(rda_model::gateway::GuildEmojisUpdate);
+    /// A guild's integrations changed (`GUILD_INTEGRATIONS_UPDATE`).
+    GuildIntegrationsUpdate => GuildIntegrationsUpdate(rda_model::gateway::GuildIntegrationsUpdate);
+    /// A part of the answer to a request for guild members (`GUILD_MEMBERS_CHUNK`).
+    GuildMembersChunk => GuildMembersChunk(rda_model::gateway::GuildMembersChunk);
+    /// A role was created (`GUILD_ROLE_CREATE`).
+    GuildRoleCreate => GuildRoleCreate(rda_model::gateway::GuildRoleEvent);
+    /// A role was deleted (`GUILD_ROLE_DELETE`).
+    GuildRoleDelete => GuildRoleDelete(rda_model::gateway::GuildRoleDelete);
+    /// A role was changed (`GUILD_ROLE_UPDATE`).
+    GuildRoleUpdate => GuildRoleUpdate(rda_model::gateway::GuildRoleEvent);
+    /// A scheduled event was created (`GUILD_SCHEDULED_EVENT_CREATE`).
+    GuildScheduledEventCreate => GuildScheduledEventCreate(rda_model::scheduled_event::AnyScheduledEvent);
+    /// A scheduled event was deleted (`GUILD_SCHEDULED_EVENT_DELETE`).
+    GuildScheduledEventDelete => GuildScheduledEventDelete(rda_model::scheduled_event::AnyScheduledEvent);
+    /// A user subscribed to a scheduled event (`GUILD_SCHEDULED_EVENT_USER_ADD`).
+    GuildScheduledEventUserAdd => GuildScheduledEventUserAdd(rda_model::gateway::GuildScheduledEventUser);
+    /// A user unsubscribed from a scheduled event (`GUILD_SCHEDULED_EVENT_USER_REMOVE`).
+    GuildScheduledEventUserRemove => GuildScheduledEventUserRemove(rda_model::gateway::GuildScheduledEventUser);
+    /// Several soundboard sounds of a guild changed at once (`GUILD_SOUNDBOARD_SOUNDS_UPDATE`).
+    GuildSoundboardSoundsUpdate => GuildSoundboardSoundsUpdate(rda_model::gateway::GuildSoundboardSounds);
+    /// A soundboard sound was created (`GUILD_SOUNDBOARD_SOUND_CREATE`).
+    GuildSoundboardSoundCreate => GuildSoundboardSoundCreate(rda_model::guild::SoundboardSound);
+    /// A soundboard sound was deleted (`GUILD_SOUNDBOARD_SOUND_DELETE`).
+    GuildSoundboardSoundDelete => GuildSoundboardSoundDelete(rda_model::gateway::GuildSoundboardSoundDelete);
+    /// A guild's stickers changed; the payload has the whole new list (`GUILD_STICKERS_UPDATE`).
+    GuildStickersUpdate => GuildStickersUpdate(rda_model::gateway::GuildStickersUpdate);
+    /// An integration was added to a guild (`INTEGRATION_CREATE`).
+    IntegrationCreate => IntegrationCreate(rda_model::gateway::GatewayIntegration);
+    /// An integration was removed from a guild (`INTEGRATION_DELETE`).
+    IntegrationDelete => IntegrationDelete(rda_model::gateway::IntegrationDelete);
+    /// An invite was created (`INVITE_CREATE`).
+    InviteCreate => InviteCreate(rda_model::gateway::InviteCreate);
+    /// An invite was deleted (`INVITE_DELETE`).
+    InviteDelete => InviteDelete(rda_model::gateway::InviteDelete);
+    /// Several messages were deleted at once (`MESSAGE_DELETE_BULK`).
+    MessageDeleteBulk => MessageDeleteBulk(rda_model::gateway::MessageDeleteBulk);
+    /// A user voted on a poll (`MESSAGE_POLL_VOTE_ADD`).
+    MessagePollVoteAdd => MessagePollVoteAdd(rda_model::gateway::MessagePollVote);
+    /// A user removed a poll vote (`MESSAGE_POLL_VOTE_REMOVE`).
+    MessagePollVoteRemove => MessagePollVoteRemove(rda_model::gateway::MessagePollVote);
+    /// All reactions were removed from a message (`MESSAGE_REACTION_REMOVE_ALL`).
+    ReactionRemoveAll => MessageReactionRemoveAll(rda_model::gateway::MessageReactionRemoveAll);
+    /// All reactions with one emoji were removed from a message (`MESSAGE_REACTION_REMOVE_EMOJI`).
+    ReactionRemoveEmoji => MessageReactionRemoveEmoji(rda_model::gateway::MessageReactionRemoveEmoji);
+    /// A user's status or activities changed (`PRESENCE_UPDATE`).
+    PresenceUpdate => PresenceUpdate(rda_model::gateway::Presence);
+    /// A gateway request of the bot was rate limited (`RATE_LIMITED`).
+    RateLimited => RateLimited(rda_model::gateway::RateLimited);
+    /// The answer to a request for a guild's soundboard sounds (`SOUNDBOARD_SOUNDS`).
+    SoundboardSounds => SoundboardSounds(rda_model::gateway::GuildSoundboardSounds);
+    /// A stage instance was created (a stage went live) (`STAGE_INSTANCE_CREATE`).
+    StageInstanceCreate => StageInstanceCreate(rda_model::channel::StageInstance);
+    /// A stage instance was deleted (a stage ended) (`STAGE_INSTANCE_DELETE`).
+    StageInstanceDelete => StageInstanceDelete(rda_model::channel::StageInstance);
+    /// A user subscribed to an SKU (`SUBSCRIPTION_CREATE`).
+    SubscriptionCreate => SubscriptionCreate(rda_model::monetization::Subscription);
+    /// A subscription was deleted (`SUBSCRIPTION_DELETE`).
+    SubscriptionDelete => SubscriptionDelete(rda_model::monetization::Subscription);
+    /// A thread was deleted (`THREAD_DELETE`).
+    ThreadDelete => ThreadDelete(rda_model::gateway::ThreadDelete);
+    /// The active threads of channels the bot gained access to (`THREAD_LIST_SYNC`).
+    ThreadListSync => ThreadListSync(rda_model::gateway::ThreadListSync);
+    /// Users were added to or removed from a thread. Changes of other users need the
+    /// `GUILD_MEMBERS` intent (`THREAD_MEMBERS_UPDATE`).
+    ThreadMembersUpdate => ThreadMembersUpdate(rda_model::gateway::ThreadMembersUpdate);
+    /// The bot's own thread member object changed (`THREAD_MEMBER_UPDATE`).
+    ThreadMemberUpdate => ThreadMemberUpdate(rda_model::gateway::ThreadMemberUpdate);
+    /// A user sent an effect (emoji reaction or soundboard sound) in a voice channel
+    /// (`VOICE_CHANNEL_EFFECT_SEND`).
+    VoiceChannelEffectSend => VoiceChannelEffectSend(rda_model::gateway::VoiceChannelEffectSend);
+    /// The time a voice channel's call started changed (`VOICE_CHANNEL_START_TIME_UPDATE`).
+    VoiceChannelStartTimeUpdate => VoiceChannelStartTimeUpdate(rda_model::gateway::VoiceChannelStartTimeUpdate);
+    /// A voice channel's status changed (`VOICE_CHANNEL_STATUS_UPDATE`).
+    VoiceChannelStatusUpdate => VoiceChannelStatusUpdate(rda_model::gateway::VoiceChannelStatusUpdate);
+    /// The voice server of a guild was assigned or changed; needed to connect to voice
+    /// (`VOICE_SERVER_UPDATE`).
+    VoiceServerUpdate => VoiceServerUpdate(rda_model::gateway::VoiceServerUpdate);
+    /// A channel's webhooks changed (`WEBHOOKS_UPDATE`).
+    WebhooksUpdate => WebhooksUpdate(rda_model::gateway::WebhooksUpdate);
 }
 
 updates! {
@@ -191,6 +296,25 @@ updates! {
     GuildUpdate => GuildUpdate(rda_model::guild::Guild);
     /// A channel was changed (`CHANNEL_UPDATE`).
     ChannelUpdate => ChannelUpdate(rda_model::channel::Channel);
+    /// An auto moderation rule was changed (`AUTO_MODERATION_RULE_UPDATE`).
+    AutoModerationRuleUpdate => AutoModerationRuleUpdate(rda_model::automod::AutoModerationRule);
+    /// An entitlement was changed, for example when a subscription renews or ends
+    /// (`ENTITLEMENT_UPDATE`).
+    EntitlementUpdate => EntitlementUpdate(rda_model::monetization::Entitlement);
+    /// A scheduled event was changed (`GUILD_SCHEDULED_EVENT_UPDATE`).
+    GuildScheduledEventUpdate => GuildScheduledEventUpdate(rda_model::scheduled_event::AnyScheduledEvent);
+    /// A soundboard sound was changed (`GUILD_SOUNDBOARD_SOUND_UPDATE`).
+    GuildSoundboardSoundUpdate => GuildSoundboardSoundUpdate(rda_model::guild::SoundboardSound);
+    /// An integration was changed (`INTEGRATION_UPDATE`).
+    IntegrationUpdate => IntegrationUpdate(rda_model::gateway::GatewayIntegration);
+    /// A stage instance was changed (`STAGE_INSTANCE_UPDATE`).
+    StageInstanceUpdate => StageInstanceUpdate(rda_model::channel::StageInstance);
+    /// A subscription was changed (`SUBSCRIPTION_UPDATE`).
+    SubscriptionUpdate => SubscriptionUpdate(rda_model::monetization::Subscription);
+    /// A thread was changed (`THREAD_UPDATE`).
+    ThreadUpdate => ThreadUpdate(rda_model::channel::Thread);
+    /// The bot user changed (`USER_UPDATE`).
+    UserUpdate => UserUpdate(rda_model::user::User);
 }
 
 /// Every dispatch, for handlers that look at all of them. Asks for no
@@ -461,5 +585,29 @@ impl EventHandler for Dispatcher {
             // handlers are done.
             drop(envelope);
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn events_bring_their_intents_and_match_only_their_dispatch() {
+        assert!(intents_of::<GuildMemberAdd>().contains(Intents::GUILD_MEMBERS));
+        assert!(intents_of::<PresenceUpdate>().contains(Intents::GUILD_PRESENCES));
+        assert!(intents_of::<AnyEvent>().is_empty());
+        let deleted = DispatchEvent::GuildDelete(Box::new(
+            rda_model::json::FromJson::from_json(
+                &mut br#"{"id": "1", "unavailable": true}"#.to_vec(),
+            )
+            .unwrap(),
+        ));
+        assert!(GuildDelete::from_dispatch(&deleted).is_some());
+        assert!(GuildCreate::from_dispatch(&deleted).is_none());
+        assert_eq!(
+            AnyEvent::from_dispatch(&deleted).unwrap().kind(),
+            EventKind::GuildDelete
+        );
     }
 }

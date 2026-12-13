@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda::event` now has a type for every gateway dispatch except
+  `INTERACTION_CREATE` (handled by commands and components): bans, roles,
+  invites, threads, polls, presences, stage instances, scheduled events,
+  auto moderation, entitlements, soundboard, voice channel status and
+  more. Changes of stored entities (`ThreadUpdate`, `UserUpdate`,
+  `StageInstanceUpdate`, ...) have the `{ old, new }` shape.
+
 - Event handlers take up to six values after the event:
   `EventCtx`, `State<T>`, `Http`, or your own `FromEventCtx` type, e.g.
   `.on(async |member: GuildMemberAdd, State(config): State<Config>| ..)`.
