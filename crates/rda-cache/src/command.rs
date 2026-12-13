@@ -1,0 +1,209 @@
+//! Cache commands: writes from outside the event stream (REST fills, and
+//! later sweeps), executed by each guild's single writer.
+
+use std::collections::VecDeque;
+use std::sync::Arc;
+
+use parking_lot::Mutex;
+use rda_model::channel::Thread;
+use rda_model::guild::{GuildChannel, GuildRole};
+use rda_model::id::{ChannelId, GuildId, Id, RoleId};
+
+use crate::guild::{CachedChannel, GuildCache};
+
+/// How many deleted IDs each guild remembers. A tombstone only has to
+/// outlive the REST requests that were in flight when its entity was
+/// deleted, so a bounded number is enough.
+pub(crate) const TOMBSTONES_PER_GUILD: usize = 1024;
+
+/// How many commands one shard's mailbox holds before
+/// [`Cache::submit`](crate::Cache::submit) refuses more.
+pub const MAILBOX_CAPACITY: usize = 4096;
+
+/// How many commands [`Cache::run_commands`](crate::Cache::run_commands)
+/// executes per call, so commands never hold up events for long.
+pub const COMMANDS_PER_RUN: usize = 64;
+
+/// An entity fetched over REST, to be added to the cache only if the cache
+/// does not have it. The entities are boxed so commands stay small in the
+/// mailbox.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub enum CacheEntity {
+    /// A guild channel.
+    Channel(Box<GuildChannel>),
+    /// A guild role.
+    Role {
+        /// The role's guild.
+        guild_id: GuildId,
+        /// The role.
+        role: Box<GuildRole>,
+    },
+    /// A thread.
+    Thread(Box<Thread>),
+}
+
+impl CacheEntity {
+    /// The guild the entity belongs to.
+    pub fn guild_id(&self) -> GuildId {
+        match self {
+            Self::Channel(channel) => channel.guild_id,
+            Self::Role { guild_id, .. } => *guild_id,
+            Self::Thread(thread) => thread.guild_id,
+        }
+    }
+}
+
+/// A write to the cache from outside the event stream.
+///
+/// Gateway events are the source of truth; a command only fills gaps. It
+/// is not executed by the caller but queued for the processing task of the
+/// guild's shard (the guild's only writer), which runs commands between
+/// events.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub enum CacheCommand {
+    /// Adds an entity fetched over REST, unless the cache already has it
+    /// (a gateway event is newer than any REST response) or it was deleted
+    /// recently (a stale response must not bring it back, since no later
+    /// event would ever remove it). Ignored for a guild the cache does not
+    /// know.
+    FillIfAbsent(CacheEntity),
+}
+
+impl CacheCommand {
+    /// The guild the command writes to.
+    pub fn guild_id(&self) -> GuildId {
+        match self {
+            Self::FillIfAbsent(entity) => entity.guild_id(),
+        }
+    }
+}
+
+/// Why [`Cache::submit`](crate::Cache::submit) refused a command; it holds
+/// the command.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum SubmitError {
+    /// No `READY` was applied yet, so the cache does not know which shard
+    /// writes the guild.
+    NoSession(CacheCommand),
+    /// The shard's mailbox is full ([`MAILBOX_CAPACITY`]): its processing
+    /// task is behind. Try again later, or skip the fill.
+    MailboxFull(CacheCommand),
+}
+
+impl std::fmt::Display for SubmitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoSession(_) => f.write_str(
+                "the cache has not seen a READY yet, so it cannot route the command to a shard",
+            ),
+            Self::MailboxFull(_) => f.write_str(
+                "the shard's cache command mailbox is full; its processing task is behind, try later",
+            ),
+        }
+    }
+}
+
+impl std::error::Error for SubmitError {}
+
+/// One shard's queue of commands.
+#[derive(Debug, Default)]
+pub(crate) struct Mailbox {
+    commands: Mutex<VecDeque<CacheCommand>>,
+}
+
+impl Mailbox {
+    pub(crate) fn push(&self, command: CacheCommand) -> Result<(), CacheCommand> {
+        let mut commands = self.commands.lock();
+        if commands.len() >= MAILBOX_CAPACITY {
+            return Err(command);
+        }
+        commands.push_back(command);
+        Ok(())
+    }
+
+    pub(crate) fn pop(&self) -> Option<CacheCommand> {
+        self.commands.lock().pop_front()
+    }
+}
+
+/// Recently deleted IDs of one guild (channels, threads and roles share the
+/// snowflake space, so one set covers them all).
+#[derive(Debug, Default)]
+pub(crate) struct Tombstones {
+    order: VecDeque<u64>,
+    ids: hashbrown::HashSet<u64>,
+}
+
+impl Tombstones {
+    pub(crate) fn insert<T>(&mut self, id: Id<T>) {
+        if !self.ids.insert(id.get()) {
+            return;
+        }
+        self.order.push_back(id.get());
+        if self.order.len() > TOMBSTONES_PER_GUILD
+            && let Some(oldest) = self.order.pop_front()
+        {
+            self.ids.remove(&oldest);
+        }
+    }
+
+    pub(crate) fn contains<T>(&self, id: Id<T>) -> bool {
+        self.ids.contains(&id.get())
+    }
+}
+
+/// Executes `command` on `cache`, the guild it writes to.
+pub(crate) fn execute(cache: &GuildCache, command: CacheCommand) {
+    match command {
+        CacheCommand::FillIfAbsent(entity) => fill_if_absent(cache, entity),
+    }
+}
+
+fn fill_if_absent(cache: &GuildCache, entity: CacheEntity) {
+    match entity {
+        CacheEntity::Channel(channel) => {
+            let id: ChannelId = channel.id;
+            if cache.is_tombstoned(id) || cache.structure().channel(id).is_some() {
+                return;
+            }
+            cache.update(|structure| {
+                structure
+                    .channels
+                    .insert(id, CachedChannel::from_channel(&channel));
+            });
+        }
+        CacheEntity::Role { role, .. } => {
+            let id: RoleId = role.id;
+            if cache.is_tombstoned(id) || cache.structure().role(id).is_some() {
+                return;
+            }
+            cache.update(|structure| {
+                structure.roles.insert(id, Arc::new(*role));
+            });
+        }
+        CacheEntity::Thread(thread) => {
+            if cache.is_tombstoned(thread.id) {
+                return;
+            }
+            // Its parent must be known and visible: the threads of hidden
+            // channels are evicted on purpose.
+            let parent_visible = thread.parent_id.is_some_and(|parent| {
+                cache
+                    .structure()
+                    .channel(parent)
+                    .is_some_and(|parent| parent.visible().is_some())
+            });
+            if !parent_visible {
+                return;
+            }
+            let mut threads = cache.threads.write();
+            threads
+                .threads
+                .entry(thread.id)
+                .or_insert_with(|| Arc::new(*thread));
+        }
+    }
+}

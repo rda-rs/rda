@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-cache`: cache commands. `Cache::submit` queues a
+  `CacheCommand::FillIfAbsent` (a channel, role or thread fetched over
+  REST) for the processing task of the guild's shard, and
+  `Cache::run_commands` executes them between events. A fill never replaces
+  what the cache has, and never brings back an entity deleted recently
+  (tombstones, `GuildCache::is_tombstoned`).
+- `rda-gateway`: the processing task runs its shard's cache commands between
+  events and every 250 ms while idle.
+
 - `rda-cache`: `EventPosition` (session epoch + sequence number),
   `Cache::apply_at`, which applies each guild event at most once, and
   `GuildCache::applied`.

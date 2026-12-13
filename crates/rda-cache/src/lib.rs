@@ -32,6 +32,7 @@
 //! ```
 
 mod apply;
+mod command;
 mod event;
 mod guild;
 mod member;
@@ -43,6 +44,9 @@ use rda_base::time::Wall;
 use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::permissions::{ChannelPermissions, MemberView, UnknownReason};
 
+pub use self::command::{
+    COMMANDS_PER_RUN, CacheCommand, CacheEntity, MAILBOX_CAPACITY, SubmitError,
+};
 pub use self::event::{CacheEvent, EventPosition};
 pub use self::guild::{
     CachedChannel, GuildCache, GuildCacheState, GuildStructure, ObfuscatedChannel,
@@ -55,6 +59,10 @@ pub struct Cache {
     guilds: papaya::HashMap<GuildId, Arc<GuildCache>>,
     /// The bot's user ID from `READY`; 0 until then.
     current_user: AtomicU64,
+    /// The shard count from `READY`; 0 until then.
+    shard_total: AtomicU64,
+    /// One command mailbox per shard.
+    mailboxes: papaya::HashMap<u64, Arc<command::Mailbox>>,
 }
 
 impl std::fmt::Debug for Cache {
@@ -90,6 +98,51 @@ impl Cache {
         if let Some(cache) = self.guilds.pin().get(&guild) {
             cache.set_state(GuildCacheState::Suspect);
         }
+    }
+
+    /// Queues `command` for the processing task of the shard that owns the
+    /// command's guild, which executes it between events (see
+    /// [`run_commands`](Self::run_commands)). Commands never write from the
+    /// caller's task, so each guild keeps a single writer.
+    ///
+    /// # Errors
+    ///
+    /// [`SubmitError::NoSession`] before the first `READY`, and
+    /// [`SubmitError::MailboxFull`] when the shard has
+    /// [`MAILBOX_CAPACITY`] commands waiting. Both give the command back.
+    pub fn submit(&self, command: CacheCommand) -> Result<(), SubmitError> {
+        let total = self.shard_total.load(Ordering::Acquire);
+        if total == 0 {
+            return Err(SubmitError::NoSession(command));
+        }
+        // discord: developers/events/gateway.mdx, "Sharding"
+        let shard = (command.guild_id().get() >> 22) % total;
+        let mailboxes = self.mailboxes.pin();
+        let mailbox = mailboxes.get_or_insert_with(shard, Arc::default);
+        mailbox.push(command).map_err(SubmitError::MailboxFull)
+    }
+
+    /// Executes up to [`COMMANDS_PER_RUN`] queued commands of shard `shard`;
+    /// returns how many ran.
+    ///
+    /// Only the shard's processing task calls this, between events: it is
+    /// the writer of the shard's guilds. Commands for guilds the cache no
+    /// longer knows are dropped.
+    pub fn run_commands(&self, shard: u32) -> usize {
+        let Some(mailbox) = self.mailboxes.pin().get(&u64::from(shard)).cloned() else {
+            return 0;
+        };
+        let mut ran = 0;
+        while ran < COMMANDS_PER_RUN {
+            let Some(command) = mailbox.pop() else {
+                break;
+            };
+            ran += 1;
+            if let Some(cache) = self.guild(command.guild_id()) {
+                command::execute(&cache, command);
+            }
+        }
+        ran
     }
 
     /// The bot's user ID, once a `READY` was applied.

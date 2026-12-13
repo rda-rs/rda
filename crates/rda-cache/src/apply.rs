@@ -72,8 +72,12 @@ impl Cache {
                         cache.update(|structure| {
                             structure.channels.remove(&channel.id);
                         });
+                        cache.tombstone(channel.id);
                         // The channel's threads go with it.
-                        cache.threads.write().remove_children(channel.id);
+                        let threads = cache.threads.write().remove_children(channel.id);
+                        for thread in threads {
+                            cache.tombstone(thread);
+                        }
                     });
                 }
             }
@@ -90,6 +94,7 @@ impl Cache {
                 cache.update(|structure| {
                     structure.roles.remove(&event.role_id);
                 });
+                cache.tombstone(event.role_id);
             }),
             DispatchEvent::ThreadCreate(thread) => self.with_guild(thread.guild_id, |cache| {
                 let mut threads = cache.threads.write();
@@ -111,6 +116,7 @@ impl Cache {
             }),
             DispatchEvent::ThreadDelete(thread) => self.with_guild(thread.guild_id, |cache| {
                 cache.threads.write().remove(thread.id);
+                cache.tombstone(thread.id);
             }),
             DispatchEvent::ThreadListSync(sync) => {
                 self.with_guild(sync.guild_id, |cache| thread_list_sync(cache, sync));
@@ -181,6 +187,11 @@ impl Cache {
     fn ready(&self, ready: &Ready) {
         self.current_user
             .store(ready.user.id.get(), Ordering::Release);
+        let total = match ready.shard.as_deref() {
+            Some(&[_, total]) => u64::try_from(total).unwrap_or(1).max(1),
+            _ => 1,
+        };
+        self.shard_total.store(total, Ordering::Release);
         let listed: HashSet<GuildId> = ready.guilds.iter().map(|guild| guild.id).collect();
         let shard = match ready.shard.as_deref() {
             Some(&[number, total]) if total > 0 => Some((number, total)),

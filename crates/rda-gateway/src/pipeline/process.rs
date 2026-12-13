@@ -29,6 +29,9 @@ use crate::shard::task::ShardEvent;
 /// How long to wait before offering an overflowed event again.
 const RETRY_AFTER_OVERFLOW: Duration = Duration::from_millis(10);
 
+/// How often an idle processing task looks for queued cache commands.
+const COMMAND_TICK: Duration = Duration::from_millis(250);
+
 /// What the processing task does with each event before handing it to the
 /// dispatcher.
 ///
@@ -64,7 +67,11 @@ impl Stages {
     /// of its shard. When the cache answers an event with a
     /// [`CacheEvent`](rda_cache::CacheEvent) (a channel became hidden or
     /// visible), that is dispatched as [`Payload::Cache`] instead of the
-    /// event, with the event's sequence number and budget charge. If applying an event panics (a bug), the panic is
+    /// event, with the event's sequence number and budget charge.
+    ///
+    /// The task also executes the shard's queued
+    /// [cache commands](rda_cache::Cache::submit) between events, and every
+    /// 250 ms while no events arrive. If applying an event panics (a bug), the panic is
     /// caught, the event's guild is marked
     /// [`Suspect`](rda_cache::GuildCacheState::Suspect) because its data
     /// may be torn, and the event is still dispatched.
@@ -73,6 +80,16 @@ impl Stages {
     pub fn cache(mut self, cache: Arc<rda_cache::Cache>) -> Self {
         self.cache = Some(cache);
         self
+    }
+
+    /// Runs the queued cache commands of `shard`; returns how many ran.
+    fn run_commands(&self, shard: u32) -> usize {
+        #[cfg(feature = "cache")]
+        if let Some(cache) = &self.cache {
+            return cache.run_commands(shard);
+        }
+        let _ = shard;
+        0
     }
 
     /// Runs `payload`, whose sequence token is `seq`, through the stages;
@@ -126,10 +143,15 @@ pub async fn run(
             }
             continue;
         }
+        // Cache commands run between events, a bounded number at a time.
+        if stages.run_commands(shard) > 0 {
+            tokio::task::yield_now().await;
+        }
         let event = tokio::select! {
             biased;
             () = cancel.cancelled() => return,
             event = events.recv() => event,
+            () = clock.sleep(COMMAND_TICK) => continue,
         };
         let Some(event) = event else {
             return;
@@ -416,5 +438,58 @@ mod tests {
             *dispatch.seen.lock().unwrap(),
             [(true, false), (true, true), (false, false)]
         );
+    }
+
+    #[cfg(feature = "cache")]
+    #[tokio::test(start_paused = true)]
+    async fn an_idle_task_runs_cache_commands() {
+        let cache = Arc::new(rda_cache::Cache::new());
+        let mut ready = br#"{"v":10,"session_id":"s","resume_gateway_url":"wss://x","guilds":[],"user":{"id":"1","username":"b","discriminator":"0","global_name":null,"avatar":null},"application":{"id":"1","flags":0}}"#.to_vec();
+        cache.apply(&DispatchEvent::from_json(EventKind::Ready, &mut ready).unwrap());
+        let mut create = br#"{"id":"5","unavailable":true}"#.to_vec();
+        cache.apply(&DispatchEvent::from_json(EventKind::GuildCreate, &mut create).unwrap());
+        let mut channel =
+            br#"{"id":"6","guild_id":"5","type":0,"name":"c","position":0,"flags":0}"#.to_vec();
+        let DispatchEvent::ChannelCreate(channel) =
+            DispatchEvent::from_json(EventKind::ChannelCreate, &mut channel).unwrap()
+        else {
+            unreachable!()
+        };
+        let rda_model::channel::Channel::Guild(channel) = *channel else {
+            unreachable!()
+        };
+        cache
+            .submit(rda_cache::CacheCommand::FillIfAbsent(
+                rda_cache::CacheEntity::Channel(Box::new(channel)),
+            ))
+            .unwrap();
+
+        let (_sender, receiver) = mpsc::channel(1);
+        let dispatch = Arc::new(Limited {
+            room: AtomicUsize::new(0),
+            taken: Mutex::default(),
+            abandon_calls: AtomicUsize::new(0),
+        });
+        let cancel = Cancellation::new();
+        let task = tokio::spawn(run(
+            0,
+            receiver,
+            dispatch,
+            Stages::new().cache(cache.clone()),
+            Arc::new(rda_rt::test::TestClock::new(
+                rda_base::time::Wall::from_unix_millis(0),
+            )),
+            cancel.clone(),
+        ));
+        let guild = cache
+            .guild(rda_model::id::GuildId::new(5).unwrap())
+            .unwrap();
+        let channel_id = rda_model::id::ChannelId::new(6).unwrap();
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        assert!(guild.structure().channel(channel_id).is_some());
+        cancel.cancel();
+        task.await.unwrap();
     }
 }

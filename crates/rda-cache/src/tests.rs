@@ -5,6 +5,7 @@ use rda_model::permissions::{
     ChannelPermissions, MemberView, Permissions, UnknownReason, permissions_in,
 };
 
+use rda_model::channel::Thread;
 use rda_model::gateway::DispatchEvent;
 
 use super::*;
@@ -501,4 +502,117 @@ fn apply_at_applies_each_guild_event_once_and_orders_by_epoch() {
     cache.apply_at(&role_create, at(2, 1));
     assert!(guild.structure().role(RoleId::new(7).unwrap()).is_some());
     assert_eq!(guild.applied(), Some(at(2, 1)));
+}
+
+fn guild_channel(json: &str) -> rda_model::guild::GuildChannel {
+    let DispatchEvent::ChannelCreate(channel) = event(EventKind::ChannelCreate, json) else {
+        unreachable!()
+    };
+    let rda_model::channel::Channel::Guild(channel) = *channel else {
+        panic!("expected a guild channel");
+    };
+    channel
+}
+
+fn fill(channel: rda_model::guild::GuildChannel) -> CacheCommand {
+    CacheCommand::FillIfAbsent(CacheEntity::Channel(Box::new(channel)))
+}
+
+#[test]
+fn fills_go_through_the_shards_mailbox_and_never_override_events() {
+    let cache = Cache::new();
+    assert!(matches!(
+        cache.submit(fill(guild_channel(&channel(60, 0)))),
+        Err(SubmitError::NoSession(_))
+    ));
+    let cache = bot_cache();
+    let guild = cache.guild(guild_id()).unwrap();
+    // READY had no `shard` field: one shard, number 0.
+    let shard = 0;
+
+    // A stale REST copy of a channel the cache has does not replace it.
+    let stale = guild_channel(&channel(TEXT, 0).replace(r#""name":"c""#, r#""name":"stale""#));
+    cache.submit(fill(stale)).unwrap();
+    // A channel deleted after the request was sent does not come back.
+    cache.apply(&event(EventKind::ChannelDelete, &channel(VOICE, 0)));
+    assert!(guild.is_tombstoned(ChannelId::new(VOICE).unwrap()));
+    cache
+        .submit(fill(guild_channel(&channel(VOICE, 0))))
+        .unwrap();
+    // A missing one is added, but only when the shard's writer runs.
+    cache.submit(fill(guild_channel(&channel(60, 0)))).unwrap();
+    assert!(
+        guild
+            .structure()
+            .channel(ChannelId::new(60).unwrap())
+            .is_none()
+    );
+    assert_eq!(cache.run_commands(shard + 1), 0, "another shard's mailbox");
+    assert_eq!(cache.run_commands(shard), 3);
+
+    let structure = guild.structure();
+    let text = structure.channel(ChannelId::new(TEXT).unwrap()).unwrap();
+    assert_eq!(&*text.visible().unwrap().name, "general");
+    assert!(structure.channel(ChannelId::new(VOICE).unwrap()).is_none());
+    assert!(structure.channel(ChannelId::new(60).unwrap()).is_some());
+}
+
+#[test]
+fn role_and_thread_fills_respect_deletes_and_hidden_parents() {
+    let cache = bot_cache();
+    let guild = cache.guild(guild_id()).unwrap();
+    let role_event = event(
+        EventKind::GuildRoleCreate,
+        &format!(r#"{{"guild_id":"{GUILD}","role":{}}}"#, role(7, 0)),
+    );
+    let DispatchEvent::GuildRoleCreate(role_event) = role_event else {
+        unreachable!()
+    };
+    let fill_role = || {
+        CacheCommand::FillIfAbsent(CacheEntity::Role {
+            guild_id: guild_id(),
+            role: Box::new(role_event.role.clone()),
+        })
+    };
+    cache.submit(fill_role()).unwrap();
+    cache.run_commands(0);
+    assert!(guild.structure().role(RoleId::new(7).unwrap()).is_some());
+    cache.apply(&event(
+        EventKind::GuildRoleDelete,
+        &format!(r#"{{"guild_id":"{GUILD}","role_id":"7"}}"#),
+    ));
+    cache.submit(fill_role()).unwrap();
+    cache.run_commands(0);
+    assert!(guild.structure().role(RoleId::new(7).unwrap()).is_none());
+
+    let DispatchEvent::ThreadUpdate(thread) =
+        event(EventKind::ThreadUpdate, &thread_json(53, 11, false))
+    else {
+        unreachable!()
+    };
+    let fill_thread =
+        || CacheCommand::FillIfAbsent(CacheEntity::Thread(Box::new(Thread::clone(&thread))));
+    cache.apply(&event(EventKind::ChannelUpdate, &channel(TEXT, 1 << 17)));
+    cache.submit(fill_thread()).unwrap();
+    cache.run_commands(0);
+    assert!(
+        guild.thread(ChannelId::new(53).unwrap()).is_none(),
+        "parent is hidden"
+    );
+    cache.apply(&event(EventKind::ChannelUpdate, &channel(TEXT, 0)));
+    cache.submit(fill_thread()).unwrap();
+    cache.run_commands(0);
+    assert!(guild.thread(ChannelId::new(53).unwrap()).is_some());
+}
+
+#[test]
+fn a_full_mailbox_refuses_commands() {
+    let cache = bot_cache();
+    for _ in 0..MAILBOX_CAPACITY {
+        cache.submit(fill(guild_channel(&channel(60, 0)))).unwrap();
+    }
+    let refused = cache.submit(fill(guild_channel(&channel(61, 0))));
+    assert!(matches!(refused, Err(SubmitError::MailboxFull(_))));
+    assert!(refused.unwrap_err().to_string().contains("try later"));
+    assert_eq!(cache.run_commands(0), COMMANDS_PER_RUN, "time-boxed");
 }

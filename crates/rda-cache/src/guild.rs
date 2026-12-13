@@ -16,6 +16,7 @@ use rda_model::permissions::{
 };
 use rda_model::str::Str;
 
+use crate::command::Tombstones;
 use crate::event::EventPosition;
 use crate::member::CachedMember;
 
@@ -234,17 +235,18 @@ impl Threads {
         self.joined.remove(&id);
     }
 
-    /// Removes the threads of parent channel `parent`.
-    pub(crate) fn remove_children(&mut self, parent: ChannelId) {
+    /// Removes the threads of parent channel `parent`, returning their IDs.
+    pub(crate) fn remove_children(&mut self, parent: ChannelId) -> Vec<ChannelId> {
         let children: Vec<ChannelId> = self
             .threads
             .values()
             .filter(|thread| thread.parent_id == Some(parent))
             .map(|thread| thread.id)
             .collect();
-        for id in children {
+        for &id in &children {
             self.remove(id);
         }
+        children
     }
 }
 
@@ -308,6 +310,7 @@ pub struct GuildCache {
     state: AtomicU8,
     structure: ArcSwap<GuildStructure>,
     applied: parking_lot::Mutex<Option<EventPosition>>,
+    tombstones: parking_lot::Mutex<Tombstones>,
     pub(crate) threads: RwLock<Threads>,
     pub(crate) members: RwLock<hashbrown::HashMap<UserId, Arc<CachedMember>>>,
 }
@@ -319,6 +322,7 @@ impl GuildCache {
             state: AtomicU8::new(state.to_u8()),
             structure: ArcSwap::from_pointee(structure),
             applied: parking_lot::Mutex::new(None),
+            tombstones: parking_lot::Mutex::default(),
             threads: RwLock::default(),
             members: RwLock::default(),
         }
@@ -344,6 +348,16 @@ impl GuildCache {
     /// [`Cache::apply_at`](crate::Cache::apply_at), if any.
     pub fn applied(&self) -> Option<EventPosition> {
         *self.applied.lock()
+    }
+
+    /// Whether entity `id` (a channel, thread or role) of this guild was
+    /// deleted recently; a REST fill for it is refused.
+    pub fn is_tombstoned<T>(&self, id: rda_model::id::Id<T>) -> bool {
+        self.tombstones.lock().contains(id)
+    }
+
+    pub(crate) fn tombstone<T>(&self, id: rda_model::id::Id<T>) {
+        self.tombstones.lock().insert(id);
     }
 
     pub(crate) fn set_applied(&self, position: EventPosition) {
