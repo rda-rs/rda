@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Command lock files: `rda_model::command_lock::{render, compare}` turn the
+  commands into a stable lock text and classify changes (breaking for
+  users, additions, settings, cosmetic); `rda_test::commands::
+  assert_commands_lock` fails a test while `commands.lock` is out of date
+  and rewrites it with `RDA_UPDATE_COMMANDS_LOCK=1`.
+
 - Entry point commands for apps with an Activity: `#[command(entry_point)]`,
   `CommandSpec::entry_point` and `CommandBuilder::entry_point` (with
   `CommandSpec::handler` to let Discord launch the Activity), answered with

@@ -10,11 +10,11 @@
 use rda as _;
 #[cfg(feature = "cache")]
 use rda_cache as _;
-use rda_model as _;
 use rda_rt as _;
 
 #[cfg(feature = "gateway")]
 pub mod bot;
+pub mod commands;
 #[cfg(feature = "gateway")]
 pub mod gateway;
 pub mod mock;

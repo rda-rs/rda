@@ -38,6 +38,7 @@ pub mod audit_log;
 pub mod automod;
 pub mod channel;
 pub mod command;
+pub mod command_lock;
 pub mod component;
 pub mod format;
 pub mod gateway;
