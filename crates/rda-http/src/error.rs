@@ -50,7 +50,11 @@ impl DiscordError {
 ///
 /// Every variant names the route by its template only; tokens in the path
 /// never reach an error.
-#[derive(Debug)]
+///
+/// Cloning is cheap (bodies and transport errors are shared). When several
+/// callers wait on one coalesced `GET`, each receives a clone of the same
+/// error.
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum HttpError {
     /// The request would have waited longer than its `max_wait` for the rate
