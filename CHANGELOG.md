@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-cache`: `EventPosition` (session epoch + sequence number),
+  `Cache::apply_at`, which applies each guild event at most once, and
+  `GuildCache::applied`.
+- `rda-gateway`: `SeqToken::epoch`; the processing task applies sequenced
+  events with their position, so a repeated event leaves the cache alone.
+
 - `rda-cache`: `CacheEvent::{ChannelHidden, ChannelRevealed}`, returned by
   `Cache::apply` when a `CHANNEL_UPDATE` makes a channel hidden from the bot
   (obfuscated) or visible again. Hiding evicts the channel's threads.

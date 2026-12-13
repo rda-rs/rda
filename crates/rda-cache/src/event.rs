@@ -53,3 +53,26 @@ impl CacheEvent {
         }
     }
 }
+
+/// Where an event sits in its shard's stream: the session epoch (counted up
+/// each time the shard starts a new session) and the dispatch's sequence
+/// number in that session. Positions order by epoch, then sequence number.
+///
+/// Each guild remembers the position of the last event applied to it, so
+/// [`Cache::apply_at`](crate::Cache::apply_at) applies an event at most
+/// once even if it is delivered again (counters, diffs and synthetic events
+/// are never produced twice).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EventPosition {
+    /// The session epoch.
+    pub epoch: u64,
+    /// The sequence number within the session.
+    pub seq: u64,
+}
+
+impl EventPosition {
+    /// The position of dispatch `seq` in session `epoch`.
+    pub const fn new(epoch: u64, seq: u64) -> Self {
+        Self { epoch, seq }
+    }
+}

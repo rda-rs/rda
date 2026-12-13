@@ -12,7 +12,7 @@ use rda_model::str::Str;
 
 use crate::guild::{CachedChannel, GuildCache, GuildCacheState, GuildStructure, Threads};
 use crate::member::CachedMember;
-use crate::{Cache, CacheEvent};
+use crate::{Cache, CacheEvent, EventPosition};
 
 impl Cache {
     /// Updates the cache from a gateway event.
@@ -150,6 +150,29 @@ impl Cache {
             _ => {}
         }
         None
+    }
+
+    /// Like [`apply`](Self::apply), for an event at position `at` in its
+    /// shard's stream: an event of a guild is skipped (returning `None`) if
+    /// the guild already applied one at `at` or later, and otherwise
+    /// recorded as the guild's [`applied`](GuildCache::applied) position.
+    ///
+    /// Use it when the same events may be delivered twice, for example a
+    /// replay after a restart. Events without a guild are always applied.
+    pub fn apply_at(&self, event: &DispatchEvent, at: EventPosition) -> Option<CacheEvent> {
+        let guild = event.guild_id();
+        if guild
+            .and_then(|id| self.guild(id))
+            .is_some_and(|cache| cache.applied().is_some_and(|applied| applied >= at))
+        {
+            return None;
+        }
+        let produced = self.apply(event);
+        // Looked up again: the event may have created or removed the guild.
+        if let Some(cache) = guild.and_then(|id| self.guild(id)) {
+            cache.set_applied(at);
+        }
+        produced
     }
 
     /// A new session: the guilds `READY` lists are loading (or stale, if the

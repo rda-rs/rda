@@ -60,6 +60,12 @@ impl SeqToken {
     pub fn seq(&self) -> u64 {
         self.value & SEQ_MASK
     }
+
+    /// The session epoch the sequence number belongs to (see
+    /// [`Watermark::epoch`]).
+    pub fn epoch(&self) -> u64 {
+        self.value >> SEQ_BITS
+    }
 }
 
 impl Drop for SeqToken {
@@ -255,6 +261,8 @@ mod tests {
         let stale = watermark.issue(1, at(0)).unwrap();
         watermark.new_session();
         let fresh = watermark.issue(1, at(0)).unwrap();
+        assert_eq!((stale.epoch(), fresh.epoch()), (0, 1));
+        assert_eq!((stale.seq(), fresh.seq()), (1, 1));
         drop(stale);
         assert_eq!(
             watermark.advance(at(0)),

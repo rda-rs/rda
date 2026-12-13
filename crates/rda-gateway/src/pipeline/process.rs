@@ -22,6 +22,7 @@ use tokio::sync::mpsc;
 use crate::dispatch::{
     Dispatch, Envelope, EventParseError, Lifecycle, Overflow, Payload, RawDispatch,
 };
+use crate::pipeline::watermark::SeqToken;
 use crate::shard::peek::peek;
 use crate::shard::task::ShardEvent;
 
@@ -74,11 +75,20 @@ impl Stages {
         self
     }
 
-    /// Runs `payload` through the stages; returns what to dispatch.
-    fn run(&self, payload: Payload) -> Payload {
+    /// Runs `payload`, whose sequence token is `seq`, through the stages;
+    /// returns what to dispatch.
+    fn run(&self, payload: Payload, seq: Option<&SeqToken>) -> Payload {
         #[cfg(feature = "cache")]
         if let (Some(cache), Payload::Event(event)) = (&self.cache, &payload) {
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cache.apply(event))) {
+            // A guild's applied position makes a repeated event a no-op.
+            let apply = || match seq {
+                Some(token) => cache.apply_at(
+                    event,
+                    rda_cache::EventPosition::new(token.epoch(), token.seq()),
+                ),
+                None => cache.apply(event),
+            };
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(apply)) {
                 Ok(Some(replacement)) => return Payload::Cache(replacement),
                 Ok(None) => {}
                 Err(_) => {
@@ -88,6 +98,7 @@ impl Stages {
                 }
             }
         }
+        let _ = seq;
         payload
     }
 }
@@ -147,7 +158,7 @@ fn envelope(shard: u32, stages: &Stages, clock: &dyn Clock, event: ShardEvent) -
             seq,
             received_at,
         } => {
-            let payload = stages.run(parse(frame));
+            let payload = stages.run(parse(frame), seq.as_ref());
             Envelope {
                 shard,
                 seq: seq.as_ref().map(|token| token.seq()),

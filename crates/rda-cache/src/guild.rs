@@ -16,6 +16,7 @@ use rda_model::permissions::{
 };
 use rda_model::str::Str;
 
+use crate::event::EventPosition;
 use crate::member::CachedMember;
 
 /// How complete and current a cached guild is.
@@ -306,6 +307,7 @@ pub struct GuildCache {
     id: GuildId,
     state: AtomicU8,
     structure: ArcSwap<GuildStructure>,
+    applied: parking_lot::Mutex<Option<EventPosition>>,
     pub(crate) threads: RwLock<Threads>,
     pub(crate) members: RwLock<hashbrown::HashMap<UserId, Arc<CachedMember>>>,
 }
@@ -316,6 +318,7 @@ impl GuildCache {
             id: structure.id,
             state: AtomicU8::new(state.to_u8()),
             structure: ArcSwap::from_pointee(structure),
+            applied: parking_lot::Mutex::new(None),
             threads: RwLock::default(),
             members: RwLock::default(),
         }
@@ -335,6 +338,16 @@ impl GuildCache {
     /// blocks the cache; it just stays the version it was.
     pub fn structure(&self) -> Arc<GuildStructure> {
         self.structure.load_full()
+    }
+
+    /// The position of the last event applied to this guild with
+    /// [`Cache::apply_at`](crate::Cache::apply_at), if any.
+    pub fn applied(&self) -> Option<EventPosition> {
+        *self.applied.lock()
+    }
+
+    pub(crate) fn set_applied(&self, position: EventPosition) {
+        *self.applied.lock() = Some(position);
     }
 
     /// Active thread `id`, if the cache has it. Archived threads are kept

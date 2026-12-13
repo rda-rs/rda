@@ -471,3 +471,34 @@ fn hiding_a_channel_evicts_its_threads() {
         })
     ));
 }
+
+#[test]
+fn apply_at_applies_each_guild_event_once_and_orders_by_epoch() {
+    let cache = Cache::new();
+    let create = event(
+        EventKind::GuildCreate,
+        &format!(r#"{{"id":"{GUILD}","unavailable":true}}"#),
+    );
+    let role_create = event(
+        EventKind::GuildRoleCreate,
+        &format!(r#"{{"guild_id":"{GUILD}","role":{}}}"#, role(7, 0)),
+    );
+    let role_delete = event(
+        EventKind::GuildRoleDelete,
+        &format!(r#"{{"guild_id":"{GUILD}","role_id":"7"}}"#),
+    );
+    let at = EventPosition::new;
+    assert!(cache.apply_at(&create, at(1, 1)).is_none());
+    let guild = cache.guild(guild_id()).unwrap();
+    assert_eq!(guild.applied(), Some(at(1, 1)));
+    cache.apply_at(&role_create, at(1, 2));
+    cache.apply_at(&role_delete, at(1, 3));
+    // Delivered again: skipped, so the deleted role does not come back.
+    cache.apply_at(&role_create, at(1, 2));
+    assert!(guild.structure().role(RoleId::new(7).unwrap()).is_none());
+    assert_eq!(guild.applied(), Some(at(1, 3)));
+    // A new session starts its sequence numbers again.
+    cache.apply_at(&role_create, at(2, 1));
+    assert!(guild.structure().role(RoleId::new(7).unwrap()).is_some());
+    assert_eq!(guild.applied(), Some(at(2, 1)));
+}
