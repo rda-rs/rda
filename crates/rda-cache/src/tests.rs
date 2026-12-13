@@ -338,7 +338,7 @@ fn the_bots_membership_gives_its_permissions_and_follows_member_updates() {
         Some(Permissions::all())
     );
 
-    // Other members are not cached yet.
+    // Other members are not cached by default.
     let other = update.replace(&BOT.to_string(), "5");
     cache.apply(&event(EventKind::GuildMemberUpdate, &other));
     assert!(
@@ -615,4 +615,131 @@ fn a_full_mailbox_refuses_commands() {
     assert!(matches!(refused, Err(SubmitError::MailboxFull(_))));
     assert!(refused.unwrap_err().to_string().contains("try later"));
     assert_eq!(cache.run_commands(0), COMMANDS_PER_RUN, "time-boxed");
+}
+
+fn user_json(id: u64) -> String {
+    format!(
+        r#"{{"id":"{id}","username":"u{id}","discriminator":"0","global_name":null,"avatar":null}}"#
+    )
+}
+
+fn member_add(guild: u64, user: u64, nick: &str) -> DispatchEvent {
+    event(
+        EventKind::GuildMemberAdd,
+        &format!(
+            r#"{{"guild_id":"{guild}","roles":[],"user":{},"nick":{nick},"avatar":null,"premium_since":null,"joined_at":"2026-01-02T03:04:05.678+00:00","pending":false,"deaf":false,"mute":false,"flags":0}}"#,
+            user_json(user)
+        ),
+    )
+}
+
+fn member_remove(guild: u64, user: u64) -> DispatchEvent {
+    event(
+        EventKind::GuildMemberRemove,
+        &format!(r#"{{"guild_id":"{guild}","user":{}}}"#, user_json(user)),
+    )
+}
+
+#[test]
+fn users_are_shared_by_guilds_and_leave_with_their_last_membership() {
+    let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::all()));
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    let other = 99u64 << 22;
+    for id in [GUILD, other] {
+        cache.apply(&event(
+            EventKind::GuildCreate,
+            &format!(r#"{{"id":"{id}","unavailable":true}}"#),
+        ));
+        cache.apply(&member_add(id, 5, "null"));
+    }
+    let five = UserId::new(5).unwrap();
+    assert_eq!(cache.user_count(), 1, "one user for two memberships");
+    assert_eq!(&*cache.user(five).unwrap().username, "u5");
+    let member = cache.guild(guild_id()).unwrap().member(five).unwrap();
+    assert_eq!(member.user().id, five);
+
+    cache.apply(&member_remove(GUILD, 5));
+    assert!(
+        cache.user(five).is_some(),
+        "still a member of the other guild"
+    );
+    // Leaving the other guild releases its members.
+    cache.apply(&event(
+        EventKind::GuildDelete,
+        &format!(r#"{{"id":"{other}"}}"#),
+    ));
+    assert!(cache.user(five).is_none());
+    assert_eq!(cache.user_count(), 0);
+}
+
+#[test]
+fn the_member_policy_decides_what_is_kept() {
+    let policy = MemberPolicy::own().or(MemberPolicy::filter(|member| member.nick.is_some()));
+    assert_eq!(format!("{policy:?}"), "MemberPolicy((own or filter))");
+    let cache = Cache::with_policy(CachePolicy::default().members(policy));
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(
+        EventKind::GuildCreate,
+        &format!(r#"{{"id":"{GUILD}","unavailable":true}}"#),
+    ));
+    let guild = cache.guild(guild_id()).unwrap();
+    cache.apply(&member_add(GUILD, 5, r#""nick""#));
+    cache.apply(&member_add(GUILD, 6, "null"));
+    assert!(guild.member(UserId::new(5).unwrap()).is_some());
+    assert!(guild.member(UserId::new(6).unwrap()).is_none());
+    assert!(
+        cache.user(UserId::new(6).unwrap()).is_none(),
+        "rejected users are not kept"
+    );
+
+    // An update that no longer matches removes the member.
+    let update = format!(
+        r#"{{"guild_id":"{GUILD}","roles":[],"user":{},"nick":null,"avatar":null,"premium_since":null,"pending":false,"deaf":false,"mute":false,"flags":0}}"#,
+        user_json(5)
+    );
+    cache.apply(&event(EventKind::GuildMemberUpdate, &update));
+    assert!(guild.member(UserId::new(5).unwrap()).is_none());
+    assert_eq!(cache.user_count(), 0);
+
+    // A chunk goes through the same policy.
+    let chunk = format!(
+        r#"{{"guild_id":"{GUILD}","chunk_index":0,"chunk_count":1,"members":[{},{}]}}"#,
+        member_json(7, r#""n""#),
+        member_json(8, "null")
+    );
+    cache.apply(&event(EventKind::GuildMembersChunk, &chunk));
+    assert!(guild.member(UserId::new(7).unwrap()).is_some());
+    assert!(guild.member(UserId::new(8).unwrap()).is_none());
+    assert!(!MemberPolicy::none().keeps_id(UserId::new(BOT).unwrap(), None, UserId::new(BOT)));
+}
+
+fn member_json(user: u64, nick: &str) -> String {
+    format!(
+        r#"{{"roles":[],"user":{},"nick":{nick},"avatar":null,"premium_since":null,"joined_at":"2026-01-02T03:04:05.678+00:00","pending":false,"deaf":false,"mute":false,"flags":0}}"#,
+        user_json(user)
+    )
+}
+
+#[test]
+fn concurrent_acquires_and_releases_leave_no_entry_behind() {
+    let users = user::Users::default();
+    let DispatchEvent::GuildMemberRemove(removed) = member_remove(GUILD, 5) else {
+        unreachable!()
+    };
+    let user = removed.user.clone();
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                for _ in 0..2_000 {
+                    let entry = user::acquire(&users, &user);
+                    user::release(&users, &entry);
+                }
+            });
+        }
+    });
+    assert_eq!(users.len(), 0);
+    let kept = user::acquire(&users, &user);
+    assert_eq!(users.len(), 1);
+    user::release(&users, &kept);
+    assert_eq!(users.len(), 0);
 }

@@ -9,9 +9,11 @@ use rda_model::gateway::{DispatchEvent, GuildCreate, Ready, ThreadListSync, Thre
 use rda_model::guild::{GuildChannel, GuildRole};
 use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
 use rda_model::str::Str;
+use rda_model::user::User;
 
 use crate::guild::{CachedChannel, GuildCache, GuildCacheState, GuildStructure, Threads};
 use crate::member::CachedMember;
+use crate::user::{self, UserEntry};
 use crate::{Cache, CacheEvent, EventPosition};
 
 impl Cache {
@@ -44,8 +46,8 @@ impl Cache {
                     self.with_guild(guild.id, |cache| {
                         cache.set_state(GuildCacheState::Unavailable);
                     });
-                } else {
-                    self.guilds.pin().remove(&guild.id);
+                } else if let Some(cache) = self.guilds.pin().remove(&guild.id) {
+                    self.release_members(cache);
                 }
             }
             DispatchEvent::ChannelCreate(channel) => {
@@ -134,25 +136,35 @@ impl Cache {
                     thread_members_update(cache, update, current_user);
                 });
             }
-            DispatchEvent::GuildMemberAdd(member) if self.is_current_user(member.user.id) => {
-                self.with_guild(member.guild_id, |cache| {
-                    let member = Arc::new(CachedMember::from_add(member));
-                    cache.members.write().insert(member.user_id, member);
+            DispatchEvent::GuildMemberAdd(member) => self.with_guild(member.guild_id, |cache| {
+                let owner = cache.structure().owner_id;
+                let admitted = self.admit(&member.user, owner, |user| {
+                    CachedMember::from_add(member, user)
                 });
-            }
-            DispatchEvent::GuildMemberUpdate(update) if self.is_current_user(update.user.id) => {
-                self.with_guild(update.guild_id, |cache| {
-                    let mut members = cache.members.write();
-                    let old = members.get(&update.user.id).cloned();
-                    let member = CachedMember::from_update(update, old.as_deref());
-                    members.insert(member.user_id, Arc::new(member));
+                self.store_member(cache, member.user.id, admitted);
+            }),
+            DispatchEvent::GuildMemberUpdate(update) => self.with_guild(update.guild_id, |cache| {
+                let owner = cache.structure().owner_id;
+                let old = cache.member(update.user.id);
+                let admitted = self.admit(&update.user, owner, |user| {
+                    CachedMember::from_update(update, old.as_deref(), user)
                 });
-            }
-            DispatchEvent::GuildMemberRemove(member) => {
-                self.with_guild(member.guild_id, |cache| {
-                    cache.members.write().remove(&member.user.id);
-                });
-            }
+                self.store_member(cache, update.user.id, admitted);
+            }),
+            DispatchEvent::GuildMemberRemove(member) => self.with_guild(member.guild_id, |cache| {
+                self.store_member(cache, member.user.id, None);
+            }),
+            DispatchEvent::GuildMembersChunk(chunk) => self.with_guild(chunk.guild_id, |cache| {
+                let owner = cache.structure().owner_id;
+                for member in &chunk.members {
+                    let admitted = self.admit(&member.user, owner, |user| {
+                        CachedMember::from_member(member, user)
+                    });
+                    if admitted.is_some() {
+                        self.store_member(cache, member.user.id, admitted);
+                    }
+                }
+            }),
             _ => {}
         }
         None
@@ -201,8 +213,10 @@ impl Cache {
         for (id, cache) in guilds.iter() {
             if listed.contains(id) {
                 cache.set_state(GuildCacheState::Stale);
-            } else if shard.is_none_or(|(number, total)| shard_of(*id, total) == number) {
-                guilds.remove(id);
+            } else if shard.is_none_or(|(number, total)| shard_of(*id, total) == number)
+                && let Some(cache) = guilds.remove(id)
+            {
+                self.release_members(cache);
             }
         }
         for id in listed {
@@ -249,12 +263,15 @@ impl Cache {
                         .map(|thread| (thread.id, Arc::new(thread.clone())))
                         .collect(),
                 };
-                let current_user = self.current_user_id();
                 let members = guild
                     .members
                     .iter()
-                    .filter(|member| Some(member.user.id) == current_user)
-                    .map(|member| (member.user.id, Arc::new(CachedMember::from_member(member))))
+                    .filter_map(|member| {
+                        self.admit(&member.user, Some(guild.owner_id), |user| {
+                            CachedMember::from_member(member, user)
+                        })
+                    })
+                    .map(|member| (member.user_id, Arc::new(member)))
                     .collect();
 
                 let guilds = self.guilds.pin();
@@ -271,7 +288,10 @@ impl Cache {
                     ),
                 };
                 *cache.threads.write() = threads;
-                *cache.members.write() = members;
+                let old = std::mem::replace(&mut *cache.members.write(), members);
+                for member in old.values() {
+                    user::release(&self.users, &member.user);
+                }
                 cache.set_state(GuildCacheState::Ready);
             }
             GuildCreate::Unavailable(guild) => {
@@ -293,14 +313,56 @@ impl Cache {
         }
     }
 
+    /// The member `build` makes, if the member policy keeps it, holding a
+    /// reference to its user in the global map.
+    fn admit(
+        &self,
+        user: &User,
+        owner: Option<UserId>,
+        build: impl FnOnce(Arc<UserEntry>) -> CachedMember,
+    ) -> Option<CachedMember> {
+        let policy = &self.policy.members;
+        let me = self.current_user_id();
+        if policy.needs_member() {
+            // The filter is user code: it runs on a detached copy, outside
+            // every lock.
+            let mut member = build(UserEntry::detached(user));
+            if !policy.keeps(&member, owner, me) {
+                return None;
+            }
+            member.user = user::acquire(&self.users, user);
+            Some(member)
+        } else if policy.keeps_id(user.id, owner, me) {
+            Some(build(user::acquire(&self.users, user)))
+        } else {
+            None
+        }
+    }
+
+    /// Stores `member` as guild member `user_id`, or removes that member
+    /// when `member` is `None`, releasing the user of the one replaced.
+    fn store_member(&self, cache: &GuildCache, user_id: UserId, member: Option<CachedMember>) {
+        let old = match member {
+            Some(member) => cache.members.write().insert(user_id, Arc::new(member)),
+            None => cache.members.write().remove(&user_id),
+        };
+        if let Some(old) = old {
+            user::release(&self.users, &old.user);
+        }
+    }
+
+    /// Releases the users of a guild leaving the cache.
+    fn release_members(&self, cache: &GuildCache) {
+        let members = std::mem::take(&mut *cache.members.write());
+        for member in members.values() {
+            user::release(&self.users, &member.user);
+        }
+    }
+
     fn with_guild(&self, id: GuildId, change: impl FnOnce(&GuildCache)) {
         if let Some(cache) = self.guilds.pin().get(&id) {
             change(cache);
         }
-    }
-
-    fn is_current_user(&self, user: UserId) -> bool {
-        self.current_user_id() == Some(user)
     }
 }
 

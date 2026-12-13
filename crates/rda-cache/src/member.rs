@@ -1,5 +1,7 @@
 //! Cached guild members.
 
+use std::sync::Arc;
+
 use rda_model::gateway::{GuildMemberAdd, GuildMemberUpdate};
 use rda_model::guild::GuildMember;
 use rda_model::id::{RoleId, UserId};
@@ -7,13 +9,17 @@ use rda_model::image_hash::ImageHash;
 use rda_model::permissions::MemberView;
 use rda_model::str::Str;
 use rda_model::timestamp::Timestamp;
+use rda_model::user::User;
 
-/// A cached guild member: the member's guild-specific data, without the
-/// user object (users are kept once for all guilds).
+use crate::user::UserEntry;
+
+/// A cached guild member: the member's guild-specific data, plus a shared
+/// handle to its user (users are kept once for all guilds, so an update to
+/// a user shows in every membership).
 ///
-/// For now the cache keeps only the bot's own membership in each guild,
-/// which is what permission checks for the bot need.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Which members are cached is decided by the
+/// [`MemberPolicy`](crate::MemberPolicy); by default only the bot's own.
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct CachedMember {
     /// The member's user ID.
@@ -40,9 +46,15 @@ pub struct CachedMember {
     pub mute: bool,
     /// The member's flags, as Discord's raw bit field.
     pub flags: i64,
+    pub(crate) user: Arc<UserEntry>,
 }
 
 impl CachedMember {
+    /// The member's user, as last seen in any guild.
+    pub fn user(&self) -> Arc<User> {
+        self.user.user()
+    }
+
     /// The member as the permission computation sees it. Voice state is not
     /// cached yet, so a member in a voice channel it cannot otherwise see
     /// gets that channel's permissions only from its roles.
@@ -51,7 +63,7 @@ impl CachedMember {
             .timed_out_until(self.communication_disabled_until)
     }
 
-    pub(crate) fn from_member(member: &GuildMember) -> Self {
+    pub(crate) fn from_member(member: &GuildMember, user: Arc<UserEntry>) -> Self {
         Self {
             user_id: member.user.id,
             nick: member.nick.clone(),
@@ -64,10 +76,11 @@ impl CachedMember {
             deaf: member.deaf,
             mute: member.mute,
             flags: member.flags,
+            user,
         }
     }
 
-    pub(crate) fn from_add(member: &GuildMemberAdd) -> Self {
+    pub(crate) fn from_add(member: &GuildMemberAdd, user: Arc<UserEntry>) -> Self {
         Self {
             user_id: member.user.id,
             nick: member.nick.clone(),
@@ -80,12 +93,17 @@ impl CachedMember {
             deaf: member.deaf,
             mute: member.mute,
             flags: member.flags,
+            user,
         }
     }
 
     /// The member after `update`. `joined_at` is kept from `old` when the
     /// update leaves it out.
-    pub(crate) fn from_update(update: &GuildMemberUpdate, old: Option<&Self>) -> Self {
+    pub(crate) fn from_update(
+        update: &GuildMemberUpdate,
+        old: Option<&Self>,
+        user: Arc<UserEntry>,
+    ) -> Self {
         Self {
             user_id: update.user.id,
             nick: update.nick.clone(),
@@ -100,6 +118,7 @@ impl CachedMember {
             deaf: update.deaf,
             mute: update.mute,
             flags: update.flags,
+            user,
         }
     }
 }

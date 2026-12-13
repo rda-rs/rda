@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-cache`: `CachePolicy` and `MemberPolicy` (`own`, `owner`, `all`,
+  `none`, `filter`, combined with `or`/`and`; the default keeps only the
+  bot's own membership), `Cache::with_policy`. Members from GUILD_CREATE,
+  member events and member chunks are kept as the policy says; a member
+  that stops matching is removed. Users are kept once for all guilds and
+  leave the cache with their last cached membership (`Cache::user`,
+  `Cache::user_count`, `CachedMember::user`).
+
 - `rda-cache`: cache commands. `Cache::submit` queues a
   `CacheCommand::FillIfAbsent` (a channel, role or thread fetched over
   REST) for the processing task of the guild's shard, and

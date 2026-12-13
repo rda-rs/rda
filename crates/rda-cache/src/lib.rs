@@ -3,7 +3,8 @@
 //! This crate is part of RDA and is in early development. So far the
 //! [`Cache`] keeps guilds with their state, metadata, roles, channels
 //! (including channels Discord obfuscates because the bot cannot see them),
-//! active threads, and the bot's own membership, updated from gateway events
+//! active threads, members (as the [`MemberPolicy`] selects; by default only
+//! the bot's own) with their users kept once for all guilds, updated from gateway events
 //! with [`Cache::apply`]. It computes permissions from that data.
 //!
 //! # Reading and writing
@@ -36,6 +37,8 @@ mod command;
 mod event;
 mod guild;
 mod member;
+mod policy;
+mod user;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -52,6 +55,7 @@ pub use self::guild::{
     CachedChannel, GuildCache, GuildCacheState, GuildStructure, ObfuscatedChannel,
 };
 pub use self::member::CachedMember;
+pub use self::policy::{CachePolicy, MemberPolicy};
 
 /// The in-memory cache. See the [crate docs](crate).
 #[derive(Default)]
@@ -63,6 +67,9 @@ pub struct Cache {
     shard_total: AtomicU64,
     /// One command mailbox per shard.
     mailboxes: papaya::HashMap<u64, Arc<command::Mailbox>>,
+    /// Users of cached members, shared by all guilds.
+    users: user::Users,
+    policy: CachePolicy,
 }
 
 impl std::fmt::Debug for Cache {
@@ -75,9 +82,28 @@ impl std::fmt::Debug for Cache {
 }
 
 impl Cache {
-    /// An empty cache.
+    /// An empty cache with the default [`CachePolicy`].
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// An empty cache that keeps what `policy` says.
+    pub fn with_policy(policy: CachePolicy) -> Self {
+        Self {
+            policy,
+            ..Self::default()
+        }
+    }
+
+    /// User `id`, if a cached member uses it. A user stays cached while at
+    /// least one of its memberships is.
+    pub fn user(&self, id: UserId) -> Option<Arc<rda_model::user::User>> {
+        self.users.pin().get(&id).map(|entry| entry.user())
+    }
+
+    /// How many users the cache holds.
+    pub fn user_count(&self) -> usize {
+        self.users.len()
     }
 
     /// Guild `id`, if the cache knows it (in any state).
