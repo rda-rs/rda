@@ -86,7 +86,8 @@ fn check_layers() -> Result<Vec<String>, String> {
 fn publish_check() -> Result<Vec<String>, String> {
     let metadata = workspace_metadata(&cargo())?;
     let manifests = publish::parse_metadata(&metadata)?;
-    let violations = publish::check(&manifests);
+    let mut violations = publish::check(&manifests);
+    violations.extend(license_file_violations(&metadata, &manifests)?);
     if violations.is_empty() {
         let order = publish::publish_order(&manifests)?;
         let version = manifests
@@ -102,6 +103,49 @@ fn publish_check() -> Result<Vec<String>, String> {
         }
     }
     Ok(violations)
+}
+
+/// Reads the license and notice files of the workspace root and of every
+/// publishable crate, and checks them with [`publish::check_files`].
+fn license_file_violations(
+    metadata: &serde_json::Value,
+    manifests: &[publish::Manifest],
+) -> Result<Vec<String>, String> {
+    let root = std::path::PathBuf::from(
+        metadata["workspace_root"]
+            .as_str()
+            .ok_or("`workspace_root` is missing")?,
+    );
+    let read_files = |dir: &std::path::Path| {
+        publish::LICENSE_FILES
+            .into_iter()
+            .chain([publish::NOTICE_FILE])
+            .filter_map(|file| {
+                let text = std::fs::read_to_string(dir.join(file)).ok()?;
+                Some((file.to_owned(), text))
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let mut crates = Vec::new();
+    for manifest in manifests.iter().filter(|m| m.package.publishable) {
+        let name = &manifest.package.name;
+        let manifest_path = metadata["packages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|p| p["name"].as_str() == Some(name))
+            .and_then(|p| p["manifest_path"].as_str())
+            .ok_or_else(|| format!("no manifest path for `{name}`"))?;
+        let dir = std::path::Path::new(manifest_path)
+            .parent()
+            .ok_or_else(|| format!("bad manifest path for `{name}`"))?;
+        crates.push(publish::CrateFiles {
+            name: name.clone(),
+            has_generated_code: dir.join("src").join("generated").is_dir(),
+            files: read_files(dir),
+        });
+    }
+    Ok(publish::check_files(&read_files(&root), &crates))
 }
 
 /// Prints the outcome of a check and turns it into the process exit code.

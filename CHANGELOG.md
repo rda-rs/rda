@@ -16,6 +16,9 @@ All crates in the workspace share one version and one changelog.
   template. Community documents now live in `.github/`.
 - `THIRD-PARTY-NOTICES.md` in the crates with generated code, carrying the
   MIT notice of Discord's OpenAPI specification they are derived from.
+- `cargo xtask publish-check` also verifies that every published crate ships
+  the license files (and the notice, for generated code) identical to the
+  workspace root.
 
 - Release tooling: `cargo xtask publish-check` verifies offline that the
   published crates are ready for crates.io (metadata, lockstep pins,

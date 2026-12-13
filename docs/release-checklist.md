@@ -23,8 +23,11 @@ depends on). For 0.1.0 that is:
 10. `rda-test`
 
 A crate joins this list in the release that gives it real content: remove its
-`publish = false`, add the package metadata (`cargo xtask publish-check` says
-what is missing) and add it to `release-plz.toml` with `version_group = "rda"`.
+`publish = false`, add the package metadata, copy `LICENSE-MIT` and
+`LICENSE-APACHE` from the workspace root into its directory (and
+`THIRD-PARTY-NOTICES.md` if it has generated code), and add it to
+`release-plz.toml` with `version_group = "rda"`. `cargo xtask publish-check`
+reports anything that is missing.
 
 ## One-time setup (before the first release)
 

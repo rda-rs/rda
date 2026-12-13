@@ -22,6 +22,11 @@
 //! 5. **One version.** All publishable crates share one version.
 //! 6. **Internal tools stay internal.** No package listed in
 //!    [`layers::INTERNAL`] is publishable.
+//! 7. **License files.** `cargo publish` packages only a crate's own directory,
+//!    so every publishable crate carries copies of the root [`LICENSE_FILES`],
+//!    identical to the root ones. A crate with generated code (a
+//!    `src/generated` directory, derived from Discord's MIT-licensed OpenAPI
+//!    specification) also carries an identical copy of [`NOTICE_FILE`].
 //!
 //! On success the task prints the publish order: every crate after the crates it
 //! depends on.
@@ -37,6 +42,49 @@ pub(crate) const LICENSE: &str = "MIT OR Apache-2.0";
 
 /// The repository every published crate links to.
 pub(crate) const REPOSITORY: &str = "https://github.com/rda-rs/rda";
+
+/// The license texts every published crate ships (rule 7).
+pub(crate) const LICENSE_FILES: [&str; 2] = ["LICENSE-MIT", "LICENSE-APACHE"];
+
+/// The third-party notice that crates with generated code ship (rule 7).
+pub(crate) const NOTICE_FILE: &str = "THIRD-PARTY-NOTICES.md";
+
+/// The license and notice files of one publishable crate, as read from its
+/// directory (rule 7).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CrateFiles {
+    /// The crate name.
+    pub(crate) name: String,
+    /// Whether the crate has a `src/generated` directory.
+    pub(crate) has_generated_code: bool,
+    /// The content of each file of [`LICENSE_FILES`] and [`NOTICE_FILE`] found in
+    /// the crate directory, by file name; a missing file has no entry.
+    pub(crate) files: BTreeMap<String, String>,
+}
+
+/// Checks rule 7: compares each crate's license and notice files with the
+/// workspace root's copies in `root` (file name to content), and returns one
+/// message per missing or differing file.
+pub(crate) fn check_files(root: &BTreeMap<String, String>, crates: &[CrateFiles]) -> Vec<String> {
+    let mut violations = Vec::new();
+    for krate in crates {
+        let notice = krate.has_generated_code.then_some(NOTICE_FILE);
+        for file in LICENSE_FILES.into_iter().chain(notice) {
+            match (krate.files.get(file), root.get(file)) {
+                (None, _) => violations.push(format!(
+                    "`{}` is missing `{file}`; copy it from the workspace root",
+                    krate.name
+                )),
+                (Some(copy), Some(original)) if copy != original => violations.push(format!(
+                    "`{}`: `{file}` differs from the workspace root copy; copy it again",
+                    krate.name
+                )),
+                _ => {}
+            }
+        }
+    }
+    violations
+}
 
 /// The most keywords and categories crates.io accepts per crate.
 const MAX_LIST: usize = 5;
@@ -572,6 +620,66 @@ mod tests {
     fn publishable_internal_tool_is_reported() {
         let violations = check(&[manifest("xtask", "0.1.0", true, &[])]);
         assert!(violations[0].contains("internal tool"), "{violations:?}");
+    }
+
+    fn files(name: &str, generated: bool, present: &[(&str, &str)]) -> CrateFiles {
+        CrateFiles {
+            name: name.to_owned(),
+            has_generated_code: generated,
+            files: present
+                .iter()
+                .map(|(file, text)| ((*file).to_owned(), (*text).to_owned()))
+                .collect(),
+        }
+    }
+
+    fn root_files() -> BTreeMap<String, String> {
+        [
+            ("LICENSE-MIT", "mit"),
+            ("LICENSE-APACHE", "apache"),
+            (NOTICE_FILE, "notice"),
+        ]
+        .into_iter()
+        .map(|(file, text)| (file.to_owned(), text.to_owned()))
+        .collect()
+    }
+
+    #[test]
+    fn complete_license_files_pass() {
+        let crates = [
+            files(
+                "rda-a",
+                false,
+                &[("LICENSE-MIT", "mit"), ("LICENSE-APACHE", "apache")],
+            ),
+            files(
+                "rda-b",
+                true,
+                &[
+                    ("LICENSE-MIT", "mit"),
+                    ("LICENSE-APACHE", "apache"),
+                    (NOTICE_FILE, "notice"),
+                ],
+            ),
+        ];
+        assert!(check_files(&root_files(), &crates).is_empty());
+    }
+
+    #[test]
+    fn missing_or_stale_license_files_are_reported() {
+        let crates = [
+            files("rda-a", false, &[("LICENSE-MIT", "old mit")]),
+            files(
+                "rda-b",
+                true,
+                &[("LICENSE-MIT", "mit"), ("LICENSE-APACHE", "apache")],
+            ),
+        ];
+        let violations = check_files(&root_files(), &crates);
+        assert_eq!(violations.len(), 3, "{violations:?}");
+        assert!(violations[0].contains("`rda-a`: `LICENSE-MIT` differs"));
+        assert!(violations[1].contains("`rda-a` is missing `LICENSE-APACHE`"));
+        assert!(violations[2].contains("`rda-b` is missing `THIRD-PARTY-NOTICES.md`"));
     }
 
     #[test]
