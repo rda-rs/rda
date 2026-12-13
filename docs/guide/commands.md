@@ -446,6 +446,20 @@ file, touch the source file that calls `i18n!`. To read the folder at
 start-up instead, use `Locales::from_dir("locales", "en-US")?` with
 `ctx.t_key`.
 
+### RDA's own texts
+
+RDA answers some interactions itself: a cooldown, a missing permission,
+"Something went wrong". Each of these texts has a key starting with
+`rda-` (the full list is in the `rda::interaction::messages` docs). Put
+the key in a locale's `.ftl` file and users with that language see your
+text; everyone else sees the built-in English.
+
+```ftl
+# locales/de/rda.ftl
+rda-missing-bot-permissions = Mir fehlt hier die Berechtigung { $permissions }.
+rda-something-went-wrong = Etwas ist schiefgelaufen (Referenz { $reference }).
+```
+
 ### Checking translations in CI
 
 The compiler only checks the default locale. `rda i18n check` (from the

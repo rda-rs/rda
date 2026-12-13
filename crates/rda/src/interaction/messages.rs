@@ -1,0 +1,138 @@
+//! The texts RDA itself shows users, and how to translate them.
+//!
+//! When the framework refuses an interaction or a handler fails, RDA
+//! answers the user with a short text: a cooldown, a missing permission,
+//! a generic "something went wrong". Each text has a Fluent message key
+//! starting with `rda-`. Define a key in your translation files (see
+//! [`ClientBuilder::locales`](crate::client::ClientBuilder::locales),
+//! feature `i18n`) and RDA shows your text in the user's language;
+//! without it, the built-in English text is shown.
+//!
+//! | Key | Variables | Built-in English |
+//! |---|---|---|
+//! | `rda-cooldown` | `$seconds`, `$minutes` (rounded up) | Slow down! You can use this again in 5 seconds. |
+//! | `rda-missing-user-permissions` | `$permissions` (names), `$count` | You need the Ban Members permission to use this command. |
+//! | `rda-missing-bot-permissions` | `$permissions` (names), `$count` | I need the Manage Roles permission here to do that. |
+//! | `rda-something-went-wrong` | `$reference` | Something went wrong (ref `1a2b3c`). |
+//! | `rda-not-available` | | This isn't available right now. |
+//! | `rda-temporarily-unavailable` | | This is temporarily unavailable. Please try again later. |
+//!
+//! A user error's text is shown after `❌ `, which is not part of the
+//! translation. Permission names stay in English: they are the names
+//! Discord's English client shows.
+//!
+//! ```ftl
+//! # locales/de/rda.ftl
+//! rda-cooldown = { $seconds ->
+//!     [one] Langsam! Du kannst das in einer Sekunde wieder benutzen.
+//!    *[other] Langsam! Du kannst das in { $seconds } Sekunden wieder benutzen.
+//! }
+//! ```
+//!
+//! The [`i18n!`](crate::i18n!) macro generates no structs for `rda-` keys,
+//! and `rda i18n check` does not report them as unknown when only some
+//! locales define them.
+
+use rda_model::raw::RawValue;
+
+use super::ctx::States;
+
+/// The key of the cooldown text.
+pub const COOLDOWN: &str = "rda-cooldown";
+/// The key of the text for a user lacking a command's `user_permissions`.
+pub const MISSING_USER_PERMISSIONS: &str = "rda-missing-user-permissions";
+/// The key of the text for the bot lacking a command's `bot_permissions`.
+pub const MISSING_BOT_PERMISSIONS: &str = "rda-missing-bot-permissions";
+/// The key of the generic text for an internal error.
+pub const SOMETHING_WENT_WRONG: &str = "rda-something-went-wrong";
+/// The key of the text for an interaction no handler is registered for.
+pub const NOT_AVAILABLE: &str = "rda-not-available";
+/// The key of the text for a handler switched off after repeated panics.
+pub const TEMPORARILY_UNAVAILABLE: &str = "rda-temporarily-unavailable";
+
+/// A value for a variable of a framework text.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Value {
+    Text(String),
+    Number(u64),
+}
+
+/// A framework text: its key and variables, translated when shown.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Text {
+    pub(crate) key: &'static str,
+    pub(crate) args: Vec<(&'static str, Value)>,
+}
+
+/// Picks the text to show one interaction's user: the translation of a
+/// framework text in the user's language when the client's translations
+/// have it, otherwise the built-in English. Cheap to clone.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Translator {
+    #[cfg(feature = "i18n")]
+    locales: Option<std::sync::Arc<crate::i18n::Locales>>,
+    #[cfg(feature = "i18n")]
+    locale: Option<String>,
+}
+
+impl Translator {
+    /// The translator for an interaction with `payload`, using the
+    /// translations in `states` (absent without `ClientBuilder::locales`).
+    pub(crate) fn new(states: &States, payload: &RawValue) -> Self {
+        #[cfg(feature = "i18n")]
+        {
+            Self {
+                locales: states
+                    .get::<crate::i18n::Locales>()
+                    .ok()
+                    .map(super::ctx::State::into_inner),
+                locale: payload
+                    .get("locale")
+                    .and_then(RawValue::as_str)
+                    .map(str::to_owned),
+            }
+        }
+        #[cfg(not(feature = "i18n"))]
+        {
+            let _ = (states, payload);
+            Self::default()
+        }
+    }
+
+    /// The translation of `text`, or `english` when there is none.
+    pub(crate) fn show(&self, text: &Text, english: impl FnOnce() -> String) -> String {
+        #[cfg(feature = "i18n")]
+        if let Some(locales) = &self.locales {
+            let args: Vec<_> = text
+                .args
+                .iter()
+                .map(|(name, value)| {
+                    let value = match value {
+                        Value::Text(text) => crate::i18n::Arg::from(text.as_str()),
+                        // Counts stay far below 2^53; as f64 they are exact.
+                        #[allow(clippy::cast_precision_loss)]
+                        Value::Number(number) => crate::i18n::Arg::Number(*number as f64),
+                    };
+                    (*name, value)
+                })
+                .collect();
+            if let Some(translated) = locales.find(self.locale.as_deref(), text.key, &args) {
+                return translated;
+            }
+        }
+        #[cfg(not(feature = "i18n"))]
+        let _ = text;
+        english()
+    }
+
+    /// The translation of the text `key` without variables, or `english`.
+    pub(crate) fn show_key(&self, key: &'static str, english: &str) -> String {
+        self.show(
+            &Text {
+                key,
+                args: Vec::new(),
+            },
+            || english.to_owned(),
+        )
+    }
+}

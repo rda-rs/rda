@@ -334,7 +334,8 @@ pub use rda_macros::group;
 /// ```
 ///
 /// The fields of a message are the variables any locale uses for it.
-/// Keys starting with `cmd-` are command translations and get no struct.
+/// Keys starting with `cmd-` (command translations) or `rda-` (RDA's own
+/// texts, see [`interaction::messages`]) get no struct.
 ///
 /// Compile errors: a folder not named after a Discord locale, no folder
 /// for the default locale, a key translated in some locale but missing

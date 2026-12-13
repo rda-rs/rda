@@ -14,6 +14,7 @@
 //! interactions are answered with "temporarily unavailable" meanwhile, so a
 //! crashing handler cannot turn every use into a silent failure.
 
+use super::messages::{self, Text, Translator, Value};
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::future::Future;
@@ -65,6 +66,7 @@ pub struct ErrorCtx {
     error: Error,
     core: InteractionCore,
     responder: Responder,
+    translator: Translator,
 }
 
 impl ErrorCtx {
@@ -86,7 +88,7 @@ impl ErrorCtx {
 
     /// Answers with the default presentation ([`present_error`]).
     pub async fn reply_default(&self) {
-        present_error(&self.responder, &self.error).await;
+        present(&self.responder, &self.error, &self.translator).await;
     }
 
     /// Hands the error on: return this from the error handler to have the
@@ -124,7 +126,16 @@ where
 /// [`Error::reference`]. The responder picks the request (initial
 /// response, placeholder edit or followup); nothing is sent for an expired
 /// interaction or an autocomplete request.
+///
+/// The texts are the built-in English ones. Inside a client with
+/// translations, the default presentation (and [`ErrorCtx::reply_default`])
+/// uses the user's language instead; see
+/// [`messages`](super::messages).
 pub async fn present_error(responder: &Responder, error: &Error) {
+    present(responder, error, &Translator::default()).await;
+}
+
+async fn present(responder: &Responder, error: &Error, translator: &Translator) {
     if matches!(
         error.kind(),
         ErrorKind::InteractionExpired | ErrorKind::TimedOut
@@ -134,9 +145,18 @@ pub async fn present_error(responder: &Responder, error: &Error) {
     ) {
         return;
     }
-    let text = match error.user_message() {
+    let text = match error.user_message_in(translator) {
         Some(message) => format!("❌ {message}"),
-        None => format!("Something went wrong (ref `{}`).", error.reference()),
+        None => {
+            let reference = error.reference();
+            let text = Text {
+                key: messages::SOMETHING_WENT_WRONG,
+                args: vec![("reference", Value::Text(reference.clone()))],
+            };
+            translator.show(&text, || {
+                format!("Something went wrong (ref `{reference}`).")
+            })
+        }
     };
     let _ = responder
         .reply(Reply::new().content(text).ephemeral())
@@ -475,10 +495,13 @@ impl InteractionHandler for Router {
         let on_error = self.on_error.clone();
         let commands = self.middlewares.chain::<point::Command>();
         let components = self.middlewares.chain::<point::Component>();
+        let translator = Translator::new(&interaction.states, &interaction.payload);
         Box::pin(async move {
             let responder = interaction.responder.clone();
             let Some(route) = route else {
-                let unknown = Reply::new().content(UNKNOWN).ephemeral();
+                let unknown = Reply::new()
+                    .content(translator.show_key(messages::NOT_AVAILABLE, UNKNOWN))
+                    .ephemeral();
                 if interaction.core.kind != InteractionType::ApplicationCommandAutocomplete {
                     let _ = responder.reply(unknown).await;
                 }
@@ -487,7 +510,13 @@ impl InteractionHandler for Router {
             let breaker = || route.breaker.lock().unwrap_or_else(PoisonError::into_inner);
             if breaker().is_open(clock.mono()) {
                 let _ = responder
-                    .reply(Reply::new().content(UNAVAILABLE).ephemeral())
+                    .reply(
+                        Reply::new()
+                            .content(
+                                translator.show_key(messages::TEMPORARILY_UNAVAILABLE, UNAVAILABLE),
+                            )
+                            .ephemeral(),
+                    )
                     .await;
                 return;
             }
@@ -516,13 +545,14 @@ impl InteractionHandler for Router {
                                 error,
                                 core,
                                 responder: responder.clone(),
+                                translator: translator.clone(),
                             };
                             on_error.call(ctx).await
                         }
                         None => Err(error),
                     };
                     if let Err(error) = handled {
-                        present_error(&responder, &error).await;
+                        present(&responder, &error, &translator).await;
                     }
                 }
             }

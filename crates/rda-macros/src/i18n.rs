@@ -20,8 +20,10 @@ const DISCORD_LOCALES: [&str; 32] = [
     "zh-CN", "ja", "zh-TW", "ko",
 ];
 
-/// Keys reserved for command translations; they get no struct.
-const COMMAND_PREFIX: &str = "cmd-";
+/// Prefixes of keys that get no struct: command translations (`cmd-`),
+/// read by the command localization, and RDA's own texts (`rda-`), read
+/// by the framework.
+const RESERVED_PREFIXES: [&str; 2] = ["cmd-", "rda-"];
 
 struct Input {
     dir: LitStr,
@@ -281,7 +283,11 @@ fn analyze(locales: &[LocaleFiles], default: &str) -> Result<Vec<Message>, Strin
                 .files
                 .iter()
                 .flat_map(|(_, source)| scan(source))
-                .filter(|message| !message.key.starts_with(COMMAND_PREFIX))
+                .filter(|message| {
+                    !RESERVED_PREFIXES
+                        .iter()
+                        .any(|prefix| message.key.starts_with(prefix))
+                })
                 .collect();
             (locale.locale.as_str(), messages)
         })

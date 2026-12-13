@@ -179,6 +179,18 @@ impl Locales {
     /// direction marks, so a right-to-left username cannot reorder the
     /// sentence.
     pub fn message(&self, locale: Option<&str>, key: &str, args: &[(&str, Arg<'_>)]) -> String {
+        self.find(locale, key, args)
+            .unwrap_or_else(|| key.to_owned())
+    }
+
+    /// [`message`](Self::message) without the last fallback: `None` when
+    /// no locale in the chain has `key`.
+    pub(crate) fn find(
+        &self,
+        locale: Option<&str>,
+        key: &str,
+        args: &[(&str, Arg<'_>)],
+    ) -> Option<String> {
         let mut fluent = FluentArgs::new();
         for (name, value) in args {
             fluent.set(*name, value.to_fluent());
@@ -188,12 +200,9 @@ impl Locales {
             .into_iter()
             .chain(locale.and_then(related))
             .chain([self.default.as_str()]);
-        for candidate in chain {
-            if let Some(text) = self.format(candidate, key, args) {
-                return text;
-            }
-        }
-        key.to_owned()
+        chain
+            .into_iter()
+            .find_map(|candidate| self.format(candidate, key, args))
     }
 
     /// The typed `message` (see [`i18n!`](crate::i18n!)) in `locale`,

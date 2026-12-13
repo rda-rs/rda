@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- RDA's own texts (cooldown, missing permissions, the generic error, an
+  unknown or switched-off command) can be translated: with
+  `ClientBuilder::locales`, a locale that defines the text's `rda-` key
+  (listed in `rda::interaction::messages`) is used for users of that
+  language; otherwise the built-in English is shown. `i18n!` makes no
+  structs for `rda-` keys and `rda i18n check` does not report them as
+  unknown.
+
 - Tracing spans: every event handler runs in an `event.dispatch` span
   (`event`, `shard`) and every interaction handler in a `handler` span
   (`kind`, command `name`, `shard`, `guild`, `interaction`), so log lines

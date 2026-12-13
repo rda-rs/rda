@@ -13,6 +13,7 @@
 //! [`Error::kind`] tells finer cases apart (missing permissions, an expired
 //! interaction, a rate limit) for code that wants to react to them.
 
+use crate::interaction::messages::Value;
 use std::error::Error as StdError;
 use std::fmt;
 use std::time::Duration;
@@ -93,6 +94,9 @@ struct Inner {
     message: Option<String>,
     source: Option<Box<dyn StdError + Send + Sync>>,
     context: Vec<String>,
+    /// For a framework text, its translation key and variables; the
+    /// message is then the built-in English.
+    text: Option<crate::interaction::messages::Text>,
 }
 
 impl Error {
@@ -116,7 +120,13 @@ impl Error {
                 seconds.div_ceil(60)
             )
         };
-        Self::new(ErrorKind::Cooldown { remaining }, Some(message), None)
+        Self::new(ErrorKind::Cooldown { remaining }, Some(message), None).with_text(
+            crate::interaction::messages::COOLDOWN,
+            vec![
+                ("seconds", Value::Number(seconds)),
+                ("minutes", Value::Number(seconds.div_ceil(60))),
+            ],
+        )
     }
 
     /// The [`MissingPermissions`](ErrorKind::MissingPermissions) error for
@@ -153,6 +163,10 @@ impl Error {
             )),
             None,
         )
+        .with_text(
+            crate::interaction::messages::MISSING_USER_PERMISSIONS,
+            permission_args(missing),
+        )
     }
 
     /// The [`MissingPermissions`](ErrorKind::MissingPermissions) error for
@@ -172,6 +186,10 @@ impl Error {
                 missing.names()
             )),
             None,
+        )
+        .with_text(
+            crate::interaction::messages::MISSING_BOT_PERMISSIONS,
+            permission_args(missing),
         )
     }
 
@@ -203,8 +221,27 @@ impl Error {
                 message,
                 source,
                 context: Vec::new(),
+                text: None,
             }),
         }
+    }
+
+    fn with_text(mut self, key: &'static str, args: Vec<(&'static str, Value)>) -> Self {
+        self.inner.text = Some(crate::interaction::messages::Text { key, args });
+        self
+    }
+
+    /// The user message as `translator` shows it: translated for a
+    /// framework text the client's translations have.
+    pub(crate) fn user_message_in(
+        &self,
+        translator: &crate::interaction::messages::Translator,
+    ) -> Option<String> {
+        let message = self.user_message()?;
+        Some(match &self.inner.text {
+            Some(text) => translator.show(text, || message.to_owned()),
+            None => message.to_owned(),
+        })
     }
 
     /// Whether the error is meant for the user: [`Error::user`],
@@ -304,6 +341,16 @@ impl<E: StdError + Send + Sync + 'static> From<E> for Error {
 
 /// The kind of a converted error, read from the known error types.
 /// "permission" or "permissions", by how many names `missing` has.
+fn permission_args(missing: rda_model::permissions::Permissions) -> Vec<(&'static str, Value)> {
+    vec![
+        ("permissions", Value::Text(missing.names().to_string())),
+        (
+            "count",
+            Value::Number(u64::from(missing.bits().count_ones())),
+        ),
+    ]
+}
+
 fn permission_noun(missing: rda_model::permissions::Permissions) -> &'static str {
     if missing.bits().count_ones() == 1 {
         "permission"

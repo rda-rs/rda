@@ -18,10 +18,18 @@ pub(crate) const DISCORD_LOCALES: [&str; 32] = [
     "zh-CN", "ja", "zh-TW", "ko",
 ];
 
-/// Keys reserved for command translations (`cmd-roll-name`, ...). The
-/// default texts of commands are written in code, so these keys need not
-/// exist in the default locale.
-const COMMAND_PREFIX: &str = "cmd-";
+/// Prefixes of keys whose default text is written in code, so they need
+/// not exist in the default locale: command translations
+/// (`cmd-roll-name`, ...) and RDA's own texts (`rda-cooldown`, ...).
+const CODE_DEFAULT_PREFIXES: [&str; 2] = ["cmd-", "rda-"];
+
+/// Whether `key` has its default text in code; see
+/// [`CODE_DEFAULT_PREFIXES`].
+fn has_code_default(key: &str) -> bool {
+    CODE_DEFAULT_PREFIXES
+        .iter()
+        .any(|prefix| key.starts_with(prefix))
+}
 
 /// What to check.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -386,12 +394,12 @@ fn check_duplicates(locale: &Locale, findings: &mut Vec<Finding>) {
 /// variables, and missing translations.
 fn compare(reference: &Locale, locales: &[Locale], strict: bool, findings: &mut Vec<Finding>) {
     let default = reference.messages();
-    // Command keys need not be in the default locale, so a command key
-    // that any locale translates is expected in every translation.
+    // Command and RDA keys need not be in the default locale, so such a
+    // key that any locale translates is expected in every translation.
     let mut expected = default.clone();
     for locale in locales {
         for (key, place) in locale.messages() {
-            if key.starts_with(COMMAND_PREFIX) {
+            if has_code_default(key) {
                 expected.entry(key).or_insert(place);
             }
         }
@@ -412,7 +420,7 @@ fn compare(reference: &Locale, locales: &[Locale], strict: bool, findings: &mut 
                 ..finding(Severity::Error, code, tag)
             };
             let Some((_, known)) = default.get(key) else {
-                if !key.starts_with(COMMAND_PREFIX) {
+                if !has_code_default(key) {
                     findings.push(Finding {
                         message: format!(
                             "`{key}` is not in the default locale `{}`, so no code can use it; \
