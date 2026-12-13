@@ -194,6 +194,24 @@ impl Error {
 
 impl<E: StdError + Send + Sync + 'static> From<E> for Error {
     fn from(error: E) -> Self {
+        // A reply an outgoing middleware stopped carries the middleware's
+        // own error: give that back as is, so a user error stays one.
+        #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+        let error = {
+            use crate::interaction::ResponseError;
+            let mut slot = Some(error);
+            if let Some(response) =
+                (&mut slot as &mut dyn std::any::Any).downcast_mut::<Option<ResponseError>>()
+                && let Some(ResponseError::Rejected(inner)) =
+                    response.take_if(|error| matches!(error, ResponseError::Rejected(_)))
+            {
+                return *inner;
+            }
+            match slot {
+                Some(error) => error,
+                None => unreachable!("the slot is only emptied for a rejected response"),
+            }
+        };
         let kind = classify(&error);
         Self::new(kind, None, Some(Box::new(error)))
     }
@@ -231,6 +249,7 @@ fn classify(error: &(dyn StdError + 'static)) -> ErrorKind {
                 }
                 ResponseError::Invalid(_) => ErrorKind::InvalidMessage,
                 ResponseError::Http(error) => classify(error),
+                ResponseError::Rejected(error) => error.kind().clone(),
                 _ => ErrorKind::Internal,
             };
         }

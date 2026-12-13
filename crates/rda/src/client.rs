@@ -254,6 +254,25 @@ impl ClientBuilder {
         self
     }
 
+    /// Adds a middleware: code that runs around every event, command,
+    /// component click or outgoing reply, depending on its point. Make one
+    /// with [`middleware::event`](crate::middleware::event),
+    /// [`command`](crate::middleware::command),
+    /// [`component`](crate::middleware::component) or
+    /// [`outgoing`](crate::middleware::outgoing), or implement
+    /// [`Middleware`](crate::middleware::Middleware) for your own type.
+    ///
+    /// Middleware of one point run in the order they are added, the first
+    /// one outermost. A middleware that does not call `next.run(..)`
+    /// stops the call; see the [`middleware`](crate::middleware) module.
+    pub fn middleware<I: crate::middleware::Invocation>(
+        mut self,
+        middleware: impl crate::middleware::Middleware<I>,
+    ) -> Self {
+        self.router = self.router.middleware(middleware);
+        self
+    }
+
     /// Lets the bot's own messages reach
     /// [`MessageCreate`](crate::event::MessageCreate) handlers. Off by
     /// default, so a bot that answers messages cannot answer itself.
@@ -341,6 +360,7 @@ impl ClientBuilder {
                     router.states(),
                     self.on_event_error,
                     self.include_own_messages,
+                    router.middleware_chain(),
                 )),
                 router: Arc::new(router),
                 intents: self.intents | self.events.intents(),

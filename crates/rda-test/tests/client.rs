@@ -982,3 +982,90 @@ async fn message_helpers_pin_crosspost_clear_and_bulk_delete() {
         result.err().map(|error| error.to_string())
     );
 }
+
+#[tokio::test]
+async fn event_middleware_run_in_order_and_can_stop_an_event() {
+    use rda::event::{AnyEvent, EventCtx, MessageCreate};
+    use rda::middleware::{self, Next, point};
+    use rda_model::gateway::DispatchEvent;
+
+    fn text(event: &AnyEvent) -> String {
+        match &**event {
+            DispatchEvent::MessageCreate(message) => message.content.to_string(),
+            other => other.kind().name().to_owned(),
+        }
+    }
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let (first, second, errors) = (seen.clone(), seen.clone(), seen.clone());
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .middleware(middleware::event(
+            move |event: AnyEvent, ctx: EventCtx, next: Next<point::Event>| {
+                let _ = first.send(format!("first {}", text(&event)));
+                next.run((event, ctx))
+            },
+        ))
+        .middleware(middleware::event(
+            move |event: AnyEvent, ctx: EventCtx, next: Next<point::Event>| {
+                let second = second.clone();
+                async move {
+                    match text(&event).as_str() {
+                        "skip" => return Ok(()),
+                        "blocked" => return Err(rda::Error::internal("blocked")),
+                        other => {
+                            let _ = second.send(format!("second {other}"));
+                        }
+                    }
+                    next.run((event, ctx)).await
+                }
+            },
+        ))
+        .on(move |message: MessageCreate| {
+            let seen = seen.clone();
+            async move {
+                let _ = seen.send(format!("handler {}", message.content));
+                Ok(())
+            }
+        })
+        .on_event_error(move |_error, name| {
+            let _ = errors.send(format!("error in {name}"));
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    for (id, content) in [
+        (100, "hello"),
+        (101, "skip"),
+        (102, "blocked"),
+        (103, "again"),
+    ] {
+        connection
+            .dispatch("MESSAGE_CREATE", &message(id, 40, content))
+            .await
+            .unwrap();
+    }
+    let mut next = async || timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+    // READY has no handler, so no middleware ran for it; the messages of
+    // one channel are handled in order.
+    for expected in [
+        "first hello",
+        "second hello",
+        "handler hello",
+        "first skip",
+        "first blocked",
+        "error in MESSAGE_CREATE",
+        "first again",
+        "second again",
+        "handler again",
+    ] {
+        assert_eq!(next().await, expected);
+    }
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}
