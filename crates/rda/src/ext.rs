@@ -855,6 +855,11 @@ pub trait GuildIdExt {
     /// ```
     fn ban(self, via: &impl AsHttp, user: UserId) -> Ban;
 
+    /// Lifts `user`'s ban, so they can join again with an invite. Needs
+    /// the Ban Members permission. Set an audit log reason on the returned
+    /// [`Moderation`], then await it.
+    fn unban(self, via: &impl AsHttp, user: UserId) -> Moderation;
+
     /// Kicks member `user` from the guild; they can join again with an
     /// invite. Needs the Kick Members permission and a highest role above
     /// theirs. Set an audit log reason on the returned [`Moderation`],
@@ -895,6 +900,10 @@ impl GuildIdExt for GuildId {
             delete_messages: Duration::ZERO,
             reason: None,
         }
+    }
+
+    fn unban(self, via: &impl AsHttp, user: UserId) -> Moderation {
+        Moderation::new(via, self, user, Act::Unban)
     }
 
     fn kick(self, via: &impl AsHttp, user: UserId) -> Moderation {
@@ -989,12 +998,14 @@ impl IntoFuture for Ban {
 /// What a [`Moderation`] does.
 #[derive(Clone, Copy, Debug)]
 enum Act {
+    Unban,
     Kick,
     /// A timeout of this length, or `None` to end one.
     Timeout(Option<Duration>),
 }
 
-/// A kick or a timeout change from [`GuildIdExt`]; await it to send.
+/// An unban, a kick or a timeout change from [`GuildIdExt`]; await it to
+/// send.
 #[must_use = "nothing happens until it is awaited"]
 pub struct Moderation {
     http: Http,
@@ -1052,6 +1063,16 @@ impl IntoFuture for Moderation {
         Box::pin(async move {
             let reason = self.reason.as_deref();
             match self.act {
+                // discord: developers/resources/guild.mdx, "Remove Guild
+                // Ban": needs BAN_MEMBERS.
+                Act::Unban => {
+                    self.gate.guild(self.guild, Permissions::BAN_MEMBERS)?;
+                    let mut request = self.http.unban_user_from_guild(self.guild, self.user);
+                    if let Some(reason) = reason {
+                        request = request.reason(reason);
+                    }
+                    request.await?;
+                }
                 Act::Kick => {
                     self.gate
                         .member(self.guild, self.user, MemberAction::Kick)?;

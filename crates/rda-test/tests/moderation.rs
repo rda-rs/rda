@@ -147,6 +147,12 @@ async fn ban_kick_and_timeout_send_their_requests() {
     assert_eq!(body["delete_message_seconds"], 60);
     assert_eq!(ban.headers["x-audit-log-reason"], "Spam");
 
+    discord.respond(Method::Delete, BAN, MockResponse::no_content());
+    guild.unban(&http, user).reason("Appeal").await.unwrap();
+    let unban = &discord.calls_to(Method::Delete, BAN)[0];
+    assert!(unban.body.is_empty(), "an unban sends no body");
+    assert_eq!(unban.headers["x-audit-log-reason"], "Appeal");
+
     guild.kick(&http, user).await.unwrap();
     assert_eq!(discord.calls_to(Method::Delete, MEMBER).len(), 1);
 
