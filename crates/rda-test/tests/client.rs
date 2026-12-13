@@ -135,3 +135,113 @@ async fn a_client_syncs_connects_answers_and_shuts_down() {
         result.err().map(|error| error.to_string())
     );
 }
+
+fn message(id: u64, author: u64, content: &str) -> String {
+    format!(
+        r#"{{"id": "{id}", "channel_id": "20", "guild_id": "30", "type": 0, "content": "{content}",
+            "author": {{"id": "{author}", "username": "a", "discriminator": "0", "avatar": null, "global_name": null}},
+            "mentions": [], "mention_roles": [], "attachments": [], "embeds": [], "pinned": false,
+            "mention_everyone": false, "tts": false, "timestamp": "2026-01-02T03:04:05.678+00:00",
+            "edited_timestamp": null, "flags": 0, "components": []}}"#
+    )
+}
+
+#[tokio::test]
+async fn event_handlers_get_gateway_events_but_not_own_messages() {
+    use rda::event::{EventCtx, MessageCreate, Ready};
+    use rda_model::gateway::Intents;
+
+    let gateway = FakeGateway::start().await.unwrap();
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Get,
+        "/applications/@me",
+        MockResponse::json(200, APPLICATION),
+    );
+    discord.respond_always(Method::Get, GUILD_COMMANDS, MockResponse::json(200, "[]"));
+    discord.respond_always(Method::Put, GUILD_COMMANDS, MockResponse::json(200, "[]"));
+    let bot_gateway = format!(
+        r#"{{"url": "{}", "shards": 1, "session_start_limit":
+            {{"total": 1000, "remaining": 999, "reset_after": 0, "max_concurrency": 1}}}}"#,
+        gateway.url()
+    );
+    discord.respond_always(
+        Method::Get,
+        "/gateway/bot",
+        MockResponse::json(200, bot_gateway),
+    );
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let ready_seen = seen.clone();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |ready: Ready| {
+            let seen = ready_seen.clone();
+            async move {
+                let _ = seen.send(format!("ready as {}", ready.user.username));
+                Ok(())
+            }
+        })
+        .on(move |message: MessageCreate, ctx: EventCtx| {
+            let seen = seen.clone();
+            async move {
+                let _ = seen.send(format!("{} on shard {}", message.content, ctx.shard()));
+                Ok(())
+            }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    assert!(
+        client
+            .intents()
+            .contains(Intents::GUILDS | Intents::GUILD_MESSAGES),
+        "the handlers' intents are added"
+    );
+    let tracker = TaskTracker::new();
+    let runtime = TokioRuntime::new(tracker.clone());
+    let (http, _task) = Http::builder(Token::new("test.token").unwrap())
+        .transport(discord.transport())
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let running = tokio::spawn({
+        let client = client.clone();
+        async move {
+            client
+                .serve(http, tracker, async {
+                    let _ = stopped.await;
+                })
+                .await
+        }
+    });
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    connection.ready("session-1", gateway.url()).await.unwrap();
+    let mut next = async || timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+    assert_eq!(next().await, "ready as bot");
+
+    for (id, author, content) in [(100, 40, "hello"), (101, 1, "own"), (102, 41, "again")] {
+        connection
+            .dispatch("MESSAGE_CREATE", &message(id, author, content))
+            .await
+            .unwrap();
+    }
+    // One channel: the handlers run in order, so "own" was skipped.
+    assert_eq!(next().await, "hello on shard 0");
+    assert_eq!(next().await, "again on shard 0");
+
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}

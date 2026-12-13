@@ -1,0 +1,428 @@
+//! Gateway events: handlers registered with
+//! [`ClientBuilder::on`](crate::client::ClientBuilder::on).
+//!
+//! A handler is an async function or closure whose first parameter is an
+//! event type, optionally followed by an [`EventCtx`]:
+//!
+//! ```ignore
+//! Client::builder(token)
+//!     .on(async |message: MessageCreate| {
+//!         println!("{}: {}", message.author.username, message.content);
+//!         Ok(())
+//!     })
+//!     .on(async |member: GuildMemberAdd, ctx: EventCtx| {
+//!         let greeting: State<Greeting> = ctx.state()?;
+//!         // ..
+//!         Ok(())
+//!     })
+//! ```
+//!
+//! The closure's parameter needs its type written out: it selects the
+//! event. Each event type derefs to Discord's payload, so its fields read
+//! directly (`message.content`). The intents the handlers need are added
+//! to the client's intents by themselves; privileged ones must still be
+//! enabled in the developer portal.
+//!
+//! Handlers run on the keyed executor: events of one channel, guild or
+//! member run in the order Discord sent them, others in parallel. A handler
+//! should not hold its key for long; spawn long work instead.
+//!
+//! The bot's own messages do not reach [`MessageCreate`] handlers unless
+//! [`include_own_messages`](crate::client::ClientBuilder::include_own_messages)
+//! is set, so a bot that answers messages cannot answer itself in a loop.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::future::Future;
+use std::ops::Deref;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use rda_base::rt::BoxFuture;
+use rda_gateway::dispatch::{Envelope, Payload};
+use rda_http::client::Http;
+use rda_model::gateway::{DispatchEvent, EventKind, Intents};
+
+use crate::error::{Error, Result};
+use crate::executor::EventHandler;
+use crate::interaction::ctx::{State, States};
+
+/// An event type a handler can take as its first parameter.
+pub trait Event: Sized + Send + 'static {
+    /// The dispatches this event is made from; their intents are added to
+    /// the client's.
+    const KINDS: &'static [EventKind];
+
+    /// The event for `dispatch`, or `None` if it is a different event.
+    fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self>;
+}
+
+/// The gateway intents needed to receive `E`.
+pub fn intents_of<E: Event>() -> Intents {
+    E::KINDS
+        .iter()
+        .fold(Intents::empty(), |intents, kind| intents | kind.intents())
+}
+
+/// Defines event types that deref to their payload.
+macro_rules! events {
+    ($($(#[$doc:meta])* $name:ident => $variant:ident($payload:ty);)*) => {$(
+        $(#[$doc])*
+        #[derive(Clone, Debug)]
+        pub struct $name(Arc<$payload>);
+
+        impl $name {
+            /// Discord's payload.
+            pub fn payload(&self) -> &$payload {
+                &self.0
+            }
+
+            /// Discord's payload, shared.
+            pub fn into_payload(self) -> Arc<$payload> {
+                self.0
+            }
+        }
+
+        impl Deref for $name {
+            type Target = $payload;
+
+            fn deref(&self) -> &$payload {
+                &self.0
+            }
+        }
+
+        impl Event for $name {
+            const KINDS: &'static [EventKind] = &[EventKind::$variant];
+
+            fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self> {
+                match dispatch {
+                    DispatchEvent::$variant(payload) => Some(Self(Arc::new((**payload).clone()))),
+                    _ => None,
+                }
+            }
+        }
+    )*};
+}
+
+/// Defines update events: the new state, and the old one when known.
+macro_rules! updates {
+    ($($(#[$doc:meta])* $name:ident => $variant:ident($payload:ty);)*) => {$(
+        $(#[$doc])*
+        ///
+        /// `old` is the state before the change when it is known; it is
+        /// always `None` until the cache provides it.
+        #[derive(Clone, Debug)]
+        #[non_exhaustive]
+        pub struct $name {
+            /// The state before the change, if known.
+            pub old: Option<Arc<$payload>>,
+            /// The state after the change.
+            pub new: Arc<$payload>,
+        }
+
+        impl Deref for $name {
+            type Target = $payload;
+
+            /// The new state.
+            fn deref(&self) -> &$payload {
+                &self.new
+            }
+        }
+
+        impl Event for $name {
+            const KINDS: &'static [EventKind] = &[EventKind::$variant];
+
+            fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self> {
+                match dispatch {
+                    DispatchEvent::$variant(payload) => Some(Self {
+                        old: None,
+                        new: Arc::new((**payload).clone()),
+                    }),
+                    _ => None,
+                }
+            }
+        }
+    )*};
+}
+
+// discord: developers/events/gateway-events.mdx, "Receive Events".
+events! {
+    /// The shard connected and identified (`READY`).
+    Ready => Ready(rda_model::gateway::Ready);
+    /// A message was sent (`MESSAGE_CREATE`). Without the privileged
+    /// `MESSAGE_CONTENT` intent, `content`, `embeds`, `attachments` and
+    /// `components` are empty except in DMs, in messages that mention the
+    /// bot and in the bot's own messages.
+    MessageCreate => MessageCreate(rda_model::gateway::MessageCreate);
+    /// A message was deleted (`MESSAGE_DELETE`).
+    MessageDelete => MessageDelete(rda_model::gateway::MessageDelete);
+    /// A reaction was added to a message (`MESSAGE_REACTION_ADD`).
+    ReactionAdd => MessageReactionAdd(rda_model::gateway::MessageReactionAdd);
+    /// A reaction was removed from a message (`MESSAGE_REACTION_REMOVE`).
+    ReactionRemove => MessageReactionRemove(rda_model::gateway::MessageReactionRemove);
+    /// A guild became available, or the bot joined one (`GUILD_CREATE`).
+    GuildCreate => GuildCreate(rda_model::gateway::GuildCreate);
+    /// A guild became unavailable, or the bot left it (`GUILD_DELETE`).
+    GuildDelete => GuildDelete(rda_model::gateway::UnavailableGuild);
+    /// A user joined a guild (`GUILD_MEMBER_ADD`; privileged intent
+    /// `GUILD_MEMBERS`).
+    GuildMemberAdd => GuildMemberAdd(rda_model::gateway::GuildMemberAdd);
+    /// A user left or was removed from a guild (`GUILD_MEMBER_REMOVE`;
+    /// privileged intent `GUILD_MEMBERS`).
+    GuildMemberRemove => GuildMemberRemove(rda_model::gateway::GuildMemberRemove);
+    /// A guild member changed (`GUILD_MEMBER_UPDATE`).
+    GuildMemberUpdate => GuildMemberUpdate(rda_model::gateway::GuildMemberUpdate);
+    /// A channel was created (`CHANNEL_CREATE`).
+    ChannelCreate => ChannelCreate(rda_model::channel::Channel);
+    /// A channel was deleted (`CHANNEL_DELETE`).
+    ChannelDelete => ChannelDelete(rda_model::channel::Channel);
+    /// A thread was created, or the bot was added to one (`THREAD_CREATE`).
+    ThreadCreate => ThreadCreate(rda_model::gateway::ThreadCreate);
+    /// A user started typing (`TYPING_START`).
+    TypingStart => TypingStart(rda_model::gateway::TypingStart);
+    /// A user's voice state changed (`VOICE_STATE_UPDATE`).
+    VoiceStateUpdate => VoiceStateUpdate(rda_model::voice::VoiceState);
+}
+
+updates! {
+    /// A message was edited (`MESSAGE_UPDATE`).
+    MessageUpdate => MessageUpdate(rda_model::gateway::MessageCreate);
+    /// A guild was changed (`GUILD_UPDATE`).
+    GuildUpdate => GuildUpdate(rda_model::guild::Guild);
+    /// A channel was changed (`CHANNEL_UPDATE`).
+    ChannelUpdate => ChannelUpdate(rda_model::channel::Channel);
+}
+
+/// Every dispatch, for handlers that look at all of them. Asks for no
+/// intents of its own: it sees what the other handlers' and the client's
+/// intents bring.
+#[derive(Clone, Debug)]
+pub struct AnyEvent(Arc<DispatchEvent>);
+
+impl AnyEvent {
+    /// The dispatch's kind.
+    pub fn kind(&self) -> EventKind {
+        self.0.kind()
+    }
+}
+
+impl Deref for AnyEvent {
+    type Target = DispatchEvent;
+
+    fn deref(&self) -> &DispatchEvent {
+        &self.0
+    }
+}
+
+impl Event for AnyEvent {
+    const KINDS: &'static [EventKind] = &[];
+
+    fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self> {
+        Some(Self(Arc::new(dispatch.clone())))
+    }
+}
+
+/// What an event handler can use besides the event: the REST client and
+/// the shared state.
+#[derive(Clone)]
+pub struct EventCtx {
+    http: Http,
+    states: States,
+    shard: u32,
+}
+
+impl EventCtx {
+    /// The REST client.
+    pub fn http(&self) -> &Http {
+        &self.http
+    }
+
+    /// The shard that received the event.
+    pub fn shard(&self) -> u32 {
+        self.shard
+    }
+
+    /// The shared value of type `T`, provided with
+    /// [`ClientBuilder::state`](crate::client::ClientBuilder::state).
+    ///
+    /// # Errors
+    ///
+    /// An internal error when no value of type `T` was provided.
+    pub fn state<T: Send + Sync + 'static>(&self) -> Result<State<T>> {
+        self.states.get()
+    }
+}
+
+impl fmt::Debug for EventCtx {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EventCtx")
+            .field("shard", &self.shard)
+            .finish_non_exhaustive()
+    }
+}
+
+/// An async function usable as an event handler: `async fn(E) -> Result`
+/// or `async fn(E, EventCtx) -> Result`. `Marker` tells the two apart and
+/// is inferred.
+pub trait EventFn<E: Event, Marker>: Send + Sync + 'static {
+    /// Runs the handler.
+    fn call(&self, event: E, ctx: EventCtx) -> BoxFuture<'static, Result>;
+}
+
+impl<E, F, Fut> EventFn<E, fn(E)> for F
+where
+    E: Event,
+    F: Fn(E) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result> + Send + 'static,
+{
+    fn call(&self, event: E, _ctx: EventCtx) -> BoxFuture<'static, Result> {
+        Box::pin(self(event))
+    }
+}
+
+impl<E, F, Fut> EventFn<E, fn(E, EventCtx)> for F
+where
+    E: Event,
+    F: Fn(E, EventCtx) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result> + Send + 'static,
+{
+    fn call(&self, event: E, ctx: EventCtx) -> BoxFuture<'static, Result> {
+        Box::pin(self(event, ctx))
+    }
+}
+
+type Erased =
+    Arc<dyn Fn(&DispatchEvent, EventCtx) -> Option<BoxFuture<'static, Result>> + Send + Sync>;
+
+/// What happens to an error an event handler returns.
+pub type EventErrorHandler = Arc<dyn Fn(&Error, EventKind) + Send + Sync>;
+
+/// The registered event handlers, by event kind.
+#[derive(Clone, Default)]
+pub(crate) struct Handlers {
+    by_kind: HashMap<EventKind, Vec<Erased>>,
+    any: Vec<Erased>,
+    intents: Intents,
+}
+
+impl Handlers {
+    pub(crate) fn add<E: Event, M>(&mut self, handler: impl EventFn<E, M>) {
+        let handler = Arc::new(handler);
+        let erased: Erased = Arc::new(move |dispatch: &DispatchEvent, ctx: EventCtx| {
+            let event = E::from_dispatch(dispatch)?;
+            Some(handler.call(event, ctx))
+        });
+        if E::KINDS.is_empty() {
+            self.any.push(erased);
+        } else {
+            for kind in E::KINDS {
+                self.by_kind
+                    .entry(*kind)
+                    .or_default()
+                    .push(Arc::clone(&erased));
+            }
+            self.intents |= intents_of::<E>();
+        }
+    }
+
+    /// The intents the handlers need.
+    pub(crate) fn intents(&self) -> Intents {
+        self.intents
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.by_kind.is_empty() && self.any.is_empty()
+    }
+}
+
+/// Runs the handlers for each event the executor hands over.
+pub(crate) struct Dispatcher {
+    handlers: Handlers,
+    http: Option<Http>,
+    states: States,
+    on_error: Option<EventErrorHandler>,
+    include_own_messages: bool,
+    /// The bot's user ID, learned from `READY`; 0 until then.
+    bot_id: Arc<AtomicU64>,
+}
+
+impl Dispatcher {
+    pub(crate) fn new(
+        handlers: Handlers,
+        states: States,
+        on_error: Option<EventErrorHandler>,
+        include_own_messages: bool,
+    ) -> Self {
+        Self {
+            handlers,
+            http: None,
+            states,
+            on_error,
+            include_own_messages,
+            bot_id: Arc::default(),
+        }
+    }
+
+    /// A dispatcher for one run, answering with `http`.
+    pub(crate) fn with_http(&self, http: Http) -> Self {
+        Self {
+            handlers: self.handlers.clone(),
+            http: Some(http),
+            states: self.states.clone(),
+            on_error: self.on_error.clone(),
+            include_own_messages: self.include_own_messages,
+            bot_id: Arc::clone(&self.bot_id),
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.handlers.is_empty()
+    }
+
+    fn is_own_message(&self, dispatch: &DispatchEvent) -> bool {
+        match dispatch {
+            DispatchEvent::MessageCreate(message) if !self.include_own_messages => {
+                message.author.id.get() == self.bot_id.load(Ordering::Relaxed)
+            }
+            _ => false,
+        }
+    }
+}
+
+impl EventHandler for Dispatcher {
+    fn handle(&self, envelope: Envelope) -> BoxFuture<'static, ()> {
+        let (Payload::Event(dispatch), Some(http)) = (&envelope.payload, &self.http) else {
+            return Box::pin(async {});
+        };
+        if let DispatchEvent::Ready(ready) = dispatch {
+            self.bot_id.store(ready.user.id.get(), Ordering::Relaxed);
+        }
+        let kind = dispatch.kind();
+        let ctx = EventCtx {
+            http: http.clone(),
+            states: self.states.clone(),
+            shard: envelope.shard,
+        };
+        let mut work: Vec<BoxFuture<'static, Result>> = Vec::new();
+        if !self.is_own_message(dispatch) {
+            let handlers = self.handlers.by_kind.get(&kind).into_iter().flatten();
+            for handler in handlers.chain(&self.handlers.any) {
+                work.extend(handler(dispatch, ctx.clone()));
+            }
+        }
+        let on_error = self.on_error.clone();
+        Box::pin(async move {
+            // Handlers of one event run in registration order.
+            for future in work {
+                if let Err(error) = future.await
+                    && let Some(on_error) = &on_error
+                {
+                    on_error(&error, kind);
+                }
+            }
+            // The envelope completes the event's sequence number when the
+            // handlers are done.
+            drop(envelope);
+        })
+    }
+}

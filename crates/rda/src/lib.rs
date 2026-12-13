@@ -19,6 +19,8 @@ pub mod capabilities;
 pub mod client;
 pub mod error;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub mod event;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod executor;
 #[cfg(feature = "cache")]
 pub mod helpers;

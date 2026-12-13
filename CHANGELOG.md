@@ -10,6 +10,19 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Event handlers: `ClientBuilder::on(handler)` takes an async function or
+  closure whose first parameter is an event type from `rda::event`
+  (`Ready`, `MessageCreate`, `MessageUpdate`, `MessageDelete`,
+  `ReactionAdd`, `ReactionRemove`, `GuildCreate`, `GuildUpdate`,
+  `GuildDelete`, `GuildMemberAdd`, `GuildMemberRemove`,
+  `GuildMemberUpdate`, `ChannelCreate`, `ChannelUpdate`, `ChannelDelete`,
+  `ThreadCreate`, `TypingStart`, `VoiceStateUpdate`, `AnyEvent`),
+  optionally followed by an `EventCtx` (REST client, shared state). The
+  handlers' intents are added to the client's; they run on the keyed
+  executor (in order per channel/guild/member). The bot's own messages
+  are skipped unless `include_own_messages()`; `on_event_error` sees
+  handler errors.
+
 - Cooldowns: `rda::interaction::cooldown::Cooldown` (GCRA; `per_user`,
   `per_member`, `per_channel`, `per_guild`, `global`, `.uses(n)` for n
   uses per period) and the `cooldown = ..` key of `#[command]` and

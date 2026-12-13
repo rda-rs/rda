@@ -26,6 +26,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use rda_base::time::Clock;
+use rda_gateway::pipeline::process::{self, Stages};
 use rda_gateway::shard::interaction;
 use rda_gateway::shard::session::{SessionConfig, ShardId};
 use rda_gateway::shard::task::{self, ShardExit, ShardOptions};
@@ -38,6 +39,9 @@ use rda_model::limits::{CONTEXT_MENU_COMMANDS, GLOBAL_CHAT_COMMANDS};
 use rda_model::secret::Token;
 use rda_rt::tokio::{Cancellation, RealClock, TaskTracker, TokioRuntime};
 use rda_store::identify::{IdentifyQueue, MemoryIdentifyQueue};
+
+use crate::event::{Dispatcher, Event, EventErrorHandler, EventFn, Handlers};
+use crate::executor::{Executor, ExecutorConfig};
 use tokio::sync::mpsc;
 
 use crate::error::{Error, Result};
@@ -156,6 +160,9 @@ pub struct ClientBuilder {
     dev_guild: Option<GuildId>,
     components: Vec<&'static str>,
     modals: Vec<&'static str>,
+    events: Handlers,
+    on_event_error: Option<EventErrorHandler>,
+    include_own_messages: bool,
 }
 
 impl fmt::Debug for ClientBuilder {
@@ -201,6 +208,34 @@ impl ClientBuilder {
         self
     }
 
+    /// Registers an event handler: an async function or closure taking an
+    /// event type such as [`MessageCreate`](crate::event::MessageCreate),
+    /// and optionally an [`EventCtx`](crate::event::EventCtx). The intents
+    /// the event needs are added to the client's. See the
+    /// [`event`](crate::event) module.
+    pub fn on<E: Event, M>(mut self, handler: impl EventFn<E, M>) -> Self {
+        self.events.add(handler);
+        self
+    }
+
+    /// Calls `handler` with each error an event handler returns, and the
+    /// kind of the event. By default such errors are dropped.
+    pub fn on_event_error(
+        mut self,
+        handler: impl Fn(&Error, rda_model::gateway::EventKind) + Send + Sync + 'static,
+    ) -> Self {
+        self.on_event_error = Some(Arc::new(handler));
+        self
+    }
+
+    /// Lets the bot's own messages reach
+    /// [`MessageCreate`](crate::event::MessageCreate) handlers. Off by
+    /// default, so a bot that answers messages cannot answer itself.
+    pub fn include_own_messages(mut self) -> Self {
+        self.include_own_messages = true;
+        self
+    }
+
     /// Handles errors that handlers return, instead of the default answer;
     /// see [`Router::on_error`].
     pub fn on_error(mut self, handler: impl ErrorHandler) -> Self {
@@ -209,7 +244,8 @@ impl ClientBuilder {
     }
 
     /// Sets the gateway intents: which events Discord sends. Interactions
-    /// need none; the default is [`Intents::GUILDS`]. Privileged intents
+    /// need none; the default is [`Intents::GUILDS`]. The intents of the
+    /// [event handlers](Self::on) are added to these. Privileged intents
     /// must also be enabled in the developer portal.
     pub fn intents(mut self, intents: Intents) -> Self {
         self.intents = intents;
@@ -262,8 +298,14 @@ impl ClientBuilder {
                 token: self.token,
                 clock: self.clock,
                 commands: self.router.specs().to_vec(),
+                events: Arc::new(Dispatcher::new(
+                    self.events.clone(),
+                    self.router.states(),
+                    self.on_event_error,
+                    self.include_own_messages,
+                )),
                 router: Arc::new(self.router),
-                intents: self.intents,
+                intents: self.intents | self.events.intents(),
                 dev_guild: self.dev_guild,
                 shutdown: Cancellation::new(),
             }),
@@ -329,6 +371,8 @@ struct Inner {
     clock: Arc<dyn Clock>,
     commands: Vec<CommandSpec>,
     router: Arc<Router>,
+    /// The event handlers, without the REST client yet.
+    events: Arc<Dispatcher>,
     intents: Intents,
     dev_guild: Option<GuildId>,
     shutdown: Cancellation,
@@ -367,6 +411,9 @@ impl Client {
             dev_guild: None,
             components: Vec::new(),
             modals: Vec::new(),
+            events: Handlers::default(),
+            on_event_error: None,
+            include_own_messages: false,
         }
     }
 
@@ -460,6 +507,14 @@ impl Client {
 
         let cancel = inner.shutdown.child();
         let (sender, frames) = interaction::channel(INTERACTION_SLOTS);
+        let executor = (!inner.events.is_empty()).then(|| {
+            Arc::new(Executor::new(
+                inner.events.with_http(http.clone()),
+                Arc::clone(&inner.clock),
+                tracker.clone(),
+                ExecutorConfig::default(),
+            ))
+        });
         let worker = InteractionWorker::new(
             http,
             Arc::clone(&inner.router),
@@ -491,10 +546,26 @@ impl Client {
             let mut options = ShardOptions::new(session, gateway.url.to_string());
             options.interactions = Some(sender.clone());
             let (events, mut received) = mpsc::channel(64);
-            // No event handlers yet: release every frame's budget and
-            // sequence number at once.
-            // Tracked: shutdown waits for it.
-            let _ = tracker.spawn(async move { while received.recv().await.is_some() {} });
+            match &executor {
+                Some(executor) => {
+                    let processing = process::run(
+                        number,
+                        received,
+                        Arc::clone(executor) as Arc<dyn rda_gateway::dispatch::Dispatch>,
+                        Stages::new(),
+                        Arc::clone(&inner.clock),
+                        cancel.clone(),
+                    );
+                    // Tracked: shutdown waits for it.
+                    let _ = tracker.spawn(processing);
+                }
+                None => {
+                    // No event handlers: release every frame's budget and
+                    // sequence number at once.
+                    // Tracked: shutdown waits for it.
+                    let _ = tracker.spawn(async move { while received.recv().await.is_some() {} });
+                }
+            }
             let run = task::run(
                 options,
                 Arc::clone(&inner.clock),
@@ -508,7 +579,10 @@ impl Client {
                 let _ = exits.send(run.await);
             });
         }
-        drop((sender, exits));
+        // The processing tasks hold the executor now. Keeping it here would
+        // keep its REST client, and so the client's own task, alive through
+        // shutdown.
+        drop((sender, exits, executor));
 
         let fatal = tokio::select! {
             () = signal => None,

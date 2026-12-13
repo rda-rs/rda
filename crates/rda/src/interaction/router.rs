@@ -233,6 +233,11 @@ impl Router {
         }
     }
 
+    /// The shared values, for event handlers.
+    pub(crate) fn states(&self) -> States {
+        self.states.clone()
+    }
+
     /// Uses `clock` instead of the one given to [`new`](Self::new).
     pub(crate) fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.clock = clock;

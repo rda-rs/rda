@@ -1,6 +1,6 @@
 //! A small bot showing the main building blocks: slash commands with
 //! options and choices, a subcommand group, buttons routed by custom ID, a
-//! modal and shared state.
+//! modal, shared state and an event handler.
 //!
 //! Run it with a bot token in `RDA_TOKEN` (or `DISCORD_TOKEN`):
 //!
@@ -11,11 +11,15 @@
 //! Set `RDA_DEV_GUILD` to a server ID to sync the commands there at once
 //! while developing; otherwise they are synced globally.
 
+// An example prints to the terminal; the library itself never does.
+#![allow(clippy::print_stdout)]
+
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rda::builders::Reply;
 use rda::builders::component::{Button, Component};
 use rda::client::Client;
+use rda::event::Ready;
 use rda::interaction::component::ComponentCtx;
 use rda::interaction::ctx::{Ctx, State};
 use rda::interaction::modal::{Modal, ModalCtx};
@@ -135,7 +139,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .commands((ping, convert, poll, feedback))
         .components(vote)
         .modals(feedback_sent)
-        .state(Stats::default());
+        .state(Stats::default())
+        .on(async |ready: Ready| {
+            println!("Logged in as {}", ready.user.username);
+            Ok(())
+        });
     if let Some(guild) = std::env::var("RDA_DEV_GUILD")
         .ok()
         .and_then(|id| id.parse().ok())
