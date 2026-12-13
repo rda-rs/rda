@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- rda-test: `TestBot` clicks on View components (`v:` custom IDs) now
+  complete instead of hanging; `MockDiscord::wait_for_calls(count)` waits
+  for requests.
+
 - `MessageExt::forward` forwards a message to another channel;
   `MessageReferenceType::Forward` is now known. Forwarding a message the
   bot cannot read (Discord error 160014) gives a user error that says why.

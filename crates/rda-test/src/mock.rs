@@ -47,6 +47,8 @@ use rda_http::transport::{Transport, TransportError, TransportErrorKind};
 #[derive(Clone, Default)]
 pub struct MockDiscord {
     state: Arc<Mutex<State>>,
+    /// Woken after every recorded request.
+    called: Arc<tokio::sync::Notify>,
 }
 
 #[derive(Default)]
@@ -88,6 +90,20 @@ impl MockDiscord {
     /// Every request received so far, in order.
     pub fn calls(&self) -> Vec<MockCall> {
         self.lock().calls.clone()
+    }
+
+    /// Waits until at least `count` requests have been received in total
+    /// (see [`calls`](Self::calls)). Wrap it in a timeout in tests, since
+    /// it waits forever if the requests never come.
+    pub async fn wait_for_calls(&self, count: usize) {
+        loop {
+            // Registered before the check, so a request in between wakes it.
+            let called = self.called.notified();
+            if self.lock().calls.len() >= count {
+                return;
+            }
+            called.await;
+        }
     }
 
     /// The requests received so far for `method template`.
@@ -142,6 +158,7 @@ impl MockDiscord {
             _ => None,
         };
         drop(state);
+        self.called.notify_waiters();
         let response = response.unwrap_or_else(|| {
             MockResponse::error(404, 0, "404: Not Found (no MockDiscord response)")
         });

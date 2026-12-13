@@ -119,3 +119,17 @@ async fn registered_commands_read_typed_options() {
             .starts_with("Something went wrong")
     );
 }
+
+#[tokio::test]
+async fn view_clicks_complete_without_reaching_the_handler() {
+    let bot = TestBot::new(|router| router);
+    // No View is open, so the store answers that the menu expired.
+    let out = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        bot.click("v:1:inc", 900).send(),
+    )
+    .await
+    .expect("a View click completes");
+    let reply = out.reply().expect("the View store answered");
+    assert!(reply.ephemeral());
+}
