@@ -1,0 +1,125 @@
+name: Release
+
+# Releases are deliberate: this workflow runs only when the maintainer starts it
+# by hand (Actions > Release > Run workflow). There are no push, tag, pull
+# request or schedule triggers, and none may be added.
+#
+# Modes:
+#   release-pr  open or update the release pull request (versions only)
+#   dry-run     check and package every published crate without uploading
+#   publish     upload every unpublished version to crates.io in dependency
+#               order, tag `vX.Y.Z` and create a draft GitHub release
+#
+# BEFORE THE FIRST `publish` RUN the maintainer must configure crates.io
+# Trusted Publishing for every published crate (crate settings > Trusted
+# Publishing: repository `rda-rs/rda`, workflow `release.yml`, environment
+# `crates-io`) and create the `crates-io` environment in the repository
+# settings, ideally with a required reviewer. If crates.io does not yet allow
+# Trusted Publishing for a crate that has never been published, the first
+# release uses a short-lived, scoped API token instead: store it as the
+# `CARGO_REGISTRY_TOKEN` secret of the `crates-io` environment, run with
+# `use-api-token`, then delete the token and configure Trusted Publishing.
+# Full steps: docs/release-checklist.md.
+#
+# Third-party actions not used elsewhere in this repository
+# (release-plz/action, rust-lang/crates-io-auth-action) are referenced by
+# version tag; pin them to a full commit SHA before the first run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: What to do
+        type: choice
+        required: true
+        default: release-pr
+        options:
+          - release-pr
+          - dry-run
+          - publish
+      use-api-token:
+        description: Publish with the CARGO_REGISTRY_TOKEN environment secret instead of Trusted Publishing
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  release-pr:
+    name: Release pull request
+    if: inputs.mode == 'release-pr'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - uses: release-plz/action@v0.5
+        with:
+          command: release-pr
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  dry-run:
+    name: Publish dry run
+    if: inputs.mode == 'dry-run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable xtask publish-check
+      # `cargo publish --dry-run` packages and builds every crate exactly as a
+      # real publish would, resolving the unpublished internal crates locally,
+      # and uploads nothing.
+      - name: Publish dry run
+        run: |
+          packages=$(cargo +stable metadata --format-version 1 --no-deps \
+            | jq -r '.packages[] | select(.publish == null) | "-p " + .name')
+          cargo +stable publish --dry-run $packages
+
+  publish:
+    name: Publish to crates.io
+    if: inputs.mode == 'publish' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: crates-io
+    permissions:
+      contents: write # the release tag and the draft GitHub release
+      id-token: write # crates.io Trusted Publishing
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable xtask publish-check
+      # Exchanges the workflow's OIDC token for a short-lived crates.io token.
+      - name: Authenticate with crates.io
+        if: ${{ !inputs.use-api-token }}
+        id: auth
+        uses: rust-lang/crates-io-auth-action@v1
+      - uses: release-plz/action@v0.5
+        with:
+          command: release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ inputs.use-api-token && secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}

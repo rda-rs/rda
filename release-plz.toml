@@ -1,0 +1,93 @@
+# release-plz configuration (https://release-plz.dev/docs/config).
+#
+# Nothing here runs on its own: release-plz is only started by the manual
+# "Release" workflow (.github/workflows/release.yml). See
+# docs/release-checklist.md for the steps.
+#
+# All published crates share one version (lockstep) and are released together.
+# Crates with `publish = false` (empty skeletons, examples, benchmarks and
+# internal tools) are skipped by release-plz automatically.
+
+[workspace]
+# Changelog entries are generated with git-cliff from conventional commits.
+changelog_config = "cliff.toml"
+# CHANGELOG.md is curated by hand under "Unreleased" and moved to the new
+# version in the release pull request. Generating it from the whole commit
+# history would bury the curated notes, so release-plz does not write it.
+# To let release pull requests prepend a generated section instead, set this
+# to `true` for the `rda` package below (with `changelog_path` and
+# `changelog_include` already in place).
+changelog_update = false
+# Release pull requests change versions only; dependency updates are separate.
+dependencies_update = false
+# Gate every release on cargo-semver-checks against the latest crates.io
+# version (skipped for crates that were never published).
+semver_check = true
+# One tag and one GitHub release for the whole train, created on `rda` below.
+git_tag_enable = false
+git_release_enable = false
+pr_labels = ["release"]
+# The workflow is only ever started by hand, so a manual "publish" run always
+# releases what is on main; it does not wait for a merged release PR.
+release_always = true
+publish_timeout = "10m"
+
+# Lockstep: every published crate is in the same version group.
+
+[[package]]
+name = "rda"
+version_group = "rda"
+changelog_path = "CHANGELOG.md"
+changelog_include = [
+    "rda-base",
+    "rda-macros",
+    "rda-rt",
+    "rda-model",
+    "rda-store",
+    "rda-http",
+    "rda-cache",
+    "rda-gateway",
+    "rda-test",
+]
+git_tag_enable = true
+git_tag_name = "v{{ version }}"
+git_release_enable = true
+# The GitHub release is created as a draft; the maintainer reviews the notes
+# and publishes it.
+git_release_draft = true
+
+[[package]]
+name = "rda-base"
+version_group = "rda"
+
+[[package]]
+name = "rda-macros"
+version_group = "rda"
+
+[[package]]
+name = "rda-rt"
+version_group = "rda"
+
+[[package]]
+name = "rda-model"
+version_group = "rda"
+
+[[package]]
+name = "rda-store"
+version_group = "rda"
+
+[[package]]
+name = "rda-http"
+version_group = "rda"
+
+[[package]]
+name = "rda-cache"
+version_group = "rda"
+
+[[package]]
+name = "rda-gateway"
+version_group = "rda"
+
+[[package]]
+name = "rda-test"
+version_group = "rda"
