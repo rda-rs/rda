@@ -121,3 +121,88 @@ async fn a_panicking_handler_is_counted_and_the_user_gets_an_ephemeral_error() {
         "{body}"
     );
 }
+
+const CLICK: &str = r#"{"id":"8","application_id":"3","type":3,"token":"tok2","guild_id":"5",
+    "channel_id":"6","member":{"user":{"id":"42","username":"u","discriminator":"0"}},
+    "message":{"id":"9"},"data":{"custom_id":"yes","component_type":2},"version":1}"#;
+
+#[tokio::test(start_paused = true)]
+async fn a_collector_claims_a_click_before_the_handler_sees_it() {
+    use rda::interaction::collect::{CollectorOptions, ComponentCollector, wait_for_component};
+    use rda_gateway::waiter::Registry;
+    use rda_model::id::{MessageId, UserId};
+
+    let discord = MockDiscord::new();
+    let tracker = TaskTracker::new();
+    let runtime = TokioRuntime::new(tracker.clone());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let waiters = Registry::new(Arc::clone(&clock));
+    let handled = Arc::new(Mutex::new(0));
+    let mut config = WorkerConfig::default();
+    config.waiters = Some(waiters.clone());
+    config.auto_defer = false;
+    let worker = InteractionWorker::new(
+        http,
+        {
+            let handled = Arc::clone(&handled);
+            move |_: Interaction| {
+                *handled.lock().unwrap() += 1;
+                Box::pin(async {}) as BoxFuture<'static, ()>
+            }
+        },
+        Arc::clone(&clock),
+        tracker,
+        config,
+    );
+    let message = MessageId::new(9).unwrap();
+
+    // Someone else's click goes to the handler; the user's goes to the
+    // collector.
+    let collector = ComponentCollector::new(
+        &waiters,
+        message,
+        CollectorOptions::new().user(UserId::new(7).unwrap()),
+    )
+    .unwrap();
+    worker.accept(frame(&*clock, CLICK));
+    tokio::task::yield_now().await;
+    assert_eq!(*handled.lock().unwrap(), 1);
+    assert!(collector.end_reason().is_none());
+
+    let waiting = tokio::spawn({
+        let waiters = waiters.clone();
+        async move {
+            wait_for_component(
+                &waiters,
+                message,
+                Some(UserId::new(42).unwrap()),
+                Duration::from_secs(60),
+            )
+            .await
+            .unwrap()
+        }
+    });
+    tokio::task::yield_now().await;
+    worker.accept(frame(&*clock, CLICK));
+    let click = waiting.await.unwrap().expect("the click");
+    assert_eq!(click.core.custom_id.as_deref(), Some("yes"));
+    assert_eq!(click.core.user_id, Some(UserId::new(42).unwrap()));
+    assert_eq!(worker.stats().claimed, 1);
+    assert_eq!(
+        *handled.lock().unwrap(),
+        1,
+        "the claimed click skipped the handler"
+    );
+
+    // A collector that times out ends with `None`.
+    let timed_out = wait_for_component(&waiters, message, None, Duration::from_secs(1)).await;
+    assert!(timed_out.unwrap().is_none());
+    drop(collector);
+}

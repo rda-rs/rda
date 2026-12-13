@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: collectors in `interaction::collect` (`ComponentCollector`,
+  `CollectorOptions`, `wait_for_component`, `wait_for_modal`). The
+  interaction worker offers each interaction to the waiter registry
+  (`WorkerConfig::waiters`) before the handler, so a waiting handler gets
+  its click even when the pool is busy. `InteractionCore::user_id`.
+
 - `rda-http`: modal builder `builders::modal` (`Modal`, `Label`,
   `TextInput`, `ModalInput`) with `Modal::validate` (custom ID, 45-character
   title and labels, 1–5 components, input lengths, unique custom IDs).

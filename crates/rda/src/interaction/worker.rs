@@ -12,8 +12,9 @@ use rda_base::rt::BoxFuture;
 use rda_base::time::Clock;
 use rda_gateway::shard::interaction::InteractionFrame;
 use rda_gateway::shard::peek::peek;
+use rda_gateway::waiter::{Registry, WaitKey};
 use rda_http::client::Http;
-use rda_model::id::{ApplicationId, ChannelId, GuildId, InteractionId, MessageId};
+use rda_model::id::{ApplicationId, ChannelId, GuildId, InteractionId, MessageId, UserId};
 use rda_model::interaction::InteractionType;
 use rda_model::json::FromJson;
 use rda_model::raw::RawValue;
@@ -58,6 +59,9 @@ pub struct InteractionCore {
     pub channel_id: Option<ChannelId>,
     /// The message a component is on (`message.id`), if any.
     pub message_id: Option<MessageId>,
+    /// The user who triggered it: `member.user.id` in a guild, `user.id`
+    /// elsewhere.
+    pub user_id: Option<UserId>,
 }
 
 impl InteractionCore {
@@ -83,6 +87,11 @@ impl InteractionCore {
             guild_id: id(payload.get("guild_id")),
             channel_id: id(payload.get("channel_id")),
             message_id: id(payload.get("message").and_then(|message| message.get("id"))),
+            user_id: id(payload
+                .get("member")
+                .and_then(|member| member.get("user"))
+                .or_else(|| payload.get("user"))
+                .and_then(|user| user.get("id"))),
         };
         let token = payload.get("token")?.as_str()?.to_owned();
         Some((core, token))
@@ -134,6 +143,10 @@ pub struct WorkerConfig {
     /// Whether an automatic defer with a placeholder is ephemeral. Default
     /// off.
     pub ephemeral_defer: bool,
+    /// Collectors waiting for components and modals (see
+    /// [`collect`](crate::interaction::collect)). An interaction a waiter
+    /// claims goes to it instead of the handler. Default none.
+    pub waiters: Option<Registry<Interaction>>,
 }
 
 impl Default for WorkerConfig {
@@ -143,6 +156,7 @@ impl Default for WorkerConfig {
             timeout: DEFAULT_INTERACTION_TIMEOUT,
             auto_defer: true,
             ephemeral_defer: false,
+            waiters: None,
         }
     }
 }
@@ -153,6 +167,8 @@ impl Default for WorkerConfig {
 pub struct WorkerStats {
     /// Interactions handed to the handler.
     pub handled: u64,
+    /// Interactions a collector claimed.
+    pub claimed: u64,
     /// Frames whose core could not be read; they cannot be answered.
     pub malformed: u64,
     /// Interactions of a type the worker does not handle (pings over the
@@ -180,6 +196,7 @@ struct Inner {
     permits: Arc<Semaphore>,
     config: WorkerConfig,
     handled: AtomicU64,
+    claimed: AtomicU64,
     malformed: AtomicU64,
     unknown_kind: AtomicU64,
     panics: AtomicU64,
@@ -213,6 +230,7 @@ impl InteractionWorker {
                 permits: Arc::new(Semaphore::new(config.max_concurrent.get())),
                 config,
                 handled: AtomicU64::new(0),
+                claimed: AtomicU64::new(0),
                 malformed: AtomicU64::new(0),
                 unknown_kind: AtomicU64::new(0),
                 panics: AtomicU64::new(0),
@@ -226,6 +244,7 @@ impl InteractionWorker {
         let inner = &self.inner;
         WorkerStats {
             handled: inner.handled.load(Ordering::Relaxed),
+            claimed: inner.claimed.load(Ordering::Relaxed),
             malformed: inner.malformed.load(Ordering::Relaxed),
             unknown_kind: inner.unknown_kind.load(Ordering::Relaxed),
             panics: inner.panics.load(Ordering::Relaxed),
@@ -300,6 +319,27 @@ impl InteractionWorker {
             core,
             payload,
             responder,
+        };
+        // Waiters first: a handler waiting for this click must get it even
+        // if the pool is busy with handlers.
+        let interaction = match &inner.config.waiters {
+            Some(waiters) if !waiters.is_empty() => {
+                let mut keys = Vec::with_capacity(2);
+                if let Some(message) = interaction.core.message_id {
+                    keys.push(WaitKey::Message(message));
+                }
+                if let Some(custom_id) = &interaction.core.custom_id {
+                    keys.push(WaitKey::CustomId(custom_id.clone()));
+                }
+                match waiters.feed_exclusive(&keys, interaction) {
+                    Ok(()) => {
+                        inner.claimed.fetch_add(1, Ordering::Relaxed);
+                        return;
+                    }
+                    Err(interaction) => interaction,
+                }
+            }
+            _ => interaction,
         };
         inner.handled.fetch_add(1, Ordering::Relaxed);
         let task = Arc::clone(inner);
