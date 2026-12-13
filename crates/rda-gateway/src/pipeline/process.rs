@@ -501,6 +501,11 @@ fn process(
         position: seq.map(|token| (token.epoch(), token.seq())),
         kind,
     };
+    tracing::error!(
+        shard,
+        event = ?kind,
+        "an event made the pipeline panic twice and was quarantined"
+    );
     stages.quarantine.push(record);
     (
         Payload::Lifecycle(Lifecycle::Quarantined(record)),

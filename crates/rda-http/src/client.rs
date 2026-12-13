@@ -13,6 +13,7 @@ use rda_base::rt::{Runtime, TaskHandle};
 use rda_base::time::Clock;
 use rda_model::json::{FromJson, JsonError};
 use rda_model::secret::Token;
+use tracing::Instrument;
 
 use crate::coalesce::{FlightKey, Flights};
 use crate::error::{DiscordError, HttpError};
@@ -446,8 +447,28 @@ impl Http {
     }
 
     /// Sends one request, with rate limiting, retries and 401 verification
-    /// but without coalescing.
+    /// but without coalescing, inside a `rest.request` span.
     async fn send(
+        &self,
+        route: &Route,
+        query: &str,
+        body: Option<Body>,
+        priority: Priority,
+        max_wait: Duration,
+    ) -> Result<RawResponse, HttpError> {
+        // The template, never the path: webhook and interaction paths hold
+        // tokens.
+        let span = tracing::debug_span!(
+            "rest.request",
+            method = %route.method(),
+            route = route.template(),
+        );
+        self.send_once(route, query, body, priority, max_wait)
+            .instrument(span)
+            .await
+    }
+
+    async fn send_once(
         &self,
         route: &Route,
         query: &str,
@@ -476,6 +497,7 @@ impl Http {
                 Ok(response) => response,
                 Err(source) => {
                     drop(permit);
+                    tracing::debug!(attempt, error = %source, "the request failed to send");
                     if attempt < MAX_ATTEMPTS && route.method().is_idempotent() {
                         inner.backoff(attempt).await;
                         continue;
@@ -501,6 +523,23 @@ impl Http {
                     inner.record_invalid();
                 }
                 permit.complete(headers, Some(too_many));
+                match too_many.kind {
+                    // A shared limit is not the bot's fault and is expected.
+                    TooManyKind::Shared => tracing::debug!(
+                        retry_after = ?too_many.retry_after,
+                        "hit a shared rate limit"
+                    ),
+                    TooManyKind::Cloudflare => tracing::error!(
+                        retry_after = ?too_many.retry_after,
+                        "Cloudflare refused the request: too many invalid requests from this IP"
+                    ),
+                    kind => tracing::warn!(
+                        ?kind,
+                        retry_after = ?too_many.retry_after,
+                        attempt,
+                        "hit a rate limit the limiter did not predict"
+                    ),
+                }
                 if too_many.kind == TooManyKind::Cloudflare {
                     return Err(HttpError::CloudflareBan {
                         retry_after: too_many.retry_after,
@@ -519,6 +558,7 @@ impl Http {
                 inner.record_invalid();
             }
             if status == 401 && route.kind() == RouteKind::Standard && !inner.verify().await {
+                tracing::error!("the bot token is invalid (reset or revoked); requests stop");
                 return Err(HttpError::Unauthorized);
             }
             if parts.status.is_success() {
@@ -527,6 +567,9 @@ impl Http {
                     headers: parts.headers,
                     body: bytes,
                 });
+            }
+            if status >= 500 {
+                tracing::debug!(status, attempt, "Discord answered with a server error");
             }
             if status >= 500 && attempt < MAX_ATTEMPTS && route.method().is_idempotent() {
                 inner.backoff(attempt).await;

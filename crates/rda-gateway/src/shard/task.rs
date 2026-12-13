@@ -27,7 +27,7 @@ use tokio_websockets::{
 use super::close::{CloseAction, FatalReason};
 #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
 use super::compress::{Decompressor, Inflated, Scheme};
-use super::governor::{Failure, Governor};
+use super::governor::{Failure, Governor, Plan};
 use super::interaction::{InteractionFrame, InteractionSender};
 use super::peek::peek;
 use super::session::{Phase, Session, SessionConfig, Step};
@@ -164,6 +164,9 @@ pub async fn run(
         identify,
         events,
     };
+    // The first reconnect is logged at INFO, later ones at DEBUG, so a
+    // flapping connection does not flood the log.
+    let mut reconnects: u64 = 0;
     loop {
         let (failure, code) = tokio::select! {
             biased;
@@ -182,6 +185,8 @@ pub async fn run(
             shard.session.forget();
         }
         let will_reconnect = !matches!(plan.action, CloseAction::Fatal(_));
+        log_disconnect(shard.number, failure, code, &plan, reconnects);
+        reconnects = reconnects.saturating_add(1);
         if shard
             .events
             .try_send(ShardEvent::Disconnected {
@@ -197,6 +202,10 @@ pub async fn run(
             return ShardExit::Fatal(reason);
         }
         if failure == Failure::Backpressure {
+            tracing::warn!(
+                shard = shard.number,
+                "the event consumer fell behind; the shard stays offline until it catches up"
+            );
             // Stay offline until the consumer caught up (low watermark), for
             // at most a minute; Discord replays the missed events on resume.
             tokio::select! {
@@ -250,6 +259,7 @@ impl Shard {
         #[cfg(not(any(feature = "compress-zlib", feature = "compress-zstd")))]
         let compress = None;
         let url = self.session.url(&self.options_url, compress);
+        tracing::debug!(shard = self.number, "connecting to the gateway");
         let mut socket = match timeout(
             &*self.clock,
             CONNECT_TIMEOUT,
@@ -259,7 +269,10 @@ impl Shard {
         {
             Some(Ok(socket)) => socket,
             Some(Err(failure)) => return Ok((failure, None)),
-            None => return Ok((Failure::Connect, None)),
+            None => {
+                tracing::debug!(shard = self.number, "connecting to the gateway timed out");
+                return Ok((Failure::Connect, None));
+            }
         };
         self.session.on_open(self.clock.mono());
         // Jumps from before this connection (during a backoff) say nothing
@@ -353,7 +366,15 @@ impl Shard {
                 .map(|d| d.push(message.as_payload()))
             {
                 Some(Ok(Inflated::Message(bytes))) => bytes,
-                Some(Ok(Inflated::Partial | Inflated::Oversized { .. })) => return Ok(Step::None),
+                Some(Ok(Inflated::Partial)) => return Ok(Step::None),
+                Some(Ok(Inflated::Oversized { .. })) => {
+                    tracing::warn!(
+                        shard = self.number,
+                        limit = self.max_message,
+                        "dropped a compressed gateway message larger than the limit"
+                    );
+                    return Ok(Step::None);
+                }
                 Some(Err(_)) => {
                     return Ok(Step::Reconnect {
                         code: 4000,
@@ -370,9 +391,19 @@ impl Shard {
             return Ok(Step::None);
         };
         if frame.len() > self.max_message {
+            tracing::warn!(
+                shard = self.number,
+                bytes = frame.len(),
+                limit = self.max_message,
+                "dropped a gateway message larger than the limit"
+            );
             return Ok(Step::None);
         }
         let Ok(envelope) = peek(&frame) else {
+            tracing::warn!(
+                shard = self.number,
+                "dropped a gateway message that is not valid JSON"
+            );
             return Ok(Step::None);
         };
         // A dispatch must find room before the session records its sequence
@@ -422,7 +453,16 @@ impl Shard {
                 failure: Failure::Decompress,
             },
         };
-        if before != Phase::Connected && self.session.phase() == Phase::Connected {
+        let after = self.session.phase();
+        if before != after {
+            tracing::debug!(shard = self.number, phase = ?after, "the gateway session changed phase");
+        }
+        if before != Phase::Connected && after == Phase::Connected {
+            tracing::info!(
+                shard = self.number,
+                resumed = before == Phase::Resuming,
+                "the shard is connected"
+            );
             self.governor.on_up(now);
         }
         if step == Step::Dispatch {
@@ -460,6 +500,38 @@ enum Room<'a> {
     Event(mpsc::Permit<'a, ShardEvent>, Charge),
     /// The interaction channel; `None` when the frame was shed.
     Interaction(Option<mpsc::Permit<'a, InteractionFrame>>),
+}
+
+/// Logs why a connection ended and what happens next.
+fn log_disconnect(shard: u32, failure: Failure, code: Option<u16>, plan: &Plan, reconnects: u64) {
+    match plan.action {
+        CloseAction::Fatal(reason) => {
+            tracing::error!(
+                shard,
+                ?failure,
+                ?code,
+                ?reason,
+                "the shard stopped for good"
+            );
+        }
+        action if reconnects == 0 => tracing::info!(
+            shard,
+            ?failure,
+            ?code,
+            ?action,
+            delay = ?plan.delay,
+            "the gateway connection ended; reconnecting"
+        ),
+        action => tracing::debug!(
+            shard,
+            ?failure,
+            ?code,
+            ?action,
+            delay = ?plan.delay,
+            reconnects,
+            "the gateway connection ended; reconnecting"
+        ),
+    }
 }
 
 fn closed(code: Option<u16>) -> Step {

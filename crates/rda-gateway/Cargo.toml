@@ -23,6 +23,7 @@ http = ["dep:rda-http"]
 [dependencies]
 bytes = { workspace = true }
 fastrand = { workspace = true }
+tracing = { workspace = true }
 flate2 = { workspace = true, optional = true }
 futures-core = { workspace = true }
 futures-sink = { workspace = true }
