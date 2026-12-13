@@ -62,7 +62,12 @@ pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
 /// The description comes from the first paragraph of the doc comment, or
 /// `desc = ".."`. Command keys: `name = ".."`, `desc = ".."`,
 /// `user_menu = ".."` and `message_menu = ".."` (context-menu entries, which
-/// take no options), `guild_only`, `nsfw`, `crate = path`. Option keys
+/// take no options), `guild_only`, `nsfw`, `contexts = [guild, bot_dm,
+/// private_channel]` (where it can be used), `install = [guild, user]`
+/// (which installations show it), `default_permissions = BAN_MEMBERS |
+/// KICK_MEMBERS` (who sees it by default; `admins_only` for
+/// administrators), `crate = path`. The same top-level keys work on
+/// `#[group]`. Option keys
 /// (`#[option(..)]`): `name`, `desc` (default: the parameter name), `min`,
 /// `max`, `min_length`, `max_length`, and `autocomplete = path` naming an
 /// `async fn(AutocompleteCtx, String) -> impl IntoSuggestions` that gets what
@@ -222,8 +227,10 @@ pub use rda_macros::Args;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod __private {
     pub use rda_base::rt::BoxFuture;
+    pub use rda_model::application::ApplicationIntegrationType;
     pub use rda_model::command::{ChoiceValue, CommandOption, CommandSpec, OptionKind};
     pub use rda_model::interaction::InteractionContextType;
+    pub use rda_model::permissions::Permissions;
     pub use rda_model::raw::RawValue;
 
     pub use crate::interaction::Interaction;

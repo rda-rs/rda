@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: `#[command]` and `#[group]` accept `default_permissions =
+  BAN_MEMBERS | KICK_MEMBERS` (or `admins_only`), `contexts = [guild,
+  bot_dm, private_channel]` and `install = [guild, user]`.
+
 - `rda`: typed modals. `#[derive(rda::Modal)]` with
   `#[modal(title = "..")]` turns a struct into a form: `String` fields are
   required text inputs, `Option<String>` optional ones, configured with

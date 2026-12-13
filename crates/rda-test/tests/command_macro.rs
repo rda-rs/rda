@@ -567,3 +567,35 @@ async fn modals_open_and_route_submissions_into_the_form() {
         .await;
     assert_eq!(out.reply().unwrap().content(), Some("#7: Typo (On page 2)"));
 }
+
+/// Removes a member
+#[rda::command(
+    name = "kick-member",
+    default_permissions = KICK_MEMBERS | BAN_MEMBERS,
+    contexts = [guild, private_channel],
+    install = [guild, user]
+)]
+async fn kick_member(interaction: Interaction) -> rda::Result {
+    let _ = interaction;
+    Ok(())
+}
+
+/// Server settings
+#[rda::group(subcommands(tag_config_reset), default_permissions = admins_only)]
+pub struct settings;
+
+#[test]
+fn top_level_keys_reach_the_definition() {
+    let json = kick_member.spec().normalized().to_json();
+    assert!(
+        json.contains(r#""default_member_permissions":"6""#),
+        "{json}"
+    );
+    assert!(json.contains(r#""contexts":[0,2]"#), "{json}");
+    assert!(json.contains(r#""integration_types":[0,1]"#), "{json}");
+    let json = settings.spec().normalized().to_json();
+    assert!(
+        json.contains(r#""default_member_permissions":"0""#),
+        "{json}"
+    );
+}

@@ -9,6 +9,7 @@ mod command;
 mod component;
 mod group;
 mod modal;
+mod settings;
 
 /// Discord limits the macros check at expansion time, generated from the same
 /// source as `rda_model::limits` (a proc-macro cannot depend on the model

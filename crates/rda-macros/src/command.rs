@@ -14,6 +14,7 @@ use syn::spanned::Spanned;
 use syn::{Attribute, Expr, FnArg, ItemFn, Lit, LitStr, Meta, Pat, Path, Type};
 
 use crate::limits::{COMMAND_DESCRIPTION, COMMAND_NAME, COMMAND_OPTIONS};
+use crate::settings::{KEYS, TopLevel};
 
 /// What kind of command the attribute asks for.
 enum Kind {
@@ -27,8 +28,7 @@ struct Args {
     name: Option<LitStr>,
     desc: Option<LitStr>,
     kind: Kind,
-    guild_only: bool,
-    nsfw: bool,
+    top: TopLevel,
     krate: Path,
 }
 
@@ -185,8 +185,7 @@ fn parse_args(attr: TokenStream, errors: &mut Errors) -> Args {
         name: None,
         desc: None,
         kind: Kind::Slash,
-        guild_only: false,
-        nsfw: false,
+        top: TopLevel::default(),
         krate: syn::parse_quote!(::rda),
     };
     let parser = syn::meta::parser(|meta| {
@@ -200,14 +199,14 @@ fn parse_args(attr: TokenStream, errors: &mut Errors) -> Args {
             "desc" => args.desc = Some(meta.value()?.parse()?),
             "user_menu" => args.kind = Kind::UserMenu(meta.value()?.parse()?),
             "message_menu" => args.kind = Kind::MessageMenu(meta.value()?.parse()?),
-            "guild_only" => args.guild_only = true,
-            "nsfw" => args.nsfw = true,
             "crate" => args.krate = meta.value()?.parse()?,
             _ => {
-                return Err(meta.error(
-                    "unknown `#[command]` key; expected name, desc, user_menu, message_menu, \
-                     guild_only, nsfw or crate",
-                ));
+                if !args.top.parse(&key, &meta)? {
+                    return Err(meta.error(format!(
+                        "unknown `#[command]` key; expected name, desc, user_menu, message_menu, \
+                         {KEYS} or crate"
+                    )));
+                }
             }
         }
         Ok(())
@@ -397,10 +396,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             })
         }
     };
-    let guild_only = args
-        .guild_only
-        .then(|| quote!(.contexts([#krate::__private::InteractionContextType::Guild])));
-    let nsfw = args.nsfw.then(|| quote!(.nsfw()));
+    let top_level = args.top.tokens(&quote!(#krate::__private));
     let bindings: Vec<_> = options.iter().map(|option| &option.binding).collect();
     let reads = options.iter().map(|option| {
         let OptionParam {
@@ -442,7 +438,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
 
         impl #krate::__private::Command for #ident {
             fn spec(&self) -> #krate::__private::CommandSpec {
-                #constructor #(#option_specs)* #guild_only #nsfw
+                #constructor #(#option_specs)* #top_level
             }
 
             fn call(

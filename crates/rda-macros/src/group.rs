@@ -12,14 +12,14 @@ use syn::{Fields, ItemStruct, LitStr, Path, Token};
 
 use crate::command::{Errors, check_description, check_slash_name, doc_description};
 use crate::limits::COMMAND_OPTIONS;
+use crate::settings::{KEYS, TopLevel};
 
 pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut errors = Errors::default();
     let mut name: Option<LitStr> = None;
     let mut desc: Option<LitStr> = None;
     let mut subcommands: Vec<Path> = Vec::new();
-    let mut guild_only = false;
-    let mut nsfw = false;
+    let mut top = TopLevel::default();
     let mut krate: Path = syn::parse_quote!(::rda);
     let parser = syn::meta::parser(|meta| {
         let key = meta
@@ -36,14 +36,13 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                 let list = Punctuated::<Path, Token![,]>::parse_terminated(&content)?;
                 subcommands.extend(list);
             }
-            "guild_only" => guild_only = true,
-            "nsfw" => nsfw = true,
             "crate" => krate = meta.value()?.parse()?,
             _ => {
-                return Err(meta.error(
-                    "unknown `#[group]` key; expected name, desc, subcommands, guild_only, nsfw \
-                     or crate",
-                ));
+                if !top.parse(&key, &meta)? {
+                    return Err(meta.error(format!(
+                        "unknown `#[group]` key; expected name, desc, subcommands, {KEYS} or crate"
+                    )));
+                }
             }
         }
         Ok(())
@@ -96,9 +95,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     }
 
     let private = quote!(#krate::__private);
-    let guild_only =
-        guild_only.then(|| quote!(.contexts([#private::InteractionContextType::Guild])));
-    let nsfw = nsfw.then(|| quote!(.nsfw()));
+    let top_level = top.tokens(&private);
     let attrs = &item.attrs;
     let vis = &item.vis;
     // Picks the child named at `depth` of the path and continues there.
@@ -128,7 +125,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             fn spec(&self) -> #private::CommandSpec {
                 #private::CommandSpec::slash(#group_name, #group_desc)
                     #( .option(#private::Command::spec(&#subcommands).into_option()) )*
-                    #guild_only #nsfw
+                    #top_level
             }
 
             fn call(
