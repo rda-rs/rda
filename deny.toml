@@ -34,6 +34,9 @@ ignore = true
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# Dev-dependencies on internal crates are path-only by design (publishing
+# strips them); do not report them as wildcard requirements.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"
