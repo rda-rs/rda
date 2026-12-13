@@ -14,6 +14,7 @@ use rda_store as _;
 #[cfg(all(feature = "gateway", target_arch = "wasm32"))]
 use {rda_gateway as _, tokio as _};
 
+pub mod capabilities;
 pub mod error;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod executor;

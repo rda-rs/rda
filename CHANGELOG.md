@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: capability discovery (`capabilities`): `capabilities(&http)` reads
+  the bot's application and reports privileged intent approvals, whether
+  an interactions endpoint URL is set, webhook events, user install,
+  Activity and server count. `Capabilities::warnings(intents)` explains
+  mismatches (an intent that would close the gateway with 4014,
+  interactions going to an endpoint URL) with what to change.
+
 - `rda-test`: a minimal `TestBot` (`bot` module): runs a `Router` behind a
   real interaction worker against `MockDiscord`. `slash(name).option(..)
   .user(..).guild(..).send()`, `click(custom_id, message)` and

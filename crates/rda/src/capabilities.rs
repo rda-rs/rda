@@ -1,0 +1,232 @@
+//! What the bot's application is set up for, read once at startup.
+//!
+//! Several Discord settings live in the Developer Portal, not in code, and
+//! a mismatch shows up only as a confusing failure later: a privileged
+//! intent that is not enabled closes the gateway with 4014, and an
+//! interactions endpoint URL makes Discord send interactions there instead
+//! of over the gateway, so commands seem to do nothing. [`capabilities`]
+//! reads the application (`GET /applications/@me`) and
+//! [`Capabilities::warnings`] explains such mismatches before they bite.
+
+use rda_http::client::Http;
+use rda_http::error::HttpError;
+use rda_model::application::{ApplicationEventWebhooksStatus, PrivateApplication};
+use rda_model::gateway::Intents;
+use rda_model::id::ApplicationId;
+
+// discord: developers/resources/application.mdx, "Application Flags".
+const VERIFICATION_PENDING_GUILD_LIMIT: u64 = 1 << 16;
+const EMBEDDED: u64 = 1 << 17;
+const PRESENCE: u64 = 1 << 12;
+const PRESENCE_LIMITED: u64 = 1 << 13;
+const GUILD_MEMBERS: u64 = 1 << 14;
+const GUILD_MEMBERS_LIMITED: u64 = 1 << 15;
+const MESSAGE_CONTENT: u64 = 1 << 18;
+const MESSAGE_CONTENT_LIMITED: u64 = 1 << 19;
+/// Unverified apps are limited to this many servers, and the "limited"
+/// intent approvals apply below it.
+const UNVERIFIED_GUILD_LIMIT: u64 = 100;
+/// The key of the user-install entry in `integration_types_config`.
+const USER_INSTALL: &str = "1";
+
+/// Whether a privileged intent may be used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Approval {
+    /// Not enabled; requesting it closes the gateway (4014).
+    Off,
+    /// Enabled for a bot in fewer than 100 servers (a switch in the
+    /// Developer Portal).
+    Limited,
+    /// Approved by Discord for a verified bot.
+    Approved,
+}
+
+impl Approval {
+    fn from_flags(flags: u64, approved: u64, limited: u64) -> Self {
+        if flags & approved != 0 {
+            Self::Approved
+        } else if flags & limited != 0 {
+            Self::Limited
+        } else {
+            Self::Off
+        }
+    }
+
+    /// Whether the intent may be requested.
+    pub fn allowed(self) -> bool {
+        self != Self::Off
+    }
+}
+
+/// What the application is set up for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Capabilities {
+    /// The application ID.
+    pub application_id: ApplicationId,
+    /// The application's name.
+    pub name: String,
+    /// The `GUILD_PRESENCES` intent.
+    pub presence: Approval,
+    /// The `GUILD_MEMBERS` intent.
+    pub guild_members: Approval,
+    /// The `MESSAGE_CONTENT` intent.
+    pub message_content: Approval,
+    /// Whether an interactions endpoint URL is set: Discord then sends
+    /// interactions to that URL, not over the gateway.
+    pub interactions_endpoint: bool,
+    /// Whether webhook events are enabled.
+    pub webhook_events: bool,
+    /// Whether users can install the app to their account.
+    pub user_install: bool,
+    /// Whether the app has an Activity.
+    pub embedded: bool,
+    /// Whether verification is held because of unusual growth.
+    pub verification_pending: bool,
+    /// About how many servers the app is in.
+    pub guild_count: u64,
+    /// All application flags, `flags_new` included.
+    pub flags: u64,
+}
+
+impl Capabilities {
+    /// Reads the capabilities from an application object.
+    pub fn from_application(application: &PrivateApplication) -> Self {
+        // `flags` stops at 31 bits; newer bits are only in the `flags_new`
+        // string.
+        let flags = application.flags_new.parse::<u64>().unwrap_or(0)
+            | u64::try_from(application.flags).unwrap_or(0);
+        Self {
+            application_id: application.id,
+            name: application.name.to_string(),
+            presence: Approval::from_flags(flags, PRESENCE, PRESENCE_LIMITED),
+            guild_members: Approval::from_flags(flags, GUILD_MEMBERS, GUILD_MEMBERS_LIMITED),
+            message_content: Approval::from_flags(flags, MESSAGE_CONTENT, MESSAGE_CONTENT_LIMITED),
+            interactions_endpoint: application
+                .interactions_endpoint_url
+                .as_ref()
+                .is_some_and(|url| !url.is_empty()),
+            webhook_events: application.event_webhooks_status
+                == Some(ApplicationEventWebhooksStatus::Enabled),
+            user_install: application
+                .integration_types_config
+                .as_ref()
+                .is_some_and(|config| config.contains_key(USER_INSTALL)),
+            embedded: flags & EMBEDDED != 0,
+            verification_pending: flags & VERIFICATION_PENDING_GUILD_LIMIT != 0,
+            guild_count: u64::try_from(application.approximate_guild_count).unwrap_or(0),
+            flags,
+        }
+    }
+
+    fn privileged(&self) -> [(Intents, Approval, &'static str); 3] {
+        [
+            (Intents::GUILD_PRESENCES, self.presence, "GUILD_PRESENCES"),
+            (Intents::GUILD_MEMBERS, self.guild_members, "GUILD_MEMBERS"),
+            (
+                Intents::MESSAGE_CONTENT,
+                self.message_content,
+                "MESSAGE_CONTENT",
+            ),
+        ]
+    }
+
+    /// The privileged intents in `requested` that are not enabled, by
+    /// their Discord names.
+    pub fn missing_intents(&self, requested: Intents) -> Vec<&'static str> {
+        self.privileged()
+            .into_iter()
+            .filter(|(intent, approval, _)| requested.contains(*intent) && !approval.allowed())
+            .map(|(_, _, name)| name)
+            .collect()
+    }
+
+    /// Problems for a gateway bot requesting `intents`, as sentences that
+    /// say what to do. Empty when everything fits.
+    pub fn warnings(&self, intents: Intents) -> Vec<String> {
+        let mut warnings = Vec::new();
+        let missing = self.missing_intents(intents);
+        if !missing.is_empty() {
+            warnings.push(format!(
+                "the privileged intents {} are not enabled, so the gateway would close with \
+                 4014; enable them in the Developer Portal under Bot > Privileged Gateway \
+                 Intents, or stop requesting them",
+                missing.join(", ")
+            ));
+        }
+        if self.interactions_endpoint {
+            warnings.push(
+                "an Interactions Endpoint URL is set, so interactions are sent there and not \
+                 over the gateway; clear it under General Information in the Developer Portal \
+                 to receive them here"
+                    .to_owned(),
+            );
+        }
+        let limited = self
+            .privileged()
+            .into_iter()
+            .any(|(intent, approval, _)| intents.contains(intent) && approval == Approval::Limited);
+        if limited && self.guild_count >= UNVERIFIED_GUILD_LIMIT {
+            warnings.push(
+                "some privileged intents are enabled only for bots in fewer than 100 servers; \
+                 apply for them during verification"
+                    .to_owned(),
+            );
+        }
+        warnings
+    }
+}
+
+/// Reads the bot's application and its [`Capabilities`].
+///
+/// # Errors
+///
+/// [`HttpError`] when the request fails (an invalid token among others).
+pub async fn capabilities(http: &Http) -> Result<Capabilities, HttpError> {
+    let application = http.get_my_application().await?;
+    Ok(Capabilities::from_application(&application))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn application(flags: u64, endpoint: &str) -> PrivateApplication {
+        let json = format!(
+            r#"{{"id": "3", "name": "Bot", "description": "", "flags": {low}, "flags_new": "{flags}",
+            "interactions_endpoint_url": "{endpoint}", "verify_key": "k", "redirect_uris": [],
+            "owner": {{"id": "1", "username": "o", "discriminator": "0"}},
+            "approximate_guild_count": 120, "approximate_user_install_count": 0,
+            "approximate_user_authorization_count": 0, "explicit_content_filter": 0, "eligible_oauth2_scopes": [],
+            "integration_types_config": {{"0": {{}}, "1": {{}}}}, "event_webhooks_status": 2}}"#,
+            low = flags & 0x7FFF_FFFF,
+        );
+        <PrivateApplication as rda_model::json::FromJson>::from_json(&mut json.into_bytes())
+            .expect("a valid application")
+    }
+
+    #[test]
+    fn flags_become_approvals_and_warnings() {
+        let capabilities = Capabilities::from_application(&application(
+            MESSAGE_CONTENT_LIMITED | GUILD_MEMBERS,
+            "",
+        ));
+        assert_eq!(capabilities.message_content, Approval::Limited);
+        assert_eq!(capabilities.guild_members, Approval::Approved);
+        assert_eq!(capabilities.presence, Approval::Off);
+        assert!(capabilities.user_install && capabilities.webhook_events);
+        assert!(!capabilities.interactions_endpoint);
+        assert_eq!(
+            capabilities.missing_intents(Intents::GUILD_PRESENCES | Intents::GUILD_MEMBERS),
+            ["GUILD_PRESENCES"]
+        );
+        assert!(capabilities.warnings(Intents::GUILD_MEMBERS).is_empty());
+        let warnings = capabilities.warnings(Intents::GUILD_PRESENCES | Intents::MESSAGE_CONTENT);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(warnings[0].contains("4014") && warnings[1].contains("100 servers"));
+
+        let endpoint = Capabilities::from_application(&application(0, "https://example.com/i"));
+        assert!(endpoint.warnings(Intents::empty())[0].contains("Interactions Endpoint URL"));
+    }
+}
