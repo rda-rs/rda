@@ -13,7 +13,7 @@ use std::cmp::Ordering;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::str::FromStr;
 
 use rda_base::time::Wall;
@@ -25,6 +25,10 @@ pub const DISCORD_EPOCH_MILLIS: i64 = 1_420_070_400_000;
 /// The number of low bits of a snowflake that are not part of the timestamp.
 // discord: developers/reference.mdx, "Snowflake ID Format Structure" (bits 21..0)
 const TIMESTAMP_SHIFT: u32 = 22;
+
+/// The mask of the low bits below the timestamp: worker ID, process ID and
+/// increment together.
+const NON_TIMESTAMP_MASK: u64 = (1 << TIMESTAMP_SHIFT) - 1;
 
 /// A Discord snowflake ID for a resource of kind `Marker`.
 ///
@@ -128,6 +132,92 @@ impl<Marker> Id<Marker> {
             return None;
         }
         Self::new(since_epoch << TIMESTAMP_SHIFT)
+    }
+
+    /// The largest ID that could have been created at `time` (within the same
+    /// millisecond), the counterpart of [`from_created_at`](Self::from_created_at).
+    ///
+    /// Use it as a `before` bound to include everything created during that
+    /// millisecond, or as an `after` bound to exclude it: `after` with this ID
+    /// returns only resources created strictly later than `time`.
+    ///
+    /// Returns `None` for times before the Discord epoch and for times too far
+    /// in the future to fit in 42 bits. At exactly the Discord epoch the result
+    /// is the ID made of only the low bits (`4194303`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_base::time::Wall;
+    /// use rda_model::id::MessageId;
+    ///
+    /// let time = Wall::from_unix_millis(1_439_227_597_529);
+    /// let first = MessageId::from_created_at(time).unwrap();
+    /// let last = MessageId::max_from_created_at(time).unwrap();
+    /// assert_eq!(last.created_at(), time);
+    /// assert_eq!(last.get() - first.get(), (1 << 22) - 1);
+    /// ```
+    pub fn max_from_created_at(time: Wall) -> Option<Self> {
+        let since_epoch =
+            u64::try_from(time.as_unix_millis().checked_sub(DISCORD_EPOCH_MILLIS)?).ok()?;
+        if since_epoch >> (64 - TIMESTAMP_SHIFT) != 0 {
+            return None;
+        }
+        Self::new(since_epoch << TIMESTAMP_SHIFT | NON_TIMESTAMP_MASK)
+    }
+
+    /// The internal worker ID encoded in the snowflake (5 bits, `0..=31`).
+    ///
+    /// Together with [`process_id`](Self::process_id) it names the Discord
+    /// machine and process that generated the ID. It carries no meaning for
+    /// bots beyond debugging and uniqueness.
+    pub const fn worker_id(self) -> u8 {
+        // discord: developers/reference.mdx, "Snowflake ID Format Structure"
+        // (worker ID: `(snowflake & 0x3E0000) >> 17`)
+        ((self.value.get() & 0x3E_0000) >> 17) as u8
+    }
+
+    /// The internal process ID encoded in the snowflake (5 bits, `0..=31`).
+    pub const fn process_id(self) -> u8 {
+        // discord: developers/reference.mdx, "Snowflake ID Format Structure"
+        // (process ID: `(snowflake & 0x1F000) >> 12`)
+        ((self.value.get() & 0x1_F000) >> 12) as u8
+    }
+
+    /// The increment encoded in the snowflake (12 bits, `0..=4095`): a counter
+    /// the generating process bumps for every ID it creates, which keeps IDs
+    /// made in the same millisecond unique.
+    pub const fn increment(self) -> u16 {
+        // discord: developers/reference.mdx, "Snowflake ID Format Structure"
+        // (increment: `snowflake & 0xFFF`)
+        (self.value.get() & 0xFFF) as u16
+    }
+}
+
+impl Id<GuildMarker> {
+    /// The index of the gateway shard that receives this guild's events when
+    /// the bot runs `shard_count` shards in total.
+    ///
+    /// Discord assigns guilds to shards by the timestamp bits of the guild ID,
+    /// so the result is stable for a given shard count.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::num::NonZeroU32;
+    ///
+    /// use rda_model::id::GuildId;
+    ///
+    /// let guild = GuildId::new(41771983423143937).unwrap();
+    /// let shards = NonZeroU32::new(16).unwrap();
+    /// assert!(guild.shard_id(shards) < 16);
+    /// assert_eq!(guild.shard_id(NonZeroU32::MIN), 0);
+    /// ```
+    pub const fn shard_id(self, shard_count: NonZeroU32) -> u32 {
+        // discord: developers/events/gateway.mdx, "Sharding Formula"
+        // (`shard_id = (guild_id >> 22) % num_shards`)
+        // The remainder is smaller than `shard_count`, so it fits in a u32.
+        ((self.value.get() >> TIMESTAMP_SHIFT) % shard_count.get() as u64) as u32
     }
 }
 
@@ -456,6 +546,60 @@ mod tests {
             MessageId::from_created_at(Wall::from_unix_millis(i64::MAX)),
             None
         );
+    }
+
+    #[test]
+    fn snowflake_fields() {
+        // discord: snippets/snowflake.jsx, the worked example ID
+        let id = MessageId::new(175928847299117063).unwrap();
+        assert_eq!(id.worker_id(), 1);
+        assert_eq!(id.process_id(), 0);
+        assert_eq!(id.increment(), 7);
+        let all = MessageId::new(u64::MAX).unwrap();
+        assert_eq!(
+            (all.worker_id(), all.process_id(), all.increment()),
+            (31, 31, 4095)
+        );
+    }
+
+    #[test]
+    fn max_from_created_at_bounds_the_millisecond() {
+        let id = MessageId::new(175928847299117063).unwrap();
+        let time = id.created_at();
+        let max = MessageId::max_from_created_at(time).unwrap();
+        assert!(max >= id);
+        assert_eq!(max.created_at(), time);
+        assert_eq!(
+            max.get() + 1,
+            MessageId::from_created_at(Wall::from_unix_millis(time.as_unix_millis() + 1))
+                .unwrap()
+                .get()
+        );
+        assert_eq!(
+            MessageId::max_from_created_at(Wall::from_unix_millis(DISCORD_EPOCH_MILLIS))
+                .map(Id::get),
+            Some(NON_TIMESTAMP_MASK)
+        );
+        assert_eq!(
+            MessageId::max_from_created_at(Wall::from_unix_millis(0)),
+            None
+        );
+        assert_eq!(
+            MessageId::max_from_created_at(Wall::from_unix_millis(i64::MAX)),
+            None
+        );
+    }
+
+    #[test]
+    fn shard_id_follows_the_formula() {
+        let guild = GuildId::new(41771983423143937).unwrap();
+        let count = NonZeroU32::new(16).unwrap();
+        assert_eq!(
+            guild.shard_id(count),
+            ((41771983423143937u64 >> 22) % 16) as u32
+        );
+        let max = GuildId::new(u64::MAX).unwrap();
+        assert!(max.shard_id(NonZeroU32::MAX) < u32::MAX);
     }
 
     #[test]

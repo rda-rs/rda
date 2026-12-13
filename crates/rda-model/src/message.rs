@@ -6,7 +6,59 @@ pub use crate::generated::message::*;
 
 use std::fmt;
 
+use crate::cdn::{CdnUrl, ImageFormat, SignedUrl};
 use crate::str::Str;
+
+/// The CDN format of a sticker with the given format type.
+// discord: developers/reference.mdx, "CDN Endpoints" (Sticker footnote: PNG for
+// PNG and APNG, GIF for GIF, Lottie for LOTTIE)
+pub(crate) fn sticker_image_format(format: Option<StickerFormatType>) -> ImageFormat {
+    match format {
+        Some(StickerFormatType::Lottie) => ImageFormat::Lottie,
+        Some(StickerFormatType::Gif) => ImageFormat::Gif,
+        _ => ImageFormat::Png,
+    }
+}
+
+impl StandardSticker {
+    /// The URL of the sticker's image, in the format its `format_type` says:
+    /// PNG for PNG and APNG stickers, Lottie JSON for Lottie stickers and GIF
+    /// (from the media proxy) for GIF stickers.
+    pub fn url(&self) -> CdnUrl {
+        CdnUrl::sticker(self.id, sticker_image_format(self.format_type))
+    }
+}
+
+impl StickerPack {
+    /// The URL of the sticker pack's banner image, or `None` if it has none.
+    pub fn banner_url(&self) -> Option<CdnUrl> {
+        Some(CdnUrl::sticker_pack_banner(self.banner_asset_id?))
+    }
+}
+
+impl Attachment {
+    /// The expiry information of the attachment's signed [`url`](Self::url),
+    /// or `None` if the URL carries no readable signature.
+    ///
+    /// Attachment URLs expire some time after Discord sends them. Check
+    /// [`SignedUrl::is_expired`] with the current time before using a URL
+    /// that was kept for a while, and fetch the message again if it has
+    /// expired.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_base::time::Wall;
+    /// use rda_model::message::Attachment;
+    ///
+    /// fn usable(attachment: &Attachment, now: Wall) -> bool {
+    ///     attachment.signed_url().is_none_or(|url| !url.is_expired(now))
+    /// }
+    /// ```
+    pub fn signed_url(&self) -> Option<SignedUrl<'_>> {
+        SignedUrl::parse(&self.url)
+    }
+}
 
 /// A message nonce: a value the sender attaches to a new message to recognise
 /// it when Discord echoes it back.
