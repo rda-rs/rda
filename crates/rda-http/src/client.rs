@@ -248,7 +248,9 @@ impl<T> Response<T> {
 /// Builds an [`Http`] client.
 #[must_use = "call `build` to create the client"]
 pub struct HttpBuilder {
-    token: Token,
+    /// `None` for a client that only sends routes carrying their own
+    /// credentials, such as a [`WebhookHttp`](crate::webhook::WebhookHttp).
+    token: Option<Token>,
     base_url: String,
     global_per_second: u32,
     transport: Option<Arc<dyn Transport>>,
@@ -338,10 +340,15 @@ impl HttpBuilder {
             TransportError::new(TransportErrorKind::Other, Some(Box::new(error)))
         };
         let user_agent = HeaderValue::from_str(&agent).map_err(invalid)?;
-        let mut authorization =
-            HeaderValue::from_str(&format!("Bot {}", self.token.expose_secret()))
-                .map_err(invalid)?;
-        authorization.set_sensitive(true);
+        let authorization = match &self.token {
+            Some(token) => {
+                let mut value = HeaderValue::from_str(&format!("Bot {}", token.expose_secret()))
+                    .map_err(invalid)?;
+                value.set_sensitive(true);
+                Some(value)
+            }
+            None => None,
+        };
         let (limiter, task) =
             RateLimiter::spawn(runtime, Arc::clone(&clock), self.global_per_second);
         let inner = Inner {
@@ -379,7 +386,8 @@ fn default_transport() -> Result<Arc<dyn Transport>, TransportError> {
 
 struct Inner {
     base_url: String,
-    authorization: HeaderValue,
+    /// The bot authorization header; `None` for a tokenless client.
+    authorization: Option<HeaderValue>,
     user_agent: HeaderValue,
     transport: Arc<dyn Transport>,
     limiter: RateLimiter,
@@ -450,6 +458,13 @@ impl Http {
 
     /// Starts building a client authorized with the bot `token`.
     pub fn builder(token: Token) -> HttpBuilder {
+        Self::builder_with(Some(token))
+    }
+
+    /// A builder for a client with or without a bot token. Without one the
+    /// client sends no `Authorization` header; only routes that carry their
+    /// own credentials in the path (webhook and interaction tokens) work.
+    pub(crate) fn builder_with(token: Option<Token>) -> HttpBuilder {
         HttpBuilder {
             token,
             base_url: DEFAULT_BASE_URL.to_owned(),
@@ -824,8 +839,10 @@ impl Inner {
             .method(route.method().as_str())
             .uri(url)
             .header(USER_AGENT, self.user_agent.clone());
-        if route.kind() == RouteKind::Standard {
-            request = request.header(AUTHORIZATION, self.authorization.clone());
+        if route.kind() == RouteKind::Standard
+            && let Some(authorization) = &self.authorization
+        {
+            request = request.header(AUTHORIZATION, authorization.clone());
         }
         if let Some(reason) = reason {
             request = request.header(AUDIT_LOG_REASON, reason.clone());

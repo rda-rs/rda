@@ -1,8 +1,10 @@
-//! Webhooks used without a bot token: [`WebhookCredentials`], the ID and
-//! token read from a webhook URL.
+//! [`WebhookHttp`]: sending messages through a webhook, without a bot token.
 //!
 //! A webhook's URL holds its ID and its token, and the token alone is enough
-//! to send, edit, read and delete the webhook's messages.
+//! to send, edit, read and delete the webhook's messages. That makes
+//! webhooks the simplest way to post from a script, a CI job or a server
+//! that has no bot: create the webhook in the channel's settings in
+//! Discord, copy its URL, and give it to [`WebhookHttp::from_url`].
 //!
 //! The token is a permanent secret: anyone who has it can post in the
 //! channel. It is never sent as an `Authorization` header, never shown by
@@ -10,10 +12,27 @@
 //! template only.
 
 use std::fmt;
+use std::future::IntoFuture;
+use std::marker::PhantomData;
 use std::str::FromStr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
-use rda_model::id::WebhookId;
+use rda_base::rt::{BoxFuture, MaybeSend, Runtime, TaskHandle};
+use rda_base::time::Clock;
+use rda_model::id::{ChannelId, MessageId, TagId, WebhookId};
+use rda_model::message::Message;
 use rda_model::secret::Secret;
+use rda_model::str::Str;
+
+use crate::api::{IncomingWebhookRequestPartial, IncomingWebhookUpdateRequestPartial};
+use crate::builders::{EPHEMERAL, Reply};
+use crate::client::{Http, HttpBuilder, Priority};
+use crate::error::HttpError;
+use crate::request::{FromResponse, Request, join, segment};
+use crate::route::{Major, Method, Route, RouteKind};
+use crate::transport::{Transport, TransportError};
 
 /// The ID and token of a webhook: everything needed to use it.
 ///
@@ -160,7 +179,7 @@ impl fmt::Debug for WebhookCredentials {
 }
 
 /// A text was not a webhook URL; returned by
-/// [`WebhookCredentials::from_url`].
+/// [`WebhookCredentials::from_url`] and [`WebhookHttp::from_url`].
 ///
 /// It says what is wrong but never repeats the URL, which holds the token.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -188,6 +207,526 @@ impl fmt::Display for InvalidWebhookUrl {
 }
 
 impl std::error::Error for InvalidWebhookUrl {}
+
+/// Builds a [`WebhookHttp`] with its own connection pool and rate limiter;
+/// from [`WebhookHttp::builder`] or [`WebhookHttp::from_url`].
+#[must_use = "call `build` to create the client"]
+pub struct WebhookHttpBuilder {
+    http: HttpBuilder,
+    credentials: WebhookCredentials,
+}
+
+impl WebhookHttpBuilder {
+    /// Sends requests to `url` instead of Discord, for example a REST proxy.
+    /// Give it without a trailing slash, including the API version path.
+    pub fn base_url(mut self, url: impl Into<String>) -> Self {
+        self.http = self.http.base_url(url);
+        self
+    }
+
+    /// Sends requests through `transport` instead of the default
+    /// `ReqwestTransport` (for tests, recording or a custom HTTP stack).
+    pub fn transport(mut self, transport: Arc<dyn Transport>) -> Self {
+        self.http = self.http.transport(transport);
+        self
+    }
+
+    /// Appends `suffix` to the `User-Agent` header.
+    pub fn user_agent_suffix(mut self, suffix: impl Into<String>) -> Self {
+        self.http = self.http.user_agent_suffix(suffix);
+        self
+    }
+
+    /// Lowers the number of invalid requests (401, 403, 429) per ten minutes
+    /// the brakes allow, from Discord's 10,000; see
+    /// [`HttpBuilder::invalid_request_limit`].
+    pub fn invalid_request_limit(mut self, limit: u32) -> Self {
+        self.http = self.http.invalid_request_limit(limit);
+        self
+    }
+
+    /// Creates the client and starts its rate limiter on `runtime`.
+    ///
+    /// Returns the client and the rate limiter task's handle.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the default transport cannot be created (TLS
+    /// initialization) or the user agent suffix is not a valid header value.
+    pub fn build(
+        self,
+        runtime: &dyn Runtime,
+        clock: Arc<dyn Clock>,
+    ) -> Result<(WebhookHttp, TaskHandle), TransportError> {
+        let (http, task) = self.http.build(runtime, clock)?;
+        Ok((WebhookHttp::with_http(&http, self.credentials), task))
+    }
+}
+
+/// A client for one webhook: sends, edits, reads and deletes its messages
+/// with the webhook's token, without a bot token.
+///
+/// Create one from the webhook's URL with [`from_url`](Self::from_url), or
+/// from its ID and token with [`builder`](Self::builder). A bot that already
+/// has an [`Http`] client can share its connection pool and rate limiter
+/// with [`with_http`](Self::with_http) instead; the bot token is still not
+/// sent with webhook requests.
+///
+/// Cloning is cheap and shares everything.
+///
+/// - No `Authorization` header is sent: the token in the request path is
+///   the credential. Requests do not count against a bot's global rate
+///   limit; the webhook's own rate limits are tracked per webhook and token.
+/// - Rate limits, retries and the invalid-request brakes work as for
+///   [`Http`].
+/// - Discord asks clients to stop using a webhook once it answers that the
+///   webhook is unknown (deleted) or the token invalid, since repeated tries
+///   get the IP restricted. After such an answer every further request fails
+///   with [`HttpError::WebhookGone`] without being sent; see
+///   [`is_gone`](Self::is_gone).
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run(
+/// #     runtime: &dyn rda_base::rt::Runtime,
+/// #     clock: std::sync::Arc<dyn rda_base::time::Clock>,
+/// # ) -> Result<(), Box<dyn std::error::Error>> {
+/// use rda_http::builders::Reply;
+/// use rda_http::webhook::WebhookHttp;
+///
+/// let url = std::env::var("WEBHOOK_URL")?;
+/// let (webhook, _task) = WebhookHttp::from_url(&url)?.build(runtime, clock)?;
+///
+/// // Fire and forget: Discord answers without the message.
+/// webhook.send("Build #42 passed").username("CI").await?;
+///
+/// // Wait for the message to keep its ID, then edit it.
+/// let message = webhook.send("Deploying...").wait().await?;
+/// webhook.edit(message.id, Reply::new().content("Deployed.")).await?;
+/// # Ok(()) }
+/// ```
+#[derive(Clone)]
+pub struct WebhookHttp {
+    http: Http,
+    credentials: Arc<WebhookCredentials>,
+    /// Set once Discord said the webhook or its token is gone.
+    gone: Arc<AtomicBool>,
+}
+
+impl WebhookHttp {
+    /// Starts building a client with its own connection pool and rate
+    /// limiter for the webhook `credentials`.
+    pub fn builder(credentials: WebhookCredentials) -> WebhookHttpBuilder {
+        WebhookHttpBuilder {
+            http: Http::builder_with(None),
+            credentials,
+        }
+    }
+
+    /// Starts building a client for the webhook whose URL is `url`; see
+    /// [`WebhookCredentials::from_url`] for the accepted forms.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidWebhookUrl`] when `url` is not a webhook URL.
+    pub fn from_url(url: &str) -> Result<WebhookHttpBuilder, InvalidWebhookUrl> {
+        WebhookCredentials::from_url(url).map(Self::builder)
+    }
+
+    /// A client for the webhook `credentials` that sends through `http`,
+    /// sharing its connection pool, rate limiter and invalid-request
+    /// counter. The bot token of `http` is not sent with webhook requests.
+    pub fn with_http(http: &Http, credentials: WebhookCredentials) -> Self {
+        Self {
+            http: http.clone(),
+            credentials: Arc::new(credentials),
+            gone: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// The webhook's ID.
+    pub fn id(&self) -> WebhookId {
+        self.credentials.id
+    }
+
+    /// Whether Discord answered that the webhook was deleted (error 10015)
+    /// or its token is invalid (error 50027). Once it did, every request
+    /// fails with [`HttpError::WebhookGone`] without being sent; create a
+    /// new webhook and a new client for it.
+    pub fn is_gone(&self) -> bool {
+        self.gone.load(Ordering::Relaxed)
+    }
+
+    /// `POST /webhooks/{webhook_id}/{webhook_token}`: sends `message` as the
+    /// webhook. Set the name and avatar it posts with, the thread and other
+    /// options on the returned request, then await it.
+    ///
+    /// Without [`wait`](SendWebhookMessage::wait), Discord answers before
+    /// the message is saved and the request returns nothing. The message
+    /// can carry content, embeds, components, files and allowed mentions; as
+    /// with any [`Reply`], it pings nobody unless allowed. A message with
+    /// components asks Discord to keep them (`with_components`); a webhook
+    /// not owned by an application can only send non-interactive ones.
+    /// Webhook messages cannot be ephemeral, so that flag is dropped.
+    pub fn send(&self, message: impl Into<Reply>) -> SendWebhookMessage<'_, ()> {
+        SendWebhookMessage {
+            webhook: self,
+            reply: message.into(),
+            username: None,
+            avatar_url: None,
+            thread: None,
+            thread_name: None,
+            applied_tags: Vec::new(),
+            wait: false,
+            max_wait: None,
+            priority: None,
+            output: PhantomData,
+        }
+    }
+
+    /// `GET /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}`:
+    /// a message this webhook sent. For a message in a thread, also call
+    /// [`thread`](WebhookMessageRequest::thread).
+    pub fn get_message(&self, message: MessageId) -> WebhookMessageRequest<'_, Message> {
+        let route = self.message_route(Method::Get, message);
+        WebhookMessageRequest::new(self, Ok(Request::new(&self.http, route)))
+    }
+
+    /// `PATCH /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}`:
+    /// edits a message this webhook sent and returns it.
+    ///
+    /// Only what `message` sets changes; files in it are added to the
+    /// message's attachments. Use [`Reply::clear_embeds`] and
+    /// [`Reply::clear_components`] to remove those. For a message in a
+    /// thread, also call [`thread`](WebhookMessageRequest::thread).
+    pub fn edit(
+        &self,
+        message: MessageId,
+        edit: impl Into<Reply>,
+    ) -> WebhookMessageRequest<'_, Message> {
+        let route = self.message_route(Method::Patch, message);
+        let mut reply = edit.into();
+        let request = reply
+            .validate()
+            .map_err(|error| invalid_body(&route, error.to_string()))
+            .map(|()| {
+                let files = reply.take_files();
+                let components = reply.has_components();
+                let body = IncomingWebhookUpdateRequestPartial::from(reply);
+                let request = Request::new(&self.http, route).json(&body).files(&files);
+                if components {
+                    request.query("with_components", true)
+                } else {
+                    request
+                }
+            });
+        WebhookMessageRequest::new(self, request)
+    }
+
+    /// `DELETE /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}`:
+    /// deletes a message this webhook sent. For a message in a thread, also
+    /// call [`thread`](WebhookMessageRequest::thread).
+    pub fn delete(&self, message: MessageId) -> WebhookMessageRequest<'_, ()> {
+        let route = self.message_route(Method::Delete, message);
+        WebhookMessageRequest::new(self, Ok(Request::new(&self.http, route)))
+    }
+
+    /// The route of `template`, whose real path is the webhook's path
+    /// followed by `rest`.
+    fn route(&self, method: Method, template: &'static str, rest: &str) -> Route {
+        let (id, token) = (self.credentials.id.get(), self.credentials.expose_token());
+        let path = join(&[&"/webhooks/", &id, &"/", &segment(token), &rest]);
+        Route::new(
+            method,
+            template,
+            Major::webhook(id, Some(token)),
+            RouteKind::Webhook,
+            path,
+        )
+    }
+
+    fn message_route(&self, method: Method, message: MessageId) -> Route {
+        let rest = join(&[&"/messages/", &message.get()]);
+        self.route(
+            method,
+            "/webhooks/{webhook_id}/{webhook_token}/messages/{message_id}",
+            &rest,
+        )
+    }
+
+    /// Sends `request` unless the webhook is known to be gone, and notes
+    /// when Discord says it is.
+    fn run<'a, T: FromResponse + MaybeSend + 'a>(
+        &'a self,
+        request: Result<Request<'a, T>, HttpError>,
+    ) -> BoxFuture<'a, Result<T, HttpError>> {
+        Box::pin(async move {
+            let request = request?;
+            if self.is_gone() {
+                return Err(HttpError::WebhookGone {
+                    route: request.route().to_string(),
+                });
+            }
+            let result = request.await;
+            // discord: topics/opcodes-and-status-codes.mdx (10015 Unknown
+            // webhook, 50027 Invalid webhook token); topics/rate-limits.mdx:
+            // do not use a webhook again after a 404.
+            if let Err(error) = &result
+                && matches!(error.code(), Some(10015 | 50027))
+                && !self.gone.swap(true, Ordering::Relaxed)
+            {
+                tracing::warn!(
+                    webhook = self.id().get(),
+                    "the webhook was deleted or its token is invalid; it is no longer used"
+                );
+            }
+            result
+        })
+    }
+}
+
+impl fmt::Debug for WebhookHttp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WebhookHttp")
+            .field("id", &self.credentials.id)
+            .field("gone", &self.is_gone())
+            .finish_non_exhaustive()
+    }
+}
+
+fn invalid_body(route: &Route, message: String) -> HttpError {
+    HttpError::InvalidBody {
+        route: route.to_string(),
+        message,
+    }
+}
+
+/// A message to send through a webhook, sent when awaited; from
+/// [`WebhookHttp::send`].
+///
+/// Awaiting it returns `()`, or the sent [`Message`] after
+/// [`wait`](Self::wait).
+#[must_use = "a request does nothing until it is awaited"]
+pub struct SendWebhookMessage<'a, T> {
+    webhook: &'a WebhookHttp,
+    reply: Reply,
+    username: Option<Str>,
+    avatar_url: Option<Str>,
+    thread: Option<ChannelId>,
+    thread_name: Option<Str>,
+    applied_tags: Vec<TagId>,
+    wait: bool,
+    max_wait: Option<Duration>,
+    priority: Option<Priority>,
+    output: PhantomData<fn() -> T>,
+}
+
+impl<'a> SendWebhookMessage<'a, ()> {
+    /// Waits until Discord has saved the message and returns it (the `wait`
+    /// query parameter). Without it a message that fails to save after
+    /// Discord answered returns no error.
+    pub fn wait(self) -> SendWebhookMessage<'a, Message> {
+        SendWebhookMessage {
+            webhook: self.webhook,
+            reply: self.reply,
+            username: self.username,
+            avatar_url: self.avatar_url,
+            thread: self.thread,
+            thread_name: self.thread_name,
+            applied_tags: self.applied_tags,
+            wait: true,
+            max_wait: self.max_wait,
+            priority: self.priority,
+            output: PhantomData,
+        }
+    }
+}
+
+impl<'a, T> SendWebhookMessage<'a, T> {
+    /// Posts under `username` instead of the webhook's name, for this
+    /// message only. At most 80 characters.
+    pub fn username(mut self, username: impl Into<Str>) -> Self {
+        self.username = Some(username.into());
+        self
+    }
+
+    /// Posts with the image at `url` as the avatar instead of the webhook's,
+    /// for this message only.
+    pub fn avatar_url(mut self, url: impl Into<Str>) -> Self {
+        self.avatar_url = Some(url.into());
+        self
+    }
+
+    /// Sends the message in `thread`, a thread in the webhook's channel; an
+    /// archived thread is unarchived. In a forum or media channel, give
+    /// either this or [`thread_name`](Self::thread_name).
+    pub fn thread(mut self, thread: ChannelId) -> Self {
+        self.thread = Some(thread);
+        self
+    }
+
+    /// Creates a thread named `name` with the message as its first post.
+    /// Only for a webhook in a forum or media channel.
+    pub fn thread_name(mut self, name: impl Into<Str>) -> Self {
+        self.thread_name = Some(name.into());
+        self
+    }
+
+    /// The forum tags to apply to the thread created with
+    /// [`thread_name`](Self::thread_name).
+    pub fn applied_tags(mut self, tags: impl IntoIterator<Item = TagId>) -> Self {
+        self.applied_tags = tags.into_iter().collect();
+        self
+    }
+
+    /// How long to wait for the rate limit before failing with
+    /// [`HttpError::RateLimited`]; see
+    /// [`Request::max_wait`](crate::request::Request::max_wait).
+    pub fn max_wait(mut self, max_wait: Duration) -> Self {
+        self.max_wait = Some(max_wait);
+        self
+    }
+
+    /// Sets the request's [`Priority`] ([`Priority::Realtime`] by default).
+    pub fn priority(mut self, priority: Priority) -> Self {
+        self.priority = Some(priority);
+        self
+    }
+
+    /// The request to send, or why the message cannot be sent.
+    fn request(self) -> Result<Request<'a, T>, HttpError> {
+        // `self.webhook` outlives `self`; copy it out before moving fields.
+        let webhook = self.webhook;
+        let route = webhook.route(Method::Post, "/webhooks/{webhook_id}/{webhook_token}", "");
+        let mut reply = self.reply;
+        reply
+            .validate()
+            .map_err(|error| invalid_body(&route, error.to_string()))?;
+        // discord: developers/resources/webhook.mdx, "Execute Webhook":
+        // `username` is the overridden name (limit from the spec).
+        let limit = rda_model::limits::WEBHOOK_USERNAME;
+        if let Some(username) = &self.username
+            && username.chars().count() > limit
+        {
+            let message = format!("the username is longer than {limit} characters; shorten it");
+            return Err(invalid_body(&route, message));
+        }
+        let files = reply.take_files();
+        let (flags, components) = (reply.effective_flags(), reply.has_components());
+        let mut body = IncomingWebhookRequestPartial::from(reply);
+        if flags & EPHEMERAL != 0 {
+            body = body.flags(flags & !EPHEMERAL);
+        }
+        if let Some(username) = self.username {
+            body = body.username(username);
+        }
+        if let Some(url) = self.avatar_url {
+            body = body.avatar_url(url);
+        }
+        if let Some(name) = self.thread_name {
+            body = body.thread_name(name);
+        }
+        if !self.applied_tags.is_empty() {
+            body = body.applied_tags(self.applied_tags);
+        }
+        let mut request = Request::new(&webhook.http, route).json(&body).files(&files);
+        if self.wait {
+            request = request.query("wait", true);
+        }
+        if let Some(thread) = self.thread {
+            request = request.query("thread_id", thread.get());
+        }
+        if components {
+            request = request.query("with_components", true);
+        }
+        if let Some(max_wait) = self.max_wait {
+            request = request.max_wait(max_wait);
+        }
+        if let Some(priority) = self.priority {
+            request = request.priority(priority);
+        }
+        Ok(request)
+    }
+}
+
+impl<'a, T: FromResponse + MaybeSend + 'a> IntoFuture for SendWebhookMessage<'a, T> {
+    type Output = Result<T, HttpError>;
+    type IntoFuture = BoxFuture<'a, Result<T, HttpError>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        let webhook = self.webhook;
+        webhook.run(self.request())
+    }
+}
+
+impl<T> fmt::Debug for SendWebhookMessage<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SendWebhookMessage")
+            .field("webhook", &self.webhook.id())
+            .field("wait", &self.wait)
+            .field("thread", &self.thread)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A request on one of a webhook's messages, sent when awaited; from
+/// [`WebhookHttp::get_message`], [`edit`](WebhookHttp::edit) and
+/// [`delete`](WebhookHttp::delete).
+#[must_use = "a request does nothing until it is awaited"]
+pub struct WebhookMessageRequest<'a, T> {
+    webhook: &'a WebhookHttp,
+    request: Result<Request<'a, T>, HttpError>,
+}
+
+impl<'a, T> WebhookMessageRequest<'a, T> {
+    fn new(webhook: &'a WebhookHttp, request: Result<Request<'a, T>, HttpError>) -> Self {
+        Self { webhook, request }
+    }
+
+    /// The message is in `thread`, a thread in the webhook's channel (the
+    /// `thread_id` query parameter). Without it Discord looks in the
+    /// channel itself.
+    pub fn thread(mut self, thread: ChannelId) -> Self {
+        self.request = self
+            .request
+            .map(|request| request.query("thread_id", thread.get()));
+        self
+    }
+
+    /// How long to wait for the rate limit before failing with
+    /// [`HttpError::RateLimited`]; see
+    /// [`Request::max_wait`](crate::request::Request::max_wait).
+    pub fn max_wait(mut self, max_wait: Duration) -> Self {
+        self.request = self.request.map(|request| request.max_wait(max_wait));
+        self
+    }
+
+    /// Sets the request's [`Priority`] ([`Priority::Realtime`] by default).
+    pub fn priority(mut self, priority: Priority) -> Self {
+        self.request = self.request.map(|request| request.priority(priority));
+        self
+    }
+}
+
+impl<'a, T: FromResponse + MaybeSend + 'a> IntoFuture for WebhookMessageRequest<'a, T> {
+    type Output = Result<T, HttpError>;
+    type IntoFuture = BoxFuture<'a, Result<T, HttpError>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        self.webhook.run(self.request)
+    }
+}
+
+impl<T> fmt::Debug for WebhookMessageRequest<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let route = self.request.as_ref().ok().map(Request::route);
+        f.debug_struct("WebhookMessageRequest")
+            .field("webhook", &self.webhook.id())
+            .field("route", &route)
+            .finish_non_exhaustive()
+    }
+}
 
 #[cfg(test)]
 mod tests {

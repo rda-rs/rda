@@ -11,8 +11,8 @@
 //!   headers and 429 classification.
 //! - [`transport`]: [`Transport`](transport::Transport), the layer that sends
 //!   one request, and the default `ReqwestTransport`.
-//! - [`webhook`]: [`WebhookCredentials`](webhook::WebhookCredentials), a
-//!   webhook's ID and token read from its URL.
+//! - [`webhook`]: [`WebhookHttp`](webhook::WebhookHttp), sending messages
+//!   through a webhook with its URL, without a bot token.
 
 /// The request builders that endpoint methods with optional query parameters
 /// return, such as [`ListMessages`](api::ListMessages) from
