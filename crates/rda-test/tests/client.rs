@@ -741,3 +741,78 @@ async fn update_handlers_get_the_old_value_from_the_cache() {
         result.err().map(|error| error.to_string())
     );
 }
+
+#[tokio::test]
+async fn messages_can_be_reacted_to_edited_and_deleted() {
+    use rda::prelude::*;
+
+    let (sent, mut done) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |message: MessageCreate, ctx: EventCtx| {
+            let sent = sent.clone();
+            async move {
+                message.react("👍").await?;
+                let notice = message.channel_id.send(&ctx, "Working").await?;
+                notice.edit(&ctx, "Done").await?;
+                notice.delete(&ctx).await?;
+                message.delete().await?;
+                let _ = sent.send(());
+                Ok(())
+            }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, discord) = connected(&client).await;
+    let reaction = "/channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me";
+    let one = "/channels/{channel_id}/messages/{message_id}";
+    discord.respond_always(Method::Put, reaction, MockResponse::no_content());
+    discord.respond_always(
+        Method::Post,
+        "/channels/{channel_id}/messages",
+        MockResponse::json(200, message(900, 1, "Working")),
+    );
+    discord.respond_always(
+        Method::Patch,
+        one,
+        MockResponse::json(200, message(900, 1, "Done")),
+    );
+    discord.respond_always(Method::Delete, one, MockResponse::no_content());
+    connection
+        .dispatch("MESSAGE_CREATE", &message(100, 40, "hi"))
+        .await
+        .unwrap();
+    timeout(LIMIT, done.recv()).await.unwrap().unwrap();
+    let path = |method, template| {
+        discord
+            .calls_to(method, template)
+            .into_iter()
+            .map(|call| call.path_and_query)
+            .collect::<Vec<_>>()
+    };
+    let reacted = path(Method::Put, reaction);
+    assert!(
+        reacted[0].ends_with("/channels/20/messages/100/reactions/%F0%9F%91%8D/@me"),
+        "{reacted:?}"
+    );
+    let edited = discord.calls_to(Method::Patch, one);
+    assert!(
+        edited[0]
+            .path_and_query
+            .ends_with("/channels/20/messages/900")
+    );
+    let body: serde_json::Value = serde_json::from_slice(&edited[0].body).unwrap();
+    assert_eq!(body["content"], "Done");
+    let deleted = path(Method::Delete, one);
+    assert!(
+        deleted[0].ends_with("/messages/900") && deleted[1].ends_with("/messages/100"),
+        "{deleted:?}"
+    );
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}

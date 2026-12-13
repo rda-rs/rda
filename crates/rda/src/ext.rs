@@ -1,7 +1,7 @@
-//! Methods on Discord IDs: `channel_id.send(&ctx, "..")`,
-//! `user_id.send(&ctx, "..")`. They are traits because the ID types come
-//! from another crate; the [prelude](crate::prelude) brings them into
-//! scope.
+//! Methods on Discord IDs and messages: `channel_id.send(&ctx, "..")`,
+//! `user_id.send(&ctx, "..")`, `message.edit(&ctx, "..")`. They are traits
+//! because the types come from another crate; the
+//! [prelude](crate::prelude) brings them into scope.
 //!
 //! The first argument is anything that can reach Discord ([`AsHttp`]): a
 //! handler context or the [`Http`] client itself.
@@ -14,7 +14,7 @@ use rda_http::api::CreatePrivateChannelRequest;
 use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_model::channel::DmChannel;
-use rda_model::id::{ChannelId, UserId};
+use rda_model::id::{ChannelId, MessageId, UserId};
 use rda_model::message::Message;
 
 use crate::error::{Error, Result};
@@ -158,4 +158,94 @@ impl IntoFuture for SendMessage {
             Ok(self.http.create_message(channel, body).await?)
         })
     }
+}
+
+/// Methods on a [`Message`], such as one [`ChannelIdExt::send`] returned.
+pub trait MessageExt {
+    /// Edits the message; only what `reply` sets changes. The bot can edit
+    /// only its own messages.
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the edit, for example on another user's message.
+    fn edit(
+        &self,
+        via: &impl AsHttp,
+        reply: impl Into<Reply>,
+    ) -> BoxFuture<'static, Result<Message>>;
+
+    /// Deletes the message. Deleting another user's message needs the
+    /// Manage Messages permission in the channel.
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it, for example without that permission.
+    fn delete(&self, via: &impl AsHttp) -> BoxFuture<'static, Result>;
+
+    /// Reacts to the message with `emoji`: a Unicode emoji such as `"👍"`,
+    /// or a custom one as `"name:id"`.
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it: an unknown emoji, or missing the Add
+    /// Reactions or Read Message History permission.
+    fn react(&self, via: &impl AsHttp, emoji: &str) -> BoxFuture<'static, Result>;
+}
+
+impl MessageExt for Message {
+    fn edit(
+        &self,
+        via: &impl AsHttp,
+        reply: impl Into<Reply>,
+    ) -> BoxFuture<'static, Result<Message>> {
+        edit_message(
+            via.as_http().clone(),
+            self.channel_id,
+            self.id,
+            reply.into(),
+        )
+    }
+
+    fn delete(&self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
+        delete_message(via.as_http().clone(), self.channel_id, self.id)
+    }
+
+    fn react(&self, via: &impl AsHttp, emoji: &str) -> BoxFuture<'static, Result> {
+        react(
+            via.as_http().clone(),
+            self.channel_id,
+            self.id,
+            emoji.to_owned(),
+        )
+    }
+}
+
+pub(crate) fn edit_message(
+    http: Http,
+    channel: ChannelId,
+    message: MessageId,
+    reply: Reply,
+) -> BoxFuture<'static, Result<Message>> {
+    Box::pin(async move { Ok(http.update_message(channel, message, reply.into()).await?) })
+}
+
+pub(crate) fn delete_message(
+    http: Http,
+    channel: ChannelId,
+    message: MessageId,
+) -> BoxFuture<'static, Result> {
+    Box::pin(async move { Ok(http.delete_message(channel, message).await?) })
+}
+
+pub(crate) fn react(
+    http: Http,
+    channel: ChannelId,
+    message: MessageId,
+    emoji: String,
+) -> BoxFuture<'static, Result> {
+    Box::pin(async move {
+        Ok(http
+            .add_my_message_reaction(channel, message, &emoji)
+            .await?)
+    })
 }

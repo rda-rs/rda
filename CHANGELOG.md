@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Message helpers: `message.react("👍")` and `message.delete()` on a
+  received `MessageCreate`; `MessageExt` (in the prelude) adds
+  `edit(&ctx, ..)`, `delete(&ctx)` and `react(&ctx, ..)` to any `Message`,
+  such as one `channel_id.send` returned. `Reply` converts into a message
+  edit body.
+
 - Update events now carry `old` from the cache: `GuildUpdate`,
   `ChannelUpdate` (the cached guild channel), `ThreadUpdate`,
   `StageInstanceUpdate` and `GuildScheduledEventUpdate`.

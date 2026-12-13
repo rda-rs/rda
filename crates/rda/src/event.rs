@@ -283,6 +283,47 @@ impl MessageCreate {
         self.payload
     }
 
+    /// Deletes the message. Deleting another user's message needs the
+    /// Manage Messages permission in the channel.
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it, or when the event did not come from a
+    /// running client.
+    pub fn delete(&self) -> BoxFuture<'static, Result> {
+        match self.live_http() {
+            Ok(http) => crate::ext::delete_message(http, self.payload.channel_id, self.payload.id),
+            Err(error) => Box::pin(async move { Err(error) }),
+        }
+    }
+
+    /// Reacts to the message with `emoji`: a Unicode emoji such as `"👍"`,
+    /// or a custom one as `"name:id"`.
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects it (an unknown emoji, missing permissions), or
+    /// when the event did not come from a running client.
+    pub fn react(&self, emoji: &str) -> BoxFuture<'static, Result> {
+        match self.live_http() {
+            Ok(http) => crate::ext::react(
+                http,
+                self.payload.channel_id,
+                self.payload.id,
+                emoji.to_owned(),
+            ),
+            Err(error) => Box::pin(async move { Err(error) }),
+        }
+    }
+
+    /// The client's REST client, while it runs.
+    fn live_http(&self) -> Result<Http> {
+        self.http
+            .as_ref()
+            .and_then(rda_http::client::WeakHttp::upgrade)
+            .ok_or_else(no_client)
+    }
+
     /// Replies to the message in its channel. The reply does not ping the
     /// message's author unless you add [`ping_reply`](MessageReply::ping_reply),
     /// and pings nobody else unless the [`Reply`] says so. Await it for the
@@ -325,6 +366,14 @@ impl Event for MessageCreate {
     }
 }
 
+/// The error for a message helper on an event no running client delivered.
+fn no_client() -> Error {
+    Error::internal(
+        "this message did not come from a running client (or the client has stopped), \
+         so its helpers cannot reach Discord; use `Http` directly instead",
+    )
+}
+
 /// A reply to a message, from [`MessageCreate::reply`]. Await it to send.
 #[derive(Debug)]
 #[must_use = "a reply is sent only when it is awaited"]
@@ -357,12 +406,10 @@ impl std::future::IntoFuture for MessageReply {
     /// or the client has stopped.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let http = self.http.and_then(|http| http.upgrade()).ok_or_else(|| {
-                Error::internal(
-                    "this message did not come from a running client (or the client has \
-                     stopped), so it cannot reply; send with `Http::create_message` instead",
-                )
-            })?;
+            let http = self
+                .http
+                .and_then(|http| http.upgrade())
+                .ok_or_else(no_client)?;
             let reference = rda_http::api::MessageReferenceRequest::new(self.message_id)
                 .fail_if_not_exists(false);
             let body = self.reply.into_message(Some(reference), self.ping_reply);

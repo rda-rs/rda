@@ -388,6 +388,25 @@ impl From<Reply> for IncomingWebhookUpdateRequestPartial {
     }
 }
 
+impl From<Reply> for crate::api::MessageEditRequestPartial {
+    /// An edit of a channel message (`PATCH /channels/{id}/messages/{id}`):
+    /// only what the reply sets changes. Channel messages cannot be
+    /// ephemeral, so that flag is left out. An edit to Components V2 clears
+    /// content and embeds explicitly, which Discord requires.
+    fn from(reply: Reply) -> Self {
+        let flags = reply.effective_flags() & !EPHEMERAL;
+        let v2 = reply.is_v2();
+        let mut body = fill!(Self::new(), reply);
+        if v2 {
+            body = body.clear_content().clear_embeds();
+        }
+        if flags != 0 {
+            body = body.flags(flags);
+        }
+        body
+    }
+}
+
 impl From<Reply> for IncomingWebhookUpdateForInteractionCallbackRequestPartial {
     /// The data of an update of the message a component is on.
     fn from(reply: Reply) -> Self {
