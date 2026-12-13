@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Translations (`i18n` feature, Fluent): `rda::i18n::Locales` loads
+  `locales/<discord-locale>/*.ftl`; `ClientBuilder::locales` fills in
+  command names, descriptions and choice names from `cmd-...` keys, and
+  `Ctx::t` answers in the user's language with a fallback chain.
+  `Ctx::locale` and `Ctx::guild_locale` read the interaction's locales.
+- `CommandSpec::localized(locales, lookup)` and `localization_key` for
+  filling in command translations from any source.
+
 - Opt-in permission preflight: with `ClientBuilder::preflight(true)`, the
   message helpers called through a handler context (send, delete, bulk
   delete, pin and unpin, react, clear reactions, crosspost, forward, start
