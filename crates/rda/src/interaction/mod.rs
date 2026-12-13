@@ -11,6 +11,7 @@ pub mod builder;
 pub mod collect;
 pub mod command;
 pub mod component;
+pub mod concurrency;
 pub mod cooldown;
 pub mod ctx;
 pub mod modal;

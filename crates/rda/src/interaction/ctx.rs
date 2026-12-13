@@ -214,6 +214,42 @@ impl Ctx {
             .map_err(Error::cooldown)
     }
 
+    /// Takes a slot in `limit` for this interaction's user, server and
+    /// channel, as the limit's scope says; waits for one if the limit
+    /// queues. Keep the permit while the work runs.
+    ///
+    /// # Errors
+    ///
+    /// The user error [`ALREADY_RUNNING`](super::concurrency::ALREADY_RUNNING)
+    /// when the limit is full and does not queue.
+    pub async fn acquire(
+        &self,
+        limit: &super::concurrency::Concurrency,
+    ) -> Result<super::concurrency::ConcurrencyPermit> {
+        let core = &self.interaction.core;
+        let key = limit.key(self.user_id(), core.guild_id, core.channel_id);
+        limit
+            .acquire(key)
+            .await
+            .ok_or_else(|| Error::user(super::concurrency::ALREADY_RUNNING))
+    }
+
+    /// [`acquire`](Self::acquire) for the limit a command declared with
+    /// the `concurrency` key; `id` names the command.
+    #[doc(hidden)]
+    pub async fn command_concurrency(
+        &self,
+        id: std::any::TypeId,
+        make: impl FnOnce() -> super::concurrency::Concurrency,
+    ) -> Result<super::concurrency::ConcurrencyPermit> {
+        let limits = self
+            .interaction
+            .states
+            .get::<super::concurrency::CommandConcurrency>()?;
+        let limit = limits.get(id, make);
+        self.acquire(&limit).await
+    }
+
     /// [`check_cooldown`](Self::check_cooldown) for the cooldown a command
     /// declared with the `cooldown` key; `id` names the command.
     #[doc(hidden)]

@@ -864,3 +864,32 @@ async fn check_combinators_pick_the_right_rejection() {
         "❌ You are not allowed to do that."
     );
 }
+
+/// Runs one at a time per server
+#[rda::command(concurrency = per_guild(1))]
+async fn exclusive(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    wait_five_seconds().await;
+    ctx.reply("Finished").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_full_concurrency_limit_rejects_the_second_use() {
+    let bot = TestBot::new(|router| router.register(exclusive));
+    // The first use takes the slot and keeps running.
+    bot.slash("exclusive").guild(3).user(1).deliver();
+    tokio::task::yield_now().await;
+    let second = bot.slash("exclusive").guild(3).user(2).send().await;
+    assert_eq!(
+        second.reply().unwrap().content(),
+        Some("❌ This is already running here. Try again when it finishes.")
+    );
+    wait_five_seconds().await;
+    wait_five_seconds().await;
+    let finished = bot
+        .discord()
+        .calls()
+        .iter()
+        .any(|call| String::from_utf8_lossy(&call.body).contains("Finished"));
+    assert!(finished, "the first use ran to the end");
+}

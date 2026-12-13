@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Concurrency limits: `rda::interaction::concurrency::Concurrency`
+  (`per_user`, `per_member`, `per_channel`, `per_guild`, `global`,
+  `.queue()`) and the `concurrency = per_guild(1)` key of `#[command]`
+  and `#[group]`. A use over the limit gets "This is already running
+  here."; with `.queue()` it waits. `Ctx::acquire` for limits used by
+  hand.
+
 - Check combinators: `check = any(is_owner, all(in_guild, is_moderator))`.
   `all` needs every check and shows the first rejection; `any` needs one
   and shows the last branch's rejection.

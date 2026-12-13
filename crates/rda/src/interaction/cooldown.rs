@@ -161,13 +161,7 @@ impl Cooldown {
         guild: Option<GuildId>,
         channel: Option<ChannelId>,
     ) -> CooldownKey {
-        match (self.scope, guild, channel) {
-            (Scope::Global, ..) => CooldownKey::Global,
-            (Scope::Guild, Some(guild), _) => CooldownKey::Guild(guild),
-            (Scope::Member, Some(guild), _) => CooldownKey::Member(guild, user),
-            (Scope::Channel, _, Some(channel)) => CooldownKey::Channel(channel),
-            _ => CooldownKey::User(user),
-        }
+        key_for(self.scope, user, guild, channel)
     }
 
     /// Records a use of `key` at `now`, or returns how long until a use
@@ -213,6 +207,22 @@ impl std::fmt::Debug for Cooldown {
             .field("period", &self.period)
             .field("uses", &self.uses)
             .finish_non_exhaustive()
+    }
+}
+
+/// The key for `scope`: see [`Cooldown::key`].
+pub(crate) fn key_for(
+    scope: Scope,
+    user: UserId,
+    guild: Option<GuildId>,
+    channel: Option<ChannelId>,
+) -> CooldownKey {
+    match (scope, guild, channel) {
+        (Scope::Global, ..) => CooldownKey::Global,
+        (Scope::Guild, Some(guild), _) => CooldownKey::Guild(guild),
+        (Scope::Member, Some(guild), _) => CooldownKey::Member(guild, user),
+        (Scope::Channel, _, Some(channel)) => CooldownKey::Channel(channel),
+        _ => CooldownKey::User(user),
     }
 }
 

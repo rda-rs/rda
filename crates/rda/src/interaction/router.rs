@@ -229,6 +229,7 @@ impl Router {
             states: {
                 let mut states = States::default();
                 states.insert(super::cooldown::CommandCooldowns::default());
+                states.insert(super::concurrency::CommandConcurrency::default());
                 states
             },
         }

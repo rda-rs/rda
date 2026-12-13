@@ -25,11 +25,13 @@ pub(crate) struct TopLevel {
     ephemeral: bool,
     /// `cooldown = per_user(secs(5))`: a `Cooldown` constructor call.
     cooldown: Option<Expr>,
+    /// `concurrency = per_guild(1)`: a `Concurrency` constructor call.
+    concurrency: Option<Expr>,
 }
 
 /// The keys [`TopLevel::parse`] accepts, for error messages.
-pub(crate) const KEYS: &str =
-    "guild_only, nsfw, default_permissions, contexts, install, check, cooldown, defer, ephemeral";
+pub(crate) const KEYS: &str = "guild_only, nsfw, default_permissions, contexts, install, check, cooldown, concurrency, \
+     defer, ephemeral";
 
 // discord: developers/interactions/application-commands.mdx, "Interaction
 // Context Types" (GUILD 0, BOT_DM 1, PRIVATE_CHANNEL 2) and resources/
@@ -130,6 +132,17 @@ impl TopLevel {
                 }
                 self.cooldown = Some(expr);
             }
+            "concurrency" => {
+                let expr: Expr = meta.value()?.parse()?;
+                if !starts_with_call(&expr) {
+                    return Err(syn::Error::new_spanned(
+                        expr,
+                        "expected a limit such as `per_guild(1)`, `per_user(2)` or \
+                         `global(3).queue()`",
+                    ));
+                }
+                self.concurrency = Some(expr);
+            }
             _ => return Ok(false),
         }
         if self.guild_only && self.contexts.is_some() {
@@ -140,7 +153,7 @@ impl TopLevel {
 
     /// Whether anything runs before the handler: checks or a cooldown.
     pub(crate) fn has_guards(&self) -> bool {
-        !self.checks.is_empty() || self.cooldown.is_some()
+        !self.checks.is_empty() || self.cooldown.is_some() || self.concurrency.is_some()
     }
 
     /// Statements running the checks on `__ctx`, stopping at the first
@@ -158,7 +171,26 @@ impl TopLevel {
                 })?;
             }
         });
-        quote!(#( #checks?; )* #cooldown)
+        let concurrency = self.concurrency.as_ref().map(|expr| {
+            quote! {
+                let __concurrency_permit = __ctx
+                    .command_concurrency(::core::any::TypeId::of::<Self>(), || {
+                        #private::Concurrency::#expr
+                    })
+                    .await?;
+            }
+        });
+        quote!(#( #checks?; )* #cooldown #concurrency)
+    }
+
+    /// An expression for the concurrency permit `run_checks` took (`()`
+    /// without a limit), for code that must keep it beyond a block.
+    pub(crate) fn held_permit(&self) -> TokenStream {
+        if self.concurrency.is_some() {
+            quote!(__concurrency_permit)
+        } else {
+            quote!(())
+        }
     }
 
     /// An expression for the `ResponseSettings` set by `defer` and

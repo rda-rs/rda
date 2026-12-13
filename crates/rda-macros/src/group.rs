@@ -97,14 +97,16 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let private = quote!(#krate::__private);
     let top_level = top.tokens(&private);
     let run_checks = top.run_checks(&private);
+    let held = top.held_permit();
     // The group's checks run before the subcommand's own.
     let checked = top.has_guards().then(|| {
         quote! {
             // Each group on the path is reached once, so its checks run once.
-            let interaction = {
+            // The concurrency permit is held until the subcommand returns.
+            let (interaction, __held) = {
                 let __ctx = #private::Ctx::new(interaction)?;
                 #run_checks
-                __ctx.into_interaction()
+                (__ctx.into_interaction(), #held)
             };
         }
     });

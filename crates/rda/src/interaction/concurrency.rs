@@ -1,0 +1,239 @@
+//! Concurrency limits: how many uses of a command may run at once.
+//!
+//! A [`Concurrency`] allows `limit` uses to run at the same time for each
+//! key (per user, member, channel, server or everyone; the keys are those
+//! of [cooldowns](super::cooldown)). On a command it is set with the
+//! `concurrency` key:
+//!
+//! ```ignore
+//! #[rda::command(concurrency = per_guild(1))]          // one at a time per server
+//! #[rda::command(concurrency = global(3).queue())]     // three at once; others wait
+//! ```
+//!
+//! By default a use over the limit is rejected at once with the user error
+//! "This is already running here."; with [`queue`](Concurrency::queue) it
+//! waits for a slot instead (the wait counts against the handler's time).
+//! The slot is held until the handler returns. Checks and the cooldown run
+//! first.
+
+use std::collections::HashMap;
+use std::num::NonZeroU32;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use rda_model::id::{ChannelId, GuildId, UserId};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+
+use super::cooldown::{CooldownKey, Scope};
+
+/// The message for a use rejected by a full [`Concurrency`] limit.
+pub const ALREADY_RUNNING: &str = "This is already running here. Try again when it finishes.";
+
+/// A limit of `limit` uses running at once for each key. See the
+/// [module documentation](self).
+pub struct Concurrency {
+    scope: Scope,
+    limit: NonZeroU32,
+    queue: bool,
+    slots: Arc<Mutex<HashMap<CooldownKey, Arc<Semaphore>>>>,
+}
+
+impl Concurrency {
+    fn new(scope: Scope, limit: u32) -> Self {
+        Self {
+            scope,
+            limit: NonZeroU32::new(limit).unwrap_or(NonZeroU32::MIN),
+            queue: false,
+            slots: Arc::default(),
+        }
+    }
+
+    /// `limit` uses at once for everyone together. Zero counts as one.
+    pub fn global(limit: u32) -> Self {
+        Self::new(Scope::Global, limit)
+    }
+
+    /// `limit` uses at once for each user.
+    pub fn per_user(limit: u32) -> Self {
+        Self::new(Scope::User, limit)
+    }
+
+    /// `limit` uses at once for each user in each server (per user in DMs).
+    pub fn per_member(limit: u32) -> Self {
+        Self::new(Scope::Member, limit)
+    }
+
+    /// `limit` uses at once in each channel.
+    pub fn per_channel(limit: u32) -> Self {
+        Self::new(Scope::Channel, limit)
+    }
+
+    /// `limit` uses at once in each server (per user in DMs).
+    pub fn per_guild(limit: u32) -> Self {
+        Self::new(Scope::Guild, limit)
+    }
+
+    /// Makes a use over the limit wait for a slot instead of being
+    /// rejected.
+    #[must_use]
+    pub fn queue(mut self) -> Self {
+        self.queue = true;
+        self
+    }
+
+    /// What uses are counted by.
+    pub fn scope(&self) -> Scope {
+        self.scope
+    }
+
+    /// The uses allowed at once per key.
+    pub fn limit(&self) -> u32 {
+        self.limit.get()
+    }
+
+    /// Whether uses over the limit wait.
+    pub fn queues(&self) -> bool {
+        self.queue
+    }
+
+    /// The key a use by `user`, in `guild` and `channel` if any, counts
+    /// against; the same rules as [`Cooldown::key`](super::cooldown::Cooldown::key).
+    pub fn key(
+        &self,
+        user: UserId,
+        guild: Option<GuildId>,
+        channel: Option<ChannelId>,
+    ) -> CooldownKey {
+        super::cooldown::key_for(self.scope, user, guild, channel)
+    }
+
+    /// Takes a slot for `key`: at once, or after waiting when the limit
+    /// [queues](Self::queue). `None` when the limit is full and does not
+    /// queue. The slot is free again when the returned permit is dropped.
+    pub async fn acquire(&self, key: CooldownKey) -> Option<ConcurrencyPermit> {
+        let semaphore = {
+            let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+            let limit = usize::try_from(self.limit.get()).unwrap_or(usize::MAX);
+            Arc::clone(
+                slots
+                    .entry(key)
+                    .or_insert_with(|| Arc::new(Semaphore::new(limit))),
+            )
+        };
+        let permit = if self.queue {
+            Arc::clone(&semaphore).acquire_owned().await.ok()?
+        } else {
+            Arc::clone(&semaphore).try_acquire_owned().ok()?
+        };
+        Some(ConcurrencyPermit {
+            permit: Some(permit),
+            semaphore,
+            key,
+            slots: Arc::clone(&self.slots),
+        })
+    }
+
+    /// How many keys have uses running or waiting.
+    pub fn active_keys(&self) -> usize {
+        self.slots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+}
+
+impl std::fmt::Debug for Concurrency {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Concurrency")
+            .field("scope", &self.scope)
+            .field("limit", &self.limit)
+            .field("queue", &self.queue)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A running use's slot in a [`Concurrency`] limit; dropping it frees the
+/// slot.
+#[must_use = "the slot is freed as soon as the permit is dropped"]
+pub struct ConcurrencyPermit {
+    permit: Option<OwnedSemaphorePermit>,
+    semaphore: Arc<Semaphore>,
+    key: CooldownKey,
+    slots: Arc<Mutex<HashMap<CooldownKey, Arc<Semaphore>>>>,
+}
+
+impl Drop for ConcurrencyPermit {
+    fn drop(&mut self) {
+        drop(self.permit.take());
+        let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        // Only the map and this permit hold the semaphore: nobody runs or
+        // waits for the key, so it can go (memory stays bounded by active
+        // keys). Checked under the lock, so no new user slips in between.
+        if Arc::strong_count(&self.semaphore) == 2
+            && slots
+                .get(&self.key)
+                .is_some_and(|stored| Arc::ptr_eq(stored, &self.semaphore))
+        {
+            slots.remove(&self.key);
+        }
+    }
+}
+
+impl std::fmt::Debug for ConcurrencyPermit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConcurrencyPermit")
+            .field("key", &self.key)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The concurrency limits of commands declared with the `concurrency` key,
+/// created on first use and kept by the router.
+#[derive(Default)]
+pub(crate) struct CommandConcurrency(Mutex<HashMap<std::any::TypeId, Arc<Concurrency>>>);
+
+impl CommandConcurrency {
+    /// The limit of the command `id`, made by `make` the first time.
+    pub(crate) fn get(
+        &self,
+        id: std::any::TypeId,
+        make: impl FnOnce() -> Concurrency,
+    ) -> Arc<Concurrency> {
+        let mut map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(map.entry(id).or_insert_with(|| Arc::new(make())))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user(id: u64) -> CooldownKey {
+        CooldownKey::User(UserId::new(id).unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_full_limit_rejects_and_frees_slots_on_drop() {
+        let limit = Concurrency::per_user(1);
+        let first = limit.acquire(user(1)).await.expect("a free slot");
+        assert!(limit.acquire(user(1)).await.is_none(), "the limit is full");
+        let other = limit.acquire(user(2)).await;
+        assert!(other.is_some(), "keys are separate");
+        drop((first, other));
+        assert_eq!(limit.active_keys(), 0, "idle keys are removed");
+        assert!(limit.acquire(user(1)).await.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_queued_limit_waits_for_a_slot() {
+        let limit = Arc::new(Concurrency::global(1).queue());
+        let first = limit.acquire(CooldownKey::Global).await.unwrap();
+        let waiting = tokio::spawn({
+            let limit = Arc::clone(&limit);
+            async move { limit.acquire(CooldownKey::Global).await.is_some() }
+        });
+        tokio::task::yield_now().await;
+        assert!(!waiting.is_finished());
+        drop(first);
+        assert!(waiting.await.unwrap());
+    }
+}
