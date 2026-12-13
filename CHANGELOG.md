@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-gateway`: `pipeline::process::Stages`, the steps the processing task
+  runs each event through before dispatching it. With the `cache` feature,
+  `Stages::cache` applies every event to an `rda_cache::Cache` first, so
+  handlers see the state their event produced; a panic while applying marks
+  the guild `Suspect`. `process::run` now takes the stages.
+- `rda-cache`: `Cache::mark_suspect`.
+
 - `rda-cache`: active threads (with the bot's thread memberships) and the
   bot's own membership in each guild. `Cache::permissions_in` and
   `Cache::current_permissions_in` compute permissions in channels and

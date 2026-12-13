@@ -80,6 +80,16 @@ impl Cache {
         self.guilds.len()
     }
 
+    /// Marks guild `guild` [`Suspect`](GuildCacheState::Suspect): its data
+    /// may be torn, for example because applying an event to it failed.
+    /// Permissions in it are `Unknown` until a `GUILD_CREATE` replaces its
+    /// data. Does nothing for a guild the cache does not know.
+    pub fn mark_suspect(&self, guild: GuildId) {
+        if let Some(cache) = self.guilds.pin().get(&guild) {
+            cache.set_state(GuildCacheState::Suspect);
+        }
+    }
+
     /// The bot's user ID, once a `READY` was applied.
     pub fn current_user_id(&self) -> Option<UserId> {
         UserId::new(self.current_user.load(Ordering::Acquire))

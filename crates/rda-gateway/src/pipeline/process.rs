@@ -1,5 +1,7 @@
 //! The processing task of one shard: parses the frames the shard task
-//! received and hands them to the [`Dispatch`] implementation, in order.
+//! received, runs them through its [`Stages`] (with the `cache` feature:
+//! applying them to the cache) and hands them to the [`Dispatch`]
+//! implementation, in order.
 //!
 //! The task never waits on the dispatcher. When it overflows, the task first
 //! asks it to abandon its most backed-up key; if there is still no room it
@@ -26,12 +28,72 @@ use crate::shard::task::ShardEvent;
 /// How long to wait before offering an overflowed event again.
 const RETRY_AFTER_OVERFLOW: Duration = Duration::from_millis(10);
 
+/// What the processing task does with each event before handing it to the
+/// dispatcher.
+///
+/// Each stage runs exactly once per event, in the order the shard received
+/// them, so a handler always sees the state its event produced: with a
+/// cache, the cache already contains the channel a `CHANNEL_CREATE` handler
+/// is told about.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct Stages {
+    #[cfg(feature = "cache")]
+    cache: Option<Arc<rda_cache::Cache>>,
+}
+
+impl std::fmt::Debug for Stages {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut debug = f.debug_struct("Stages");
+        #[cfg(feature = "cache")]
+        debug.field("cache", &self.cache.is_some());
+        debug.finish()
+    }
+}
+
+impl Stages {
+    /// No stages: events go straight to the dispatcher.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Applies every event to `cache` before dispatching it.
+    ///
+    /// The processing task is then the cache's only writer for the guilds
+    /// of its shard. If applying an event panics (a bug), the panic is
+    /// caught, the event's guild is marked
+    /// [`Suspect`](rda_cache::GuildCacheState::Suspect) because its data
+    /// may be torn, and the event is still dispatched.
+    #[cfg(feature = "cache")]
+    #[must_use]
+    pub fn cache(mut self, cache: Arc<rda_cache::Cache>) -> Self {
+        self.cache = Some(cache);
+        self
+    }
+
+    fn run(&self, payload: &Payload) {
+        #[cfg(feature = "cache")]
+        if let (Some(cache), Payload::Event(event)) = (&self.cache, payload) {
+            let applied = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                cache.apply(event);
+            }));
+            if applied.is_err()
+                && let Some(guild) = event.guild_id()
+            {
+                cache.mark_suspect(guild);
+            }
+        }
+        let _ = payload;
+    }
+}
+
 /// Runs the processing task of shard `shard` until `events` closes or
 /// `cancel` fires.
 pub async fn run(
     shard: u32,
     mut events: mpsc::Receiver<ShardEvent>,
     dispatch: Arc<dyn Dispatch>,
+    stages: Stages,
     clock: Arc<dyn Clock>,
     cancel: Cancellation,
 ) {
@@ -56,7 +118,7 @@ pub async fn run(
         let Some(event) = event else {
             return;
         };
-        pending = Some(envelope(shard, &*clock, event));
+        pending = Some(envelope(shard, &stages, &*clock, event));
     }
 }
 
@@ -70,22 +132,27 @@ fn offer(dispatch: &dyn Dispatch, envelope: Envelope) -> Result<(), Overflow> {
     }
 }
 
-/// Turns a shard event into an envelope, parsing dispatches.
-fn envelope(shard: u32, clock: &dyn Clock, event: ShardEvent) -> Envelope {
+/// Turns a shard event into an envelope, parsing dispatches and running
+/// them through `stages`.
+fn envelope(shard: u32, stages: &Stages, clock: &dyn Clock, event: ShardEvent) -> Envelope {
     match event {
         ShardEvent::Dispatch {
             frame,
             charge,
             seq,
             received_at,
-        } => Envelope {
-            shard,
-            seq: seq.as_ref().map(|token| token.seq()),
-            received_at,
-            payload: parse(frame),
-            seq_token: seq,
-            charge: Some(charge),
-        },
+        } => {
+            let payload = parse(frame);
+            stages.run(&payload);
+            Envelope {
+                shard,
+                seq: seq.as_ref().map(|token| token.seq()),
+                received_at,
+                payload,
+                seq_token: seq,
+                charge: Some(charge),
+            }
+        }
         ShardEvent::Disconnected {
             code,
             will_reconnect,
@@ -231,6 +298,7 @@ mod tests {
             0,
             receiver,
             dispatch.clone(),
+            Stages::new(),
             Arc::new(RealClock::new()),
             cancel.clone(),
         ));
@@ -251,5 +319,73 @@ mod tests {
         assert_eq!(budget.usage_kib().0, 0);
         drop(sender);
         task.await.unwrap();
+    }
+
+    /// Records whether the cache knew the guild when each event arrived.
+    #[cfg(feature = "cache")]
+    struct SeesCache {
+        cache: Arc<rda_cache::Cache>,
+        seen: Mutex<Vec<bool>>,
+    }
+
+    #[cfg(feature = "cache")]
+    impl Dispatch for SeesCache {
+        fn try_dispatch(&self, _: Envelope) -> Result<(), Overflow> {
+            let known = self
+                .cache
+                .guild(rda_model::id::GuildId::new(1).unwrap())
+                .is_some();
+            self.seen.lock().unwrap().push(known);
+            Ok(())
+        }
+
+        fn abandon_heaviest_key(&self) -> usize {
+            0
+        }
+    }
+
+    #[cfg(feature = "cache")]
+    #[tokio::test]
+    async fn the_cache_is_updated_before_the_event_is_dispatched() {
+        let budget = ByteBudget::new(1024 * 1024)
+            .unwrap()
+            .shard(1024 * 1024, 0)
+            .unwrap();
+        let (sender, receiver) = mpsc::channel(8);
+        for (seq, (kind, data)) in [
+            ("GUILD_CREATE", r#"{"id":"1","unavailable":true}"#),
+            ("GUILD_DELETE", r#"{"id":"1"}"#),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let frame = format!(r#"{{"op":0,"s":{seq},"t":"{kind}","d":{data}}}"#);
+            sender
+                .send(ShardEvent::Dispatch {
+                    charge: budget.try_charge(frame.len()).unwrap(),
+                    seq: None,
+                    frame: Bytes::from(frame),
+                    received_at: Mono::ZERO,
+                })
+                .await
+                .unwrap();
+        }
+        drop(sender);
+        let cache = Arc::new(rda_cache::Cache::new());
+        let dispatch = Arc::new(SeesCache {
+            cache: cache.clone(),
+            seen: Mutex::default(),
+        });
+        run(
+            0,
+            receiver,
+            dispatch.clone(),
+            Stages::new().cache(cache.clone()),
+            Arc::new(RealClock::new()),
+            Cancellation::new(),
+        )
+        .await;
+        // Created before the first handler ran, removed before the second.
+        assert_eq!(*dispatch.seen.lock().unwrap(), [true, false]);
     }
 }

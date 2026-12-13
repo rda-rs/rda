@@ -405,3 +405,15 @@ fn permissions_are_unknown_until_the_guild_is_ready() {
         not_ready
     );
 }
+
+#[test]
+fn a_suspect_guild_has_unknown_permissions_until_its_next_guild_create() {
+    let cache = bot_cache();
+    cache.mark_suspect(guild_id());
+    assert_eq!(
+        bot_permissions(&cache, TEXT),
+        ChannelPermissions::Unknown(UnknownReason::GuildNotReady)
+    );
+    cache.mark_suspect(GuildId::new(9).unwrap());
+    assert!(cache.guild(GuildId::new(9).unwrap()).is_none());
+}
