@@ -1,0 +1,50 @@
+# The RDA guide
+
+This guide walks you from an empty project to a bot that is ready to run in
+production. It explains the ideas; the API reference (rustdoc) has every
+detail, and the [examples](../../examples/examples) are complete bots you
+can run.
+
+> RDA is in early development and has not been released yet. The guide
+> describes the API as it is on the `main` branch today. Things may change
+> before the first release.
+
+## Chapters
+
+1. [Getting started](getting-started.md): create the application in the
+   Developer Portal, get a token, invite the bot and write a first command.
+2. [Commands](commands.md): options and choices, groups and subcommands,
+   context menus, autocomplete, checks, cooldowns and errors.
+3. [Components and modals](components-and-modals.md): buttons, select
+   menus and forms, routed by custom ID so they survive restarts.
+4. [Events](events.md): intents, event handlers, waiting for and
+   collecting events.
+5. [Deploying](deploying.md): configuration, command sync, graceful
+   shutdown and what v0.1 does not do yet.
+
+Reference:
+
+- [Compatibility](compatibility.md): supported Rust versions, platforms,
+  Discord API version and feature flags.
+
+## Examples
+
+Every example is a small bot with a comment at the top saying how to run
+it. Run one with:
+
+```sh
+RDA_TOKEN=... cargo run -p rda-examples --example hello
+```
+
+| Example | Shows |
+|---|---|
+| `hello` | The smallest bot: one command and a log line |
+| `slash_options` | Typed options, limits, choices, option groups (`Args`) |
+| `groups_tags` | Subcommands, checks, cooldowns, user errors |
+| `context_menu` | User and message context menu commands |
+| `autocomplete` | Suggestions while the user types |
+| `buttons_poll` | Routed buttons that update a message, a select menu |
+| `modal_feedback` | Forms: routed `#[modal]` handlers and inline `ctx.modal()` |
+| `welcome_events` | Member and message events, collecting reactions |
+| `basic` | A bit of everything in one bot |
+| `basic_without_macros` | The same building blocks without procedural macros |

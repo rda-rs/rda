@@ -1,0 +1,191 @@
+# Events
+
+Besides interactions, Discord sends your bot **gateway events**: a message
+was sent, a member joined, a reaction was added, and so on. In RDA you
+handle an event by registering an async closure (or function) whose first
+parameter is the event type.
+
+All examples below assume `use rda::prelude::*;`.
+
+## Handlers
+
+```rust
+Client::builder(Token::from_env()?)
+    .on(async |ready: Ready| {
+        println!("Logged in as {}", ready.user.username);
+        Ok(())
+    })
+    .on(async |message: MessageCreate| {
+        if message.content == "!ping" {
+            message.reply("Pong!").await?;
+        }
+        Ok(())
+    })
+```
+
+- The type of the first parameter selects the event, so it must be
+  written out. Every event type of the prelude (`MessageCreate`,
+  `GuildMemberAdd`, `ReactionAdd`, `MessageUpdate`, ...) works.
+- An event derefs to Discord's payload, so its fields read directly
+  (`message.content`, `member.user.id`). Update events have `new` and
+  `old`; for `GuildUpdate`, `ChannelUpdate`, `ThreadUpdate` and a few
+  others, `old` is the value before the change, when the cache had it.
+- A handler returns `rda::Result`. Errors are dropped by default; log them
+  with `.on_event_error(|error, event| ...)`.
+- `MessageCreate` has helpers: `message.reply(..)`, `message.react("👋")`
+  and `message.delete()`.
+
+After the event, a handler can take up to six more values filled from the
+context: `EventCtx`, `State<T>`, `Arc<Cache>` and `Http`.
+
+```rust
+.on(async |member: GuildMemberAdd, cache: Arc<Cache>, http: Http| {
+    let Some(channel) = system_channel(&cache, member.guild_id) else {
+        return Ok(());
+    };
+    channel
+        .send(&http, format!("Welcome, <@{}>!", member.user.id))
+        .await?;
+    Ok(())
+})
+```
+
+`channel.send(&via, ..)` (on any `ChannelId`) and `user.send(&via, ..)` (a
+direct message to a `UserId`) work with any context or the `Http` client.
+Many users do not accept direct messages from bots; handle that error
+instead of relying on DMs.
+
+The bot's own messages never reach `MessageCreate` handlers, so a bot that
+answers messages cannot answer itself in a loop. Turn this off with
+`.include_own_messages()` if you need them.
+
+## Intents
+
+Intents tell Discord which events to send. RDA adds the intents your
+handlers need by itself: registering a `GuildMemberAdd` handler adds the
+Server Members intent. Without any handler the bot asks only for
+`GUILDS`; slash commands, components and modals need no intents at all.
+
+Two cases need you:
+
+- **Privileged intents** (Server Members, Presence, Message Content) must
+  also be switched on for the bot in the Developer Portal, under **Bot ›
+  Privileged Gateway Intents**. If one is missing there, the bot stops at
+  start-up with an error that names it.
+- **Message Content** does not belong to any event, so RDA cannot infer
+  it. Ask for it when you read the text of messages:
+
+  ```rust
+  Client::builder(Token::from_env()?)
+      .intents(Intents::GUILDS | Intents::MESSAGE_CONTENT)
+  ```
+
+  Without it, `content` is empty except in direct messages, messages
+  that mention the bot, and the bot's own messages.
+
+## Order and parallelism
+
+Handlers run in parallel across channels, servers and members, but the
+events of one channel (or server, or member) run in the order Discord sent
+them. A handler should finish quickly; spawn long work (`tokio::spawn`)
+instead of holding up the next event of the same channel.
+
+## Waiting for an event
+
+Inside a command or event handler, `wait_for` waits for the first event
+that matches a filter, for at most the time you set. `.await` gives
+`None` when the time runs out:
+
+```rust
+let user = ctx.user_id();
+let channel = ctx.channel_id();
+// Start waiting before asking, so a quick answer is not missed.
+let answer = ctx
+    .wait_for(move |message: &MessageCreate| {
+        message.author.id == user && Some(message.channel_id) == channel
+    })
+    .timeout(secs(30));
+ctx.reply("I am thinking of a number from 1 to 10. Type it!").await?;
+let Some(message) = answer.await? else {
+    ctx.followup("Too slow!").await?;
+    return Ok(());
+};
+message.reply(format!("You said {}.", message.content)).await?;
+```
+
+The wait starts when `wait_for` is called, not at `.await`: create it
+before you prompt the user. Waits see events before handlers do. Reading
+another user's message text needs the Message Content intent.
+
+## Collecting events
+
+`collect` gathers every matching event until a limit is reached:
+`.max(n)` events, the `.timeout(..)`, or an `.idle(..)` gap without a new
+event. `.await` gives the events in arrival order (possibly none):
+
+```rust
+.on(async |message: MessageCreate, ctx: EventCtx| {
+    if message.content == "!count" {
+        let sent = message
+            .reply("React to this message in the next 30 seconds!")
+            .await?;
+        let id = sent.id;
+        let reactions = ctx
+            .collect(move |reaction: &ReactionAdd| reaction.message_id == id)
+            .max(100)
+            .timeout(secs(30))
+            .await?;
+        message
+            .channel_id
+            .send(&ctx, format!("Time is up: {} reactions.", reactions.len()))
+            .await?;
+    }
+    Ok(())
+})
+```
+
+Call `.stream()` instead of awaiting to handle the events one at a time
+as they arrive.
+
+## Event streams
+
+For a loop instead of a handler, build the client first and open a stream
+of one event type. A stream does not add intents, so ask for the ones its
+event needs:
+
+```rust
+let client = Client::builder(Token::from_env()?)
+    .intents(Intents::GUILDS | Intents::GUILD_MESSAGES | Intents::MESSAGE_CONTENT)
+    .build()?;
+let mut messages = client.events::<MessageCreate>();
+tokio::spawn(async move {
+    while let Some(message) = messages.next().await {
+        println!("{}", message.content);
+    }
+});
+client.run().await.map_err(|error| error.to_string())?;
+```
+
+The stream ends when the client stops. It holds a limited number of
+events; while it is full, new events are dropped and `messages.dropped()`
+counts them.
+
+## The cache
+
+With the default `cache` feature, the client keeps an in-memory cache of
+servers, channels, roles and members, filled from gateway events. Take it
+as `Arc<Cache>` in any handler:
+
+```rust
+fn system_channel(cache: &Cache, guild: GuildId) -> Option<ChannelId> {
+    cache.guild(guild)?.structure().guild()?.system_channel_id
+}
+```
+
+The cache only knows what the bot's intents let Discord send: members
+need the Server Members intent. It is empty until the bot is ready.
+`.cache(policy)` changes what it keeps and `.without_cache()` turns it
+off.
+
+See the [`welcome_events`](../../examples/examples/welcome_events.rs)
+example for a complete bot.
