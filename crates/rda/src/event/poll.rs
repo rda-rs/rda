@@ -1,0 +1,177 @@
+//! The end of a poll, as one event.
+
+use rda_model::gateway::{DispatchEvent, EventKind, MessageCreate};
+use rda_model::id::{ChannelId, EmojiId, GuildId, MessageId};
+use rda_model::message::{MessageEmbed, MessageType};
+
+use super::Event;
+
+/// A poll ended and its votes are counted. Made from the poll result
+/// message Discord posts once the final tally is done, so it comes once
+/// per poll, with the final numbers.
+///
+/// It needs the intent for messages where the poll is (Guild Messages or
+/// Direct Messages), which registering a handler adds. The full per-answer
+/// counts are on the poll message itself: fetch it with
+/// `http.get_message(event.channel_id, event.poll_message_id)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PollEnded {
+    /// The channel of the poll.
+    pub channel_id: ChannelId,
+    /// The guild of the poll; `None` in a DM.
+    pub guild_id: Option<GuildId>,
+    /// The message that holds the poll.
+    pub poll_message_id: MessageId,
+    /// The poll result message Discord posted.
+    pub result_message_id: MessageId,
+    /// The poll's question.
+    pub question: String,
+    /// How many votes the poll got in total.
+    pub total_votes: u64,
+    /// The votes of the answer, or answers, with the most votes.
+    pub winning_votes: u64,
+    /// The answer with the most votes; `None` when there is no single
+    /// winner, such as a tie or a poll nobody voted in.
+    pub winner: Option<PollWinner>,
+}
+
+/// The winning answer of a [`PollEnded`] poll.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PollWinner {
+    /// The answer's ID within the poll.
+    pub answer_id: u64,
+    /// The answer's text.
+    pub text: Option<String>,
+    /// The answer's custom emoji, if it has one.
+    pub emoji_id: Option<EmojiId>,
+    /// The answer's emoji name (a Unicode emoji, or a custom emoji's name).
+    pub emoji_name: Option<String>,
+    /// Whether the answer's custom emoji is animated.
+    pub emoji_animated: bool,
+}
+
+impl PollEnded {
+    /// The event for a poll result message, or `None` for any other
+    /// message or one that lacks the poll result.
+    pub fn from_message(message: &MessageCreate) -> Option<Self> {
+        if message.kind != MessageType::PollResult {
+            return None;
+        }
+        // discord: developers/resources/message.mdx, "Poll result messages":
+        // `message_reference` points to the poll message, and the message
+        // has a `poll_result` embed.
+        let poll_message_id = message.message_reference.as_ref()?.message_id?;
+        let embed = message
+            .embeds
+            .iter()
+            .find(|embed| embed.kind.as_str() == "poll_result")?;
+        let field = |name: &str| field(embed, name);
+        let number = |name: &str| field(name).and_then(|value| value.parse::<u64>().ok());
+        let winner = number("victor_answer_id").map(|answer_id| PollWinner {
+            answer_id,
+            text: field("victor_answer_text").map(str::to_owned),
+            emoji_id: number("victor_answer_emoji_id").and_then(EmojiId::new),
+            emoji_name: field("victor_answer_emoji_name").map(str::to_owned),
+            emoji_animated: field("victor_answer_emoji_animated") == Some("true"),
+        });
+        Some(Self {
+            channel_id: message.channel_id,
+            guild_id: message.guild_id,
+            poll_message_id,
+            result_message_id: message.id,
+            question: field("poll_question_text")?.to_owned(),
+            total_votes: number("total_votes").unwrap_or(0),
+            winning_votes: number("victor_answer_votes").unwrap_or(0),
+            winner,
+        })
+    }
+}
+
+/// The value of the embed field `name`.
+// discord: developers/resources/message.mdx, "Poll Result Embed Fields".
+fn field<'a>(embed: &'a MessageEmbed, name: &str) -> Option<&'a str> {
+    embed
+        .fields
+        .as_ref()?
+        .iter()
+        .find(|field| field.name.as_str() == name)
+        .map(|field| field.value.as_str())
+}
+
+impl Event for PollEnded {
+    const KINDS: &'static [EventKind] = &[EventKind::MessageCreate];
+
+    fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self> {
+        match dispatch {
+            DispatchEvent::MessageCreate(message) => Self::from_message(message),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rda_model::json::FromJson as _;
+
+    use super::*;
+
+    fn message(kind: u8, fields: &str) -> MessageCreate {
+        let json = format!(
+            r#"{{"id": "60", "channel_id": "20", "guild_id": "5", "type": {kind},
+            "author": {{"id": "2", "username": "a", "discriminator": "0"}}, "content": "",
+            "timestamp": "2026-01-01T00:00:00Z", "edited_timestamp": null, "tts": false,
+            "mention_everyone": false, "mentions": [], "mention_roles": [], "attachments": [],
+            "pinned": false, "flags": 0, "components": [],
+            "message_reference": {{"type": 0, "message_id": "50", "channel_id": "20"}},
+            "embeds": [{{"type": "poll_result", "fields": [{fields}]}}]}}"#
+        );
+        MessageCreate::from_json(&mut json.into_bytes()).unwrap()
+    }
+
+    fn field(name: &str, value: &str) -> String {
+        format!(r#"{{"name": "{name}", "value": "{value}", "inline": false}}"#)
+    }
+
+    #[test]
+    fn a_poll_result_message_becomes_poll_ended() {
+        let fields = [
+            field("poll_question_text", "Lunch?"),
+            field("victor_answer_votes", "4"),
+            field("total_votes", "7"),
+            field("victor_answer_id", "2"),
+            field("victor_answer_text", "Pizza"),
+            field("victor_answer_emoji_name", "🍕"),
+        ]
+        .join(",");
+        let ended = PollEnded::from_message(&message(46, &fields)).unwrap();
+        assert_eq!(ended.poll_message_id.get(), 50);
+        assert_eq!(ended.result_message_id.get(), 60);
+        assert_eq!(ended.guild_id.map(|id| id.get()), Some(5));
+        assert_eq!(ended.question, "Lunch?");
+        assert_eq!((ended.total_votes, ended.winning_votes), (7, 4));
+        let winner = ended.winner.unwrap();
+        assert_eq!(winner.answer_id, 2);
+        assert_eq!(winner.text.as_deref(), Some("Pizza"));
+        assert_eq!(winner.emoji_name.as_deref(), Some("🍕"));
+        assert!(winner.emoji_id.is_none() && !winner.emoji_animated);
+    }
+
+    #[test]
+    fn a_tie_has_no_winner_and_other_messages_are_ignored() {
+        let fields = [
+            field("poll_question_text", "Lunch?"),
+            field("victor_answer_votes", "3"),
+            field("total_votes", "6"),
+        ]
+        .join(",");
+        let tie = PollEnded::from_message(&message(46, &fields)).unwrap();
+        assert!(tie.winner.is_none());
+        assert!(PollEnded::from_message(&message(0, &fields)).is_none());
+        assert!(
+            PollEnded::from_message(&message(46, "")).is_none(),
+            "no question"
+        );
+    }
+}

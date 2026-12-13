@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `PollEnded` event: comes once when a poll has ended and its votes are
+  counted, with the poll message, the question, the vote totals and the
+  winning answer (`PollWinner`, `None` for a tie).
+
 - `Request::reason(text)` on every endpoint sends an audit log reason
   (`X-Audit-Log-Reason`, URL-encoded, at most 512 characters).
 - `GuildIdExt::bulk_ban(&ctx, users)` bans users with Discord's bulk

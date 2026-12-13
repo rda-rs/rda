@@ -31,6 +31,9 @@
 //! [`include_own_messages`](crate::client::ClientBuilder::include_own_messages)
 //! is set, so a bot that answers messages cannot answer itself in a loop.
 
+mod poll;
+
+pub use self::poll::{PollEnded, PollWinner};
 use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;

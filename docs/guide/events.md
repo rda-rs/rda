@@ -55,6 +55,21 @@ direct message to a `UserId`) work with any context or the `Http` client.
 Many users do not accept direct messages from bots; handle that error
 instead of relying on DMs.
 
+`PollEnded` comes once when a poll has ended and its votes are counted,
+with the question, the vote totals and the winning answer (`None` for a
+tie):
+
+```rust
+.on(async |poll: PollEnded, http: Http| {
+    let text = match &poll.winner {
+        Some(winner) => format!("\"{}\" won.", winner.text.as_deref().unwrap_or("?")),
+        None => "It's a tie.".to_owned(),
+    };
+    poll.channel_id.send(&http, format!("{} {text}", poll.question)).await?;
+    Ok(())
+})
+```
+
 The bot's own messages never reach `MessageCreate` handlers, so a bot that
 answers messages cannot answer itself in a loop. Turn this off with
 `.include_own_messages()` if you need them.
