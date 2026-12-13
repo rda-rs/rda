@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `MessageExt::forward` forwards a message to another channel;
+  `MessageReferenceType::Forward` is now known. Forwarding a message the
+  bot cannot read (Discord error 160014) gives a user error that says why.
+- `Reply::clear_components` and `Reply::clear_embeds` remove every
+  component or embed from a message on edit or update.
+- Interaction responses (`reply`, `followup`, `update`, including filling
+  a deferred response) send files attached with `Reply::file`;
+  `Request::callback_files` for raw initial responses.
+- rda-test: `Response` reads multipart bodies and lists sent files in
+  `files`.
+
 - Wait for clicks from a handler: `ctx.wait_for_component(source)` (one
   click, `None` on timeout) and `ctx.collect_components(source)` (several,
   `.await` or `.stream()`), on a sent message or a custom ID, with
