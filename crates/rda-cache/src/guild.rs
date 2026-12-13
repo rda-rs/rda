@@ -8,13 +8,12 @@ use arc_swap::ArcSwap;
 use parking_lot::RwLock;
 use rda_base::time::Wall;
 use rda_model::channel::{ChannelType, Thread};
-use rda_model::guild::{GuildChannel, GuildRole};
-use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
+use rda_model::guild::{Emoji, Guild, GuildChannel, GuildRole, GuildSticker};
+use rda_model::id::{ChannelId, EmojiId, GuildId, RoleId, StickerId, UserId};
 use rda_model::permissions::{
     ChannelPermissions, ChannelView, GuildView, MemberView, Permissions, UnknownReason,
     VisibleChannel, permissions_in,
 };
-use rda_model::str::Str;
 
 use crate::command::Tombstones;
 use crate::event::EventPosition;
@@ -152,7 +151,7 @@ impl CachedChannel {
 }
 
 /// The rarely changing part of a cached guild, as one consistent version:
-/// metadata, roles and channels.
+/// metadata, roles, channels, emojis and stickers.
 ///
 /// A [`GuildCache`] swaps in a new version on every change, so a structure a
 /// reader holds never changes under it, and a permission computed from it
@@ -162,15 +161,82 @@ impl CachedChannel {
 pub struct GuildStructure {
     /// The guild's ID.
     pub id: GuildId,
-    /// The guild's name.
-    pub name: Str,
-    /// The guild owner's user ID; `None` until the guild's data arrived.
-    pub owner_id: Option<UserId>,
+    pub(crate) guild: Option<Arc<Guild>>,
     pub(crate) roles: HashMap<RoleId, Arc<GuildRole>>,
     pub(crate) channels: HashMap<ChannelId, CachedChannel>,
+    pub(crate) emojis: HashMap<EmojiId, Arc<Emoji>>,
+    pub(crate) stickers: HashMap<StickerId, Arc<GuildSticker>>,
 }
 
 impl GuildStructure {
+    /// An empty structure, for a guild whose data has not arrived.
+    pub(crate) fn empty(id: GuildId) -> Self {
+        Self {
+            id,
+            guild: None,
+            roles: HashMap::new(),
+            channels: HashMap::new(),
+            emojis: HashMap::new(),
+            stickers: HashMap::new(),
+        }
+    }
+
+    /// Takes the metadata of `guild`, moving its roles, emojis and stickers
+    /// into their own maps.
+    pub(crate) fn set_guild(&mut self, mut guild: Guild) {
+        self.roles = std::mem::take(&mut guild.roles)
+            .into_iter()
+            .map(|role| (role.id, Arc::new(role)))
+            .collect();
+        self.emojis = std::mem::take(&mut guild.emojis)
+            .into_iter()
+            .map(|emoji| (emoji.id, Arc::new(emoji)))
+            .collect();
+        self.stickers = std::mem::take(&mut guild.stickers)
+            .into_iter()
+            .map(|sticker| (sticker.id, Arc::new(sticker)))
+            .collect();
+        self.guild = Some(Arc::new(guild));
+    }
+
+    /// The guild's metadata (name, icon, features, settings, ...), once its
+    /// data arrived. Its `roles`, `emojis` and `stickers` lists are empty:
+    /// those live in their own maps ([`role`](Self::role),
+    /// [`emoji`](Self::emoji), [`sticker`](Self::sticker)).
+    pub fn guild(&self) -> Option<&Arc<Guild>> {
+        self.guild.as_ref()
+    }
+
+    /// The guild's name; empty until its data arrived.
+    pub fn name(&self) -> &str {
+        self.guild.as_ref().map_or("", |guild| &guild.name)
+    }
+
+    /// The guild owner's user ID; `None` until the guild's data arrived.
+    pub fn owner_id(&self) -> Option<UserId> {
+        self.guild.as_ref().map(|guild| guild.owner_id)
+    }
+
+    /// Custom emoji `id` of the guild, if it has it.
+    pub fn emoji(&self, id: EmojiId) -> Option<&Arc<Emoji>> {
+        self.emojis.get(&id)
+    }
+
+    /// The guild's custom emojis, in no particular order.
+    pub fn emojis(&self) -> impl Iterator<Item = &Arc<Emoji>> {
+        self.emojis.values()
+    }
+
+    /// Sticker `id` of the guild, if it has it.
+    pub fn sticker(&self, id: StickerId) -> Option<&Arc<GuildSticker>> {
+        self.stickers.get(&id)
+    }
+
+    /// The guild's stickers, in no particular order.
+    pub fn stickers(&self) -> impl Iterator<Item = &Arc<GuildSticker>> {
+        self.stickers.values()
+    }
+
     /// Role `id`, if the guild has it.
     pub fn role(&self, id: RoleId) -> Option<&Arc<GuildRole>> {
         self.roles.get(&id)
@@ -202,7 +268,7 @@ impl GuildView for GuildStructure {
     }
 
     fn owner_id(&self) -> Option<UserId> {
-        self.owner_id
+        GuildStructure::owner_id(self)
     }
 
     fn role_permissions(&self, role: RoleId) -> Option<Permissions> {
@@ -274,7 +340,7 @@ impl GuildView for PermissionView<'_> {
     }
 
     fn owner_id(&self) -> Option<UserId> {
-        self.structure.owner_id
+        self.structure.owner_id()
     }
 
     fn role_permissions(&self, role: RoleId) -> Option<Permissions> {

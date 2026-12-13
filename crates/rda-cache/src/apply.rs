@@ -1,14 +1,13 @@
 //! Applying gateway events to the cache.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use rda_model::channel::{Channel, Thread};
 use rda_model::gateway::{DispatchEvent, GuildCreate, Ready, ThreadListSync, ThreadMembersUpdate};
-use rda_model::guild::{GuildChannel, GuildRole};
-use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
-use rda_model::str::Str;
+use rda_model::guild::{Guild, GuildChannel};
+use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::user::User;
 
 use crate::guild::{CachedChannel, GuildCache, GuildCacheState, GuildStructure, Threads};
@@ -32,11 +31,8 @@ impl Cache {
             DispatchEvent::Ready(ready) => self.ready(ready),
             DispatchEvent::GuildCreate(guild) => self.guild_create(guild),
             DispatchEvent::GuildUpdate(guild) => self.with_guild(guild.id, |cache| {
-                cache.update(|structure| {
-                    structure.name = guild.name.clone();
-                    structure.owner_id = Some(guild.owner_id);
-                    structure.roles = roles(&guild.roles);
-                });
+                // Discord sends the full role, emoji and sticker lists here.
+                cache.update(|structure| structure.set_guild(Guild::clone(guild)));
             }),
             DispatchEvent::GuildDelete(guild) => {
                 // discord: developers/events/gateway-events.mdx, "Guild
@@ -92,6 +88,24 @@ impl Cache {
                     });
                 });
             }
+            DispatchEvent::GuildEmojisUpdate(event) => self.with_guild(event.guild_id, |cache| {
+                cache.update(|structure| {
+                    structure.emojis = event
+                        .emojis
+                        .iter()
+                        .map(|emoji| (emoji.id, Arc::new(emoji.clone())))
+                        .collect();
+                });
+            }),
+            DispatchEvent::GuildStickersUpdate(event) => self.with_guild(event.guild_id, |cache| {
+                cache.update(|structure| {
+                    structure.stickers = event
+                        .stickers
+                        .iter()
+                        .map(|sticker| (sticker.id, Arc::new(sticker.clone())))
+                        .collect();
+                });
+            }),
             DispatchEvent::GuildRoleDelete(event) => self.with_guild(event.guild_id, |cache| {
                 cache.update(|structure| {
                     structure.roles.remove(&event.role_id);
@@ -137,14 +151,14 @@ impl Cache {
                 });
             }
             DispatchEvent::GuildMemberAdd(member) => self.with_guild(member.guild_id, |cache| {
-                let owner = cache.structure().owner_id;
+                let owner = cache.structure().owner_id();
                 let admitted = self.admit(&member.user, owner, |user| {
                     CachedMember::from_add(member, user)
                 });
                 self.store_member(cache, member.user.id, admitted);
             }),
             DispatchEvent::GuildMemberUpdate(update) => self.with_guild(update.guild_id, |cache| {
-                let owner = cache.structure().owner_id;
+                let owner = cache.structure().owner_id();
                 let old = cache.member(update.user.id);
                 let admitted = self.admit(&update.user, owner, |user| {
                     CachedMember::from_update(update, old.as_deref(), user)
@@ -155,7 +169,7 @@ impl Cache {
                 self.store_member(cache, member.user.id, None);
             }),
             DispatchEvent::GuildMembersChunk(chunk) => self.with_guild(chunk.guild_id, |cache| {
-                let owner = cache.structure().owner_id;
+                let owner = cache.structure().owner_id();
                 for member in &chunk.members {
                     let admitted = self.admit(&member.user, owner, |user| {
                         CachedMember::from_member(member, user)
@@ -223,7 +237,10 @@ impl Cache {
             if !guilds.contains_key(&id) {
                 guilds.insert(
                     id,
-                    Arc::new(GuildCache::new(empty(id), GuildCacheState::Loading)),
+                    Arc::new(GuildCache::new(
+                        GuildStructure::empty(id),
+                        GuildCacheState::Loading,
+                    )),
                 );
             }
         }
@@ -243,13 +260,9 @@ impl Cache {
                         (channel.id, CachedChannel::from_channel(channel))
                     })
                     .collect();
-                let structure = GuildStructure {
-                    id: guild.id,
-                    name: guild.name.clone(),
-                    owner_id: Some(guild.owner_id),
-                    roles: roles(&guild.roles),
-                    channels,
-                };
+                let mut structure = GuildStructure::empty(guild.id);
+                structure.set_guild(Guild::from(&**guild));
+                structure.channels = channels;
                 let threads = Threads {
                     joined: guild
                         .threads
@@ -302,7 +315,7 @@ impl Cache {
                         guilds.insert(
                             guild.id,
                             Arc::new(GuildCache::new(
-                                empty(guild.id),
+                                GuildStructure::empty(guild.id),
                                 GuildCacheState::Unavailable,
                             )),
                         );
@@ -454,24 +467,6 @@ fn thread_members_update(
         threads.joined.insert(update.id);
     } else if removed {
         threads.joined.remove(&update.id);
-    }
-}
-
-fn roles(roles: &[GuildRole]) -> HashMap<RoleId, Arc<GuildRole>> {
-    roles
-        .iter()
-        .map(|role| (role.id, Arc::new(role.clone())))
-        .collect()
-}
-
-/// The structure of a guild whose data has not arrived.
-fn empty(id: GuildId) -> GuildStructure {
-    GuildStructure {
-        id,
-        name: Str::default(),
-        owner_id: None,
-        roles: HashMap::new(),
-        channels: HashMap::new(),
     }
 }
 

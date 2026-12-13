@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-cache`: guild metadata (`GuildStructure::{guild, name, owner_id}`),
+  custom emojis and stickers, kept from GUILD_CREATE, GUILD_UPDATE,
+  GUILD_EMOJIS_UPDATE and GUILD_STICKERS_UPDATE.
+- `rda-model`: `From<&AvailableGuild> for Guild`.
+
 - `rda-cache`: `CachePolicy` and `MemberPolicy` (`own`, `owner`, `all`,
   `none`, `filter`, combined with `or`/`and`; the default keeps only the
   bot's own membership), `Cache::with_policy`. Members from GUILD_CREATE,

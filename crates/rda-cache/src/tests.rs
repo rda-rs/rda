@@ -68,8 +68,12 @@ fn guild_create_caches_a_ready_guild_with_roles_and_channels() {
     let guild = cache.guild(guild_id()).unwrap();
     assert_eq!(guild.state(), GuildCacheState::Ready);
     let structure = guild.structure();
-    assert_eq!(&*structure.name, "Discord Testers");
-    assert_eq!(structure.owner_id, UserId::new(80_351_110_224_678_912));
+    assert_eq!(structure.name(), "Discord Testers");
+    assert_eq!(structure.owner_id(), UserId::new(80_351_110_224_678_912));
+    assert!(
+        structure.guild().unwrap().roles.is_empty(),
+        "roles live in their map"
+    );
     assert_eq!(structure.channels().count(), 2, "threads are not channels");
     assert!(
         structure
@@ -742,4 +746,38 @@ fn concurrent_acquires_and_releases_leave_no_entry_behind() {
     assert_eq!(users.len(), 1);
     user::release(&users, &kept);
     assert_eq!(users.len(), 0);
+}
+
+#[test]
+fn emojis_stickers_and_metadata_follow_their_events() {
+    let cache = cache();
+    let guild = cache.guild(guild_id()).unwrap();
+    let emoji = r#"{"id":"30","name":"wave","roles":[],"require_colons":true,"managed":false,"animated":false,"available":true}"#;
+    cache.apply(&event(
+        EventKind::GuildEmojisUpdate,
+        &format!(r#"{{"guild_id":"{GUILD}","emojis":[{emoji}]}}"#),
+    ));
+    let structure = guild.structure();
+    let wave = structure
+        .emoji(rda_model::id::EmojiId::new(30).unwrap())
+        .unwrap();
+    assert_eq!(&*wave.name, "wave");
+    assert_eq!(structure.emojis().count(), 1);
+    cache.apply(&event(
+        EventKind::GuildStickersUpdate,
+        &format!(r#"{{"guild_id":"{GUILD}","stickers":[]}}"#),
+    ));
+    assert_eq!(guild.structure().stickers().count(), 0);
+
+    // GUILD_UPDATE replaces the metadata and the full lists it carries.
+    let update = FIXTURE.replacen("Discord Testers", "Renamed", 1);
+    cache.apply(&event(EventKind::GuildUpdate, &update));
+    let structure = guild.structure();
+    assert_eq!(structure.name(), "Renamed");
+    assert_eq!(structure.emojis().count(), 0, "the fixture has no emojis");
+    assert_eq!(
+        structure.channels().count(),
+        2,
+        "channels are not in GUILD_UPDATE"
+    );
 }
