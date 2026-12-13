@@ -16,10 +16,13 @@ pub(crate) struct TopLevel {
     permissions: Option<Expr>,
     contexts: Option<Vec<Ident>>,
     install: Option<Vec<Ident>>,
+    /// `check = path` (repeatable): `async fn(Ctx) -> Result`s that must
+    /// all pass before the handler runs.
+    pub(crate) checks: Vec<syn::Path>,
 }
 
 /// The keys [`TopLevel::parse`] accepts, for error messages.
-pub(crate) const KEYS: &str = "guild_only, nsfw, default_permissions, contexts, install";
+pub(crate) const KEYS: &str = "guild_only, nsfw, default_permissions, contexts, install, check";
 
 // discord: developers/interactions/application-commands.mdx, "Interaction
 // Context Types" (GUILD 0, BOT_DM 1, PRIVATE_CHANNEL 2) and resources/
@@ -97,12 +100,20 @@ impl TopLevel {
             }
             "contexts" => self.contexts = Some(list(meta, &CONTEXTS)?),
             "install" => self.install = Some(list(meta, &INSTALLS)?),
+            "check" => self.checks.push(meta.value()?.parse()?),
             _ => return Ok(false),
         }
         if self.guild_only && self.contexts.is_some() {
             return Err(meta.error("use either `guild_only` or `contexts`, not both"));
         }
         Ok(true)
+    }
+
+    /// Statements running the checks on `__ctx`, stopping at the first
+    /// failure.
+    pub(crate) fn run_checks(&self) -> TokenStream {
+        let checks = &self.checks;
+        quote!(#( #checks(::core::clone::Clone::clone(&__ctx)).await?; )*)
     }
 
     /// The builder calls that apply the keys to a `CommandSpec`.

@@ -397,6 +397,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         }
     };
     let top_level = args.top.tokens(&quote!(#krate::__private));
+    let run_checks = args.top.run_checks();
     let bindings: Vec<_> = options.iter().map(|option| &option.binding).collect();
     let reads = options.iter().map(|option| {
         let OptionParam {
@@ -447,6 +448,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             ) -> #krate::__private::BoxFuture<'static, #krate::__private::Result> {
                 ::std::boxed::Box::pin(async move {
                     let __ctx = #krate::__private::Ctx::new(interaction)?;
+                    #run_checks
                     #(#reads)*
                     let __entry = <#interaction_ty as #krate::__private::Entry>::from_ctx(__ctx);
                     let result = #ident::run(__entry, #(#bindings),*).await;

@@ -66,8 +66,10 @@ pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
 /// private_channel]` (where it can be used), `install = [guild, user]`
 /// (which installations show it), `default_permissions = BAN_MEMBERS |
 /// KICK_MEMBERS` (who sees it by default; `admins_only` for
-/// administrators), `crate = path`. The same top-level keys work on
-/// `#[group]`. Option keys
+/// administrators), `check = path` (repeatable: an `async fn(Ctx) ->
+/// rda::Result` that must pass before the command runs; its user error is
+/// shown to the user), `crate = path`. The same top-level keys work on
+/// `#[group]`, where checks run before every subcommand's own. Option keys
 /// (`#[option(..)]`): `name`, `desc` (default: the parameter name), `min`,
 /// `max`, `min_length`, `max_length`, and `autocomplete = path` naming an
 /// `async fn(AutocompleteCtx, String) -> impl IntoSuggestions` that gets what

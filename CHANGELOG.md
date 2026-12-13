@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: `check = path` on `#[command]` and `#[group]`: an
+  `async fn(Ctx) -> rda::Result` that must pass before the handler runs
+  (repeatable; all must pass). A failing check's user error is shown to
+  the user. Group checks run before every subcommand's own, nested
+  groups included.
+- `rda-test`: `Invocation::user` now also works after `guild`.
+
 - `rda`: `#[command]` and `#[group]` accept `default_permissions =
   BAN_MEMBERS | KICK_MEMBERS` (or `admins_only`), `contexts = [guild,
   bot_dm, private_channel]` and `install = [guild, user]`.

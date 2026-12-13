@@ -306,7 +306,12 @@ impl<'a> Invocation<'a> {
 
     /// Sends it as user `user`.
     pub fn user(mut self, user: u64) -> Self {
-        self.payload["user"]["id"] = Value::from(user.to_string());
+        // In a guild the user is `member.user`; elsewhere `user`.
+        if self.payload.get("member").is_some() {
+            self.payload["member"]["user"]["id"] = Value::from(user.to_string());
+        } else {
+            self.payload["user"]["id"] = Value::from(user.to_string());
+        }
         self
     }
 

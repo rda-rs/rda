@@ -96,12 +96,25 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 
     let private = quote!(#krate::__private);
     let top_level = top.tokens(&private);
+    let run_checks = top.run_checks();
+    // The group's checks run before the subcommand's own.
+    let checked = (!top.checks.is_empty()).then(|| {
+        quote! {
+            // Each group on the path is reached once, so its checks run once.
+            let interaction = {
+                let __ctx = #private::Ctx::new(interaction)?;
+                #run_checks
+                __ctx.into_interaction()
+            };
+        }
+    });
     let attrs = &item.attrs;
     let vis = &item.vis;
     // Picks the child named at `depth` of the path and continues there.
-    let dispatch = |method: TokenStream| {
+    let dispatch = |method: TokenStream, checked: Option<TokenStream>| {
         quote! {
             ::std::boxed::Box::pin(async move {
+                #checked
                 let name = #private::subcommand_at(&interaction, depth)?;
                 #(
                     if #private::Command::spec(&#subcommands).name() == name {
@@ -112,8 +125,8 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             })
         }
     };
-    let call = dispatch(quote!(call_at));
-    let complete = dispatch(quote!(autocomplete_at));
+    let call = dispatch(quote!(call_at), checked);
+    let complete = dispatch(quote!(autocomplete_at), None);
 
     quote! {
         #(#attrs)*

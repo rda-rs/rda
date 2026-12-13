@@ -599,3 +599,50 @@ fn top_level_keys_reach_the_definition() {
         "{json}"
     );
 }
+
+async fn in_guild(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    ctx.guild_id().map(|_| ())
+}
+
+async fn not_user_13(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    if ctx.user_id().get() == 13 {
+        return Err(rda::Error::user("You are not allowed to do that."));
+    }
+    Ok(())
+}
+
+/// Checked command
+#[rda::command(check = in_guild, check = not_user_13)]
+async fn checked(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    ctx.reply("Allowed").await?;
+    Ok(())
+}
+
+/// Checked group
+#[rda::group(subcommands(tag_config_reset), check = not_user_13)]
+pub struct guarded;
+
+#[tokio::test(start_paused = true)]
+async fn checks_run_before_commands_and_groups() {
+    let bot = TestBot::new(|router| router.register(checked).register(guarded));
+    let out = bot.slash("checked").guild(1).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Allowed"));
+    let out = bot.slash("checked").send().await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ This only works in a server.")
+    );
+    let out = bot.slash("checked").guild(1).user(13).send().await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ You are not allowed to do that.")
+    );
+
+    let out = bot.subcommand("guarded", &["reset"]).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Reset"));
+    let out = bot.subcommand("guarded", &["reset"]).user(13).send().await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ You are not allowed to do that.")
+    );
+}
