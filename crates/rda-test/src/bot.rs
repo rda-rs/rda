@@ -159,6 +159,17 @@ impl TestBot {
         )
     }
 
+    /// Starts the subcommand `path` of the slash command `name`
+    /// (`subcommand("tag", &["config", "reset"])` for `/tag config reset`).
+    pub fn subcommand(&self, name: &str, path: &[&str]) -> Invocation<'_> {
+        self.slash(name).under(path)
+    }
+
+    /// Starts an autocomplete request for the subcommand `path` of `name`.
+    pub fn autocomplete_subcommand(&self, name: &str, path: &[&str]) -> Invocation<'_> {
+        self.autocomplete(name).under(path)
+    }
+
     /// Starts an autocomplete request for the slash command `name`; set
     /// the option being typed with [`focused`](Invocation::focused).
     pub fn autocomplete(&self, name: &str) -> Invocation<'_> {
@@ -219,6 +230,9 @@ impl TestBot {
 pub struct Invocation<'a> {
     bot: &'a TestBot,
     payload: Value,
+    /// JSON pointer to the options array options are added to (the leaf
+    /// subcommand's).
+    leaf: String,
 }
 
 impl<'a> Invocation<'a> {
@@ -233,7 +247,24 @@ impl<'a> Invocation<'a> {
             "user": {"id": DEFAULT_USER_ID.to_string(), "username": "tester", "discriminator": "0"},
             "data": data,
         });
-        Self { bot, payload }
+        Self {
+            bot,
+            payload,
+            leaf: "/data/options".to_owned(),
+        }
+    }
+
+    /// Nests the options under the subcommand `path` (groups first).
+    fn under(mut self, path: &[&str]) -> Self {
+        for (depth, name) in path.iter().enumerate() {
+            // The last name is the subcommand (1); earlier ones are groups (2).
+            let kind = if depth + 1 == path.len() { 1 } else { 2 };
+            if let Some(Value::Array(options)) = self.payload.pointer_mut(&self.leaf) {
+                options.push(json!({"name": name, "type": kind, "options": []}));
+            }
+            self.leaf.push_str("/0/options");
+        }
+        self
     }
 
     /// Adds a slash command option (`value` is a string, number or bool).
@@ -245,7 +276,7 @@ impl<'a> Invocation<'a> {
             Value::Number(_) => 10,
             _ => 3,
         };
-        if let Some(Value::Array(options)) = self.payload["data"].get_mut("options") {
+        if let Some(Value::Array(options)) = self.payload.pointer_mut(&self.leaf) {
             options.push(json!({"name": name, "type": kind, "value": value}));
         }
         self
@@ -254,7 +285,7 @@ impl<'a> Invocation<'a> {
     /// Marks option `name` as the one being typed, with `typed` so far (an
     /// autocomplete request).
     pub fn focused(mut self, name: &str, typed: &str) -> Self {
-        if let Some(Value::Array(options)) = self.payload["data"].get_mut("options") {
+        if let Some(Value::Array(options)) = self.payload.pointer_mut(&self.leaf) {
             options.push(json!({"name": name, "type": 3, "value": typed, "focused": true}));
         }
         self

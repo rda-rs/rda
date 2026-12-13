@@ -1,0 +1,165 @@
+//! `#[group]`: a unit struct becomes a slash command made of subcommands.
+//!
+//! The listed subcommands are `#[command]`s (or nested `#[group]`s, at
+//! most two levels, as Discord allows). The group's definition holds their
+//! definitions as subcommand options, and a use is routed down the
+//! subcommand path to the right one. Only the group is registered.
+
+use proc_macro2::TokenStream;
+use quote::quote;
+use syn::punctuated::Punctuated;
+use syn::{Fields, ItemStruct, LitStr, Path, Token};
+
+use crate::command::{Errors, check_description, check_slash_name, doc_description};
+use crate::limits::COMMAND_OPTIONS;
+
+pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
+    let mut errors = Errors::default();
+    let mut name: Option<LitStr> = None;
+    let mut desc: Option<LitStr> = None;
+    let mut subcommands: Vec<Path> = Vec::new();
+    let mut guild_only = false;
+    let mut nsfw = false;
+    let mut krate: Path = syn::parse_quote!(::rda);
+    let parser = syn::meta::parser(|meta| {
+        let key = meta
+            .path
+            .get_ident()
+            .map(ToString::to_string)
+            .unwrap_or_default();
+        match key.as_str() {
+            "name" => name = Some(meta.value()?.parse()?),
+            "desc" => desc = Some(meta.value()?.parse()?),
+            "subcommands" => {
+                let content;
+                syn::parenthesized!(content in meta.input);
+                let list = Punctuated::<Path, Token![,]>::parse_terminated(&content)?;
+                subcommands.extend(list);
+            }
+            "guild_only" => guild_only = true,
+            "nsfw" => nsfw = true,
+            "crate" => krate = meta.value()?.parse()?,
+            _ => {
+                return Err(meta.error(
+                    "unknown `#[group]` key; expected name, desc, subcommands, guild_only, nsfw \
+                     or crate",
+                ));
+            }
+        }
+        Ok(())
+    });
+    if let Err(error) = syn::parse::Parser::parse2(parser, attr) {
+        errors.push(error);
+    }
+    let item = match syn::parse2::<ItemStruct>(item) {
+        Ok(item) => item,
+        Err(error) => return error.to_compile_error(),
+    };
+    if !matches!(item.fields, Fields::Unit) || !item.generics.params.is_empty() {
+        errors.at(
+            item.ident.span(),
+            "`#[group]` goes on a unit struct: `pub struct tag;`",
+        );
+    }
+    if subcommands.is_empty() {
+        errors.at(item.ident.span(), "a group needs `subcommands(..)`");
+    }
+    if subcommands.len() > COMMAND_OPTIONS {
+        errors.at(
+            item.ident.span(),
+            format!("a group has at most {COMMAND_OPTIONS} subcommands"),
+        );
+    }
+    let ident = &item.ident;
+    let group_name = name
+        .as_ref()
+        .map_or_else(|| ident.to_string(), LitStr::value);
+    check_slash_name(
+        &group_name,
+        name.as_ref().map_or_else(|| ident.span(), LitStr::span),
+        &mut errors,
+    );
+    let group_desc = desc
+        .as_ref()
+        .map(LitStr::value)
+        .or_else(|| doc_description(&item.attrs));
+    let group_desc = group_desc.unwrap_or_else(|| {
+        errors.at(
+            ident.span(),
+            "a group needs a description: add a doc comment or `desc = \"..\"`",
+        );
+        String::new()
+    });
+    check_description(&group_desc, ident.span(), &mut errors);
+    if let Some(error) = errors.0 {
+        return error.to_compile_error();
+    }
+
+    let private = quote!(#krate::__private);
+    let guild_only =
+        guild_only.then(|| quote!(.contexts([#private::InteractionContextType::Guild])));
+    let nsfw = nsfw.then(|| quote!(.nsfw()));
+    let attrs = &item.attrs;
+    let vis = &item.vis;
+    // Picks the child named at `depth` of the path and continues there.
+    let dispatch = |method: TokenStream| {
+        quote! {
+            ::std::boxed::Box::pin(async move {
+                let name = #private::subcommand_at(&interaction, depth)?;
+                #(
+                    if #private::Command::spec(&#subcommands).name() == name {
+                        return #private::Command::#method(&#subcommands, interaction, depth + 1).await;
+                    }
+                )*
+                ::core::result::Result::Err(#private::unknown_subcommand(&name))
+            })
+        }
+    };
+    let call = dispatch(quote!(call_at));
+    let complete = dispatch(quote!(autocomplete_at));
+
+    quote! {
+        #(#attrs)*
+        #[allow(non_camel_case_types)]
+        #[derive(Clone, Copy, Debug)]
+        #vis struct #ident;
+
+        impl #private::Command for #ident {
+            fn spec(&self) -> #private::CommandSpec {
+                #private::CommandSpec::slash(#group_name, #group_desc)
+                    #( .option(#private::Command::spec(&#subcommands).into_option()) )*
+                    #guild_only #nsfw
+            }
+
+            fn call(
+                &self,
+                interaction: #private::Interaction,
+            ) -> #private::BoxFuture<'static, #private::Result> {
+                self.call_at(interaction, 0)
+            }
+
+            fn autocomplete(
+                &self,
+                interaction: #private::Interaction,
+            ) -> #private::BoxFuture<'static, #private::Result> {
+                self.autocomplete_at(interaction, 0)
+            }
+
+            fn call_at(
+                &self,
+                interaction: #private::Interaction,
+                depth: usize,
+            ) -> #private::BoxFuture<'static, #private::Result> {
+                #call
+            }
+
+            fn autocomplete_at(
+                &self,
+                interaction: #private::Interaction,
+                depth: usize,
+            ) -> #private::BoxFuture<'static, #private::Result> {
+                #complete
+            }
+        }
+    }
+}

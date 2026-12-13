@@ -356,6 +356,29 @@ impl CommandSpec {
         self
     }
 
+    /// This command as an option of a parent command: a subcommand, or a
+    /// subcommand group if its options are all subcommands. Settings only
+    /// a top-level command can have (default permissions, contexts,
+    /// installation types, age restriction) are dropped; set them on the
+    /// parent.
+    pub fn into_option(self) -> CommandOption {
+        let is_group = !self.options.is_empty()
+            && self
+                .options
+                .iter()
+                .all(|option| option.kind == OptionKind::SubCommand);
+        let kind = if is_group {
+            OptionKind::SubCommandGroup
+        } else {
+            OptionKind::SubCommand
+        };
+        let mut option = CommandOption::new(kind, "", "");
+        option.name = self.name;
+        option.description = self.description;
+        option.options = self.options;
+        option
+    }
+
     /// Checks the command against Discord's limits: names and their
     /// characters, descriptions, option and choice counts, option order and
     /// nesting, locale tags, and the 8000-character total.
@@ -822,6 +845,12 @@ mod tests {
         });
         assert_eq!(NormalizedCommand::from_value(remote), ban().normalized());
         let renamed = ban().option(CommandOption::new(OptionKind::Boolean, "silent", "Quietly"));
+        let nested = CommandSpec::slash("mod", "Moderation").option(ban().into_option());
+        assert_eq!(nested.validate(), Ok(()));
+        assert!(nested.normalized().to_json().contains(r#""type":1"#));
+        let grouped = CommandSpec::slash("admin", "Admin").option(nested.into_option());
+        assert_eq!(grouped.validate(), Ok(()));
+        assert!(grouped.normalized().to_json().contains(r#""type":2"#));
         assert_ne!(renamed.normalized(), ban().normalized());
         assert_eq!(ban().normalized().name(), "ban");
     }

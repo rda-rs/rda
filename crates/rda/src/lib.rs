@@ -94,6 +94,48 @@ pub use rda_macros::command;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use rda_macros::Choice;
 
+/// Makes a unit struct a slash command made of subcommands.
+///
+/// ```
+/// use rda::interaction::Interaction;
+///
+/// /// Manage tags
+/// #[rda::group(subcommands(tag_add, tag_config))]
+/// pub struct tag;
+///
+/// /// Add a tag
+/// #[rda::command(name = "add")]
+/// async fn tag_add(interaction: Interaction, name: String) -> rda::Result {
+///     let _ = (interaction, name);
+///     Ok(())
+/// }
+///
+/// /// Tag settings
+/// #[rda::group(name = "config", subcommands(tag_config_reset))]
+/// pub struct tag_config;
+///
+/// /// Reset the settings
+/// #[rda::command(name = "reset")]
+/// async fn tag_config_reset(interaction: Interaction) -> rda::Result {
+///     let _ = interaction;
+///     Ok(())
+/// }
+///
+/// # fn routes(router: rda::interaction::router::Router) -> rda::interaction::router::Router {
+/// router.register(tag) // `/tag add`, `/tag config reset`
+/// # }
+/// ```
+///
+/// The subcommands are `#[command]`s or nested groups (Discord allows two
+/// levels: `/tag config reset`). Only the top group is registered; uses and
+/// autocomplete requests are routed down the subcommand path. A subcommand
+/// takes its name from its own `name` key. Settings only a top-level
+/// command can have (`guild_only`, `nsfw`) go on the top group. Keys:
+/// `subcommands(..)`, `name`, `desc` (default: the first doc paragraph),
+/// `guild_only`, `nsfw`, `crate`.
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub use rda_macros::group;
+
 /// Makes a struct with named fields a group of options
 /// ([`Args`](crate::interaction::command::Args)); as a command parameter
 /// its fields are flattened into the command's options.
@@ -143,6 +185,7 @@ pub mod __private {
     pub use crate::interaction::command::{
         Args, Command, Focused, OptionError, Options, SlashOption,
     };
+    pub use crate::interaction::command::{subcommand_at, unknown_subcommand};
     pub use crate::{Error, Result};
 }
 #[cfg(not(any(

@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: `#[rda::group(subcommands(..))]` on a unit struct makes a slash
+  command out of `#[command]` subcommands and nested groups (two levels,
+  as Discord allows). Only the top group is registered; uses and
+  autocomplete requests are routed down the subcommand path. New
+  `Command::call_at` and `Command::autocomplete_at` carry the depth.
+- `rda-model`: `CommandSpec::into_option` turns a command into a
+  subcommand or subcommand group option.
+- `rda-test`: `TestBot::subcommand` and `TestBot::autocomplete_subcommand`.
+
 - `rda`: `#[derive(rda::Args)]`: a struct with named fields becomes a group
   of options; as a `#[command]` parameter its fields are flattened into
   the command's options. Fields take the same keys as command parameters

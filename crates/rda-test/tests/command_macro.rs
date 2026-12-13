@@ -271,3 +271,80 @@ async fn args_groups_flatten_into_the_command() {
         .collect();
     assert_eq!(names, ["Berlin"], "the group's completer answers");
 }
+
+/// Manage tags
+#[rda::group(subcommands(tag_add, tag_config), guild_only)]
+pub struct tag;
+
+/// Add a tag
+#[rda::command(name = "add")]
+async fn tag_add(
+    interaction: Interaction,
+    #[option(desc = "Tag name", autocomplete = tag_names)] name: String,
+) -> rda::Result {
+    interaction
+        .responder
+        .reply(Reply::new().content(format!("Added {name}")))
+        .await?;
+    Ok(())
+}
+
+async fn tag_names(_: &Interaction, typed: String) -> Vec<String> {
+    vec![format!("{typed}-1"), format!("{typed}-2")]
+}
+
+/// Tag settings
+#[rda::group(name = "config", subcommands(tag_config_reset))]
+pub struct tag_config;
+
+/// Reset the settings
+#[rda::command(name = "reset")]
+async fn tag_config_reset(interaction: Interaction) -> rda::Result {
+    interaction
+        .responder
+        .reply(Reply::new().content("Reset"))
+        .await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn groups_nest_subcommands_and_route_down_the_path() {
+    let spec = tag.spec();
+    assert_eq!(spec.validate(), Ok(()));
+    let json = spec.normalized().to_json();
+    assert!(
+        json.contains(r#""name":"add""#) && json.contains(r#""type":2"#),
+        "{json}"
+    );
+    assert!(json.contains(r#""contexts":[0]"#), "{json}");
+
+    let bot = TestBot::new(|router| router.register(tag));
+    let out = bot
+        .subcommand("tag", &["add"])
+        .option("name", "faq")
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("Added faq"));
+    let out = bot.subcommand("tag", &["config", "reset"]).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Reset"));
+    let out = bot.subcommand("tag", &["remove"]).send().await;
+    assert!(
+        out.reply()
+            .unwrap()
+            .content()
+            .unwrap()
+            .starts_with("Something went wrong")
+    );
+
+    let out = bot
+        .autocomplete_subcommand("tag", &["add"])
+        .focused("name", "fa")
+        .send()
+        .await;
+    let names: Vec<_> = out
+        .suggestions()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(names, ["fa-1", "fa-2"]);
+}

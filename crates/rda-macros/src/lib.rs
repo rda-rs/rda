@@ -6,6 +6,7 @@
 mod args;
 mod choice;
 mod command;
+mod group;
 
 /// Discord limits the macros check at expansion time, generated from the same
 /// source as `rda_model::limits` (a proc-macro cannot depend on the model
@@ -36,4 +37,14 @@ pub fn derive_choice(input: proc_macro::TokenStream) -> proc_macro::TokenStream 
 #[proc_macro_derive(Args, attributes(option, args))]
 pub fn derive_args(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
     args::expand(input.into()).into()
+}
+
+/// Makes a unit struct a slash command made of subcommands; see
+/// `rda::group` for the documentation.
+#[proc_macro_attribute]
+pub fn group(
+    attr: proc_macro::TokenStream,
+    item: proc_macro::TokenStream,
+) -> proc_macro::TokenStream {
+    group::expand(attr.into(), item.into()).into()
 }

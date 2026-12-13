@@ -57,6 +57,49 @@ pub trait Command: Send + Sync + 'static {
             Ok(())
         })
     }
+    /// Handles a use whose subcommand path (see [`Options::subcommand`])
+    /// continues at `depth` below this command: a group picks the child
+    /// named there. Other commands ignore `depth`.
+    fn call_at(&self, interaction: Interaction, depth: usize) -> BoxFuture<'static, Result> {
+        let _ = depth;
+        self.call(interaction)
+    }
+
+    /// [`autocomplete`](Self::autocomplete) for a command `depth` levels
+    /// down a subcommand path.
+    fn autocomplete_at(
+        &self,
+        interaction: Interaction,
+        depth: usize,
+    ) -> BoxFuture<'static, Result> {
+        let _ = depth;
+        self.autocomplete(interaction)
+    }
+}
+
+/// The subcommand name at `depth` of `interaction`'s path, for groups.
+///
+/// # Errors
+///
+/// An internal [`Error`] when the path is shorter: the registered command
+/// does not match the code.
+#[doc(hidden)]
+pub fn subcommand_at(interaction: &Interaction, depth: usize) -> Result<String> {
+    Options::of(interaction)
+        .subcommand()
+        .get(depth)
+        .map(|name| (*name).to_owned())
+        .ok_or_else(|| {
+            Error::internal("no subcommand was given; is the registered command out of date?")
+        })
+}
+
+/// The error for a subcommand the group does not know.
+#[doc(hidden)]
+pub fn unknown_subcommand(name: &str) -> Error {
+    Error::internal(format!(
+        "unknown subcommand `{name}`; is the registered command out of date?"
+    ))
 }
 
 /// The option being typed in an autocomplete request.
