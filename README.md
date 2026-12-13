@@ -6,8 +6,8 @@ RDA aims to pair a developer experience close to discord.js with a core built
 for production: correct rate limiting, careful gateway session handling,
 restart-safe components and a test kit for bots.
 
-> **Status: early development.** RDA has no usable API yet. The workspace and
-> crate layout are in place; features land milestone by milestone. Please don't
+> **Status: early development.** RDA has not been released yet and its API
+> is still changing. Features land milestone by milestone. Please don't
 > depend on it yet.
 
 ## Goals
@@ -47,9 +47,37 @@ automation (self-bots).
 | `rda-proxy` | REST and gateway proxy for multi-process bots |
 | `rda-cli` | The `rda` command-line tool |
 
-## Requirements
+## Documentation
 
-Rust 1.95 or newer (edition 2024).
+- [The guide](docs/guide/README.md): getting started, commands, components
+  and modals, events, deploying.
+- [Examples](examples/examples): small bots, one topic each. Run one with
+  `RDA_TOKEN=... cargo run -p rda-examples --example hello`.
+
+## Compatibility
+
+| | |
+|---|---|
+| Rust | 1.95 or newer (MSRV), edition 2024 |
+| Platforms | Linux, macOS, Windows; `wasm32-unknown-unknown` for the low-level crates only (`rda-base`, `rda-rt`, `rda-model`, `rda-cache`, `rda-store`) |
+| Discord API | v10 (REST and gateway) |
+| Runtime | Tokio |
+
+Feature flags of the `rda` crate:
+
+| Feature | Default | Enables |
+|---|---|---|
+| `gateway` | yes | The gateway client, events, commands, components and modals |
+| `cache` | yes | The in-memory cache |
+| `test-util` | no | Test helpers (never in production builds) |
+
+Details, including build requirements and the features of the lower-level
+crates: [docs/guide/compatibility.md](docs/guide/compatibility.md).
+
+## Security
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md). Please don't use
+public issues for security problems.
 
 ## Contributing
 
