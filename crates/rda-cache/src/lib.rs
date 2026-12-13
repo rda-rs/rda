@@ -49,7 +49,7 @@ use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::permissions::{ChannelPermissions, MemberView, UnknownReason};
 
 pub use self::command::{
-    COMMANDS_PER_RUN, CacheCommand, CacheEntity, MAILBOX_CAPACITY, SubmitError,
+    COMMANDS_PER_RUN, CacheCommand, CacheEntity, GuildRefresh, MAILBOX_CAPACITY, SubmitError,
 };
 pub use self::event::{CacheEvent, EventPosition};
 pub use self::guild::{

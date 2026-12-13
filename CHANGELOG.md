@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-cache`: `CacheCommand::Refresh` with `GuildRefresh`: replaces a
+  guild's data with a REST copy unless the guild is `Ready` (hidden
+  channels are kept), then marks it `Ready`.
+- `rda`: `helpers::refresh_guild` fetches a guild over REST (guild,
+  channels, active threads, the bot's member) and queues the refresh.
+- `rda-model`: `From<GuildWithCounts> for Guild`.
+
 - `rda-cache`: `Cache::stats` (counts per resource) and sweepers
   (`Sweeper::{ArchivedThreads, FinishedScheduledEvents,
   OrphanStageInstances, OrphanVoiceStates, Members}`, `Sweeper::defaults`).

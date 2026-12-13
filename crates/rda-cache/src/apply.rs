@@ -12,6 +12,7 @@ use rda_model::scheduled_event::AnyScheduledEvent;
 use rda_model::user::User;
 use rda_model::voice::VoiceState;
 
+use crate::command::GuildRefresh;
 use crate::guild::{CachedChannel, GuildCache, GuildCacheState, GuildStructure, Threads};
 use crate::member::CachedMember;
 use crate::policy::MemberFacts;
@@ -476,6 +477,54 @@ impl Cache {
         if let Some(old) = old {
             user::release(&self.users, &old.user);
         }
+    }
+
+    /// Executes a [`CacheCommand::Refresh`](crate::CacheCommand::Refresh).
+    pub(crate) fn refresh(&self, cache: &GuildCache, refresh: GuildRefresh) {
+        if cache.state() == GuildCacheState::Ready {
+            return;
+        }
+        let GuildRefresh {
+            guild,
+            channels,
+            threads,
+            thread_members,
+            current_member,
+            ..
+        } = refresh;
+        let owner = Some(guild.owner_id);
+        cache.update(|structure| {
+            // Hidden channels are never in a REST response; keep them.
+            structure
+                .channels
+                .retain(|_, channel| channel.visible().is_none());
+            for channel in &channels {
+                if let Channel::Guild(channel) = channel {
+                    structure
+                        .channels
+                        .insert(channel.id, CachedChannel::from_channel(channel));
+                }
+            }
+            structure.set_guild(guild);
+        });
+        *cache.threads.write() = Threads {
+            joined: thread_members
+                .iter()
+                .map(|member| member.id.cast())
+                .collect(),
+            threads: threads
+                .into_iter()
+                .map(|thread| (thread.id, Arc::new(thread)))
+                .collect(),
+        };
+        if let Some(member) = current_member {
+            let in_voice = cache.in_voice(member.user.id);
+            let admitted = self.admit(&member.user, owner, in_voice, |user| {
+                CachedMember::from_member(&member, user)
+            });
+            self.store_member(cache, member.user.id, admitted);
+        }
+        cache.set_state(GuildCacheState::Ready);
     }
 
     /// Removes guild member `user_id`, releasing its user.

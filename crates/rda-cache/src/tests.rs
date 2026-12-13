@@ -954,3 +954,62 @@ fn the_member_sweeper_applies_policy_changes_events_cannot() {
     assert!(guild.member(owner).is_none());
     assert_eq!(cache.user_count(), 0);
 }
+
+#[test]
+fn a_refresh_restores_a_suspect_guild_but_never_overwrites_a_ready_one() {
+    use rda_model::json::FromJson;
+
+    let cache = bot_cache();
+    let guild = cache.guild(guild_id()).unwrap();
+    cache.apply(&event(EventKind::ChannelUpdate, &channel(VOICE, 1 << 17)));
+    let refresh = || {
+        let renamed = FIXTURE.replacen("Discord Testers", "Fresh", 1);
+        let DispatchEvent::GuildUpdate(fresh) = event(EventKind::GuildUpdate, &renamed) else {
+            unreachable!()
+        };
+        let DispatchEvent::ChannelCreate(text) = event(EventKind::ChannelCreate, &channel(TEXT, 0))
+        else {
+            unreachable!()
+        };
+        let threads = rda_model::channel::Threads::from_json(
+            &mut format!(
+                r#"{{"threads":[{}],"members":[{{"id":"56","user_id":"{BOT}","join_timestamp":"2026-01-02T03:04:05.678+00:00","flags":0}}],"has_more":false}}"#,
+                thread_json(56, 12, false)
+            )
+            .into_bytes(),
+        )
+        .unwrap();
+        CacheCommand::Refresh(Box::new(GuildRefresh::new(
+            *fresh,
+            vec![*text],
+            threads,
+            None,
+        )))
+    };
+
+    cache.submit(refresh()).unwrap();
+    cache.run_commands(0);
+    assert_eq!(
+        guild.structure().name(),
+        "Discord Testers",
+        "a ready guild is left alone"
+    );
+
+    cache.mark_suspect(guild_id());
+    cache.submit(refresh()).unwrap();
+    cache.run_commands(0);
+    let structure = guild.structure();
+    assert_eq!(guild.state(), GuildCacheState::Ready);
+    assert_eq!(structure.name(), "Fresh");
+    let voice = structure.channel(ChannelId::new(VOICE).unwrap()).unwrap();
+    assert!(voice.visible().is_none(), "the hidden channel is kept");
+    assert!(guild.joined_thread(ChannelId::new(56).unwrap()));
+    assert!(
+        guild.thread(ChannelId::new(THREAD).unwrap()).is_none(),
+        "threads replaced"
+    );
+    assert!(
+        cache.current_member(guild_id()).is_some(),
+        "kept without a fetched member"
+    );
+}

@@ -1058,6 +1058,7 @@ dependencies = [
  "rda-model",
  "rda-rt",
  "rda-store",
+ "rda-test",
  "tokio",
 ]
 

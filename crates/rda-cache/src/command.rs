@@ -5,8 +5,8 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use rda_model::channel::Thread;
-use rda_model::guild::{GuildChannel, GuildRole};
+use rda_model::channel::{Channel, Thread, ThreadMember, Threads};
+use rda_model::guild::{Guild, GuildChannel, GuildMember, GuildRole};
 use rda_model::id::{ChannelId, GuildId, Id, RoleId};
 
 use rda_base::time::Wall;
@@ -73,6 +73,16 @@ pub enum CacheCommand {
     /// event would ever remove it). Ignored for a guild the cache does not
     /// know.
     FillIfAbsent(CacheEntity),
+    /// Replaces a guild's data with a fresh REST copy, if the guild is not
+    /// [`Ready`](crate::GuildCacheState::Ready) (a ready guild's events are
+    /// newer than any REST response). Then the guild is `Ready` again.
+    ///
+    /// The structure (metadata, roles, emojis, stickers, channels), the
+    /// active threads and the bot's membership are replaced. Obfuscated
+    /// channels are kept, since REST never returns channels the bot cannot
+    /// see. Voice states, stage instances, scheduled events and other
+    /// members cannot be fetched over REST and stay as they were.
+    Refresh(Box<GuildRefresh>),
     /// Removes the candidates a [`Sweeper`] found, after checking each one
     /// again. Queued by [`Cache::sweep`](crate::Cache::sweep).
     Sweep {
@@ -94,6 +104,44 @@ impl CacheCommand {
         match self {
             Self::FillIfAbsent(entity) => entity.guild_id(),
             Self::Sweep { guild_id, .. } => *guild_id,
+            Self::Refresh(refresh) => refresh.guild.id,
+        }
+    }
+}
+
+/// A guild's data fetched over REST: `GET /guilds/{id}`,
+/// `GET /guilds/{id}/channels`, `GET /guilds/{id}/threads/active` and the
+/// bot's own member (`GET /guilds/{id}/members/{bot id}`). See
+/// [`CacheCommand::Refresh`].
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct GuildRefresh {
+    /// The guild's metadata, roles, emojis and stickers.
+    pub guild: Guild,
+    /// The channels the bot can see.
+    pub channels: Vec<Channel>,
+    /// The active threads.
+    pub threads: Vec<Thread>,
+    /// The bot's memberships in those threads.
+    pub thread_members: Vec<ThreadMember>,
+    /// The bot's own membership, if it was fetched.
+    pub current_member: Option<GuildMember>,
+}
+
+impl GuildRefresh {
+    /// A refresh from the responses of the four requests.
+    pub fn new(
+        guild: Guild,
+        channels: Vec<Channel>,
+        threads: Threads,
+        current_member: Option<GuildMember>,
+    ) -> Self {
+        Self {
+            guild,
+            channels,
+            threads: threads.threads,
+            thread_members: threads.members,
+            current_member,
         }
     }
 }
@@ -182,6 +230,7 @@ pub(crate) fn execute(owner: &Cache, cache: &GuildCache, command: CacheCommand) 
         } => {
             sweeper.remove(owner, cache, now, &ids);
         }
+        CacheCommand::Refresh(refresh) => owner.refresh(cache, *refresh),
     }
 }
 
