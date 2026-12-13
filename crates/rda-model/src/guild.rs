@@ -4,6 +4,9 @@
 
 pub use crate::generated::guild::*;
 
+use crate::cdn::CdnUrl;
+use crate::id::GuildId;
+
 impl From<GuildWithCounts> for Guild {
     /// The guild without its approximate member and presence counts.
     fn from(guild: GuildWithCounts) -> Self {
@@ -51,6 +54,104 @@ impl From<GuildWithCounts> for Guild {
             widget_channel_id: guild.widget_channel_id,
             widget_enabled: guild.widget_enabled,
             extra: guild.extra,
+        }
+    }
+}
+
+impl Guild {
+    /// The URL of the guild's icon, or `None` if it has none. Animated icons
+    /// are requested animated unless [`force_static`](CdnUrl::force_static) is
+    /// called.
+    pub fn icon_url(&self) -> Option<CdnUrl> {
+        let hash = self.icon.as_ref()?;
+        Some(CdnUrl::guild_icon(self.id, hash))
+    }
+
+    /// The URL of the guild's invite splash image, or `None` if it has none.
+    pub fn splash_url(&self) -> Option<CdnUrl> {
+        let hash = self.splash.as_ref()?;
+        Some(CdnUrl::guild_splash(self.id, hash))
+    }
+
+    /// The URL of the guild's discovery splash image, or `None` if it has
+    /// none.
+    pub fn discovery_splash_url(&self) -> Option<CdnUrl> {
+        let hash = self.discovery_splash.as_ref()?;
+        Some(CdnUrl::guild_discovery_splash(self.id, hash))
+    }
+
+    /// The URL of the guild's banner, or `None` if it has none.
+    pub fn banner_url(&self) -> Option<CdnUrl> {
+        let hash = self.banner.as_ref()?;
+        Some(CdnUrl::guild_banner(self.id, hash))
+    }
+}
+
+impl GuildMember {
+    /// The URL of the member's avatar in the guild `guild`, or `None` if they
+    /// have not set a guild-specific avatar (see
+    /// [`display_avatar_url`](Self::display_avatar_url)).
+    ///
+    /// The guild ID is a parameter because the member object does not carry
+    /// it.
+    pub fn avatar_url(&self, guild: GuildId) -> Option<CdnUrl> {
+        let hash = self.avatar.as_ref()?;
+        Some(CdnUrl::guild_member_avatar(guild, self.user.id, hash))
+    }
+
+    /// The URL of the member's banner in the guild `guild`, or `None` if they
+    /// have not set a guild-specific banner.
+    pub fn banner_url(&self, guild: GuildId) -> Option<CdnUrl> {
+        let hash = self.banner.as_ref()?;
+        Some(CdnUrl::guild_member_banner(guild, self.user.id, hash))
+    }
+
+    /// The URL of the avatar Discord displays for the member in the guild
+    /// `guild`: their guild avatar, else their user avatar, else their default
+    /// avatar.
+    pub fn display_avatar_url(&self, guild: GuildId) -> CdnUrl {
+        self.avatar_url(guild)
+            .unwrap_or_else(|| self.user.display_avatar_url())
+    }
+}
+
+impl Emoji {
+    /// The URL of the custom emoji's image. Animated emojis are requested as
+    /// animated WebP unless [`force_static`](CdnUrl::force_static) is called.
+    pub fn url(&self) -> CdnUrl {
+        CdnUrl::custom_emoji(self.id, self.animated)
+    }
+}
+
+impl GuildRole {
+    /// The URL of the role's icon image, or `None` if it has none (a role may
+    /// show a unicode emoji instead, see `unicode_emoji`).
+    pub fn icon_url(&self) -> Option<CdnUrl> {
+        let hash = self.icon.as_ref()?;
+        Some(CdnUrl::role_icon(self.id, hash))
+    }
+}
+
+impl GuildSticker {
+    /// The URL of the sticker's image, in the format its `format_type` says:
+    /// PNG for PNG and APNG stickers, Lottie JSON for Lottie stickers and GIF
+    /// (from the media proxy) for GIF stickers.
+    pub fn url(&self) -> CdnUrl {
+        CdnUrl::sticker(
+            self.id,
+            crate::message::sticker_image_format(self.format_type),
+        )
+    }
+}
+
+impl Sticker {
+    /// The URL of the sticker's image (see [`GuildSticker::url`]), or `None`
+    /// for a sticker shape this version of RDA does not know.
+    pub fn url(&self) -> Option<CdnUrl> {
+        match self {
+            Self::Guild(sticker) => Some(sticker.url()),
+            Self::Standard(sticker) => Some(sticker.url()),
+            _ => None,
         }
     }
 }

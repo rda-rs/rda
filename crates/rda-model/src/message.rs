@@ -6,8 +6,35 @@ pub use crate::generated::message::*;
 
 use std::fmt;
 
-use crate::cdn::SignedUrl;
+use crate::cdn::{CdnUrl, ImageFormat, SignedUrl};
 use crate::str::Str;
+
+/// The CDN format of a sticker with the given format type.
+// discord: developers/reference.mdx, "CDN Endpoints" (Sticker footnote: PNG for
+// PNG and APNG, GIF for GIF, Lottie for LOTTIE)
+pub(crate) fn sticker_image_format(format: Option<StickerFormatType>) -> ImageFormat {
+    match format {
+        Some(StickerFormatType::Lottie) => ImageFormat::Lottie,
+        Some(StickerFormatType::Gif) => ImageFormat::Gif,
+        _ => ImageFormat::Png,
+    }
+}
+
+impl StandardSticker {
+    /// The URL of the sticker's image, in the format its `format_type` says:
+    /// PNG for PNG and APNG stickers, Lottie JSON for Lottie stickers and GIF
+    /// (from the media proxy) for GIF stickers.
+    pub fn url(&self) -> CdnUrl {
+        CdnUrl::sticker(self.id, sticker_image_format(self.format_type))
+    }
+}
+
+impl StickerPack {
+    /// The URL of the sticker pack's banner image, or `None` if it has none.
+    pub fn banner_url(&self) -> Option<CdnUrl> {
+        Some(CdnUrl::sticker_pack_banner(self.banner_asset_id?))
+    }
+}
 
 impl Attachment {
     /// The expiry information of the attachment's signed [`url`](Self::url),
