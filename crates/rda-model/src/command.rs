@@ -418,6 +418,66 @@ impl CommandSpec {
         option
     }
 
+    /// Fills in the command's translations from `lookup`, which answers a
+    /// translation key in a locale (`lookup(locale, key)`), for each of
+    /// `locales`. Translations already set in code are kept; a key without
+    /// a translation is skipped, so a partly translated locale is fine.
+    ///
+    /// The keys follow the command's structure, with every name made into
+    /// a key part by [`localization_key`]:
+    ///
+    /// | What | Key |
+    /// |---|---|
+    /// | Command name and description | `cmd-roll-name`, `cmd-roll-desc` |
+    /// | Option name and description | `cmd-roll-opt-sides-name`, `cmd-roll-opt-sides-desc` |
+    /// | Choice name (by its value) | `cmd-roll-opt-color-choice-red` |
+    /// | Subcommand or group | `cmd-tag-add-name`, `cmd-tag-add-opt-text-desc` |
+    ///
+    /// Context-menu commands have only a name key. Call
+    /// [`validate`](Self::validate) afterwards: translated names follow
+    /// the same rules as the default ones.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::command::{CommandOption, CommandSpec, OptionKind};
+    ///
+    /// let spec = CommandSpec::slash("roll", "Roll a die")
+    ///     .option(CommandOption::new(OptionKind::Integer, "sides", "Number of sides"))
+    ///     .localized(&["de"], |_locale, key| match key {
+    ///         "cmd-roll-name" => Some("wuerfeln".into()),
+    ///         "cmd-roll-opt-sides-desc" => Some("Anzahl der Seiten".into()),
+    ///         _ => None,
+    ///     });
+    /// let json = spec.normalized();
+    /// assert_eq!(json.as_value()["name_localizations"]["de"], "wuerfeln");
+    /// assert_eq!(
+    ///     json.as_value()["options"][0]["description_localizations"]["de"],
+    ///     "Anzahl der Seiten"
+    /// );
+    /// ```
+    pub fn localized(
+        mut self,
+        locales: &[&str],
+        lookup: impl Fn(&str, &str) -> Option<String>,
+    ) -> Self {
+        let path = format!("cmd-{}", localization_key(&self.name.default));
+        let has_description = matches!(self.kind, CommandKind::Slash | CommandKind::EntryPoint);
+        for locale in locales {
+            translate(&mut self.name, locale, &format!("{path}-name"), &lookup);
+            if has_description {
+                translate(
+                    &mut self.description,
+                    locale,
+                    &format!("{path}-desc"),
+                    &lookup,
+                );
+            }
+        }
+        localize_options(&mut self.options, &path, locales, &lookup);
+        self
+    }
+
     /// Checks the command against Discord's limits: names and their
     /// characters, descriptions, option and choice counts, option order and
     /// nesting, locale tags, and the 8000-character total.
@@ -605,6 +665,72 @@ fn check_description(description: &Text, path: &str) -> Result<(), CommandError>
         }
     }
     check_locales(description, path)
+}
+
+/// `text` as a part of a translation key: lowercase, with spaces turned
+/// into `-` and every character other than an ASCII letter, digit, `-` or
+/// `_` into `_` (Fluent keys are ASCII). `"Report user"` becomes
+/// `report-user`. Different names can share a key part when they differ
+/// only in such characters; give one of them its translations in code.
+pub fn localization_key(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            ' ' => '-',
+            c if c.is_ascii_alphanumeric() || c == '-' || c == '_' => c.to_ascii_lowercase(),
+            _ => '_',
+        })
+        .collect()
+}
+
+/// Sets the translation of `text` in `locale` from `key`, unless code set
+/// one already.
+fn translate(
+    text: &mut Text,
+    locale: &str,
+    key: &str,
+    lookup: &impl Fn(&str, &str) -> Option<String>,
+) {
+    if text.localized.contains_key(locale) {
+        return;
+    }
+    if let Some(value) = lookup(locale, key) {
+        text.localized.insert(locale.to_owned(), value);
+    }
+}
+
+/// Translates one level of options under the key `path`.
+fn localize_options(
+    options: &mut [CommandOption],
+    path: &str,
+    locales: &[&str],
+    lookup: &impl Fn(&str, &str) -> Option<String>,
+) {
+    for option in options {
+        let part = localization_key(&option.name.default);
+        let own = if option.kind.is_subcommand() {
+            format!("{path}-{part}")
+        } else {
+            format!("{path}-opt-{part}")
+        };
+        for locale in locales {
+            translate(&mut option.name, locale, &format!("{own}-name"), lookup);
+            translate(
+                &mut option.description,
+                locale,
+                &format!("{own}-desc"),
+                lookup,
+            );
+            for (name, value) in &mut option.choices {
+                let value = match value {
+                    ChoiceValue::String(text) => localization_key(text),
+                    ChoiceValue::Integer(number) => number.to_string(),
+                    ChoiceValue::Number(number) => localization_key(&number.to_string()),
+                };
+                translate(name, locale, &format!("{own}-choice-{value}"), lookup);
+            }
+        }
+        localize_options(&mut option.options, &own, locales, lookup);
+    }
 }
 
 fn check_locales(text: &Text, path: &str) -> Result<(), CommandError> {
@@ -830,6 +956,60 @@ fn clean(value: &mut Value) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod localize_tests {
+    use super::*;
+
+    #[test]
+    fn translations_follow_the_command_structure_and_keep_code_ones() {
+        let spec = CommandSpec::slash("tag", "Manage tags")
+            .option(
+                CommandOption::new(OptionKind::SubCommand, "add", "Add a tag").option(
+                    CommandOption::new(OptionKind::String, "color", "Its color")
+                        .choice("Red", ChoiceValue::String("red".into()))
+                        .choice("Dark Blue", ChoiceValue::String("dark blue".into())),
+                ),
+            )
+            .name_localization("fr", "etiquette");
+        let keys = std::cell::RefCell::new(Vec::new());
+        let spec = spec.localized(&["fr"], |locale, key| {
+            keys.borrow_mut().push(key.to_owned());
+            Some(format!("{locale}:{key}"))
+        });
+        let json = spec.normalized();
+        let json = json.as_value();
+        assert_eq!(json["name_localizations"]["fr"], "etiquette", "code wins");
+        assert_eq!(json["description_localizations"]["fr"], "fr:cmd-tag-desc");
+        let add = &json["options"][0];
+        assert_eq!(add["name_localizations"]["fr"], "fr:cmd-tag-add-name");
+        let color = &add["options"][0];
+        assert_eq!(
+            color["description_localizations"]["fr"],
+            "fr:cmd-tag-add-opt-color-desc"
+        );
+        assert_eq!(
+            color["choices"][1]["name_localizations"]["fr"],
+            "fr:cmd-tag-add-opt-color-choice-dark-blue"
+        );
+        assert!(
+            !keys.borrow().contains(&"cmd-tag-name".to_owned()),
+            "not looked up"
+        );
+    }
+
+    #[test]
+    fn menus_have_only_a_name_and_keys_are_ascii() {
+        let menu = CommandSpec::user("Report user").localized(&["de"], |_, key| {
+            (key == "cmd-report-user-name").then(|| "Melden".to_owned())
+        });
+        assert_eq!(
+            menu.normalized().as_value()["name_localizations"]["de"],
+            "Melden"
+        );
+        assert_eq!(localization_key("İnfo Ü"), "_nfo-_");
     }
 }
 
