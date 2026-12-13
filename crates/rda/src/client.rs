@@ -744,6 +744,16 @@ impl Client {
         self.inner.shutdown.cancel();
     }
 
+    /// How many gateway events RDA knew but could not parse since the
+    /// client was built: the value of the `events_parse_failed_total`
+    /// metric, summed over event types. Each failure is also delivered as
+    /// an [`EventParseError`](crate::event::EventParseError) event, which
+    /// names the event and the error. A count that keeps rising means
+    /// Discord changed a payload this version does not handle; update RDA.
+    pub fn parse_failures(&self) -> u64 {
+        self.inner.events.parse_failures()
+    }
+
     /// Asks shard number `shard` to close its gateway connection and
     /// reconnect at once, resuming the session ([`Reconnect::Resume`]: no
     /// events are lost) or starting a new one ([`Reconnect::Identify`]).

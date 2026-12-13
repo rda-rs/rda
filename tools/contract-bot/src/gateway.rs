@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rda::client::Client;
-use rda::event::{EventStream, GuildCreate, MessageCreate, Ready, UnknownEvent};
+use rda::event::{EventParseError, EventStream, GuildCreate, MessageCreate, Ready, UnknownEvent};
 use rda_base::time::{Clock, Mono};
 use rda_http::client::Http;
 use rda_model::gateway::Intents;
@@ -32,6 +32,8 @@ pub struct Session {
     ready: EventStream<Ready>,
     guilds: EventStream<GuildCreate>,
     messages: EventStream<MessageCreate>,
+    /// Known dispatches that failed to parse.
+    parse_failures: EventStream<EventParseError>,
     /// Names of unknown dispatches, from a handler: event streams only
     /// carry known events.
     unknown: tokio::sync::mpsc::UnboundedReceiver<String>,
@@ -84,6 +86,7 @@ impl Session {
         let ready = client.events::<Ready>();
         let guilds = client.events::<GuildCreate>();
         let messages = client.events::<MessageCreate>();
+        let parse_failures = client.events::<EventParseError>();
         let (stop, stopped) = oneshot::channel::<()>();
         // The client runs over the recording HTTP client, so its own
         // requests go through the recorder too.
@@ -106,6 +109,7 @@ impl Session {
             ready,
             guilds,
             messages,
+            parse_failures,
             unknown,
             ready_seen: false,
             guild_seen: false,
@@ -172,8 +176,8 @@ impl Session {
     }
 
     /// Takes what is queued without waiting: later `READY`s (a new
-    /// session), more `GUILD_CREATE`s, other messages and unknown events,
-    /// returning the drift in them.
+    /// session), more `GUILD_CREATE`s, other messages, unknown events and
+    /// events that failed to parse, returning the drift in them.
     pub fn drain(&mut self) -> Vec<Drift> {
         let mut drift = Vec::new();
         while let Some(ready) = poll_now(self.ready.next()).flatten() {
@@ -184,6 +188,16 @@ impl Session {
         }
         while let Some(message) = poll_now(self.messages.next()).flatten() {
             drift.extend(scan("MESSAGE_CREATE", message.payload()));
+        }
+        while let Some(failed) = poll_now(self.parse_failures.next()).flatten() {
+            drift.push(Drift {
+                kind: DriftKind::ParseFailure,
+                source: "gateway".to_owned(),
+                type_name: String::new(),
+                path: String::new(),
+                name: failed.name().to_owned(),
+                detail: failed.error().to_owned(),
+            });
         }
         while let Ok(name) = self.unknown.try_recv() {
             drift.push(Drift {

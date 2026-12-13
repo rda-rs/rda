@@ -35,12 +35,15 @@ Every value Discord returns is scanned for drift:
 - **unknown values**: enum values RDA keeps as `Unknown(..)`;
 - **unknown variants**: union shapes RDA keeps as `Unknown { .. }`;
 - **unknown events**: gateway dispatches RDA does not know;
+- **parse failures**: gateway dispatches RDA knows but could not parse (a
+  changed type or a missing required field), with the parser's error;
 - **unknown fields**: object keys RDA has no field for. These need the
   `retain-unknown` feature (the workflow turns it on); without it the report
   says that they were not looked for.
 
-Missing optional fields cannot be seen (they parse as absent), and a missing
-required field shows up as a failed check. The report's `limits` section lists
+Missing optional fields cannot be seen (they parse as absent). A missing
+required field shows up as a failed check on REST, and as a parse failure on
+the gateway. The report's `limits` section lists
 what a run could not see.
 
 The report also records the `X-RateLimit-Bucket` header per route template,

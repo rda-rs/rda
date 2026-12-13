@@ -603,6 +603,52 @@ async fn streams_of_unknown_dispatches_receive_them() {
 }
 
 #[tokio::test]
+async fn events_that_fail_to_parse_are_delivered_and_counted() {
+    use rda::event::{EventParseError, MessageCreate};
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |failed: EventParseError| {
+            let seen = seen.clone();
+            async move {
+                let _ = seen.send(format!("{} {}", failed.name(), failed.raw()));
+                Ok(())
+            }
+        })
+        .listen::<MessageCreate>()
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let mut stream = client.events::<EventParseError>();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    assert_eq!(client.parse_failures(), 0);
+    // A known event with an unusable ID.
+    connection
+        .dispatch("MESSAGE_CREATE", r#"{"id":"not a snowflake"}"#)
+        .await
+        .unwrap();
+    let handled = timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+    assert!(
+        handled.starts_with("MESSAGE_CREATE ") && handled.contains("not a snowflake"),
+        "{handled}"
+    );
+    let streamed = timeout(LIMIT, stream.next()).await.unwrap().unwrap();
+    assert_eq!(
+        streamed.kind(),
+        rda_model::gateway::EventKind::MessageCreate
+    );
+    assert!(!streamed.error().is_empty());
+    assert_eq!(client.parse_failures(), 1);
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}
+
+#[tokio::test]
 async fn a_handler_can_collect_several_messages() {
     use rda::event::{EventCtx, MessageCreate};
     use rda_base::time::secs;
