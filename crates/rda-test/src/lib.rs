@@ -14,5 +14,7 @@ use rda_model as _;
 use rda_rt as _;
 
 #[cfg(feature = "gateway")]
+pub mod bot;
+#[cfg(feature = "gateway")]
 pub mod gateway;
 pub mod mock;

@@ -1,0 +1,363 @@
+//! [`TestBot`]: runs a [`Router`] against [`MockDiscord`] and lets a test
+//! use commands and components as a user would, then inspect the answers.
+//!
+//! A test sends a slash command or a click, the router runs its handler
+//! exactly as in a real bot (with the same responder, error presentation
+//! and panic handling), and the [`TestOutcome`] lists what was sent back to
+//! Discord. Use it in a test with a paused tokio clock
+//! (`#[tokio::test(start_paused = true)]`) so timers such as the automatic
+//! defer run instantly.
+//!
+//! ```no_run
+//! # async fn example() {
+//! use rda::interaction::Interaction;
+//! use rda_test::bot::TestBot;
+//!
+//! async fn ping(interaction: Interaction) -> rda::Result {
+//!     interaction
+//!         .responder
+//!         .reply(rda_http::builders::Reply::new().content("pong"))
+//!         .await?;
+//!     Ok(())
+//! }
+//!
+//! let bot = TestBot::new(|router| router.command("ping", ping));
+//! let outcome = bot.slash("ping").send().await;
+//! assert_eq!(outcome.reply().unwrap().content(), Some("pong"));
+//! # }
+//! ```
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use bytes::Bytes;
+use rda::interaction::router::Router;
+use rda::interaction::{Interaction, InteractionHandler, InteractionWorker, WorkerConfig};
+use rda_base::rt::BoxFuture;
+use rda_base::time::{Clock, Wall};
+use rda_gateway::shard::interaction::InteractionFrame;
+use rda_http::client::Http;
+use rda_http::route::Method;
+use rda_model::secret::Token;
+use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+
+use crate::mock::{MockCall, MockDiscord, MockResponse};
+
+const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
+const FOLLOWUP: &str = "/webhooks/{webhook_id}/{webhook_token}";
+const ORIGINAL: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/@original";
+const MESSAGE: &str = r#"{"id": "900", "channel_id": "10", "author": {"id": "3", "username": "bot",
+    "discriminator": "0"}, "content": "", "timestamp": "2026-01-01T00:00:00Z", "edited_timestamp": null,
+    "tts": false, "mention_everyone": false, "mentions": [], "mention_roles": [], "attachments": [],
+    "embeds": [], "pinned": false, "type": 0}"#;
+/// The application ID the test bot uses.
+pub const APPLICATION_ID: u64 = 3;
+/// The user ID interactions come from unless set otherwise.
+pub const DEFAULT_USER_ID: u64 = 42;
+
+/// A bot under test: a [`Router`] behind an interaction worker, talking to
+/// a [`MockDiscord`].
+pub struct TestBot {
+    discord: MockDiscord,
+    worker: InteractionWorker,
+    clock: Arc<dyn Clock>,
+    done: tokio::sync::Mutex<mpsc::UnboundedReceiver<()>>,
+    next_id: AtomicU64,
+}
+
+impl std::fmt::Debug for TestBot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TestBot").finish_non_exhaustive()
+    }
+}
+
+/// Runs the router and reports when a handler finished (or was dropped at
+/// its timeout).
+struct Tracked {
+    router: Router,
+    done: mpsc::UnboundedSender<()>,
+}
+
+struct Notify(mpsc::UnboundedSender<()>);
+
+impl Drop for Notify {
+    fn drop(&mut self) {
+        let _ = self.0.send(());
+    }
+}
+
+impl InteractionHandler for Tracked {
+    fn handle(&self, interaction: Interaction) -> BoxFuture<'static, ()> {
+        let notify = Notify(self.done.clone());
+        let work = self.router.handle(interaction);
+        Box::pin(async move {
+            work.await;
+            drop(notify);
+        })
+    }
+}
+
+impl TestBot {
+    /// A bot whose router `routes` builds. Must be called inside a tokio
+    /// runtime.
+    ///
+    /// # Panics
+    ///
+    /// Outside a tokio runtime.
+    pub fn new(routes: impl FnOnce(Router) -> Router) -> Self {
+        let discord = MockDiscord::new();
+        discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+        for (method, template) in [(Method::Post, FOLLOWUP), (Method::Patch, ORIGINAL)] {
+            discord.respond_always(method, template, MockResponse::json(200, MESSAGE));
+        }
+        discord.respond_always(Method::Delete, ORIGINAL, MockResponse::no_content());
+        let tracker = TaskTracker::new();
+        let runtime = TokioRuntime::new(tracker.clone());
+        let (http, _task) = Http::builder(Token::new("test.token").expect("a valid test token"))
+            .transport(discord.transport())
+            .build(
+                &runtime,
+                Arc::new(rda_rt::test::TestClock::new(Wall::from_unix_millis(0))),
+            )
+            .expect("the test client builds");
+        let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+        let (sender, receiver) = mpsc::unbounded_channel();
+        let handler = Tracked {
+            router: routes(Router::new(Arc::clone(&clock))),
+            done: sender,
+        };
+        let worker = InteractionWorker::new(
+            http,
+            handler,
+            Arc::clone(&clock),
+            tracker,
+            WorkerConfig::default(),
+        );
+        Self {
+            discord,
+            worker,
+            clock,
+            done: tokio::sync::Mutex::new(receiver),
+            next_id: AtomicU64::new(1000),
+        }
+    }
+
+    /// The mock Discord, to add responses or look at every request.
+    pub fn discord(&self) -> &MockDiscord {
+        &self.discord
+    }
+
+    /// Starts a slash command `name`; add options, then
+    /// [`send`](Invocation::send) it.
+    pub fn slash(&self, name: &str) -> Invocation<'_> {
+        Invocation::new(
+            self,
+            2,
+            json!({"id": "4", "name": name, "type": 1, "options": []}),
+        )
+    }
+
+    /// Starts a click on the component with `custom_id` on message
+    /// `message`.
+    pub fn click(&self, custom_id: &str, message: u64) -> Invocation<'_> {
+        let mut invocation = Invocation::new(
+            self,
+            3,
+            json!({"custom_id": custom_id, "component_type": 2}),
+        );
+        invocation.payload["message"] = json!({"id": message.to_string()});
+        invocation
+    }
+
+    /// Starts the submission of the modal with `custom_id`, with text
+    /// input `fields` as `(custom_id, value)`.
+    pub fn submit(&self, custom_id: &str, fields: &[(&str, &str)]) -> Invocation<'_> {
+        let components: Vec<Value> = fields
+            .iter()
+            .map(|(id, value)| {
+                json!({"type": 18, "component": {"type": 4, "custom_id": id, "value": value}})
+            })
+            .collect();
+        Invocation::new(
+            self,
+            5,
+            json!({"custom_id": custom_id, "components": components}),
+        )
+    }
+
+    async fn run(&self, payload: Value) -> TestOutcome {
+        let before = self.discord.calls().len();
+        let frame = json!({"op": 0, "s": 1, "t": "INTERACTION_CREATE", "d": payload});
+        let frame =
+            InteractionFrame::new(0, Bytes::from(frame.to_string()), self.clock.mono(), None);
+        self.worker.accept(frame);
+        // The worker drops malformed interactions without running anything.
+        let mut done = self.done.lock().await;
+        let _ = done.recv().await;
+        let calls = self.discord.calls().split_off(before);
+        TestOutcome {
+            responses: calls.into_iter().filter_map(Response::from_call).collect(),
+        }
+    }
+}
+
+/// An interaction being put together; [`send`](Self::send) delivers it.
+#[derive(Debug)]
+#[must_use]
+pub struct Invocation<'a> {
+    bot: &'a TestBot,
+    payload: Value,
+}
+
+impl<'a> Invocation<'a> {
+    fn new(bot: &'a TestBot, kind: u8, data: Value) -> Self {
+        let id = bot.next_id.fetch_add(1, Ordering::Relaxed);
+        let payload = json!({
+            "id": id.to_string(),
+            "application_id": APPLICATION_ID.to_string(),
+            "type": kind,
+            "token": format!("token-{id}"),
+            "version": 1,
+            "user": {"id": DEFAULT_USER_ID.to_string(), "username": "tester", "discriminator": "0"},
+            "data": data,
+        });
+        Self { bot, payload }
+    }
+
+    /// Adds a slash command option (`value` is a string, number or bool).
+    pub fn option(mut self, name: &str, value: impl Into<Value>) -> Self {
+        let value = value.into();
+        let kind = match &value {
+            Value::Bool(_) => 5,
+            Value::Number(number) if number.is_i64() || number.is_u64() => 4,
+            Value::Number(_) => 10,
+            _ => 3,
+        };
+        if let Some(Value::Array(options)) = self.payload["data"].get_mut("options") {
+            options.push(json!({"name": name, "type": kind, "value": value}));
+        }
+        self
+    }
+
+    /// Sends it as user `user`.
+    pub fn user(mut self, user: u64) -> Self {
+        self.payload["user"]["id"] = Value::from(user.to_string());
+        self
+    }
+
+    /// Sends it from guild `guild` (as a member there).
+    pub fn guild(mut self, guild: u64) -> Self {
+        let user = self.payload["user"].take();
+        if let Value::Object(object) = &mut self.payload {
+            object.remove("user");
+        }
+        self.payload["guild_id"] = Value::from(guild.to_string());
+        self.payload["member"] =
+            json!({"user": user, "roles": [], "joined_at": "2026-01-01T00:00:00Z"});
+        self
+    }
+
+    /// Delivers the interaction and waits for its handler to finish.
+    pub async fn send(self) -> TestOutcome {
+        self.bot.run(self.payload).await
+    }
+}
+
+/// What the bot sent for one interaction, in order.
+#[derive(Clone, Debug)]
+pub struct TestOutcome {
+    responses: Vec<Response>,
+}
+
+impl TestOutcome {
+    /// Every response request, in order.
+    pub fn responses(&self) -> &[Response] {
+        &self.responses
+    }
+
+    /// The first response that carries a message (a reply, update,
+    /// placeholder edit or followup).
+    pub fn reply(&self) -> Option<&Response> {
+        self.replies().next()
+    }
+
+    /// Every response that carries a message.
+    pub fn replies(&self) -> impl Iterator<Item = &Response> {
+        self.responses
+            .iter()
+            .filter(|response| response.message().is_some())
+    }
+
+    /// Whether the interaction was deferred (type 5 or 6).
+    pub fn deferred(&self) -> bool {
+        self.responses
+            .iter()
+            .any(|response| matches!(response.callback_type(), Some(5 | 6)))
+    }
+
+    /// The modal shown, if any (its `data` object).
+    pub fn modal(&self) -> Option<&Value> {
+        self.responses
+            .iter()
+            .find(|response| response.callback_type() == Some(9))
+            .and_then(|response| response.body.get("data"))
+    }
+}
+
+/// One request the bot sent to answer an interaction.
+#[derive(Clone, Debug)]
+pub struct Response {
+    /// The request's method.
+    pub method: Method,
+    /// The route template it matched.
+    pub template: &'static str,
+    /// The JSON body (`null` for none).
+    pub body: Value,
+}
+
+impl Response {
+    fn from_call(call: MockCall) -> Option<Self> {
+        let template = call
+            .template
+            .filter(|t| [CALLBACK, FOLLOWUP, ORIGINAL].contains(t))?;
+        Some(Self {
+            method: call.method,
+            template,
+            body: serde_json::from_slice(&call.body).unwrap_or(Value::Null),
+        })
+    }
+
+    /// The interaction callback type, for an initial response.
+    pub fn callback_type(&self) -> Option<u64> {
+        (self.template == CALLBACK)
+            .then(|| self.body.get("type")?.as_u64())
+            .flatten()
+    }
+
+    /// The message object this response sends, if it sends one.
+    pub fn message(&self) -> Option<&Value> {
+        match self.template {
+            CALLBACK => match self.callback_type() {
+                Some(4 | 7) => self.body.get("data"),
+                _ => None,
+            },
+            _ if self.method == Method::Delete => None,
+            _ => Some(&self.body),
+        }
+    }
+
+    /// The message text, if any.
+    pub fn content(&self) -> Option<&str> {
+        self.message()?.get("content")?.as_str()
+    }
+
+    /// Whether the message is ephemeral.
+    pub fn ephemeral(&self) -> bool {
+        let flags = self
+            .message()
+            .and_then(|message| message.get("flags")?.as_u64());
+        flags.unwrap_or(0) & 64 != 0
+    }
+}

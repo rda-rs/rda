@@ -22,6 +22,7 @@ gateway = [
     "dep:futures-sink",
     "dep:tokio",
     "dep:tokio-websockets",
+    "dep:serde_json",
 ]
 
 [dependencies]
@@ -34,10 +35,11 @@ rda-gateway = { workspace = true, optional = true }
 rda-http = { workspace = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }
+serde_json = { workspace = true, optional = true }
 flate2 = { workspace = true, optional = true }
 futures-core = { workspace = true, optional = true }
 futures-sink = { workspace = true, optional = true }
-tokio = { workspace = true, optional = true, features = ["net"] }
+tokio = { workspace = true, optional = true, features = ["net", "sync"] }
 tokio-websockets = { workspace = true, optional = true, features = ["server"] }
 
 [dev-dependencies]

@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-test`: a minimal `TestBot` (`bot` module): runs a `Router` behind a
+  real interaction worker against `MockDiscord`. `slash(name).option(..)
+  .user(..).guild(..).send()`, `click(custom_id, message)` and
+  `submit(custom_id, fields)` deliver an interaction and wait for its
+  handler; the `TestOutcome` lists the responses (`reply`, `replies`,
+  `deferred`, `modal`, with `content` and `ephemeral`).
+
 - `rda`: the interaction router (`interaction::router`): `Router` routes
   commands and autocomplete by name and components and modals by the
   longest custom ID prefix to handlers returning `rda::Result`. Errors go
