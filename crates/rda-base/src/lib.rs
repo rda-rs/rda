@@ -11,11 +11,13 @@
 //!   [`MaybeSend`](rt::MaybeSend)/[`MaybeSync`](rt::MaybeSync) bounds.
 //! - [`error`]: the classification axes [`RetryClass`](error::RetryClass) and
 //!   [`Culprit`](error::Culprit) carried by every RDA error.
+//! - [`metrics`]: the stable names of the metrics RDA reports.
 //!
 //! Bot authors normally reach these types through the `rda` crate. Depend on
 //! `rda-base` directly when implementing a runtime, a clock or a library that must
 //! not pull in an executor.
 
 pub mod error;
+pub mod metrics;
 pub mod rt;
 pub mod time;
