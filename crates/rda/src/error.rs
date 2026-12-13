@@ -136,6 +136,45 @@ impl Error {
         )
     }
 
+    /// The [`MissingPermissions`](ErrorKind::MissingPermissions) error for
+    /// a command used by someone who lacks its `user_permissions`, such as
+    /// "You need the Manage Messages permission to use this command."
+    ///
+    /// It is a [user error](Self::is_user). `missing` should not be empty;
+    /// the names come from
+    /// [`Permissions::names`](rda_model::permissions::Permissions::names).
+    pub fn missing_user_permissions(missing: rda_model::permissions::Permissions) -> Self {
+        let noun = permission_noun(missing);
+        Self::new(
+            ErrorKind::MissingPermissions,
+            Some(format!(
+                "You need the {} {noun} to use this command.",
+                missing.names()
+            )),
+            None,
+        )
+    }
+
+    /// The [`MissingPermissions`](ErrorKind::MissingPermissions) error for
+    /// a command the bot cannot carry out because it lacks the command's
+    /// `bot_permissions` where it was used, such as "I need the Manage
+    /// Roles, Pin Messages permissions here to do that."
+    ///
+    /// It is a [user error](Self::is_user): it tells the user (or the
+    /// server's admins) what to grant the bot. `missing` should not be
+    /// empty.
+    pub fn missing_bot_permissions(missing: rda_model::permissions::Permissions) -> Self {
+        let noun = permission_noun(missing);
+        Self::new(
+            ErrorKind::MissingPermissions,
+            Some(format!(
+                "I need the {} {noun} here to do that.",
+                missing.names()
+            )),
+            None,
+        )
+    }
+
     /// A [`TimedOut`](ErrorKind::TimedOut) error described by `message`
     /// (for the log only).
     pub(crate) fn timed_out(message: impl Into<String>) -> Self {
@@ -169,7 +208,9 @@ impl Error {
     }
 
     /// Whether the error is meant for the user: [`Error::user`],
-    /// [`Error::cooldown`] and [`Error::missing_permissions`] errors.
+    /// [`Error::cooldown`], [`Error::missing_permissions`],
+    /// [`Error::missing_user_permissions`] and
+    /// [`Error::missing_bot_permissions`] errors.
     pub fn is_user(&self) -> bool {
         match self.inner.kind {
             ErrorKind::User | ErrorKind::Cooldown { .. } => true,
@@ -262,6 +303,15 @@ impl<E: StdError + Send + Sync + 'static> From<E> for Error {
 }
 
 /// The kind of a converted error, read from the known error types.
+/// "permission" or "permissions", by how many names `missing` has.
+fn permission_noun(missing: rda_model::permissions::Permissions) -> &'static str {
+    if missing.bits().count_ones() == 1 {
+        "permission"
+    } else {
+        "permissions"
+    }
+}
+
 fn classify(error: &(dyn StdError + 'static)) -> ErrorKind {
     if let Some(error) = error.downcast_ref::<HttpError>() {
         return match error {

@@ -744,7 +744,7 @@ impl fmt::Display for UnknownReason {
 
 /// Writes the names of `permissions` as Discord's client shows them,
 /// joined by commas, with unknown bits in hex.
-fn write_names(f: &mut fmt::Formatter<'_>, permissions: Permissions) -> fmt::Result {
+pub(super) fn write_names(f: &mut fmt::Formatter<'_>, permissions: Permissions) -> fmt::Result {
     let mut first = true;
     let mut separator = |f: &mut fmt::Formatter<'_>| {
         if !std::mem::take(&mut first) {

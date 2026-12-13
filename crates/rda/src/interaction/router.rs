@@ -25,6 +25,7 @@ use rda_base::time::{Clock, Mono};
 use rda_http::builders::Reply;
 use rda_model::command::CommandSpec;
 use rda_model::interaction::InteractionType;
+use rda_model::permissions::Permissions;
 
 use super::command::{Command, ResponseSettings};
 use super::component::{Component, ComponentCtx};
@@ -213,6 +214,8 @@ pub struct Router {
     modals: Vec<(String, Arc<Route>)>,
     on_error: Option<Arc<dyn ErrorHandler>>,
     specs: Vec<CommandSpec>,
+    /// The union of the registered commands' bot permissions.
+    bot_permissions: Permissions,
     states: States,
     middlewares: Middlewares,
 }
@@ -246,6 +249,7 @@ impl Router {
             modals: Vec::new(),
             on_error: None,
             specs: Vec::new(),
+            bot_permissions: Permissions::empty(),
             middlewares: Middlewares::default(),
             states: {
                 let mut states = States::default();
@@ -280,10 +284,17 @@ impl Router {
     /// Registers `command`: routes its uses and its autocomplete requests
     /// to it and adds its definition to [`specs`](Self::specs), for command
     /// sync.
+    ///
+    /// Each use is first checked against the command's
+    /// [`permissions_at`](Command::permissions_at) (its
+    /// `user_permissions` and `bot_permissions`, a group's included),
+    /// after the router's middleware and before the command's own checks,
+    /// cooldown and concurrency limit, so a refused use costs nothing.
     pub fn register(mut self, command: impl Command) -> Self {
         let spec = command.spec();
         let name = spec.name().to_owned();
         self.specs.push(spec);
+        self.bot_permissions |= command.all_bot_permissions();
         let command = Arc::new(command);
         let for_autocomplete = Arc::clone(&command);
         let for_settings = Arc::clone(&command);
@@ -292,7 +303,12 @@ impl Router {
             route(move |interaction: Interaction| for_autocomplete.autocomplete(interaction)),
         );
         let route = Route {
-            handler: Box::new(move |interaction: Interaction| command.call(interaction)),
+            handler: Box::new(move |interaction: Interaction| {
+                if let Err(error) = command.permissions_at(&interaction, 0).check(&interaction) {
+                    return Box::pin(async move { Err(error) }) as BoxFuture<'static, Result>;
+                }
+                command.call(interaction)
+            }),
             settings: Some(Box::new(move |interaction: &Interaction| {
                 for_settings.settings_at(interaction, 0)
             })),
@@ -335,6 +351,18 @@ impl Router {
     /// [`Http::sync_commands`](rda_http::client::Http::sync_commands).
     pub fn specs(&self) -> &[CommandSpec] {
         &self.specs
+    }
+
+    /// Every permission the registered commands may need the bot to have:
+    /// the union of their
+    /// [`all_bot_permissions`](Command::all_bot_permissions), subcommands
+    /// included. Request it in the bot's invite link to ask for no more
+    /// than the commands use.
+    ///
+    /// Handlers added with [`command`](Self::command) declare nothing, so
+    /// they add nothing.
+    pub fn bot_permissions(&self) -> Permissions {
+        self.bot_permissions
     }
 
     /// Handles the command `name` (slash or context menu).

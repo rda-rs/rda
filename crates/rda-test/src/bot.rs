@@ -388,6 +388,27 @@ impl<'a> Invocation<'a> {
         self
     }
 
+    /// Sends it with `permissions` as the bot's permissions in the
+    /// channel (`app_permissions`), which `bot_permissions` requirements
+    /// are checked against. Without it the payload has no
+    /// `app_permissions` and those checks are skipped.
+    pub fn app_permissions(mut self, permissions: rda_model::permissions::Permissions) -> Self {
+        self.payload["app_permissions"] = Value::from(permissions.bits().to_string());
+        self
+    }
+
+    /// Sends it from a server member whose permissions in the channel
+    /// (`member.permissions`) are `permissions`, which `user_permissions`
+    /// requirements are checked against. Call it after
+    /// [`guild`](Self::guild); outside a server it has no effect, as
+    /// Discord sends no member there.
+    pub fn member_permissions(mut self, permissions: rda_model::permissions::Permissions) -> Self {
+        if let Some(member) = self.payload.get_mut("member") {
+            member["permissions"] = Value::from(permissions.bits().to_string());
+        }
+        self
+    }
+
     /// Delivers the interaction and waits for its handler to finish.
     pub async fn send(self) -> TestOutcome {
         self.bot.run(self.payload).await

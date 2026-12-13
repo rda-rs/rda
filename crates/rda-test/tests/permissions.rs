@@ -1,0 +1,330 @@
+//! `bot_permissions` and `user_permissions`: checked from the interaction
+//! payload before the command's checks and cooldown, and inherited by
+//! subcommands.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use rda::interaction::builder::{CommandBuilder, GroupBuilder};
+use rda::interaction::command::Command;
+use rda::interaction::ctx::{Ctx, State};
+use rda_model::permissions::Permissions;
+use rda_test::bot::TestBot;
+
+const GUILD: u64 = 500;
+
+/// How many handlers (and checks) ran.
+#[derive(Clone, Default)]
+struct Runs(Arc<AtomicUsize>);
+
+impl Runs {
+    fn count(&self) -> usize {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    fn add(&self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+async fn counted_check(ctx: Ctx) -> rda::Result {
+    ctx.state::<Runs>()?.add();
+    Ok(())
+}
+
+/// Bans a member
+#[rda::command(
+    guild_only,
+    bot_permissions = BAN_MEMBERS,
+    user_permissions = BAN_MEMBERS,
+    check = counted_check
+)]
+async fn ban(ctx: Ctx, State(runs): State<Runs>) -> rda::Result {
+    runs.add();
+    ctx.reply("Banned").await?;
+    Ok(())
+}
+
+/// Gives a member a role and pins the announcement
+#[rda::command(bot_permissions = MANAGE_ROLES | PIN_MESSAGES)]
+async fn promote(ctx: Ctx, State(runs): State<Runs>) -> rda::Result {
+    runs.add();
+    ctx.reply("Promoted").await?;
+    Ok(())
+}
+
+/// Clears messages
+#[rda::command(user_permissions = MANAGE_MESSAGES)]
+async fn purge(ctx: Ctx, State(runs): State<Runs>) -> rda::Result {
+    runs.add();
+    ctx.reply("Purged").await?;
+    Ok(())
+}
+
+/// Moderation tools
+#[rda::group(subcommands(moderation_warn, moderation_kick), bot_permissions = MODERATE_MEMBERS)]
+struct moderation;
+
+/// Warns a member
+#[rda::command(name = "warn")]
+async fn moderation_warn(ctx: Ctx, State(runs): State<Runs>) -> rda::Result {
+    runs.add();
+    ctx.reply("Warned").await?;
+    Ok(())
+}
+
+/// Kicks a member
+#[rda::command(name = "kick", bot_permissions = KICK_MEMBERS)]
+async fn moderation_kick(ctx: Ctx, State(runs): State<Runs>) -> rda::Result {
+    runs.add();
+    ctx.reply("Kicked").await?;
+    Ok(())
+}
+
+fn bot() -> (TestBot, Runs) {
+    let runs = Runs::default();
+    let state = runs.clone();
+    let bot = TestBot::new(move |router| {
+        router
+            .state(state)
+            .register(ban)
+            .register(promote)
+            .register(purge)
+            .register(moderation)
+    });
+    (bot, runs)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_missing_bot_permission_is_refused_with_its_name() {
+    let (bot, runs) = bot();
+    let out = bot
+        .slash("promote")
+        .guild(GUILD)
+        .app_permissions(Permissions::SEND_MESSAGES | Permissions::MANAGE_ROLES)
+        .send()
+        .await;
+    let reply = out.reply().unwrap();
+    assert_eq!(
+        reply.content(),
+        Some("❌ I need the Pin Messages permission here to do that.")
+    );
+    assert!(reply.ephemeral());
+    assert_eq!(runs.count(), 0, "the handler must not run");
+
+    let out = bot
+        .slash("promote")
+        .guild(GUILD)
+        .app_permissions(Permissions::SEND_MESSAGES)
+        .send()
+        .await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ I need the Manage Roles, Pin Messages permissions here to do that.")
+    );
+
+    let out = bot
+        .slash("promote")
+        .guild(GUILD)
+        .app_permissions(Permissions::MANAGE_ROLES | Permissions::PIN_MESSAGES)
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("Promoted"));
+    assert_eq!(runs.count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_missing_user_permission_is_refused_before_the_checks() {
+    let (bot, runs) = bot();
+    let out = bot
+        .slash("ban")
+        .guild(GUILD)
+        .member_permissions(Permissions::SEND_MESSAGES)
+        .app_permissions(Permissions::BAN_MEMBERS)
+        .send()
+        .await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ You need the Ban Members permission to use this command.")
+    );
+    assert_eq!(runs.count(), 0, "neither the check nor the handler runs");
+
+    // The user is checked first: both missing names the user's.
+    let out = bot
+        .slash("ban")
+        .guild(GUILD)
+        .member_permissions(Permissions::empty())
+        .app_permissions(Permissions::empty())
+        .send()
+        .await;
+    assert!(
+        out.reply().unwrap().content().unwrap().contains("You need"),
+        "{:?}",
+        out.reply()
+    );
+
+    // A member without readable permissions has none.
+    let out = bot
+        .slash("ban")
+        .guild(GUILD)
+        .app_permissions(Permissions::BAN_MEMBERS)
+        .send()
+        .await;
+    assert!(out.reply().unwrap().content().unwrap().contains("You need"));
+
+    let out = bot
+        .slash("ban")
+        .guild(GUILD)
+        .member_permissions(Permissions::BAN_MEMBERS)
+        .app_permissions(Permissions::BAN_MEMBERS)
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("Banned"));
+    assert_eq!(runs.count(), 2, "the check and the handler ran once each");
+}
+
+#[tokio::test(start_paused = true)]
+async fn administrator_satisfies_every_requirement() {
+    let (bot, runs) = bot();
+    let out = bot
+        .slash("ban")
+        .guild(GUILD)
+        .member_permissions(Permissions::ADMINISTRATOR)
+        .app_permissions(Permissions::ADMINISTRATOR)
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("Banned"));
+    assert_eq!(runs.count(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_user_check_is_skipped_in_dms() {
+    let (bot, runs) = bot();
+    // No guild: the payload has `user`, not `member`.
+    let out = bot.slash("purge").send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Purged"));
+    assert_eq!(runs.count(), 1);
+
+    let out = bot
+        .slash("purge")
+        .guild(GUILD)
+        .member_permissions(Permissions::SEND_MESSAGES)
+        .send()
+        .await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ You need the Manage Messages permission to use this command.")
+    );
+    assert_eq!(runs.count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_bot_check_is_skipped_without_app_permissions() {
+    let (bot, runs) = bot();
+    let out = bot.slash("promote").guild(GUILD).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Promoted"));
+    assert_eq!(runs.count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_group_requirement_is_inherited_by_its_subcommands() {
+    let (bot, runs) = bot();
+    let out = bot
+        .subcommand("moderation", &["warn"])
+        .guild(GUILD)
+        .app_permissions(Permissions::SEND_MESSAGES)
+        .send()
+        .await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ I need the Timeout Members permission here to do that.")
+    );
+    let out = bot
+        .subcommand("moderation", &["kick"])
+        .guild(GUILD)
+        .app_permissions(Permissions::MODERATE_MEMBERS)
+        .send()
+        .await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ I need the Kick Members permission here to do that.")
+    );
+    assert_eq!(runs.count(), 0);
+
+    let out = bot
+        .subcommand("moderation", &["kick"])
+        .guild(GUILD)
+        .app_permissions(Permissions::MODERATE_MEMBERS | Permissions::KICK_MEMBERS)
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("Kicked"));
+    assert_eq!(runs.count(), 1);
+}
+
+#[test]
+fn requirements_are_metadata_not_part_of_the_definition() {
+    let required = ban.permissions();
+    assert_eq!(required.user, Permissions::BAN_MEMBERS);
+    assert_eq!(required.bot, Permissions::BAN_MEMBERS);
+    let json = ban.spec().normalized().to_json();
+    assert!(!json.contains("permissions"), "{json}");
+    assert_eq!(
+        moderation.all_bot_permissions(),
+        Permissions::MODERATE_MEMBERS | Permissions::KICK_MEMBERS
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn builder_commands_and_groups_check_permissions_too() {
+    let runs = Runs::default();
+    let state = runs.clone();
+    let pin = CommandBuilder::slash("pin", "Pins a message")
+        .bot_permissions(Permissions::PIN_MESSAGES)
+        .user_permissions(Permissions::MANAGE_MESSAGES)
+        .handler(async |ctx: Ctx, State(runs): State<Runs>| {
+            runs.add();
+            ctx.reply("Pinned").await?;
+            Ok(())
+        });
+    let show = CommandBuilder::slash("show", "Shows a tag").handler(async |ctx: Ctx| {
+        ctx.reply("Shown").await?;
+        Ok(())
+    });
+    let tag = GroupBuilder::new("tag", "Manages tags")
+        .bot_permissions(Permissions::EMBED_LINKS)
+        .subcommand(show)
+        .build();
+    assert_eq!(tag.all_bot_permissions(), Permissions::EMBED_LINKS);
+    let bot = TestBot::new(move |router| router.state(state).register(pin).register(tag));
+
+    let out = bot
+        .slash("pin")
+        .guild(GUILD)
+        .member_permissions(Permissions::MANAGE_MESSAGES)
+        .app_permissions(Permissions::SEND_MESSAGES)
+        .send()
+        .await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ I need the Pin Messages permission here to do that.")
+    );
+    assert_eq!(runs.count(), 0);
+
+    let out = bot
+        .subcommand("tag", &["show"])
+        .guild(GUILD)
+        .app_permissions(Permissions::SEND_MESSAGES)
+        .send()
+        .await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ I need the Embed Links permission here to do that.")
+    );
+    let out = bot
+        .subcommand("tag", &["show"])
+        .guild(GUILD)
+        .app_permissions(Permissions::EMBED_LINKS)
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("Shown"));
+}

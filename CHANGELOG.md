@@ -10,6 +10,21 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `user_permissions` and `bot_permissions` keys on `#[command]` and
+  `#[group]` (and the matching `CommandBuilder` / `GroupBuilder`
+  methods): checked from the interaction's `member.permissions` and
+  `app_permissions` before a command's checks, cooldown and concurrency
+  limit. A missing permission is a `MissingPermissions` user error that
+  names it ("I need the Manage Roles, Pin Messages permissions here to do
+  that."). The user check is skipped outside servers, Administrator
+  passes both, and a group's keys apply to its subcommands. The
+  requirements live in `Command::permissions` / `permissions_at` as
+  `RequiredPermissions`, not in the definition sent to Discord.
+  New: `Error::missing_user_permissions`,
+  `Error::missing_bot_permissions`, `Permissions::names` (readable
+  permission names), and `Invocation::app_permissions` /
+  `member_permissions` in `rda-test`.
+
 - `OAuth2Scope::IdentifyPremium` (`identify.premium`), which Discord
   documents but its OpenAPI schema lacks.
 

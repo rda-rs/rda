@@ -27,11 +27,15 @@ pub(crate) struct TopLevel {
     cooldown: Option<Expr>,
     /// `concurrency = per_guild(1)`: a `Concurrency` constructor call.
     concurrency: Option<Expr>,
+    /// `user_permissions = MANAGE_MESSAGES`: what the invoking user needs.
+    user_permissions: Option<Expr>,
+    /// `bot_permissions = BAN_MEMBERS`: what the bot needs.
+    bot_permissions: Option<Expr>,
 }
 
 /// The keys [`TopLevel::parse`] accepts, for error messages.
-pub(crate) const KEYS: &str = "guild_only, nsfw, default_permissions, contexts, install, check, cooldown, concurrency, \
-     defer, ephemeral";
+pub(crate) const KEYS: &str = "guild_only, nsfw, default_permissions, user_permissions, bot_permissions, contexts, \
+     install, check, cooldown, concurrency, defer, ephemeral";
 
 // discord: developers/interactions/application-commands.mdx, "Interaction
 // Context Types" (GUILD 0, BOT_DM 1, PRIVATE_CHANNEL 2) and resources/
@@ -95,6 +99,33 @@ fn permissions(expr: &Expr, private: &TokenStream) -> syn::Result<TokenStream> {
     }
 }
 
+/// A `user_permissions` / `bot_permissions` value: flags only, since an
+/// empty requirement (`admins_only`) means nothing at run time.
+fn required(meta: &ParseNestedMeta<'_>, key: &str) -> syn::Result<Expr> {
+    let expr: Expr = meta.value()?.parse()?;
+    if mentions_admins_only(&expr) {
+        return Err(syn::Error::new_spanned(
+            expr,
+            format!(
+                "`admins_only` is for `default_permissions`; write `{key} = ADMINISTRATOR` \
+                 to require administrators"
+            ),
+        ));
+    }
+    permissions(&expr, &TokenStream::new())?;
+    Ok(expr)
+}
+
+fn mentions_admins_only(expr: &Expr) -> bool {
+    match expr {
+        Expr::Path(path) => path.path.is_ident("admins_only"),
+        Expr::Binary(binary) => {
+            mentions_admins_only(&binary.left) || mentions_admins_only(&binary.right)
+        }
+        _ => false,
+    }
+}
+
 impl TopLevel {
     /// Parses `key` if it is a top-level key; `false` if it is not one.
     pub(crate) fn parse(&mut self, key: &str, meta: &ParseNestedMeta<'_>) -> syn::Result<bool> {
@@ -107,6 +138,8 @@ impl TopLevel {
                 permissions(&expr, &TokenStream::new())?;
                 self.permissions = Some(expr);
             }
+            "user_permissions" => self.user_permissions = Some(required(meta, key)?),
+            "bot_permissions" => self.bot_permissions = Some(required(meta, key)?),
             "contexts" => self.contexts = Some(list(meta, &CONTEXTS)?),
             "install" => self.install = Some(list(meta, &INSTALLS)?),
             "check" => self.checks.push(Check::parse(&meta.value()?.parse()?)?),
@@ -209,6 +242,25 @@ impl TopLevel {
             tokens.extend(quote!(.ephemeral(true)));
         }
         tokens
+    }
+
+    /// An expression for the `RequiredPermissions` set by
+    /// `user_permissions` and `bot_permissions`, or `None` when neither is
+    /// set (the trait's default then applies).
+    pub(crate) fn required_permissions(&self, private: &TokenStream) -> Option<TokenStream> {
+        if self.user_permissions.is_none() && self.bot_permissions.is_none() {
+            return None;
+        }
+        let mut tokens = quote!(#private::RequiredPermissions::new());
+        if let Some(expr) = &self.user_permissions {
+            let flags = permissions(expr, private).unwrap_or_default();
+            tokens.extend(quote!(.user(#flags)));
+        }
+        if let Some(expr) = &self.bot_permissions {
+            let flags = permissions(expr, private).unwrap_or_default();
+            tokens.extend(quote!(.bot(#flags)));
+        }
+        Some(tokens)
     }
 
     /// The builder calls that apply the keys to a `CommandSpec`.

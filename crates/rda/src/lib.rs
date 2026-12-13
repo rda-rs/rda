@@ -385,7 +385,7 @@ pub use rda_macros::Args;
 pub mod __private {
     pub use rda_base::rt::BoxFuture;
 
-    pub use crate::interaction::command::{Defer, ResponseSettings};
+    pub use crate::interaction::command::{Defer, RequiredPermissions, ResponseSettings};
     pub use crate::interaction::concurrency::Concurrency;
     pub use crate::interaction::cooldown::Cooldown;
     pub use rda_base::time::{hours, millis, mins, secs};
