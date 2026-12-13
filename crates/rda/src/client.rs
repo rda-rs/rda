@@ -170,9 +170,11 @@ pub struct ClientBuilder {
     clock: Arc<dyn Clock>,
     router: Router,
     intents: Intents,
-    /// Intents added by `listen`, kept apart so `intents(..)` does not
-    /// drop them.
+    /// Intents added by `listen` and by plugins, kept apart so
+    /// `intents(..)` does not drop them.
     listened: Intents,
+    /// The added plugins, for the checks of `build`.
+    pub(crate) plugins: Vec<crate::plugin::PluginRecord>,
     dev_guild: Option<GuildId>,
     allow_mass_delete: bool,
     clear_commands_if_none: bool,
@@ -210,25 +212,48 @@ impl ClientBuilder {
     /// registered ones alone unless
     /// [`clear_commands_if_none`](Self::clear_commands_if_none) is set.
     pub fn commands(mut self, commands: impl IntoCommands) -> Self {
-        self.router = commands.register_into(self.router);
+        self.add_commands(commands);
         self
     }
 
     /// Registers `#[component]` handlers: one or a tuple of them.
     pub fn components(mut self, components: impl IntoComponents) -> Self {
-        for component in components.into_components() {
-            self.components.push(component.prefix());
-            self.router = self.router.register_component(component);
-        }
+        self.add_components(components);
         self
     }
 
     /// Registers `#[modal]` submission handlers: one or a tuple of them.
     pub fn modals(mut self, modals: impl IntoComponents) -> Self {
-        for modal in modals.into_components() {
-            self.modals.push(modal.prefix());
-            self.router = self.router.register_modal(modal);
-        }
+        self.add_modals(modals);
+        self
+    }
+
+    /// Adds `plugin`: runs its [`build`](crate::plugin::Plugin::build) at
+    /// once, which registers the plugin's commands, handlers, middleware,
+    /// state and intents on this builder. Plugins set up in the order they
+    /// are added. See the [`plugin`](crate::plugin) module.
+    ///
+    /// A plugin's problems surface from [`build`](Self::build) together
+    /// with all others: a failed plugin `build`, a plugin added twice (two
+    /// plugins with the same [name](crate::plugin::Plugin::name)) and a
+    /// missing [dependency](crate::plugin::App::depends_on).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// let client = Client::builder(Token::new("token").unwrap())
+    ///     .plugin(|app: &mut App| {
+    ///         app.intents(Intents::GUILD_MESSAGES);
+    ///         Ok(())
+    ///     })
+    ///     .build()
+    ///     .expect("a valid setup");
+    /// assert!(client.intents().contains(Intents::GUILD_MESSAGES));
+    /// ```
+    pub fn plugin(mut self, plugin: impl crate::plugin::Plugin) -> Self {
+        crate::plugin::add(&mut self, plugin);
         self
     }
 
@@ -302,7 +327,7 @@ impl ClientBuilder {
     /// Provides a shared value to every handler (a `State<T>` parameter);
     /// see [`Router::state`].
     pub fn state<T: Send + Sync + 'static>(mut self, value: T) -> Self {
-        self.router = self.router.state(value);
+        self.add_state(value);
         self
     }
 
@@ -313,7 +338,7 @@ impl ClientBuilder {
     /// the event needs are added to the client's. See the
     /// [`event`](crate::event) module.
     pub fn on<E: Event, M>(mut self, handler: impl EventFn<E, M>) -> Self {
-        self.events.add(handler);
+        self.add_handler(handler);
         self
     }
 
@@ -343,7 +368,7 @@ impl ClientBuilder {
         mut self,
         middleware: impl crate::middleware::Middleware<I>,
     ) -> Self {
-        self.router = self.router.middleware(middleware);
+        self.add_middleware(middleware);
         self
     }
 
@@ -382,7 +407,7 @@ impl ClientBuilder {
     /// # Ok(()) }
     /// ```
     pub fn listen<E: Event>(mut self) -> Self {
-        self.listened |= crate::event::intents_of::<E>();
+        self.add_intents(crate::event::intents_of::<E>());
         self
     }
 
@@ -390,6 +415,9 @@ impl ClientBuilder {
     /// need none; the default is [`Intents::GUILDS`]. The intents of the
     /// [event handlers](Self::on) are added to these. Privileged intents
     /// must also be enabled in the developer portal.
+    ///
+    /// This replaces only the intents set here before: the intents added
+    /// by [`listen`](Self::listen) and by [plugins](Self::plugin) stay.
     pub fn intents(mut self, intents: Intents) -> Self {
         self.intents = intents;
         self
@@ -506,7 +534,8 @@ impl ClientBuilder {
     /// would reject, two commands of the same kind with the same name, more
     /// commands than Discord allows, or two component (or modal) templates
     /// where one prefix starts the other, so one would take the other's
-    /// clicks.
+    /// clicks; and for [plugins](Self::plugin), a plugin whose setup
+    /// failed, a plugin added twice, or a missing plugin dependency.
     #[cfg_attr(not(feature = "i18n"), allow(unused_mut))]
     pub fn build(mut self) -> Result<Client, BuildError> {
         #[cfg(feature = "i18n")]
@@ -518,6 +547,7 @@ impl ClientBuilder {
         check_commands(self.router.specs(), &mut problems);
         check_prefixes("component", &self.components, &mut problems);
         check_prefixes("modal", &self.modals, &mut problems);
+        crate::plugin::check(&self.plugins, &mut problems);
         if !problems.is_empty() {
             return Err(BuildError { problems });
         }
@@ -577,6 +607,54 @@ impl ClientBuilder {
                 cache,
             }),
         })
+    }
+}
+
+/// The registration steps the builder's methods and a plugin's
+/// [`App`](crate::plugin::App) share, so both register the same way.
+impl ClientBuilder {
+    /// Replaces the router with `change(router)`.
+    fn change_router(&mut self, change: impl FnOnce(Router) -> Router) {
+        let empty = Router::new(Arc::clone(&self.clock));
+        let router = std::mem::replace(&mut self.router, empty);
+        self.router = change(router);
+    }
+
+    pub(crate) fn add_commands(&mut self, commands: impl IntoCommands) {
+        self.change_router(|router| commands.register_into(router));
+    }
+
+    pub(crate) fn add_components(&mut self, components: impl IntoComponents) {
+        for component in components.into_components() {
+            self.components.push(component.prefix());
+            self.change_router(|router| router.register_component(component));
+        }
+    }
+
+    pub(crate) fn add_modals(&mut self, modals: impl IntoComponents) {
+        for modal in modals.into_components() {
+            self.modals.push(modal.prefix());
+            self.change_router(|router| router.register_modal(modal));
+        }
+    }
+
+    pub(crate) fn add_state<T: Send + Sync + 'static>(&mut self, value: T) {
+        self.change_router(|router| router.state(value));
+    }
+
+    pub(crate) fn add_handler<E: Event, M>(&mut self, handler: impl EventFn<E, M>) {
+        self.events.add(handler);
+    }
+
+    pub(crate) fn add_middleware<I: crate::middleware::Invocation>(
+        &mut self,
+        middleware: impl crate::middleware::Middleware<I>,
+    ) {
+        self.change_router(|router| router.middleware(middleware));
+    }
+
+    pub(crate) fn add_intents(&mut self, intents: Intents) {
+        self.listened |= intents;
     }
 }
 
@@ -738,6 +816,7 @@ impl Client {
             clock,
             intents: Intents::GUILDS,
             listened: Intents::empty(),
+            plugins: Vec::new(),
             dev_guild: None,
             allow_mass_delete: false,
             clear_commands_if_none: false,

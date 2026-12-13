@@ -602,6 +602,48 @@ arrives with the final tally. With `ClientBuilder::preflight(true)`, a
 bot known to lack the Send Polls permission gets a `MissingPermissions`
 user error.
 
+## Plugins
+
+A plugin packages a feature (its commands, components, event handlers,
+middleware, state and intents) as one value you add with `.plugin(..)`.
+Implement `Plugin` and register everything on the `App` that `build`
+gets; `App` has the same registration methods as the client builder:
+
+```rust
+pub struct Leveling {
+    pub xp_per_message: u32,
+}
+
+impl Plugin for Leveling {
+    fn build(self, app: &mut App) -> Result {
+        app.state(self)
+            .commands((rank, leaderboard))
+            .on(async |_: Ready| {
+                tracing::info!("leveling ready");
+                Ok(())
+            });
+        Ok(())
+    }
+}
+
+// Client::builder(token).plugin(Leveling { xp_per_message: 5 })
+```
+
+A closure is a plugin too:
+`.plugin(|app: &mut App| { app.commands(ping); Ok(()) })`.
+
+- A plugin's `build` runs when it is added, so plugins set up in the
+  order they are added. Lifecycle work goes into ordinary event
+  handlers, such as one for `Ready`.
+- `build()` on the client reports a plugin whose `build` returned an
+  error, two plugins with the same `name()` (the type's path by default),
+  and a plugin that called `app.depends_on::<Other>()` without `Other`
+  being added.
+- `app.intents(..)` only adds intents: the intents of all plugins and
+  the builder are combined.
+- Middleware a plugin adds runs around every call of its point, not only
+  around the plugin's own commands.
+
 ## Commands without macros
 
 Commands decided at run time, or code that avoids procedural macros, can

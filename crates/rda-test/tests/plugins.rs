@@ -1,0 +1,327 @@
+//! Plugins: registration through `App`, setup errors, duplicate names,
+//! dependencies and intents, and a plugin command answered end to end.
+
+#![cfg(feature = "gateway")]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use rda::client::{BuildError, Client, ClientBuilder};
+use rda::event::{GuildMemberAdd, MessageCreate};
+use rda::interaction::ctx::{Ctx, State};
+use rda::plugin::{App, Plugin};
+use rda::{Error, Result};
+use rda_base::time::{Clock, Wall};
+use rda_http::client::Http;
+use rda_http::route::Method;
+use rda_model::gateway::Intents;
+use rda_model::id::GuildId;
+use rda_model::secret::Token;
+use rda_rt::test::TestClock;
+use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
+use rda_test::gateway::FakeGateway;
+use rda_test::mock::{MockDiscord, MockResponse};
+use tokio::sync::oneshot;
+use tokio::time::timeout;
+
+const LIMIT: Duration = Duration::from_secs(10);
+const APPLICATION: &str = r#"{"id": "3", "name": "Bot", "description": "", "flags": 0,
+    "flags_new": "0", "interactions_endpoint_url": "", "verify_key": "k", "redirect_uris": [],
+    "owner": {"id": "1", "username": "o", "discriminator": "0"},
+    "approximate_guild_count": 1, "approximate_user_install_count": 0,
+    "approximate_user_authorization_count": 0, "explicit_content_filter": 0,
+    "eligible_oauth2_scopes": [], "integration_types_config": {"0": {}},
+    "event_webhooks_status": 1}"#;
+const GUILD_COMMANDS: &str = "/applications/{application_id}/guilds/{guild_id}/commands";
+const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
+
+fn builder() -> ClientBuilder {
+    Client::builder(Token::new("test.token").unwrap())
+}
+
+fn problems(result: std::result::Result<Client, BuildError>) -> Vec<String> {
+    result
+        .expect_err("the setup is invalid")
+        .problems()
+        .to_vec()
+}
+
+/// Leveling settings, shared with the commands as state.
+struct Leveling {
+    xp_per_message: u32,
+}
+
+/// Shows your rank
+#[rda::command]
+async fn rank(ctx: Ctx, State(leveling): State<Leveling>) -> Result {
+    ctx.reply(format!(
+        "Rank 1, earning {} XP per message",
+        leveling.xp_per_message
+    ))
+    .await?;
+    Ok(())
+}
+
+/// Shows the top members
+#[rda::command]
+async fn leaderboard(ctx: Ctx) -> Result {
+    ctx.reply("Nobody yet").await?;
+    Ok(())
+}
+
+impl Plugin for Leveling {
+    fn build(self, app: &mut App<'_>) -> Result {
+        app.state(self)
+            .commands((rank, leaderboard))
+            .on(async |_: MessageCreate| Ok(()));
+        Ok(())
+    }
+}
+
+/// A plugin that refuses its settings.
+struct Economy {
+    currency: &'static str,
+}
+
+impl Plugin for Economy {
+    fn build(self, _: &mut App<'_>) -> Result {
+        if self.currency.is_empty() {
+            return Err(Error::user("the currency name is empty"));
+        }
+        Ok(())
+    }
+}
+
+/// A plugin that needs `Economy`.
+struct Shop;
+
+impl Plugin for Shop {
+    fn name(&self) -> &'static str {
+        "shop"
+    }
+
+    fn build(self, app: &mut App<'_>) -> Result {
+        assert_eq!(app.name(), "shop");
+        app.depends_on::<Economy>();
+        Ok(())
+    }
+}
+
+/// A second plugin that claims the name `shop`.
+struct Store;
+
+impl Plugin for Store {
+    fn name(&self) -> &'static str {
+        "shop"
+    }
+
+    fn build(self, _: &mut App<'_>) -> Result {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_plugin_registers_commands_state_and_handler_intents() {
+    let client = builder()
+        .plugin(Leveling { xp_per_message: 5 })
+        .build()
+        .unwrap();
+    let names: Vec<_> = client.commands().iter().map(|spec| spec.name()).collect();
+    assert_eq!(names, ["rank", "leaderboard"]);
+    assert!(
+        client.intents().contains(Intents::GUILD_MESSAGES),
+        "the plugin's handler adds its intents"
+    );
+}
+
+#[test]
+fn closures_are_plugins() {
+    let client = builder()
+        .plugin(|app: &mut App<'_>| {
+            app.commands(leaderboard);
+            Ok(())
+        })
+        .plugin(|app: &mut App<'_>| {
+            app.listen::<GuildMemberAdd>();
+            Ok(())
+        })
+        .build()
+        .expect("two closures in one function are not duplicates");
+    assert_eq!(client.commands().len(), 1);
+    assert!(client.intents().contains(Intents::GUILD_MEMBERS));
+}
+
+#[test]
+fn a_failed_plugin_setup_surfaces_from_build() {
+    let found = problems(builder().plugin(Economy { currency: "" }).build());
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("plugins::Economy"), "{}", found[0]);
+    assert!(
+        found[0].contains("the currency name is empty"),
+        "{}",
+        found[0]
+    );
+    assert!(
+        builder()
+            .plugin(Economy { currency: "coins" })
+            .build()
+            .is_ok()
+    );
+}
+
+#[test]
+fn two_plugins_with_the_same_name_are_a_build_error() {
+    let found = problems(
+        builder()
+            .plugin(Economy { currency: "coins" })
+            .plugin(Shop)
+            .plugin(Store)
+            .build(),
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("`shop` is added more than once"),
+        "{}",
+        found[0]
+    );
+
+    let twice = problems(
+        builder()
+            .plugin(Leveling { xp_per_message: 1 })
+            .plugin(Leveling { xp_per_message: 2 })
+            .build(),
+    );
+    assert!(
+        twice
+            .iter()
+            .any(|problem| problem.contains("Leveling` is added more than once")),
+        "{twice:?}"
+    );
+}
+
+#[test]
+fn a_missing_dependency_names_both_plugins() {
+    let found = problems(builder().plugin(Shop).build());
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("`shop` depends on"), "{}", found[0]);
+    assert!(found[0].contains("plugins::Economy"), "{}", found[0]);
+
+    builder()
+        .plugin(Shop)
+        .plugin(Economy { currency: "coins" })
+        .build()
+        .expect("a dependency added later counts");
+}
+
+#[test]
+fn plugin_intents_are_combined_and_survive_intents() {
+    let client = builder()
+        .plugin(|app: &mut App<'_>| {
+            app.intents(Intents::GUILD_MESSAGES);
+            Ok(())
+        })
+        .plugin(|app: &mut App<'_>| {
+            app.intents(Intents::GUILD_MESSAGE_REACTIONS)
+                .plugin(|nested: &mut App<'_>| {
+                    nested.intents(Intents::DIRECT_MESSAGES);
+                    Ok(())
+                });
+            Ok(())
+        })
+        .intents(Intents::GUILDS)
+        .build()
+        .unwrap();
+    assert_eq!(
+        client.intents(),
+        Intents::GUILDS
+            | Intents::GUILD_MESSAGES
+            | Intents::GUILD_MESSAGE_REACTIONS
+            | Intents::DIRECT_MESSAGES
+    );
+}
+
+#[tokio::test]
+async fn the_bot_answers_a_plugin_command() {
+    let client = builder()
+        .plugin(Leveling { xp_per_message: 5 })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+
+    let gateway = FakeGateway::start().await.unwrap();
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Get,
+        "/applications/@me",
+        MockResponse::json(200, APPLICATION),
+    );
+    discord.respond_always(Method::Get, GUILD_COMMANDS, MockResponse::json(200, "[]"));
+    discord.respond_always(Method::Put, GUILD_COMMANDS, MockResponse::json(200, "[]"));
+    discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+    let bot_gateway = format!(
+        r#"{{"url": "{}", "shards": 1, "session_start_limit":
+            {{"total": 1000, "remaining": 999, "reset_after": 0, "max_concurrency": 1}}}}"#,
+        gateway.url()
+    );
+    discord.respond_always(
+        Method::Get,
+        "/gateway/bot",
+        MockResponse::json(200, bot_gateway),
+    );
+    let tracker = TaskTracker::new();
+    let runtime = TokioRuntime::new(tracker.clone());
+    let (http, _task) = Http::builder(Token::new("test.token").unwrap())
+        .transport(discord.transport())
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let running = tokio::spawn({
+        let client = client.clone();
+        async move {
+            client
+                .serve(http, tracker, async {
+                    let _ = stopped.await;
+                })
+                .await
+        }
+    });
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    connection.ready("session-1", gateway.url()).await.unwrap();
+
+    let interaction = r#"{"id": "50", "application_id": "3", "type": 2, "token": "tok",
+        "version": 1, "user": {"id": "7", "username": "tester", "discriminator": "0"},
+        "data": {"id": "11", "name": "rank", "type": 1}}"#;
+    connection
+        .dispatch("INTERACTION_CREATE", interaction)
+        .await
+        .unwrap();
+    let clock = RealClock::new();
+    timeout(LIMIT, async {
+        while discord.calls_to(Method::Post, CALLBACK).is_empty() {
+            clock.sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the plugin's command is answered");
+    let callback = &discord.calls_to(Method::Post, CALLBACK)[0];
+    assert!(
+        String::from_utf8_lossy(&callback.body).contains("Rank 1, earning 5 XP per message"),
+        "the command reads the plugin's state"
+    );
+
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}
