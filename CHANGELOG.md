@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Member moderation: `GuildIdExt::ban` (with `delete_messages` and
+  `reason`), `kick`, `timeout` (at most 28 days) and `remove_timeout`,
+  checked by the permission preflight when it is on.
+- `Http::clock`, the clock the REST client was built with.
+
 - `rda::i18n!("locales")`: typed translation keys generated from the
   Fluent files at compile time, used as `ctx.t(msg::Rolled { user,
   number })`; `msg::locales()` builds the files into the binary. A key
