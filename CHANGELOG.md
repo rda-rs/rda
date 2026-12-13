@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda::metrics` (from `rda-base`): stable names for the metrics RDA
+  reports, with their label names and a `CATALOG`; renaming one is a
+  breaking change.
+- `Client::health()`: the client's health state (starting, ready,
+  degraded, draining, stopped, fatal), each shard's readiness, and
+  liveness/readiness answers.
+- `ClientBuilder::health_server(address)`: an opt-in HTTP server
+  answering `/healthz` and `/readyz` for orchestrator probes, with a
+  detailed body only on loopback; `Client::health_address()` reports
+  where it listens.
+
 - Context-menu commands take their target as a `Target<User>` or
   `Target<Message>` parameter; `Ctx::target_id()` gives the target's ID.
   `TestBot::user_menu` and `TestBot::message_menu` drive them in tests.
