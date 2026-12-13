@@ -33,12 +33,11 @@ you investigated, reset it in the Discord Developer Portal.
 
 What to expect:
 
-- We acknowledge the report as soon as we can, usually within a week.
+- We acknowledge the report as soon as we can.
 - We keep you informed while we work on a fix, and agree on a disclosure
   date with you.
-- Once a fix is released, we publish a GitHub security advisory and
-  request a RustSec advisory where appropriate. We credit you unless you
-  prefer to stay anonymous.
+- Once a fix is released, we publish a GitHub security advisory and, with
+  your agreement, credit you for the report.
 
 The project is maintained by volunteers, so response times are best
 effort.

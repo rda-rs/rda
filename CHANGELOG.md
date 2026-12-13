@@ -10,6 +10,21 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Middleware: `ClientBuilder::middleware` / `Router::middleware` take code
+  that runs around every gateway event (`middleware::event`), slash or
+  context-menu command (`middleware::command`), routed component click
+  (`middleware::component`) or interaction reply (`middleware::outgoing`),
+  in registration order. A middleware can stop a call (its error reaches
+  the user like a handler's), and an outgoing middleware can change or
+  block replies. Implement `middleware::Middleware<point::…>` for
+  middleware with configuration.
+- Examples `hello`, `slash_options`, `buttons_poll`, `modal_feedback`,
+  `autocomplete`, `groups_tags`, `context_menu` and `welcome_events`.
+- A user guide in `docs/guide`: getting started, commands, components and
+  modals, events, deploying, and a compatibility page.
+- `SECURITY.md` with the supported versions and how to report a
+  vulnerability privately.
+
 - `message.start_thread(.., name)`, `message.suppress_embeds(.., bool)`,
   and `format::message_link` / `format::channel_link`.
 
