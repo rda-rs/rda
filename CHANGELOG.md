@@ -41,6 +41,31 @@ All crates in the workspace share one version and one changelog.
   `--strict` and `--format text|json`; exit code 0 when clean or with
   warnings only, 1 with errors, 2 for a usage error.
 
+- Least-privilege invite links: `Permissions::from_commands(&commands)`
+  (from the new `rda::ext::PermissionsExt`, in the prelude) returns the
+  union of the commands' `bot_permissions`, groups and subcommands
+  included, ready for `AuthorizationUrl::bot(..).permissions(..)`.
+  `Router::bot_permissions` gives the same for registered commands, and
+  `IntoCommands` gained a `bot_permissions` method with a default.
+
+- `user_permissions` and `bot_permissions` keys on `#[command]` and
+  `#[group]` (and the matching `CommandBuilder` / `GroupBuilder`
+  methods): checked from the interaction's `member.permissions` and
+  `app_permissions` before a command's checks, cooldown and concurrency
+  limit. A missing permission is a `MissingPermissions` user error that
+  names it ("I need the Manage Roles, Pin Messages permissions here to do
+  that."). The user check is skipped outside servers, Administrator
+  passes both, and a group's keys apply to its subcommands. The
+  requirements live in `Command::permissions` / `permissions_at` as
+  `RequiredPermissions`, not in the definition sent to Discord.
+  New: `Error::missing_user_permissions`,
+  `Error::missing_bot_permissions`, `Permissions::names` (readable
+  permission names), and `Invocation::app_permissions` /
+  `member_permissions` in `rda-test`.
+
+- `OAuth2Scope::IdentifyPremium` (`identify.premium`), which Discord
+  documents but its OpenAPI schema lacks.
+
 - Mass prunes and bulk bans need confirmation: a prune or bulk ban that
   would remove more than 3 members and more than 20% of the guild fails
   with a user error and removes nobody unless `Prune::confirm` or

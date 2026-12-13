@@ -274,6 +274,49 @@ bitflags::bitflags! {
     }
 }
 
+impl Permissions {
+    /// The permissions' names as Discord's client shows them, joined by
+    /// commas, for messages to people: `Manage Roles, Pin Messages`.
+    ///
+    /// Flags whose client name differs from the flag name use the client's
+    /// (`MODERATE_MEMBERS` is "Timeout Members"). Bits this version of RDA
+    /// does not know are shown in hex as `unknown permission 0x..`. An
+    /// empty set shows as an empty string.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::permissions::Permissions;
+    ///
+    /// let missing = Permissions::MANAGE_ROLES | Permissions::PIN_MESSAGES;
+    /// assert_eq!(missing.names().to_string(), "Manage Roles, Pin Messages");
+    /// assert_eq!(Permissions::MODERATE_MEMBERS.names().to_string(), "Timeout Members");
+    /// ```
+    pub const fn names(self) -> PermissionNames {
+        PermissionNames(self)
+    }
+}
+
+/// The readable names of a permission set, from [`Permissions::names`].
+///
+/// Formats with [`Display`](fmt::Display) only; it allocates nothing until
+/// written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PermissionNames(Permissions);
+
+impl PermissionNames {
+    /// The permission set being named.
+    pub const fn permissions(self) -> Permissions {
+        self.0
+    }
+}
+
+impl fmt::Display for PermissionNames {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        preflight::write_names(f, self.0)
+    }
+}
+
 /// Shows the known flag names and any unknown bits, for example
 /// `Permissions(VIEW_CHANNEL | SEND_MESSAGES | 0x1000000000000000)`.
 impl fmt::Debug for Permissions {

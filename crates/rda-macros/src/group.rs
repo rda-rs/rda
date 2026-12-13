@@ -128,6 +128,9 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         }
     };
     let response_settings = top.response_settings(&private);
+    let own_permissions = top
+        .required_permissions(&private)
+        .unwrap_or_else(|| quote!(#private::RequiredPermissions::new()));
     let call = dispatch(quote!(call_at), checked);
     let complete = dispatch(quote!(autocomplete_at), None);
 
@@ -195,6 +198,35 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                     }
                 )*
                 own
+            }
+
+            fn permissions(&self) -> #private::RequiredPermissions {
+                #own_permissions
+            }
+
+            fn permissions_at(
+                &self,
+                interaction: &#private::Interaction,
+                depth: usize,
+            ) -> #private::RequiredPermissions {
+                let own = #private::Command::permissions(self);
+                let ::core::result::Result::Ok(name) = #private::subcommand_at(interaction, depth)
+                else {
+                    return own;
+                };
+                #(
+                    if #private::Command::spec(&#subcommands).name() == name {
+                        return own.union(
+                            #private::Command::permissions_at(&#subcommands, interaction, depth + 1),
+                        );
+                    }
+                )*
+                own
+            }
+
+            fn all_bot_permissions(&self) -> #private::Permissions {
+                #private::Command::permissions(self).bot
+                    #( | #private::Command::all_bot_permissions(&#subcommands) )*
             }
         }
     }

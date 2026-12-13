@@ -34,6 +34,7 @@ use std::fmt;
 use rda_base::rt::BoxFuture;
 use rda_model::command::{CommandOption, CommandSpec, OptionKind};
 use rda_model::id::{AttachmentId, ChannelId, GenericId, Id, RoleId, UserId};
+use rda_model::permissions::Permissions;
 use rda_model::raw::RawValue;
 
 use super::Interaction;
@@ -119,6 +120,141 @@ impl ResponseSettings {
     }
 }
 
+/// The permissions a command needs when it is used: set with the
+/// `user_permissions` and `bot_permissions` keys of `#[command]` and
+/// `#[group]`, the builder methods of the same names, or by implementing
+/// [`Command::permissions`].
+///
+/// These are checked by the framework, not by Discord, and are not part
+/// of the definition sent to Discord. They complement
+/// `default_permissions`, which only decides who *sees* the command by
+/// default and which server admins can change.
+///
+/// Both sets are read from the interaction payload, so no cache is
+/// needed: [`user`](Self::user) against `member.permissions` (the invoking
+/// member's permissions in the channel, overwrites included) and
+/// [`bot`](Self::bot) against `app_permissions` (the bot's permissions in
+/// the channel). See [`check`](Self::check) for the exact rules.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct RequiredPermissions {
+    /// What the invoking user must have (`user_permissions`).
+    pub user: Permissions,
+    /// What the bot must have in the channel (`bot_permissions`).
+    pub bot: Permissions,
+}
+
+impl RequiredPermissions {
+    /// No requirements.
+    pub const fn new() -> Self {
+        Self {
+            user: Permissions::empty(),
+            bot: Permissions::empty(),
+        }
+    }
+
+    /// Adds `permissions` to what the invoking user must have.
+    #[must_use]
+    pub const fn user(mut self, permissions: Permissions) -> Self {
+        self.user = self.user.union(permissions);
+        self
+    }
+
+    /// Adds `permissions` to what the bot must have.
+    #[must_use]
+    pub const fn bot(mut self, permissions: Permissions) -> Self {
+        self.bot = self.bot.union(permissions);
+        self
+    }
+
+    /// Both requirements together: what a subcommand needs on top of its
+    /// group's.
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self {
+            user: self.user.union(other.user),
+            bot: self.bot.union(other.bot),
+        }
+    }
+
+    /// Whether nothing is required.
+    pub const fn is_empty(&self) -> bool {
+        self.user.is_empty() && self.bot.is_empty()
+    }
+
+    /// Checks the requirements against `interaction`'s payload. The
+    /// router runs this before a registered command's checks, cooldown
+    /// and concurrency limit; call it yourself only for handlers
+    /// registered without [`Command`] (with
+    /// [`Router::command`](super::router::Router::command)).
+    ///
+    /// - The user requirement is checked first, against
+    ///   `member.permissions`. Outside a server (DMs and group DMs, where
+    ///   the payload has no `member`) there are no server permissions,
+    ///   so it is skipped. A `member` without readable `permissions`
+    ///   counts as having none: authority is never assumed.
+    /// - The bot requirement is checked against `app_permissions`, which
+    ///   Discord sends with every interaction (in DMs too, where it holds
+    ///   the permissions the bot has there). If it is ever missing the
+    ///   check is skipped, and a request the bot cannot make fails at
+    ///   Discord instead.
+    /// - `ADMINISTRATOR` satisfies every requirement, as it does on
+    ///   Discord.
+    ///
+    /// # Errors
+    ///
+    /// A [`MissingPermissions`](crate::error::ErrorKind::MissingPermissions)
+    /// user error naming what is missing:
+    /// [`Error::missing_user_permissions`] when the user lacks something,
+    /// otherwise [`Error::missing_bot_permissions`] when the bot does.
+    pub fn check(&self, interaction: &Interaction) -> Result<()> {
+        self.check_payload(&interaction.payload)
+    }
+
+    fn check_payload(&self, payload: &RawValue) -> Result<()> {
+        fn read(value: Option<&RawValue>) -> Option<Permissions> {
+            let bits = value?.as_str()?.parse::<u128>().ok()?;
+            Some(Permissions::from_bits_retain(bits))
+        }
+        fn missing(required: Permissions, granted: Permissions) -> Permissions {
+            if granted.contains(Permissions::ADMINISTRATOR) {
+                Permissions::empty()
+            } else {
+                required.difference(granted)
+            }
+        }
+        // discord: developers/interactions/receiving-and-responding.mdx,
+        // "Interaction Object": `member` is sent only in a guild, and
+        // developers/resources/guild.mdx, "Guild Member Object": its
+        // `permissions` are "total permissions of the member in the
+        // channel, including overwrites, returned when in the interaction
+        // object".
+        if !self.user.is_empty()
+            && let Some(member) = payload.get("member")
+        {
+            let granted = read(member.get("permissions")).unwrap_or_else(Permissions::empty);
+            let lacking = missing(self.user, granted);
+            if !lacking.is_empty() {
+                return Err(Error::missing_user_permissions(lacking));
+            }
+        }
+        // discord: developers/interactions/receiving-and-responding.mdx,
+        // "Interaction Object": `app_permissions` is not optional; it is
+        // the app's permissions "in the source location of the
+        // interaction", and in (G)DMs includes ATTACH_FILES | EMBED_LINKS
+        // | MENTION_EVERYONE (plus USE_EXTERNAL_EMOJIS in the bot's DM).
+        if !self.bot.is_empty()
+            && let Some(granted) = read(payload.get("app_permissions"))
+        {
+            let lacking = missing(self.bot, granted);
+            if !lacking.is_empty() {
+                return Err(Error::missing_bot_permissions(lacking));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// A command: its definition and its handler.
 pub trait Command: Send + Sync + 'static {
     /// The definition registered with Discord.
@@ -165,6 +301,30 @@ pub trait Command: Send + Sync + 'static {
     fn settings_at(&self, interaction: &Interaction, depth: usize) -> ResponseSettings {
         let _ = (interaction, depth);
         self.settings()
+    }
+
+    /// The command's own [`RequiredPermissions`] (for a group: what every
+    /// subcommand needs). Default: none.
+    fn permissions(&self) -> RequiredPermissions {
+        RequiredPermissions::new()
+    }
+
+    /// The permissions a use `depth` levels down a subcommand path needs:
+    /// a group returns its own together with its child's, so a group's
+    /// requirements are inherited by its subcommands. The router checks
+    /// the result of `permissions_at(interaction, 0)` before running the
+    /// command.
+    fn permissions_at(&self, interaction: &Interaction, depth: usize) -> RequiredPermissions {
+        let _ = (interaction, depth);
+        self.permissions()
+    }
+
+    /// Every permission the bot may need for some use of the command: its
+    /// own [`bot`](RequiredPermissions::bot) requirement and, for a group,
+    /// each subcommand's. Used for a least-privilege invite link (see
+    /// [`PermissionsExt::from_commands`](crate::ext::PermissionsExt::from_commands)).
+    fn all_bot_permissions(&self) -> Permissions {
+        self.permissions().bot
     }
 }
 

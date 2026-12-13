@@ -42,6 +42,7 @@ use rda_model::command::{CommandKind, CommandSpec};
 use rda_model::gateway::Intents;
 use rda_model::id::GuildId;
 use rda_model::limits::{CONTEXT_MENU_COMMANDS, GLOBAL_CHAT_COMMANDS};
+use rda_model::permissions::Permissions;
 use rda_model::secret::Token;
 use rda_rt::tokio::{Cancellation, RealClock, TaskTracker, TokioRuntime};
 use rda_store::identify::{IdentifyQueue, MemoryIdentifyQueue};
@@ -66,11 +67,25 @@ pub use rda_gateway::shard::control::Reconnect;
 pub trait IntoCommands {
     /// Adds the commands to `router`.
     fn register_into(self, router: Router) -> Router;
+
+    /// Every permission the commands may need the bot to have: the union
+    /// of their [`Command::all_bot_permissions`], subcommands included.
+    /// See [`PermissionsExt::from_commands`](crate::ext::PermissionsExt::from_commands).
+    ///
+    /// The default is no permissions, for implementations that declare
+    /// none; commands and tuples of commands return their union.
+    fn bot_permissions(&self) -> Permissions {
+        Permissions::empty()
+    }
 }
 
 impl<C: Command> IntoCommands for C {
     fn register_into(self, router: Router) -> Router {
         router.register(self)
+    }
+
+    fn bot_permissions(&self) -> Permissions {
+        self.all_bot_permissions()
     }
 }
 
@@ -109,6 +124,12 @@ macro_rules! tuples {
                 let router = $first.register_into(router);
                 $(let router = $rest.register_into(router);)*
                 router
+            }
+
+            #[allow(non_snake_case)]
+            fn bot_permissions(&self) -> Permissions {
+                let ($first, $($rest,)*) = self;
+                $first.bot_permissions() $(| $rest.bot_permissions())*
             }
         }
 

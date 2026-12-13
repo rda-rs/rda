@@ -32,10 +32,13 @@ use std::sync::Arc;
 
 use rda_base::rt::BoxFuture;
 use rda_model::command::{CommandOption, CommandSpec};
+use rda_model::permissions::Permissions;
 
 use super::Interaction;
 use super::autocomplete::{AutocompleteCtx, IntoSuggestions, Suggestion, suggest};
-use super::command::{Command, Defer, ResponseSettings, subcommand_at, unknown_subcommand};
+use super::command::{
+    Command, Defer, RequiredPermissions, ResponseSettings, subcommand_at, unknown_subcommand,
+};
 use super::component::Component;
 use super::concurrency::{Concurrency, ConcurrencyPermit};
 use super::cooldown::Cooldown;
@@ -49,6 +52,7 @@ use crate::error::Result;
 pub struct CommandBuilder {
     spec: CommandSpec,
     settings: ResponseSettings,
+    permissions: RequiredPermissions,
     guards: Guards,
     completers: Vec<(String, Completer)>,
 }
@@ -135,6 +139,7 @@ impl CommandBuilder {
         Self {
             spec,
             settings: ResponseSettings::new(),
+            permissions: RequiredPermissions::new(),
             guards: Guards::default(),
             completers: Vec::new(),
         }
@@ -156,6 +161,26 @@ impl CommandBuilder {
     /// Makes answers seen only by the user (the `ephemeral` key).
     pub fn ephemeral(mut self) -> Self {
         self.settings = self.settings.ephemeral(true);
+        self
+    }
+
+    /// Requires the invoking user to have `permissions` in the channel
+    /// (the `user_permissions` key). Checked from the interaction payload
+    /// before checks and cooldowns; skipped outside servers. Calling it
+    /// again adds to the set. See [`RequiredPermissions::check`].
+    pub fn user_permissions(mut self, permissions: Permissions) -> Self {
+        self.permissions = self.permissions.user(permissions);
+        self
+    }
+
+    /// Requires the bot to have `permissions` in the channel (the
+    /// `bot_permissions` key): a use where it lacks them is refused with
+    /// a message naming them, before the handler runs. Calling it again
+    /// adds to the set. The set also feeds
+    /// [`Router::bot_permissions`](super::router::Router::bot_permissions)
+    /// for the invite link.
+    pub fn bot_permissions(mut self, permissions: Permissions) -> Self {
+        self.permissions = self.permissions.bot(permissions);
         self
     }
 
@@ -215,6 +240,7 @@ impl CommandBuilder {
         BuiltCommand {
             spec: self.spec,
             settings: self.settings,
+            permissions: self.permissions,
             guards: self.guards,
             completers: Arc::new(self.completers),
             handler: Arc::new(Erase(Arc::new(handler), std::marker::PhantomData)),
@@ -228,6 +254,7 @@ impl CommandBuilder {
 pub struct BuiltCommand {
     spec: CommandSpec,
     settings: ResponseSettings,
+    permissions: RequiredPermissions,
     guards: Guards,
     completers: Arc<Vec<(String, Completer)>>,
     handler: Arc<dyn Run>,
@@ -277,6 +304,10 @@ impl Command for BuiltCommand {
 
     fn settings(&self) -> ResponseSettings {
         self.settings
+    }
+
+    fn permissions(&self) -> RequiredPermissions {
+        self.permissions
     }
 }
 
@@ -427,6 +458,7 @@ where
 pub struct GroupBuilder {
     spec: CommandSpec,
     settings: ResponseSettings,
+    permissions: RequiredPermissions,
     guards: Guards,
     children: Vec<(String, Arc<dyn Command>)>,
 }
@@ -454,6 +486,7 @@ impl GroupBuilder {
         Self {
             spec,
             settings: ResponseSettings::new(),
+            permissions: RequiredPermissions::new(),
             guards: Guards::default(),
             children: Vec::new(),
         }
@@ -492,6 +525,22 @@ impl GroupBuilder {
         self
     }
 
+    /// Requires the invoking user to have `permissions` for every
+    /// subcommand (the `user_permissions` key on a group); a subcommand's
+    /// own requirement adds to it.
+    pub fn user_permissions(mut self, permissions: Permissions) -> Self {
+        self.permissions = self.permissions.user(permissions);
+        self
+    }
+
+    /// Requires the bot to have `permissions` for every subcommand (the
+    /// `bot_permissions` key on a group); a subcommand's own requirement
+    /// adds to it.
+    pub fn bot_permissions(mut self, permissions: Permissions) -> Self {
+        self.permissions = self.permissions.bot(permissions);
+        self
+    }
+
     /// A cooldown shared by all subcommands.
     pub fn cooldown(mut self, cooldown: Cooldown) -> Self {
         self.guards.cooldown = Some(Arc::new(cooldown));
@@ -512,6 +561,7 @@ impl GroupBuilder {
         BuiltGroup {
             spec,
             settings: self.settings,
+            permissions: self.permissions,
             guards: self.guards,
             children: Arc::new(self.children),
         }
@@ -523,6 +573,7 @@ impl GroupBuilder {
 pub struct BuiltGroup {
     spec: CommandSpec,
     settings: ResponseSettings,
+    permissions: RequiredPermissions,
     guards: Guards,
     children: Arc<Vec<(String, Arc<dyn Command>)>>,
 }
@@ -590,5 +641,26 @@ impl Command for BuiltGroup {
             Ok(child) => child.settings_at(interaction, depth + 1).or(self.settings),
             Err(_) => self.settings,
         }
+    }
+
+    fn permissions(&self) -> RequiredPermissions {
+        self.permissions
+    }
+
+    fn permissions_at(&self, interaction: &Interaction, depth: usize) -> RequiredPermissions {
+        match self.child(interaction, depth) {
+            Ok(child) => self
+                .permissions
+                .union(child.permissions_at(interaction, depth + 1)),
+            Err(_) => self.permissions,
+        }
+    }
+
+    fn all_bot_permissions(&self) -> Permissions {
+        self.children
+            .iter()
+            .fold(self.permissions.bot, |all, (_, child)| {
+                all | child.all_bot_permissions()
+            })
     }
 }

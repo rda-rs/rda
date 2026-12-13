@@ -261,8 +261,63 @@ async fn ban(ctx: Ctx, #[option(desc = "Who to ban")] member: UserId) -> Result 
 ```
 
 `default_permissions` hides the command; it is not a security check on its
-own, because server admins can override it. Check permissions in the
-handler when it matters.
+own, because server admins can override it. Use `user_permissions` when it
+matters (see below).
+
+### Required permissions
+
+`user_permissions` and `bot_permissions` are checked every time the
+command is used, before its checks, cooldown and concurrency limit:
+
+```rust
+/// Bans a member
+#[command(
+    guild_only,
+    default_permissions = BAN_MEMBERS,  // who sees it by default
+    user_permissions = BAN_MEMBERS,     // who may use it
+    bot_permissions = BAN_MEMBERS,      // what the bot needs in the channel
+)]
+async fn ban(ctx: Ctx, member: UserId) -> Result {
+    ctx.reply(format!("Would ban <@{member}>.")).await?;
+    Ok(())
+}
+```
+
+| Key | Checked against | When it fails |
+|---|---|---|
+| `user_permissions` | the member's permissions in the channel, from the interaction | "You need the Ban Members permission to use this command." |
+| `bot_permissions` | the bot's permissions in the channel, from the interaction | "I need the Manage Roles, Pin Messages permissions here to do that." |
+
+- Both come from the interaction itself, so no cache is needed, and
+  channel overwrites are already applied.
+- Outside a server (DMs, group DMs) there are no server permissions, so
+  `user_permissions` is skipped there. Combine it with `guild_only` for
+  commands that only make sense in a server.
+- A member with Administrator passes every requirement.
+- The user is checked first; the handler does not run when either check
+  fails. The error is a user error of kind `MissingPermissions`, so an
+  `on_error` handler can tell it apart.
+- On a `#[group]` the keys apply to every subcommand, and a subcommand's
+  own keys add to the group's.
+- These requirements are not sent to Discord; they are the framework's own
+  checks. The builder has the same: `.user_permissions(..)` and
+  `.bot_permissions(..)` on `CommandBuilder` and `GroupBuilder`.
+
+The bot's invite link can ask for exactly what the commands declare:
+
+```rust
+use rda_http::oauth::AuthorizationUrl;
+
+let commands = (ban, purge, tag);
+let invite = AuthorizationUrl::bot(application_id)
+    .permissions(Permissions::from_commands(&commands))
+    .build()?;
+// ...and register the same set: `.commands(commands)`.
+```
+
+`Permissions::from_commands` (in the prelude) is the union of the
+commands' `bot_permissions`, subcommands included. Permissions a handler
+needs but does not declare are not in it, so declare them.
 
 ## Context menus
 

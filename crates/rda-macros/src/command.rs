@@ -428,6 +428,16 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
     let top_level = args.top.tokens(&quote!(#krate::__private));
     let run_checks = args.top.run_checks(&quote!(#krate::__private));
     let response_settings = args.top.response_settings(&quote!(#krate::__private));
+    let permissions = args
+        .top
+        .required_permissions(&quote!(#krate::__private))
+        .map(|required| {
+            quote! {
+                fn permissions(&self) -> #krate::__private::RequiredPermissions {
+                    #required
+                }
+            }
+        });
     let bindings: Vec<_> = options.iter().map(|option| &option.binding).collect();
     let reads = options.iter().map(|option| {
         let OptionParam {
@@ -489,6 +499,8 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             fn settings(&self) -> #krate::__private::ResponseSettings {
                 #response_settings
             }
+
+            #permissions
 
             #autocomplete
         }
@@ -628,6 +640,44 @@ mod tests {
             doc_description(&function.attrs).as_deref(),
             Some("Rolls a die")
         );
+    }
+
+    #[test]
+    fn required_permissions_take_flags_only() {
+        let output = expand(
+            quote!(user_permissions = admins_only),
+            quote! {
+                /// Clears messages
+                async fn purge(interaction: I) -> R { Ok(()) }
+            },
+        )
+        .to_string();
+        assert!(
+            output.contains("user_permissions = ADMINISTRATOR"),
+            "{output}"
+        );
+        let output = expand(
+            quote!(bot_permissions = "BAN_MEMBERS"),
+            quote! {
+                /// Bans a member
+                async fn ban(interaction: I) -> R { Ok(()) }
+            },
+        )
+        .to_string();
+        assert!(output.contains("expected permission flags"), "{output}");
+        let output = expand(
+            quote!(
+                bot_permissions = BAN_MEMBERS | KICK_MEMBERS,
+                user_permissions = BAN_MEMBERS
+            ),
+            quote! {
+                /// Bans a member
+                async fn ban(interaction: I) -> R { Ok(()) }
+            },
+        )
+        .to_string();
+        assert!(output.contains("fn permissions"), "{output}");
+        assert!(!output.contains("compile_error"), "{output}");
     }
 
     #[test]

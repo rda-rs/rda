@@ -87,6 +87,13 @@ value = 1
 description = "Reference used to point to a message at a point in time"
 source = "discord-api-docs developers/resources/message.mdx, Message Reference Types"
 
+[[extra_variant]]
+schema = "OAuth2Scopes"
+title = "IDENTIFY_PREMIUM"
+value = "identify.premium"
+description = "Allows your app to read a user's Nitro subscription type as defined by premium_type on the User object; only available to approved partners"
+source = "discord-api-docs developers/topics/oauth2.mdx, OAuth2 Scopes"
+
 # Names of property unions (a `oneOf` of objects, told apart by a field such as
 # `type`), keyed by one `Schema.field` that uses them. Other fields with the
 # same variants share the type. Operation IDs name unions that are a whole

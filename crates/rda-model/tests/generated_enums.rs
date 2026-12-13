@@ -36,3 +36,17 @@ fn string_enums_and_unknown_strings() {
     assert_eq!(serde_json::to_string(&new).unwrap(), "\"SOMETHING_NEW\"");
     assert_eq!(Locale::from_value("en-US"), Locale::EnUs);
 }
+
+#[test]
+fn extra_string_variants_round_trip() {
+    use rda_model::application::OAuth2Scope;
+    // discord: developers/topics/oauth2.mdx, "OAuth2 Scopes". Missing from the
+    // OpenAPI schema; added through overrides.toml.
+    let scope: OAuth2Scope = serde_json::from_str("\"identify.premium\"").unwrap();
+    assert_eq!(scope, OAuth2Scope::IdentifyPremium);
+    assert_eq!(OAuth2Scope::IdentifyPremium.value(), "identify.premium");
+    assert_eq!(
+        serde_json::to_string(&OAuth2Scope::IdentifyPremium).unwrap(),
+        "\"identify.premium\""
+    );
+}
