@@ -303,6 +303,22 @@ async fn ban(ctx: Ctx, member: UserId) -> Result {
   checks. The builder has the same: `.user_permissions(..)` and
   `.bot_permissions(..)` on `CommandBuilder` and `GroupBuilder`.
 
+The bot's invite link can ask for exactly what the commands declare:
+
+```rust
+use rda_http::oauth::AuthorizationUrl;
+
+let commands = (ban, purge, tag);
+let invite = AuthorizationUrl::bot(application_id)
+    .permissions(Permissions::from_commands(&commands))
+    .build()?;
+// ...and register the same set: `.commands(commands)`.
+```
+
+`Permissions::from_commands` (in the prelude) is the union of the
+commands' `bot_permissions`, subcommands included. Permissions a handler
+needs but does not declare are not in it, so declare them.
+
 ## Context menus
 
 A context menu command appears in the **Apps** menu of a user or message.

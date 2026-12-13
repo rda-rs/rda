@@ -322,7 +322,7 @@ pub trait Command: Send + Sync + 'static {
     /// Every permission the bot may need for some use of the command: its
     /// own [`bot`](RequiredPermissions::bot) requirement and, for a group,
     /// each subcommand's. Used for a least-privilege invite link (see
-    /// [`Router::bot_permissions`](super::router::Router::bot_permissions)).
+    /// [`PermissionsExt::from_commands`](crate::ext::PermissionsExt::from_commands)).
     fn all_bot_permissions(&self) -> Permissions {
         self.permissions().bot
     }

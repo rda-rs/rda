@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Least-privilege invite links: `Permissions::from_commands(&commands)`
+  (from the new `rda::ext::PermissionsExt`, in the prelude) returns the
+  union of the commands' `bot_permissions`, groups and subcommands
+  included, ready for `AuthorizationUrl::bot(..).permissions(..)`.
+  `Router::bot_permissions` gives the same for registered commands, and
+  `IntoCommands` gained a `bot_permissions` method with a default.
+
 - `user_permissions` and `bot_permissions` keys on `#[command]` and
   `#[group]` (and the matching `CommandBuilder` / `GroupBuilder`
   methods): checked from the interaction's `member.permissions` and

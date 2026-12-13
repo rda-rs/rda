@@ -357,7 +357,9 @@ impl Router {
     /// the union of their
     /// [`all_bot_permissions`](Command::all_bot_permissions), subcommands
     /// included. Request it in the bot's invite link to ask for no more
-    /// than the commands use.
+    /// than the commands use; see
+    /// [`PermissionsExt::from_commands`](crate::ext::PermissionsExt::from_commands)
+    /// for the same without a router.
     ///
     /// Handlers added with [`command`](Self::command) declare nothing, so
     /// they add nothing.

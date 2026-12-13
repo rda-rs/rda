@@ -328,3 +328,34 @@ async fn builder_commands_and_groups_check_permissions_too() {
         .await;
     assert_eq!(out.reply().unwrap().content(), Some("Shown"));
 }
+
+#[test]
+fn from_commands_is_the_union_of_bot_permissions() {
+    use rda::ext::PermissionsExt;
+
+    let commands = (ban, promote, purge, moderation);
+    let expected = Permissions::BAN_MEMBERS
+        | Permissions::MANAGE_ROLES
+        | Permissions::PIN_MESSAGES
+        | Permissions::MODERATE_MEMBERS
+        | Permissions::KICK_MEMBERS;
+    assert_eq!(Permissions::from_commands(&commands), expected);
+    // `user_permissions` (MANAGE_MESSAGES on purge) is not the bot's.
+    assert!(!Permissions::from_commands(&commands).contains(Permissions::MANAGE_MESSAGES));
+    assert_eq!(Permissions::from_commands(&purge), Permissions::empty());
+    // Nested tuples work too.
+    assert_eq!(
+        Permissions::from_commands(&((ban, promote), (purge, moderation))),
+        expected
+    );
+
+    let clock = Arc::new(rda_rt::test::TestClock::new(
+        rda_base::time::Wall::from_unix_millis(0),
+    ));
+    let router = rda::interaction::router::Router::new(clock)
+        .register(ban)
+        .register(promote)
+        .register(purge)
+        .register(moderation);
+    assert_eq!(router.bot_permissions(), expected);
+}

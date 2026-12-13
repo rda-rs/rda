@@ -65,7 +65,9 @@ pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
 pub mod prelude {
     pub use crate::client::{Client, ClientBuilder};
     pub use crate::event::*;
-    pub use crate::ext::{AsHttp as _, ChannelIdExt, GuildIdExt, MessageExt, UserIdExt};
+    pub use crate::ext::{
+        AsHttp as _, ChannelIdExt, GuildIdExt, MessageExt, PermissionsExt, UserIdExt,
+    };
     pub use crate::interaction::autocomplete::AutocompleteCtx;
     pub use crate::interaction::component::ComponentCtx;
     pub use crate::interaction::ctx::{Ctx, State, Target};
