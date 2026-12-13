@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Release tooling: `cargo xtask publish-check` verifies offline that the
+  published crates are ready for crates.io (metadata, lockstep pins,
+  published-only dependencies) and prints the publish order; CI runs a
+  packaging dry run and informational semver checks; a manual-only
+  release workflow (release-plz, crates.io Trusted Publishing) and
+  `docs/release-checklist.md`.
+- All crates are at version 0.1.0. `rda-base`, `rda-macros`, `rda-model`,
+  `rda-rt`, `rda-store`, `rda-cache`, `rda-http`, `rda-gateway`, `rda` and
+  `rda-test` carry crates.io and docs.rs metadata and ship their license
+  files; the other crates stay unpublished until they get content.
+
 - rda-test: `TestBot` clicks on View components (`v:` custom IDs) now
   complete instead of hanging; `MockDiscord::wait_for_calls(count)` waits
   for requests.
