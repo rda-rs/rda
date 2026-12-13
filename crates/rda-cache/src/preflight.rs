@@ -1,0 +1,143 @@
+//! Permission preflight checks against the cache's data.
+//!
+//! These wrap the pure checks of [`rda_model::permissions::preflight`]
+//! with the bot's own cached membership and the cached guild. Whenever the
+//! cache cannot be sure (the guild is not
+//! [`Ready`](crate::GuildCacheState::Ready), the bot's membership or a
+//! target member is not cached, a channel is obfuscated) the answer is
+//! [`Preflight::Unknown`], never [`Preflight::Denied`].
+
+use rda_base::time::Wall;
+use rda_model::id::{ChannelId, GuildId, RoleId};
+use rda_model::permissions::preflight::{
+    ChannelAction, GuildAction, MemberAction, RoleAction, Target, check_channel, check_guild,
+    check_member, check_role,
+};
+use rda_model::permissions::{Preflight, UnknownReason};
+
+use crate::Cache;
+use crate::guild::GuildCache;
+
+impl Cache {
+    /// The guild that channel or thread `channel` belongs to, if the cache
+    /// has the channel.
+    ///
+    /// Looks through every cached guild, so it costs time proportional to
+    /// the number of guilds; prefer a guild ID you already have (from an
+    /// event or interaction).
+    pub fn guild_of_channel(&self, channel: ChannelId) -> Option<GuildId> {
+        let guilds = self.guilds.pin();
+        guilds
+            .iter()
+            .find(|(_, cache)| {
+                cache.structure().channel(channel).is_some()
+                    || cache.threads.read().threads.contains_key(&channel)
+            })
+            .map(|(id, _)| *id)
+    }
+
+    /// Whether the bot may do `action` in channel or thread `channel` of
+    /// `guild`, from the cached guild and the bot's cached membership.
+    ///
+    /// With `guild` set to `None`, the guild is looked up with
+    /// [`guild_of_channel`](Self::guild_of_channel); a channel the cache
+    /// does not have gives `Unknown(ChannelMissing)`. `now` is the current
+    /// wall time, which decides whether the bot's timeout is over. The
+    /// voice channel the bot is connected to counts as visible to it.
+    pub fn preflight_channel(
+        &self,
+        guild: Option<GuildId>,
+        channel: ChannelId,
+        action: ChannelAction,
+        now: Wall,
+    ) -> Preflight {
+        let Some(guild) = guild.or_else(|| self.guild_of_channel(channel)) else {
+            return Preflight::Unknown(UnknownReason::ChannelMissing);
+        };
+        self.with_bot(guild, channel, |cache, view, bot| {
+            let voice = cache
+                .voice_state(bot.user_id)
+                .and_then(|state| state.channel_id);
+            let bot = bot.view().in_voice(voice);
+            check_channel(view, &bot, channel, action, now)
+        })
+    }
+
+    /// Whether the bot may do the guild-wide `action` in `guild`.
+    pub fn preflight_guild(&self, guild: GuildId, action: GuildAction, now: Wall) -> Preflight {
+        self.with_bot(guild, guild.cast(), |_, view, bot| {
+            check_guild(view, &bot.view(), action, now)
+        })
+    }
+
+    /// Whether the bot may do `action` to `target` in `guild`.
+    ///
+    /// A [`Target::Unknown`] user is looked up among the cached members
+    /// (by default only the bot's own membership is cached, see
+    /// [`MemberPolicy`](crate::MemberPolicy)); pass a
+    /// [`Target::Member`] built from data you have, such as the resolved
+    /// member of an interaction, to check the role hierarchy without
+    /// caching members.
+    pub fn preflight_member(
+        &self,
+        guild: GuildId,
+        target: Target<'_>,
+        action: MemberAction,
+        now: Wall,
+    ) -> Preflight {
+        self.with_bot(guild, guild.cast(), |cache, view, bot| {
+            let cached = match target {
+                Target::Unknown(user) => cache.member(user),
+                _ => None,
+            };
+            let target = match &cached {
+                Some(member) => Target::Member(member.view()),
+                None => target,
+            };
+            check_member(view, &bot.view(), target, action, now)
+        })
+    }
+
+    /// Whether the bot may do `action` with role `role` of `guild`.
+    pub fn preflight_role(
+        &self,
+        guild: GuildId,
+        role: RoleId,
+        action: RoleAction,
+        now: Wall,
+    ) -> Preflight {
+        self.with_bot(guild, guild.cast(), |_, view, bot| {
+            check_role(view, &bot.view(), role, action, now)
+        })
+    }
+
+    /// Runs `check` with the guild, a view of it that knows `channel` and
+    /// the bot's membership; `Unknown` when any of them is missing.
+    fn with_bot(
+        &self,
+        guild: GuildId,
+        channel: ChannelId,
+        check: impl FnOnce(
+            &GuildCache,
+            &crate::guild::PermissionView<'_>,
+            &crate::member::CachedMember,
+        ) -> Preflight,
+    ) -> Preflight {
+        let Some(cache) = self
+            .guild(guild)
+            .filter(|cache| cache.state() == crate::GuildCacheState::Ready)
+        else {
+            return Preflight::Unknown(UnknownReason::GuildNotReady);
+        };
+        let current_user = self.current_user_id();
+        let Some(bot) = current_user.and_then(|user| cache.member(user)) else {
+            return Preflight::Unknown(UnknownReason::MemberMissing);
+        };
+        cache
+            .with_view(channel, current_user, |view| check(&cache, view, &bot))
+            .unwrap_or(Preflight::Unknown(UnknownReason::GuildNotReady))
+    }
+}
+
+#[cfg(test)]
+mod tests;
