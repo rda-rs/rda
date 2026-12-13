@@ -274,6 +274,7 @@ async fn connected(
     tokio::task::JoinHandle<rda::Result>,
     oneshot::Sender<()>,
     FakeGateway,
+    MockDiscord,
 ) {
     let gateway = FakeGateway::start().await.unwrap();
     let discord = MockDiscord::new();
@@ -321,7 +322,7 @@ async fn connected(
         .unwrap()
         .unwrap();
     connection.ready("session-1", gateway.url()).await.unwrap();
-    (connection, running, stop, gateway)
+    (connection, running, stop, gateway, discord)
 }
 
 #[tokio::test]
@@ -352,7 +353,7 @@ async fn a_handler_can_wait_for_the_next_message_of_its_channel() {
         .dev_guild(GuildId::new(5).unwrap())
         .build()
         .unwrap();
-    let (mut connection, running, stop, _gateway) = connected(&client).await;
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
     connection
         .dispatch("MESSAGE_CREATE", &message(100, 40, "start"))
         .await
@@ -396,7 +397,7 @@ async fn handlers_read_the_cache_the_client_fills() {
         .build()
         .unwrap();
     assert!(client.cache().is_some(), "the cache is on by default");
-    let (mut connection, running, stop, _gateway) = connected(&client).await;
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
     connection
         .dispatch("MESSAGE_CREATE", &message(100, 40, "hello"))
         .await
@@ -453,7 +454,7 @@ async fn hidden_and_revealed_channels_replace_the_channel_update() {
         .dev_guild(GuildId::new(5).unwrap())
         .build()
         .unwrap();
-    let (mut connection, running, stop, _gateway) = connected(&client).await;
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
     for (kind, data) in [
         ("GUILD_CREATE", r#"{"id":"1","unavailable":true}"#),
         (
@@ -473,6 +474,52 @@ async fn hidden_and_revealed_channels_replace_the_channel_update() {
     }
     assert_eq!(events, ["hidden 2", "revealed general"]);
     assert!(received.try_recv().is_err(), "no plain ChannelUpdate");
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
+}
+
+#[tokio::test]
+async fn messages_reply_in_their_channel_without_pinging() {
+    use rda::event::MessageCreate;
+
+    let (sent, mut replied) = tokio::sync::mpsc::unbounded_channel::<u64>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |message: MessageCreate| {
+            let sent = sent.clone();
+            async move {
+                if &*message.content == "!ping" {
+                    let reply = message.reply("Pong!").await?;
+                    let _ = sent.send(reply.id.get());
+                }
+                Ok(())
+            }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, discord) = connected(&client).await;
+    discord.respond_always(
+        Method::Post,
+        "/channels/{channel_id}/messages",
+        MockResponse::json(200, message(900, 1, "Pong!")),
+    );
+    connection
+        .dispatch("MESSAGE_CREATE", &message(100, 40, "!ping"))
+        .await
+        .unwrap();
+    assert_eq!(timeout(LIMIT, replied.recv()).await.unwrap(), Some(900));
+    let calls = discord.calls_to(Method::Post, "/channels/{channel_id}/messages");
+    assert_eq!(calls.len(), 1);
+    assert!(calls[0].path_and_query.ends_with("/channels/20/messages"));
+    let body: serde_json::Value = serde_json::from_slice(&calls[0].body).unwrap();
+    assert_eq!(body["content"], "Pong!");
+    assert_eq!(body["message_reference"]["message_id"], "100");
+    assert_eq!(body["allowed_mentions"], serde_json::json!({"parse": []}));
     stop.send(()).unwrap();
     let result = timeout(LIMIT, running).await.unwrap().unwrap();
     assert!(

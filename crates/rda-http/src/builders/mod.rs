@@ -338,6 +338,37 @@ impl From<Reply> for IncomingWebhookRequestPartial {
     }
 }
 
+impl Reply {
+    /// The body of a new channel message (`POST /channels/{id}/messages`).
+    ///
+    /// `reference` makes it a reply to that message. `ping_reply` lets the
+    /// reply ping the replied-to message's author; it does not by default.
+    /// Channel messages cannot be ephemeral, so that flag is left out.
+    pub fn into_message(
+        self,
+        reference: Option<crate::api::MessageReferenceRequest>,
+        ping_reply: bool,
+    ) -> crate::api::MessageCreateRequest {
+        let flags = self.effective_flags() & !EPHEMERAL;
+        let tts = self.tts;
+        let mentions = self.allowed_mentions();
+        let mut body = fill!(crate::api::MessageCreateRequest::new(), self);
+        if ping_reply {
+            body = body.allowed_mentions(mentions.replied_user(true));
+        }
+        if let Some(reference) = reference {
+            body = body.message_reference(reference);
+        }
+        if flags != 0 {
+            body = body.flags(flags);
+        }
+        if tts {
+            body = body.tts(true);
+        }
+        body
+    }
+}
+
 impl From<Reply> for IncomingWebhookUpdateRequestPartial {
     /// An edit of an earlier response: visibility and text-to-speech cannot
     /// change, so the ephemeral flag and `tts` are left out. An edit to
@@ -375,6 +406,27 @@ mod tests {
 
     fn json(body: &impl serde_core::Serialize) -> String {
         serde_json::to_string(body).unwrap()
+    }
+
+    #[test]
+    fn channel_messages_reply_without_pinging_by_default() {
+        use crate::api::MessageReferenceRequest;
+        use rda_model::id::Id;
+
+        let reference = || Some(MessageReferenceRequest::new(Id::new(7).unwrap()));
+        let body = Reply::from("hi")
+            .ephemeral()
+            .into_message(reference(), false);
+        assert_eq!(
+            serde_json::to_string(&body).unwrap(),
+            r#"{"allowed_mentions":{"parse":[]},"content":"hi","message_reference":{"message_id":"7"}}"#
+        );
+        let body = Reply::from("hi").into_message(reference(), true);
+        assert!(
+            serde_json::to_string(&body)
+                .unwrap()
+                .contains(r#""allowed_mentions":{"parse":[],"replied_user":true}"#)
+        );
     }
 
     #[test]

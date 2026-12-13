@@ -41,6 +41,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rda_base::rt::BoxFuture;
 use rda_base::time::Clock;
 use rda_gateway::dispatch::{Envelope, Payload};
+use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_model::gateway::{DispatchEvent, EventKind, Intents};
 use std::time::Duration;
@@ -63,6 +64,14 @@ pub trait Event: Sized + Send + 'static {
 
     /// The event for `dispatch`, or `None` if it is a different event.
     fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self>;
+
+    /// Gives the event the client's REST client, for helpers such as
+    /// [`MessageCreate::reply`]. The default ignores it.
+    #[doc(hidden)]
+    fn with_http(self, http: &Http) -> Self {
+        let _ = http;
+        self
+    }
 
     /// The event for a change the cache noticed, or `None` (the default)
     /// if it is a different event.
@@ -190,6 +199,125 @@ macro_rules! events {
     )*};
 }
 
+/// A message was sent (`MESSAGE_CREATE`). Derefs to Discord's payload.
+///
+/// Without the privileged `MESSAGE_CONTENT` intent, `content`, `embeds`,
+/// `attachments` and `components` are empty except in DMs, in messages that
+/// mention the bot and in the bot's own messages.
+///
+/// Answer it with [`reply`](Self::reply):
+///
+/// ```ignore
+/// if message.content == "!ping" {
+///     message.reply("Pong!").await?;
+/// }
+/// ```
+#[derive(Clone, Debug)]
+pub struct MessageCreate {
+    payload: Arc<rda_model::gateway::MessageCreate>,
+    /// Weak, so a kept event does not hold the stopped client up.
+    http: Option<rda_http::client::WeakHttp>,
+}
+
+impl MessageCreate {
+    /// Discord's payload.
+    pub fn payload(&self) -> &rda_model::gateway::MessageCreate {
+        &self.payload
+    }
+
+    /// Discord's payload, shared.
+    pub fn into_payload(self) -> Arc<rda_model::gateway::MessageCreate> {
+        self.payload
+    }
+
+    /// Replies to the message in its channel. The reply does not ping the
+    /// message's author unless you add [`ping_reply`](MessageReply::ping_reply),
+    /// and pings nobody else unless the [`Reply`] says so. Await it for the
+    /// sent message.
+    pub fn reply(&self, reply: impl Into<Reply>) -> MessageReply {
+        MessageReply {
+            http: self.http.clone(),
+            channel_id: self.payload.channel_id,
+            message_id: self.payload.id,
+            reply: reply.into(),
+            ping_reply: false,
+        }
+    }
+}
+
+impl Deref for MessageCreate {
+    type Target = rda_model::gateway::MessageCreate;
+
+    fn deref(&self) -> &Self::Target {
+        &self.payload
+    }
+}
+
+impl Event for MessageCreate {
+    const KINDS: &'static [EventKind] = &[EventKind::MessageCreate];
+
+    fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self> {
+        match dispatch {
+            DispatchEvent::MessageCreate(payload) => Some(Self {
+                payload: Arc::new((**payload).clone()),
+                http: None,
+            }),
+            _ => None,
+        }
+    }
+
+    fn with_http(mut self, http: &Http) -> Self {
+        self.http = Some(http.downgrade());
+        self
+    }
+}
+
+/// A reply to a message, from [`MessageCreate::reply`]. Await it to send.
+#[derive(Debug)]
+#[must_use = "a reply is sent only when it is awaited"]
+pub struct MessageReply {
+    http: Option<rda_http::client::WeakHttp>,
+    channel_id: rda_model::id::ChannelId,
+    message_id: rda_model::id::MessageId,
+    reply: Reply,
+    ping_reply: bool,
+}
+
+impl MessageReply {
+    /// Lets the reply ping the author of the message it answers.
+    pub fn ping_reply(mut self) -> Self {
+        self.ping_reply = true;
+        self
+    }
+}
+
+impl std::future::IntoFuture for MessageReply {
+    type Output = Result<rda_model::message::Message>;
+    type IntoFuture = BoxFuture<'static, Self::Output>;
+
+    /// Sends the reply.
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the message (for example missing permissions in
+    /// the channel), or when the event did not come from a running client
+    /// or the client has stopped.
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let http = self.http.and_then(|http| http.upgrade()).ok_or_else(|| {
+                Error::internal(
+                    "this message did not come from a running client (or the client has \
+                     stopped), so it cannot reply; send with `Http::create_message` instead",
+                )
+            })?;
+            let reference = rda_http::api::MessageReferenceRequest::new(self.message_id)
+                .fail_if_not_exists(false);
+            let body = self.reply.into_message(Some(reference), self.ping_reply);
+            Ok(http.create_message(self.channel_id, body).await?)
+        })
+    }
+}
+
 /// Defines update events: the new state, and the old one when known.
 macro_rules! updates {
     ($($(#[$doc:meta])* $name:ident => $variant:ident($payload:ty);)*) => {$(
@@ -235,11 +363,6 @@ macro_rules! updates {
 events! {
     /// The shard connected and identified (`READY`).
     Ready => Ready(rda_model::gateway::Ready);
-    /// A message was sent (`MESSAGE_CREATE`). Without the privileged
-    /// `MESSAGE_CONTENT` intent, `content`, `embeds`, `attachments` and
-    /// `components` are empty except in DMs, in messages that mention the
-    /// bot and in the bot's own messages.
-    MessageCreate => MessageCreate(rda_model::gateway::MessageCreate);
     /// A message was deleted (`MESSAGE_DELETE`).
     MessageDelete => MessageDelete(rda_model::gateway::MessageDelete);
     /// A reaction was added to a message (`MESSAGE_REACTION_ADD`).
@@ -606,7 +729,7 @@ impl Handlers {
             return;
         }
         let erased: Erased = Arc::new(move |dispatch: &DispatchEvent, ctx: EventCtx| {
-            let event = E::from_dispatch(dispatch)?;
+            let event = E::from_dispatch(dispatch)?.with_http(&ctx.http);
             Some(Arc::clone(&handler).call(event, ctx))
         });
         if E::KINDS.is_empty() {
@@ -641,7 +764,7 @@ pub(crate) struct Dispatcher {
     streams: Arc<std::sync::Mutex<Vec<Sink>>>,
 }
 
-type Sink = Box<dyn Fn(&DispatchEvent) -> bool + Send + Sync>;
+type Sink = Box<dyn Fn(&DispatchEvent, &Http) -> bool + Send + Sync>;
 
 /// How many events an [`EventStream`] holds before it drops new ones.
 pub const STREAM_CAPACITY: usize = 256;
@@ -682,11 +805,11 @@ impl Dispatcher {
         let (sender, receiver) = tokio::sync::mpsc::channel(STREAM_CAPACITY);
         let dropped = Arc::new(AtomicU64::new(0));
         let counter = Arc::clone(&dropped);
-        let sink: Sink = Box::new(move |dispatch| {
+        let sink: Sink = Box::new(move |dispatch, http| {
             if sender.is_closed() {
                 return false;
             }
-            if let Some(event) = E::from_dispatch(dispatch)
+            if let Some(event) = E::from_dispatch(dispatch).map(|event| event.with_http(http))
                 && sender.try_send(event).is_err()
             {
                 // Full: the reader is behind; the event is dropped.
@@ -709,13 +832,13 @@ impl Dispatcher {
             .clear();
     }
 
-    fn feed_streams(&self, dispatch: &DispatchEvent) {
+    fn feed_streams(&self, dispatch: &DispatchEvent, http: &Http) {
         let mut streams = self
             .streams
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !streams.is_empty() {
-            streams.retain(|sink| sink(dispatch));
+            streams.retain(|sink| sink(dispatch, http));
         }
     }
 
@@ -760,7 +883,7 @@ impl EventHandler for Dispatcher {
         };
         let mut work: Vec<BoxFuture<'static, Result>> = Vec::new();
         if !self.is_own_message(dispatch) {
-            self.feed_streams(dispatch);
+            self.feed_streams(dispatch, http);
             let handlers = self.handlers.by_kind.get(&kind).into_iter().flatten();
             for handler in handlers.chain(&self.handlers.any) {
                 work.extend(handler(dispatch, ctx.clone()));
@@ -843,7 +966,7 @@ pub const DEFAULT_WAIT: Duration = Duration::from_secs(5 * 60);
 /// [`ErrorKind::CapacityExceeded`](crate::error::ErrorKind::CapacityExceeded).
 pub const MAX_WAITERS: usize = 10_000;
 
-type Waiter = Box<dyn FnMut(&DispatchEvent) -> bool + Send>;
+type Waiter = Box<dyn FnMut(&DispatchEvent, &Http) -> bool + Send>;
 
 /// The open waits of a client, fed before the executor's lanes so a
 /// handler waiting for the next message of its own channel does not wait
@@ -863,13 +986,13 @@ impl EventWaiters {
 
     /// Offers `dispatch` to every wait; a wait that takes it, or whose
     /// waiter is gone, is removed.
-    pub(crate) fn feed(&self, dispatch: &DispatchEvent) {
+    pub(crate) fn feed(&self, dispatch: &DispatchEvent, http: &Http) {
         let mut waiters = self
             .waiters
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !waiters.is_empty() {
-            waiters.retain_mut(|waiter| waiter(dispatch));
+            waiters.retain_mut(|waiter| waiter(dispatch, http));
         }
     }
 
@@ -880,12 +1003,12 @@ impl EventWaiters {
     {
         let (sender, receiver) = tokio::sync::oneshot::channel();
         let mut sender = Some(sender);
-        let waiter: Waiter = Box::new(move |dispatch| {
+        let waiter: Waiter = Box::new(move |dispatch, http| {
             let Some(open) = &sender else { return false };
             if open.is_closed() {
                 return false;
             }
-            match E::from_dispatch(dispatch) {
+            match E::from_dispatch(dispatch).map(|event| event.with_http(http)) {
                 Some(event) if filter(&event) => {
                     if let Some(sender) = sender.take() {
                         let _ = sender.send(event);
@@ -971,6 +1094,7 @@ impl<E: Send + 'static> std::future::IntoFuture for WaitFor<E> {
 /// The executor behind a gate that feeds the waits first.
 pub(crate) struct WaitingDispatch {
     pub(crate) waiters: State<EventWaiters>,
+    pub(crate) http: Http,
     pub(crate) executor: Arc<crate::executor::Executor>,
 }
 
@@ -980,7 +1104,7 @@ impl rda_gateway::dispatch::Dispatch for WaitingDispatch {
         envelope: Envelope,
     ) -> std::result::Result<(), rda_gateway::dispatch::Overflow> {
         if let Payload::Event(dispatch) = &envelope.payload {
-            self.waiters.feed(dispatch);
+            self.waiters.feed(dispatch, &self.http);
         }
         self.executor.try_dispatch(envelope)
     }

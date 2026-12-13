@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `message.reply("Pong!").await?` on a received `MessageCreate`: replies
+  in the message's channel without pinging its author (add
+  `.ping_reply()` to ping). `Reply::into_message` builds the body for
+  `Http::create_message`, and `Http::downgrade` gives a `WeakHttp` that
+  does not keep the client alive.
+
 - `ChannelHidden` and `ChannelRevealed` events (with the `cache`
   feature): when a permission change hides a channel from the bot or
   shows it again, handlers get these instead of a `ChannelUpdate` whose

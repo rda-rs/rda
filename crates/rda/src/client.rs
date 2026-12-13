@@ -578,6 +578,7 @@ impl Client {
         let executor: Option<Arc<dyn rda_gateway::dispatch::Dispatch>> =
             Some(Arc::new(crate::event::WaitingDispatch {
                 waiters: inner.router.states().get()?,
+                http: http.clone(),
                 executor: Arc::new(Executor::new(
                     inner.events.with_http(http.clone()),
                     Arc::clone(&inner.clock),

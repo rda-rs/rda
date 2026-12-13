@@ -313,7 +313,34 @@ struct Inner {
 #[derive(Clone)]
 pub struct Http(Arc<Inner>);
 
+/// A handle to an [`Http`] client that does not keep it alive, from
+/// [`Http::downgrade`]. The client's background task stops once every
+/// strong handle is gone; hold this in values that may outlive the bot,
+/// such as received events.
+#[derive(Clone)]
+pub struct WeakHttp(std::sync::Weak<Inner>);
+
+impl WeakHttp {
+    /// The client, or `None` once every [`Http`] handle was dropped.
+    pub fn upgrade(&self) -> Option<Http> {
+        self.0.upgrade().map(Http)
+    }
+}
+
+impl fmt::Debug for WeakHttp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WeakHttp")
+            .field("alive", &(self.0.strong_count() > 0))
+            .finish()
+    }
+}
+
 impl Http {
+    /// A handle that does not keep the client alive; see [`WeakHttp`].
+    pub fn downgrade(&self) -> WeakHttp {
+        WeakHttp(Arc::downgrade(&self.0))
+    }
+
     /// Starts building a client authorized with the bot `token`.
     pub fn builder(token: Token) -> HttpBuilder {
         HttpBuilder {
