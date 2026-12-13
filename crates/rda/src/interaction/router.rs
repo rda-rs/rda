@@ -31,6 +31,7 @@ use super::component::Component;
 use super::ctx::States;
 use super::{Interaction, InteractionCore, InteractionHandler, Responder, ResponseState};
 use crate::error::{Error, ErrorKind, Result};
+use crate::middleware::{Invocation, Middleware, Middlewares, point};
 use crate::unwind::CatchUnwind;
 
 const UNAVAILABLE: &str = "This is temporarily unavailable. Please try again later.";
@@ -195,6 +196,7 @@ pub struct Router {
     on_error: Option<Arc<dyn ErrorHandler>>,
     specs: Vec<CommandSpec>,
     states: States,
+    middlewares: Middlewares,
 }
 
 impl fmt::Debug for Router {
@@ -226,6 +228,7 @@ impl Router {
             modals: Vec::new(),
             on_error: None,
             specs: Vec::new(),
+            middlewares: Middlewares::default(),
             states: {
                 let mut states = States::default();
                 states.insert(super::cooldown::CommandCooldowns::default());
@@ -338,6 +341,30 @@ impl Router {
         self
     }
 
+    /// Adds a middleware, after the ones of its point added so far: a
+    /// [`middleware::command`](crate::middleware::command),
+    /// [`component`](crate::middleware::component) or
+    /// [`outgoing`](crate::middleware::outgoing) one, or your own
+    /// [`Middleware`] type. See the [`middleware`](crate::middleware)
+    /// module for the order and how a middleware stops a call.
+    ///
+    /// Event middleware ([`point::Event`]) only run when the router is
+    /// part of a [`Client`](crate::client::Client): register them with
+    /// [`ClientBuilder::middleware`](crate::client::ClientBuilder::middleware).
+    pub fn middleware<I: Invocation>(mut self, middleware: impl Middleware<I>) -> Self {
+        self.middlewares.add(middleware);
+        self
+    }
+
+    /// Makes `interaction`'s responder pass its replies through the
+    /// outgoing middleware.
+    fn attach_outgoing(&self, interaction: &Interaction) {
+        let chain = self.middlewares.chain::<point::Outgoing>();
+        if !chain.is_empty() {
+            interaction.responder.set_outgoing(chain);
+        }
+    }
+
     fn find(&self, core: &InteractionCore) -> Option<Arc<Route>> {
         let by_prefix = |routes: &[(String, Arc<Route>)]| {
             let custom_id = core.custom_id.as_deref()?;
@@ -363,6 +390,10 @@ impl Router {
 
 impl InteractionHandler for Router {
     fn settings(&self, interaction: &Interaction) -> ResponseSettings {
+        // The worker asks for the settings of every interaction, also of
+        // those a View or a waiting handler takes instead of a route, so
+        // their replies pass the outgoing middleware too.
+        self.attach_outgoing(interaction);
         self.find(&interaction.core)
             .and_then(|route| {
                 route
@@ -375,6 +406,7 @@ impl InteractionHandler for Router {
 
     fn handle(&self, mut interaction: Interaction) -> BoxFuture<'static, ()> {
         interaction.states = self.states.clone();
+        self.attach_outgoing(&interaction);
         let route = self.find(&interaction.core);
         let clock = Arc::clone(&self.clock);
         let on_error = self.on_error.clone();

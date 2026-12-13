@@ -21,6 +21,9 @@ use rda_model::message::Message;
 use rda_rt::tokio::TaskTracker;
 use tokio::sync::{Mutex, OwnedMutexGuard, oneshot};
 
+use crate::middleware::{Chain, point};
+use crate::unwind::CatchUnwind;
+
 // discord: developers/interactions/receiving-and-responding.mdx, "Responding
 // to an Interaction": the initial response is due within 3 s of receipt and
 // the token works for 15 minutes.
@@ -117,6 +120,11 @@ pub enum ResponseError {
     Http(HttpError),
     /// The client is shutting down.
     Shutdown,
+    /// An [outgoing middleware](crate::middleware::outgoing) returned this
+    /// error (or panicked) instead of passing the message on; nothing was
+    /// sent. Converted into an [`Error`](crate::Error) with `?`, it is
+    /// this error again, so a user error stays one.
+    Rejected(Box<crate::Error>),
 }
 
 impl fmt::Display for ResponseError {
@@ -132,6 +140,9 @@ impl fmt::Display for ResponseError {
             Self::Invalid(error) => write!(f, "the message is not valid: {error}"),
             Self::Http(error) => write!(f, "sending the interaction response failed: {error}"),
             Self::Shutdown => f.write_str("the client is shutting down"),
+            Self::Rejected(error) => {
+                write!(f, "an outgoing middleware stopped the message: {error}")
+            }
         }
     }
 }
@@ -224,6 +235,9 @@ struct Inner {
     tracker: TaskTracker,
     state: Arc<Mutex<ResponseState>>,
     ephemeral: std::sync::atomic::AtomicBool,
+    /// The outgoing middleware, set by the router; unset when there are
+    /// none.
+    outgoing: std::sync::OnceLock<Chain<point::Outgoing>>,
 }
 
 impl fmt::Debug for Responder {
@@ -257,6 +271,7 @@ impl Responder {
                 tracker,
                 state: Arc::new(Mutex::new(ResponseState::Pending)),
                 ephemeral: std::sync::atomic::AtomicBool::new(false),
+                outgoing: std::sync::OnceLock::new(),
             }),
         }
     }
@@ -276,6 +291,28 @@ impl Responder {
         self.inner
             .ephemeral
             .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Passes every later message through `chain`. Only the first call
+    /// counts.
+    pub(crate) fn set_outgoing(&self, chain: Chain<point::Outgoing>) {
+        let _ = self.inner.outgoing.set(chain);
+    }
+
+    /// `reply` as the outgoing middleware leave it. Runs before the state
+    /// is locked: no lock is held while user code runs.
+    async fn outgoing(&self, reply: Reply) -> Result<Reply, ResponseError> {
+        let Some(chain) = self.inner.outgoing.get() else {
+            return Ok(reply);
+        };
+        let run = chain.run(reply, |reply| Box::pin(async move { Ok(reply) }));
+        match CatchUnwind(run).await {
+            Ok(Ok(reply)) => Ok(reply),
+            Ok(Err(error)) => Err(ResponseError::Rejected(Box::new(error))),
+            Err(()) => Err(ResponseError::Rejected(Box::new(crate::Error::internal(
+                "an outgoing middleware panicked",
+            )))),
+        }
     }
 
     fn with_default(&self, reply: Reply) -> Reply {
@@ -300,9 +337,10 @@ impl Responder {
     /// [`ResponseError::Invalid`] when `reply` breaks one of Discord's
     /// limits, [`ResponseError::InvalidResponse`] for an autocomplete
     /// interaction, [`ResponseError::Expired`] when the interaction expired,
-    /// and [`ResponseError::Http`] when a request fails.
+    /// [`ResponseError::Rejected`] when an outgoing middleware stopped the
+    /// message, and [`ResponseError::Http`] when a request fails.
     pub async fn reply(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
-        let reply = self.with_default(reply);
+        let reply = self.outgoing(self.with_default(reply)).await?;
         reply.validate().map_err(ResponseError::Invalid)?;
         let mut state = self.lock().await?;
         match *state {
@@ -349,7 +387,7 @@ impl Responder {
     ///
     /// As for [`reply`](Self::reply).
     pub async fn followup(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
-        let reply = self.with_default(reply);
+        let reply = self.outgoing(self.with_default(reply)).await?;
         reply.validate().map_err(ResponseError::Invalid)?;
         let mut state = self.lock().await?;
         match *state {
@@ -377,6 +415,7 @@ impl Responder {
     /// source message or after a deferred message response; otherwise as
     /// for [`reply`](Self::reply).
     pub async fn update(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
+        let reply = self.outgoing(reply).await?;
         reply.validate().map_err(ResponseError::Invalid)?;
         let Some(source) = self.inner.target.source_message else {
             return Err(ResponseError::InvalidResponse(
