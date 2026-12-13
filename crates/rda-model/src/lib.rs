@@ -6,7 +6,8 @@
 //! client, so webhook libraries, dashboards and other tools can use it on its own.
 //!
 //! - [`cdn`]: [`CdnUrl`](cdn::CdnUrl), URLs of avatars, icons, emojis and
-//!   other images on Discord's CDN.
+//!   other images on Discord's CDN, and [`SignedUrl`](cdn::SignedUrl) for the
+//!   expiry of attachment URLs.
 //! - [`id`]: snowflake IDs, typed per resource ([`UserId`](id::UserId),
 //!   [`GuildId`](id::GuildId), ...).
 //! - [`image_hash`]: [`ImageHash`](image_hash::ImageHash), CDN image hashes.

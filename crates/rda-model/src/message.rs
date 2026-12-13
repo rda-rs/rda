@@ -6,7 +6,32 @@ pub use crate::generated::message::*;
 
 use std::fmt;
 
+use crate::cdn::SignedUrl;
 use crate::str::Str;
+
+impl Attachment {
+    /// The expiry information of the attachment's signed [`url`](Self::url),
+    /// or `None` if the URL carries no readable signature.
+    ///
+    /// Attachment URLs expire some time after Discord sends them. Check
+    /// [`SignedUrl::is_expired`] with the current time before using a URL
+    /// that was kept for a while, and fetch the message again if it has
+    /// expired.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_base::time::Wall;
+    /// use rda_model::message::Attachment;
+    ///
+    /// fn usable(attachment: &Attachment, now: Wall) -> bool {
+    ///     attachment.signed_url().is_none_or(|url| !url.is_expired(now))
+    /// }
+    /// ```
+    pub fn signed_url(&self) -> Option<SignedUrl<'_>> {
+        SignedUrl::parse(&self.url)
+    }
+}
 
 /// A message nonce: a value the sender attaches to a new message to recognise
 /// it when Discord echoes it back.

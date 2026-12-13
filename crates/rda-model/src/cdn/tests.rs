@@ -1,3 +1,5 @@
+use rda_base::time::Wall;
+
 use super::*;
 
 const STATIC: &str = "1269e74af4df7417b13759eae50c83dc";
@@ -312,4 +314,55 @@ fn every_asset_has_a_format_table() {
     assert_eq!(ImageFormat::Jpeg.extension(), "jpg");
     assert_eq!(ImageFormat::Lottie.extension(), "json");
     assert_eq!(ImageFormat::Webp.to_string(), "WebP");
+}
+
+// discord: developers/reference.mdx, "Example Attachment CDN URL"
+const SIGNED: &str = "https://cdn.discordapp.com/attachments/1012345678900020080/1234567891233211234/my_image.png?ex=65d903de&is=65c68ede&hm=2481f30dd67f503f54d020ae3b5533b9987fae4e55f2b4e3926e08a3fa3ee24f&";
+
+#[test]
+fn signed_url_parsing() {
+    let signed = SignedUrl::parse(SIGNED).unwrap();
+    assert_eq!(signed.expires_at().as_unix_millis(), 0x65d9_03de * 1000);
+    assert_eq!(
+        signed.issued_at().map(Wall::as_unix_millis),
+        Some(0x65c6_8ede * 1000)
+    );
+    assert_eq!(
+        signed.signature(),
+        Some("2481f30dd67f503f54d020ae3b5533b9987fae4e55f2b4e3926e08a3fa3ee24f")
+    );
+    assert_eq!(signed.url(), SIGNED);
+    assert_eq!(
+        signed.unsigned_url(),
+        "https://cdn.discordapp.com/attachments/1012345678900020080/1234567891233211234/my_image.png"
+    );
+}
+
+#[test]
+fn signed_url_expiry() {
+    let signed = SignedUrl::parse(SIGNED).unwrap();
+    let expiry = signed.expires_at().as_unix_millis();
+    assert!(!signed.is_expired(Wall::from_unix_millis(expiry - 1)));
+    assert!(signed.is_expired(Wall::from_unix_millis(expiry)));
+    assert!(signed.is_expired(Wall::from_unix_millis(expiry + 1)));
+}
+
+#[test]
+fn signed_url_edge_cases() {
+    for unsigned in [
+        "https://cdn.discordapp.com/embed/avatars/0.png",
+        "https://cdn.discordapp.com/a.png?is=65c68ede",
+        "https://cdn.discordapp.com/a.png?ex=",
+        "https://cdn.discordapp.com/a.png?ex=+65d903de",
+        "https://cdn.discordapp.com/a.png?ex=xyz",
+        "https://cdn.discordapp.com/a.png?ex=ffffffffffffffff",
+        "https://cdn.discordapp.com/a.png#?ex=65d903de",
+    ] {
+        assert_eq!(SignedUrl::parse(unsigned), None, "{unsigned}");
+    }
+    let partial = SignedUrl::parse("https://x/a.png?size=64&ex=10&ex=20&is=zz#frag").unwrap();
+    assert_eq!(partial.expires_at().as_unix_millis(), 16_000);
+    assert_eq!(partial.issued_at(), None);
+    assert_eq!(partial.signature(), None);
+    assert_eq!(partial.unsigned_url(), "https://x/a.png");
 }

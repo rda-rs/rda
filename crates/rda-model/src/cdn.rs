@@ -12,6 +12,9 @@
 //! animated version (a hash starting with `a_`) are requested animated by
 //! default; [`CdnUrl::force_static`] asks for the still image instead.
 //!
+//! Attachment URLs are different: they are signed and expire. See
+//! [`SignedUrl`] for reading their expiry time.
+//!
 //! # Examples
 //!
 //! ```
@@ -36,6 +39,10 @@
 //! let still = CdnUrl::user_avatar(user, &hash).force_static().format(ImageFormat::Png);
 //! assert!(still.to_string().ends_with("a_1269e74af4df7417b13759eae50c83dc.png"));
 //! ```
+
+mod signed;
+
+pub use signed::SignedUrl;
 
 use std::fmt::{self, Write as _};
 
