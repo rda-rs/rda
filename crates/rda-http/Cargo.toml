@@ -6,10 +6,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-keywords = ["discord", "bot", "discord-api"]
-categories = ["api-bindings"]
-# Not published until the crate has real content (no empty placeholder releases).
-publish = false
+readme.workspace = true
+documentation = "https://docs.rs/rda-http"
+keywords = ["discord", "discord-api", "bot", "rest", "rate-limit"]
+categories = ["api-bindings", "asynchronous", "web-programming::http-client"]
 
 [dependencies]
 rda-base = { workspace = true }
@@ -27,8 +27,12 @@ serde_json = { workspace = true }
 reqwest = { workspace = true, features = ["rustls", "http2"] }
 
 [dev-dependencies]
-rda-rt = { workspace = true, features = ["test-util"] }
+rda-rt = { path = "../rda-rt", features = ["test-util"] }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "time", "macros", "test-util"] }
 
 [lints]
 workspace = true
+
+[package.metadata.docs.rs]
+# Document every optional API; docs.rs builds with all features enabled.
+all-features = true

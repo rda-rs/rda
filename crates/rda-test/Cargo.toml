@@ -6,10 +6,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-keywords = ["discord", "bot", "discord-api"]
-categories = ["api-bindings"]
-# Not published until the crate has real content (no empty placeholder releases).
-publish = false
+readme.workspace = true
+documentation = "https://docs.rs/rda-test"
+keywords = ["discord", "discord-api", "bot", "testing", "mock"]
+categories = ["api-bindings", "development-tools::testing"]
 
 [features]
 default = ["gateway", "cache"]
@@ -43,11 +43,15 @@ tokio = { workspace = true, optional = true, features = ["net", "sync"] }
 tokio-websockets = { workspace = true, optional = true, features = ["server"] }
 
 [dev-dependencies]
-rda-rt = { workspace = true, features = ["test-util"] }
+rda-rt = { path = "../rda-rt", features = ["test-util"] }
 tokio = { workspace = true, features = ["rt", "time", "macros", "test-util", "sync", "net"] }
-rda-gateway = { workspace = true, features = ["compress-zlib"] }
-rda-store = { workspace = true }
+rda-gateway = { path = "../rda-gateway", default-features = false, features = ["compress-zlib"] }
+rda-store = { path = "../rda-store" }
 serde_json = { workspace = true }
 
 [lints]
 workspace = true
+
+[package.metadata.docs.rs]
+# Document every optional API; docs.rs builds with all features enabled.
+all-features = true

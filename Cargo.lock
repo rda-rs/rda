@@ -1057,7 +1057,7 @@ dependencies = [
 
 [[package]]
 name = "rda"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bytes",
  "rda-base",
@@ -1075,7 +1075,7 @@ dependencies = [
 
 [[package]]
 name = "rda-base"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "serde_core",
  "serde_json",
@@ -1083,14 +1083,14 @@ dependencies = [
 
 [[package]]
 name = "rda-bench"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "rda",
 ]
 
 [[package]]
 name = "rda-cache"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "arc-swap",
  "hashbrown 0.17.2",
@@ -1102,7 +1102,7 @@ dependencies = [
 
 [[package]]
 name = "rda-cli"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "rda-http",
  "rda-model",
@@ -1112,7 +1112,7 @@ dependencies = [
 
 [[package]]
 name = "rda-codegen"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "prettyplease",
  "proc-macro2",
@@ -1126,7 +1126,7 @@ dependencies = [
 
 [[package]]
 name = "rda-examples"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "rda",
  "tokio",
@@ -1134,7 +1134,7 @@ dependencies = [
 
 [[package]]
 name = "rda-gateway"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bytes",
  "fastrand",
@@ -1159,7 +1159,7 @@ dependencies = [
 
 [[package]]
 name = "rda-http"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bytes",
  "fastrand",
@@ -1175,7 +1175,7 @@ dependencies = [
 
 [[package]]
 name = "rda-lavalink"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "rda-base",
  "rda-http",
@@ -1185,7 +1185,7 @@ dependencies = [
 
 [[package]]
 name = "rda-macros"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1194,7 +1194,7 @@ dependencies = [
 
 [[package]]
 name = "rda-model"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bitflags",
  "compact_str",
@@ -1209,7 +1209,7 @@ dependencies = [
 
 [[package]]
 name = "rda-postgres"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "rda-base",
  "rda-rt",
@@ -1218,7 +1218,7 @@ dependencies = [
 
 [[package]]
 name = "rda-proxy"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "rda-cache",
  "rda-gateway",
@@ -1230,7 +1230,7 @@ dependencies = [
 
 [[package]]
 name = "rda-redis"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "rda-base",
  "rda-gateway",
@@ -1241,7 +1241,7 @@ dependencies = [
 
 [[package]]
 name = "rda-rt"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "js-sys",
  "pin-project-lite",
@@ -1254,7 +1254,7 @@ dependencies = [
 
 [[package]]
 name = "rda-store"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "rda-base",
  "rda-rt",
@@ -1263,7 +1263,7 @@ dependencies = [
 
 [[package]]
 name = "rda-test"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bytes",
  "flate2",
@@ -1285,7 +1285,7 @@ dependencies = [
 
 [[package]]
 name = "rda-voice"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "rda-base",
  "rda-http",
@@ -2303,7 +2303,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "serde_json",
 ]
