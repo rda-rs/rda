@@ -1,6 +1,5 @@
-//! Clock skew tracking for a client: feeds the
-//! [`SkewEstimator`](rda_base::skew::SkewEstimator) from live events and
-//! lets the interaction worker read it.
+//! Clock skew tracking for a client: feeds the [`SkewEstimator`] from live
+//! events and lets the interaction worker read it.
 //!
 //! An interaction must be answered within three seconds of Discord
 //! creating it, but RDA can only measure time from when it *arrived*. An
