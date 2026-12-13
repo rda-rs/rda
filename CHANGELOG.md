@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-http`: typed message components in `builders::component`
+  (`Component`, `Button`, `Select`, `SelectOption`, `Section`, `Container`,
+  `Separator`, `Thumbnail`) with `validate` for Discord's limits (40
+  components, unique 1–100 character custom IDs, 5 buttons or one select
+  per row, 4000 characters of text). `Reply` takes them, sets
+  `IS_COMPONENTS_V2` by itself, rejects content or embeds in a V2 message
+  with `Reply::validate`, and sends the required `null`s when an edit
+  turns a message into V2.
+- `rda`: the `Responder` validates replies before sending
+  (`ResponseError::Invalid`).
+
 - `rda`: `interaction::InteractionWorker`, which reads each interaction's
   core (`InteractionCore`), arms the automatic defer, and runs the
   `InteractionHandler` in a pool of its own (128 by default) with a

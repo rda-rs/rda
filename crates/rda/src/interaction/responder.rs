@@ -10,7 +10,7 @@ use rda_http::api::{
     IncomingWebhookInteractionRequest, ModalInteractionCallbackRequest,
     UpdateMessageInteractionCallbackRequest,
 };
-use rda_http::builders::{EPHEMERAL, Reply};
+use rda_http::builders::{EPHEMERAL, Reply, ValidationError};
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::interaction::InteractionResponse;
@@ -109,6 +109,8 @@ pub enum ResponseError {
     /// The interaction expired: its first response came too late, or its
     /// token is older than 15 minutes. Nothing can be shown to the user.
     Expired,
+    /// The message breaks one of Discord's limits; nothing was sent.
+    Invalid(ValidationError),
     /// The request failed.
     Http(HttpError),
     /// The client is shutting down.
@@ -125,6 +127,7 @@ impl fmt::Display for ResponseError {
                  answered {elapsed:?} after it arrived; open the modal first"
             ),
             Self::Expired => f.write_str("the interaction expired; nothing can be sent for it"),
+            Self::Invalid(error) => write!(f, "the message is not valid: {error}"),
             Self::Http(error) => write!(f, "sending the interaction response failed: {error}"),
             Self::Shutdown => f.write_str("the client is shutting down"),
         }
@@ -135,6 +138,7 @@ impl std::error::Error for ResponseError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Http(error) => Some(error),
+            Self::Invalid(error) => Some(error),
             _ => None,
         }
     }
@@ -259,10 +263,12 @@ impl Responder {
     ///
     /// # Errors
     ///
-    /// [`ResponseError::InvalidResponse`] for an autocomplete interaction,
-    /// [`ResponseError::Expired`] when the interaction expired, and
-    /// [`ResponseError::Http`] when a request fails.
+    /// [`ResponseError::Invalid`] when `reply` breaks one of Discord's
+    /// limits, [`ResponseError::InvalidResponse`] for an autocomplete
+    /// interaction, [`ResponseError::Expired`] when the interaction expired,
+    /// and [`ResponseError::Http`] when a request fails.
     pub async fn reply(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
+        reply.validate().map_err(ResponseError::Invalid)?;
         let mut state = self.lock().await?;
         match *state {
             ResponseState::Pending => self.send_message(state, reply).await,
@@ -308,6 +314,7 @@ impl Responder {
     ///
     /// As for [`reply`](Self::reply).
     pub async fn followup(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
+        reply.validate().map_err(ResponseError::Invalid)?;
         let mut state = self.lock().await?;
         match *state {
             ResponseState::Pending => self.send_message(state, reply).await,
@@ -334,6 +341,7 @@ impl Responder {
     /// source message or after a deferred message response; otherwise as
     /// for [`reply`](Self::reply).
     pub async fn update(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
+        reply.validate().map_err(ResponseError::Invalid)?;
         let Some(source) = self.inner.target.source_message else {
             return Err(ResponseError::InvalidResponse(
                 "only a component, or a modal opened from one, has a message to update",

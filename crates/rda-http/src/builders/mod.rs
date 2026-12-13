@@ -1,10 +1,16 @@
 //! Message builders shared by the request bodies that carry a message.
 //!
-//! So far: [`Reply`], one message that converts into each body an
-//! interaction response can take (initial response, followup, edit, and
-//! component update).
+//! [`Reply`] is one message that converts into each body an interaction
+//! response can take (initial response, followup, edit, and component
+//! update); [`component`] has the components it can carry.
+
+pub mod component;
+
+use std::fmt;
 
 use rda_model::raw::RawValue;
+
+use self::component::Component;
 use rda_model::str::Str;
 
 use crate::api::{
@@ -17,6 +23,78 @@ use crate::api::{
 /// The `EPHEMERAL` message flag: only the user who triggered the interaction
 /// sees the message.
 pub const EPHEMERAL: i64 = 1 << 6;
+
+/// The `IS_COMPONENTS_V2` message flag: the message is laid out with
+/// components only. [`Reply`] sets it by itself when a component needs it.
+pub const IS_COMPONENTS_V2: i64 = 1 << 15;
+
+// discord: developers/interactions/receiving-and-responding.mdx and
+// resources/webhook.mdx: interaction and webhook message content is up to
+// 2000 characters, with up to 10 embeds.
+/// The longest content of an interaction message.
+pub const MAX_CONTENT_CHARS: usize = 2000;
+/// The most embeds in one message.
+pub const MAX_EMBEDS: usize = 10;
+
+/// A message or component broke one of Discord's limits; found before
+/// sending, so no invalid request reaches Discord.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ValidationError {
+    /// Where, such as `components[0].components[2]`.
+    pub path: String,
+    /// What was over the limit.
+    pub what: &'static str,
+    /// The limit.
+    pub limit: usize,
+    /// The actual value.
+    pub actual: usize,
+    /// For a repeated custom ID, the ID.
+    pub duplicate: Option<String>,
+}
+
+impl ValidationError {
+    pub(crate) fn new(
+        path: impl Into<String>,
+        what: &'static str,
+        limit: usize,
+        actual: usize,
+    ) -> Self {
+        Self {
+            path: path.into(),
+            what,
+            limit,
+            actual,
+            duplicate: None,
+        }
+    }
+
+    pub(crate) fn duplicate(path: impl Into<String>, id: &str) -> Self {
+        Self {
+            duplicate: Some(id.to_owned()),
+            ..Self::new(path, "unique custom_id", 0, 0)
+        }
+    }
+}
+
+impl fmt::Display for ValidationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.duplicate {
+            Some(id) => write!(
+                f,
+                "{}: custom_id `{id}` is used twice; custom IDs must be unique within a message",
+                self.path
+            ),
+            None => write!(
+                f,
+                "{}: {} is {}, the limit is {}",
+                self.path, self.what, self.actual, self.limit
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ValidationError {}
 
 /// A message to send in answer to an interaction: as the initial response,
 /// a followup, an edit of an earlier response, or an update of the message
@@ -46,7 +124,7 @@ pub const EPHEMERAL: i64 = 1 << 6;
 pub struct Reply {
     content: Option<Str>,
     embeds: Vec<RichEmbed>,
-    components: Vec<RawValue>,
+    components: Vec<Component>,
     flags: i64,
     mentions: Option<MessageAllowedMentionsRequest>,
     tts: bool,
@@ -70,11 +148,89 @@ impl Reply {
         self
     }
 
-    /// Adds a top-level component (an action row, or a layout component),
-    /// as raw JSON.
-    pub fn component(mut self, component: RawValue) -> Self {
-        self.components.push(component);
+    /// Adds a top-level component: an action row, or with Components V2 a
+    /// layout component such as a [`Container`](component::Container).
+    /// Adding a Components V2 component makes the whole message V2, which
+    /// rules out content and embeds.
+    pub fn component(mut self, component: impl Into<Component>) -> Self {
+        self.components.push(component.into());
         self
+    }
+
+    /// Whether the message uses Components V2.
+    pub fn is_v2(&self) -> bool {
+        self.flags & IS_COMPONENTS_V2 != 0 || self.components.iter().any(Component::is_v2)
+    }
+
+    /// Checks the message against Discord's limits, so a mistake fails here
+    /// instead of as a rejected request.
+    ///
+    /// # Errors
+    ///
+    /// The first rule broken: content over 2000 characters, more than 10
+    /// embeds, content or embeds in a Components V2 message, or a component
+    /// rule (see [`component::validate`]).
+    pub fn validate(&self) -> Result<(), ValidationError> {
+        if let Some(content) = &self.content {
+            let chars = content.chars().count();
+            if chars > MAX_CONTENT_CHARS {
+                return Err(ValidationError::new(
+                    "content",
+                    "characters",
+                    MAX_CONTENT_CHARS,
+                    chars,
+                ));
+            }
+        }
+        if self.embeds.len() > MAX_EMBEDS {
+            return Err(ValidationError::new(
+                "embeds",
+                "embeds",
+                MAX_EMBEDS,
+                self.embeds.len(),
+            ));
+        }
+        if self.is_v2() {
+            if self.content.is_some() {
+                return Err(ValidationError::new(
+                    "content",
+                    "content in a Components V2 message",
+                    0,
+                    1,
+                ));
+            }
+            if !self.embeds.is_empty() {
+                return Err(ValidationError::new(
+                    "embeds",
+                    "embeds in a Components V2 message",
+                    0,
+                    self.embeds.len(),
+                ));
+            }
+        }
+        component::validate(&self.components)
+    }
+
+    /// The flags to send: the chosen ones, plus V2 when needed.
+    fn effective_flags(&self) -> i64 {
+        if self.is_v2() {
+            self.flags | IS_COMPONENTS_V2
+        } else {
+            self.flags
+        }
+    }
+
+    /// The components as raw JSON values, the form the request bodies take.
+    fn raw_components(&self) -> Vec<RawValue> {
+        self.components
+            .iter()
+            .map(|component| {
+                use rda_model::json::FromJson as _;
+                // Our own component types always serialize to valid JSON.
+                let mut json = serde_json::to_vec(component).expect("a component serializes");
+                RawValue::from_json(&mut json).expect("serialized JSON parses")
+            })
+            .collect()
     }
 
     /// Makes the message visible only to the user who triggered the
@@ -137,14 +293,14 @@ macro_rules! fill {
     ($body:expr, $reply:expr) => {{
         let reply = $reply;
         let mut body = $body.allowed_mentions(reply.allowed_mentions());
+        if !reply.components.is_empty() {
+            body = body.components(reply.raw_components());
+        }
         if let Some(content) = reply.content {
             body = body.content(content);
         }
         if !reply.embeds.is_empty() {
             body = body.embeds(reply.embeds);
-        }
-        if !reply.components.is_empty() {
-            body = body.components(reply.components);
         }
         body
     }};
@@ -153,7 +309,7 @@ macro_rules! fill {
 impl From<Reply> for IncomingWebhookInteractionRequest {
     /// The data of an initial message response.
     fn from(reply: Reply) -> Self {
-        let (flags, tts) = (reply.flags, reply.tts);
+        let (flags, tts) = (reply.effective_flags(), reply.tts);
         let mut body = fill!(Self::new(), reply);
         if flags != 0 {
             body = body.flags(flags);
@@ -168,7 +324,7 @@ impl From<Reply> for IncomingWebhookInteractionRequest {
 impl From<Reply> for IncomingWebhookRequestPartial {
     /// A followup message.
     fn from(reply: Reply) -> Self {
-        let (flags, tts) = (reply.flags, reply.tts);
+        let (flags, tts) = (reply.effective_flags(), reply.tts);
         let mut body = fill!(Self::new(), reply);
         if flags != 0 {
             body = body.flags(flags);
@@ -182,10 +338,16 @@ impl From<Reply> for IncomingWebhookRequestPartial {
 
 impl From<Reply> for IncomingWebhookUpdateRequestPartial {
     /// An edit of an earlier response: visibility and text-to-speech cannot
-    /// change, so the ephemeral flag and `tts` are left out.
+    /// change, so the ephemeral flag and `tts` are left out. An edit to
+    /// Components V2 clears content, embeds and poll explicitly (sends them
+    /// as `null`), which Discord requires when converting a message.
     fn from(reply: Reply) -> Self {
-        let flags = reply.flags & !EPHEMERAL;
+        let flags = reply.effective_flags() & !EPHEMERAL;
+        let v2 = reply.is_v2();
         let mut body = fill!(Self::new(), reply);
+        if v2 {
+            body = body.clear_content().clear_embeds().clear_poll();
+        }
         if flags != 0 {
             body = body.flags(flags);
         }
@@ -196,7 +358,7 @@ impl From<Reply> for IncomingWebhookUpdateRequestPartial {
 impl From<Reply> for IncomingWebhookUpdateForInteractionCallbackRequestPartial {
     /// The data of an update of the message a component is on.
     fn from(reply: Reply) -> Self {
-        let flags = reply.flags & !EPHEMERAL;
+        let flags = reply.effective_flags() & !EPHEMERAL;
         let mut body = fill!(Self::new(), reply);
         if flags != 0 {
             body = body.flags(flags);
