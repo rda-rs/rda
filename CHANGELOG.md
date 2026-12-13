@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `collect(..).stream()?` reads collected events one at a time with
+  `next().await`, under the same max, timeout and idle limits.
+
 - `channel_id.send(&ctx, "..")` and `user_id.send(&ctx, "..")` (a DM)
   from `rda::ext` (in the prelude), taking any handler context or `Http`.
   `Ctx::http()` and an `Http` command parameter give the REST client

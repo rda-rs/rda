@@ -588,6 +588,16 @@ async fn a_handler_can_collect_several_messages() {
                 let votes = votes.await?;
                 let contents: Vec<_> = votes.iter().map(|vote| vote.content.to_string()).collect();
                 let _ = seen.send(contents.join(","));
+                // The same, one at a time.
+                let mut stream = ctx
+                    .collect(|next: &MessageCreate| next.content.starts_with("again"))
+                    .max(1)
+                    .stream()?;
+                let _ = seen.send("streaming".to_owned());
+                while let Some(next) = stream.next().await {
+                    let _ = seen.send(next.content.to_string());
+                }
+                let _ = seen.send("stream ended".to_owned());
                 Ok(())
             }
         })
@@ -613,6 +623,15 @@ async fn a_handler_can_collect_several_messages() {
             .unwrap();
     }
     assert_eq!(next().await, "option a,option b");
+    assert_eq!(next().await, "streaming");
+    for (id, content) in [(105, "again 1"), (106, "again 2")] {
+        connection
+            .dispatch("MESSAGE_CREATE", &message(id, 41, content))
+            .await
+            .unwrap();
+    }
+    assert_eq!(next().await, "again 1");
+    assert_eq!(next().await, "stream ended", "max(1) ends the stream");
     stop.send(()).unwrap();
     let result = timeout(LIMIT, running).await.unwrap().unwrap();
     assert!(

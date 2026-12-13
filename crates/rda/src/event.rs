@@ -1186,6 +1186,27 @@ impl<E> fmt::Debug for Collect<E> {
     }
 }
 
+impl<E: Send + 'static> Collect<E> {
+    /// The events one at a time, as they arrive, instead of all at the
+    /// end. The same limits apply; [`next`](CollectStream::next) gives
+    /// `None` once one is reached.
+    ///
+    /// # Errors
+    ///
+    /// Outside a gateway client, or when too many waits are open.
+    pub fn stream(self) -> Result<CollectStream<E>> {
+        let (receiver, clock) = self.registered?;
+        let deadline = Box::pin(clock.sleep(self.timeout));
+        Ok(CollectStream {
+            receiver,
+            clock,
+            deadline,
+            idle: self.idle,
+            left: self.max.unwrap_or(usize::MAX),
+        })
+    }
+}
+
 impl<E: Send + 'static> std::future::IntoFuture for Collect<E> {
     type Output = Result<Vec<E>>;
     type IntoFuture = BoxFuture<'static, Self::Output>;
@@ -1197,30 +1218,58 @@ impl<E: Send + 'static> std::future::IntoFuture for Collect<E> {
     /// Outside a gateway client, or when too many waits are open.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let (mut receiver, clock) = self.registered?;
-            let max = self.max.unwrap_or(usize::MAX);
+            let mut stream = self.stream()?;
             let mut events = Vec::new();
-            let deadline = clock.sleep(self.timeout);
-            tokio::pin!(deadline);
-            while events.len() < max {
-                let idle = async {
-                    match self.idle {
-                        Some(idle) => clock.sleep(idle).await,
-                        None => std::future::pending().await,
-                    }
-                };
-                tokio::select! {
-                    event = receiver.recv() => match event {
-                        Some(event) => events.push(event),
-                        None => break,
-                    },
-                    () = &mut deadline => break,
-                    () = idle => break,
-                }
+            while let Some(event) = stream.next().await {
+                events.push(event);
             }
-            // Dropping the receiver ends the wait at the next event.
             Ok(events)
         })
+    }
+}
+
+/// Collected events one at a time, from [`Collect::stream`]. Dropping it
+/// ends the collection.
+pub struct CollectStream<E> {
+    receiver: tokio::sync::mpsc::UnboundedReceiver<E>,
+    clock: Arc<dyn Clock>,
+    deadline: BoxFuture<'static, ()>,
+    idle: Option<Duration>,
+    left: usize,
+}
+
+impl<E> CollectStream<E> {
+    /// The next matching event, or `None` once the collection reached its
+    /// maximum, its timeout or an idle gap.
+    pub async fn next(&mut self) -> Option<E> {
+        if self.left == 0 {
+            return None;
+        }
+        let idle = async {
+            match self.idle {
+                Some(idle) => self.clock.sleep(idle).await,
+                None => std::future::pending().await,
+            }
+        };
+        let event = tokio::select! {
+            event = self.receiver.recv() => event,
+            () = &mut self.deadline => None,
+            () = idle => None,
+        };
+        match event {
+            Some(_) => self.left -= 1,
+            // Ended: later calls give `None` too.
+            None => self.left = 0,
+        }
+        event
+    }
+}
+
+impl<E> fmt::Debug for CollectStream<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CollectStream")
+            .field("left", &self.left)
+            .finish_non_exhaustive()
     }
 }
 
