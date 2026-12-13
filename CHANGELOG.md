@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda`: `interaction::Responder`, which answers one interaction in
+  whatever state it is in: `reply`, `followup`, `update`, `defer`,
+  `defer_update`, `modal`, `autocomplete`, and the automatic defer at
+  2.5 s (`arm_auto_defer`). One lock means one initial response even under
+  concurrent calls; "already acknowledged" counts as success, "unknown
+  interaction" expires it, and an ambiguous failure is sent once more
+  within 2.8 s of receipt.
+
 - `rda-http`: `builders::Reply`, one message that converts into the
   initial response, followup, edit and component update bodies. It pings
   nobody unless allowed, and edits leave out the ephemeral flag.

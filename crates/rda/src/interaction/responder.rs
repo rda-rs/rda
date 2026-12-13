@@ -1,0 +1,680 @@
+//! [`Responder`]: answers one interaction, in whatever state it is in.
+
+use std::fmt;
+use std::sync::Arc;
+use std::time::Duration;
+
+use rda_base::time::{Clock, Mono};
+use rda_http::api::{
+    ApplicationCommandAutocompleteCallbackRequest, CreateMessageInteractionCallbackRequest,
+    IncomingWebhookInteractionRequest, ModalInteractionCallbackRequest,
+    UpdateMessageInteractionCallbackRequest,
+};
+use rda_http::builders::{EPHEMERAL, Reply};
+use rda_http::client::Http;
+use rda_http::error::HttpError;
+use rda_http::interaction::InteractionResponse;
+use rda_model::id::{ApplicationId, InteractionId, MessageId};
+use rda_model::interaction::{InteractionCallbackResource, InteractionCallbackType};
+use rda_model::message::Message;
+use rda_rt::tokio::TaskTracker;
+use tokio::sync::{Mutex, OwnedMutexGuard, oneshot};
+
+// discord: developers/interactions/receiving-and-responding.mdx, "Responding
+// to an Interaction": the initial response is due within 3 s of receipt and
+// the token works for 15 minutes.
+/// When an interaction that has not been answered is deferred, counted from
+/// its receipt: half a second before Discord's three-second limit.
+pub const AUTO_DEFER_AFTER: Duration = Duration::from_millis(2500);
+
+/// How long after receipt an ambiguous initial response may be sent again.
+const RETRY_BUDGET: Duration = Duration::from_millis(2800);
+
+/// How long an interaction token works.
+const TOKEN_LIFETIME: Duration = Duration::from_secs(15 * 60);
+
+// discord: developers/topics/opcodes-and-status-codes.mdx, "JSON Error Codes".
+const ALREADY_ACKNOWLEDGED: u32 = 40060;
+const UNKNOWN_INTERACTION: u32 = 10062;
+
+/// What kind of interaction a [`Responder`] answers; it decides which
+/// responses are allowed.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum InteractionKind {
+    /// A slash command or a context menu command.
+    Command,
+    /// A button or select menu.
+    Component,
+    /// A submitted modal.
+    ModalSubmit,
+    /// An autocomplete request: it can only be answered with choices.
+    Autocomplete,
+}
+
+/// Where a [`Responder`] stands.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ResponseState {
+    /// Nothing was sent yet.
+    Pending,
+    /// Answered with a message.
+    Replied {
+        /// Whether the message is ephemeral.
+        ephemeral: bool,
+    },
+    /// Deferred with a "thinking…" placeholder message.
+    Deferred {
+        /// Whether the placeholder is ephemeral.
+        ephemeral: bool,
+        /// Whether the placeholder was filled in already.
+        filled: bool,
+    },
+    /// Deferred without a placeholder; the component's message can still
+    /// be updated.
+    DeferredUpdate,
+    /// The component's message was updated.
+    Updated,
+    /// Answered with a modal.
+    Modal,
+    /// Answered with autocomplete choices.
+    Autocomplete,
+    /// The interaction expired: Discord no longer accepts anything for it.
+    Expired,
+}
+
+impl ResponseState {
+    fn is_pending(self) -> bool {
+        self == Self::Pending
+    }
+}
+
+/// Why a [`Responder`] call failed.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum ResponseError {
+    /// The response is not possible for this interaction or in its state,
+    /// such as an update for a slash command.
+    InvalidResponse(&'static str),
+    /// A modal can only be the first response, and something was already
+    /// sent (possibly the automatic defer). Open the modal as the first
+    /// thing the handler does.
+    ModalTooLate {
+        /// How long after receipt the modal was requested.
+        elapsed: Duration,
+    },
+    /// The interaction expired: its first response came too late, or its
+    /// token is older than 15 minutes. Nothing can be shown to the user.
+    Expired,
+    /// The request failed.
+    Http(HttpError),
+    /// The client is shutting down.
+    Shutdown,
+}
+
+impl fmt::Display for ResponseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidResponse(why) => write!(f, "invalid interaction response: {why}"),
+            Self::ModalTooLate { elapsed } => write!(
+                f,
+                "a modal must be the first response, but the interaction was already \
+                 answered {elapsed:?} after it arrived; open the modal first"
+            ),
+            Self::Expired => f.write_str("the interaction expired; nothing can be sent for it"),
+            Self::Http(error) => write!(f, "sending the interaction response failed: {error}"),
+            Self::Shutdown => f.write_str("the client is shutting down"),
+        }
+    }
+}
+
+impl std::error::Error for ResponseError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Http(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+/// The identity of the interaction a [`Responder`] answers.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct InteractionTarget {
+    /// The interaction's ID.
+    pub id: InteractionId,
+    /// The ID of the application it belongs to.
+    pub application_id: ApplicationId,
+    /// The interaction token.
+    pub token: String,
+    /// Its kind.
+    pub kind: InteractionKind,
+    /// The message a component (or a modal opened from one) is on.
+    pub source_message: Option<MessageId>,
+    /// When it was received; its deadlines count from here.
+    pub received_at: Mono,
+}
+
+impl InteractionTarget {
+    /// A target with no source message.
+    pub fn new(
+        id: InteractionId,
+        application_id: ApplicationId,
+        token: impl Into<String>,
+        kind: InteractionKind,
+        received_at: Mono,
+    ) -> Self {
+        Self {
+            id,
+            application_id,
+            token: token.into(),
+            kind,
+            source_message: None,
+            received_at,
+        }
+    }
+
+    /// Sets the message the component, or the modal's component, is on.
+    #[must_use]
+    pub fn source_message(mut self, message: MessageId) -> Self {
+        self.source_message = Some(message);
+        self
+    }
+}
+
+/// Answers one interaction. Cloning gives another handle to the same
+/// responder.
+///
+/// Every call works out from the current state what to send, under one
+/// lock, so concurrent calls (a handler and the automatic defer) never send
+/// two initial responses: the second waits for the first and then goes the
+/// follow-up way. In short:
+///
+/// | State | [`reply`](Self::reply) | [`followup`](Self::followup) | [`update`](Self::update) |
+/// |---|---|---|---|
+/// | pending | initial message | initial message | updates the component's message |
+/// | deferred, placeholder not filled | fills the placeholder (same visibility) or deletes it and follows up | new message | error |
+/// | deferred update | new message | new message | edits the component's message |
+/// | answered | new message | new message | edits the component's message by ID |
+///
+/// The initial response runs in a task of its own, so it completes, and the
+/// state stays right, even if the handler that sent it is cancelled.
+/// Discord's "already acknowledged" error counts as success. An initial
+/// response whose outcome is unknown (a server error or a dropped
+/// connection) is sent once more if less than 2.8 s have passed since
+/// receipt; otherwise it is taken as sent.
+#[derive(Clone)]
+pub struct Responder {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    http: Http,
+    target: InteractionTarget,
+    clock: Arc<dyn Clock>,
+    tracker: TaskTracker,
+    state: Arc<Mutex<ResponseState>>,
+}
+
+impl fmt::Debug for Responder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Responder")
+            .field("id", &self.inner.target.id)
+            .field("kind", &self.inner.target.kind)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Responder {
+    /// A responder for `target`, sending with `http`. Initial responses run
+    /// in tasks of `tracker`.
+    pub fn new(
+        http: Http,
+        target: InteractionTarget,
+        clock: Arc<dyn Clock>,
+        tracker: TaskTracker,
+    ) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                http,
+                target,
+                clock,
+                tracker,
+                state: Arc::new(Mutex::new(ResponseState::Pending)),
+            }),
+        }
+    }
+
+    /// The current state. It may change right after this returns.
+    pub async fn state(&self) -> ResponseState {
+        *self.inner.state.lock().await
+    }
+
+    /// Answers with `reply` the way the state allows (see the
+    /// [type docs](Self)). Returns the message sent or edited, when Discord
+    /// returned it.
+    ///
+    /// # Errors
+    ///
+    /// [`ResponseError::InvalidResponse`] for an autocomplete interaction,
+    /// [`ResponseError::Expired`] when the interaction expired, and
+    /// [`ResponseError::Http`] when a request fails.
+    pub async fn reply(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
+        let mut state = self.lock().await?;
+        match *state {
+            ResponseState::Pending => self.send_message(state, reply).await,
+            ResponseState::Autocomplete => Err(ResponseError::InvalidResponse(
+                "an autocomplete interaction can only be answered with choices",
+            )),
+            ResponseState::Deferred {
+                ephemeral,
+                filled: false,
+            } => {
+                let http = &self.inner.http;
+                let (application, token) = self.credentials()?;
+                *state = ResponseState::Deferred {
+                    ephemeral,
+                    filled: true,
+                };
+                if reply.is_ephemeral() == ephemeral {
+                    let body = reply.into();
+                    let message = http
+                        .update_original_interaction_response(application, token, &body)
+                        .await
+                        .map_err(ResponseError::Http)?;
+                    return Ok(Some(message));
+                }
+                // The placeholder's visibility cannot change: remove it and
+                // send the reply as a new message with its own visibility.
+                http.delete_original_interaction_response(application, token)
+                    .await
+                    .map_err(ResponseError::Http)?;
+                self.send_followup(reply).await.map(Some)
+            }
+            _ => self.send_followup(reply).await.map(Some),
+        }
+    }
+
+    /// Sends `reply` as a new message; as the initial response if nothing
+    /// was sent yet.
+    ///
+    /// Right after a defer, Discord uses the first followup to fill in the
+    /// placeholder, which keeps the defer's visibility.
+    ///
+    /// # Errors
+    ///
+    /// As for [`reply`](Self::reply).
+    pub async fn followup(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
+        let mut state = self.lock().await?;
+        match *state {
+            ResponseState::Pending => self.send_message(state, reply).await,
+            ResponseState::Autocomplete => Err(ResponseError::InvalidResponse(
+                "an autocomplete interaction can only be answered with choices",
+            )),
+            ResponseState::Deferred { ephemeral, .. } => {
+                *state = ResponseState::Deferred {
+                    ephemeral,
+                    filled: true,
+                };
+                self.send_followup(reply).await.map(Some)
+            }
+            _ => self.send_followup(reply).await.map(Some),
+        }
+    }
+
+    /// Changes the message the component is on (or, for a submitted modal,
+    /// the message of the component that opened it).
+    ///
+    /// # Errors
+    ///
+    /// [`ResponseError::InvalidResponse`] for an interaction without a
+    /// source message or after a deferred message response; otherwise as
+    /// for [`reply`](Self::reply).
+    pub async fn update(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
+        let Some(source) = self.inner.target.source_message else {
+            return Err(ResponseError::InvalidResponse(
+                "only a component, or a modal opened from one, has a message to update",
+            ));
+        };
+        let mut state = self.lock().await?;
+        match *state {
+            ResponseState::Pending => {
+                let data = reply.into();
+                let body = UpdateMessageInteractionCallbackRequest::new(
+                    InteractionCallbackType::UpdateMessage,
+                )
+                .data(data);
+                self.send_initial(state, body.into(), ResponseState::Updated, true)
+                    .await
+            }
+            ResponseState::Deferred { .. } => Err(ResponseError::InvalidResponse(
+                "after a deferred message response the source message cannot be updated",
+            )),
+            ResponseState::DeferredUpdate | ResponseState::Updated => {
+                let (application, token) = self.credentials()?;
+                *state = ResponseState::Updated;
+                let message = self
+                    .inner
+                    .http
+                    .update_original_interaction_response(application, token, &reply.into())
+                    .await
+                    .map_err(ResponseError::Http)?;
+                Ok(Some(message))
+            }
+            _ => {
+                // `@original` is now the response; edit the source by ID.
+                let (application, token) = self.credentials()?;
+                let message = self
+                    .inner
+                    .http
+                    .update_followup_message(application, token, source, &reply.into())
+                    .await
+                    .map_err(ResponseError::Http)?;
+                Ok(Some(message))
+            }
+        }
+    }
+
+    /// Defers with a "thinking…" placeholder, ephemeral if `ephemeral`. Does
+    /// nothing if something was sent already.
+    ///
+    /// # Errors
+    ///
+    /// [`ResponseError::InvalidResponse`] for an autocomplete interaction;
+    /// otherwise as for [`reply`](Self::reply).
+    pub async fn defer(&self, ephemeral: bool) -> Result<(), ResponseError> {
+        let state = self.lock().await?;
+        if !state.is_pending() {
+            return Ok(());
+        }
+        self.defer_message(state, ephemeral).await
+    }
+
+    /// Defers without a placeholder, keeping the component's message
+    /// updatable. Does nothing if something was sent already.
+    ///
+    /// # Errors
+    ///
+    /// [`ResponseError::InvalidResponse`] for an interaction without a
+    /// source message; otherwise as for [`reply`](Self::reply).
+    pub async fn defer_update(&self) -> Result<(), ResponseError> {
+        if self.inner.target.source_message.is_none() {
+            return Err(ResponseError::InvalidResponse(
+                "only a component, or a modal opened from one, can defer an update",
+            ));
+        }
+        let state = self.lock().await?;
+        if !state.is_pending() {
+            return Ok(());
+        }
+        let body = CreateMessageInteractionCallbackRequest::new(
+            InteractionCallbackType::DeferredUpdateMessage,
+        );
+        self.send_initial(state, body.into(), ResponseState::DeferredUpdate, false)
+            .await
+            .map(drop)
+    }
+
+    /// Answers with a modal.
+    ///
+    /// # Errors
+    ///
+    /// [`ResponseError::ModalTooLate`] if something was sent already,
+    /// [`ResponseError::InvalidResponse`] for a submitted modal or an
+    /// autocomplete interaction; otherwise as for [`reply`](Self::reply).
+    pub async fn modal(&self, modal: ModalInteractionCallbackRequest) -> Result<(), ResponseError> {
+        if matches!(
+            self.inner.target.kind,
+            InteractionKind::ModalSubmit | InteractionKind::Autocomplete
+        ) {
+            return Err(ResponseError::InvalidResponse(
+                "a submitted modal or an autocomplete request cannot open a modal",
+            ));
+        }
+        let state = self.lock().await?;
+        if !state.is_pending() {
+            let elapsed = self
+                .inner
+                .clock
+                .mono()
+                .saturating_duration_since(self.inner.target.received_at);
+            return Err(ResponseError::ModalTooLate { elapsed });
+        }
+        self.send_initial(state, modal.into(), ResponseState::Modal, false)
+            .await
+            .map(drop)
+    }
+
+    /// Answers an autocomplete request with `choices`.
+    ///
+    /// # Errors
+    ///
+    /// [`ResponseError::InvalidResponse`] for other interactions or a second
+    /// answer; otherwise as for [`reply`](Self::reply).
+    pub async fn autocomplete(
+        &self,
+        choices: ApplicationCommandAutocompleteCallbackRequest,
+    ) -> Result<(), ResponseError> {
+        if self.inner.target.kind != InteractionKind::Autocomplete {
+            return Err(ResponseError::InvalidResponse(
+                "only an autocomplete request takes choices",
+            ));
+        }
+        let state = self.lock().await?;
+        if !state.is_pending() {
+            return Err(ResponseError::InvalidResponse(
+                "the choices were sent already",
+            ));
+        }
+        self.send_initial(state, choices.into(), ResponseState::Autocomplete, false)
+            .await
+            .map(drop)
+    }
+
+    /// Defers the interaction in the way its kind calls for, if nothing was
+    /// sent yet: a component (or a modal opened from one) without a
+    /// placeholder, anything else with one, ephemeral if `ephemeral`.
+    /// Autocomplete requests cannot be deferred. Returns whether it
+    /// deferred.
+    ///
+    /// # Errors
+    ///
+    /// As for [`reply`](Self::reply).
+    pub async fn auto_defer(&self, ephemeral: bool) -> Result<bool, ResponseError> {
+        if self.inner.target.kind == InteractionKind::Autocomplete {
+            return Ok(false);
+        }
+        let state = self.lock().await?;
+        if !state.is_pending() {
+            return Ok(false);
+        }
+        if self.inner.target.source_message.is_some() {
+            drop(state);
+            self.defer_update().await?;
+        } else {
+            self.defer_message(state, ephemeral).await?;
+        }
+        Ok(true)
+    }
+
+    /// Starts a task that calls [`auto_defer`](Self::auto_defer) when
+    /// [`AUTO_DEFER_AFTER`] has passed since receipt.
+    pub fn arm_auto_defer(&self, ephemeral: bool) {
+        let responder = self.clone();
+        let deadline = self
+            .inner
+            .target
+            .received_at
+            .saturating_add(AUTO_DEFER_AFTER);
+        let cancel = self.inner.tracker.cancellation().clone();
+        drop(self.inner.tracker.spawn(async move {
+            let sleep = responder.inner.clock.sleep_until(deadline);
+            if cancel.run_until_cancelled(sleep).await.is_some() {
+                // A failure here shows up again on the handler's next call.
+                let _ = responder.auto_defer(ephemeral).await;
+            }
+        }));
+    }
+
+    /// Locks the state, failing if the interaction expired.
+    async fn lock(&self) -> Result<OwnedMutexGuard<ResponseState>, ResponseError> {
+        let state = Arc::clone(&self.inner.state).lock_owned().await;
+        if *state == ResponseState::Expired {
+            return Err(ResponseError::Expired);
+        }
+        Ok(state)
+    }
+
+    /// The application and token for a request after the initial response,
+    /// failing once the token is too old.
+    fn credentials(&self) -> Result<(ApplicationId, &str), ResponseError> {
+        let target = &self.inner.target;
+        let age = self
+            .inner
+            .clock
+            .mono()
+            .saturating_duration_since(target.received_at);
+        if age >= TOKEN_LIFETIME {
+            return Err(ResponseError::Expired);
+        }
+        Ok((target.application_id, &target.token))
+    }
+
+    async fn send_followup(&self, reply: Reply) -> Result<Message, ResponseError> {
+        let (application, token) = self.credentials()?;
+        self.inner
+            .http
+            .create_followup_message(application, token, &reply.into())
+            .await
+            .map_err(ResponseError::Http)
+    }
+
+    async fn send_message(
+        &self,
+        state: OwnedMutexGuard<ResponseState>,
+        reply: Reply,
+    ) -> Result<Option<Message>, ResponseError> {
+        let ephemeral = reply.is_ephemeral();
+        let data: IncomingWebhookInteractionRequest = reply.into();
+        let body = CreateMessageInteractionCallbackRequest::new(
+            InteractionCallbackType::ChannelMessageWithSource,
+        )
+        .data(data);
+        self.send_initial(
+            state,
+            body.into(),
+            ResponseState::Replied { ephemeral },
+            true,
+        )
+        .await
+    }
+
+    async fn defer_message(
+        &self,
+        state: OwnedMutexGuard<ResponseState>,
+        ephemeral: bool,
+    ) -> Result<(), ResponseError> {
+        let mut body = CreateMessageInteractionCallbackRequest::new(
+            InteractionCallbackType::DeferredChannelMessageWithSource,
+        );
+        if ephemeral {
+            body = body.data(IncomingWebhookInteractionRequest::new().flags(EPHEMERAL));
+        }
+        let next = ResponseState::Deferred {
+            ephemeral,
+            filled: false,
+        };
+        self.send_initial(state, body.into(), next, false)
+            .await
+            .map(drop)
+    }
+
+    /// Sends the initial response `body` in a task of its own, holding the
+    /// state lock until it completes; on success the state becomes `next`.
+    async fn send_initial(
+        &self,
+        mut state: OwnedMutexGuard<ResponseState>,
+        body: InteractionResponse,
+        next: ResponseState,
+        want_message: bool,
+    ) -> Result<Option<Message>, ResponseError> {
+        let inner = Arc::clone(&self.inner);
+        let (sender, receiver) = oneshot::channel();
+        drop(self.inner.tracker.spawn(async move {
+            let result = inner.callback(&body, want_message).await;
+            match &result {
+                Ok(_) => *state = next,
+                Err(ResponseError::Expired) => *state = ResponseState::Expired,
+                Err(_) => {}
+            }
+            drop(state);
+            let _ = sender.send(result);
+        }));
+        receiver.await.unwrap_or(Err(ResponseError::Shutdown))
+    }
+}
+
+impl Inner {
+    /// Posts the initial response, once more if its outcome is unknown and
+    /// there is time.
+    async fn callback(
+        &self,
+        body: &InteractionResponse,
+        want_message: bool,
+    ) -> Result<Option<Message>, ResponseError> {
+        let (id, token) = (self.target.id, self.target.token.as_str());
+        let mut retried = false;
+        loop {
+            let result = if want_message {
+                self.http
+                    .create_interaction_response_with_callback(id, token, body)
+                    .await
+                    .map(|callback| match callback.resource {
+                        Some(InteractionCallbackResource::ChannelMessageWithSource(created)) => {
+                            Some(created.message)
+                        }
+                        Some(InteractionCallbackResource::UpdateMessage(updated)) => {
+                            Some(updated.message)
+                        }
+                        _ => None,
+                    })
+            } else {
+                self.http
+                    .create_interaction_response(id, token, body)
+                    .await
+                    .map(|()| None)
+            };
+            let error = match result {
+                Ok(message) => return Ok(message),
+                Err(error) => error,
+            };
+            match error.code() {
+                Some(ALREADY_ACKNOWLEDGED) => return Ok(None),
+                Some(UNKNOWN_INTERACTION) => return Err(ResponseError::Expired),
+                _ => {}
+            }
+            if !is_ambiguous(&error) {
+                return Err(ResponseError::Http(error));
+            }
+            let age = self
+                .clock
+                .mono()
+                .saturating_duration_since(self.target.received_at);
+            if retried || age > RETRY_BUDGET {
+                // Too late to know: assume it arrived, so later answers go
+                // the follow-up way.
+                return Ok(None);
+            }
+            retried = true;
+        }
+    }
+}
+
+/// Whether the request may have reached Discord although it failed.
+fn is_ambiguous(error: &HttpError) -> bool {
+    match error {
+        HttpError::Transport { .. } => true,
+        HttpError::Status { status, .. } => *status >= 500,
+        _ => false,
+    }
+}

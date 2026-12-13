@@ -18,7 +18,12 @@ use {rda_gateway as _, tokio as _};
 pub mod executor;
 #[cfg(feature = "cache")]
 pub mod helpers;
-#[cfg(not(feature = "cache"))]
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub mod interaction;
+#[cfg(not(any(
+    feature = "cache",
+    all(feature = "gateway", not(target_arch = "wasm32"))
+)))]
 use rda_http as _;
 #[cfg(not(any(
     feature = "cache",
