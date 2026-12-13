@@ -781,6 +781,63 @@ impl Client {
         let (http, _http_task) = Http::builder(inner.token.clone())
             .build(&runtime, Arc::clone(&inner.clock))
             .map_err(|error| Error::from(error).context("building the HTTP client"))?;
+        self.run_on(http, tracker, signal).await
+    }
+
+    /// [`run_until`](Self::run_until) over a REST client you built, instead
+    /// of one the client builds with the default settings.
+    ///
+    /// Use it to send the client's own requests (the startup reads, the
+    /// command sync, interaction responses and the REST calls of handlers)
+    /// through a custom [`Transport`](rda_http::transport::Transport), a
+    /// REST proxy ([`base_url`](rda_http::client::HttpBuilder::base_url)),
+    /// a recording or mock transport, or with other
+    /// [`HttpBuilder`](rda_http::client::HttpBuilder) settings. Build `http`
+    /// with the same bot token as the client: the shards identify with the
+    /// client's token, so another token would answer for a different bot.
+    ///
+    /// The client stops when `signal` completes, on
+    /// [`shutdown`](Self::shutdown), or when a shard stops for good. It
+    /// does not own `http`: the rate limiter task returned by
+    /// [`HttpBuilder::build`](rda_http::client::HttpBuilder::build) keeps
+    /// running on your runtime until every clone of `http` is dropped.
+    ///
+    /// ```no_run
+    /// use std::sync::Arc;
+    ///
+    /// use rda::client::Client;
+    /// use rda_http::client::Http;
+    /// use rda_model::secret::Token;
+    /// use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
+    ///
+    /// # async fn run() -> rda::Result {
+    /// let token = Token::new("token").unwrap();
+    /// let runtime = TokioRuntime::new(TaskTracker::new());
+    /// let (http, _limiter) = Http::builder(token.clone())
+    ///     .base_url("http://localhost:3000/api/v10")
+    ///     .build(&runtime, Arc::new(RealClock::new()))
+    ///     .expect("a valid HTTP setup");
+    /// let client = Client::builder(token).build().expect("a valid setup");
+    /// client.run_with_http(http, std::future::pending()).await
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As for [`run`](Self::run).
+    pub async fn run_with_http(&self, http: Http, signal: impl Future<Output = ()>) -> Result {
+        self.run_on(http, TaskTracker::new(), signal).await
+    }
+
+    /// The body of [`run_until`](Self::run_until) and
+    /// [`run_with_http`](Self::run_with_http): serves with the parse pool.
+    async fn run_on(
+        &self,
+        http: Http,
+        tracker: TaskTracker,
+        signal: impl Future<Output = ()>,
+    ) -> Result {
+        let inner = &self.inner;
         // Large payloads (the GUILD_CREATE of a big guild) are parsed on a
         // few threads, so a shard's heartbeats and small events are not held
         // up. Without threads, frames are parsed on the shard tasks.
@@ -794,7 +851,10 @@ impl Client {
         result
     }
 
-    /// Runs with a given HTTP client (tests pass one on a mock transport).
+    /// Runs with a given HTTP client and task tracker, without the parse
+    /// pool (frames are parsed on the processing tasks), for tests that
+    /// need to own the tracker. Public code uses
+    /// [`run_with_http`](Self::run_with_http).
     #[doc(hidden)]
     pub async fn serve(
         &self,

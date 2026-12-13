@@ -11,7 +11,6 @@ use rda_http::client::Http;
 use rda_model::gateway::Intents;
 use rda_model::id::{GuildId, MessageId};
 use rda_model::secret::Token;
-use rda_rt::tokio::TaskTracker;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
@@ -86,13 +85,13 @@ impl Session {
         let guilds = client.events::<GuildCreate>();
         let messages = client.events::<MessageCreate>();
         let (stop, stopped) = oneshot::channel::<()>();
-        // `serve` takes the HTTP client, so the client's own requests go
-        // through the recorder too.
+        // The client runs over the recording HTTP client, so its own
+        // requests go through the recorder too.
         let running = tokio::spawn({
             let client = client.clone();
             async move {
                 client
-                    .serve(http, TaskTracker::new(), async {
+                    .run_with_http(http, async {
                         let _ = stopped.await;
                     })
                     .await

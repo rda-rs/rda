@@ -1204,6 +1204,34 @@ async fn a_client_without_commands_leaves_registered_ones_alone_unless_told() {
     }
 }
 
+#[tokio::test]
+async fn run_with_http_sends_the_clients_requests_through_the_given_client() {
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Get,
+        "/applications/@me",
+        MockResponse::json(200, APPLICATION),
+    );
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .build()
+        .unwrap();
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("test.token").unwrap())
+        .transport(discord.transport())
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    // Startup stops at the gateway URL, which is not mocked.
+    let result = timeout(LIMIT, client.run_with_http(http, std::future::pending()))
+        .await
+        .unwrap();
+    assert!(result.is_err());
+    assert_eq!(discord.calls_to(Method::Get, "/applications/@me").len(), 1);
+    assert!(client.capabilities().is_some());
+}
+
 #[test]
 fn listening_adds_the_intents_of_an_event_without_a_handler() {
     use rda::event::GuildMemberAdd;
