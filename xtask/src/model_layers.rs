@@ -34,6 +34,7 @@ pub(crate) enum Layer {
 pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
     ("de", Layer::Core),
     ("fill", Layer::Core),
+    ("format", Layer::Core),
     ("id", Layer::Core),
     ("image_hash", Layer::Core),
     ("json", Layer::Core),

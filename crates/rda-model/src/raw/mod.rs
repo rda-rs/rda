@@ -131,7 +131,7 @@ impl RawValue {
     }
 
     /// Converts the value into a model type, such as a
-    /// [`User`](crate::user::User) read from an interaction's resolved data.
+    /// user read from an interaction's resolved data.
     ///
     /// # Errors
     ///
