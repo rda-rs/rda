@@ -82,7 +82,7 @@ impl Ui {
     pub fn buttons<'a>(&mut self, buttons: impl IntoIterator<Item = (&'a str, &'a str)>) {
         let row: Vec<Component> = buttons
             .into_iter()
-            .map(|(label, action)| Button::primary(self.custom_id(action), label).into())
+            .map(|(label, action)| Button::primary(label, self.custom_id(action)).into())
             .collect();
         self.component(Component::ActionRow(row));
     }

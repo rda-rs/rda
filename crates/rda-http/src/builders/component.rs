@@ -237,7 +237,7 @@ pub struct Button {
 }
 
 impl Button {
-    fn with_id(style: ButtonStyleType, custom_id: impl Into<Str>, label: impl Into<Str>) -> Self {
+    fn with_id(style: ButtonStyleType, label: impl Into<Str>, custom_id: impl Into<Str>) -> Self {
         Self {
             style,
             label: Some(label.into()),
@@ -248,28 +248,29 @@ impl Button {
         }
     }
 
-    /// A blurple button.
-    pub fn primary(custom_id: impl Into<Str>, label: impl Into<Str>) -> Self {
-        Self::with_id(ButtonStyleType::Primary, custom_id, label)
+    /// A blurple button labelled `label` that sends `custom_id` when clicked.
+    pub fn primary(label: impl Into<Str>, custom_id: impl Into<Str>) -> Self {
+        Self::with_id(ButtonStyleType::Primary, label, custom_id)
     }
 
-    /// A grey button.
-    pub fn secondary(custom_id: impl Into<Str>, label: impl Into<Str>) -> Self {
-        Self::with_id(ButtonStyleType::Secondary, custom_id, label)
+    /// A grey button labelled `label` that sends `custom_id` when clicked.
+    pub fn secondary(label: impl Into<Str>, custom_id: impl Into<Str>) -> Self {
+        Self::with_id(ButtonStyleType::Secondary, label, custom_id)
     }
 
-    /// A green button.
-    pub fn success(custom_id: impl Into<Str>, label: impl Into<Str>) -> Self {
-        Self::with_id(ButtonStyleType::Success, custom_id, label)
+    /// A green button labelled `label` that sends `custom_id` when clicked.
+    pub fn success(label: impl Into<Str>, custom_id: impl Into<Str>) -> Self {
+        Self::with_id(ButtonStyleType::Success, label, custom_id)
     }
 
-    /// A red button.
-    pub fn danger(custom_id: impl Into<Str>, label: impl Into<Str>) -> Self {
-        Self::with_id(ButtonStyleType::Danger, custom_id, label)
+    /// A red button labelled `label` that sends `custom_id` when clicked.
+    pub fn danger(label: impl Into<Str>, custom_id: impl Into<Str>) -> Self {
+        Self::with_id(ButtonStyleType::Danger, label, custom_id)
     }
 
-    /// A grey button that opens `url`; it sends no interaction.
-    pub fn link(url: impl Into<Str>, label: impl Into<Str>) -> Self {
+    /// A grey button labelled `label` that opens `url`; it sends no
+    /// interaction.
+    pub fn link(label: impl Into<Str>, url: impl Into<Str>) -> Self {
         Self {
             style: ButtonStyleType::Link,
             label: Some(label.into()),
@@ -691,8 +692,8 @@ mod tests {
     #[test]
     fn components_serialize_with_their_types() {
         let row = Component::row([
-            Button::primary("a", "A"),
-            Button::link("https://x.y", "Docs"),
+            Button::primary("A", "a"),
+            Button::link("Docs", "https://x.y"),
         ]);
         assert_eq!(
             json(&row),
@@ -716,14 +717,14 @@ mod tests {
     #[test]
     fn validation_catches_rules_before_sending() {
         let duplicate = [Component::row([
-            Button::primary("x", "1"),
-            Button::primary("x", "2"),
+            Button::primary("1", "x"),
+            Button::primary("2", "x"),
         ])];
         let error = validate(&duplicate).unwrap_err();
         assert_eq!(error.duplicate.as_deref(), Some("x"));
         assert_eq!(error.path, "components[0].components[1]");
 
-        let six = Component::row((0..6).map(|i| Button::primary(format!("b{i}"), "b")));
+        let six = Component::row((0..6).map(|i| Button::primary("b", format!("b{i}"))));
         assert_eq!(
             validate(&[six]).unwrap_err().what,
             "buttons in an action row"

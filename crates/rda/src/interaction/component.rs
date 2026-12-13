@@ -17,7 +17,7 @@
 //!     Ok(())
 //! }
 //!
-//! let yes = Button::primary(vote::id(7, 1), "Yes");
+//! let yes = Button::primary("Yes", vote::id(7, 1));
 //! # let _ = yes;
 //! # fn routes(router: rda::interaction::router::Router) -> rda::interaction::router::Router {
 //! router.register_component(vote)

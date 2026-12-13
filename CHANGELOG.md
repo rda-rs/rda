@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-http`: **breaking:** `Button::primary/secondary/success/danger`
+  now take the label first and the custom ID second
+  (`Button::primary("Yes", vote::id(7, 1))`), and `Button::link` takes
+  the label first and the URL second, so a button reads the way it
+  looks.
+
 - `rda`: `#[rda::component("vote:{poll}:{choice}")]` makes an `async fn` a
   component handler routed by its custom ID, also after a restart. The
   placeholders are parsed into the parameters of the same name; other
