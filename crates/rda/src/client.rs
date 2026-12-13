@@ -457,6 +457,7 @@ impl ClientBuilder {
                     self.on_event_error,
                     self.include_own_messages,
                     router.middleware_chain(),
+                    router.middleware_chain(),
                 )),
                 router: Arc::new(router),
                 intents: self.intents | self.listened | self.events.intents(),
@@ -868,6 +869,7 @@ impl Client {
             Some(Arc::new(crate::event::WaitingDispatch {
                 waiters: inner.router.states().get()?,
                 http: http.clone(),
+                outgoing: inner.router.middleware_chain(),
                 executor: Arc::new(Executor::new(
                     inner.events.with_http(http.clone()),
                     Arc::clone(&inner.clock),
