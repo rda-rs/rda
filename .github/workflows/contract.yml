@@ -1,0 +1,67 @@
+name: Contract
+
+# Runs the contract bot against the live Discord API from the test guild and
+# uploads its report. Inert until the maintainer sets the repository variable
+# RDA_CONTRACT_ENABLED to `true` and adds the secrets RDA_CONTRACT_TOKEN,
+# RDA_CONTRACT_GUILD and RDA_CONTRACT_CHANNEL (see tools/contract-bot/README.md).
+
+on:
+  schedule:
+    # Nightly, at an off-peak minute.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run at a time: walks share the test channel and guild commands.
+  group: contract
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  contract:
+    name: Contract bot
+    if: vars.RDA_CONTRACT_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check the test setup
+        env:
+          RDA_CONTRACT_TOKEN: ${{ secrets.RDA_CONTRACT_TOKEN }}
+          RDA_CONTRACT_GUILD: ${{ secrets.RDA_CONTRACT_GUILD }}
+          RDA_CONTRACT_CHANNEL: ${{ secrets.RDA_CONTRACT_CHANNEL }}
+        run: |
+          missing=""
+          for name in RDA_CONTRACT_TOKEN RDA_CONTRACT_GUILD RDA_CONTRACT_CHANNEL; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::RDA_CONTRACT_ENABLED is true but these secrets are missing:$missing"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build
+        run: cargo +stable build -p rda-contract-bot --features retain-unknown
+      - name: Walk the checks
+        env:
+          RDA_CONTRACT_TOKEN: ${{ secrets.RDA_CONTRACT_TOKEN }}
+          RDA_CONTRACT_GUILD: ${{ secrets.RDA_CONTRACT_GUILD }}
+          RDA_CONTRACT_CHANNEL: ${{ secrets.RDA_CONTRACT_CHANNEL }}
+        run: cargo +stable run -p rda-contract-bot --features retain-unknown -- run-once --out contract-report
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: contract-report
+          path: contract-report/report.*
+          if-no-files-found: warn
+          retention-days: 30
