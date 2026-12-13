@@ -162,6 +162,9 @@ pub struct ClientBuilder {
     clock: Arc<dyn Clock>,
     router: Router,
     intents: Intents,
+    /// Intents added by `listen`, kept apart so `intents(..)` does not
+    /// drop them.
+    listened: Intents,
     dev_guild: Option<GuildId>,
     allow_mass_delete: bool,
     components: Vec<&'static str>,
@@ -289,6 +292,30 @@ impl ClientBuilder {
     /// see [`Router::on_error`].
     pub fn on_error(mut self, handler: impl ErrorHandler) -> Self {
         self.router = self.router.on_error(handler);
+        self
+    }
+
+    /// Adds the intents needed to receive `E` without a handler, for an
+    /// [`events`](Client::events) stream or waits on `E`. A handler
+    /// registered with [`on`](Self::on) adds its intents by itself; a
+    /// stream opened on the built client cannot, because the intents are
+    /// fixed when the client connects.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// # async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    /// let client = Client::builder(Token::from_env()?)
+    ///     .listen::<GuildMemberAdd>()
+    ///     .build()?;
+    /// let mut joins = client.events::<GuildMemberAdd>();
+    /// # let _ = joins;
+    /// # Ok(()) }
+    /// ```
+    pub fn listen<E: Event>(mut self) -> Self {
+        self.listened |= crate::event::intents_of::<E>();
         self
     }
 
@@ -424,7 +451,7 @@ impl ClientBuilder {
                     router.middleware_chain(),
                 )),
                 router: Arc::new(router),
-                intents: self.intents | self.events.intents(),
+                intents: self.intents | self.listened | self.events.intents(),
                 dev_guild: self.dev_guild.or_else(dev_guild_from_env),
                 allow_mass_delete: self.allow_mass_delete,
                 health,
@@ -550,6 +577,7 @@ impl Client {
             router: Router::new(Arc::clone(&clock)),
             clock,
             intents: Intents::GUILDS,
+            listened: Intents::empty(),
             dev_guild: None,
             allow_mass_delete: false,
             components: Vec::new(),
@@ -566,6 +594,10 @@ impl Client {
     /// A stream of the events of type `E`, for a loop instead of a
     /// handler; see [`EventStream`](crate::event::EventStream). Open it
     /// before or while the client runs; it ends when the client stops.
+    ///
+    /// The stream does not add intents: call
+    /// [`ClientBuilder::listen`] for `E` (or register a handler for it),
+    /// or Discord may never send the events.
     pub fn events<E: crate::event::Event + Sync>(&self) -> crate::event::EventStream<E> {
         self.inner.events.subscribe()
     }

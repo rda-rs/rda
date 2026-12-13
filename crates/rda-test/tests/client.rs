@@ -1122,3 +1122,20 @@ async fn removing_most_commands_needs_the_mass_delete_opt_in() {
         assert_eq!(overwritten, usize::from(allow), "allow = {allow}");
     }
 }
+
+#[test]
+fn listening_adds_the_intents_of_an_event_without_a_handler() {
+    use rda::event::GuildMemberAdd;
+    use rda_model::gateway::Intents;
+
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .listen::<GuildMemberAdd>()
+        .intents(Intents::GUILDS)
+        .build()
+        .unwrap();
+    assert!(client.intents().contains(Intents::GUILD_MEMBERS));
+    let plain = Client::builder(Token::new("test.token").unwrap())
+        .build()
+        .unwrap();
+    assert!(!plain.intents().contains(Intents::GUILD_MEMBERS));
+}

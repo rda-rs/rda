@@ -150,12 +150,14 @@ as they arrive.
 ## Event streams
 
 For a loop instead of a handler, build the client first and open a stream
-of one event type. A stream does not add intents, so ask for the ones its
-event needs:
+of one event type. A stream does not add intents by itself: `listen`
+adds the ones its event needs (privileged ones such as `MESSAGE_CONTENT`
+still need asking for):
 
 ```rust
 let client = Client::builder(Token::from_env()?)
-    .intents(Intents::GUILDS | Intents::GUILD_MESSAGES | Intents::MESSAGE_CONTENT)
+    .listen::<MessageCreate>()
+    .intents(Intents::MESSAGE_CONTENT)
     .build()?;
 let mut messages = client.events::<MessageCreate>();
 tokio::spawn(async move {

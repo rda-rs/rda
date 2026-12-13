@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ClientBuilder::listen::<E>()` adds the intents an event needs when it
+  is read through `client.events::<E>()` or waits instead of a handler.
+
 - `ClientBuilder::allow_command_mass_delete()` lets the startup sync
   remove most commands on purpose; debug builds read the dev guild from
   `RDA_DEV_GUILD` when `dev_guild` is not set; `Http::clear_commands`
