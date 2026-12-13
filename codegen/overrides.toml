@@ -9,6 +9,12 @@
 # handled the same way by twilight-model's ForumTag).
 zero_is_none = ["ForumTagResponse.emoji_id"]
 
+# Fields the spec marks required and non-null that Discord sometimes sends as
+# null; they become `Option` so one such object does not fail its whole list.
+# Audit log entries with a null action type are seen in the wild (discord.py
+# skips them in Guild.audit_logs).
+nullable = ["AuditLogEntryResponse.action_type"]
+
 # Frequently received types where a missing required field falls back to its
 # default (empty string, 0, false, empty list) instead of failing the whole
 # object; fields without a default (IDs, enums, objects) stay required.

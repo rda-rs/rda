@@ -36,6 +36,10 @@ pub struct Overrides {
     /// Optional ID fields where Discord sends `"0"` for none (`Schema.field`).
     #[serde(default)]
     pub zero_is_none: Vec<String>,
+    /// Fields the spec calls required and non-null that Discord sometimes
+    /// sends as `null`; they become `Option` (`Schema.field`).
+    #[serde(default)]
+    pub nullable: Vec<String>,
     /// Schemas where a missing required field falls back to its default
     /// instead of failing the object (frequently received types).
     #[serde(default)]

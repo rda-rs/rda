@@ -151,7 +151,9 @@ impl AuditLog {
     }
 
     /// The next entry, fetching the next page when the current one is
-    /// used up; `None` at the end.
+    /// used up; `None` at the end. Entries without an action type, which
+    /// Discord sometimes sends, are skipped; [`next_page`](Self::next_page)
+    /// keeps them.
     ///
     /// # Errors
     ///
@@ -163,7 +165,22 @@ impl AuditLog {
                 return Some(Ok(entry));
             }
             match self.fetch().await {
-                Ok(Some(page)) => self.buffer.extend(page.audit_log_entries),
+                Ok(Some(page)) => {
+                    // Discord sometimes sends an entry without an action
+                    // type; it says nothing usable, so `next` skips it
+                    // (pages keep it).
+                    let (typed, untyped): (Vec<_>, Vec<_>) = page
+                        .audit_log_entries
+                        .into_iter()
+                        .partition(|entry| entry.action_type.is_some());
+                    if !untyped.is_empty() {
+                        tracing::debug!(
+                            skipped = untyped.len(),
+                            "audit log: skipped entries without an action type"
+                        );
+                    }
+                    self.buffer.extend(typed);
+                }
                 Ok(None) => return None,
                 Err(error) => return Some(Err(error)),
             }

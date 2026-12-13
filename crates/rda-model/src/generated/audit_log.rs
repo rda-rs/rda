@@ -515,7 +515,7 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogActionType {
 #[non_exhaustive]
 pub struct AuditLogEntry {
     /// The `action_type` field.
-    pub action_type: crate::audit_log::AuditLogActionType,
+    pub action_type: Option<crate::audit_log::AuditLogActionType>,
     /// The `changes` field.
     pub changes: Option<Vec<crate::audit_log::AuditLogObjectChange>>,
     /// The `id` field.
@@ -541,7 +541,9 @@ impl serde_core::Serialize for AuditLogEntry {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        state.serialize_entry("action_type", &self.action_type)?;
+        if let Some(value) = &self.action_type {
+            state.serialize_entry("action_type", value)?;
+        }
         if let Some(value) = &self.changes {
             state.serialize_entry("changes", value)?;
         }
@@ -610,7 +612,12 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogEntry {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(map.next_value()?),
+                        0u16 => {
+                            field_0 = map
+                                .next_value::<
+                                    Option<crate::audit_log::AuditLogActionType>,
+                                >()?;
+                        }
                         1u16 => {
                             field_1 = map
                                 .next_value::<
@@ -643,10 +650,7 @@ impl<'de> serde_core::Deserialize<'de> for AuditLogEntry {
                     }
                 }
                 Ok(AuditLogEntry {
-                    action_type: field_0
-                        .ok_or_else(|| serde_core::de::Error::missing_field(
-                            "action_type",
-                        ))?,
+                    action_type: field_0,
                     changes: field_1,
                     id: field_2
                         .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,

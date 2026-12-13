@@ -439,7 +439,7 @@ async fn the_audit_log_pages_newest_first_and_stops_on_a_short_page() {
     let mut seen = Vec::new();
     while let Some(entry) = log.next().await {
         let entry = entry.unwrap();
-        assert_eq!(entry.action_type, AuditLogActionType::MemberBanAdd);
+        assert_eq!(entry.action_type, Some(AuditLogActionType::MemberBanAdd));
         seen.push(entry.id.get());
     }
     assert_eq!(seen, [50, 40, 30, 20]);
@@ -596,4 +596,29 @@ async fn mass_prunes_and_bans_need_confirmation() {
     guild.bulk_ban(&http, users(1..=3)).await.unwrap();
     assert_eq!(discord.calls_to(Method::Post, PRUNE).len(), 1);
     assert_eq!(discord.calls_to(Method::Post, BULK_BAN).len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn audit_log_entries_without_an_action_type_are_skipped() {
+    let discord = MockDiscord::new();
+    let page = audit_page(&[50, 40]).replacen(r#""action_type": 22"#, r#""action_type": null"#, 1);
+    discord.respond(
+        Method::Get,
+        AUDIT_LOG,
+        MockResponse::json(200, page.clone()),
+    );
+    discord.respond(Method::Get, AUDIT_LOG, MockResponse::json(200, page));
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+
+    let mut log = guild.audit_log(&http);
+    let mut seen = Vec::new();
+    while let Some(entry) = log.next().await {
+        seen.push(entry.unwrap().id.get());
+    }
+    assert_eq!(seen, [40], "the untyped entry 50 is skipped, not an error");
+
+    let whole = guild.audit_log(&http).next_page().await.unwrap().unwrap();
+    assert_eq!(whole.audit_log_entries.len(), 2, "pages keep it");
+    assert_eq!(whole.audit_log_entries[0].action_type, None);
 }

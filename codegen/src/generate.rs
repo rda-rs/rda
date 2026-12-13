@@ -455,6 +455,17 @@ fn check_entries(
             return Err(format!("[tolerant] `{schema}` is not a generated schema"));
         }
     }
+    for entry in &overrides.nullable {
+        let found = entry.split_once('.').is_some_and(|(schema, field)| {
+            matches!(spec.schemas.get(schema), Some(Schema::Object { properties, .. })
+                if properties.iter().any(|(name, _)| name == field))
+        });
+        if !found {
+            return Err(format!(
+                "[nullable] `{entry}` is not a field of a generated schema"
+            ));
+        }
+    }
     for entry in &overrides.zero_is_none {
         let found = entry.split_once('.').is_some_and(|(schema, field)| {
             matches!(spec.schemas.get(schema), Some(Schema::Object { properties, .. })
@@ -605,7 +616,10 @@ fn struct_def(
                 json: json.clone(),
                 rust,
                 ty,
-                optional: nullable || !required.contains(json) || zero_is_none,
+                optional: nullable
+                    || !required.contains(json)
+                    || zero_is_none
+                    || overrides.nullable.contains(&format!("{spec_name}.{json}")),
                 description: None,
                 zero_is_none,
             })
