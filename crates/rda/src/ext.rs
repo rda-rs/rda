@@ -55,6 +55,10 @@ use crate::interaction::ctx::Ctx;
 use crate::interaction::modal::ModalCtx;
 use crate::middleware::{Chain, OutgoingKind, point};
 
+mod members;
+
+pub use members::{Prune, PruneDryRun, SearchMembers};
+
 /// Something that can reach Discord: a handler context or the [`Http`]
 /// client.
 ///
@@ -240,6 +244,41 @@ impl Gate {
             ));
         }
         let _ = (guild, required);
+        Ok(())
+    }
+
+    /// Fails with a `MissingPermissions` user error when the bot is known
+    /// to be unable to prune `guild`: it needs Manage Guild and Kick
+    /// Members, or Administrator in a guild with the
+    /// `PRUNE_REQUIRES_ADMIN` feature (when the cache knows the guild's
+    /// features).
+    pub(crate) fn prune(&self, guild: GuildId) -> Result {
+        // discord: developers/resources/guild.mdx, "Get Guild Prune Count"
+        // and "Begin Guild Prune": MANAGE_GUILD and KICK_MEMBERS, or
+        // ADMINISTRATOR with the PRUNE_REQUIRES_ADMIN guild feature.
+        #[cfg(feature = "cache")]
+        if let Some(preflighter) = &self.preflighter {
+            let admin_only = preflighter
+                .cache()
+                .guild(guild)
+                .and_then(|cached| {
+                    cached.structure().guild().map(|data| {
+                        data.features
+                            .contains(&rda_model::guild::GuildFeature::PruneRequiresAdmin)
+                    })
+                })
+                .unwrap_or(false);
+            let required = if admin_only {
+                Permissions::ADMINISTRATOR
+            } else {
+                Permissions::MANAGE_GUILD | Permissions::KICK_MEMBERS
+            };
+            return crate::helpers::preflight::enforce(preflighter.guild(
+                guild,
+                rda_model::permissions::preflight::GuildAction::Require(required),
+            ));
+        }
+        let _ = guild;
         Ok(())
     }
 
@@ -876,6 +915,44 @@ pub trait GuildIdExt {
     /// Ends member `user`'s timeout now. Needs the Moderate Members
     /// permission.
     fn remove_timeout(self, via: &impl AsHttp, user: UserId) -> Moderation;
+
+    /// Prunes the guild: removes the members who have not been seen for a
+    /// number of days (7 unless set with [`Prune::days`]) and have no
+    /// roles (see [`Prune::include_roles`]). Await the returned [`Prune`]
+    /// to prune, or turn it into a [`dry_run`](Prune::dry_run) that only
+    /// counts. Needs the Manage Guild and Kick Members permissions, or
+    /// Administrator in a guild with the `PRUNE_REQUIRES_ADMIN` feature.
+    ///
+    /// For large guilds, Discord advises
+    /// [`compute_prune_count(false)`](Prune::compute_prune_count).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, member_role: rda::model::id::RoleId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let guild = ctx.guild_id()?;
+    /// let count = guild.prune(&ctx).days(14).include_roles([member_role]).dry_run().await?;
+    /// guild.prune(&ctx).days(14).include_roles([member_role]).reason("Cleanup").await?;
+    /// # Ok(()) }
+    /// ```
+    fn prune(self, via: &impl AsHttp) -> Prune;
+
+    /// Searches the guild's members whose username or nickname starts with
+    /// `query` (1 to 100 characters). Discord returns one member unless a
+    /// [`limit`](SearchMembers::limit) of up to 1000 is set.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let members = ctx.guild_id()?.search_members(&ctx, "alex").limit(25).await?;
+    /// # Ok(()) }
+    /// ```
+    fn search_members(self, via: &impl AsHttp, query: impl Into<String>) -> SearchMembers;
 }
 
 impl GuildIdExt for GuildId {
@@ -916,6 +993,14 @@ impl GuildIdExt for GuildId {
 
     fn remove_timeout(self, via: &impl AsHttp, user: UserId) -> Moderation {
         Moderation::new(via, self, user, Act::Timeout(None))
+    }
+
+    fn prune(self, via: &impl AsHttp) -> Prune {
+        Prune::new(via.as_http().clone(), Gate::of(via), self)
+    }
+
+    fn search_members(self, via: &impl AsHttp, query: impl Into<String>) -> SearchMembers {
+        SearchMembers::new(via.as_http().clone(), self, query.into())
     }
 }
 

@@ -194,3 +194,136 @@ async fn timeouts_beyond_28_days_are_refused_before_sending() {
     assert!(!error.is_user());
     assert!(discord.calls().is_empty());
 }
+
+const PRUNE: &str = "/guilds/{guild_id}/prune";
+const SEARCH: &str = "/guilds/{guild_id}/members/search";
+
+fn roles(ids: &[u64]) -> Vec<rda_model::id::RoleId> {
+    ids.iter()
+        .map(|id| rda_model::id::RoleId::new(*id).unwrap())
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dry_run_counts_with_a_query_and_a_prune_posts_a_body() {
+    let discord = MockDiscord::new();
+    discord.respond(
+        Method::Get,
+        PRUNE,
+        MockResponse::json(200, r#"{"pruned": 12}"#),
+    );
+    discord.respond(
+        Method::Post,
+        PRUNE,
+        MockResponse::json(200, r#"{"pruned": 12}"#),
+    );
+    discord.respond(
+        Method::Post,
+        PRUNE,
+        MockResponse::json(200, r#"{"pruned": null}"#),
+    );
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+
+    let count = guild
+        .prune(&http)
+        .days(14)
+        .include_roles(roles(&[3, 4, 3]))
+        .reason("Ignored by a dry run")
+        .dry_run()
+        .await
+        .unwrap();
+    assert_eq!(count, 12);
+    let preview = &discord.calls_to(Method::Get, PRUNE)[0];
+    assert_eq!(
+        preview.path_and_query,
+        "/api/v10/guilds/9/prune?days=14&include_roles=3%2C4"
+    );
+    assert!(preview.headers.get("x-audit-log-reason").is_none());
+
+    let pruned = guild
+        .prune(&http)
+        .days(14)
+        .include_roles(roles(&[3]))
+        .reason("Cleanup")
+        .await
+        .unwrap();
+    assert_eq!(pruned, Some(12));
+    let calls = discord.calls_to(Method::Post, PRUNE);
+    let body: serde_json::Value = serde_json::from_slice(&calls[0].body).unwrap();
+    assert_eq!(
+        body,
+        serde_json::json!({"days": 14, "include_roles": ["3"]}),
+        "compute_prune_count is left at Discord's default"
+    );
+    assert_eq!(calls[0].headers["x-audit-log-reason"], "Cleanup");
+
+    let uncounted = guild.prune(&http).compute_prune_count(false).await.unwrap();
+    assert_eq!(uncounted, None);
+    let body: serde_json::Value =
+        serde_json::from_slice(&discord.calls_to(Method::Post, PRUNE)[1].body).unwrap();
+    assert_eq!(body, serde_json::json!({"compute_prune_count": false}));
+}
+
+#[tokio::test(start_paused = true)]
+async fn prune_and_search_settings_out_of_range_send_nothing() {
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    for days in [0, 31] {
+        let error = guild.prune(&http).days(days).await.unwrap_err();
+        assert!(error.is_user(), "{error}");
+        let error = guild.prune(&http).days(days).dry_run().await.unwrap_err();
+        assert!(error.is_user(), "{error}");
+    }
+    let many: Vec<u64> = (1..=101).collect();
+    let error = guild
+        .prune(&http)
+        .include_roles(roles(&many))
+        .await
+        .unwrap_err();
+    assert!(error.is_user(), "{error}");
+
+    for limit in [0, 1001] {
+        let error = guild
+            .search_members(&http, "alex")
+            .limit(limit)
+            .await
+            .unwrap_err();
+        assert!(error.is_user(), "{error}");
+    }
+    for query in [String::new(), "a".repeat(101)] {
+        let error = guild.search_members(&http, query).await.unwrap_err();
+        assert!(error.is_user(), "{error}");
+    }
+    assert!(discord.calls().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_member_search_sends_the_query_and_limit() {
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Get,
+        SEARCH,
+        MockResponse::json(200, format!("[{MEMBER_JSON}]")),
+    );
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+
+    let members = guild
+        .search_members(&http, "İnfo & co")
+        .limit(1000)
+        .await
+        .unwrap();
+    assert_eq!(members.len(), 1);
+    guild.search_members(&http, "a").await.unwrap();
+    let calls = discord.calls_to(Method::Get, SEARCH);
+    assert_eq!(
+        calls[0].path_and_query,
+        "/api/v10/guilds/9/members/search?query=%C4%B0nfo%20%26%20co&limit=1000"
+    );
+    assert_eq!(
+        calls[1].path_and_query, "/api/v10/guilds/9/members/search?query=a",
+        "no limit, Discord's default"
+    );
+}
