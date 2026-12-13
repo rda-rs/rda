@@ -1,0 +1,233 @@
+//! The permission preflight against a mock Discord: requests the cache
+//! knows to fail are not sent, others are.
+#![cfg(all(feature = "gateway", feature = "cache"))]
+
+use std::sync::Arc;
+
+use rda::cache::Cache;
+use rda::error::ErrorKind;
+use rda::ext::{AsHttp, ChannelIdExt as _, MessageExt as _};
+use rda::helpers::preflight::{Preflighter, enforce};
+use rda_base::time::{Clock, Wall};
+use rda_http::api::BanUserFromGuildRequest;
+use rda_http::client::Http;
+use rda_http::route::Method;
+use rda_model::gateway::{DispatchEvent, EventKind};
+use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
+use rda_model::json::FromJson as _;
+use rda_model::message::Message;
+use rda_model::permissions::preflight::{MemberAction, Target};
+use rda_model::permissions::{MemberView, Permissions};
+use rda_model::secret::Token;
+use rda_rt::test::TestClock;
+use rda_rt::tokio::{TaskTracker, TokioRuntime};
+use rda_test::mock::{MockDiscord, MockResponse};
+
+const GUILD: u64 = 197_038_439_483_310_086;
+const TEXT: u64 = 41_771_983_423_143_937;
+const BOT: u64 = 80_351_110_224_678_912;
+const BOT_ROLE: u64 = 20;
+const MOD: u64 = 30;
+const MESSAGES: &str = "/channels/{channel_id}/messages";
+const PINS: &str = "/channels/{channel_id}/messages/pins/{message_id}";
+const BANS: &str = "/guilds/{guild_id}/bans/{user_id}";
+const FIXTURE: &str = include_str!("../../rda-model/tests/fixtures/guild_create.json");
+
+fn event(kind: EventKind, json: &str) -> DispatchEvent {
+    DispatchEvent::from_json(kind, &mut json.as_bytes().to_vec()).unwrap()
+}
+
+fn role(id: u64, position: i64, name: &str, permissions: Permissions) -> String {
+    format!(
+        r#"{{"id":"{id}","name":"{name}","color":0,"colors":{{"primary_color":0,"secondary_color":null,"tertiary_color":null}},"hoist":false,"position":{position},"permissions":"{}","managed":false,"mentionable":false,"flags":0}}"#,
+        permissions.bits()
+    )
+}
+
+/// A cache where the bot, in a guild it does not own, has the "Bot" role
+/// (Ban Members) below "Mod", and @everyone can view and send but not pin.
+fn cache() -> Arc<Cache> {
+    let cache = Cache::new();
+    cache.apply(&event(
+        EventKind::Ready,
+        &format!(
+            r#"{{"v":10,"session_id":"s","resume_gateway_url":"wss://x","guilds":[{{"id":"{GUILD}","unavailable":true}}],"user":{{"id":"{BOT}","username":"bot","discriminator":"0","global_name":null,"avatar":null}},"application":{{"id":"1","flags":0}}}}"#
+        ),
+    ));
+    let roles = [
+        role(
+            GUILD,
+            0,
+            "@everyone",
+            Permissions::VIEW_CHANNEL | Permissions::SEND_MESSAGES,
+        ),
+        role(BOT_ROLE, 1, "Bot", Permissions::BAN_MEMBERS),
+        role(MOD, 2, "Mod", Permissions::empty()),
+    ];
+    let guild = FIXTURE
+        .replace(r#""owner_id": "80351110224678912""#, r#""owner_id": "1""#)
+        .replacen(
+            "\n  \"roles\": [],",
+            &format!("\n  \"roles\": [{}],", roles.join(",")),
+            1,
+        )
+        .replacen(
+            r#""roles": [], "joined_at""#,
+            &format!(r#""roles": ["{BOT_ROLE}"], "joined_at""#),
+            1,
+        );
+    cache.apply(&event(EventKind::GuildCreate, &guild));
+    Arc::new(cache)
+}
+
+fn clock() -> Arc<dyn Clock> {
+    Arc::new(TestClock::new(Wall::from_unix_millis(0)))
+}
+
+/// What a handler context is to the helpers: the REST client plus the
+/// client's preflight.
+struct Checked {
+    http: Http,
+    preflighter: Preflighter,
+}
+
+impl AsHttp for Checked {
+    fn as_http(&self) -> &Http {
+        &self.http
+    }
+
+    fn preflighter(&self) -> Option<Preflighter> {
+        Some(self.preflighter.clone())
+    }
+}
+
+fn checked(discord: &MockDiscord) -> Checked {
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .build(&runtime, clock())
+        .unwrap();
+    Checked {
+        http,
+        preflighter: Preflighter::new(cache(), clock()),
+    }
+}
+
+fn message_json(id: u64, channel: u64, author: u64) -> String {
+    format!(
+        r#"{{"id": "{id}", "channel_id": "{channel}", "author": {{"id": "{author}", "username": "a",
+        "discriminator": "0"}}, "content": "hi", "timestamp": "2026-01-01T00:00:00Z",
+        "edited_timestamp": null, "tts": false, "mention_everyone": false, "mentions": [],
+        "mention_roles": [], "attachments": [], "embeds": [], "pinned": false, "type": 0}}"#
+    )
+}
+
+fn message(id: u64, channel: u64, author: u64) -> Message {
+    Message::from_json(&mut message_json(id, channel, author).into_bytes()).unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_denied_request_is_not_sent_and_says_what_is_missing() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Put, PINS, MockResponse::no_content());
+    let via = checked(&discord);
+
+    let error = message(5, TEXT, 2).pin(&via).await.unwrap_err();
+    assert_eq!(*error.kind(), ErrorKind::MissingPermissions);
+    assert!(error.is_user());
+    assert_eq!(
+        error.user_message(),
+        Some(format!("Pin Messages missing in <#{TEXT}>").as_str())
+    );
+    // Deleting another user's message needs Manage Messages.
+    let error = message(5, TEXT, 2).delete(&via).await.unwrap_err();
+    assert_eq!(
+        error.user_message(),
+        Some(format!("Manage Messages missing in <#{TEXT}>").as_str())
+    );
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}
+
+#[tokio::test(start_paused = true)]
+async fn allowed_and_unknown_requests_are_sent() {
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Post,
+        MESSAGES,
+        MockResponse::json(200, message_json(30, TEXT, BOT)),
+    );
+    discord.respond(
+        Method::Delete,
+        "/channels/{channel_id}/messages/{message_id}",
+        MockResponse::no_content(),
+    );
+    let via = checked(&discord);
+
+    // Allowed: @everyone can send in the channel.
+    ChannelId::new(TEXT)
+        .unwrap()
+        .send(&via, "hello")
+        .await
+        .unwrap();
+    // Unknown: the cache does not have the channel, so Discord decides.
+    ChannelId::new(777)
+        .unwrap()
+        .send(&via, "hello")
+        .await
+        .unwrap();
+    // The bot's own message needs no Manage Messages.
+    message(31, TEXT, BOT).delete(&via).await.unwrap();
+
+    assert_eq!(discord.calls_to(Method::Post, MESSAGES).len(), 2);
+    assert_eq!(discord.calls().len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_bare_rest_client_never_checks() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Put, PINS, MockResponse::no_content());
+    let via = checked(&discord);
+
+    message(5, TEXT, 2).pin(&via.http).await.unwrap();
+    assert_eq!(discord.calls().len(), 1);
+}
+
+/// A ban the way a helper does it: preflight, then the request.
+async fn ban(via: &Checked, target: Target<'_>) -> rda::Result {
+    let guild = GuildId::new(GUILD).unwrap();
+    enforce(via.preflighter.member(guild, target, MemberAction::Ban))?;
+    via.http
+        .ban_user_from_guild(guild, target.user_id(), BanUserFromGuildRequest::new())
+        .await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn bans_follow_the_role_hierarchy() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Put, BANS, MockResponse::no_content());
+    let via = checked(&discord);
+    let user = UserId::new(7).unwrap();
+
+    // Denied: the target's Mod role is above the bot's Bot role.
+    let mods = [RoleId::new(MOD).unwrap()];
+    let error = ban(&via, Target::Member(MemberView::new(user, &mods)))
+        .await
+        .unwrap_err();
+    assert_eq!(*error.kind(), ErrorKind::MissingPermissions);
+    assert_eq!(
+        error.user_message(),
+        Some("target member's highest role 'Mod' is above the bot's highest role 'Bot'")
+    );
+    assert!(discord.calls().is_empty(), "the denied ban was not sent");
+
+    // Allowed: a member without roles.
+    ban(&via, Target::Member(MemberView::new(user, &[])))
+        .await
+        .unwrap();
+    // Unknown: the target member is not cached; the ban is sent.
+    ban(&via, Target::Unknown(UserId::new(8).unwrap()))
+        .await
+        .unwrap();
+    assert_eq!(discord.calls_to(Method::Put, BANS).len(), 2);
+}

@@ -15,6 +15,18 @@
 //! client they do not: `Http` is the transport layer, usable without a
 //! client, so it knows no client's middleware. Pass the context, not
 //! `ctx.http()`, to keep the middleware in the path.
+//!
+//! # Permission preflight
+//!
+//! With [`ClientBuilder::preflight`](crate::client::ClientBuilder::preflight)
+//! on, the helpers called through a handler context first check against
+//! the cache whether Discord would refuse the request for lack of
+//! permissions, and fail with a
+//! [`MissingPermissions`](crate::error::ErrorKind::MissingPermissions)
+//! user error instead of sending it. Each helper's docs name the
+//! permissions it checks; when the cache cannot tell, the request is sent.
+//! The check runs when the returned future is first polled. See
+//! [`helpers::preflight`](crate::helpers::preflight).
 
 use std::fmt;
 use std::future::IntoFuture;
@@ -29,6 +41,8 @@ use rda_http::client::Http;
 use rda_model::channel::{DmChannel, Thread};
 use rda_model::id::{ChannelId, MessageId, UserId};
 use rda_model::message::{Message, MessageReferenceType};
+use rda_model::permissions::Permissions;
+use rda_model::permissions::preflight::ChannelAction;
 
 use crate::error::{Error, Result};
 use crate::event::EventCtx;
@@ -59,6 +73,19 @@ pub trait AsHttp {
     fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
         None
     }
+
+    /// The client's permission preflight, which the mutating helpers run
+    /// before sending a request; `None` when it is off.
+    ///
+    /// The handler contexts return their client's when
+    /// [`ClientBuilder::preflight`](crate::client::ClientBuilder::preflight)
+    /// is on. The default, which [`Http`] keeps, is `None`: the REST client
+    /// knows no cache. Override it in a wrapper of your own to check
+    /// against a cache of your choice.
+    #[cfg(feature = "cache")]
+    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
+        None
+    }
 }
 
 impl AsHttp for Http {
@@ -75,6 +102,11 @@ impl AsHttp for Ctx {
     fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
         self.interaction().responder.outgoing_chain()
     }
+
+    #[cfg(feature = "cache")]
+    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
+        preflighter_in(&self.interaction().states)
+    }
 }
 
 impl AsHttp for ComponentCtx {
@@ -84,6 +116,11 @@ impl AsHttp for ComponentCtx {
 
     fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
         self.interaction().responder.outgoing_chain()
+    }
+
+    #[cfg(feature = "cache")]
+    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
+        preflighter_in(&self.interaction().states)
     }
 }
 
@@ -95,6 +132,11 @@ impl AsHttp for ModalCtx {
     fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
         self.interaction().responder.outgoing_chain()
     }
+
+    #[cfg(feature = "cache")]
+    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
+        preflighter_in(&self.interaction().states)
+    }
 }
 
 impl AsHttp for AutocompleteCtx {
@@ -105,6 +147,11 @@ impl AsHttp for AutocompleteCtx {
     fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
         self.interaction().responder.outgoing_chain()
     }
+
+    #[cfg(feature = "cache")]
+    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
+        preflighter_in(&self.interaction().states)
+    }
 }
 
 impl AsHttp for EventCtx {
@@ -114,6 +161,76 @@ impl AsHttp for EventCtx {
 
     fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
         self.outgoing()
+    }
+
+    #[cfg(feature = "cache")]
+    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
+        preflighter_in(self.states())
+    }
+}
+
+/// The preflighter the client stored in `states`, if preflight is on.
+#[cfg(feature = "cache")]
+fn preflighter_in(
+    states: &crate::interaction::ctx::States,
+) -> Option<crate::helpers::preflight::Preflighter> {
+    states
+        .get::<crate::helpers::preflight::Preflighter>()
+        .ok()
+        .map(|state| crate::helpers::preflight::Preflighter::clone(&state.0))
+}
+
+/// The permission preflight of `via`, owned, for a helper's future. Does
+/// nothing when preflight is off (or the cache feature is).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Gate {
+    #[cfg(feature = "cache")]
+    preflighter: Option<crate::helpers::preflight::Preflighter>,
+}
+
+impl Gate {
+    pub(crate) fn of(via: &(impl AsHttp + ?Sized)) -> Self {
+        #[cfg(not(feature = "cache"))]
+        let _ = via;
+        Self {
+            #[cfg(feature = "cache")]
+            preflighter: via.preflighter(),
+        }
+    }
+
+    /// Fails with a `MissingPermissions` user error when the bot is known
+    /// to be unable to do `action` in `channel`.
+    pub(crate) fn channel(&self, channel: ChannelId, action: ChannelAction) -> Result {
+        #[cfg(feature = "cache")]
+        if let Some(preflighter) = &self.preflighter {
+            return crate::helpers::preflight::enforce(preflighter.channel(channel, action));
+        }
+        let _ = (channel, action);
+        Ok(())
+    }
+
+    /// Like [`channel`](Self::channel) with `required` for a message by
+    /// `author`, only when the bot did not write it (its own messages need
+    /// no extra permission). An unknown bot user checks `required`.
+    pub(crate) fn others_message(
+        &self,
+        channel: ChannelId,
+        author: UserId,
+        required: Permissions,
+    ) -> Result {
+        #[cfg(feature = "cache")]
+        if let Some(preflighter) = &self.preflighter {
+            let required = if preflighter.cache().current_user_id() == Some(author) {
+                Permissions::empty()
+            } else {
+                required
+            };
+            return crate::helpers::preflight::enforce(
+                preflighter.channel(channel, ChannelAction::Require(required)),
+            );
+        }
+        let _ = (channel, author, required);
+        Ok(())
     }
 }
 
@@ -157,9 +274,14 @@ pub trait ChannelIdExt {
     /// out (a message ID's [`created_at`](rda_model::id::Id::created_at)
     /// tells its age) or delete them one by one.
     ///
+    /// With the [preflight](self#permission-preflight) on, more than one
+    /// message is not deleted when the bot is known to lack Manage
+    /// Messages.
+    ///
     /// # Errors
     ///
-    /// When Discord rejects a request; batches before it stay deleted.
+    /// When Discord rejects a request (batches before it stay deleted), or
+    /// a `MissingPermissions` user error from the preflight.
     fn bulk_delete(
         self,
         via: &impl AsHttp,
@@ -176,6 +298,7 @@ impl ChannelIdExt for ChannelId {
         SendMessage {
             http: via.as_http().clone(),
             outgoing: outgoing_of(via),
+            gate: Gate::of(via),
             to: To::Channel(self),
             reply: reply.into(),
         }
@@ -186,10 +309,16 @@ impl ChannelIdExt for ChannelId {
         via: &impl AsHttp,
         messages: impl IntoIterator<Item = MessageId>,
     ) -> BoxFuture<'static, Result> {
-        let http = via.as_http().clone();
+        let (http, gate) = (via.as_http().clone(), Gate::of(via));
         let mut seen = std::collections::HashSet::new();
         let messages: Vec<MessageId> = messages.into_iter().filter(|id| seen.insert(*id)).collect();
         Box::pin(async move {
+            // A single message may be the bot's own, which needs no
+            // permission; a bulk delete always needs Manage Messages.
+            if messages.len() > 1 {
+                let required = ChannelAction::Require(Permissions::MANAGE_MESSAGES);
+                gate.channel(self, required)?;
+            }
             for batch in messages.chunks(BULK_DELETE_MAX) {
                 match batch {
                     [single] => http.delete_message(self, *single).await?,
@@ -222,6 +351,7 @@ impl UserIdExt for UserId {
         SendMessage {
             http: via.as_http().clone(),
             outgoing: outgoing_of(via),
+            gate: Gate::of(via),
             to: To::User(self),
             reply: reply.into(),
         }
@@ -240,6 +370,7 @@ enum To {
 pub struct SendMessage {
     http: Http,
     outgoing: Option<Chain<point::Outgoing>>,
+    gate: Gate,
     to: To,
     reply: Reply,
 }
@@ -263,7 +394,12 @@ impl IntoFuture for SendMessage {
     ///
     /// The middleware's error when an outgoing middleware stopped the
     /// message (nothing is sent then); a validation error when the message
-    /// breaks one of Discord's limits; otherwise when Discord rejects it:
+    /// breaks one of Discord's limits; a
+    /// [`MissingPermissions`](crate::error::ErrorKind::MissingPermissions)
+    /// user error when the [preflight](self#permission-preflight) knows the
+    /// bot cannot send in the channel (View Channel and Send Messages, or
+    /// Send Messages In Threads in a thread); otherwise when Discord
+    /// rejects it:
     /// missing permissions in the channel, or a user who does not accept
     /// DMs.
     fn into_future(self) -> Self::IntoFuture {
@@ -276,7 +412,10 @@ impl IntoFuture for SendMessage {
             .await?;
             reply.validate()?;
             let channel = match self.to {
-                To::Channel(channel) => channel,
+                To::Channel(channel) => {
+                    self.gate.channel(channel, ChannelAction::SendMessage)?;
+                    channel
+                }
                 To::User(user) => {
                     let body = CreatePrivateChannelRequest::new().recipient_id(user.cast());
                     match self.http.create_dm(body).await? {
@@ -301,6 +440,15 @@ impl IntoFuture for SendMessage {
 }
 
 /// Methods on a [`Message`], such as one [`ChannelIdExt::send`] returned.
+///
+/// With the [preflight](self#permission-preflight) on, the methods that
+/// need a permission check it first (deleting, suppressing embeds or
+/// crossposting another user's message: Manage Messages; clearing
+/// reactions: Manage Messages; reacting: Read Message History; pinning and
+/// unpinning: Pin Messages; starting a thread: Create Public Threads;
+/// forwarding: sending in the target channel) and fail with a
+/// [`MissingPermissions`](crate::error::ErrorKind::MissingPermissions)
+/// user error, sending nothing, when the bot is known to lack it.
 pub trait MessageExt {
     /// Edits the message; only what `reply` sets changes. The bot can edit
     /// only its own messages. Files in `reply` replace the message's
@@ -432,6 +580,10 @@ pub trait MessageExt {
     ) -> BoxFuture<'static, Result<Message>>;
 }
 
+// discord: developers/resources/message.mdx, "Pin Message", "Unpin
+// Message".
+const PIN: ChannelAction = ChannelAction::Require(Permissions::PIN_MESSAGES);
+
 // discord: developers/resources/message.mdx, "Message Flags".
 const SUPPRESS_EMBEDS: i64 = 1 << 2;
 // discord: developers/resources/message.mdx, "Edit Message": only these
@@ -454,16 +606,25 @@ impl MessageExt for Message {
     }
 
     fn delete(&self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
-        delete_message(via.as_http().clone(), self.channel_id, self.id)
+        let (gate, channel, author) = (Gate::of(via), self.channel_id, self.author.id);
+        let delete = delete_message(via.as_http().clone(), channel, self.id);
+        Box::pin(async move {
+            gate.others_message(channel, author, Permissions::MANAGE_MESSAGES)?;
+            delete.await
+        })
     }
 
     fn react(&self, via: &impl AsHttp, emoji: &str) -> BoxFuture<'static, Result> {
-        react(
-            via.as_http().clone(),
-            self.channel_id,
-            self.id,
-            emoji.to_owned(),
-        )
+        let (gate, channel) = (Gate::of(via), self.channel_id);
+        let react = react(via.as_http().clone(), channel, self.id, emoji.to_owned());
+        Box::pin(async move {
+            // discord: developers/resources/message.mdx, "Create Reaction"
+            // (Add Reactions only matters for a new emoji, which this does
+            // not know)
+            let required = ChannelAction::Require(Permissions::READ_MESSAGE_HISTORY);
+            gate.channel(channel, required)?;
+            react.await
+        })
     }
 
     fn unreact(&self, via: &impl AsHttp, emoji: &str) -> BoxFuture<'static, Result> {
@@ -482,8 +643,10 @@ impl MessageExt for Message {
         emoji: Option<&str>,
     ) -> BoxFuture<'static, Result> {
         let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
-        let emoji = emoji.map(str::to_owned);
+        let (gate, emoji) = (Gate::of(via), emoji.map(str::to_owned));
         Box::pin(async move {
+            let required = ChannelAction::Require(Permissions::MANAGE_MESSAGES);
+            gate.channel(channel, required)?;
             match emoji {
                 Some(emoji) => {
                     http.delete_all_message_reactions_by_emoji(channel, message, &emoji)
@@ -497,29 +660,53 @@ impl MessageExt for Message {
 
     fn pin(&self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
         let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
-        Box::pin(async move { Ok(http.create_pin(channel, message).await?) })
+        let gate = Gate::of(via);
+        Box::pin(async move {
+            gate.channel(channel, PIN)?;
+            Ok(http.create_pin(channel, message).await?)
+        })
     }
 
     fn unpin(&self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
         let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
-        Box::pin(async move { Ok(http.delete_pin(channel, message).await?) })
+        let gate = Gate::of(via);
+        Box::pin(async move {
+            gate.channel(channel, PIN)?;
+            Ok(http.delete_pin(channel, message).await?)
+        })
     }
 
     fn crosspost(&self, via: &impl AsHttp) -> BoxFuture<'static, Result<Message>> {
         let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
-        Box::pin(async move { Ok(http.crosspost_message(channel, message).await?) })
+        let (gate, author) = (Gate::of(via), self.author.id);
+        Box::pin(async move {
+            // discord: developers/resources/message.mdx, "Crosspost Message"
+            let required = ChannelAction::Require(Permissions::SEND_MESSAGES);
+            gate.channel(channel, required)?;
+            gate.others_message(channel, author, Permissions::MANAGE_MESSAGES)?;
+            Ok(http.crosspost_message(channel, message).await?)
+        })
     }
 
     fn forward(&self, via: &impl AsHttp, to: ChannelId) -> BoxFuture<'static, Result<Message>> {
-        let http = via.as_http().clone();
+        let (http, gate) = (via.as_http().clone(), Gate::of(via));
         let body = forward_body(self.channel_id, self.id);
-        Box::pin(async move { Ok(http.create_message(to, body).await?) })
+        Box::pin(async move {
+            gate.channel(to, ChannelAction::SendMessage)?;
+            Ok(http.create_message(to, body).await?)
+        })
     }
 
     fn start_thread(&self, via: &impl AsHttp, name: &str) -> BoxFuture<'static, Result<Thread>> {
         let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
         let body = CreateTextThreadWithMessageRequest::new(name.to_owned());
+        let gate = Gate::of(via);
         Box::pin(async move {
+            // discord: developers/topics/permissions.mdx, "Bitwise
+            // Permission Flags" (CREATE_PUBLIC_THREADS: creating public and
+            // announcement threads)
+            let required = ChannelAction::Require(Permissions::CREATE_PUBLIC_THREADS);
+            gate.channel(channel, required)?;
             Ok(http
                 .create_thread_from_message(channel, message, body)
                 .await?)
@@ -539,7 +726,11 @@ impl MessageExt for Message {
             kept
         };
         let body = MessageEditRequestPartial::new().flags(flags);
-        Box::pin(async move { Ok(http.update_message(channel, message, body).await?) })
+        let (gate, author) = (Gate::of(via), self.author.id);
+        Box::pin(async move {
+            gate.others_message(channel, author, Permissions::MANAGE_MESSAGES)?;
+            Ok(http.update_message(channel, message, body).await?)
+        })
     }
 }
 

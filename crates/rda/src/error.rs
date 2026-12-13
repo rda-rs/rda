@@ -48,7 +48,11 @@ pub enum ErrorKind {
         /// When it could go.
         retry_after: Duration,
     },
-    /// The bot lacks a permission for what it tried (Discord error 50013).
+    /// The bot lacks a permission for what it tried: Discord refused with
+    /// error 50013, or a permission preflight found the request certain
+    /// to fail and did not send it. A preflight error is a
+    /// [user error](Error::is_user) whose message says what is missing
+    /// (see [`Error::missing_permissions`]).
     MissingPermissions,
     /// The bot cannot see the resource (Discord error 50001).
     MissingAccess,
@@ -115,6 +119,23 @@ impl Error {
         Self::new(ErrorKind::Cooldown { remaining }, Some(message), None)
     }
 
+    /// The [`MissingPermissions`](ErrorKind::MissingPermissions) error for
+    /// a request a permission preflight found certain to fail, such as
+    /// "Ban Members missing; target member's highest role 'Mod' is above
+    /// the bot's highest role 'Bot'".
+    ///
+    /// It is a [user error](Self::is_user): the denial's text is shown to
+    /// the person who asked the bot to act, since it tells them (or the
+    /// server's admins) what to fix. Discord's own 50013 errors stay
+    /// internal errors of the same kind.
+    pub fn missing_permissions(denial: &rda_model::permissions::preflight::Denial) -> Self {
+        Self::new(
+            ErrorKind::MissingPermissions,
+            Some(denial.to_string()),
+            None,
+        )
+    }
+
     /// A [`TimedOut`](ErrorKind::TimedOut) error described by `message`
     /// (for the log only).
     pub(crate) fn timed_out(message: impl Into<String>) -> Self {
@@ -147,12 +168,18 @@ impl Error {
         }
     }
 
-    /// Whether the error is meant for the user.
+    /// Whether the error is meant for the user: [`Error::user`],
+    /// [`Error::cooldown`] and [`Error::missing_permissions`] errors.
     pub fn is_user(&self) -> bool {
-        matches!(
-            self.inner.kind,
-            ErrorKind::User | ErrorKind::Cooldown { .. }
-        )
+        match self.inner.kind {
+            ErrorKind::User | ErrorKind::Cooldown { .. } => true,
+            // A preflight denial carries its message; Discord's 50013
+            // arrives as a source with no message and stays internal.
+            ErrorKind::MissingPermissions => {
+                self.inner.message.is_some() && self.inner.source.is_none()
+            }
+            _ => false,
+        }
     }
 
     /// The error's kind.
@@ -419,6 +446,10 @@ mod tests {
         assert_eq!(
             *Error::from(status(50013)).kind(),
             ErrorKind::MissingPermissions
+        );
+        assert!(
+            !Error::from(status(50013)).is_user(),
+            "Discord's refusal stays internal"
         );
         assert_eq!(*Error::from(status(50001)).kind(), ErrorKind::MissingAccess);
         assert_eq!(
