@@ -1,9 +1,15 @@
 //! What interaction replies send to Discord.
 
+use bytes::Bytes;
 use rda::Result;
 use rda::interaction::Interaction;
 use rda_http::builders::Reply;
+use rda_http::builders::upload::Upload;
+use rda_http::route::Method;
 use rda_test::bot::TestBot;
+use rda_test::mock::MockResponse;
+
+const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
 
 async fn close_vote(interaction: Interaction) -> Result {
     interaction
@@ -31,4 +37,124 @@ async fn an_update_can_remove_every_component() {
         update.message().unwrap().get("embeds").is_none(),
         "embeds are left alone"
     );
+}
+
+async fn chart(interaction: Interaction) -> Result {
+    let file = || Upload::bytes("chart.png", "png bytes");
+    let responder = &interaction.responder;
+    responder
+        .reply(Reply::new().content("Here is the chart.").file(file()))
+        .await?;
+    responder
+        .followup(
+            Reply::new()
+                .content("And the raw data.")
+                .file(Upload::bytes("data.csv", "a,b")),
+        )
+        .await?;
+    Ok(())
+}
+
+async fn slow_chart(interaction: Interaction) -> Result {
+    interaction.responder.defer(false).await?;
+    interaction
+        .responder
+        .reply(Reply::new().file(Upload::bytes("chart.png", "png bytes")))
+        .await?;
+    Ok(())
+}
+
+async fn refresh(interaction: Interaction) -> Result {
+    interaction
+        .responder
+        .update(Reply::new().file(Upload::bytes("new.png", "new")))
+        .await?;
+    Ok(())
+}
+
+/// The attachment list of a response: `(id, filename)`.
+fn attachments(message: &serde_json::Value) -> Vec<(u64, String)> {
+    message["attachments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|attachment| {
+            (
+                attachment["id"].as_u64().unwrap(),
+                attachment["filename"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn replies_and_followups_send_their_files() {
+    let bot = TestBot::new(|router| router.command("chart", chart));
+    let out = bot.slash("chart").send().await;
+    let responses = out.responses();
+    assert_eq!(responses.len(), 2);
+
+    let initial = &responses[0];
+    assert_eq!(initial.callback_type(), Some(4));
+    assert!(
+        initial.body.get("attachments").is_none(),
+        "a callback's attachments go inside its data"
+    );
+    let data = initial.message().unwrap();
+    assert_eq!(data["content"], "Here is the chart.");
+    assert_eq!(attachments(data), [(0, "chart.png".to_owned())]);
+    assert_eq!(
+        initial.files,
+        [("chart.png".to_owned(), Bytes::from_static(b"png bytes"))]
+    );
+
+    let followup = &responses[1];
+    assert_eq!(attachments(&followup.body), [(0, "data.csv".to_owned())]);
+    assert_eq!(followup.files[0].0, "data.csv");
+}
+
+#[tokio::test(start_paused = true)]
+async fn filling_a_deferred_placeholder_sends_the_files() {
+    let bot = TestBot::new(|router| router.command("chart", slow_chart));
+    let out = bot.slash("chart").send().await;
+    assert!(out.deferred());
+    let fill = out.reply().unwrap();
+    assert_eq!(fill.method, Method::Patch);
+    assert_eq!(attachments(&fill.body), [(0, "chart.png".to_owned())]);
+    assert_eq!(fill.files.len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_component_update_sends_its_files_inside_the_callback_data() {
+    let bot = TestBot::new(|router| router.component("refresh", refresh));
+    let out = bot.click("refresh", 77).send().await;
+    let update = out.reply().unwrap();
+    assert_eq!(update.callback_type(), Some(7));
+    assert_eq!(
+        attachments(update.message().unwrap()),
+        [(0, "new.png".to_owned())]
+    );
+    assert_eq!(update.files[0].1, Bytes::from_static(b"new"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_initial_response_retried_after_a_server_error_resends_the_files() {
+    let bot = TestBot::new(|router| router.command("chart", chart));
+    bot.discord().respond(
+        Method::Post,
+        CALLBACK,
+        MockResponse::error(500, 0, "Internal Server Error"),
+    );
+    let out = bot.slash("chart").send().await;
+    let callbacks: Vec<_> = out
+        .responses()
+        .iter()
+        .filter(|response| response.template == CALLBACK)
+        .collect();
+    assert_eq!(callbacks.len(), 2, "sent once more after the 500");
+    assert_eq!(callbacks[0].body, callbacks[1].body);
+    assert_eq!(callbacks[0].files, callbacks[1].files);
+    assert_eq!(callbacks[1].files[0].0, "chart.png");
+    let raw = bot.discord().calls_to(Method::Post, CALLBACK);
+    assert_eq!(raw[0].body, raw[1].body, "the same bytes both times");
 }

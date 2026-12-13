@@ -144,7 +144,32 @@ impl<'a, T> Request<'a, T> {
     /// [`create_message`](crate::client::Http::create_message). A body that
     /// is not a JSON object makes the request fail with
     /// [`HttpError::InvalidBody`] without sending it.
-    pub fn files(mut self, files: &[crate::builders::upload::Upload]) -> Self {
+    pub fn files(self, files: &[crate::builders::upload::Upload]) -> Self {
+        self.with_files(files, None)
+    }
+
+    /// Sends `files` with an initial interaction response, such as
+    /// [`create_interaction_response`](crate::client::Http::create_interaction_response):
+    /// like [`files`](Self::files), except that the `attachments` list goes
+    /// into the callback's `data` object (created if missing), where
+    /// Discord reads the response's message. With no files the request is
+    /// unchanged.
+    ///
+    /// A body whose `data` is not a JSON object makes the request fail with
+    /// [`HttpError::InvalidBody`] without sending it.
+    // discord: developers/reference.mdx, "Uploading Files": the
+    // attachments of a callback go in its callback data.
+    pub fn callback_files(self, files: &[crate::builders::upload::Upload]) -> Self {
+        self.with_files(files, Some("data"))
+    }
+
+    /// Turns the JSON body into a multipart body carrying `files`, with the
+    /// `attachments` list at the top level or inside the member `inside`.
+    fn with_files(
+        mut self,
+        files: &[crate::builders::upload::Upload],
+        inside: Option<&str>,
+    ) -> Self {
         if files.is_empty() {
             return self;
         }
@@ -153,7 +178,7 @@ impl<'a, T> Request<'a, T> {
             .as_ref()
             .map(|body| body.bytes.clone())
             .unwrap_or_default();
-        match crate::builders::upload::multipart(&payload, files) {
+        match crate::builders::upload::multipart(&payload, files, inside) {
             Some(body) => self.body = Some(body),
             None => {
                 self.invalid
