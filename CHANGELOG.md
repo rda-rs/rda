@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Outgoing middleware also run for messages sent or edited through a handler
+  context: `ChannelIdExt::send`, `UserIdExt::send`, `MessageExt::edit` and
+  `MessageCreate::reply`; a middleware error stops the message. Raw `Http`
+  calls, and helpers called with `Http` instead of a context, bypass them.
+  `middleware::OutgoingKind` and `Next::kind()` tell an interaction response,
+  an interaction update, a channel message and an edit apart.
+  `AsHttp::outgoing_middleware()` (defaults to `None`); `middleware::Chain` is
+  now a public opaque type.
+
 - Typed command mentions: `ctx.mention_command(roll)` gives `</roll:ID>` and
   `ctx.mention_subcommand(tag, "add")` gives `</tag add:ID>`, using the IDs
   the client learned from its command sync (`rda::interaction::mention::
