@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ClientBuilder::commands`, `components` and `modals` take tuples of up
+  to 64 items (was 32); tuples also nest.
+
 - Collecting events: `ctx.collect(|m: &MessageCreate| ..).max(10)
   .idle(secs(30)).timeout(mins(2)).await?` gathers every matching event
   until the first limit, from event handlers and commands.

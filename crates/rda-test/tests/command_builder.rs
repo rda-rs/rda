@@ -202,3 +202,84 @@ async fn built_groups_route_down_the_path_and_mix_with_macros() {
         Some("❌ This only works in a server.")
     );
 }
+
+#[test]
+fn sixty_four_commands_register_as_one_tuple() {
+    fn cmd(name: &'static str) -> rda::interaction::builder::BuiltCommand {
+        CommandBuilder::slash(name, "A command").handler(async |ctx: Ctx| {
+            ctx.reply("ok").await?;
+            Ok(())
+        })
+    }
+    let client =
+        rda::client::Client::builder(rda::model::secret::Token::new("test.token").unwrap())
+            .commands((
+                cmd("c0"),
+                cmd("c1"),
+                cmd("c2"),
+                cmd("c3"),
+                cmd("c4"),
+                cmd("c5"),
+                cmd("c6"),
+                cmd("c7"),
+                cmd("c8"),
+                cmd("c9"),
+                cmd("c10"),
+                cmd("c11"),
+                cmd("c12"),
+                cmd("c13"),
+                cmd("c14"),
+                cmd("c15"),
+                cmd("c16"),
+                cmd("c17"),
+                cmd("c18"),
+                cmd("c19"),
+                cmd("c20"),
+                cmd("c21"),
+                cmd("c22"),
+                cmd("c23"),
+                cmd("c24"),
+                cmd("c25"),
+                cmd("c26"),
+                cmd("c27"),
+                cmd("c28"),
+                cmd("c29"),
+                cmd("c30"),
+                cmd("c31"),
+                cmd("c32"),
+                cmd("c33"),
+                cmd("c34"),
+                cmd("c35"),
+                cmd("c36"),
+                cmd("c37"),
+                cmd("c38"),
+                cmd("c39"),
+                cmd("c40"),
+                cmd("c41"),
+                cmd("c42"),
+                cmd("c43"),
+                cmd("c44"),
+                cmd("c45"),
+                cmd("c46"),
+                cmd("c47"),
+                cmd("c48"),
+                cmd("c49"),
+                cmd("c50"),
+                cmd("c51"),
+                cmd("c52"),
+                cmd("c53"),
+                cmd("c54"),
+                cmd("c55"),
+                cmd("c56"),
+                cmd("c57"),
+                cmd("c58"),
+                cmd("c59"),
+                cmd("c60"),
+                cmd("c61"),
+                cmd("c62"),
+                cmd("c63"),
+            ))
+            .build()
+            .unwrap();
+    assert_eq!(client.commands().len(), 64);
+}

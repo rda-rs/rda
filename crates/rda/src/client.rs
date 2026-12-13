@@ -51,7 +51,8 @@ use crate::interaction::command::Command;
 use crate::interaction::component::Component;
 use crate::interaction::router::{ErrorHandler, Router};
 
-/// Commands to register: one command or a tuple of up to 32.
+/// Commands to register: one command or a tuple of up to 64. Tuples nest,
+/// so `((a, b), c)` works too, for larger sets.
 pub trait IntoCommands {
     /// Adds the commands to `router`.
     fn register_into(self, router: Router) -> Router;
@@ -64,7 +65,7 @@ impl<C: Command> IntoCommands for C {
 }
 
 /// Component handlers (or modal handlers) to register: one `#[component]`
-/// / `#[modal]` or a tuple of up to 32.
+/// / `#[modal]` or a tuple of up to 64.
 pub trait IntoComponents {
     /// Each handler, in order.
     fn into_components(self) -> Vec<Box<dyn Component>>;
@@ -117,6 +118,8 @@ macro_rules! tuples {
 tuples!(
     A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 A14 A15 A16
     A17 A18 A19 A20 A21 A22 A23 A24 A25 A26 A27 A28 A29 A30 A31 A32
+    A33 A34 A35 A36 A37 A38 A39 A40 A41 A42 A43 A44 A45 A46 A47 A48
+    A49 A50 A51 A52 A53 A54 A55 A56 A57 A58 A59 A60 A61 A62 A63 A64
 );
 
 /// Everything wrong with a client setup, found by
