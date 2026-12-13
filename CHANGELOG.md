@@ -10,6 +10,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Wait for clicks from a handler: `ctx.wait_for_component(source)` (one
+  click, `None` on timeout) and `ctx.collect_components(source)` (several,
+  `.await` or `.stream()`), on a sent message or a custom ID, with
+  `only_invoker`, `user`, `filter`, `timeout`, `max` and `idle`. Clicks
+  come back as `ComponentCtx`. Waits run on the client's clock and end
+  when the client stops.
+- Views work with `Client`: `ctx.reply_view(view)`, `ctx.open_view(view)`
+  and `ctx.views()`. View actions see the handler's shared state.
+- `rda-gateway`: `EndReason::Idle` and `Registry::clock`.
+
 - `ClientBuilder::listen::<E>()` adds the intents an event needs when it
   is read through `client.events::<E>()` or waits instead of a handler.
 
