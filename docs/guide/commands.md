@@ -515,6 +515,9 @@ guild.remove_timeout(&ctx, user).await?;
 let outcome = guild.bulk_ban(&ctx, users).reason("Raid").await?; // ok / failed
 ```
 
+The same trait has `guild.leave(&ctx)`, `guild.fetch_owner(&ctx)` and
+`guild.me(&ctx)` (the bot's own member, with its roles and timeout).
+
 A timeout of zero or longer than 28 days is a user error, so a length
 the user typed can be passed straight through. With
 `ClientBuilder::preflight(true)`, a bot known to lack the permission, or

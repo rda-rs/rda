@@ -194,3 +194,55 @@ async fn timeouts_beyond_28_days_are_refused_before_sending() {
     assert!(!error.is_user());
     assert!(discord.calls().is_empty());
 }
+
+const GUILD_FIXTURE: &str = include_str!("../../rda-model/tests/fixtures/guild_create.json");
+
+#[tokio::test(start_paused = true)]
+async fn the_guild_helpers_find_the_owner_and_the_bot_and_leave() {
+    let discord = MockDiscord::new();
+    discord.respond(
+        Method::Get,
+        "/guilds/{guild_id}",
+        MockResponse::json(200, GUILD_FIXTURE),
+    );
+    discord.respond(
+        Method::Get,
+        "/users/@me",
+        MockResponse::json(
+            200,
+            r#"{"id": "7", "username": "bot", "discriminator": "0", "avatar": null, "global_name": null, "flags": 0, "public_flags": 0, "bot": true, "mfa_enabled": true, "premium_type": 0, "locale": "en-US"}"#,
+        ),
+    );
+    discord.respond_always(Method::Get, MEMBER, MockResponse::json(200, MEMBER_JSON));
+    discord.respond(
+        Method::Delete,
+        "/users/@me/guilds/{guild_id}",
+        MockResponse::no_content(),
+    );
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+
+    guild.fetch_owner(&http).await.unwrap();
+    guild.me(&http).await.unwrap();
+    let members = discord.calls_to(Method::Get, MEMBER);
+    assert!(
+        members[0]
+            .path_and_query
+            .ends_with("/members/80351110224678912"),
+        "{}",
+        members[0].path_and_query
+    );
+    assert!(
+        members[1].path_and_query.ends_with("/members/7"),
+        "{}",
+        members[1].path_and_query
+    );
+
+    guild.leave(&http).await.unwrap();
+    assert_eq!(
+        discord
+            .calls_to(Method::Delete, "/users/@me/guilds/{guild_id}")
+            .len(),
+        1
+    );
+}

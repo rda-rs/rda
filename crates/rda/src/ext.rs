@@ -41,6 +41,7 @@ use rda_http::api::{
 use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_model::channel::{DmChannel, Thread};
+use rda_model::guild::GuildMember;
 use rda_model::id::{ChannelId, GuildId, MessageId, UserId};
 use rda_model::message::{Message, MessageReferenceType};
 use rda_model::permissions::Permissions;
@@ -876,6 +877,33 @@ pub trait GuildIdExt {
     /// Ends member `user`'s timeout now. Needs the Moderate Members
     /// permission.
     fn remove_timeout(self, via: &impl AsHttp, user: UserId) -> Moderation;
+
+    /// Makes the bot leave the guild. It needs a new invite to come back,
+    /// and its guild commands there stay registered until removed.
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request; a bot cannot leave a guild it
+    /// owns.
+    fn leave(self, via: &impl AsHttp) -> BoxFuture<'static, Result>;
+
+    /// Fetches the guild's owner as a member, with two requests: the guild
+    /// (for its owner's ID), then the member.
+    ///
+    /// # Errors
+    ///
+    /// When either request fails, for example when the bot is not in the
+    /// guild.
+    fn fetch_owner(self, via: &impl AsHttp) -> BoxFuture<'static, Result<GuildMember>>;
+
+    /// Fetches the bot's own member in the guild: its roles, nickname and
+    /// timeout. Asks Discord for the bot's user ID first.
+    ///
+    /// # Errors
+    ///
+    /// When either request fails, for example when the bot is not in the
+    /// guild.
+    fn me(self, via: &impl AsHttp) -> BoxFuture<'static, Result<GuildMember>>;
 }
 
 impl GuildIdExt for GuildId {
@@ -916,6 +944,31 @@ impl GuildIdExt for GuildId {
 
     fn remove_timeout(self, via: &impl AsHttp, user: UserId) -> Moderation {
         Moderation::new(via, self, user, Act::Timeout(None))
+    }
+
+    // discord: developers/resources/user.mdx, "Leave Guild"
+    fn leave(self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
+        let http = via.as_http().clone();
+        Box::pin(async move {
+            http.leave_guild(self).await?;
+            Ok(())
+        })
+    }
+
+    fn fetch_owner(self, via: &impl AsHttp) -> BoxFuture<'static, Result<GuildMember>> {
+        let http = via.as_http().clone();
+        Box::pin(async move {
+            let owner = http.get_guild(self).await?.owner_id;
+            Ok(http.get_guild_member(self, owner).await?)
+        })
+    }
+
+    fn me(self, via: &impl AsHttp) -> BoxFuture<'static, Result<GuildMember>> {
+        let http = via.as_http().clone();
+        Box::pin(async move {
+            let bot = http.get_my_user().await?.id;
+            Ok(http.get_guild_member(self, bot).await?)
+        })
     }
 }
 
