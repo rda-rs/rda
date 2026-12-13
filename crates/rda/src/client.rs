@@ -31,6 +31,7 @@ use crate::capabilities::Capabilities;
 use rda_base::time::Clock;
 use rda_gateway::pipeline::parse_pool::ParsePool;
 use rda_gateway::pipeline::process::{self, Stages};
+use rda_gateway::shard::control::{self, ShardHandle};
 use rda_gateway::shard::interaction;
 use rda_gateway::shard::session::{SessionConfig, ShardId};
 use rda_gateway::shard::task::{self, ShardExit, ShardOptions};
@@ -56,6 +57,8 @@ use crate::interaction::{InteractionWorker, WorkerConfig};
 use crate::interaction::command::Command;
 use crate::interaction::component::Component;
 use crate::interaction::router::{ErrorHandler, Router};
+
+pub use rda_gateway::shard::control::Reconnect;
 
 /// Commands to register: one command or a tuple of up to 64. Tuples nest,
 /// so `((a, b), c)` works too, for larger sets.
@@ -492,6 +495,7 @@ impl ClientBuilder {
                 capabilities: std::sync::Mutex::new(None),
                 clock_skew,
                 parse_pool: std::sync::Mutex::new(None),
+                shards: std::sync::Mutex::new(Vec::new()),
                 shutdown: Cancellation::new(),
                 #[cfg(feature = "cache")]
                 cache,
@@ -588,6 +592,9 @@ struct Inner {
     /// Parses large gateway payloads off the processing tasks while
     /// [`Client::run`] runs; `None` otherwise, so frames are parsed inline.
     parse_pool: std::sync::Mutex<Option<ParsePool>>,
+    /// The running shards' handles, by shard number; empty while the
+    /// client is not running.
+    shards: std::sync::Mutex<Vec<ShardHandle>>,
     #[cfg(feature = "cache")]
     cache: Option<Arc<rda_cache::Cache>>,
 }
@@ -735,6 +742,37 @@ impl Client {
     /// have closed.
     pub fn shutdown(&self) {
         self.inner.shutdown.cancel();
+    }
+
+    /// Asks shard number `shard` to close its gateway connection and
+    /// reconnect at once, resuming the session ([`Reconnect::Resume`]: no
+    /// events are lost) or starting a new one ([`Reconnect::Identify`]).
+    ///
+    /// Use it when a connection looks stuck or the bot's view of Discord
+    /// seems wrong; the shards already reconnect on their own whenever
+    /// Discord asks or the connection fails. A requested reconnect skips
+    /// the backoff and never counts as a failure, but each
+    /// [`Reconnect::Identify`] uses one of the bot's daily session starts,
+    /// so do not call it in a loop. A shard that is already reconnecting
+    /// keeps doing so; an identify request then makes it identify instead
+    /// of resuming.
+    ///
+    /// Shards are numbered from 0 to the shard count minus one; with one
+    /// shard (most bots), it is shard 0. An event's shard is
+    /// [`EventCtx::shard`](crate::event::EventCtx::shard).
+    ///
+    /// Returns `false`, and does nothing, when the client is not running
+    /// or has no shard with that number.
+    pub fn reconnect_shard(&self, shard: u32, how: Reconnect) -> bool {
+        let shards = self
+            .inner
+            .shards
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        usize::try_from(shard)
+            .ok()
+            .and_then(|index| shards.get(index))
+            .is_some_and(|handle| handle.reconnect(how))
     }
 
     /// How far the local clock is estimated to be from Discord's, measured
@@ -1027,6 +1065,7 @@ impl Client {
             concurrency,
         ));
         let (exits, mut exited) = mpsc::unbounded_channel();
+        let mut handles = Vec::new();
         for number in 0..total {
             let session = SessionConfig::new(
                 inner.token.clone(),
@@ -1035,6 +1074,9 @@ impl Client {
             );
             let mut options = ShardOptions::new(session, gateway.url.to_string());
             options.interactions = Some(sender.clone());
+            let (handle, control) = control::channel();
+            options.control = Some(control);
+            handles.push(handle);
             let (events, mut received) = mpsc::channel(64);
             match &executor {
                 Some(executor) => {
@@ -1073,6 +1115,10 @@ impl Client {
         // keep its REST client, and so the client's own task, alive through
         // shutdown.
         drop((sender, exits, executor));
+        *inner
+            .shards
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = handles;
 
         let fatal = tokio::select! {
             () = signal => None,
@@ -1089,6 +1135,11 @@ impl Client {
             None => inner.health.draining(),
         }
         cancel.cancel();
+        inner
+            .shards
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
         let stopped = tracker.shutdown(&*inner.clock, SHUTDOWN_ALLOWANCE).await;
         inner.events.close_streams();
         if let Some(reason) = fatal {

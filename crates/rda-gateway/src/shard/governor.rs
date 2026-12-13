@@ -58,6 +58,13 @@ pub enum Failure {
     /// noticed, so it is replaced with a resume at once instead of waiting
     /// for a missed heartbeat.
     ClockJumped,
+    /// The bot asked for the reconnect through a
+    /// [`ShardHandle`](super::control::ShardHandle); `resume` says whether
+    /// the session was kept (closed with 4000) or ended (closed with 1000).
+    Requested {
+        /// Whether to resume the session.
+        resume: bool,
+    },
 }
 
 /// What to do next.
@@ -133,6 +140,17 @@ impl Governor {
                 delay: Duration::ZERO,
             };
         }
+        // A reconnect the bot asked for is not a failure either.
+        if let Failure::Requested { resume } = failure {
+            return Plan {
+                action: if resume {
+                    resume_or_identify
+                } else {
+                    CloseAction::Identify
+                },
+                delay: Duration::ZERO,
+            };
+        }
 
         self.recent
             .retain(|(_, at)| now.saturating_duration_since(*at) < REPEAT_WINDOW);
@@ -171,7 +189,8 @@ impl Governor {
             | Failure::Decompress
             | Failure::Backpressure
             | Failure::ClockJumped
-            | Failure::Reconnect => resume_or_identify,
+            | Failure::Reconnect
+            | Failure::Requested { .. } => resume_or_identify,
         };
         if let CloseAction::Fatal(_) = base {
             return Plan {
@@ -321,6 +340,17 @@ mod tests {
                 delay: Duration::ZERO
             }
         );
+        for _ in 0..6 {
+            let requested =
+                governor.on_failure(Failure::Requested { resume: true }, true, at(3), 0.9);
+            assert_eq!(
+                (requested.action, requested.delay),
+                (CloseAction::Resume, Duration::ZERO),
+                "requests never escalate"
+            );
+        }
+        let fresh = governor.on_failure(Failure::Requested { resume: false }, true, at(3), 0.9);
+        assert_eq!(fresh.action, CloseAction::Identify);
         let fatal = governor.on_failure(Failure::Closed(Some(4004)), true, at(3), 0.9);
         assert_eq!(fatal.action, CloseAction::Fatal(FatalReason::TokenInvalid));
     }
