@@ -18,7 +18,7 @@ pub(crate) struct TopLevel {
     install: Option<Vec<Ident>>,
     /// `check = path` (repeatable): `async fn(Ctx) -> Result`s that must
     /// all pass before the handler runs.
-    pub(crate) checks: Vec<syn::Path>,
+    pub(crate) checks: Vec<Check>,
     /// `defer = off | auto | ephemeral`.
     defer: Option<Ident>,
     /// `ephemeral`: answers are seen only by the user.
@@ -107,7 +107,7 @@ impl TopLevel {
             }
             "contexts" => self.contexts = Some(list(meta, &CONTEXTS)?),
             "install" => self.install = Some(list(meta, &INSTALLS)?),
-            "check" => self.checks.push(meta.value()?.parse()?),
+            "check" => self.checks.push(Check::parse(&meta.value()?.parse()?)?),
             "defer" => {
                 let mode: Ident = meta.value()?.parse()?;
                 if !["off", "auto", "ephemeral"].contains(&mode.to_string().as_str()) {
@@ -148,7 +148,7 @@ impl TopLevel {
     /// checks, so a rejected use costs nothing). Used inside an `impl` of
     /// the command, where `Self` names it.
     pub(crate) fn run_checks(&self, private: &TokenStream) -> TokenStream {
-        let checks = &self.checks;
+        let checks = self.checks.iter().map(Check::tokens);
         let cooldown = self.cooldown.as_ref().map(|expr| {
             quote! {
                 __ctx.command_cooldown(::core::any::TypeId::of::<Self>(), || {
@@ -158,7 +158,7 @@ impl TopLevel {
                 })?;
             }
         });
-        quote!(#( #checks(::core::clone::Clone::clone(&__ctx)).await?; )* #cooldown)
+        quote!(#( #checks?; )* #cooldown)
     }
 
     /// An expression for the `ResponseSettings` set by `defer` and
@@ -214,4 +214,71 @@ fn starts_with_call(expr: &Expr) -> bool {
         Expr::MethodCall(call) => starts_with_call(&call.receiver),
         _ => false,
     }
+}
+
+/// A `check = ..` value: a check function, or `all(..)` / `any(..)` of
+/// checks.
+pub(crate) enum Check {
+    /// `path`: an `async fn(Ctx) -> Result`.
+    Function(syn::Path),
+    /// `all(a, b, ..)`: every check must pass; the first rejection counts.
+    All(Vec<Check>),
+    /// `any(a, b, ..)`: one check must pass; if none does, the last
+    /// rejection counts (write the most helpful check last).
+    Any(Vec<Check>),
+}
+
+impl Check {
+    fn parse(expr: &Expr) -> syn::Result<Self> {
+        match expr {
+            Expr::Path(path) => Ok(Self::Function(path.path.clone())),
+            Expr::Call(call) => {
+                let Expr::Path(function) = &*call.func else {
+                    return Err(syn::Error::new_spanned(&call.func, CHECK_SHAPE));
+                };
+                let children = call
+                    .args
+                    .iter()
+                    .map(Self::parse)
+                    .collect::<syn::Result<Vec<_>>>()?;
+                if children.is_empty() {
+                    return Err(syn::Error::new_spanned(call, "list at least one check"));
+                }
+                if function.path.is_ident("all") {
+                    Ok(Self::All(children))
+                } else if function.path.is_ident("any") {
+                    Ok(Self::Any(children))
+                } else {
+                    Err(syn::Error::new_spanned(&call.func, CHECK_SHAPE))
+                }
+            }
+            _ => Err(syn::Error::new_spanned(expr, CHECK_SHAPE)),
+        }
+    }
+
+    /// An expression evaluating to the check's `Result`, inside an async
+    /// block where `__ctx` is the `Ctx`.
+    fn tokens(&self) -> TokenStream {
+        match self {
+            Self::Function(path) => quote!(#path(::core::clone::Clone::clone(&__ctx)).await),
+            Self::All(children) => fold(children, quote!(is_err)),
+            Self::Any(children) => fold(children, quote!(is_ok)),
+        }
+    }
+}
+
+const CHECK_SHAPE: &str = "expected a check function, `all(check, ..)` or `any(check, ..)`";
+
+/// Runs `children` in order, stopping at the first whose result satisfies
+/// `stop` (`is_err` for `all`, `is_ok` for `any`); otherwise the last
+/// result.
+fn fold(children: &[Check], stop: TokenStream) -> TokenStream {
+    let (last, rest) = children.split_last().expect("checked to be non-empty");
+    rest.iter().rev().fold(last.tokens(), |inner, child| {
+        let child = child.tokens();
+        quote! {{
+            let __result = #child;
+            if __result.#stop() { __result } else { #inner }
+        }}
+    })
 }

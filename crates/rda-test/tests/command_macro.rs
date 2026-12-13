@@ -826,3 +826,41 @@ async fn a_command_can_await_its_modal() {
     let out = bot.slash("ask-feedback").send().await;
     assert_eq!(out.responses().len(), 1, "only the modal was sent");
 }
+
+async fn is_user_1(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    if ctx.user_id().get() != 1 {
+        return Err(rda::Error::user("Only user 1 may do that."));
+    }
+    Ok(())
+}
+
+/// Either user 1 or anyone in a server who is not user 13
+#[rda::command(check = any(is_user_1, all(in_guild, not_user_13)))]
+async fn combined(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    ctx.reply("Allowed").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn check_combinators_pick_the_right_rejection() {
+    let bot = TestBot::new(|router| router.register(combined));
+    let content =
+        |out: rda_test::bot::TestOutcome| out.reply().unwrap().content().unwrap().to_owned();
+    assert_eq!(
+        content(bot.slash("combined").user(1).send().await),
+        "Allowed"
+    );
+    assert_eq!(
+        content(bot.slash("combined").user(2).guild(5).send().await),
+        "Allowed"
+    );
+    // `any` shows its last branch's rejection; `all` its first.
+    assert_eq!(
+        content(bot.slash("combined").user(2).send().await),
+        "❌ This only works in a server."
+    );
+    assert_eq!(
+        content(bot.slash("combined").user(13).guild(5).send().await),
+        "❌ You are not allowed to do that."
+    );
+}

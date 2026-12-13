@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Check combinators: `check = any(is_owner, all(in_guild, is_moderator))`.
+  `all` needs every check and shows the first rejection; `any` needs one
+  and shows the last branch's rejection.
+
 - `rda::event` now has a type for every gateway dispatch except
   `INTERACTION_CREATE` (handled by commands and components): bans, roles,
   invites, threads, polls, presences, stage instances, scheduled events,

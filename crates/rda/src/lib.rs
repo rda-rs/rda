@@ -79,7 +79,9 @@ pub use rda_http::builders;
 /// KICK_MEMBERS` (who sees it by default; `admins_only` for
 /// administrators), `check = path` (repeatable: an `async fn(Ctx) ->
 /// rda::Result` that must pass before the command runs; its user error is
-/// shown to the user), `defer = off | auto | ephemeral` (whether a command
+/// shown to the user; `all(a, b)` needs every check and shows the first
+/// rejection, `any(a, b)` needs one and shows the last rejection, so put
+/// the most helpful check last), `defer = off | auto | ephemeral` (whether a command
 /// with no answer after 2.5 s is deferred, and how; default `auto`),
 /// `ephemeral` (replies, followups and the automatic defer are seen only
 /// by the user), `cooldown = per_user(secs(5))` (also `per_member`,
