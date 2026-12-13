@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-model`: application command definitions in `command`:
+  `CommandSpec` (slash, user and message commands), `CommandOption`,
+  `ChoiceValue`, and `CommandSpec::validate`, which checks Discord's
+  limits (per-character name rules, descriptions, 25 options and
+  choices, option order and nesting, locale tags, 8000-character total).
+  `NormalizedCommand` is the comparable form used by command sync.
+
 - `rda`: the handler error model: `rda::Error` and `rda::Result`, with
   user errors (`bail!`, `ensure!`, `OrUser::or_user`, `Error::user`) shown
   to the user as is, and internal errors (anything converted with `?`,

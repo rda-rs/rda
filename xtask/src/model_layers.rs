@@ -53,6 +53,7 @@ pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
     ("message", Layer::Base),
     ("user", Layer::Base),
     ("automod", Layer::Domain),
+    ("command", Layer::Domain),
     ("lobby", Layer::Domain),
     ("monetization", Layer::Domain),
     ("oauth", Layer::Domain),

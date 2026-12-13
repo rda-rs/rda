@@ -1,0 +1,816 @@
+//! Application command definitions: [`CommandSpec`], its validation, and
+//! the normalized form command sync compares.
+//!
+//! A [`CommandSpec`] describes one command the bot registers: a slash
+//! command with its options, or a user or message context-menu entry.
+//! [`CommandSpec::validate`] checks it against Discord's limits before
+//! anything is sent, and [`CommandSpec::normalized`] turns it into a
+//! [`NormalizedCommand`]: the same JSON shape Discord returns, with
+//! defaults and ignorable differences removed, so a local definition and
+//! the registered one compare equal exactly when registering again would
+//! change nothing.
+
+use std::collections::{BTreeMap, HashSet};
+use std::fmt;
+
+use serde_json::{Map, Value};
+
+use crate::application::ApplicationIntegrationType;
+use crate::interaction::InteractionContextType;
+use crate::permissions::Permissions;
+
+// discord: developers/interactions/application-commands.mdx, "Application
+// Command Object" and "Application Command Naming".
+const NAME_MAX: usize = 32;
+const DESCRIPTION_MAX: usize = 100;
+const OPTIONS_MAX: usize = 25;
+const CHOICES_MAX: usize = 25;
+const CHOICE_TEXT_MAX: usize = 100;
+const TOTAL_CHARS_MAX: usize = 8000;
+// discord: developers/reference.mdx, "Locales".
+const LOCALES: [&str; 32] = [
+    "id", "da", "de", "en-GB", "en-US", "es-ES", "es-419", "fr", "hr", "it", "lt", "hu", "nl",
+    "no", "pl", "pt-BR", "ro", "fi", "sv-SE", "vi", "tr", "cs", "el", "bg", "ru", "uk", "hi", "th",
+    "zh-CN", "ja", "zh-TW", "ko",
+];
+
+/// What kind of command a [`CommandSpec`] is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum CommandKind {
+    /// A slash command (`CHAT_INPUT`, type 1).
+    Slash,
+    /// An entry in a user's context menu (type 2).
+    User,
+    /// An entry in a message's context menu (type 3).
+    Message,
+}
+
+impl CommandKind {
+    /// Discord's number for the kind.
+    pub fn value(self) -> u8 {
+        match self {
+            Self::Slash => 1,
+            Self::User => 2,
+            Self::Message => 3,
+        }
+    }
+}
+
+/// The type of a [`CommandOption`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum OptionKind {
+    /// A subcommand; its options are its parameters.
+    SubCommand,
+    /// A group of subcommands.
+    SubCommandGroup,
+    /// Text.
+    String,
+    /// A whole number (between -2^53 and 2^53).
+    Integer,
+    /// True or false.
+    Boolean,
+    /// A user.
+    User,
+    /// A channel.
+    Channel,
+    /// A role.
+    Role,
+    /// A user or a role.
+    Mentionable,
+    /// Any number (a double).
+    Number,
+    /// An uploaded file.
+    Attachment,
+}
+
+impl OptionKind {
+    /// Discord's number for the type.
+    pub fn value(self) -> u8 {
+        self as u8 + 1
+    }
+
+    fn is_subcommand(self) -> bool {
+        matches!(self, Self::SubCommand | Self::SubCommandGroup)
+    }
+}
+
+/// The value of a predefined choice.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ChoiceValue {
+    /// For a [`String`](OptionKind::String) option.
+    String(String),
+    /// For an [`Integer`](OptionKind::Integer) option.
+    Integer(i64),
+    /// For a [`Number`](OptionKind::Number) option.
+    Number(f64),
+}
+
+/// A localized text: the default and its translations by Discord locale.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Text {
+    default: String,
+    localized: BTreeMap<String, String>,
+}
+
+impl Text {
+    fn new(default: impl Into<String>) -> Self {
+        Self {
+            default: default.into(),
+            localized: BTreeMap::new(),
+        }
+    }
+
+    /// Discord counts the longest variant toward the total size.
+    fn longest(&self) -> usize {
+        self.localized
+            .values()
+            .chain([&self.default])
+            .map(|text| text.chars().count())
+            .max()
+            .unwrap_or(0)
+    }
+}
+
+/// A parameter, subcommand or subcommand group of a slash command.
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub struct CommandOption {
+    kind: OptionKind,
+    name: Text,
+    description: Text,
+    required: bool,
+    autocomplete: bool,
+    choices: Vec<(Text, ChoiceValue)>,
+    options: Vec<CommandOption>,
+    channel_types: Vec<u16>,
+    min_value: Option<f64>,
+    max_value: Option<f64>,
+    min_length: Option<u16>,
+    max_length: Option<u16>,
+}
+
+impl CommandOption {
+    /// An optional parameter (or a subcommand) named `name`.
+    pub fn new(kind: OptionKind, name: impl Into<String>, description: impl Into<String>) -> Self {
+        Self {
+            kind,
+            name: Text::new(name),
+            description: Text::new(description),
+            required: false,
+            autocomplete: false,
+            choices: Vec::new(),
+            options: Vec::new(),
+            channel_types: Vec::new(),
+            min_value: None,
+            max_value: None,
+            min_length: None,
+            max_length: None,
+        }
+    }
+
+    /// Makes the parameter required. Required parameters must come before
+    /// optional ones.
+    pub fn required(mut self) -> Self {
+        self.required = true;
+        self
+    }
+
+    /// Asks the bot for suggestions while the user types (not together
+    /// with choices).
+    pub fn autocomplete(mut self) -> Self {
+        self.autocomplete = true;
+        self
+    }
+
+    /// Adds a predefined choice (at most 25).
+    pub fn choice(mut self, name: impl Into<String>, value: ChoiceValue) -> Self {
+        self.choices.push((Text::new(name), value));
+        self
+    }
+
+    /// Adds a parameter of a subcommand, or a subcommand of a group.
+    pub fn option(mut self, option: CommandOption) -> Self {
+        self.options.push(option);
+        self
+    }
+
+    /// Limits a channel parameter to these channel types.
+    pub fn channel_types(mut self, types: impl IntoIterator<Item = u16>) -> Self {
+        self.channel_types = types.into_iter().collect();
+        self
+    }
+
+    /// The smallest and largest value a number parameter accepts.
+    pub fn value_range(mut self, min: Option<f64>, max: Option<f64>) -> Self {
+        self.min_value = min;
+        self.max_value = max;
+        self
+    }
+
+    /// The shortest and longest text a string parameter accepts (0–6000).
+    pub fn length_range(mut self, min: Option<u16>, max: Option<u16>) -> Self {
+        self.min_length = min;
+        self.max_length = max;
+        self
+    }
+
+    /// Adds a translation of the name for a Discord locale (such as `tr`).
+    pub fn name_localization(mut self, locale: impl Into<String>, name: impl Into<String>) -> Self {
+        self.name.localized.insert(locale.into(), name.into());
+        self
+    }
+
+    /// Adds a translation of the description for a Discord locale.
+    pub fn description_localization(
+        mut self,
+        locale: impl Into<String>,
+        description: impl Into<String>,
+    ) -> Self {
+        self.description
+            .localized
+            .insert(locale.into(), description.into());
+        self
+    }
+}
+
+/// The definition of one application command.
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub struct CommandSpec {
+    kind: CommandKind,
+    name: Text,
+    description: Text,
+    options: Vec<CommandOption>,
+    default_member_permissions: Option<Permissions>,
+    contexts: Option<Vec<InteractionContextType>>,
+    integration_types: Option<Vec<ApplicationIntegrationType>>,
+    nsfw: bool,
+}
+
+impl CommandSpec {
+    /// A slash command. The name follows Discord's rules for slash command
+    /// names: lowercase letters, digits, `-` and `_`, at most 32 characters.
+    pub fn slash(name: impl Into<String>, description: impl Into<String>) -> Self {
+        Self::new(CommandKind::Slash, name, description.into())
+    }
+
+    /// A user context-menu entry; the name may contain spaces and capitals.
+    pub fn user(name: impl Into<String>) -> Self {
+        Self::new(CommandKind::User, name, String::new())
+    }
+
+    /// A message context-menu entry; the name may contain spaces and
+    /// capitals.
+    pub fn message(name: impl Into<String>) -> Self {
+        Self::new(CommandKind::Message, name, String::new())
+    }
+
+    fn new(kind: CommandKind, name: impl Into<String>, description: String) -> Self {
+        Self {
+            kind,
+            name: Text::new(name),
+            description: Text::new(description),
+            options: Vec::new(),
+            default_member_permissions: None,
+            contexts: None,
+            integration_types: None,
+            nsfw: false,
+        }
+    }
+
+    /// The command's kind.
+    pub fn kind(&self) -> CommandKind {
+        self.kind
+    }
+
+    /// The command's name.
+    pub fn name(&self) -> &str {
+        &self.name.default
+    }
+
+    /// Adds an option (at most 25).
+    pub fn option(mut self, option: CommandOption) -> Self {
+        self.options.push(option);
+        self
+    }
+
+    /// Shows the command only to members with these permissions by default
+    /// (server admins can change it). `Permissions::empty()` hides it from
+    /// everyone but administrators.
+    pub fn default_member_permissions(mut self, permissions: Permissions) -> Self {
+        self.default_member_permissions = Some(permissions);
+        self
+    }
+
+    /// Where the command can be used (servers, the bot's DMs, other DMs).
+    pub fn contexts(mut self, contexts: impl IntoIterator<Item = InteractionContextType>) -> Self {
+        self.contexts = Some(contexts.into_iter().collect());
+        self
+    }
+
+    /// Which installations offer the command (server install, user
+    /// install).
+    pub fn integration_types(
+        mut self,
+        types: impl IntoIterator<Item = ApplicationIntegrationType>,
+    ) -> Self {
+        self.integration_types = Some(types.into_iter().collect());
+        self
+    }
+
+    /// Marks the command age-restricted.
+    pub fn nsfw(mut self) -> Self {
+        self.nsfw = true;
+        self
+    }
+
+    /// Adds a translation of the name for a Discord locale (such as `tr`).
+    pub fn name_localization(mut self, locale: impl Into<String>, name: impl Into<String>) -> Self {
+        self.name.localized.insert(locale.into(), name.into());
+        self
+    }
+
+    /// Adds a translation of the description for a Discord locale.
+    pub fn description_localization(
+        mut self,
+        locale: impl Into<String>,
+        description: impl Into<String>,
+    ) -> Self {
+        self.description
+            .localized
+            .insert(locale.into(), description.into());
+        self
+    }
+
+    /// Checks the command against Discord's limits: names and their
+    /// characters, descriptions, option and choice counts, option order and
+    /// nesting, locale tags, and the 8000-character total.
+    ///
+    /// # Errors
+    ///
+    /// The first [`CommandError`] found.
+    pub fn validate(&self) -> Result<(), CommandError> {
+        let path = self.name.default.clone();
+        let fail = |path: &str, what| {
+            Err(CommandError {
+                path: path.to_owned(),
+                what,
+            })
+        };
+        match self.kind {
+            CommandKind::Slash => {
+                check_name(&self.name, &path)?;
+                check_description(&self.description, &path)?;
+            }
+            _ => {
+                let length = self.name.default.chars().count();
+                if !(1..=NAME_MAX).contains(&length) {
+                    return fail(&path, "the name must be 1-32 characters");
+                }
+                if !self.description.default.is_empty() || !self.options.is_empty() {
+                    return fail(
+                        &path,
+                        "a context-menu command has no description or options",
+                    );
+                }
+                check_locales(&self.name, &path)?;
+            }
+        }
+        check_options(&self.options, &path, 0)?;
+        let total = self.name.longest()
+            + self.description.longest()
+            + self.options.iter().map(option_chars).sum::<usize>();
+        if total > TOTAL_CHARS_MAX {
+            return fail(
+                &path,
+                "names, descriptions and choices exceed 8000 characters",
+            );
+        }
+        Ok(())
+    }
+
+    /// The normalized form command sync compares and sends.
+    pub fn normalized(&self) -> NormalizedCommand {
+        let mut object = Map::new();
+        object.insert("type".into(), self.kind.value().into());
+        put_text(&mut object, "name", &self.name);
+        put_text(&mut object, "description", &self.description);
+        object.insert(
+            "options".into(),
+            self.options.iter().map(option_json).collect(),
+        );
+        if let Some(permissions) = self.default_member_permissions {
+            object.insert("default_member_permissions".into(), to_value(&permissions));
+        }
+        if let Some(contexts) = &self.contexts {
+            object.insert("contexts".into(), to_value(contexts));
+        }
+        if let Some(types) = &self.integration_types {
+            object.insert("integration_types".into(), to_value(types));
+        }
+        object.insert("nsfw".into(), self.nsfw.into());
+        NormalizedCommand::from_value(Value::Object(object))
+    }
+}
+
+fn to_value(value: &impl serde_core::Serialize) -> Value {
+    serde_json::to_value(value).unwrap_or(Value::Null)
+}
+
+fn put_text(object: &mut Map<String, Value>, key: &str, text: &Text) {
+    object.insert(key.into(), text.default.clone().into());
+    let localized = text
+        .localized
+        .iter()
+        .map(|(locale, text)| (locale.clone(), Value::from(text.clone())))
+        .collect();
+    object.insert(format!("{key}_localizations"), Value::Object(localized));
+}
+
+fn option_json(option: &CommandOption) -> Value {
+    let mut object = Map::new();
+    object.insert("type".into(), option.kind.value().into());
+    put_text(&mut object, "name", &option.name);
+    put_text(&mut object, "description", &option.description);
+    object.insert("required".into(), option.required.into());
+    object.insert("autocomplete".into(), option.autocomplete.into());
+    let choices = option.choices.iter().map(|(name, value)| {
+        let mut choice = Map::new();
+        put_text(&mut choice, "name", name);
+        let value = match value {
+            ChoiceValue::String(text) => Value::from(text.clone()),
+            ChoiceValue::Integer(number) => Value::from(*number),
+            ChoiceValue::Number(number) => Value::from(*number),
+        };
+        choice.insert("value".into(), value);
+        Value::Object(choice)
+    });
+    object.insert("choices".into(), choices.collect());
+    object.insert(
+        "options".into(),
+        option.options.iter().map(option_json).collect(),
+    );
+    object.insert("channel_types".into(), to_value(&option.channel_types));
+    for (key, value) in [
+        ("min_value", option.min_value),
+        ("max_value", option.max_value),
+    ] {
+        if let Some(value) = value {
+            object.insert(key.into(), Value::from(value));
+        }
+    }
+    for (key, value) in [
+        ("min_length", option.min_length),
+        ("max_length", option.max_length),
+    ] {
+        if let Some(value) = value {
+            object.insert(key.into(), Value::from(value));
+        }
+    }
+    Value::Object(object)
+}
+
+fn option_chars(option: &CommandOption) -> usize {
+    let choices: usize = option
+        .choices
+        .iter()
+        .map(|(name, value)| match value {
+            ChoiceValue::String(text) => name.longest() + text.chars().count(),
+            _ => name.longest(),
+        })
+        .sum();
+    option.name.longest()
+        + option.description.longest()
+        + choices
+        + option.options.iter().map(option_chars).sum::<usize>()
+}
+
+fn check_name(name: &Text, path: &str) -> Result<(), CommandError> {
+    for text in name.localized.values().chain([&name.default]) {
+        let length = text.chars().count();
+        // Discord's rule is per character: a letter that has a lowercase
+        // form must be lowercase. Lowercasing the whole string would turn
+        // `İ` into two code points and compare wrongly.
+        let valid = text.chars().all(|c| {
+            (c.is_alphanumeric()
+                || matches!(c, '-' | '_' | '\u{02BC}' | '\u{0900}'..='\u{097F}' | '\u{0E00}'..='\u{0E7F}'))
+                && !c.is_uppercase()
+        });
+        if !(1..=NAME_MAX).contains(&length) || !valid {
+            return Err(CommandError::new(
+                path,
+                "names are 1-32 lowercase letters, digits, '-' or '_'",
+            ));
+        }
+    }
+    check_locales(name, path)
+}
+
+fn check_description(description: &Text, path: &str) -> Result<(), CommandError> {
+    for text in description.localized.values().chain([&description.default]) {
+        if !(1..=DESCRIPTION_MAX).contains(&text.chars().count()) {
+            return Err(CommandError::new(path, "descriptions are 1-100 characters"));
+        }
+    }
+    check_locales(description, path)
+}
+
+fn check_locales(text: &Text, path: &str) -> Result<(), CommandError> {
+    match text
+        .localized
+        .keys()
+        .find(|locale| !LOCALES.contains(&locale.as_str()))
+    {
+        Some(_) => Err(CommandError::new(
+            path,
+            "a localization key is not a Discord locale",
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Checks one level of options; `depth` is 0 at the command, 1 inside a
+/// subcommand or group, 2 inside a subcommand of a group.
+fn check_options(options: &[CommandOption], parent: &str, depth: u8) -> Result<(), CommandError> {
+    if options.len() > OPTIONS_MAX {
+        return Err(CommandError::new(parent, "at most 25 options"));
+    }
+    let subcommands = options
+        .iter()
+        .filter(|option| option.kind.is_subcommand())
+        .count();
+    if subcommands != 0 && subcommands != options.len() {
+        return Err(CommandError::new(
+            parent,
+            "subcommands and parameters cannot be mixed",
+        ));
+    }
+    let mut names = HashSet::new();
+    let mut optional_seen = false;
+    for option in options {
+        let path = format!("{parent} {}", option.name.default);
+        if !names.insert(&option.name.default) {
+            return Err(CommandError::new(&path, "option names must be unique"));
+        }
+        check_name(&option.name, &path)?;
+        check_description(&option.description, &path)?;
+        let nested_ok = match option.kind {
+            OptionKind::SubCommandGroup => depth == 0,
+            OptionKind::SubCommand => depth <= 1,
+            _ => option.options.is_empty(),
+        };
+        if !nested_ok {
+            return Err(CommandError::new(
+                &path,
+                "subcommands nest at most two levels",
+            ));
+        }
+        if option.kind == OptionKind::SubCommandGroup
+            && option
+                .options
+                .iter()
+                .any(|sub| sub.kind != OptionKind::SubCommand)
+        {
+            return Err(CommandError::new(&path, "a group holds only subcommands"));
+        }
+        if !option.kind.is_subcommand() {
+            if option.required && optional_seen {
+                return Err(CommandError::new(&path, "required options must come first"));
+            }
+            optional_seen |= !option.required;
+        }
+        if option.choices.len() > CHOICES_MAX {
+            return Err(CommandError::new(&path, "at most 25 choices"));
+        }
+        if option.autocomplete && !option.choices.is_empty() {
+            return Err(CommandError::new(
+                &path,
+                "autocomplete cannot be used with choices",
+            ));
+        }
+        for (name, value) in &option.choices {
+            let texts = name.localized.values().chain([&name.default]);
+            let long_value = matches!(value, ChoiceValue::String(text)
+                if !(1..=CHOICE_TEXT_MAX).contains(&text.chars().count()));
+            if long_value
+                || texts
+                    .into_iter()
+                    .any(|text| !(1..=CHOICE_TEXT_MAX).contains(&text.chars().count()))
+            {
+                return Err(CommandError::new(
+                    &path,
+                    "choice names and values are 1-100 characters",
+                ));
+            }
+        }
+        check_options(&option.options, &path, depth + 1)?;
+    }
+    Ok(())
+}
+
+/// A command definition that breaks one of Discord's limits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandError {
+    /// The command and option names leading to the problem, space
+    /// separated (`"ban reason"`).
+    pub path: String,
+    /// What is wrong.
+    pub what: &'static str,
+}
+
+impl CommandError {
+    fn new(path: &str, what: &'static str) -> Self {
+        Self {
+            path: path.to_owned(),
+            what,
+        }
+    }
+}
+
+impl fmt::Display for CommandError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "invalid command `{}`: {}", self.path, self.what)
+    }
+}
+
+impl std::error::Error for CommandError {}
+
+/// A command in normalized JSON form, as command sync compares it.
+///
+/// Built from a local [`CommandSpec`] or from a command Discord returned;
+/// both normalize the same way, so equal values mean registering again
+/// changes nothing. Server-assigned fields (IDs, version), defaults
+/// (`nsfw: false`, `required: false`, empty lists and maps, server-only
+/// installation) and `null` values are removed, and numbers with no
+/// fraction are written as integers. Option and choice order is kept: it is
+/// the order users see.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NormalizedCommand {
+    value: Value,
+}
+
+/// Top-level fields that matter for sync; everything else Discord returns
+/// (IDs, version, `*_localized`, the deprecated `dm_permission`) does not.
+const COMMAND_FIELDS: [&str; 11] = [
+    "type",
+    "name",
+    "name_localizations",
+    "description",
+    "description_localizations",
+    "options",
+    "default_member_permissions",
+    "contexts",
+    "integration_types",
+    "nsfw",
+    "handler",
+];
+
+impl NormalizedCommand {
+    /// Normalizes a command object: a [`CommandSpec`]'s JSON or one Discord
+    /// returned.
+    pub fn from_value(value: Value) -> Self {
+        let Value::Object(mut object) = value else {
+            return Self { value };
+        };
+        object.retain(|key, _| COMMAND_FIELDS.contains(&key.as_str()));
+        object.entry("type").or_insert(Value::from(1));
+        // A command without installation types is installed with the server
+        // only; Discord fills in `[0]`.
+        if object.get("integration_types") == Some(&Value::from(vec![0])) {
+            object.remove("integration_types");
+        }
+        let mut value = Value::Object(object);
+        clean(&mut value);
+        Self { value }
+    }
+
+    /// The command type (1 slash, 2 user, 3 message, 4 entry point).
+    pub fn kind(&self) -> u64 {
+        self.value.get("type").and_then(Value::as_u64).unwrap_or(1)
+    }
+
+    /// The command name.
+    pub fn name(&self) -> &str {
+        self.value.get("name").and_then(Value::as_str).unwrap_or("")
+    }
+
+    /// The normalized JSON.
+    pub fn as_value(&self) -> &Value {
+        &self.value
+    }
+
+    /// The normalized JSON as text with sorted keys: stable across runs,
+    /// for lock files and diffs.
+    pub fn to_json(&self) -> String {
+        self.value.to_string()
+    }
+}
+
+/// Removes defaults, `null`s and empty containers, and writes whole
+/// numbers as integers, recursively.
+fn clean(value: &mut Value) {
+    match value {
+        Value::Object(object) => {
+            for child in object.values_mut() {
+                clean(child);
+            }
+            object.retain(|key, child| match child {
+                Value::Null => false,
+                Value::Bool(false) => !matches!(key.as_str(), "nsfw" | "required" | "autocomplete"),
+                Value::Array(items) => !items.is_empty(),
+                Value::Object(map) => !map.is_empty(),
+                Value::String(text) => !(key == "description" && text.is_empty()),
+                _ => true,
+            });
+        }
+        Value::Array(items) => items.iter_mut().for_each(clean),
+        Value::Number(number) => {
+            if let Some(float) = number.as_f64().filter(|_| number.is_f64())
+                && float.fract() == 0.0
+                && float.abs() < 9_007_199_254_740_992.0
+            {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "checked to be a whole number below 2^53"
+                )]
+                let whole = float as i64;
+                *value = Value::from(whole);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ban() -> CommandSpec {
+        CommandSpec::slash("ban", "Ban a member")
+            .option(CommandOption::new(OptionKind::User, "member", "Who").required())
+            .option(
+                CommandOption::new(OptionKind::Integer, "days", "Delete messages")
+                    .value_range(Some(0.0), Some(7.0)),
+            )
+            .name_localization("tr", "yasakla")
+    }
+
+    #[test]
+    fn a_valid_command_passes_and_broken_ones_name_the_problem() {
+        assert_eq!(ban().validate(), Ok(()));
+        let error = |spec: CommandSpec| spec.validate().unwrap_err();
+        assert_eq!(error(CommandSpec::slash("Ban", "x")).path, "Ban");
+        assert_eq!(error(CommandSpec::slash("İptal", "x")).path, "İptal");
+        assert_eq!(CommandSpec::slash("iptal", "x").validate(), Ok(()));
+        assert_eq!(CommandSpec::slash("don\u{02BC}t", "x").validate(), Ok(()));
+        assert_eq!(CommandSpec::user("Report user").validate(), Ok(()));
+        assert!(
+            error(CommandSpec::slash("x", ""))
+                .what
+                .contains("descriptions")
+        );
+        let late_required = CommandSpec::slash("x", "x")
+            .option(CommandOption::new(OptionKind::String, "a", "a"))
+            .option(CommandOption::new(OptionKind::String, "b", "b").required());
+        assert_eq!(error(late_required).path, "x b");
+        let mixed = CommandSpec::slash("x", "x")
+            .option(CommandOption::new(OptionKind::SubCommand, "a", "a"))
+            .option(CommandOption::new(OptionKind::String, "b", "b"));
+        assert!(error(mixed).what.contains("mixed"));
+        assert!(
+            error(ban().name_localization("tr-TR", "y"))
+                .what
+                .contains("locale")
+        );
+        let both = CommandOption::new(OptionKind::String, "a", "a")
+            .autocomplete()
+            .choice("x", ChoiceValue::String("x".into()));
+        assert!(
+            error(CommandSpec::slash("x", "x").option(both))
+                .what
+                .contains("autocomplete")
+        );
+    }
+
+    #[test]
+    fn local_and_remote_forms_normalize_alike() {
+        let remote = serde_json::json!({
+            "id": "1", "application_id": "2", "version": "3", "type": 1,
+            "name": "ban", "name_localizations": {"tr": "yasakla"},
+            "description": "Ban a member", "description_localizations": null,
+            "default_member_permissions": null, "dm_permission": true, "nsfw": false,
+            "integration_types": [0], "contexts": null,
+            "options": [
+                {"type": 6, "name": "member", "description": "Who", "required": true},
+                {"type": 4, "name": "days", "description": "Delete messages",
+                 "min_value": 0, "max_value": 7}
+            ]
+        });
+        assert_eq!(NormalizedCommand::from_value(remote), ban().normalized());
+        let renamed = ban().option(CommandOption::new(OptionKind::Boolean, "silent", "Quietly"));
+        assert_ne!(renamed.normalized(), ban().normalized());
+        assert_eq!(ban().normalized().name(), "ban");
+    }
+}

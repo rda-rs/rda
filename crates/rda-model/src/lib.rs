@@ -37,6 +37,7 @@ pub mod application;
 pub mod audit_log;
 pub mod automod;
 pub mod channel;
+pub mod command;
 pub mod component;
 pub mod gateway;
 pub mod guild;
