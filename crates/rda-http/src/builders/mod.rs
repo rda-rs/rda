@@ -129,6 +129,10 @@ pub struct Reply {
     content: Option<Str>,
     embeds: Vec<RichEmbed>,
     components: Vec<Component>,
+    /// Send `embeds` even when empty (set by `clear_embeds`).
+    replace_embeds: bool,
+    /// Send `components` even when empty (set by `clear_components`).
+    replace_components: bool,
     flags: i64,
     mentions: Option<MessageAllowedMentionsRequest>,
     pings: Vec<Mention>,
@@ -173,12 +177,62 @@ impl Reply {
         self
     }
 
+    /// Removes every embed from the message: drops the embeds added so far
+    /// and makes the reply send an empty embed list, so an edit or a
+    /// component update takes away the embeds the message has. Embeds
+    /// added afterwards are sent instead, replacing the old ones.
+    ///
+    /// Without this an edit leaves the message's embeds alone unless the
+    /// reply adds some: an empty list is not sent by default.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::api::IncomingWebhookUpdateRequestPartial;
+    /// use rda_http::builders::Reply;
+    ///
+    /// let edit = IncomingWebhookUpdateRequestPartial::from(Reply::new().clear_embeds());
+    /// let json = serde_json::to_string(&edit).unwrap();
+    /// assert!(json.contains(r#""embeds":[]"#));
+    /// ```
+    pub fn clear_embeds(mut self) -> Self {
+        self.embeds.clear();
+        self.replace_embeds = true;
+        self
+    }
+
     /// Adds a top-level component: an action row, or with Components V2 a
     /// layout component such as a [`Container`](component::Container).
     /// Adding a Components V2 component makes the whole message V2, which
     /// rules out content and embeds.
     pub fn component(mut self, component: impl Into<Component>) -> Self {
         self.components.push(component.into());
+        self
+    }
+
+    /// Removes every component from the message: drops the components
+    /// added so far and makes the reply send an empty component list, so an
+    /// edit or a component update takes away the buttons and menus the
+    /// message has (for example once a vote has ended). Components added
+    /// afterwards are sent instead, replacing the old ones.
+    ///
+    /// Without this an edit leaves the message's components alone unless
+    /// the reply adds some: an empty list is not sent by default.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::api::IncomingWebhookUpdateRequestPartial;
+    /// use rda_http::builders::Reply;
+    ///
+    /// let reply = Reply::new().content("The vote has ended.").clear_components();
+    /// let edit = IncomingWebhookUpdateRequestPartial::from(reply);
+    /// let json = serde_json::to_string(&edit).unwrap();
+    /// assert!(json.contains(r#""components":[]"#));
+    /// ```
+    pub fn clear_components(mut self) -> Self {
+        self.components.clear();
+        self.replace_components = true;
         self
     }
 
@@ -391,13 +445,13 @@ macro_rules! fill {
     ($body:expr, $reply:expr) => {{
         let reply = $reply;
         let mut body = $body.allowed_mentions(reply.allowed_mentions());
-        if !reply.components.is_empty() {
+        if reply.replace_components || !reply.components.is_empty() {
             body = body.components(reply.raw_components());
         }
         if let Some(content) = reply.content {
             body = body.content(content);
         }
-        if !reply.embeds.is_empty() {
+        if reply.replace_embeds || !reply.embeds.is_empty() {
             body = body.embeds(reply.embeds);
         }
         body
@@ -584,5 +638,37 @@ mod tests {
             json(&IncomingWebhookUpdateForInteractionCallbackRequestPartial::from(reply)),
             r#"{"allowed_mentions":{"parse":[]},"content":"hi"}"#
         );
+    }
+
+    #[test]
+    fn cleared_components_and_embeds_are_sent_as_empty_lists() {
+        use self::component::Button;
+
+        let button = || Component::row([Button::primary("Yes", "vote:yes")]);
+        let reply = Reply::new()
+            .component(button())
+            .embed(RichEmbed::new().title("Poll"))
+            .clear_components()
+            .clear_embeds();
+        let expected = r#"{"allowed_mentions":{"parse":[]},"components":[],"embeds":[]}"#;
+        assert_eq!(
+            json(&IncomingWebhookUpdateRequestPartial::from(reply.clone())),
+            expected
+        );
+        assert_eq!(
+            json(&crate::api::MessageEditRequestPartial::from(reply.clone())),
+            expected
+        );
+        assert_eq!(
+            json(&IncomingWebhookUpdateForInteractionCallbackRequestPartial::from(reply)),
+            expected
+        );
+
+        let replaced = Reply::new().clear_components().component(button());
+        let body = json(&IncomingWebhookUpdateRequestPartial::from(replaced));
+        assert!(body.contains(r#""components":[{"#), "{body}");
+
+        let untouched = json(&IncomingWebhookUpdateRequestPartial::from(Reply::new()));
+        assert_eq!(untouched, r#"{"allowed_mentions":{"parse":[]}}"#);
     }
 }
