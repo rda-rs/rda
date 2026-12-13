@@ -2,11 +2,12 @@
 //!
 //! [`Reply`] is one message that converts into each body an interaction
 //! response can take (initial response, followup, edit, and component
-//! update); [`component`] has the components it can carry, and [`modal`]
-//! the popup forms.
+//! update); [`component`] has the components it can carry, [`poll`] the
+//! poll it can carry, and [`modal`] the popup forms.
 
 pub mod component;
 pub mod modal;
+pub mod poll;
 pub mod upload;
 
 use std::fmt;
@@ -138,6 +139,7 @@ pub struct Reply {
     pings: Vec<Mention>,
     tts: bool,
     files: Vec<upload::Upload>,
+    poll: Option<poll::Poll>,
 }
 
 impl Reply {
@@ -169,6 +171,38 @@ impl Reply {
     /// while the rest of the reply becomes the JSON part.
     pub fn take_files(&mut self) -> Vec<upload::Upload> {
         std::mem::take(&mut self.files)
+    }
+
+    /// Attaches a poll to the message, replacing any poll set before. A
+    /// message can carry content, embeds and files besides the poll, but
+    /// not Components V2.
+    ///
+    /// A poll can only come with a new message: the initial response, a
+    /// followup, a channel message, or the edit that fills in a deferred
+    /// response. It cannot be added to a message that was already sent,
+    /// so [`validate_edit`](Self::validate_edit) rejects it, and the edit
+    /// bodies of sent messages leave it out. In a server, sending a poll
+    /// needs the Send Polls permission.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::Reply;
+    /// use rda_http::builders::poll::Poll;
+    ///
+    /// let reply = Reply::new()
+    ///     .content("Movie night!")
+    ///     .poll(Poll::new("Which film?").answer("Alien").answer("Arrival"));
+    /// assert!(reply.has_poll());
+    /// ```
+    pub fn poll(mut self, poll: poll::Poll) -> Self {
+        self.poll = Some(poll);
+        self
+    }
+
+    /// Whether the message carries a poll.
+    pub fn has_poll(&self) -> bool {
+        self.poll.is_some()
     }
 
     /// Adds an embed.
@@ -247,7 +281,8 @@ impl Reply {
     /// # Errors
     ///
     /// The first rule broken: content over 2000 characters, more than 10
-    /// embeds, content or embeds in a Components V2 message, or a component
+    /// embeds, content, embeds or a poll in a Components V2 message, a poll
+    /// rule (see [`Poll::validate`](poll::Poll::validate)), or a component
     /// rule (see [`component::validate`]).
     pub fn validate(&self) -> Result<(), ValidationError> {
         if let Some(content) = &self.content {
@@ -313,8 +348,45 @@ impl Reply {
                     self.embeds.len(),
                 ));
             }
+            if self.poll.is_some() {
+                // discord: developers/resources/message.mdx, "Create
+                // Message": with IS_COMPONENTS_V2 a poll fails with 400.
+                return Err(ValidationError::new(
+                    "poll",
+                    "poll in a Components V2 message",
+                    0,
+                    1,
+                ));
+            }
+        }
+        if let Some(poll) = &self.poll {
+            poll.validate()?;
         }
         component::validate(&self.components)
+    }
+
+    /// Like [`validate`](Self::validate), for a reply that edits a message
+    /// that was already sent: a channel message edit or a component
+    /// update.
+    ///
+    /// # Errors
+    ///
+    /// What [`validate`](Self::validate) finds, and a poll: Discord does
+    /// not allow adding a poll to, or changing the poll of, a sent message.
+    /// Send the poll as a new message instead.
+    pub fn validate_edit(&self) -> Result<(), ValidationError> {
+        // discord: developers/resources/poll.mdx, "Poll Endpoints": a poll
+        // message cannot be edited; resources/webhook.mdx, "Edit Webhook
+        // Message": a poll can only be added to a deferred response.
+        if self.poll.is_some() {
+            return Err(ValidationError::new(
+                "poll",
+                "poll in an edit of a sent message (send it as a new message)",
+                0,
+                1,
+            ));
+        }
+        self.validate()
     }
 
     /// Whether the reply sets components (or clears them).
@@ -465,9 +537,12 @@ macro_rules! fill {
 
 impl From<Reply> for IncomingWebhookInteractionRequest {
     /// The data of an initial message response.
-    fn from(reply: Reply) -> Self {
-        let (flags, tts) = (reply.effective_flags(), reply.tts);
+    fn from(mut reply: Reply) -> Self {
+        let (flags, tts, poll) = (reply.effective_flags(), reply.tts, reply.poll.take());
         let mut body = fill!(Self::new(), reply);
+        if let Some(poll) = poll {
+            body = body.poll(poll.into());
+        }
         if flags != 0 {
             body = body.flags(flags);
         }
@@ -480,9 +555,12 @@ impl From<Reply> for IncomingWebhookInteractionRequest {
 
 impl From<Reply> for IncomingWebhookRequestPartial {
     /// A followup message.
-    fn from(reply: Reply) -> Self {
-        let (flags, tts) = (reply.effective_flags(), reply.tts);
+    fn from(mut reply: Reply) -> Self {
+        let (flags, tts, poll) = (reply.effective_flags(), reply.tts, reply.poll.take());
         let mut body = fill!(Self::new(), reply);
+        if let Some(poll) = poll {
+            body = body.poll(poll.into());
+        }
         if flags != 0 {
             body = body.flags(flags);
         }
@@ -500,14 +578,18 @@ impl Reply {
     /// reply ping the replied-to message's author; it does not by default.
     /// Channel messages cannot be ephemeral, so that flag is left out.
     pub fn into_message(
-        self,
+        mut self,
         reference: Option<crate::api::MessageReferenceRequest>,
         ping_reply: bool,
     ) -> crate::api::MessageCreateRequest {
         let flags = self.effective_flags() & !EPHEMERAL;
         let tts = self.tts;
         let mentions = self.allowed_mentions();
+        let poll = self.poll.take();
         let mut body = fill!(crate::api::MessageCreateRequest::new(), self);
+        if let Some(poll) = poll {
+            body = body.poll(poll.into());
+        }
         if ping_reply {
             body = body.allowed_mentions(mentions.replied_user(true));
         }
@@ -529,10 +611,17 @@ impl From<Reply> for IncomingWebhookUpdateRequestPartial {
     /// change, so the ephemeral flag and `tts` are left out. An edit to
     /// Components V2 clears content, embeds and poll explicitly (sends them
     /// as `null`), which Discord requires when converting a message.
-    fn from(reply: Reply) -> Self {
+    ///
+    /// A poll is sent too: Discord accepts it only when the edit fills in
+    /// a deferred response.
+    fn from(mut reply: Reply) -> Self {
         let flags = reply.effective_flags() & !EPHEMERAL;
         let v2 = reply.is_v2();
+        let poll = reply.poll.take();
         let mut body = fill!(Self::new(), reply);
+        if let Some(poll) = poll {
+            body = body.poll(poll.into());
+        }
         if v2 {
             body = body.clear_content().clear_embeds().clear_poll();
         }
@@ -547,7 +636,8 @@ impl From<Reply> for crate::api::MessageEditRequestPartial {
     /// An edit of a channel message (`PATCH /channels/{id}/messages/{id}`):
     /// only what the reply sets changes. Channel messages cannot be
     /// ephemeral, so that flag is left out. An edit to Components V2 clears
-    /// content and embeds explicitly, which Discord requires.
+    /// content and embeds explicitly, which Discord requires. A poll cannot
+    /// be edited and is left out; see [`Reply::validate_edit`].
     fn from(reply: Reply) -> Self {
         let flags = reply.effective_flags() & !EPHEMERAL;
         let v2 = reply.is_v2();
@@ -563,7 +653,9 @@ impl From<Reply> for crate::api::MessageEditRequestPartial {
 }
 
 impl From<Reply> for IncomingWebhookUpdateForInteractionCallbackRequestPartial {
-    /// The data of an update of the message a component is on.
+    /// The data of an update of the message a component is on. A poll
+    /// cannot be added by an update and is left out; see
+    /// [`Reply::validate_edit`].
     fn from(reply: Reply) -> Self {
         let flags = reply.effective_flags() & !EPHEMERAL;
         let mut body = fill!(Self::new(), reply);
@@ -675,5 +767,38 @@ mod tests {
 
         let untouched = json(&IncomingWebhookUpdateRequestPartial::from(Reply::new()));
         assert_eq!(untouched, r#"{"allowed_mentions":{"parse":[]}}"#);
+    }
+
+    #[test]
+    fn a_poll_goes_into_new_messages_and_never_into_edits() {
+        use self::poll::Poll;
+
+        let reply = || Reply::new().poll(Poll::new("Q").answer("A"));
+        let poll = r#""poll":{"answers":[{"poll_media":{"text":"A"}}],"question":{"text":"Q"}}"#;
+        for body in [
+            json(&IncomingWebhookInteractionRequest::from(reply())),
+            json(&IncomingWebhookRequestPartial::from(reply())),
+            json(&reply().into_message(None, false)),
+            json(&IncomingWebhookUpdateRequestPartial::from(reply())),
+        ] {
+            assert!(body.contains(poll), "{body}");
+        }
+        let edit = json(&crate::api::MessageEditRequestPartial::from(reply()));
+        assert!(!edit.contains("poll"), "{edit}");
+        assert!(reply().validate().is_ok());
+        assert_eq!(reply().validate_edit().unwrap_err().path, "poll");
+        assert!(Reply::new().content("hi").validate_edit().is_ok());
+    }
+
+    #[test]
+    fn a_poll_is_validated_with_the_message() {
+        use self::poll::Poll;
+
+        let empty = Reply::new().poll(Poll::new("Q"));
+        assert_eq!(empty.validate().unwrap_err().path, "poll.answers");
+        let v2 = Reply::new()
+            .component(Component::text("hi"))
+            .poll(Poll::new("Q").answer("A"));
+        assert_eq!(v2.validate().unwrap_err().path, "poll");
     }
 }
