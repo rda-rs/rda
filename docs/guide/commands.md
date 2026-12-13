@@ -1,0 +1,408 @@
+# Commands
+
+Application commands are what users type after `/`, or pick from the
+**Apps** menu of a user or message. In RDA a command is an `async fn` with
+the `#[command]` attribute. Its options, limits and names are checked when
+your bot compiles, and the client checks the whole set again before it
+syncs them to Discord, so a mistake shows up on your machine instead of
+as a rejected request.
+
+All examples below assume `use rda::prelude::*;`.
+
+## A command
+
+```rust
+/// Checks that the bot is alive
+#[command]
+async fn ping(ctx: Ctx) -> Result {
+    ctx.reply("Pong!").await?;
+    Ok(())
+}
+```
+
+- The function name is the command name (`/ping`); change it with
+  `#[command(name = "...")]`. Names are 1-32 lowercase letters, digits,
+  `-` or `_`.
+- The first paragraph of the doc comment is the description, or set it
+  with `desc = "..."`.
+- The first parameter is the context, `Ctx`. It knows who used the
+  command and where (`ctx.user_id()`, `ctx.guild_id()`,
+  `ctx.channel_id()`) and answers the interaction.
+- The return type is `rda::Result`. Returning an error answers the user
+  for you; see [Errors](#errors).
+
+Register commands on the client, one or a tuple of several:
+
+```rust
+Client::builder(Token::from_env()?)
+    .commands((ping, roll, greet))
+```
+
+The function also becomes a unit struct of the same name, so no variable
+or parameter in that module may be called like a command (`ping`, `roll`,
+...). The compiler reports such a clash as a type mismatch.
+
+## Answering
+
+| Call | What it does |
+|---|---|
+| `ctx.reply(..)` | The answer. After a defer it fills in the "thinking..." placeholder; after an answer it sends a followup. |
+| `ctx.followup(..)` | An additional message after the first answer. |
+| `ctx.defer()` / `ctx.defer_ephemeral()` | Shows "thinking..." before slow work. |
+| `ctx.show_modal(..)` | Opens a form; must be the first answer. See [Components and modals](components-and-modals.md). |
+
+`reply` and `followup` take a string or a `Reply` builder:
+
+```rust
+ctx.reply(
+    Reply::new()
+        .content("Only you can see this.")
+        .ephemeral(),
+)
+.await?;
+```
+
+Discord wants a first answer within three seconds. You rarely need to
+defer by hand: a command that has not answered after 2.5 seconds is
+deferred automatically, and your later `reply` fills in the placeholder.
+Control this per command with `defer = off | auto | ephemeral`. The key
+`ephemeral` makes every answer of the command visible only to the user.
+
+```rust
+/// Builds a long report
+#[command(defer = ephemeral, cooldown = per_guild(mins(1)).uses(3), concurrency = per_guild(1))]
+async fn report(ctx: Ctx) -> Result {
+    ctx.defer_ephemeral().await?;
+    ctx.reply("Report ready.").await?;
+    ctx.followup("One more thing.").await?;
+    Ok(())
+}
+```
+
+Messages sent through RDA ping nobody unless you allow it, so a mention
+such as `<@id>` in a reply shows the name without a notification.
+
+## Options
+
+Every parameter after the context is an option. Its Rust type decides the
+option type, and `Option<T>` makes it optional:
+
+| Rust type | Discord option |
+|---|---|
+| `String` | Text |
+| `i64`, `i32`, `u8`, ... | Integer (narrow types are limited to their range) |
+| `f64` | Number |
+| `bool` | True/false |
+| `UserId`, `ChannelId`, `RoleId` | A user, channel or role picker |
+| `rda::model::id::GenericId` | A user or role (mentionable) |
+| `rda::model::id::AttachmentId` | A file upload |
+| a `#[derive(Choice)]` enum | A fixed list of choices |
+
+Describe and limit an option with `#[option(..)]`:
+
+```rust
+/// Rolls dice
+#[command]
+async fn roll(
+    ctx: Ctx,
+    #[option(desc = "How many sides (default 6)", min = 2, max = 100)] sides: Option<i64>,
+    #[option(desc = "How many dice (default 1)", min = 1, max = 10)] count: Option<u8>,
+) -> Result {
+    let sides = sides.unwrap_or(6);
+    let count = count.unwrap_or(1);
+    ctx.reply(format!("Rolling {count}d{sides}...")).await?;
+    Ok(())
+}
+```
+
+Keys: `name`, `desc`, `min`, `max` (numbers), `min_length`, `max_length`
+(text), and `autocomplete` (see below). Discord enforces the limits in its
+client, so the handler only sees valid values. Required options must come
+before optional ones; the macro tells you if they do not.
+
+### Choices
+
+A fieldless enum with `#[derive(Choice)]` is an option with one choice per
+variant. The user sees the variant name (or `#[choice(name = "..")]`);
+Discord sends back a stable value, the variant name in snake_case (or
+`#[choice(value = "..")]`), so reordering variants is safe.
+
+```rust
+#[derive(Choice, Clone, Copy, Debug)]
+enum Tone {
+    Friendly,
+    Formal,
+    #[choice(name = "Like a pirate")]
+    Pirate,
+}
+
+/// Greets someone
+#[command(guild_only)]
+async fn greet(
+    ctx: Ctx,
+    #[option(desc = "Who to greet")] user: UserId,
+    #[option(desc = "How to greet them")] tone: Tone,
+) -> Result {
+    let text = match tone {
+        Tone::Friendly => format!("Hi <@{user}>!"),
+        Tone::Formal => format!("Good day, <@{user}>."),
+        Tone::Pirate => format!("Ahoy, <@{user}>!"),
+    };
+    ctx.reply(text).await?;
+    Ok(())
+}
+```
+
+`tone.choice_name()` gives the name shown for a value. An enum can have at
+most 25 variants; use autocomplete for longer lists.
+
+### Option groups
+
+Options used by several commands can live in a struct with
+`#[derive(Args)]`. Its fields are flattened into the command; each field's
+doc comment is its description:
+
+```rust
+#[derive(Args)]
+struct Target {
+    /// The channel to look at
+    channel: ChannelId,
+    /// A role to mention in the answer
+    role: Option<RoleId>,
+}
+
+/// Points at a channel
+#[command(guild_only)]
+async fn point(ctx: Ctx, target: Target) -> Result {
+    ctx.reply(format!("Look over there: <#{}>", target.channel)).await?;
+    Ok(())
+}
+```
+
+## Shared state
+
+Give every handler access to a value (a database pool, a configuration,
+counters) with `.state(value)` on the client, and take it as a
+`State<T>` parameter. State parameters are not options:
+
+```rust
+#[derive(Default)]
+struct Stats {
+    polls: AtomicU64,
+}
+
+/// Starts a poll
+#[command]
+async fn poll(ctx: Ctx, State(stats): State<Stats>) -> Result {
+    let number = stats.polls.fetch_add(1, Ordering::Relaxed) + 1;
+    ctx.reply(format!("Poll #{number}")).await?;
+    Ok(())
+}
+
+// Client::builder(token).commands(poll).state(Stats::default())
+```
+
+Handlers can also take `Arc<Cache>` (the in-memory cache) and `Http` (the
+REST client) the same way.
+
+## Groups and subcommands
+
+A group is a unit struct with `#[group]` that lists its subcommands. Only
+the group is registered:
+
+```rust
+/// Stores, shows and removes tags
+#[group(subcommands(tag_add, tag_show), guild_only)]
+pub struct tag;
+
+/// Adds a tag
+#[command(name = "add")]
+async fn tag_add(ctx: Ctx, #[option(desc = "The tag's name")] name: String) -> Result {
+    ctx.reply(format!("Added `{name}`.")).await?;
+    Ok(())
+}
+
+/// Shows a tag
+#[command(name = "show")]
+async fn tag_show(ctx: Ctx, #[option(desc = "The tag's name")] name: String) -> Result {
+    ctx.reply(format!("This is `{name}`.")).await?;
+    Ok(())
+}
+
+// Client::builder(token).commands(tag)  ->  /tag add, /tag show
+```
+
+Groups can nest one level (`/tag config reset`: a `#[group(name =
+"config", ..)]` inside the top group), which is as deep as Discord allows.
+Settings that only a top-level command can have, such as `guild_only` and
+`nsfw`, go on the top group; checks, cooldowns, `defer` and `ephemeral` on
+a group apply to all its subcommands. See the
+[`groups_tags`](../../examples/examples/groups_tags.rs) example.
+
+## Where a command shows up and who sees it
+
+| Key | Effect |
+|---|---|
+| `guild_only` | Only in servers, not in DMs |
+| `contexts = [guild, bot_dm, private_channel]` | Where it can be used |
+| `install = [guild, user]` | Which installations show it (server or user-installed app) |
+| `default_permissions = BAN_MEMBERS \| KICK_MEMBERS` | Who sees it by default; server admins can change this |
+| `admins_only` | Only administrators by default |
+| `nsfw` | Only in age-restricted channels |
+
+```rust
+/// Bans a member
+#[command(guild_only, default_permissions = BAN_MEMBERS)]
+async fn ban(ctx: Ctx, #[option(desc = "Who to ban")] member: UserId) -> Result {
+    rda::ensure!(member != ctx.user_id(), "You cannot ban yourself.");
+    ctx.reply(format!("Would ban <@{member}>.")).await?;
+    Ok(())
+}
+```
+
+`default_permissions` hides the command; it is not a security check on its
+own, because server admins can override it. Check permissions in the
+handler when it matters.
+
+## Context menus
+
+A context menu command appears in the **Apps** menu of a user or message.
+It takes no options; name it with `user_menu` or `message_menu` (the name
+may contain spaces and capitals):
+
+```rust
+#[command(user_menu = "Account age")]
+async fn account_age(ctx: Ctx) -> Result {
+    // ...
+    Ok(())
+}
+
+#[command(message_menu = "Count words")]
+async fn count_words(ctx: Ctx) -> Result {
+    // ...
+    Ok(())
+}
+```
+
+Register them with `.commands(..)` like slash commands. This version of
+RDA has no typed accessor for the target yet: read `data.target_id` (and
+`data.resolved` for the full user or message) from
+`ctx.interaction().payload`, as the
+[`context_menu`](../../examples/examples/context_menu.rs) example shows.
+
+## Autocomplete
+
+For options with too many values for a choice list, suggest values while
+the user types. A completer is an `async fn` that gets what was typed so
+far and returns up to 25 suggestions (`Vec<&str>`, `Vec<String>`, or
+`Vec<(name, value)>` pairs):
+
+```rust
+async fn complete_fruit(_ctx: AutocompleteCtx, typed: String) -> Vec<&'static str> {
+    let typed = typed.to_lowercase();
+    ["Apple", "Banana", "Cherry", "Grape"]
+        .into_iter()
+        .filter(|name| name.to_lowercase().contains(&typed))
+        .collect()
+}
+
+/// Finds a fruit
+#[command]
+async fn fruit(
+    ctx: Ctx,
+    #[option(desc = "Start typing", autocomplete = complete_fruit)] name: String,
+) -> Result {
+    ctx.reply(format!("You picked {name}.")).await?;
+    Ok(())
+}
+```
+
+- The completer can read the other options the user filled in so far with
+  `ctx.option::<T>("name")`; they arrive as partial values.
+- It must answer within about 2.5 seconds and cannot be deferred, so keep
+  it fast (no slow requests).
+- Discord does not force the user to pick a suggestion. Validate the final
+  value in the command.
+
+See the [`autocomplete`](../../examples/examples/autocomplete.rs) example.
+
+## Checks and cooldowns
+
+A check is an `async fn(Ctx) -> Result` that runs before the command. If
+it returns a user error, the user sees the message and the command does
+not run:
+
+```rust
+async fn is_owner(ctx: Ctx) -> Result {
+    rda::ensure!(ctx.user_id().get() == 1, "Only the owner can do that.");
+    Ok(())
+}
+
+/// Owner only
+#[command(check = is_owner)]
+async fn secret(ctx: Ctx) -> Result {
+    ctx.reply("Hi, owner.").await?;
+    Ok(())
+}
+```
+
+`check` can be repeated; `check = all(a, b)` needs every check (and shows
+the first rejection), `check = any(a, b)` needs one (and shows the last
+rejection, so put the most helpful one last).
+
+A cooldown limits how often a command can be used. A user on cooldown is
+told how long to wait:
+
+```rust
+#[command(cooldown = per_user(secs(10)))]           // once per 10 s per user
+#[command(cooldown = per_guild(mins(1)).uses(3))]   // 3 uses per minute per server
+```
+
+Scopes: `per_user`, `per_member` (per user per server), `per_channel`,
+`per_guild` and `global`. On a group, one count covers all its
+subcommands. `concurrency = per_guild(1)` limits how many uses run at the
+same time; add `.queue()` to make extra uses wait instead of being
+rejected.
+
+## Errors
+
+A handler returns `rda::Result`. There are two kinds of error:
+
+- **User errors** are meant for the user: wrong input, a missing
+  permission, an unknown name. Create them with `rda::bail!("..")`,
+  `rda::ensure!(condition, "..")` or `.or_user("..")` on an `Option` or
+  `Result`. The user sees the message (prefixed with ❌).
+- **Internal errors** are everything else, such as a failed request
+  (`?` on any RDA call). The user sees a generic message with a short
+  reference, and the details stay in your logs.
+
+```rust
+let text = tags
+    .get(&name)
+    .or_user(format!("There is no tag `{name}`."))?;
+```
+
+Never put internal details (paths, tokens, SQL) in a user error: it is
+shown as is.
+
+To log errors or answer differently, set an error handler on the client:
+
+```rust
+use rda::interaction::router::ErrorCtx;
+
+Client::builder(Token::from_env()?)
+    .on_error(async |ctx: ErrorCtx| {
+        if !ctx.error().is_user() {
+            eprintln!("command failed: {}", ctx.error());
+        }
+        ctx.reply_default().await;
+        Ok(())
+    })
+```
+
+## Commands without macros
+
+Commands decided at run time, or code that avoids procedural macros, can
+use `CommandBuilder` from `rda::interaction::builder` instead. The
+[`basic_without_macros`](../../examples/examples/basic_without_macros.rs)
+example shows the same building blocks written that way.

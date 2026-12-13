@@ -1,0 +1,174 @@
+# Getting started
+
+This chapter takes you from nothing to a bot that answers a slash command.
+You need Rust 1.95 or newer (`rustup update`) and a Discord account.
+
+## 1. Create the application
+
+1. Open the [Discord Developer Portal](https://discord.com/developers/applications)
+   and click **New Application**. Give it a name; this is the name users
+   see.
+2. On the **Bot** page, under **Token**, click **Reset Token** and copy
+   the token. Discord shows it only once; if you lose it, reset it again.
+
+The token is the bot's password. Anyone who has it can act as your bot.
+Never commit it, paste it in a chat or put it in a screenshot. See
+[Keeping the token safe](#keeping-the-token-safe) below.
+
+### Privileged intents
+
+Some data is "privileged" and must be switched on for the bot on the
+**Bot** page, under **Privileged Gateway Intents**:
+
+- **Server Members**: member join, leave and update events.
+- **Message Content**: the text of messages that do not mention the bot.
+- **Presence**: users' online status and activities.
+
+A bot that only uses slash commands, buttons and modals needs none of
+them. If your code asks for an intent that is not switched on, RDA stops
+at start-up and tells you which one to enable.
+
+## 2. Invite the bot
+
+The bot must be added to a server before it can see anything there.
+Build an invite link with your application ID (on the **General
+Information** page) and the scopes `bot` and `applications.commands`:
+
+```text
+https://discord.com/oauth2/authorize?client_id=YOUR_APPLICATION_ID&scope=bot+applications.commands&permissions=3072
+```
+
+`permissions` is the set of permissions the bot asks for, as a number;
+`3072` is View Channels and Send Messages. You can also configure an
+install link with scopes and permissions on the **Installation** page of
+the portal and copy it from there.
+
+Open the link, pick a server you manage (a private test server is best)
+and confirm.
+
+## 3. Create the project
+
+```sh
+cargo new my-bot
+cd my-bot
+```
+
+Add RDA and the Tokio runtime to `Cargo.toml`. RDA is not on crates.io
+yet, so depend on the repository:
+
+```toml
+[dependencies]
+rda = { git = "https://github.com/rda-rs/rda" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+```
+
+The default TLS backend compiles a small C library, so you need a C
+toolchain (on Windows, the Visual Studio build tools).
+
+## 4. Write the bot
+
+Replace `src/main.rs` with:
+
+```rust
+use rda::prelude::*;
+
+/// Says hello
+#[command]
+async fn hello(ctx: Ctx) -> Result {
+    ctx.reply(format!("Hello, <@{}>!", ctx.user_id())).await?;
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    Client::builder(Token::from_env()?)
+        .commands(hello)
+        .on(async |ready: Ready| {
+            println!("Logged in as {}", ready.user.username);
+            Ok(())
+        })
+        .run()
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+```
+
+What happens here:
+
+- `use rda::prelude::*;` brings in the names most bots need: `Client`,
+  `Ctx`, `Result`, the macros, the event types and the builders.
+- `#[command]` turns the function into the slash command `/hello`. The
+  first paragraph of the doc comment is the description users see.
+- `Client::builder(..)` sets up the bot; `.commands(..)` registers
+  commands, `.on(..)` registers an event handler.
+- `.run()` connects, makes Discord's list of commands match yours (only
+  changes are sent), and runs until you press Ctrl-C.
+
+Mentions such as `<@id>` show a name but ping nobody: RDA's messages
+never ping anyone unless you ask for it.
+
+## 5. Run it
+
+Pass the token through an environment variable:
+
+```sh
+RDA_TOKEN=your-token cargo run
+```
+
+On Windows PowerShell:
+
+```powershell
+$env:RDA_TOKEN = "your-token"; cargo run
+```
+
+`Token::from_env` reads `RDA_TOKEN`, then the file named by
+`RDA_TOKEN_FILE`, then `DISCORD_TOKEN`. When none is set, or the value does
+not look like a token, the error says what is wrong without printing the
+token.
+
+You should see `Logged in as ...`. Type `/hello` in your server.
+
+### Seeing new commands at once
+
+Commands are synced globally by default. While you develop, sync them to
+your test server instead, where changes show immediately: copy the
+server's ID (enable Developer Mode in Discord's settings, then right-click
+the server and choose **Copy Server ID**) and pass it to `dev_guild`:
+
+```rust
+let mut builder = Client::builder(Token::from_env()?).commands(hello);
+if let Some(guild) = std::env::var("RDA_DEV_GUILD")
+    .ok()
+    .and_then(|id| id.parse().ok())
+    .and_then(GuildId::new)
+{
+    builder = builder.dev_guild(guild);
+}
+builder.run().await.map_err(|error| error.to_string())?;
+```
+
+`dev_guild` only applies to debug builds; a release build always syncs
+globally. See [Deploying](deploying.md#command-sync).
+
+## Keeping the token safe
+
+- Keep the token out of your source code and out of Git. Read it from the
+  environment, or from a file with `RDA_TOKEN_FILE` (handy for container
+  secrets).
+- If you keep it in a local file such as `.env`, add that file to
+  `.gitignore`. RDA does not read `.env` files itself; load it in your
+  shell or with a tool of your choice.
+- RDA never prints the token: its `Debug` output is redacted and error
+  messages name the variable, not the value.
+- If the token leaks, reset it on the **Bot** page right away; resetting
+  replaces the old token.
+
+RDA is for bot accounts. Automating a user account with its token
+("self-bot") is against Discord's terms and not supported.
+
+## Next
+
+- [Commands](commands.md): options, choices, groups and more.
+- The [`hello`](../../examples/examples/hello.rs) and
+  [`slash_options`](../../examples/examples/slash_options.rs) examples.

@@ -1,0 +1,227 @@
+# Components and modals
+
+Components are the interactive parts of a message: buttons and select
+menus. Modals are pop-up forms with text inputs. In RDA both are
+**routed**: each component carries a custom ID, and a handler registered
+for a custom ID template receives the click. Because the data a handler
+needs travels in the custom ID, buttons keep working after the bot
+restarts.
+
+All examples below assume `use rda::prelude::*;`.
+
+## Buttons
+
+Put buttons in a row and add the row to a reply:
+
+```rust
+let buttons = Component::row([
+    Button::success("Yes", vote::id(number, true)),
+    Button::danger("No", vote::id(number, false)),
+]);
+ctx.reply(
+    Reply::new()
+        .content(format!("Poll #{number}: {question}"))
+        .component(buttons),
+)
+.await?;
+```
+
+Styles: `Button::primary`, `secondary`, `success`, `danger`, and
+`Button::link(label, url)` for a link (which sends no click). Add
+`.emoji("👍")` or `.disabled()` as needed.
+
+## Handling clicks
+
+`#[component("template")]` on an `async fn` makes a click handler:
+
+```rust
+#[component("vote:{number}:{yes}")]
+async fn vote(ctx: ComponentCtx, number: u64, yes: bool) -> Result {
+    let answer = if yes { "yes" } else { "no" };
+    ctx.reply(
+        Reply::new()
+            .content(format!("You voted {answer} in poll #{number}."))
+            .ephemeral(),
+    )
+    .await?;
+    Ok(())
+}
+```
+
+- The template starts with a fixed prefix (`vote:`) that routes the click.
+  Each `{name}` placeholder is a parameter of the same name, parsed back
+  from the custom ID. Integers, `bool` and IDs (`UserId`, `MessageId`,
+  ...) work as placeholders.
+- The macro generates `vote::id(number, yes)`, which builds the matching
+  custom ID with the right types, so building and parsing cannot drift
+  apart.
+- Discord allows custom IDs of up to 100 characters. RDA computes the
+  longest ID a template can produce and refuses to compile one that could
+  be too long. A `String` placeholder has no bound; it must be the last
+  one and needs the `unbounded` key.
+- The handler can also take `State<T>`, `Arc<Cache>` and `Http`, like a
+  command.
+
+Register component handlers on the client:
+
+```rust
+Client::builder(Token::from_env()?)
+    .commands(poll)
+    .components((vote, pick_colors))
+```
+
+Two templates where one prefix starts the other (for example `vote` and
+`vote:`) would steal each other's clicks; the client refuses to build
+then.
+
+### Answering a click
+
+`ComponentCtx` has everything `Ctx` has, plus:
+
+| Call | What it does |
+|---|---|
+| `ctx.update(..)` | Edits the message the component is on, instead of sending a new one. |
+| `ctx.defer_update()` | Acknowledges the click without changing anything yet. |
+| `ctx.reply(..)` | Sends a new message (often `.ephemeral()`, visible only to the clicker). |
+| `ctx.message_id()` | The message the component is on. |
+
+A poll that shows live counts updates its own message:
+
+```rust
+ctx.update(poll_message(number, &question, counts)).await?;
+```
+
+See the [`buttons_poll`](../../examples/examples/buttons_poll.rs) example
+for the complete bot. State kept only in memory is gone after a restart;
+keep long-lived data in a database and only its key in the custom ID.
+
+## Select menus
+
+A string select offers a list of options; `values(min, max)` sets how
+many can be chosen:
+
+```rust
+let menu = Select::strings(
+    pick_colors::id(),
+    [
+        SelectOption::new("Red", "red"),
+        SelectOption::new("Green", "green"),
+        SelectOption::new("Blue", "blue").description("The best one"),
+    ],
+)
+.placeholder("Choose up to two")
+.values(1, 2);
+ctx.reply(Reply::new().content("Which colours do you like?").component(Component::row([menu])))
+    .await?;
+```
+
+The handler receives the chosen values with a `Selected<T>` parameter
+(from `rda::interaction::component`):
+
+```rust
+use rda::interaction::component::Selected;
+
+#[component("colors")]
+async fn pick_colors(ctx: ComponentCtx, Selected(picked): Selected<String>) -> Result {
+    ctx.update(Reply::new().content(format!("You like: {}", picked.join(", "))))
+        .await?;
+    Ok(())
+}
+```
+
+For user, role, channel and mentionable selects (`Select::new(id,
+SelectKind::..)`), use `Selected<UserId>`, `Selected<RoleId>` and so on.
+
+## Modals
+
+A modal is a form with up to five text inputs. Describe it with a struct:
+
+```rust
+#[derive(Modal)]
+#[modal(title = "Feedback")]
+struct Feedback {
+    #[input(label = "Subject", max_length = 100)]
+    subject: String,
+    #[input(label = "Details", paragraph, placeholder = "What happened?")]
+    details: Option<String>,
+}
+```
+
+A `String` field is a required input; `Option<String>` is optional
+(`None` when left empty). Input keys: `label` (required), `description`,
+`placeholder`, `paragraph` (a multi-line box), `min_length`, `max_length`.
+Titles, labels and limits are checked at compile time.
+
+A modal must be the **first** answer to an interaction, within three
+seconds: open it before doing anything slow, and not after `reply` or
+`defer`. There are two ways to receive the submission.
+
+### Routed: `#[modal]` handlers
+
+Open the form with a custom ID built by a `#[modal]` handler, which
+receives the parsed form like a component handler:
+
+```rust
+/// Sends feedback to the developers
+#[command]
+async fn feedback(ctx: Ctx) -> Result {
+    ctx.show_modal(Feedback::form(feedback_sent::id())).await
+}
+
+#[modal("feedback")]
+async fn feedback_sent(ctx: ModalCtx, form: Feedback) -> Result {
+    let details = form.details.as_deref().unwrap_or("no details");
+    ctx.reply(
+        Reply::new()
+            .content(format!("Thanks! Got “{}” ({details}).", form.subject))
+            .ephemeral(),
+    )
+    .await?;
+    Ok(())
+}
+
+// Client::builder(token).commands(feedback).modals(feedback_sent)
+```
+
+Templates with placeholders work as for components
+(`#[modal("feedback:{is_bug}")]`). This style works even if the bot
+restarts while the user is typing.
+
+### Inline: `ctx.modal()`
+
+For a short exchange, open the form and wait for it in the same handler:
+
+```rust
+/// Suggests a nickname for yourself
+#[command]
+async fn rename(ctx: Ctx) -> Result {
+    let (form, submitted) = ctx.modal::<Nickname>().timeout(mins(5)).await?;
+    submitted
+        .reply(Reply::new().content(format!("“{}” is a fine name.", form.name)).ephemeral())
+        .await?;
+    Ok(())
+}
+```
+
+The second value is a `ModalCtx` for answering the submission. Closing the
+form sends nothing to the bot, so a user who closes it is seen only when
+the time runs out: the call then returns a timeout error, and nothing is
+shown to the user. `.prefill(value)` fills the inputs with
+earlier values. An inline wait does not survive a restart.
+
+See the [`modal_feedback`](../../examples/examples/modal_feedback.rs)
+example for both styles.
+
+## Components V2
+
+The prelude also has `Container` and `Section`, the layout components of
+Discord's Components V2 (`Component::text(..)` is a text block). A message
+that uses them cannot have plain content or embeds; RDA checks this before
+sending. The rustdoc of `rda::builders::component` lists the builders.
+
+## Without macros
+
+`ComponentBuilder` from `rda::interaction::builder` registers a handler
+for a fixed custom ID with a closure; see the
+[`basic_without_macros`](../../examples/examples/basic_without_macros.rs)
+example.

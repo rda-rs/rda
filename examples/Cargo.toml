@@ -8,7 +8,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-rda = { workspace = true, features = ["gateway"] }
+rda = { workspace = true, features = ["gateway", "cache"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]

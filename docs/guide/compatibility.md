@@ -1,0 +1,65 @@
+# Compatibility
+
+What RDA supports, and what it needs. RDA has not been released yet; this
+page describes the `main` branch.
+
+## Rust
+
+| | |
+|---|---|
+| Minimum Rust version (MSRV) | **1.95** |
+| Edition | 2024 |
+| Async runtime | Tokio (multi-threaded runtime recommended) |
+
+The minimum version is checked in CI, and raising it is noted in the
+changelog.
+
+## Platforms
+
+| Platform | Status |
+|---|---|
+| Linux | Supported, tested in CI |
+| Windows | Supported, tested in CI |
+| macOS | Supported, tested in CI |
+| `wasm32-unknown-unknown` | Low-level crates only: `rda-base`, `rda-rt`, `rda-model`, `rda-cache`, `rda-store`. The client, gateway and REST crates are native-only. |
+
+Building needs a C toolchain for the default TLS backend (aws-lc-rs): `cc`
+or `clang` on Linux and macOS, the Visual Studio build tools on Windows.
+Certificates are checked with the operating system's verifier.
+
+## Discord
+
+| | |
+|---|---|
+| REST API | v10 |
+| Gateway | v10, JSON encoding |
+| Tokens | Bot tokens. User-account automation (self-bots) is not supported. |
+
+Types and endpoints are generated from Discord's official OpenAPI schema.
+Fields Discord adds later do not break parsing.
+
+## Feature flags of `rda`
+
+| Feature | Default | What it enables |
+|---|---|---|
+| `gateway` | yes | The gateway `Client`, event handlers, commands, components, modals and the prelude (native targets). |
+| `cache` | yes | The in-memory cache (`rda::cache`, `Arc<Cache>` parameters, old values on update events). |
+| `test-util` | no | Test helpers such as a controllable clock. Never enable it in production builds. |
+
+Features are additive: enabling one never removes or changes anything
+another provides. With `default-features = false`, `rda` still gives you
+the data model (`rda::model`), the builders (`rda::builders`) and the
+error types.
+
+Lower-level crates have their own features, for example `compress-zlib`
+and `compress-zstd` (gateway transport compression) on `rda-gateway`, and
+`json-simd`, `json-sonic` and `retain-unknown` on `rda-model`. See each
+crate's documentation.
+
+## Versioning
+
+RDA follows semantic versioning. Before 1.0, a minor release (0.x) may
+contain breaking changes, and only the latest release gets fixes; see
+[SECURITY.md](../../SECURITY.md). The crates of one release are published
+together and pin each other's exact versions, so always upgrade them
+together (depending only on `rda` does this for you).
