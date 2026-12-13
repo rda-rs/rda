@@ -5,6 +5,7 @@ use std::future::IntoFuture;
 use std::marker::PhantomData;
 use std::time::Duration;
 
+use http::HeaderValue;
 use rda_base::rt::{BoxFuture, MaybeSend};
 
 use crate::client::{Body, Http, Priority, RawResponse, Response};
@@ -94,6 +95,7 @@ pub struct Request<'a, T> {
     route: Route,
     query: String,
     body: Option<Body>,
+    reason: Option<HeaderValue>,
     invalid: Option<String>,
     priority: Option<Priority>,
     max_wait: Option<Duration>,
@@ -109,11 +111,46 @@ impl<'a, T> Request<'a, T> {
             route,
             query: String::new(),
             body: None,
+            reason: None,
             invalid: None,
             priority: None,
             max_wait: None,
             output: PhantomData,
         }
+    }
+
+    /// Records why the action is taken in the guild's audit log (the
+    /// `X-Audit-Log-Reason` header), for endpoints that create audit log
+    /// entries such as bans, kicks, role and channel changes. Other
+    /// endpoints ignore it. Server members can read the reason.
+    ///
+    /// The text is sent URL-encoded, so any characters are fine. Leading
+    /// and trailing whitespace is trimmed; an empty reason sends no header.
+    ///
+    /// # Errors
+    ///
+    /// Awaiting the request fails with [`HttpError::InvalidBody`] without
+    /// sending it when the reason is longer than 512 characters.
+    pub fn reason(mut self, reason: &str) -> Self {
+        let reason = reason.trim();
+        // discord: developers/resources/audit-log.mdx, "Audit Log Entry
+        // Object": 1-512 URL-encoded UTF-8 characters.
+        if reason.chars().count() > AUDIT_LOG_REASON_MAX {
+            self.invalid = Some(format!(
+                "the audit log reason is longer than {AUDIT_LOG_REASON_MAX} characters; shorten it"
+            ));
+            return self;
+        }
+        if reason.is_empty() {
+            self.reason = None;
+            return self;
+        }
+        let mut encoded = String::with_capacity(reason.len());
+        encode(&mut encoded, reason);
+        // Percent-encoding leaves only visible ASCII, which is always a
+        // valid header value.
+        self.reason = HeaderValue::from_str(&encoded).ok();
+        self
     }
 
     /// Appends a query parameter, used by generated endpoint methods.
@@ -238,6 +275,7 @@ impl<'a, T> Request<'a, T> {
             route: self.route,
             query: self.query,
             body: self.body,
+            reason: self.reason,
             invalid: self.invalid,
             priority: self.priority,
             max_wait: self.max_wait,
@@ -262,7 +300,14 @@ impl<'a, T: FromResponse + MaybeSend + 'a> IntoFuture for Request<'a, T> {
             let max_wait = self.max_wait.unwrap_or(priority.default_max_wait());
             let response = self
                 .http
-                .execute(&self.route, &self.query, self.body, priority, max_wait)
+                .execute(
+                    &self.route,
+                    &self.query,
+                    self.body,
+                    self.reason,
+                    priority,
+                    max_wait,
+                )
                 .await?;
             T::from_response(&self.route, response)
         })
@@ -277,6 +322,9 @@ impl<T> fmt::Debug for Request<'_, T> {
             .finish_non_exhaustive()
     }
 }
+
+/// The longest audit log reason, in characters.
+const AUDIT_LOG_REASON_MAX: usize = 512;
 
 /// Percent-encodes `text` for a path segment or query component: everything
 /// except unreserved characters (RFC 3986).

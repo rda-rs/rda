@@ -41,6 +41,10 @@ const BASE_BACKOFF: Duration = Duration::from_millis(500);
 /// How long requests are held while a 401 is being verified.
 const VERIFY_HOLD: Duration = Duration::from_secs(2);
 
+/// The header that records why an action was taken in the audit log.
+// discord: developers/resources/audit-log.mdx, "Audit Logs".
+const AUDIT_LOG_REASON: &str = "x-audit-log-reason";
+
 /// Whether the bot token is known to work.
 enum Auth {
     Valid,
@@ -471,7 +475,7 @@ impl Http {
         body: Option<Body>,
         max_wait: Duration,
     ) -> Result<RawResponse, HttpError> {
-        self.execute(route, "", body, Priority::of(route), max_wait)
+        self.execute(route, "", body, None, Priority::of(route), max_wait)
             .await
     }
 
@@ -484,13 +488,20 @@ impl Http {
         route: &Route,
         query: &str,
         body: Option<Body>,
+        reason: Option<HeaderValue>,
         priority: Priority,
         max_wait: Duration,
     ) -> Result<RawResponse, HttpError> {
         // Only a body-less GET is safe to share: it has no effect on Discord's
         // side, so one response answers every caller.
-        if !self.0.coalesce_gets || route.method() != Method::Get || body.is_some() {
-            return self.send(route, query, body, priority, max_wait).await;
+        if !self.0.coalesce_gets
+            || route.method() != Method::Get
+            || body.is_some()
+            || reason.is_some()
+        {
+            return self
+                .send(route, query, body, reason, priority, max_wait)
+                .await;
         }
         let key = FlightKey {
             kind: route.kind(),
@@ -509,12 +520,18 @@ impl Http {
                 route.path().to_owned(),
             );
             let query = query.to_owned();
-            Box::pin(async move { http.send(&route, &query, None, priority, max_wait).await })
+            Box::pin(async move {
+                http.send(&route, &query, None, None, priority, max_wait)
+                    .await
+            })
         });
         match waiter.await {
             Some(outcome) => outcome,
             // The shared request panicked in another caller; send our own.
-            None => self.send(route, query, None, priority, max_wait).await,
+            None => {
+                self.send(route, query, None, None, priority, max_wait)
+                    .await
+            }
         }
     }
 
@@ -525,6 +542,7 @@ impl Http {
         route: &Route,
         query: &str,
         body: Option<Body>,
+        reason: Option<HeaderValue>,
         priority: Priority,
         max_wait: Duration,
     ) -> Result<RawResponse, HttpError> {
@@ -535,7 +553,7 @@ impl Http {
             method = %route.method(),
             route = route.template(),
         );
-        self.send_once(route, query, body, priority, max_wait)
+        self.send_once(route, query, body, reason, priority, max_wait)
             .instrument(span)
             .await
     }
@@ -545,6 +563,7 @@ impl Http {
         route: &Route,
         query: &str,
         body: Option<Body>,
+        reason: Option<HeaderValue>,
         priority: Priority,
         max_wait: Duration,
     ) -> Result<RawResponse, HttpError> {
@@ -564,7 +583,7 @@ impl Http {
                     },
                     _ => HttpError::RateLimiterUnavailable,
                 })?;
-            let request = inner.build(route, query, body.as_ref())?;
+            let request = inner.build(route, query, body.as_ref(), reason.as_ref())?;
             let response = match inner.transport.send(request).await {
                 Ok(response) => response,
                 Err(source) => {
@@ -777,7 +796,7 @@ impl Inner {
             .acquire(route, Priority::Interaction, VERIFY_HOLD)
             .await
             .ok()?;
-        let request = self.build(route, "", None).ok()?;
+        let request = self.build(route, "", None, None).ok()?;
         let response = self.transport.send(request).await.ok()?;
         let lookup = |name: &str| {
             response
@@ -798,6 +817,7 @@ impl Inner {
         route: &Route,
         query: &str,
         body: Option<&Body>,
+        reason: Option<&HeaderValue>,
     ) -> Result<http::Request<Bytes>, HttpError> {
         let url = format!("{}{}{query}", self.base_url, route.path());
         let mut request = http::Request::builder()
@@ -806,6 +826,9 @@ impl Inner {
             .header(USER_AGENT, self.user_agent.clone());
         if route.kind() == RouteKind::Standard {
             request = request.header(AUTHORIZATION, self.authorization.clone());
+        }
+        if let Some(reason) = reason {
+            request = request.header(AUDIT_LOG_REASON, reason.clone());
         }
         let bytes = match body {
             Some(body) => {
