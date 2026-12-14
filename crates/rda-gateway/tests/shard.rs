@@ -97,6 +97,18 @@ async fn start_with(configure: impl FnOnce(&mut ShardOptions)) -> Harness {
     }
 }
 
+/// The next text frame that is not a heartbeat. The first heartbeat comes
+/// after a random share of the interval (it can be almost immediate), so
+/// tests that look for other frames skip it.
+async fn receive_skipping_heartbeats(socket: &mut Server) -> String {
+    loop {
+        let text = receive(socket).await;
+        if !text.starts_with(r#"{"op":1,"#) {
+            return text;
+        }
+    }
+}
+
 const HELLO: &str = r#"{"op":10,"s":null,"t":null,"d":{"heartbeat_interval":45000}}"#;
 
 #[tokio::test]
@@ -333,7 +345,7 @@ async fn commands_go_out_on_a_connected_session_and_the_presence_survives_reconn
         Err(CommandError::SessionInactive)
     );
     send(&mut server, Message::text(HELLO)).await;
-    let identify = receive(&mut server).await;
+    let identify = receive_skipping_heartbeats(&mut server).await;
     assert!(
         identify.contains(r#""presence":{"#) && identify.contains(r#""name":"chess""#),
         "{identify}"
@@ -351,7 +363,7 @@ async fn commands_go_out_on_a_connected_session_and_the_presence_survives_reconn
         .unwrap();
 
     handle.request_members(&request).await.unwrap();
-    let sent = receive(&mut server).await;
+    let sent = receive_skipping_heartbeats(&mut server).await;
     assert!(
         sent.contains(r#""op":8"#) && sent.contains(r#""nonce":"n1""#),
         "{sent}"
@@ -360,7 +372,7 @@ async fn commands_go_out_on_a_connected_session_and_the_presence_survives_reconn
         .set_presence(BotPresence::online().activity(BotActivity::watching("the logs")))
         .await
         .unwrap();
-    let sent = receive(&mut server).await;
+    let sent = receive_skipping_heartbeats(&mut server).await;
     assert!(
         sent.contains(r#""op":3"#) && sent.contains("the logs"),
         "{sent}"
@@ -370,7 +382,7 @@ async fn commands_go_out_on_a_connected_session_and_the_presence_survives_reconn
     send(&mut server, Message::text(r#"{"op":9,"d":false}"#)).await;
     let mut server = accept(&harness.listener).await;
     send(&mut server, Message::text(HELLO)).await;
-    let identify = receive(&mut server).await;
+    let identify = receive_skipping_heartbeats(&mut server).await;
     assert!(
         identify.contains(r#""op":2"#) && identify.contains("the logs"),
         "{identify}"
