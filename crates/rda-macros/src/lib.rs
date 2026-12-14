@@ -11,6 +11,7 @@ mod group;
 mod i18n;
 mod modal;
 mod settings;
+mod test;
 
 /// Discord limits the macros check at expansion time, generated from the same
 /// source as `rda_model::limits` (a proc-macro cannot depend on the model
@@ -78,6 +79,16 @@ pub fn modal(
 #[proc_macro_derive(Modal, attributes(modal, input))]
 pub fn derive_modal(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
     modal::expand(input.into()).into()
+}
+
+/// Runs an `async fn` test on a runtime with a paused clock; see
+/// `rda::test` for the documentation.
+#[proc_macro_attribute]
+pub fn test(
+    attr: proc_macro::TokenStream,
+    item: proc_macro::TokenStream,
+) -> proc_macro::TokenStream {
+    test::expand(attr.into(), item.into()).into()
 }
 
 /// Generates typed translation keys from a folder of Fluent files; see

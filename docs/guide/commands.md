@@ -748,6 +748,28 @@ A closure is a plugin too:
 - Middleware a plugin adds runs around every call of its point, not only
   around the plugin's own commands.
 
+## Testing commands
+
+`rda-test` (a dev-dependency) runs commands without Discord: `TestBot`
+sends a fake interaction through the same router and records what the
+bot answered. `#[rda::test]` runs an async test on a paused clock, so
+cooldowns and timeouts finish at once:
+
+```rust
+use rda_test::bot::TestBot;
+
+#[rda::test]
+async fn ping_answers() -> rda::Result {
+    let bot = TestBot::new(|router| router.register(ping));
+    let out = bot.slash("ping").locale("de").send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Pong!"));
+    Ok(())
+}
+```
+
+`#[rda::test]` needs the `test-util` feature of `rda`, which `rda-test`
+turns on; do not enable it in the bot itself.
+
 ## Commands without macros
 
 Commands decided at run time, or code that avoids procedural macros, can

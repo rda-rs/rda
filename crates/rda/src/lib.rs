@@ -387,11 +387,63 @@ pub use rda_macros::i18n;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use rda_macros::Args;
 
+/// Runs an `async fn` as a test on a single-threaded runtime whose clock
+/// starts paused, like `#[tokio::test(start_paused = true)]`.
+///
+/// With the clock paused, timers fire as soon as every task is idle:
+/// cooldowns, timeouts and collectors that would take minutes finish at
+/// once, and the outcome does not depend on how fast the machine is.
+/// [`TestBot`](https://docs.rs/rda-test) and `MockDiscord` work on it
+/// unchanged. The test may return `()` or a `Result`.
+///
+/// It needs the `test-util` feature of `rda`, which `rda-test` turns on;
+/// without it the macro fails to compile with a message naming the
+/// feature. Never enable `test-util` in a production build.
+///
+/// ```ignore
+/// #[rda::test]
+/// async fn ping_answers() {
+///     let bot = rda_test::bot::TestBot::new(|router| router.register(ping));
+///     let out = bot.slash("ping").send().await;
+///     assert_eq!(out.reply().unwrap().content(), Some("Pong!"));
+/// }
+/// ```
+pub use rda_macros::test;
+
+/// The runtime of `#[rda::test]`.
+#[cfg(feature = "test-util")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __test_runtime {
+    () => {
+        $crate::__private::tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()
+            .expect("the test runtime starts")
+    };
+}
+
+/// The runtime of `#[rda::test]`, without the feature it needs.
+#[cfg(not(feature = "test-util"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __test_runtime {
+    () => {
+        ::core::compile_error!(
+            "#[rda::test] needs the `test-util` feature of rda; add `rda-test` as a dev-dependency or enable `rda/test-util` for tests"
+        )
+    };
+}
+
 /// Items the macros' generated code refers to. Not a public API.
 #[doc(hidden)]
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod __private {
     pub use rda_base::rt::BoxFuture;
+
+    #[cfg(feature = "test-util")]
+    pub use tokio;
 
     pub use crate::error::{UserError, UserErrorFromMessage, UserErrorFromText};
 

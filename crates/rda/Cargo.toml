@@ -23,7 +23,7 @@ compress-zstd = ["rda-gateway?/compress-zstd"]
 i18n = ["dep:fluent-bundle"]
 # One-call log setup: `rda::telemetry::init()` (RUST_LOG, text or JSON lines).
 telemetry = ["dep:tracing-subscriber"]
-test-util = ["rda-rt/test-util"]
+test-util = ["rda-rt/test-util", "tokio/rt", "tokio/time", "tokio/test-util"]
 
 [dependencies]
 rda-base = { workspace = true }

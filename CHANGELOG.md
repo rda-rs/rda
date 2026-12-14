@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `#[rda::test]`: an async test on a single-threaded runtime with a
+  paused clock (feature `test-util`, enabled by `rda-test`; a clear
+  compile error without it).
+
 - Pagers `Http::pinned_messages` (`Pins`, newest pin first, by pin time)
   and `Http::reaction_users` (`ReactionUsers`, with the burst filter),
   with `ChannelIdExt::pinned_messages` and `MessageExt::reaction_users`.
