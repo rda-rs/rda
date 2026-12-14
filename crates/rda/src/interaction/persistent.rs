@@ -125,7 +125,9 @@ use super::Interaction;
 use super::ctx::{Ctx, States};
 use super::router::Router;
 use super::view::Ui;
+use crate::base64url::{decode, encode};
 use crate::error::{Error, Result};
+use crate::jobs::{JobCtx, JobHandler, JobOptions, Jobs};
 use crate::messages::{self, Translator};
 use crate::store::Store;
 
@@ -194,6 +196,14 @@ pub trait PersistentView: Serialize + DeserializeOwned + Send + Sync + 'static {
     fn ttl(&self) -> Duration {
         DEFAULT_PERSISTENT_VIEW_TTL
     }
+
+    /// Whether the components are removed from the View's message when it
+    /// expires, so nobody clicks a dead button. Needs the
+    /// [`PersistentViewExpiry`] job registered with the bot's
+    /// [`Jobs`]; each render then keeps one small store entry and one job
+    /// until it expires. Default `false`: an expired View keeps its
+    /// components, and a click on them gets the expired note.
+    const REMOVE_ON_EXPIRY: bool = false;
 }
 
 /// The type tag of `T` in custom IDs: four characters derived from its
@@ -220,6 +230,7 @@ pub fn type_tag<T: PersistentView>() -> String {
 pub struct PersistentViews {
     signer: CustomIdSigner,
     store: Option<Store>,
+    jobs: Option<Jobs>,
     application: ApplicationId,
     guild: Option<GuildId>,
 }
@@ -232,6 +243,7 @@ impl PersistentViews {
         Self {
             signer,
             store: None,
+            jobs: None,
             application,
             guild: None,
         }
@@ -241,6 +253,15 @@ impl PersistentViews {
     #[must_use]
     pub fn store(mut self, store: Store) -> Self {
         self.store = Some(store);
+        self
+    }
+
+    /// Removes the components of Views with
+    /// [`REMOVE_ON_EXPIRY`](PersistentView::REMOVE_ON_EXPIRY) when they
+    /// expire, through `jobs` (which must run [`PersistentViewExpiry`]).
+    #[must_use]
+    pub fn jobs(mut self, jobs: Jobs) -> Self {
+        self.jobs = Some(jobs);
         self
     }
 
@@ -264,9 +285,14 @@ impl PersistentViews {
             .get::<Store>()
             .ok()
             .map(|store| store.0.as_ref().clone());
+        let jobs = states
+            .get::<Jobs>()
+            .ok()
+            .map(|jobs| jobs.0.as_ref().clone());
         Ok(Self {
             signer: signer.0.as_ref().clone(),
             store,
+            jobs,
             application: interaction.core.application_id,
             guild: interaction.core.guild_id,
         })
@@ -313,10 +339,59 @@ impl PersistentViews {
         let mut reply = self.render(view, owner).await?;
         reply.validate_edit()?;
         let files = reply.take_files();
-        Ok(http
+        let edited = http
             .update_message(channel, message, reply.into())
             .files(&files)
-            .await?)
+            .await?;
+        self.expire_later(view, channel, message).await;
+        Ok(edited)
+    }
+
+    /// Arranges for the components of `view`'s render in message
+    /// `message` of `channel` to be removed when it expires, if `T` sets
+    /// [`REMOVE_ON_EXPIRY`](PersistentView::REMOVE_ON_EXPIRY) and the
+    /// handle has [`jobs`](Self::jobs) that run [`PersistentViewExpiry`].
+    /// Clicks and [`edit_message`](Self::edit_message) do it themselves;
+    /// call it after sending a [`render`](Self::render) by other means.
+    /// Each call replaces the previous arrangement for the message.
+    ///
+    /// Failures are logged, not returned: the View works without it.
+    pub async fn expire_later<T: PersistentView>(
+        &self,
+        view: &T,
+        channel: ChannelId,
+        message: MessageId,
+    ) {
+        let Some(jobs) = self
+            .jobs
+            .as_ref()
+            .filter(|jobs| T::REMOVE_ON_EXPIRY && jobs.is_registered(PersistentViewExpiry::NAME))
+        else {
+            return;
+        };
+        let store = jobs.store();
+        let at = store.clock().wall().saturating_add(view.ttl());
+        let millis = at.as_unix_millis();
+        let marked = store
+            .kv()
+            .put(
+                &expiry_key(message),
+                millis.to_be_bytes().to_vec(),
+                Some(view.ttl().saturating_add(RECORD_GRACE)),
+                Expect::Any,
+            )
+            .await;
+        let enqueued = match marked {
+            Ok(_) => jobs
+                .enqueue_as::<PersistentViewExpiry>((channel.get(), message.get(), millis))
+                .at(at)
+                .await
+                .map(drop),
+            Err(error) => Err(error.into()),
+        };
+        if let Err(error) = enqueued {
+            tracing::warn!(view = T::NAME, %error, "the View's expiry could not be scheduled");
+        }
     }
 
     /// The bytes the signatures cover besides the body: the application
@@ -618,6 +693,11 @@ async fn click<T: PersistentView>(interaction: Interaction, locks: Arc<MessageLo
     // If the action answered already, the responder edits the View's
     // message by its ID instead.
     interaction.responder.update(reply).await?;
+    if let (Some(channel), Some(message)) =
+        (interaction.core.channel_id, interaction.core.message_id)
+    {
+        views.expire_later(&view, channel, message).await;
+    }
     Ok(())
 }
 
@@ -730,66 +810,95 @@ impl Ctx {
         &self,
         view: T,
     ) -> Result<Option<Message>> {
-        let reply = self.open_persistent_view(&view).await?;
-        self.reply(reply).await
+        let views = self.persistent_views()?;
+        let reply = views.render(&view, Some(self.user_id())).await?;
+        let sent = self.reply(reply).await?;
+        if let Some(message) = &sent {
+            views
+                .expire_later(&view, message.channel_id, message.id)
+                .await;
+        }
+        Ok(sent)
     }
 }
 
-const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+/// The job that removes the components of persistent Views with
+/// [`REMOVE_ON_EXPIRY`](PersistentView::REMOVE_ON_EXPIRY) once they
+/// expire. Register it with the bot's [`Jobs`], on the same store, and
+/// give those to the client
+/// ([`ClientBuilder::jobs`](crate::client::ClientBuilder::jobs)):
+///
+/// ```no_run
+/// use rda::interaction::persistent::PersistentViewExpiry;
+/// use rda::jobs::Jobs;
+/// use rda::store::Store;
+///
+/// fn jobs(store: Store) -> Jobs {
+///     Jobs::new(store).register(PersistentViewExpiry)
+/// }
+/// ```
+///
+/// A click renders the View again with a later expiry; the job of the
+/// older render then finds a newer one recorded and does nothing. The edit
+/// uses the bot token, so it cannot reach ephemeral messages.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PersistentViewExpiry;
 
-/// `bytes` in unpadded base64url.
-fn encode(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let mut group = [0; 3];
-        group[..chunk.len()].copy_from_slice(chunk);
-        let value = u32::from_be_bytes([0, group[0], group[1], group[2]]);
-        for index in 0..=chunk.len() {
-            let sextet = (value >> (18 - 6 * index)) & 63;
-            out.push(char::from(ALPHABET[sextet as usize]));
-        }
+impl JobHandler for PersistentViewExpiry {
+    /// The channel, the message and the expiry (Unix milliseconds) of the
+    /// render.
+    type Payload = (u64, u64, i64);
+
+    const NAME: &'static str = "rda:view-expiry";
+
+    fn options(&self) -> JobOptions {
+        JobOptions::new().max_attempts(3)
     }
-    out
+
+    fn run(
+        &self,
+        ctx: JobCtx,
+        (channel, message, at): (u64, u64, i64),
+    ) -> BoxFuture<'static, Result> {
+        let store = ctx.jobs().store().clone();
+        let http = ctx.http().cloned();
+        Box::pin(async move {
+            let (Some(channel), Some(message)) = (ChannelId::new(channel), MessageId::new(message))
+            else {
+                return Ok(());
+            };
+            let key = expiry_key(message);
+            let Some(entry) = store.kv().get(&key).await? else {
+                return Ok(());
+            };
+            if entry.value != at.to_be_bytes() {
+                // Rendered again since: a later job handles it.
+                return Ok(());
+            }
+            let edit = http?
+                .update_message(channel, message, Reply::new().clear_components().into())
+                .await;
+            if let Err(error) = edit {
+                // A deleted or ephemeral message: nothing left to remove.
+                tracing::debug!(%error, "an expired View's message could not be edited");
+            }
+            store
+                .kv()
+                .delete(&key, Expect::Version(entry.version))
+                .await?;
+            Ok(())
+        })
+    }
 }
 
-/// The bytes of unpadded base64url `text`, or `None` when it is not.
-fn decode(text: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(text.len() * 3 / 4);
-    for chunk in text.as_bytes().chunks(4) {
-        if chunk.len() == 1 {
-            return None;
-        }
-        let mut value = 0_u32;
-        for (index, &byte) in chunk.iter().enumerate() {
-            let sextet = ALPHABET.iter().position(|&letter| letter == byte)?;
-            value |= (sextet as u32) << (18 - 6 * index);
-        }
-        let bytes = value.to_be_bytes();
-        out.extend_from_slice(&bytes[1..chunk.len()]);
-    }
-    Some(out)
+/// The store key of the latest expiry of message `message`'s View.
+fn expiry_key(message: MessageId) -> String {
+    format!("rda:view-expiry:{}", message.get())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn base64url_round_trips() {
-        for bytes in [
-            &b""[..],
-            b"a",
-            b"ab",
-            b"abc",
-            b"abcd",
-            &[0xff, 0xfe, 0x00, 0x7f],
-        ] {
-            assert_eq!(decode(&encode(bytes)).as_deref(), Some(bytes));
-        }
-        assert_eq!(encode(b"\xfb\xff"), "-_8");
-        assert_eq!(decode("a"), None);
-        assert_eq!(decode("a*"), None);
-    }
 
     #[test]
     fn bodies_parse_into_action_and_payload() {

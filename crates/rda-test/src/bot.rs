@@ -62,6 +62,7 @@ pub const DEFAULT_USER_ID: u64 = 42;
 /// a [`MockDiscord`].
 pub struct TestBot {
     discord: MockDiscord,
+    http: Http,
     worker: InteractionWorker,
     clock: Arc<dyn Clock>,
     done: tokio::sync::Mutex<mpsc::UnboundedReceiver<()>>,
@@ -133,7 +134,7 @@ impl TestBot {
             router: routes(Router::new(Arc::clone(&clock))),
             done: sender,
         };
-        let worker = InteractionWorker::new(http, handler, Arc::clone(&clock), tracker, {
+        let worker = InteractionWorker::new(http.clone(), handler, Arc::clone(&clock), tracker, {
             let mut config = WorkerConfig::default();
             // Collectors and awaited modals need the registry.
             config.waiters = Some(rda_gateway::waiter::Registry::new(Arc::clone(&clock)));
@@ -141,6 +142,7 @@ impl TestBot {
         });
         Self {
             discord,
+            http,
             worker,
             clock,
             done: tokio::sync::Mutex::new(receiver),
@@ -151,6 +153,12 @@ impl TestBot {
     /// The mock Discord, to add responses or look at every request.
     pub fn discord(&self) -> &MockDiscord {
         &self.discord
+    }
+
+    /// The bot's REST client, which talks to the mock Discord: for work
+    /// that runs outside handlers, such as a job worker.
+    pub fn http(&self) -> &Http {
+        &self.http
     }
 
     /// The interaction worker's counters: handled, claimed, malformed and
@@ -523,6 +531,12 @@ impl<'a> Invocation<'a> {
     /// locale tag such as `de`).
     pub fn locale(mut self, locale: &str) -> Self {
         self.payload["locale"] = Value::from(locale);
+        self
+    }
+
+    /// Sends the interaction from channel `channel` (`channel_id`).
+    pub fn channel(mut self, channel: u64) -> Self {
+        self.payload["channel_id"] = Value::from(channel.to_string());
         self
     }
 

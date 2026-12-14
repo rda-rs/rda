@@ -286,15 +286,36 @@ impl ClientBuilder {
         self
     }
 
-    /// Signs the custom IDs of persistent Views with `signer` and checks
-    /// their clicks against it. Keep its key the same across restarts
-    /// (rotate with [`CustomIdSigner::with_previous`]), or open Views stop
-    /// working. Handlers can also take it as `State<CustomIdSigner>`.
+    /// Signs the custom IDs of persistent Views and flows with `signer`
+    /// and checks their clicks against it. Keep its key the same across
+    /// restarts (rotate with [`CustomIdSigner::with_previous`]), or open
+    /// Views and flows stop working. Handlers can also take it as
+    /// `State<CustomIdSigner>`.
     ///
     /// [`CustomIdSigner::with_previous`]: rda_rt::crypto::CustomIdSigner::with_previous
-    #[cfg(feature = "persistent-views")]
+    #[cfg(any(feature = "persistent-views", feature = "flows"))]
     pub fn custom_id_signer(self, signer: rda_rt::crypto::CustomIdSigner) -> Self {
         self.state(signer)
+    }
+
+    /// Registers `flow`, so handlers can start it and the answers to its
+    /// prompts reach it, also after a restart; see [`Router::flow`] and
+    /// [`flow`](mod@crate::flow). Needs a [`store`](Self::store) and a
+    /// [`custom_id_signer`](Self::custom_id_signer).
+    #[cfg(feature = "flows")]
+    pub fn flow(mut self, flow: impl crate::flow::IntoFlow) -> Self {
+        self.change_router(|router| router.flow(flow));
+        self
+    }
+
+    /// Registers flows: one or a tuple of them, such as `#[flow]`
+    /// functions. See [`flow`](Self::flow).
+    #[cfg(feature = "flows")]
+    pub fn flows(mut self, flows: impl crate::flow::IntoFlows) -> Self {
+        for flow in flows.into_flows() {
+            self.change_router(|router| router.flow(flow));
+        }
+        self
     }
 
     /// Adds `plugin`: runs its [`build`](crate::plugin::Plugin::build) at
@@ -854,6 +875,8 @@ impl ClientBuilder {
         check_prefixes("modal", &self.modals, &mut problems);
         #[cfg(feature = "persistent-views")]
         crate::interaction::persistent::check(&self.router, &self.components, &mut problems);
+        #[cfg(feature = "flows")]
+        crate::flow::check(&self.router.states(), &self.components, &mut problems);
         crate::plugin::check(&self.plugins, &mut problems);
         let shards = self.config.as_ref().and_then(crate::config::Config::shards);
         if let Some(range) = shards.filter(|range| !range.is_full()) {

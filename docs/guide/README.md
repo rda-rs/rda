@@ -39,6 +39,8 @@ can run.
 12. [Music with Lavalink](music.md): run a Lavalink server, join voice
     channels, play and queue tracks, filters, and failover between
     several nodes.
+13. [Flows](flows.md): one `async fn` that asks several questions in a
+    row (buttons, selects, modals) and survives restarts.
 
 Reference:
 

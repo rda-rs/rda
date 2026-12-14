@@ -31,6 +31,33 @@ All crates in the workspace share one version and one changelog.
 - `rda_gateway::shard::command::VoiceStateRequest` (opcode 4) with
   `ShardHandle::update_voice_state` and `ShardHandle::queue_voice_state`.
 
+- Flows (feature `flows` of `rda`, module `rda::flow`): one `async fn`
+  that spans several interactions and survives restarts. Build one with
+  `FlowBuilder::new(name, version).idle(..).ttl(..).run(..)`, register it
+  with `ClientBuilder::flow` (or `Router::flow`) and start it with
+  `Ctx::start_flow` / `start_flow_with`. The `Flow` handle offers
+  `once` (a side effect whose result is recorded), `ask`, `choose` and
+  `confirm` (prompts with buttons or selects), `modal` (a typed modal shown
+  as the initial response) and `finish`. Every step result is saved in the
+  store with a compare-and-set; an answer runs the body again from the
+  start and recorded steps return their results without running again.
+  Flow components carry signed custom IDs (`f:`), are never deferred
+  automatically, and answers from other users, older prompts, forged IDs
+  and late clicks are refused. `ClientBuilder::custom_id_signer` is now
+  available with either `persistent-views` or `flows`.
+  Registering the `FlowTimeouts` job ends unanswered flows at their
+  deadline, also after a restart, and removes the prompt's components.
+  `#[rda::flow(version, idle, ttl, shared, name)]` turns an
+  `async fn(Flow, State<T>..) -> Result` into a unit struct that
+  implements `IntoFlow`; `ClientBuilder::flows((a, b))` registers several,
+  and `Ctx::start_flow` takes any `IntoFlow`.
+- Persistent Views can drop their components when they expire:
+  `PersistentView::REMOVE_ON_EXPIRY` with the `PersistentViewExpiry` job
+  registered in the bot's `Jobs`. Clicks, `PersistentViews::edit_message`
+  and `Ctx::reply_persistent_view` schedule it; `PersistentViews::jobs`
+  and `expire_later` cover Views sent by other means.
+- `rda_test::bot::TestBot::http` (the bot's REST client, for job workers
+  in tests) and `Invocation::channel`.
 - `rda_model::interaction::InteractionDetails` reads the top-level fields
   of an incoming interaction besides its data (`locale`, `guild_locale`,
   `app_permissions`, `context`, `authorizing_integration_owners` as

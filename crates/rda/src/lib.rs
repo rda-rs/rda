@@ -16,6 +16,11 @@ use tokio as _;
 #[cfg(all(feature = "gateway", target_arch = "wasm32"))]
 use {rda_gateway as _, tokio as _};
 
+#[cfg(all(
+    any(feature = "persistent-views", feature = "flows"),
+    not(target_arch = "wasm32")
+))]
+mod base64url;
 pub mod capabilities;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod client;
@@ -28,6 +33,8 @@ pub mod event;
 pub mod executor;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod ext;
+#[cfg(all(feature = "flows", not(target_arch = "wasm32")))]
+pub mod flow;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod health;
 pub mod helpers;
@@ -464,6 +471,53 @@ pub use rda_macros::group;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use rda_macros::job;
 
+/// Makes an `async fn` a flow: a unit struct of the same name that
+/// implements [`IntoFlow`](crate::flow::IntoFlow); see [`flow`](mod@flow).
+///
+/// ```no_run
+/// use rda::flow::Flow;
+/// use rda::prelude::*;
+///
+/// struct Tickets;
+///
+/// #[rda::flow(version = 1, idle = mins(10), ttl = hours(24))]
+/// async fn ticket(flow: Flow, State(tickets): State<Tickets>) -> Result {
+///     let urgent = flow.confirm("urgent", "Is it urgent?").await?;
+///     let number: u64 = flow
+///         .once("create", async || {
+///             let _ = (&tickets, urgent); // save the ticket here
+///             Ok(7)
+///         })
+///         .await?;
+///     flow.finish(format!("Ticket #{number} opened.")).await
+/// }
+///
+/// /// Opens a ticket
+/// #[command]
+/// async fn open_ticket(ctx: Ctx) -> Result {
+///     ctx.start_flow(ticket).await
+/// }
+///
+/// # fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
+/// # let builder = Client::builder(Token::from_env()?);
+/// let builder = builder.state(Tickets).commands(open_ticket).flows((ticket,));
+/// # let _ = builder;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// The first parameter is the [`Flow`](crate::flow::Flow); each further
+/// one is a `State<T>` (or another
+/// [`FlowExtract`](crate::flow::FlowExtract)), read again on every run.
+/// Keys: `name = "..."` (the saved name; the function's name by default),
+/// `version = n` (from 1; raise it when the steps change), `idle` and
+/// `ttl` (see [`FlowBuilder`](crate::flow::FlowBuilder); durations use
+/// [`mins`](crate::prelude::mins) and the other helpers, which are in
+/// scope inside the keys), `shared` (anyone may answer) and
+/// `crate = path`.
+#[cfg(all(feature = "flows", not(target_arch = "wasm32")))]
+pub use rda_macros::flow;
+
 /// Generates typed translation keys from a folder of Fluent files.
 ///
 /// `i18n!("locales")` reads `locales/<discord-locale>/*.ftl` (relative to
@@ -643,6 +697,8 @@ pub mod __private {
     pub use rda_model::permissions::Permissions;
     pub use rda_model::raw::RawValue;
 
+    #[cfg(feature = "flows")]
+    pub use crate::flow::{Flow, FlowBuilder, FlowDef, FlowExtract, IntoFlow};
     pub use crate::interaction::Interaction;
     pub use crate::interaction::autocomplete::{
         AutocompleteCtx, IntoSuggestions, Suggestion, suggest, withhold_suggestions,

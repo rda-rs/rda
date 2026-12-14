@@ -1,0 +1,253 @@
+//! Routing of flow components and modals: checking a click, recording
+//! the answer and running the flow's next turn.
+
+use rda_base::rt::BoxFuture;
+use rda_http::builders::Reply;
+use rda_model::interaction::InteractionType;
+use rda_model::raw::RawValue;
+use rda_rt::crypto::{CustomIdSigner, SignedIdError};
+
+use super::record::{Record, Status, StepKind};
+use super::turn::{FlowRegistry, Turn, append, context, drive, is_conflict, record_key};
+use super::{FLOW_PREFIX, IntoFlow};
+use crate::error::Result;
+use crate::interaction::Interaction;
+use crate::interaction::command::{Defer, ResponseSettings};
+use crate::interaction::component::Component;
+use crate::interaction::router::Router;
+use crate::messages::{self, Translator};
+use crate::store::Store;
+
+const EXPIRED: &str = "This menu expired.";
+const INVALID: &str = "This button is no longer valid.";
+const NOT_YOURS: &str = "This menu isn't yours.";
+
+impl Router {
+    /// Registers `flow`: [`Ctx::start_flow`](crate::interaction::ctx::Ctx::start_flow)
+    /// can start it, and the answers to its prompts reach it, also after
+    /// a restart. See [`flow`](mod@crate::flow). The client also needs a
+    /// store and a custom ID signer.
+    ///
+    /// Flow components are never deferred automatically: the flow answers
+    /// each click itself, with its next prompt (a modal included).
+    ///
+    /// # Panics
+    ///
+    /// When the flow's name is invalid (see [`FlowBuilder::new`]), its
+    /// version is 0, or another flow has the same name.
+    ///
+    /// [`FlowBuilder::new`]: super::FlowBuilder::new
+    pub fn flow(self, flow: impl IntoFlow) -> Self {
+        let flow = flow.into_flow();
+        let name = flow.name();
+        assert!(
+            (1..=32).contains(&name.len())
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')),
+            "flow name `{name}` is invalid: use 1 to 32 ASCII letters, digits, `_` or `-`"
+        );
+        assert!(
+            flow.version() >= 1,
+            "flow `{name}` has version 0; versions start at 1"
+        );
+        let mut registry = self
+            .states()
+            .get::<FlowRegistry>()
+            .map(|registry| registry.0.as_ref().clone())
+            .unwrap_or_default();
+        let first = registry.flows.is_empty();
+        let previous = registry.flows.insert(name, flow);
+        assert!(
+            previous.is_none(),
+            "two flows are named `{name}`; give one another name"
+        );
+        let router = self.state(registry);
+        if first {
+            router
+                .register_component(FlowRoute)
+                .register_modal(FlowRoute)
+        } else {
+            router
+        }
+    }
+}
+
+/// The route of every flow component and modal.
+struct FlowRoute;
+
+impl Component for FlowRoute {
+    fn prefix(&self) -> &'static str {
+        FLOW_PREFIX
+    }
+
+    fn call(&self, interaction: Interaction) -> BoxFuture<'static, Result> {
+        Box::pin(answer(interaction))
+    }
+
+    fn settings(&self) -> ResponseSettings {
+        // The flow answers with its next prompt, which may be a modal:
+        // only a fresh interaction can open one.
+        ResponseSettings::new().defer(Defer::Off)
+    }
+}
+
+/// Answers `interaction` with the ephemeral framework text `key`.
+async fn note(interaction: &Interaction, key: &'static str, english: &str) {
+    let text = Translator::new(&interaction.states, &interaction.payload).show_key(key, english);
+    let _ = interaction
+        .responder
+        .reply(Reply::new().content(text).ephemeral())
+        .await;
+}
+
+/// Answers a click on a prompt of a flow that is over: removes the
+/// prompt's components where it can and tells the user.
+async fn expired(interaction: &Interaction) {
+    if interaction.core.message_id.is_some()
+        && interaction
+            .responder
+            .update(Reply::new().clear_components())
+            .await
+            .is_ok()
+    {
+        let text = Translator::new(&interaction.states, &interaction.payload)
+            .show_key(messages::VIEW_EXPIRED, EXPIRED);
+        let _ = interaction
+            .responder
+            .followup(Reply::new().content(text).ephemeral())
+            .await;
+        return;
+    }
+    note(interaction, messages::VIEW_EXPIRED, EXPIRED).await;
+}
+
+/// Acknowledges a click on an older prompt without doing anything.
+pub(super) async fn stale(interaction: &Interaction) {
+    if interaction.core.message_id.is_some() {
+        let _ = interaction.responder.defer_update().await;
+    } else {
+        note(interaction, messages::VIEW_EXPIRED, EXPIRED).await;
+    }
+}
+
+/// Splits a verified body `f:{id}:{turn}:{action}`.
+fn parse_body(body: &str) -> Option<(&str, u32, &str)> {
+    let mut parts = body.strip_prefix(FLOW_PREFIX)?.splitn(3, ':');
+    let id = parts.next().filter(|id| id.len() == 11)?;
+    let turn = parts.next()?.parse().ok()?;
+    let action = parts.next().filter(|action| !action.is_empty())?;
+    Some((id, turn, action))
+}
+
+/// Handles a click or a modal submission on a flow's prompt: checks it,
+/// records the answer and runs the flow's next turn.
+async fn answer(interaction: Interaction) -> Result {
+    let registry = interaction.states.get::<FlowRegistry>()?;
+    let signer = interaction.states.get::<CustomIdSigner>()?;
+    let custom_id = interaction.core.custom_id.clone().unwrap_or_default();
+    let body = match signer.0.verify(&custom_id, &context(&interaction)) {
+        Ok(verified) => verified.body,
+        Err(SignedIdError::Expired { .. }) => {
+            expired(&interaction).await;
+            return Ok(());
+        }
+        Err(error) => {
+            tracing::warn!(%error, "refused a flow component with an invalid custom ID");
+            note(&interaction, messages::COMPONENT_INVALID, INVALID).await;
+            return Ok(());
+        }
+    };
+    let Some((id, turn, action)) = parse_body(body) else {
+        note(&interaction, messages::COMPONENT_INVALID, INVALID).await;
+        return Ok(());
+    };
+    let (id, action) = (id.to_owned(), action.to_owned());
+    let _guard = registry.0.locks.lock(&id).await;
+    let store = interaction.states.get::<Store>()?;
+    let Some(entry) = store.0.kv().get(&record_key(&id)).await? else {
+        expired(&interaction).await;
+        return Ok(());
+    };
+    let Some(record) = Record::decode(&entry.value) else {
+        tracing::warn!(flow = id, "a flow record could not be read");
+        expired(&interaction).await;
+        return Ok(());
+    };
+    if record.status != Status::Running {
+        expired(&interaction).await;
+        return Ok(());
+    }
+    if record.owner.is_some() && record.owner != interaction.core.user_id {
+        note(&interaction, messages::NOT_YOURS, NOT_YOURS).await;
+        return Ok(());
+    }
+    let def = registry.0.flows.get(record.name.as_str()).cloned();
+    let fits = def
+        .as_ref()
+        .is_some_and(|def| def.version() == record.version);
+    let pending = record.pending.clone();
+    let turn_matches = record.turn == turn && pending.is_some();
+    let late = store.0.clock().wall() >= record.deadline;
+    let Some(def) = def.filter(|_| fits && !late) else {
+        // An unknown flow, an older version or a late answer: the flow
+        // ends here.
+        if let Some(def) = registry.0.flows.get(record.name.as_str()).cloned() {
+            let status = if late {
+                Status::TimedOut
+            } else {
+                Status::Failed
+            };
+            let turn = Turn::new(def, id, interaction.clone(), record, entry.version)?;
+            if let Err(error) = turn.end(status).await {
+                tracing::debug!(%error, "an ended flow was not saved");
+            }
+        }
+        expired(&interaction).await;
+        return Ok(());
+    };
+    let Some(pending) = pending.filter(|_| turn_matches) else {
+        stale(&interaction).await;
+        return Ok(());
+    };
+    let value = match (pending.kind, interaction.core.kind) {
+        (StepKind::Ask, InteractionType::MessageComponent) => {
+            let values = interaction
+                .data()
+                .as_component()
+                .map(|data| data.values.clone())
+                .unwrap_or_default();
+            rda_model::json::to_vec(&(action, values))?
+        }
+        (StepKind::Modal, InteractionType::ModalSubmit) if action == "m" => {
+            let data = interaction
+                .payload
+                .get("data")
+                .cloned()
+                .unwrap_or(RawValue::Null);
+            rda_model::json::to_vec(&data)?
+        }
+        _ => {
+            stale(&interaction).await;
+            return Ok(());
+        }
+    };
+    let turn = Turn::new(def, id, interaction, record, entry.version)?;
+    {
+        let mut state = turn.lock();
+        let record = &mut state.record;
+        record.pending = None;
+        record.channel = turn.interaction.core.channel_id.or(record.channel);
+        record.message = turn.interaction.core.message_id.or(record.message);
+        append(record, &pending.key, pending.kind, value)?;
+    }
+    // Claims the answer: of two answers to one prompt, one wins here.
+    if let Err(error) = turn.save().await {
+        if is_conflict(&error) {
+            stale(&turn.interaction).await;
+            return Ok(());
+        }
+        return Err(error);
+    }
+    drive(turn).await
+}

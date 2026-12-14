@@ -60,6 +60,42 @@ impl PersistentView for Counter {
     }
 }
 
+/// A counter whose buttons are removed when it expires.
+#[derive(Serialize, Deserialize)]
+struct Tally {
+    count: u32,
+}
+
+impl PersistentView for Tally {
+    const NAME: &'static str = "tally";
+    const REMOVE_ON_EXPIRY: bool = true;
+
+    fn render(&self, ui: &mut Ui) {
+        ui.content(format!("Tally: {}", self.count));
+        ui.buttons([("+1", "inc")]);
+    }
+
+    fn on_action<'a>(
+        &'a mut self,
+        _action: &'a str,
+        _interaction: &'a Interaction,
+    ) -> BoxFuture<'a, rda::Result> {
+        self.count += 1;
+        Box::pin(async { Ok(()) })
+    }
+
+    fn ttl(&self) -> Duration {
+        Duration::from_secs(10 * 60)
+    }
+}
+
+/// Opens a tally
+#[rda::command]
+async fn tally(ctx: Ctx) -> rda::Result {
+    ctx.reply_persistent_view(Tally { count: 0 }).await?;
+    Ok(())
+}
+
 /// A state too large for a custom ID.
 #[derive(Serialize, Deserialize)]
 struct Notes {
@@ -324,4 +360,46 @@ async fn a_client_with_persistent_views_needs_a_signer() {
         .build()
         .unwrap_err();
     assert!(error.to_string().contains("custom_id_signer"), "{error}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_expired_view_loses_its_buttons_when_asked_to() {
+    use rda::interaction::persistent::PersistentViewExpiry;
+    use rda::jobs::Jobs;
+    use rda_base::time::Clock;
+
+    let setup = Setup::new();
+    let jobs = Jobs::new(setup.store.clone()).register(PersistentViewExpiry);
+    let (signer, store, for_router) = (setup.signer('A'), setup.store.clone(), jobs.clone());
+    let bot = TestBot::new(move |router: Router| {
+        router
+            .state(signer)
+            .state(store)
+            .state(for_router)
+            .view::<Tally>()
+            .register(tally)
+    });
+    bot.discord()
+        .respond_always(Method::Patch, EDIT, MockResponse::json(200, EDITED));
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let worker = tokio::spawn(jobs.worker().http(bot.http().clone()).run(async move {
+        let _ = stopped.await;
+    }));
+
+    let id = button(&bot.slash("tally").send().await);
+    let clicked = bot.click(&id, MESSAGE).channel(10).send().await;
+    let id = button(&clicked);
+    // A click after five minutes renders again with a later expiry.
+    setup.clock.sleep(Duration::from_secs(5 * 60)).await;
+    bot.click(&id, MESSAGE).channel(10).send().await;
+    setup.clock.sleep(Duration::from_secs(6 * 60)).await;
+    assert!(bot.discord().calls_to(Method::Patch, EDIT).is_empty());
+
+    setup.clock.sleep(Duration::from_secs(5 * 60)).await;
+    let edits = bot.discord().calls_to(Method::Patch, EDIT);
+    assert_eq!(edits.len(), 1);
+    let body: serde_json::Value = serde_json::from_slice(&edits[0].body).unwrap();
+    assert_eq!(body["components"], serde_json::json!([]));
+    let _ = stop.send(());
+    worker.await.unwrap();
 }

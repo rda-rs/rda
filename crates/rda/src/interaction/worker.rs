@@ -190,6 +190,19 @@ impl Interaction {
         &self.parts.data
     }
 
+    /// A copy of this interaction whose data reads as `data`, for reading
+    /// a recorded submission with the same code as a live one.
+    #[cfg(feature = "flows")]
+    pub(crate) fn with_data(&self, data: InteractionData) -> Self {
+        let mut copy = self.clone();
+        copy.parts = Arc::new(Parts {
+            data,
+            details: self.parts.details.clone(),
+            entitlements: self.parts.entitlements.clone(),
+        });
+        copy
+    }
+
     /// The typed top-level fields besides the core and the data: the
     /// user's and the server's language, the app's permissions where the
     /// interaction came from, its context and the installations that
