@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-rt` feature `crypto` (native targets): `crypto::RequestVerifier`
+  checks the Ed25519 signature (`X-Signature-Ed25519` over
+  `X-Signature-Timestamp` and the raw body) on HTTP interactions and
+  webhook events against the application's `PublicKey`, and rejects
+  timestamps outside a window around the clock (15 s by default). Also
+  `crypto::hmac_sha256` and `crypto::constant_time_eq`.
+
 - Built-in middleware: `IgnoreBots` (skips events caused by other
   bots), `LogCommands` (one INFO line per command use with its duration
   and outcome) and `Timeout(Duration)` (stops slower commands with

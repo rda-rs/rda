@@ -1354,6 +1354,7 @@ dependencies = [
 name = "rda-rt"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "js-sys",
  "pin-project-lite",
  "rda-base",
