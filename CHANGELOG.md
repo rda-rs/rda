@@ -10,6 +10,25 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda::config::Config`: `Config::load()` merges `rda.toml`, environment
+  variables and command-line arguments (`--dev-guild 123`), later layers
+  winning. Typed access to the token (`RDA_TOKEN`, `RDA_TOKEN_FILE`,
+  `DISCORD_TOKEN`, `token_file`, `--token-file`), the dev guild, the
+  shards (`ShardRange`, `0..4/4`), the log filter and format. Unknown
+  `RDA_*` variables, unknown keys and invalid values refuse to load with
+  the file, line and column, variable or argument, and a suggestion for
+  typos. `ConfigLoader` replaces the file, environment and arguments.
+- Feature `config-file`: the `rda.toml` layer and the bot's own sections,
+  read with `Config::section::<T>("music")`; keys ending in `_file` read
+  their value from that file, for secrets.
+- `ClientBuilder::config(Config)`: the client takes the dev guild and a
+  fixed shard count from it, and re-reads it on `Reload` before the
+  handlers run. `Client::config`, `Client::config_watch` and
+  `State<ConfigWatch>` give the latest one; `SectionWatch` follows one
+  section across reloads. The token and RDA's own settings stay fixed
+  while the client runs; changing them logs a warning.
+- `Telemetry::from_config`: the log format and filter of a `Config`.
+
 - `App::toggleable(Toggle)` and `PluginToggles`: switch a plugin's
   commands and component clicks off (or on) per guild at run time, kept
   in the bot's store. New translatable text `rda-plugin-disabled`.
