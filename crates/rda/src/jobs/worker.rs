@@ -16,7 +16,7 @@ use rda_store::{QueueStore, StoreError};
 use tokio::task::{AbortHandle, JoinError, JoinSet};
 
 use super::{
-    DEFAULT_QUEUE, DeadReason, GiveUp, Interrupted, JobCtx, JobId, JobOptions, Jobs, Misfire,
+    DEFAULT_QUEUE, DeadReason, GiveUp, Interrupted, JobCtx, JobId, JobOptions, Jobs, Misfire, cap,
     envelope, queues, random,
 };
 use crate::error::Error;
@@ -232,6 +232,7 @@ impl Worker {
     pub async fn run(self, stop: impl Future<Output = ()>) {
         let clock = Arc::clone(self.jobs.store().clock());
         let name = format!("rda-{:016x}", random(clock.mono()));
+        let name_for_slots = name.clone();
         let store_queue = queues::store_queue(&self.queue, self.shard);
         let enqueued = self.jobs.shared.wake(&store_queue);
         // The store-wide housekeeping runs in the default queue's worker
@@ -248,6 +249,14 @@ impl Worker {
             runs: 0,
             stopping: false,
             unknown: HashMap::new(),
+            slots: self.jobs.global_limit_of(&self.queue).map(|limit| {
+                cap::Slots::new(
+                    Arc::clone(self.jobs.store().leases()),
+                    &self.queue,
+                    limit,
+                    &name_for_slots,
+                )
+            }),
         };
         let beat = self.visibility / 3;
         let mut next_beat = clock.mono() + beat;
@@ -363,6 +372,8 @@ struct Pool<'a> {
     stopping: bool,
     /// When this worker first claimed each job of an unregistered type.
     unknown: HashMap<JobId, Mono>,
+    /// The slots held under the queue's global limit, if it has one.
+    slots: Option<cap::Slots>,
 }
 
 impl Pool<'_> {
@@ -390,11 +401,24 @@ impl Pool<'_> {
     /// Claims and starts due jobs for the free slots; returns when the
     /// next job is due if a slot is still free.
     async fn fill(&mut self) -> Result<Option<Mono>, StoreError> {
-        let free = self.worker.concurrency - self.running.len();
+        let mut free = self.worker.concurrency - self.running.len();
+        if self.slots.is_some() {
+            match self.take_slots(free).await? {
+                Ok(slots) => free = slots,
+                Err(wake) => return Ok(wake),
+            }
+        }
         let claimed = self
             .queues
             .claim(&self.store_queue, &self.name, free, self.worker.visibility)
-            .await?;
+            .await;
+        let claimed = match claimed {
+            Ok(claimed) => claimed,
+            Err(error) => {
+                self.trim_slots().await;
+                return Err(error);
+            }
+        };
         let counters = &self.worker.jobs.shared.counters;
         super::counters::bump(&counters.claimed, claimed.len() as u64);
         if let Some(sink) = self.sink()
@@ -409,6 +433,7 @@ impl Pool<'_> {
         for claim in claimed {
             self.start(claim).await;
         }
+        self.trim_slots().await;
         if self.running.len() >= self.worker.concurrency {
             return Ok(None);
         }
@@ -419,6 +444,42 @@ impl Pool<'_> {
             .checked_duration_since(self.clock.wall())
             .unwrap_or_default();
         Ok(Some(self.clock.mono() + wait))
+    }
+
+    /// Takes slots of the queue's global limit for up to `free` more jobs,
+    /// when a job is due. Returns how many jobs may be claimed, or, when
+    /// none, when to look again.
+    async fn take_slots(&mut self, free: usize) -> Result<Result<usize, Option<Mono>>, StoreError> {
+        let now = self.clock.wall();
+        match self.queues.next_due(&self.store_queue).await? {
+            None => return Ok(Err(None)),
+            Some(due) if due > now => {
+                let wait = due.checked_duration_since(now).unwrap_or_default();
+                return Ok(Err(Some(self.clock.mono() + wait)));
+            }
+            Some(_) => {}
+        }
+        let running = self.running.len();
+        let start = random((self.name.as_str(), self.clock.mono()));
+        let Some(slots) = self.slots.as_mut() else {
+            return Ok(Ok(free));
+        };
+        slots
+            .take(running + free, start, self.worker.visibility)
+            .await?;
+        let free = slots.held().saturating_sub(running);
+        if free == 0 {
+            return Ok(Err(Some(self.clock.mono() + cap::RETRY)));
+        }
+        Ok(Ok(free))
+    }
+
+    /// Gives back the slots no running job uses.
+    async fn trim_slots(&mut self) {
+        let running = self.running.len();
+        if let Some(slots) = self.slots.as_mut() {
+            slots.trim(running).await;
+        }
     }
 
     /// Deletes the dead jobs of the worker's queue older than the
@@ -590,6 +651,7 @@ impl Pool<'_> {
         let Some(run) = self.running.remove(&id) else {
             return;
         };
+        self.trim_slots().await;
         let claim = &run.claim;
         let (name, attempt) = (run.name, run.attempt);
         let error = match outcome {
@@ -643,6 +705,9 @@ impl Pool<'_> {
     /// Renews the claims of the running jobs; stops a job whose claim was
     /// taken over or cancelled.
     async fn renew(&mut self) {
+        if let Some(slots) = self.slots.as_mut() {
+            slots.renew(self.worker.visibility).await;
+        }
         let mut lost = Vec::new();
         for (id, run) in &self.running {
             match self
@@ -668,6 +733,7 @@ impl Pool<'_> {
                 run.abort.abort();
             }
         }
+        self.trim_slots().await;
     }
 
     /// Stops the running jobs: signals them, waits up to the grace
@@ -693,6 +759,7 @@ impl Pool<'_> {
                 .await;
         }
         self.tasks.shutdown().await;
+        self.trim_slots().await;
     }
 
     /// Completes or releases `claim`, logging failures: the job then runs

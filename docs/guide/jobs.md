@@ -141,6 +141,21 @@ pile of slow digests does not hold up reminders. `jobs.list(..)`,
 `JobFilter::new().queue("mail")` and `jobs.queue_stats("mail")` look at
 one. The `/metrics` gauges are labelled with the queue's name.
 
+## Limiting a queue across processes
+
+Each worker runs at most its `concurrency` of jobs at once, so a bot
+with four processes runs four times as many. When an outside service
+allows only a few calls at a time, cap the queue for the whole bot:
+
+```rust
+let jobs = Jobs::new(store).register(export_report).global_limit("exports", 2);
+```
+
+Workers take a slot (a lease in the store) before they pick up a job of
+the queue and give it back when the job ends. A slot of a process that
+died frees up once its lease lapses (the worker's `visibility`, 30
+seconds by default). Set the same limit in every process.
+
 ## Running a job where its shard runs
 
 A bot split over several processes runs each guild's shard in one of

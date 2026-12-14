@@ -149,6 +149,23 @@
 //! all queues; [`JobFilter::queue`] and [`Jobs::queue_stats`] look at
 //! one.
 //!
+//! # Global limits
+//!
+//! A worker runs at most its [concurrency](Worker::concurrency) of jobs,
+//! but a bot with several processes runs that many in each.
+//! [`Jobs::global_limit`] caps a queue across all processes, for work
+//! limited by an outside service:
+//!
+//! ```
+//! # use rda::jobs::Jobs;
+//! # fn demo(store: rda::store::Store) {
+//! let jobs = Jobs::new(store).global_limit("exports", 2);
+//! # let _ = jobs; }
+//! ```
+//!
+//! The slots are leases in the store, so a worker waiting for one finds it
+//! within a few seconds of another process's job ending.
+//!
 //! # Shard affinity
 //!
 //! A job that needs a guild's cache or its shard's gateway connection
@@ -221,6 +238,7 @@
 //! Jobs are kept by the store: with [`Store::memory`] they are lost when
 //! the process ends; a durable backend keeps them across restarts.
 
+mod cap;
 mod counters;
 mod ctx;
 mod manage;
@@ -243,6 +261,7 @@ use rda_model::json::{DeserializeOwned, Serialize};
 use rda_store::queue::NewJob;
 pub use rda_store::queue::{AttemptError, Enqueued, JobId, JobPriority};
 
+pub use self::cap::MAX_GLOBAL_LIMIT;
 pub use self::counters::JobCounters;
 pub use self::ctx::JobCtx;
 pub use self::manage::{JobFilter, JobPage, JobState, JobStats, MAX_PAGE, QueuedJob};
@@ -817,6 +836,8 @@ pub struct Jobs {
 #[derive(Clone, Default)]
 struct Settings {
     shard_affine: bool,
+    /// The global limits of running jobs, by queue.
+    limits: HashMap<&'static str, u32>,
 }
 
 struct Shared {
@@ -902,6 +923,32 @@ impl Jobs {
     pub fn shard_affine(mut self) -> Self {
         Arc::make_mut(&mut self.settings).shard_affine = true;
         self
+    }
+
+    /// Lets at most `limit` jobs of the queue `queue` run at the same time
+    /// across all processes (and all shard parts of the queue), for work
+    /// that an outside service rate-limits or that must not run too often
+    /// at once. `limit` is clamped to 1..=[`MAX_GLOBAL_LIMIT`].
+    ///
+    /// Each worker still runs at most its own
+    /// [concurrency](Worker::concurrency). The limit is kept with leases in
+    /// the store: a worker takes a slot before it claims a job and gives it
+    /// back when the job ends; a slot of a process that died is free again
+    /// once its lease lapses (the worker's
+    /// [visibility](Worker::visibility)). Every process should set the same
+    /// limit. See [global limits](self#global-limits).
+    #[must_use]
+    pub fn global_limit(mut self, queue: &'static str, limit: u32) -> Self {
+        let limit = limit.clamp(1, MAX_GLOBAL_LIMIT);
+        Arc::make_mut(&mut self.settings)
+            .limits
+            .insert(queue, limit);
+        self
+    }
+
+    /// The [global limit](Self::global_limit) of `queue`, if it has one.
+    pub fn global_limit_of(&self, queue: &str) -> Option<u32> {
+        self.settings.limits.get(queue).copied()
     }
 
     /// Starts enqueueing a `job` run with `payload`: due at once unless

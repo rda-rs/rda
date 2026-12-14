@@ -53,6 +53,9 @@ All crates in the workspace share one version and one changelog.
   worker per queue (`Jobs::queue_names`, `Worker::queue`). Listing,
   stats, cancelling and dead jobs cover every queue;
   `JobFilter::queue` and `Jobs::queue_stats` look at one.
+- Global queue limits: `Jobs::global_limit(queue, n)` lets at most `n`
+  jobs of a queue run at once across all processes, kept with slot
+  leases in the store.
 - Shard-affine jobs: with `Jobs::shard_affine`, `Schedule::guild` and
   `Schedule::shard` save a job in its queue's part for that shard, and
   only the client running the shard runs it (one worker per queue and

@@ -916,3 +916,134 @@ impl Jobs {
         id
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_global_limit_holds_across_workers() {
+    let s = setup(Act::Work(secs(10), false), fast());
+    let jobs = s.jobs.clone().global_limit(DEFAULT_QUEUE, 1);
+    assert_eq!(jobs.global_limit_of(DEFAULT_QUEUE), Some(1));
+    assert_eq!(jobs.global_limit_of("other"), None);
+    // Two processes' workers, each allowed four jobs at once.
+    let (_stop, _a) = spawn(jobs.worker().concurrency(4));
+    let (_stop, _b) = spawn(jobs.worker().concurrency(4));
+    for n in 0..3 {
+        jobs.enqueue_as::<Probe>(format!("job {n}")).await.unwrap();
+    }
+    s.clock.sleep(secs(1)).await;
+    assert_eq!(s.log.lock().unwrap().len(), 1, "one job runs at a time");
+    s.clock.sleep(secs(40)).await;
+    let starts: Vec<i64> = s.runs().into_iter().map(|(_, at)| at).collect();
+    assert_eq!(starts.len(), 3, "{starts:?}");
+    assert!(
+        starts.windows(2).all(|w| w[1] - w[0] >= 10),
+        "a job starts only after the one before ended: {starts:?}"
+    );
+    assert!(
+        jobs.store()
+            .leases()
+            .current("rda:jobs:limit:default:0")
+            .await
+            .unwrap()
+            .is_none(),
+        "the slot is given back"
+    );
+}
+
+/// Runs `limited` jobs on two `Jobs` built on separate connections to one
+/// real store: a named queue with a global limit of 1 holds across both.
+#[cfg(any(feature = "redis", feature = "postgres"))]
+async fn a_global_limit_holds_on(one: Store, two: Store) {
+    use rda_base::time::Mono;
+
+    type Spans = Arc<Mutex<Vec<(Mono, Mono)>>>;
+    struct Slow(Spans, &'static str);
+    impl JobHandler for Slow {
+        type Payload = u32;
+        const NAME: &'static str = "slow";
+        fn options(&self) -> JobOptions {
+            JobOptions::new().queue(self.1)
+        }
+        fn run(&self, ctx: JobCtx, _: u32) -> BoxFuture<'static, Result> {
+            let spans = Arc::clone(&self.0);
+            Box::pin(async move {
+                let clock = ctx.jobs().store().clock();
+                let start = clock.mono();
+                clock.sleep(Duration::from_millis(300)).await;
+                spans.lock().unwrap().push((start, clock.mono()));
+                Ok(())
+            })
+        }
+    }
+    let clock = Arc::clone(one.clock());
+    let queue: &'static str = Box::leak(
+        format!(
+            "limited-{}-{}",
+            std::process::id(),
+            clock.wall().as_unix_millis()
+        )
+        .into_boxed_str(),
+    );
+    let spans = Spans::default();
+    let build = |store: Store| {
+        Jobs::new(store)
+            .register(Slow(Arc::clone(&spans), queue))
+            .global_limit(queue, 1)
+    };
+    let (a, b) = (build(one), build(two));
+    assert_eq!(a.queue_names(), [DEFAULT_QUEUE, queue]);
+    let (_stop_a, _a) = spawn(a.worker().queue(queue).concurrency(4));
+    let (_stop_b, _b) = spawn(b.worker().queue(queue).concurrency(4));
+    for n in 0..3 {
+        a.enqueue_as::<Slow>(n).await.unwrap();
+    }
+    for _ in 0..200 {
+        if spans.lock().unwrap().len() == 3 {
+            break;
+        }
+        clock.sleep(Duration::from_millis(100)).await;
+    }
+    let mut spans = spans.lock().unwrap().clone();
+    assert_eq!(spans.len(), 3, "all jobs ran");
+    spans.sort();
+    assert!(
+        spans.windows(2).all(|w| w[1].0 >= w[0].1),
+        "the runs do not overlap: {spans:?}"
+    );
+    assert_eq!(b.queue_stats(queue).await.unwrap(), JobStats::default());
+}
+
+#[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+#[tokio::test]
+async fn a_global_limit_holds_on_postgres() {
+    let Ok(url) = std::env::var("RDA_TEST_POSTGRES_URL") else {
+        return;
+    };
+    let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+    let connect = || async {
+        let store = rda_postgres::PostgresStore::builder(&url)
+            .schema("rda_test_jobs")
+            .connect()
+            .await
+            .unwrap();
+        Store::from_postgres(store, Arc::clone(&clock))
+    };
+    a_global_limit_holds_on(connect().await, connect().await).await;
+}
+
+#[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
+#[tokio::test]
+async fn a_global_limit_holds_on_redis() {
+    let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        return;
+    };
+    let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+    let connect = || async {
+        let store = rda_redis::RedisStore::builder(&url)
+            .prefix("rda-test:jobs:")
+            .connect()
+            .await
+            .unwrap();
+        Store::from_redis(store, Arc::clone(&clock))
+    };
+    a_global_limit_holds_on(connect().await, connect().await).await;
+}
