@@ -135,6 +135,23 @@ impl Store {
         self
     }
 
+    /// Removes the expired entries of the key-value role and returns how
+    /// many there were ([`Kv::purge_expired`]).
+    ///
+    /// Expired entries already read as absent; purging frees the space
+    /// they take, which matters for entries written with a TTL that are
+    /// never read or overwritten again (such as the state of persistent
+    /// views nobody clicks). A running jobs [`Worker`](crate::jobs::Worker)
+    /// calls this every hour; without one, call it now and then yourself,
+    /// for example from a timer.
+    ///
+    /// # Errors
+    ///
+    /// The backend's error.
+    pub async fn purge_expired(&self) -> Result<u64, rda_store::StoreError> {
+        self.inner.kv.purge_expired().await
+    }
+
     /// The cache TTL.
     fn ttl(&self) -> Duration {
         Duration::from_nanos(self.inner.ttl.load(Ordering::Relaxed))

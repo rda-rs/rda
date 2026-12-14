@@ -49,7 +49,10 @@ pub enum Expect {
 /// ([`now`](Self::now)): the [`Clock`](rda_base::time::Clock) of an
 /// in-process backend, the server clock of a networked one. Wall time is used
 /// rather than monotonic time because entries outlive the process. An entry
-/// whose expiry has passed reads as absent; backends remove it lazily.
+/// whose expiry has passed reads as absent. Backends that do not drop
+/// expired entries by themselves free their space in
+/// [`purge_expired`](Self::purge_expired), which the owner of the store
+/// calls now and then.
 ///
 /// # Contract
 ///
@@ -104,4 +107,19 @@ pub trait Kv: MaybeSend + MaybeSync + 'static {
         key: &'a str,
         expect: Expect,
     ) -> BoxFuture<'a, Result<bool, StoreError>>;
+
+    /// Removes every expired entry and returns how many there were.
+    ///
+    /// Expired entries already read as absent; purging only frees the
+    /// space they take, so call it periodically when entries are written
+    /// with a TTL and may never be read or overwritten again. The default
+    /// does nothing and returns 0, for backends that drop expired entries
+    /// by themselves (such as one built on a server with native expiry).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the backend fails.
+    fn purge_expired(&self) -> BoxFuture<'_, Result<u64, StoreError>> {
+        Box::pin(std::future::ready(Ok(0)))
+    }
 }

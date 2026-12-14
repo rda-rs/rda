@@ -182,6 +182,10 @@ impl Kv for Memory {
     ) -> BoxFuture<'a, Result<bool, StoreError>> {
         self.ready(|txn, now| engine::kv_delete(txn, key, expect, now))
     }
+
+    fn purge_expired(&self) -> BoxFuture<'_, Result<u64, StoreError>> {
+        self.ready(engine::kv_purge_expired)
+    }
 }
 
 impl LeaseStore for Memory {

@@ -428,6 +428,10 @@ impl Kv for LocalStore {
         let key = key.to_owned();
         self.run(move |txn, now| engine::kv_delete(txn, &key, expect, now))
     }
+
+    fn purge_expired(&self) -> BoxFuture<'_, Result<u64, StoreError>> {
+        self.run(engine::kv_purge_expired)
+    }
 }
 
 impl LeaseStore for LocalStore {

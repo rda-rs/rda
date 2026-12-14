@@ -390,6 +390,22 @@ async fn oversized_checkpoints_are_refused() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_worker_purges_expired_store_entries() {
+    use rda_store::{Expect, Kv, Memory};
+
+    let clock = TestClock::new(Wall::from_unix_millis(START));
+    let memory = Memory::new(Arc::new(clock.clone()));
+    let jobs = Jobs::new(Store::new(memory.clone(), Arc::new(clock.clone())));
+    memory
+        .put("old", b"x".to_vec(), Some(secs(60)), Expect::Any)
+        .await
+        .unwrap();
+    let (_stop, _worker) = spawn(jobs.worker());
+    clock.sleep(secs(3601)).await;
+    assert_eq!(memory.purge_expired(), 0, "the worker purged it already");
+}
+
+#[tokio::test(start_paused = true)]
 async fn cancelled_jobs_do_not_run() {
     let s = setup(Act::Succeed, fast());
     let (_stop, _worker) = spawn(s.jobs.worker());

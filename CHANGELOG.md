@@ -1673,6 +1673,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Expired key-value entries (such as the state of persistent views
+  that are never used again) are now purged: the jobs worker calls the
+  new `Store::purge_expired` every hour, and bots without a worker can
+  call it themselves. `Kv::purge_expired` is a new provided trait
+  method, implemented by `Memory` and `LocalStore`.
+
 - The jobs worker no longer runs a job twice at the same time when it
   claims a job it is still running (its claim lapsed after a wall clock
   jump or failed heartbeats). It keeps the running attempt under the

@@ -23,6 +23,10 @@ use crate::unwind::CatchUnwind;
 /// it did not hand out, so a disagreement cannot spin the worker.
 const MIN_WAIT: Duration = Duration::from_millis(250);
 
+/// How often the worker purges expired key-value entries from the store
+/// ([`Store::purge_expired`](crate::store::Store::purge_expired)).
+const PURGE_INTERVAL: Duration = Duration::from_secs(3600);
+
 /// How long a job of an unregistered type waits before it is looked at
 /// again (another process, or a later build, may know it).
 const UNKNOWN_DELAY: Duration = Duration::from_secs(60);
@@ -46,6 +50,10 @@ const UNKNOWN_DELAY: Duration = Duration::from_secs(60);
 /// [`visibility`](Self::visibility), so a long job keeps it; when a
 /// worker dies, its jobs become due again once their claims lapse and
 /// another worker runs them.
+///
+/// It also purges the store's expired key-value entries every hour
+/// ([`Store::purge_expired`](crate::store::Store::purge_expired)), so a
+/// bot with a worker needs no timer of its own for that.
 ///
 /// # Examples
 ///
@@ -180,6 +188,7 @@ impl Worker {
         };
         let beat = self.visibility / 3;
         let mut next_beat = clock.mono() + beat;
+        let mut next_purge = clock.mono() + PURGE_INTERVAL;
         let mut failures = 0u32;
         let mut stop = std::pin::pin!(stop);
         loop {
@@ -188,6 +197,13 @@ impl Worker {
             if clock.mono() >= next_beat {
                 pool.renew().await;
                 next_beat = clock.mono() + beat;
+            }
+            if clock.mono() >= next_purge {
+                match self.jobs.store().purge_expired().await {
+                    Ok(purged) => tracing::debug!(purged, "purged expired store entries"),
+                    Err(error) => tracing::warn!(%error, "could not purge expired store entries"),
+                }
+                next_purge = clock.mono() + PURGE_INTERVAL;
             }
             let now = clock.mono();
             let mut wake = now + self.poll_interval;
@@ -212,6 +228,7 @@ impl Worker {
             if !pool.running.is_empty() {
                 wake = wake.min(next_beat);
             }
+            wake = wake.min(next_purge);
             tokio::select! {
                 biased;
                 () = &mut stop => break,
