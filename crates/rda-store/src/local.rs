@@ -482,8 +482,10 @@ impl QueueStore for LocalStore {
         max: usize,
         visibility: Duration,
     ) -> BoxFuture<'a, Result<Vec<ClaimedJob>, StoreError>> {
-        let (queue, worker) = (queue.to_owned(), worker.to_owned());
-        self.run(move |txn, now| engine::queue::claim(txn, &queue, &worker, max, visibility, now))
+        let (name, worker) = (queue.to_owned(), worker.to_owned());
+        let claimed = self
+            .run(move |txn, now| engine::queue::claim(txn, &name, &worker, max, visibility, now));
+        Box::pin(async move { Ok(claimed.await?.into_jobs(queue)) })
     }
 
     fn heartbeat<'a>(

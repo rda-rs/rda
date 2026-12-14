@@ -272,6 +272,31 @@ pub(crate) fn enqueue(
     Ok(Enqueued::Created(id))
 }
 
+/// The result of [`claim`]: the claimed jobs, and the jobs whose records
+/// did not decode and were quarantined on the way.
+pub(crate) struct Claimed {
+    pub(crate) jobs: Vec<ClaimedJob>,
+    pub(crate) quarantined: Vec<JobId>,
+}
+
+impl Claimed {
+    /// Logs the quarantined jobs of `queue` and returns the claimed ones.
+    /// Called by the backends once the transaction is over, so no lock is
+    /// held while the log subscriber runs.
+    pub(crate) fn into_jobs(self, queue: &str) -> Vec<ClaimedJob> {
+        for id in self.quarantined {
+            tracing::warn!(
+                queue,
+                job = %id,
+                "a stored job cannot be read (a damaged store, or data from an incompatible \
+                 version); it was quarantined and never runs. Inspect it in the store or \
+                 delete it with `QueueStore::remove`"
+            );
+        }
+        self.jobs
+    }
+}
+
 pub(crate) fn claim(
     txn: &mut dyn Txn,
     queue: &str,
@@ -279,9 +304,13 @@ pub(crate) fn claim(
     max: usize,
     visibility: Duration,
     now: Wall,
-) -> Result<Vec<ClaimedJob>, StoreError> {
+) -> Result<Claimed, StoreError> {
+    let mut quarantined = Vec::new();
     if max == 0 {
-        return Ok(Vec::new());
+        return Ok(Claimed {
+            jobs: Vec::new(),
+            quarantined,
+        });
     }
     // Everything due at or before `now`: keys below
     // `(queue, level, now + 1 ms)`.
@@ -293,7 +322,8 @@ pub(crate) fn claim(
         let start = due_prefix(queue, priority);
         let mut stop = start.clone();
         stop.extend_from_slice(&end);
-        candidates.extend(due_records(txn, queue, start, &stop, max)?);
+        let found = due_records(txn, queue, start, &stop, max, &mut quarantined)?;
+        candidates.extend(found);
     }
     candidates.sort_by_key(|(id, record)| (record.rank(), *id));
     candidates.truncate(max);
@@ -318,18 +348,22 @@ pub(crate) fn claim(
             payload: record.payload,
         });
     }
-    Ok(claimed)
+    Ok(Claimed {
+        jobs: claimed,
+        quarantined,
+    })
 }
 
 /// Up to `max` usable records of the due index between `from` and
 /// `stop`, in index order, dropping unusable entries on the way (see
-/// [`due_record`]).
+/// [`due_record`]) and noting quarantined jobs in `quarantined`.
 fn due_records(
     txn: &mut dyn Txn,
     queue: &str,
     mut from: Vec<u8>,
     stop: &[u8],
     max: usize,
+    quarantined: &mut Vec<JobId>,
 ) -> Result<Vec<(JobId, Record)>, StoreError> {
     let mut found = Vec::new();
     while found.len() < max {
@@ -344,8 +378,12 @@ fn due_records(
         let mut skipped = false;
         for (key, _) in due {
             match due_record(txn, queue, &key)? {
-                Some(record) => found.push((JobId(trailing_u64(&key)?), record)),
-                None => skipped = true,
+                Due::Record(id, record) => found.push((id, record)),
+                Due::Quarantined(id) => {
+                    quarantined.push(id);
+                    skipped = true;
+                }
+                Due::Dangling => skipped = true,
             }
         }
         if !skipped {
@@ -357,24 +395,36 @@ fn due_records(
     Ok(found)
 }
 
-/// The record behind the due index entry `key`, or `None` after dropping
-/// an entry that cannot be used: one whose job is gone (a dangling entry)
-/// or whose record does not decode. A record that does not decode is
-/// quarantined: it stays in [`Table::Jobs`] for inspection, but without a
-/// due entry it is never claimed again, so it cannot block the queue.
-/// [`remove`] deletes it.
-fn due_record(txn: &mut dyn Txn, queue: &str, key: &[u8]) -> Result<Option<Record>, StoreError> {
-    let record = match trailing_u64(key) {
-        Ok(id) => match txn.get(Table::Jobs, &job_key(queue, JobId(id)))? {
-            Some(raw) => decode(&raw).ok(),
-            None => None,
+/// What a due index entry leads to; see [`due_record`].
+enum Due {
+    Record(JobId, Record),
+    /// The job's record does not decode.
+    Quarantined(JobId),
+    /// The entry is malformed or its job is gone.
+    Dangling,
+}
+
+/// The record behind the due index entry `key`, after dropping an entry
+/// that cannot be used: one whose job is gone (a dangling entry) or whose
+/// record does not decode. A record that does not decode is quarantined:
+/// it stays in [`Table::Jobs`] for inspection, but without a due entry it
+/// is never claimed again, so it cannot block the queue. [`remove`]
+/// deletes it.
+fn due_record(txn: &mut dyn Txn, queue: &str, key: &[u8]) -> Result<Due, StoreError> {
+    let due = match trailing_u64(key).map(JobId) {
+        Ok(id) => match txn.get(Table::Jobs, &job_key(queue, id))? {
+            Some(raw) => match decode(&raw) {
+                Ok(record) => Due::Record(id, record),
+                Err(_) => Due::Quarantined(id),
+            },
+            None => Due::Dangling,
         },
-        Err(_) => None,
+        Err(_) => Due::Dangling,
     };
-    if record.is_none() {
+    if !matches!(due, Due::Record(..)) {
         txn.remove(Table::Due, key)?;
     }
-    Ok(record)
+    Ok(due)
 }
 
 /// The record of `job` if its claim is still the current one.

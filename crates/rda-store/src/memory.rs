@@ -231,7 +231,10 @@ impl QueueStore for Memory {
         max: usize,
         visibility: Duration,
     ) -> BoxFuture<'a, Result<Vec<ClaimedJob>, StoreError>> {
-        self.ready(|txn, now| engine::queue::claim(txn, queue, worker, max, visibility, now))
+        let claimed = self
+            .run(|txn, now| engine::queue::claim(txn, queue, worker, max, visibility, now))
+            .map(|claimed| claimed.into_jobs(queue));
+        Box::pin(ready(claimed))
     }
 
     fn heartbeat<'a>(
@@ -333,12 +336,14 @@ impl QueueStore for Memory {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use rda_base::time::Wall;
+    use rda_base::time::{Wall, secs};
     use rda_rt::test::TestClock;
 
     use super::Memory;
     use crate::engine::queue;
+    use crate::queue::{NewJob, QueueStore};
 
     #[tokio::test(start_paused = true)]
     async fn corrupt_job_records_are_quarantined() {
@@ -353,5 +358,41 @@ mod tests {
             }
         })
         .await;
+    }
+
+    /// Counts warnings.
+    struct Warnings(Arc<AtomicUsize>);
+
+    impl tracing::Subscriber for Warnings {
+        fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+            tracing::span::Id::from_u64(1)
+        }
+        fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+        fn event(&self, event: &tracing::Event<'_>) {
+            if *event.metadata().level() == tracing::Level::WARN {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        fn enter(&self, _: &tracing::span::Id) {}
+        fn exit(&self, _: &tracing::span::Id) {}
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn quarantined_jobs_are_logged_once() {
+        let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
+        let store = Memory::new(Arc::new(clock));
+        let id = store.enqueue("q", NewJob::new(vec![1])).await.unwrap().id();
+        store.run(|txn, _| queue::corrupt(txn, "q", id)).unwrap();
+        let warnings = Arc::new(AtomicUsize::new(0));
+        let _guard = tracing::subscriber::set_default(Warnings(Arc::clone(&warnings)));
+        for _ in 0..2 {
+            let claimed = store.claim("q", "w", 10, secs(10)).await.unwrap();
+            assert!(claimed.is_empty());
+        }
+        assert_eq!(warnings.load(Ordering::Relaxed), 1);
     }
 }

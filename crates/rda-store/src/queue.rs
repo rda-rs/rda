@@ -361,6 +361,8 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
     /// stays in the store but is never due again, so it cannot block the
     /// queue, and its unique key can be used by a new job. It no longer
     /// appears in [`list`](Self::list); [`remove`](Self::remove) deletes it.
+    /// `Memory` and `LocalStore` log a warning with the queue and the job's
+    /// ID when they quarantine a job.
     ///
     /// # Errors
     ///

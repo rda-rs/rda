@@ -1755,6 +1755,10 @@ All crates in the workspace share one version and one changelog.
   `DeadJob::version` gives the saved version.
 - `rda::jobs`: `#[job(unique = args)]` and `JobOptions::unique_args`
   deduplicate jobs by their payload.
+- `rda_store`: `Memory` and `LocalStore` log a warning (through
+  `tracing`) with the queue and job ID when `QueueStore::claim`
+  quarantines a job record that cannot be read, instead of skipping it
+  silently.
 
 ### Changed
 
