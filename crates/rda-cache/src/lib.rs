@@ -58,7 +58,7 @@ pub use self::event::{CacheEvent, EventPosition, OldValue};
 pub use self::guild::{
     CachedChannel, GuildCache, GuildCacheState, GuildStructure, ObfuscatedChannel,
 };
-pub use self::member::CachedMember;
+pub use self::member::{CachedMember, CachedThreadMember};
 pub use self::policy::{CachePolicy, MemberPolicy};
 pub use self::sweep::{CacheStats, Sweeper};
 

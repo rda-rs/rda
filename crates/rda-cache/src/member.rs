@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use rda_model::gateway::{GuildMemberAdd, GuildMemberUpdate};
 use rda_model::guild::GuildMember;
-use rda_model::id::{RoleId, UserId};
+use rda_model::id::{ChannelId, RoleId, UserId};
 use rda_model::image_hash::ImageHash;
 use rda_model::permissions::MemberView;
 use rda_model::str::Str;
@@ -122,4 +122,22 @@ impl CachedMember {
             user,
         }
     }
+}
+
+/// A member of a thread, as the cache keeps it with
+/// [`CachePolicy::thread_members`](crate::CachePolicy::thread_members) on.
+/// The member's guild data is not repeated here; see
+/// [`GuildCache::member`](crate::GuildCache::member).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CachedThreadMember {
+    /// The thread.
+    pub thread_id: ChannelId,
+    /// The member's user ID.
+    pub user_id: UserId,
+    /// When the user last joined the thread.
+    pub join_timestamp: Timestamp,
+    /// The membership's flags (notification settings), as Discord's raw
+    /// bit field.
+    pub flags: i64,
 }

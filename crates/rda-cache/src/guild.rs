@@ -26,7 +26,7 @@ use rda_model::voice::VoiceState;
 
 use crate::command::Tombstones;
 use crate::event::EventPosition;
-use crate::member::CachedMember;
+use crate::member::{CachedMember, CachedThreadMember};
 
 /// How complete and current a cached guild is.
 ///
@@ -392,12 +392,18 @@ pub(crate) struct Threads {
     /// Threads the bot is a member of. Kept apart from the thread objects
     /// because `THREAD_UPDATE` does not say whether the bot joined.
     pub(crate) joined: hashbrown::HashSet<ChannelId>,
+    /// The members of each thread, if the policy keeps them.
+    pub(crate) members: hashbrown::HashMap<ChannelId, ThreadMembers>,
 }
+
+/// The members of one thread, by user.
+pub(crate) type ThreadMembers = hashbrown::HashMap<UserId, CachedThreadMember>;
 
 impl Threads {
     pub(crate) fn remove(&mut self, id: ChannelId) {
         self.threads.remove(&id);
         self.joined.remove(&id);
+        self.members.remove(&id);
     }
 
     /// Removes the threads of parent channel `parent`, returning their IDs.
@@ -559,6 +565,36 @@ impl GuildCache {
     /// Whether the bot is a member of thread `id`.
     pub fn joined_thread(&self, id: ChannelId) -> bool {
         self.threads.read().joined.contains(&id)
+    }
+
+    /// The members of thread `thread`, copied out (in no particular order).
+    ///
+    /// Thread members are cached only with
+    /// [`CachePolicy::thread_members`](crate::CachePolicy::thread_members)
+    /// on, and only from `THREAD_MEMBERS_UPDATE`: a thread's members from
+    /// before the bot's session are not here until they change. The list
+    /// of an archived thread is dropped by
+    /// [`Sweeper::ArchivedThreadMembers`](crate::Sweeper::ArchivedThreadMembers).
+    /// For the bot's own membership, use
+    /// [`joined_thread`](Self::joined_thread).
+    pub fn thread_members(&self, thread: ChannelId) -> Vec<CachedThreadMember> {
+        self.threads
+            .read()
+            .members
+            .get(&thread)
+            .map(|members| members.values().copied().collect())
+            .unwrap_or_default()
+    }
+
+    /// User `user`'s membership of thread `thread`, if cached. See
+    /// [`thread_members`](Self::thread_members).
+    pub fn thread_member(&self, thread: ChannelId, user: UserId) -> Option<CachedThreadMember> {
+        self.threads
+            .read()
+            .members
+            .get(&thread)?
+            .get(&user)
+            .copied()
     }
 
     /// The cached member `user`. For now only the bot's own membership is

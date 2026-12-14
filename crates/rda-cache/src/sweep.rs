@@ -69,6 +69,12 @@ pub enum Sweeper {
     /// left behind by a race between shards. It works on data no guild
     /// owns and removes directly. One of the [defaults](Self::defaults).
     UnusedUsers,
+    /// The member lists of archived threads. Discord sends no member
+    /// updates for an archived thread, so its list would go stale. Part of
+    /// [`Cache::sweepers`] when
+    /// [`CachePolicy::thread_members`](crate::CachePolicy::thread_members)
+    /// is on.
+    ArchivedThreadMembers,
 }
 
 impl Sweeper {
@@ -110,6 +116,20 @@ impl Sweeper {
                 })
                 .map(|thread| thread.id.get())
                 .collect(),
+            Self::ArchivedThreadMembers => {
+                let threads = cache.threads.read();
+                threads
+                    .members
+                    .keys()
+                    .filter(|id| {
+                        threads
+                            .threads
+                            .get(*id)
+                            .is_none_or(|thread| thread.thread_metadata.archived)
+                    })
+                    .map(|id| id.get())
+                    .collect()
+            }
             Self::FinishedScheduledEvents => structure
                 .scheduled_events
                 .iter()
@@ -227,6 +247,14 @@ impl Sweeper {
                     threads.remove(ChannelId::new(id).expect("a cached ID is non-zero"));
                 }
             }
+            Self::ArchivedThreadMembers => {
+                let mut threads = cache.threads.write();
+                for &id in &qualified {
+                    threads
+                        .members
+                        .remove(&ChannelId::new(id).expect("a cached ID is non-zero"));
+                }
+            }
             Self::FinishedScheduledEvents => cache.update(|structure| {
                 for &id in &qualified {
                     structure
@@ -325,6 +353,10 @@ pub struct CacheStats {
     pub scheduled_events: usize,
     /// Threads.
     pub threads: usize,
+    /// Thread memberships in the thread member lists (0 unless
+    /// [`CachePolicy::thread_members`](crate::CachePolicy::thread_members)
+    /// is on).
+    pub thread_members: usize,
     /// Members.
     pub members: usize,
     /// Users (shared by all guilds).
@@ -369,6 +401,9 @@ impl Cache {
         if self.policy.invites {
             sweepers.push((Sweeper::ExpiredInvites, mins(10)));
         }
+        if self.policy.thread_members {
+            sweepers.push((Sweeper::ArchivedThreadMembers, mins(10)));
+        }
         if self.policy.emoji_sweep.is_some() {
             sweepers.push((Sweeper::Emojis, mins(10)));
         }
@@ -406,7 +441,15 @@ impl Cache {
             stats.soundboard_sounds += structure.soundboard_sounds.len();
             stats.automod_rules += structure.automod_rules.len();
             stats.integrations += structure.integrations.len();
-            stats.threads += cache.threads.read().threads.len();
+            {
+                let threads = cache.threads.read();
+                stats.threads += threads.threads.len();
+                stats.thread_members += threads
+                    .members
+                    .values()
+                    .map(|members| members.len())
+                    .sum::<usize>();
+            }
             stats.members += cache.members.read().len();
             stats.voice_states += cache.voice_states.read().len();
             stats.presences += cache.presences.read().len();

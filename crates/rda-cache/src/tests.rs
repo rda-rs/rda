@@ -1488,3 +1488,83 @@ fn the_users_sweeper_collects_only_unreferenced_users() {
     );
     assert!(cache.user(stray.id).is_none());
 }
+
+fn thread_members_json(thread: u64, added: &[u64], removed: &[u64]) -> String {
+    let added: Vec<String> = added
+        .iter()
+        .map(|user| {
+            format!(
+                r#"{{"id":"{thread}","user_id":"{user}","join_timestamp":"2026-01-02T03:04:05.678+00:00","flags":0,"member":{{"user":{{"id":"{user}","username":"u","discriminator":"0","global_name":null,"avatar":null}},"roles":[],"joined_at":"2026-01-02T03:04:05.678+00:00","deaf":false,"mute":false,"flags":0}}}}"#
+            )
+        })
+        .collect();
+    let removed: Vec<String> = removed.iter().map(|user| format!(r#""{user}""#)).collect();
+    format!(
+        r#"{{"id":"{thread}","guild_id":"{GUILD}","member_count":{},"added_members":[{}],"removed_member_ids":[{}]}}"#,
+        added.len(),
+        added.join(","),
+        removed.join(",")
+    )
+}
+
+#[test]
+fn thread_members_follow_updates_and_archived_threads_lose_them() {
+    let thread = ChannelId::new(61).unwrap();
+    let cache = Cache::with_policy(CachePolicy::default().thread_members(true));
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    let guild = cache.guild(guild_id()).unwrap();
+    cache.apply(&event(EventKind::ThreadCreate, &thread_json(61, 11, false)));
+    cache.apply(&event(
+        EventKind::ThreadMembersUpdate,
+        &thread_members_json(61, &[7, 8], &[]),
+    ));
+    cache.apply(&event(
+        EventKind::ThreadMembersUpdate,
+        &thread_members_json(61, &[], &[7]),
+    ));
+    let members = guild.thread_members(thread);
+    assert_eq!(members.len(), 1);
+    assert_eq!(members[0].user_id.get(), 8);
+    assert!(
+        guild
+            .thread_member(thread, UserId::new(8).unwrap())
+            .is_some()
+    );
+    assert_eq!(cache.stats().thread_members, 1);
+
+    // Active: nothing to sweep. Archived: the list goes, the thread stays.
+    assert_eq!(cache.sweep(Sweeper::ArchivedThreadMembers, far_future()), 0);
+    cache.apply(&event(
+        EventKind::ThreadUpdate,
+        &thread_json(61, 11, false).replace(r#""archived":false"#, r#""archived":true"#),
+    ));
+    assert_eq!(cache.sweep(Sweeper::ArchivedThreadMembers, far_future()), 1);
+    cache.run_commands(0);
+    assert!(guild.thread_members(thread).is_empty());
+    assert!(guild.thread(thread).is_some());
+    assert!(
+        cache
+            .sweepers()
+            .iter()
+            .any(|(sweeper, _)| *sweeper == Sweeper::ArchivedThreadMembers)
+    );
+
+    // Deleting a thread drops its list; off by default.
+    cache.apply(&event(
+        EventKind::ThreadMembersUpdate,
+        &thread_members_json(61, &[9], &[]),
+    ));
+    cache.apply(&event(
+        EventKind::ThreadDelete,
+        &format!(r#"{{"id":"61","guild_id":"{GUILD}","parent_id":"{TEXT}","type":11}}"#),
+    ));
+    assert_eq!(cache.stats().thread_members, 0);
+    let off = bot_cache();
+    off.apply(&event(EventKind::ThreadCreate, &thread_json(61, 11, false)));
+    off.apply(&event(
+        EventKind::ThreadMembersUpdate,
+        &thread_members_json(61, &[7], &[]),
+    ));
+    assert_eq!(off.stats().thread_members, 0);
+}

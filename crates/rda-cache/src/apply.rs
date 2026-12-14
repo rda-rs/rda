@@ -21,7 +21,7 @@ use rda_model::voice::VoiceState;
 
 use crate::command::GuildRefresh;
 use crate::guild::{CachedChannel, GuildCache, GuildCacheState, GuildStructure, Threads};
-use crate::member::CachedMember;
+use crate::member::{CachedMember, CachedThreadMember};
 use crate::policy::MemberFacts;
 use crate::user::{self, UserEntry};
 use crate::{Cache, CacheEvent, EventPosition, OldValue};
@@ -200,7 +200,7 @@ impl Cache {
             DispatchEvent::ThreadMembersUpdate(update) => {
                 let current_user = self.current_user_id();
                 self.with_guild(update.guild_id, |cache| {
-                    thread_members_update(cache, update, current_user);
+                    thread_members_update(cache, update, current_user, self.policy.thread_members);
                 });
             }
             DispatchEvent::GuildMemberAdd(member) => self.with_guild(member.guild_id, |cache| {
@@ -517,6 +517,7 @@ impl Cache {
                     })
                     .collect();
                 let threads = Threads {
+                    members: hashbrown::HashMap::new(),
                     joined: guild
                         .threads
                         .iter()
@@ -716,6 +717,7 @@ impl Cache {
             structure.set_guild(guild);
         });
         *cache.threads.write() = Threads {
+            members: hashbrown::HashMap::new(),
             joined: thread_members
                 .iter()
                 .map(|member| member.id.cast())
@@ -821,10 +823,28 @@ fn thread_members_update(
     cache: &GuildCache,
     update: &ThreadMembersUpdate,
     current_user: Option<UserId>,
+    keep_members: bool,
 ) {
     let mut threads = cache.threads.write();
     if let Some(thread) = threads.threads.get_mut(&update.id) {
         Arc::make_mut(thread).member_count = update.member_count;
+        if keep_members {
+            let members = threads.members.entry(update.id).or_default();
+            for member in update.added_members.iter().flatten() {
+                members.insert(
+                    member.user_id,
+                    CachedThreadMember {
+                        thread_id: update.id,
+                        user_id: member.user_id,
+                        join_timestamp: member.join_timestamp,
+                        flags: member.flags,
+                    },
+                );
+            }
+            for user in update.removed_member_ids.iter().flatten() {
+                members.remove(user);
+            }
+        }
     }
     let Some(current_user) = current_user else {
         return;

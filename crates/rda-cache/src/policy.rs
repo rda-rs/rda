@@ -270,6 +270,14 @@ pub struct CachePolicy {
     /// `INVITE_DELETE` (see [`GuildCache::invite`](crate::GuildCache::invite)).
     /// Off by default; needs the `GUILD_INVITES` intent.
     pub invites: bool,
+    /// Whether to keep the members of threads besides the bot (see
+    /// [`GuildCache::thread_members`](crate::GuildCache::thread_members)).
+    /// Off by default; Discord sends other members' thread memberships only
+    /// with the privileged `GUILD_MEMBERS` intent. The bot's own thread
+    /// memberships are always kept. Turning it on adds
+    /// [`Sweeper::ArchivedThreadMembers`](crate::Sweeper::ArchivedThreadMembers)
+    /// to [`Cache::sweepers`](crate::Cache::sweepers).
+    pub thread_members: bool,
     pub(crate) emoji_sweep: Option<SweepFilter<Emoji>>,
     pub(crate) sticker_sweep: Option<SweepFilter<GuildSticker>>,
     pub(crate) ban_sweep: Option<SweepFilter<User>>,
@@ -287,6 +295,7 @@ impl Default for CachePolicy {
             presences: false,
             bans: false,
             invites: false,
+            thread_members: false,
             emoji_sweep: None,
             sticker_sweep: None,
             ban_sweep: None,
@@ -367,6 +376,14 @@ impl CachePolicy {
     #[must_use]
     pub fn invites(mut self, keep: bool) -> Self {
         self.invites = keep;
+        self
+    }
+
+    /// Keeps the members of threads (`true`) or only the bot's own thread
+    /// memberships (`false`, the default).
+    #[must_use]
+    pub fn thread_members(mut self, keep: bool) -> Self {
+        self.thread_members = keep;
         self
     }
 
