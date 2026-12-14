@@ -109,6 +109,15 @@ pub struct Envelope {
 }
 
 impl Envelope {
+    /// Drops the envelope *without* completing its sequence number (see
+    /// [`SeqToken::leave_unfinished`]): for an event a shutdown drops
+    /// before it was handled, so a resumed session replays it.
+    pub fn leave_unfinished(mut self) {
+        if let Some(token) = self.seq_token.take() {
+            token.leave_unfinished();
+        }
+    }
+
     /// An envelope for `payload` from `shard`, received at `received_at`,
     /// without a sequence number, token or budget charge: for events from
     /// other sources and for tests.

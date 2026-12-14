@@ -174,12 +174,32 @@ impl Weigh for Job {
 
 impl Drop for Job {
     fn drop(&mut self) {
-        // Complete the event (sequence number, budget) before what it
-        // releases runs.
-        drop(self.envelope.take());
-        if let (Some((guild, pass)), Some(inner)) = (self.gate.take(), self.inner.upgrade()) {
+        let inner = self.inner.upgrade();
+        // An event that never ran because the executor is shutting down
+        // stays unfinished, so a session resumed after a restart replays
+        // it. Otherwise (abandoned on overload, or done) it completes.
+        let shutting_down = inner
+            .as_ref()
+            .is_none_or(|inner| inner.tracker.cancellation().is_cancelled());
+        match self.envelope.take() {
+            Some(envelope) if shutting_down => envelope.leave_unfinished(),
+            // Complete the event (sequence number, budget) before what it
+            // releases runs.
+            envelope => drop(envelope),
+        }
+        if let (Some((guild, pass)), Some(inner)) = (self.gate.take(), inner) {
             let released = inner.gates.finish(&guild, pass, inner.clock.mono());
             release(&inner, guild, released);
+        }
+    }
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        // The executor is gone, so this is a shutdown: events still held
+        // back by a barrier never ran.
+        for envelope in self.gates.take_all() {
+            envelope.leave_unfinished();
         }
     }
 }

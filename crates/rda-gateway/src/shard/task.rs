@@ -143,6 +143,17 @@ pub enum ShardEvent {
     },
 }
 
+impl ShardEvent {
+    /// Drops the event *without* completing its sequence number (see
+    /// [`SeqToken::leave_unfinished`]): for a dispatch a shutdown drops
+    /// before it was processed, so a resumed session replays it.
+    pub fn leave_unfinished(self) {
+        if let Self::Dispatch { seq: Some(seq), .. } = self {
+            seq.leave_unfinished();
+        }
+    }
+}
+
 /// Why [`run`] returned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]

@@ -142,3 +142,95 @@ fn persisting_sessions_needs_a_store() {
         .unwrap_err();
     assert!(error.to_string().contains("needs a store"), "{error}");
 }
+
+#[tokio::test]
+async fn events_unfinished_at_shutdown_are_replayed_after_the_restart() {
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let store = Store::memory(Arc::clone(&clock));
+    let (seen, mut handled) = mpsc::unbounded_channel();
+    let release = Arc::new(tokio::sync::Notify::new());
+    let first = {
+        let (seen, release) = (seen.clone(), Arc::clone(&release));
+        let builder = Client::builder(Token::new("test.token").unwrap())
+            .on(move |message: MessageCreate| {
+                let (seen, release) = (seen.clone(), Arc::clone(&release));
+                async move {
+                    let _ = seen.send(message.id.get());
+                    // Message 3 is still being handled when the deploy
+                    // starts; message 4 waits behind it (same channel).
+                    if message.id.get() == 3 {
+                        release.notified().await;
+                    }
+                    Ok(())
+                }
+            })
+            .store(store.clone())
+            .persist_sessions(Persistence::new());
+        #[cfg(feature = "cache")]
+        let builder = builder.without_cache();
+        builder.build().unwrap()
+    };
+    let mut running = start(&first, FakeGateway::start().await.unwrap()).await;
+    running.connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, running.connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    running
+        .connection
+        .ready("session-1", running.gateway.url())
+        .await
+        .unwrap();
+    for id in [3, 4] {
+        running
+            .connection
+            .dispatch("MESSAGE_CREATE", &message(id))
+            .await
+            .unwrap();
+    }
+    assert_eq!(timeout(LIMIT, handled.recv()).await.unwrap(), Some(3));
+
+    // Shut down while 3 runs and 4 is queued; 3 finishes during the drain.
+    let Running {
+        mut connection,
+        running,
+        stop: stopping,
+        gateway,
+        ..
+    } = running;
+    stopping.send(()).unwrap();
+    assert_eq!(
+        timeout(LIMIT, connection.expect_close())
+            .await
+            .unwrap()
+            .unwrap(),
+        Some(4000)
+    );
+    clock.sleep(std::time::Duration::from_millis(200)).await;
+    release.notify_one();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(result.is_ok(), "{:?}", result.err().map(|e| e.to_string()));
+    assert!(handled.try_recv().is_err(), "4 never ran");
+
+    let second = client(&store, seen);
+    let mut running = start(&second, gateway).await;
+    running.connection.hello(45_000).await.unwrap();
+    let resume = timeout(LIMIT, running.connection.expect_op(6))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        resume.contains(r#""seq":2"#),
+        "resumed from the finished message 3, not from 4: {resume}"
+    );
+    running.connection.set_seq(2);
+    running
+        .connection
+        .dispatch("MESSAGE_CREATE", &message(4))
+        .await
+        .unwrap();
+    running.connection.dispatch("RESUMED", "{}").await.unwrap();
+    assert_eq!(timeout(LIMIT, handled.recv()).await.unwrap(), Some(4));
+    stop(running).await;
+    assert!(handled.try_recv().is_err(), "nothing twice");
+}

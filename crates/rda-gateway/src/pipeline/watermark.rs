@@ -52,6 +52,8 @@ impl Ring {
 #[must_use = "dropping a SeqToken marks its event as processed"]
 pub struct SeqToken {
     ring: Arc<Ring>,
+    /// The encoded `(epoch, seq)`; 0 (sequence numbers start at 1) once
+    /// the token was left unfinished.
     value: u64,
 }
 
@@ -66,10 +68,24 @@ impl SeqToken {
     pub fn epoch(&self) -> u64 {
         self.value >> SEQ_BITS
     }
+
+    /// Drops the token *without* completing its sequence number: the event
+    /// stays unfinished, the watermark stops before it, and a session
+    /// resumed from the watermark (after a restart) gets it replayed.
+    ///
+    /// For events a shutdown drops before they were handled. Every other
+    /// way of dropping the token, including abandoning an event on
+    /// overload, completes it.
+    pub fn leave_unfinished(mut self) {
+        self.value = 0;
+    }
 }
 
 impl Drop for SeqToken {
     fn drop(&mut self) {
+        if self.value == 0 {
+            return;
+        }
         self.ring
             .slot(self.value & SEQ_MASK)
             .fetch_max(self.value, Ordering::Release);
@@ -253,6 +269,20 @@ mod tests {
         assert!(
             watermark.issue(4, at(1)).is_none(),
             "duplicates get no token"
+        );
+    }
+
+    #[test]
+    fn an_event_left_unfinished_holds_the_watermark() {
+        let mut watermark = Watermark::new(64);
+        let one = watermark.issue(1, at(0)).unwrap();
+        let two = watermark.issue(2, at(0)).unwrap();
+        one.leave_unfinished();
+        drop(two);
+        assert_eq!(
+            watermark.advance(at(10_000)),
+            0,
+            "1 is replayed after a resume"
         );
     }
 
