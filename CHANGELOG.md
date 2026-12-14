@@ -1722,6 +1722,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `rda_cache`: `Sweeper::ArchivedThreadMembers` no longer drops the
+  member list of a thread the cache does not know, which may be active.
+  It sweeps the lists of threads known to be archived, and of threads
+  whose parent channel is gone.
+
 - `rda_cache`: consumed entitlements no longer stay cached forever. They
   have no `ends_at`, so `Sweeper::ExpiredEntitlements` never removed
   them; it now removes consumed and deleted ones too, and an

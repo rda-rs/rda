@@ -70,8 +70,10 @@ pub enum Sweeper {
     /// left behind by a race between shards. It works on data no guild
     /// owns and removes directly. One of the [defaults](Self::defaults).
     UnusedUsers,
-    /// The member lists of archived threads. Discord sends no member
-    /// updates for an archived thread, so its list would go stale. Part of
+    /// The member lists of archived threads, and of threads whose parent
+    /// channel is gone. Discord sends no member updates for an archived
+    /// thread, so its list would go stale. A list of a thread the cache
+    /// does not know is kept: the thread may be active. Part of
     /// [`Cache::sweepers`] when
     /// [`CachePolicy::thread_members`](crate::CachePolicy::thread_members)
     /// is on.
@@ -132,10 +134,14 @@ impl Sweeper {
                     .members
                     .keys()
                     .filter(|id| {
-                        threads
-                            .threads
-                            .get(*id)
-                            .is_none_or(|thread| thread.thread_metadata.archived)
+                        // A list of a thread the cache does not know may
+                        // belong to an active thread: it stays.
+                        threads.threads.get(*id).is_some_and(|thread| {
+                            thread.thread_metadata.archived
+                                || thread
+                                    .parent_id
+                                    .is_some_and(|parent| !structure.channels.contains_key(&parent))
+                        })
                     })
                     .map(|id| id.get())
                     .collect()

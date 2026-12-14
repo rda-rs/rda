@@ -1723,3 +1723,28 @@ fn consumed_entitlements_do_not_stay_cached() {
     assert_eq!(cache.sweep(Sweeper::ExpiredEntitlements, now), 1);
     assert_eq!(cache.entitlement_count(), 0);
 }
+
+#[test]
+fn thread_member_sweep_keeps_lists_of_unknown_threads() {
+    let cache = Cache::with_policy(CachePolicy::default().thread_members(true));
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    let guild = cache.guild(guild_id()).unwrap();
+    // 63's parent is gone; 62 is not cached (it may well be active).
+    let orphan = thread_json(63, 11, false)
+        .replace(&format!(r#""parent_id":"{TEXT}""#), r#""parent_id":"999""#);
+    cache.apply(&event(EventKind::ThreadCreate, &orphan));
+    cache.apply(&event(
+        EventKind::ThreadMembersUpdate,
+        &thread_members_json(63, &[7], &[]),
+    ));
+    {
+        let mut threads = guild.threads.write();
+        let list = threads.members[&ChannelId::new(63).unwrap()].clone();
+        threads.members.insert(ChannelId::new(62).unwrap(), list);
+    }
+    assert_eq!(cache.sweep(Sweeper::ArchivedThreadMembers, far_future()), 1);
+    cache.run_commands(0);
+    assert_eq!(guild.thread_members(ChannelId::new(62).unwrap()).len(), 1);
+    assert!(guild.thread_members(ChannelId::new(63).unwrap()).is_empty());
+}
