@@ -1,0 +1,39 @@
+# An image for an RDA bot: the bot built in release mode on a distroless
+# base, run as a non-root user. Copy this file into your bot's repository
+# (as `Dockerfile`), set BOT to the name of the bot's binary and build it
+# from the repository root:
+#
+#   docker build --build-arg BOT=my-bot -t my-bot .
+#
+# Give the bot its token as a file, never as a plain environment value
+# (those show up in `docker inspect`), and turn core dumps off so a crash
+# cannot write the token to disk:
+#
+#   docker run --ulimit core=0 \
+#     -v /path/to/secrets:/run/secrets:ro \
+#     -e RDA_TOKEN_FILE=/run/secrets/bot-token \
+#     my-bot
+#
+# A bot that calls `ClientBuilder::health_server(address)` answers
+# /healthz and /readyz on that address (use 0.0.0.0 inside a container);
+# publish that port only to the orchestrator.
+
+FROM rust:1.95-bookworm AS build
+ARG BOT
+# cmake builds the TLS library (aws-lc-rs).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends cmake \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY . .
+RUN test -n "$BOT" || (echo "set --build-arg BOT=<binary name>" && false)
+RUN cargo build --release --locked --bin "$BOT" \
+    && cp "target/release/$BOT" /bot
+
+FROM gcr.io/distroless/cc-debian12:nonroot
+COPY --from=build /bot /usr/local/bin/bot
+USER nonroot:nonroot
+# Stop gracefully: the client handles SIGTERM, saves sessions when
+# `persist_sessions` is on and lets running handlers finish.
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/usr/local/bin/bot"]

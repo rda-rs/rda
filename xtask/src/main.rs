@@ -12,6 +12,8 @@
 // A command-line tool reports its results on the terminal.
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
+#[cfg(test)]
+mod deploy;
 mod layers;
 mod model_layers;
 mod publish;

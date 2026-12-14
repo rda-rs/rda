@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `deploy/`: basic Grafana dashboards (`deploy/grafana/`: fleet, REST,
+  interactions and jobs) and alert rules as a `PrometheusRule`
+  (`deploy/prometheus/rda-rules.yaml`), built on the stable metric names
+  of `rda_base::metrics` and the proxy's metrics, and a Dockerfile for a
+  bot (`deploy/docker/bot.Dockerfile`: release build, distroless,
+  non-root). A workspace test keeps the files to known metric names.
 - `rda entitlements test --sku <ID> (--user <ID|@me> | --guild <ID>)`
   creates a test entitlement (`@me` is the application's owner, or the
   team owner), and `rda entitlements test --delete <ID>` deletes one.
