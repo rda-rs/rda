@@ -4,7 +4,6 @@
 
 // Linked so the crate graph is built and checked from the start; these
 // lines go away as real code uses the crates.
-use rda_base as _;
 use rda_rt as _;
 
 // The protocol pieces are used by the connection driver.
@@ -14,6 +13,10 @@ pub mod error;
 #[allow(dead_code)]
 mod gateway;
 #[allow(dead_code)]
+mod pacer;
+#[allow(dead_code)]
 mod rtp;
+#[allow(dead_code)]
+mod udp;
 
 pub use error::{DisconnectReason, VoiceError};

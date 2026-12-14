@@ -19,6 +19,11 @@ rda-model = { workspace = true }
 rda-rt = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tokio = { workspace = true, features = ["macros", "net", "rt", "sync"] }
+
+[dev-dependencies]
+rda-rt = { path = "../rda-rt", features = ["test-util"] }
+tokio = { workspace = true, features = ["macros", "net", "rt", "rt-multi-thread", "sync", "time", "test-util"] }
 
 [lints]
 workspace = true
