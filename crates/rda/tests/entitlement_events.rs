@@ -13,17 +13,17 @@ use rda_model::monetization::Entitlement;
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
-use rda_test::mock::MockDiscord;
+use rda_test::mock::{MockDiscord, MockResponse};
 
 use EntitlementChange::{Created, Deleted, Updated};
 use EntitlementSource::{Gateway, Webhook};
 
 type Log = Arc<Mutex<Vec<(EntitlementChange, EntitlementSource)>>>;
 
-fn http(clock: &TestClock) -> Http {
+fn http(clock: &TestClock, discord: &MockDiscord) -> Http {
     let runtime = TokioRuntime::new(TaskTracker::new());
     let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
-        .transport(MockDiscord::new().transport())
+        .transport(discord.transport())
         .build(&runtime, Arc::new(clock.clone()))
         .unwrap();
     http
@@ -61,6 +61,7 @@ fn subscription(fields: &str) -> Entitlement {
 const CANCELLED: &str = r#","ends_at": "2027-01-01T00:00:00+00:00""#;
 
 struct Setup {
+    discord: MockDiscord,
     clock: TestClock,
     store: Store,
     http: Http,
@@ -70,9 +71,11 @@ struct Setup {
 
 fn setup() -> Setup {
     let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
+    let discord = MockDiscord::new();
     Setup {
         store: Store::memory(Arc::new(clock.clone())),
-        http: http(&clock),
+        http: http(&clock, &discord),
+        discord,
         clock,
         log: Log::default(),
         fail: Arc::default(),
@@ -226,4 +229,138 @@ async fn a_stream_without_a_rest_client_says_how_to_give_it_one() {
         error.to_string().contains("EntitlementEvents::http"),
         "{error}"
     );
+}
+
+const LIST: &str = "/applications/{application_id}/entitlements";
+
+fn application() -> rda_model::id::ApplicationId {
+    rda_model::id::ApplicationId::new(7).unwrap()
+}
+
+/// Discord's listing: `known` as the gateway delivered it, `renewed`
+/// with a new end date no event reported, `bought` while the bot was
+/// offline and `refunded` before the bot saw it.
+fn listing() -> String {
+    let entry = |id: u64, fields: &str| {
+        format!(
+            r#"{{"id": "{id}", "sku_id": "9", "application_id": "7", "user_id": "2",
+            "type": 8, "starts_at": "2026-12-01T00:00:00+00:00"{fields}}}"#
+        )
+    };
+    format!(
+        "[{}, {}, {}, {}]",
+        entry(1_019_653_849_998_299_136, r#","deleted": false"#),
+        entry(
+            1_019_653_849_998_299_137,
+            r#","deleted": false, "ends_at": "2027-02-01T00:00:00+00:00""#
+        ),
+        entry(1_019_653_849_998_299_138, r#","deleted": false"#),
+        entry(1_019_653_849_998_299_139, r#","deleted": true"#),
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn reconciliation_delivers_only_what_no_event_reported() {
+    let setup = setup();
+    let events = setup.stream();
+    let mut earlier = subscription("");
+    earlier.id = rda_model::id::EntitlementId::new(1_019_653_849_998_299_137).unwrap();
+    assert!(
+        events
+            .deliver(Created, subscription(""), Gateway)
+            .await
+            .unwrap()
+    );
+    assert!(events.deliver(Created, earlier, Gateway).await.unwrap());
+    setup.discord.respond_always(
+        rda_http::route::Method::Get,
+        LIST,
+        MockResponse::json(200, listing()),
+    );
+
+    let report = events.reconcile(application()).await.unwrap();
+    assert_eq!((report.listed, report.delivered, report.failed), (4, 2, 0));
+    use EntitlementSource::Reconciliation;
+    assert_eq!(
+        setup.log(),
+        [
+            (Created, Gateway),
+            (Created, Gateway),
+            (Updated, Reconciliation),
+            (Created, Reconciliation)
+        ]
+    );
+    let call = &setup.discord.calls_to(rda_http::route::Method::Get, LIST)[0];
+    assert!(
+        call.path_and_query.contains("exclude_ended=true"),
+        "{}",
+        call.path_and_query
+    );
+    assert!(
+        call.path_and_query.contains("exclude_deleted=false"),
+        "{}",
+        call.path_and_query
+    );
+    // A second pass finds nothing new and counts no duplicates.
+    let again = events.reconcile(application()).await.unwrap();
+    assert_eq!(again.delivered, 0);
+    assert_eq!((events.reconciled(), events.duplicates()), (2, 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_reconciled_change_is_tried_again_by_the_next_pass() {
+    let setup = setup();
+    let events = setup.stream();
+    setup.discord.respond_always(
+        rda_http::route::Method::Get,
+        LIST,
+        MockResponse::json(200, listing()),
+    );
+    *setup.fail.lock().unwrap() = true;
+    let failed = events.reconcile(application()).await.unwrap();
+    assert_eq!((failed.delivered, failed.failed), (0, 3));
+    *setup.fail.lock().unwrap() = false;
+    let report = events.reconcile(application()).await.unwrap();
+    assert_eq!(report.delivered, 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn processes_sharing_a_store_take_turns_to_reconcile() {
+    let setup = setup();
+    setup.discord.respond_always(
+        rda_http::route::Method::Get,
+        LIST,
+        MockResponse::json(200, "[]"),
+    );
+    let hour = rda::monetization::DEFAULT_RECONCILE_INTERVAL;
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    let mut tasks = Vec::new();
+    for _ in 0..2 {
+        let events = setup.stream();
+        let mut stopped = stopped.clone();
+        tasks.push(tokio::spawn(async move {
+            events
+                .run_reconciliation(application(), hour, async move {
+                    let _ = stopped.wait_for(|stop| *stop).await;
+                })
+                .await;
+        }));
+    }
+    let passes = || {
+        setup
+            .discord
+            .calls_to(rda_http::route::Method::Get, LIST)
+            .len()
+    };
+    setup.discord.wait_for_calls(1).await;
+    setup.clock.advance(hour / 2).await;
+    assert_eq!(passes(), 1, "one process ran the first pass");
+    setup.clock.advance(hour / 2).await;
+    setup.discord.wait_for_calls(2).await;
+    setup.clock.advance(hour / 4).await;
+    assert_eq!(passes(), 2);
+    stop.send(true).unwrap();
+    for task in tasks {
+        task.await.unwrap();
+    }
 }

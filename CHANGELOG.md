@@ -171,6 +171,14 @@ All crates in the workspace share one version and one changelog.
   repeats and late, out-of-order changes are suppressed and counted
   (`rda_entitlement_duplicates_total`). A change whose handlers failed,
   or whose process stopped, can be delivered again.
+- Entitlement reconciliation: `EntitlementEvents::reconcile` lists the
+  application's entitlements that have not ended and delivers the changes
+  no event reported (`EntitlementSource::Reconciliation`), retrying
+  deliveries whose handlers failed and filling the client's cache.
+  `reconcile_every(DEFAULT_RECONCILE_INTERVAL)` makes the client run it
+  hourly; processes sharing a store take turns. Webhook and reconciled
+  changes also update the cache. New metric name
+  `rda_entitlement_reconciled_total`.
 - `rda_model::monetization::{Sku, SkuKind, SkuFlags}` and
   `Http::list_skus`, the application's SKUs (an endpoint missing from
   Discord's OpenAPI description).

@@ -247,7 +247,40 @@ can be redeemed right in the handler:
 The plain `EntitlementCreate`, `EntitlementUpdate` and
 `EntitlementDelete` handlers still see every gateway event.
 
-The cache keeps the entitlements it has seen in these events:
+### Reconciliation
+
+Events can be missed: the bot was offline, the gateway connection
+dropped, Discord disabled the webhook endpoint, or a handler failed.
+Reconciliation lists the app's entitlements from Discord and delivers
+every change the stream has not seen, with
+`EntitlementSource::Reconciliation`:
+
+```rust
+use rda::monetization::DEFAULT_RECONCILE_INTERVAL;
+
+let entitlements = EntitlementEvents::new(store.clone())
+    .reconcile_every(DEFAULT_RECONCILE_INTERVAL) // hourly, while the client runs
+    .on(handler);
+```
+
+An entitlement the stream never saw arrives as `Created`, one with a
+new state as `Updated`, a deleted one as `Deleted`. Entitlements first
+seen already consumed or deleted are recorded without running the
+handlers. Unconsumed purchases whose credit failed are delivered again,
+so a handler that redeems them with a `ConsumableLedger` finishes the
+job. Several processes sharing a store take turns: only one runs each
+pass. The listed entitlements also go into the client's cache, which
+then knows purchases made before the bot connected.
+
+On a store that knows nothing yet (the first deployment, or
+`Store::memory` after a restart) the first pass delivers every active
+entitlement once as `Created`. Without a client, run a pass with
+`entitlements.reconcile(application_id)`, or the loop with
+`run_reconciliation(application_id, interval, stop)`.
+
+The cache keeps the entitlements it has seen in these events (and,
+with an `EntitlementEvents` stream, in webhook events and
+reconciliation):
 `cache.entitlement(id)`, `cache.user_entitlements(user)` and
 `cache.guild_entitlements(guild)`. It starts empty and only learns from
 events, so it does not know about purchases made before the bot

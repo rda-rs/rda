@@ -113,8 +113,12 @@ pub enum Redemption {
 ///
 /// Discord keeps an entitlement unconsumed until the app consumes it, so
 /// an interrupted purchase is delivered again: by the user's next
-/// interaction, or by a REST listing
-/// ([`ApplicationIdExt::entitlements`](super::ApplicationIdExt::entitlements)).
+/// interaction, by a REST listing
+/// ([`ApplicationIdExt::entitlements`](super::ApplicationIdExt::entitlements)),
+/// or by the hourly
+/// [reconciliation](super::EntitlementEvents::reconcile_every) of an
+/// [`EntitlementEvents`](super::EntitlementEvents) stream whose handler
+/// redeems it.
 ///
 /// # Guarantees
 ///

@@ -38,11 +38,13 @@
 
 mod events;
 mod ledger;
+mod reconcile;
 
 pub use self::events::{
     DELIVERY_CLAIM, EntitlementChange, EntitlementEvent, EntitlementEvents, EntitlementSource,
 };
 pub use self::ledger::{ConsumableLedger, DEFAULT_CLAIM_TTL, LedgerStatus, Redemption};
+pub use self::reconcile::{DEFAULT_RECONCILE_INTERVAL, Reconciled};
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;

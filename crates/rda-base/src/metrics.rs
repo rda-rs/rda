@@ -348,6 +348,9 @@ metrics! {
     /// (the gateway or webhook events) or an earlier delivery already
     /// reported them, or because they arrived after a later change.
     ENTITLEMENT_DUPLICATES_TOTAL = "entitlement_duplicates_total", Counter, [];
+    /// Entitlement changes no event reported, found by listing the
+    /// application's entitlements and delivered by reconciliation.
+    ENTITLEMENT_RECONCILED_TOTAL = "entitlement_reconciled_total", Counter, [];
 }
 
 /// The catalog entry for the metric named `name`, or `None` if RDA has no

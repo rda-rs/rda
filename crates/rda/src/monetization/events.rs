@@ -143,14 +143,20 @@ type Handler = Arc<dyn Fn(EntitlementEvent) -> BoxFuture<'static, Result> + Send
 pub struct EntitlementEvents {
     store: Store,
     handlers: Arc<Vec<Handler>>,
-    shared: Arc<Shared>,
+    pub(super) shared: Arc<Shared>,
+    /// How often the client runs reconciliation; `None`: never.
+    pub(super) reconcile_every: Option<Duration>,
 }
 
 /// What every clone shares.
 #[derive(Default)]
-struct Shared {
+pub(super) struct Shared {
     http: Mutex<Option<Http>>,
     duplicates: AtomicU64,
+    pub(super) reconciled: AtomicU64,
+    /// The client's cache, repaired with the changes the gateway missed.
+    #[cfg(feature = "cache")]
+    cache: Mutex<Option<Arc<rda_cache::Cache>>>,
 }
 
 impl fmt::Debug for EntitlementEvents {
@@ -170,6 +176,7 @@ impl EntitlementEvents {
             store,
             handlers: Arc::default(),
             shared: Arc::default(),
+            reconcile_every: None,
         }
     }
 
@@ -230,19 +237,74 @@ impl EntitlementEvents {
         entitlement: Entitlement,
         source: EntitlementSource,
     ) -> Result<bool> {
+        let http = self.attached_http()?;
+        self.deliver_via(http, change, entitlement, source).await
+    }
+
+    /// The REST client given with [`http`](Self::http) or by the client.
+    pub(super) fn attached_http(&self) -> Result<Http> {
         let http = self
             .shared
             .http
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        let http = http.ok_or_else(|| {
+        http.ok_or_else(|| {
             Error::internal(
                 "the entitlement stream has no REST client; run it with a client or give it one \
                  with `EntitlementEvents::http`",
             )
-        })?;
-        self.deliver_via(http, change, entitlement, source).await
+        })
+    }
+
+    /// Gives the stream the client's cache, which it then repairs with
+    /// the changes that did not come from the gateway.
+    #[cfg(feature = "cache")]
+    pub(crate) fn attach_cache(&self, cache: Arc<rda_cache::Cache>) {
+        *self
+            .shared
+            .cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(cache);
+    }
+
+    /// Applies `entitlement` after `change` to the client's cache, if
+    /// the stream has one.
+    #[cfg_attr(not(feature = "cache"), allow(unused_variables))]
+    pub(super) fn repair_cache(&self, change: EntitlementChange, entitlement: &Entitlement) {
+        #[cfg(feature = "cache")]
+        {
+            use rda_model::gateway::DispatchEvent;
+            let cache = self
+                .shared
+                .cache
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            if let Some(cache) = cache {
+                let payload = Box::new(entitlement.clone());
+                let _ = cache.apply(&match change {
+                    EntitlementChange::Deleted => DispatchEvent::EntitlementDelete(payload),
+                    _ => DispatchEvent::EntitlementUpdate(payload),
+                });
+            }
+        }
+    }
+
+    /// Records `entitlement`'s state as delivered without running the
+    /// handlers.
+    pub(super) async fn remember(&self, entitlement: &Entitlement) -> Result {
+        let state = fingerprint(EntitlementChange::Updated, entitlement);
+        let key = key(entitlement.id);
+        if self.claim(&key, &state, EntitlementChange::Updated).await? {
+            self.finish(&key, &state, true).await?;
+        }
+        Ok(())
+    }
+
+    /// Whether the merge state knows `entitlement` at all.
+    pub(super) async fn knows(&self, entitlement: EntitlementId) -> Result<bool> {
+        Ok(!self.read(&key(entitlement)).await?.0.is_empty())
     }
 
     /// [`deliver`](Self::deliver) with the REST client to give the event.
@@ -256,6 +318,11 @@ impl EntitlementEvents {
         let state = fingerprint(change, &entitlement);
         let key = key(entitlement.id);
         if !self.claim(&key, &state, change).await? {
+            // Reconciliation re-reads every entitlement; its repeats are
+            // expected, not duplicates.
+            if source == EntitlementSource::Reconciliation {
+                return Ok(false);
+            }
             self.shared.duplicates.fetch_add(1, Ordering::Relaxed);
             tracing::debug!(
                 entitlement = entitlement.id.get(),
@@ -263,6 +330,10 @@ impl EntitlementEvents {
                 "suppressed a repeated entitlement change"
             );
             return Ok(false);
+        }
+        if source != EntitlementSource::Gateway {
+            // The gateway's events reach the cache by themselves.
+            self.repair_cache(change, &entitlement);
         }
         let event = EntitlementEvent {
             change,
