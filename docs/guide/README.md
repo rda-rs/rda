@@ -31,6 +31,9 @@ can run.
    server, and safe concurrent updates.
 9. [Prefix commands](prefix-commands.md): hybrid commands that also run
    from messages like `!roll 20`, and why new bots should not need them.
+10. [Premium apps](monetization.md): gate commands behind a SKU, the
+    premium button, checking and consuming entitlements, test
+    entitlements and entitlement events.
 
 Reference:
 
