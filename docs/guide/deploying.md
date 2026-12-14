@@ -359,9 +359,21 @@ let client = Client::builder(token)
 - **Shard 0 is special.** Events without a server, such as direct
   messages and entitlements, arrive on shard 0 only, so only the process
   that runs shard 0 receives them.
-- **Commands sync from every process.** Each process syncs the commands
-  at start-up; the sync only writes what changed, so this is harmless,
-  but deploy the same commands everywhere.
+- **Only one process needs to sync the commands.** By default each
+  process syncs them at start-up; the sync only writes what changed, so
+  this is harmless, but it repeats the same requests. With
+  `.command_sync(CommandSyncPolicy::leader(store.lease("command-sync")))`
+  only the process that takes the lease syncs, and the others skip the
+  sync and read the command IDs the leader saved in the store. The lease
+  belongs to one set of commands, so a deploy that changes them syncs at
+  once; it is held for 10 minutes (`LeaderLease::ttl`). Deploy the same
+  commands everywhere.
+- **Large bot sharding.** Once Discord moves a bot to large bot
+  sharding, the total number of shards must be a multiple of the number
+  Discord assigned (it is in the message about the move); otherwise
+  every connection closes with code 4010. Declare it with
+  `.shard_multiple(16)` and `build()` refuses a range whose total does
+  not fit.
 ## Several processes: the REST proxy
 
 Discord's rate limits are per bot and per IP address, not per process:
@@ -525,6 +537,62 @@ conditions, such as a connection that keeps dropping, are logged at INFO or
 WARN once and at DEBUG afterwards. Message contents and tokens are never
 logged; requests are named by their route (`GET /channels/{channel_id}`),
 not their path.
+
+## Metrics and dashboards
+
+RDA names what it measures with stable metric names, listed in
+`rda_base::metrics` (`CATALOG` holds all of them with their type and
+labels): `rda_gateway_shard_status{shard,state}`,
+`rda_rest_requests_total{route,method,status}`, `rda_jobs_dead{queue}`
+and so on. Renaming one is a breaking change, so dashboards and alerts
+built on them keep working across minor versions. Labels are kept to low
+cardinality: shard numbers and route templates, never guild or user IDs.
+
+Where the numbers come from today:
+
+- **`rda-proxy`** serves `rda_rest_requests_total`, `rda_rest_429_total`,
+  `rda_rest_invalid_requests_window`, `rda_proxy_refusals_total` and
+  `rda_proxy_upstream_errors_total` on its metrics port
+  (`/metrics`, Prometheus text).
+- **The bot** keeps its numbers in memory and hands them to you:
+  `client.health()` for shard states, `Jobs::stats()` for the job queue
+  (due, running, dead), the executor and worker statistics. Export them
+  with your metrics library under the catalog names, so the dashboards
+  below work unchanged. The health server's `/metrics` does not serve
+  them yet.
+
+The repository has a starting point under `deploy/`:
+
+- `deploy/grafana/`: three Grafana dashboards. **RDA / Fleet** (shards
+  by state, session starts left, reconnects, heartbeat latency, fatal
+  and degraded states, versions), **RDA / REST** (requests by status and
+  route, 429s by scope, the invalid request window, proxy refusals and
+  upstream errors) and **RDA / Interactions and jobs** (acknowledgement
+  latency, expired interactions, handler errors and panics, jobs due,
+  running and dead). Import them in Grafana and pick the Prometheus data
+  source.
+- `deploy/prometheus/rda-rules.yaml`: basic alerts as a
+  `PrometheusRule` (session starts running low, a shard not ready for
+  five minutes, half of the invalid request limit used, Cloudflare bans,
+  slow interaction acknowledgements, a fatal state, new dead jobs).
+
+### Container image
+
+`deploy/docker/bot.Dockerfile` builds a bot into a small image: a release
+build on a distroless base, running as a non-root user. Copy it into the
+bot's repository as `Dockerfile` and build it with the binary's name:
+
+```sh
+docker build --build-arg BOT=my-bot -t my-bot .
+docker run --ulimit core=0 -v /srv/secrets:/run/secrets:ro \
+  -e RDA_TOKEN_FILE=/run/secrets/bot-token my-bot
+```
+
+Give the token as a file (`RDA_TOKEN_FILE`), not as an environment
+value, and keep core dumps off (`--ulimit core=0`) so a crash cannot
+write the token to disk. The container stops with SIGTERM, which the
+client handles with a [graceful shutdown](#graceful-shutdown). The REST
+proxy has its own image (`crates/rda-proxy/Dockerfile`).
 
 ## Current limits
 

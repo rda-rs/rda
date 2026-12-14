@@ -382,6 +382,97 @@ impl Store {
     }
 }
 
+/// How long a [`LeaderLease`] is held unless [`LeaderLease::ttl`] says
+/// otherwise: long enough to cover a rolling restart of every process.
+pub const DEFAULT_LEADER_TTL: Duration = Duration::from_secs(10 * 60);
+
+impl Store {
+    /// A named lease on this store that elects one process as the leader
+    /// for a piece of work, such as syncing the commands
+    /// ([`CommandSyncPolicy::leader`](crate::client::CommandSyncPolicy::leader)).
+    ///
+    /// Nothing is taken here: the lease is acquired by whatever uses it,
+    /// under the key `rda:lease:{name}` (plus what that user appends). All
+    /// processes of a bot must use the same `name` and share the backend,
+    /// such as Redis; with a [`Memory`] store only clients of the same
+    /// process see each other.
+    ///
+    /// ```
+    /// use rda::client::CommandSyncPolicy;
+    /// use rda::store::Store;
+    ///
+    /// fn policy(store: &Store) -> CommandSyncPolicy {
+    ///     CommandSyncPolicy::leader(store.lease("command-sync"))
+    /// }
+    /// ```
+    pub fn lease(&self, name: impl Into<String>) -> LeaderLease {
+        LeaderLease {
+            store: self.clone(),
+            name: name.into(),
+            ttl: DEFAULT_LEADER_TTL,
+        }
+    }
+}
+
+/// A named lease that elects one leader among the processes sharing a
+/// [`Store`]; made with [`Store::lease`].
+///
+/// The holder keeps it until its [TTL](Self::ttl) runs out (it is not
+/// renewed), so work done "once per deployment", such as a command sync,
+/// is done by the first process that starts and skipped by the others for
+/// that long.
+#[derive(Clone)]
+pub struct LeaderLease {
+    store: Store,
+    name: String,
+    ttl: Duration,
+}
+
+impl LeaderLease {
+    /// Sets how long the leader holds the lease;
+    /// [`DEFAULT_LEADER_TTL`] (10 minutes) by default. A zero TTL is
+    /// raised to one second, since a lease that is already expired elects
+    /// nobody.
+    #[must_use]
+    pub fn ttl(mut self, ttl: Duration) -> Self {
+        self.ttl = ttl.max(Duration::from_secs(1));
+        self
+    }
+
+    /// The name given to [`Store::lease`].
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The store the lease lives in.
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+
+    /// How long the leader holds the lease.
+    pub fn duration(&self) -> Duration {
+        self.ttl
+    }
+
+    /// The lease key with `suffix` appended: `rda:lease:{name}:{suffix}`.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
+    pub(crate) fn key(&self, suffix: &str) -> String {
+        format!("rda:lease:{}:{suffix}", self.name)
+    }
+}
+
+impl fmt::Debug for LeaderLease {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LeaderLease")
+            .field("name", &self.name)
+            .field("ttl", &self.ttl)
+            .finish_non_exhaustive()
+    }
+}
+
 /// `duration` in nanoseconds, saturating.
 fn nanos(duration: Duration) -> u64 {
     u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)

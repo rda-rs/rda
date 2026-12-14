@@ -26,7 +26,10 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+mod leader;
 mod tooling;
+
+pub use self::leader::CommandSyncPolicy;
 
 use crate::capabilities::Capabilities;
 use crate::interaction::mention::CommandIds;
@@ -212,6 +215,8 @@ pub struct ClientBuilder {
     dev_guild: Option<GuildId>,
     allow_mass_delete: bool,
     clear_commands_if_none: bool,
+    /// Which process syncs the commands.
+    command_sync: CommandSyncPolicy,
     /// What a dev guild sync does with the global commands.
     dev_mode: DevMode,
     strict_accessibility: bool,
@@ -245,6 +250,9 @@ pub struct ClientBuilder {
     voice: Option<Arc<dyn crate::voice::VoiceConnector>>,
     /// The shards this process runs, set in code (wins over `config`).
     shards: Option<crate::config::ShardRange>,
+    /// The shard number of large bot sharding the total must be a
+    /// multiple of.
+    shard_multiple: Option<u32>,
     /// Makes the identify queue, set in code (wins over the store's).
     identify_queue: Option<IdentifyQueues>,
 }
@@ -718,6 +726,15 @@ impl ClientBuilder {
         self
     }
 
+    /// Sets which process syncs the commands at start-up:
+    /// [every one](CommandSyncPolicy::every_start) (the default), or only
+    /// the [leader](CommandSyncPolicy::leader) among the processes that
+    /// share a store, which the others follow without syncing.
+    pub fn command_sync(mut self, policy: CommandSyncPolicy) -> Self {
+        self.command_sync = policy;
+        self
+    }
+
     /// Serves the client's [health](crate::health) over HTTP on `address`,
     /// for probes of an orchestrator such as Kubernetes. Off by default.
     ///
@@ -896,6 +913,37 @@ impl ClientBuilder {
         self
     }
 
+    /// Declares the shard number Discord assigned the bot when it moved it
+    /// to large bot sharding (it is in the system DM and email about the
+    /// move): the total shard count must be a multiple of it, or Discord
+    /// closes every connection with close code 4010 (invalid shard).
+    ///
+    /// [`build`](Self::build) refuses a [shard range](Self::shards) (set
+    /// here or in the configuration) whose total is not a multiple, and
+    /// [`Client::run`] refuses to start when the shard count Discord
+    /// recommends is not one either, which means the declared number is
+    /// wrong. A bot without large bot sharding does not need this.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::config::ShardRange;
+    /// use rda::prelude::*;
+    ///
+    /// # async fn run(token: rda::model::secret::Token) -> rda::Result {
+    /// // Assigned 16: 128 shards are fine, 120 would be refused.
+    /// Client::builder(token)
+    ///     .shard_multiple(16)
+    ///     .shards(ShardRange::new(0, 32, 128)?)
+    ///     .run()
+    ///     .await
+    /// # }
+    /// ```
+    pub fn shard_multiple(mut self, multiple: u32) -> Self {
+        self.shard_multiple = Some(multiple);
+        self
+    }
+
     /// Paces IDENTIFY with the queue `make` returns for the bot's
     /// `max_concurrency` (from Discord, read when the client starts),
     /// instead of the [store](Self::store)'s shared queue or the in-memory
@@ -980,6 +1028,17 @@ impl ClientBuilder {
         let shards = self
             .shards
             .or_else(|| self.config.as_ref().and_then(crate::config::Config::shards));
+        match (self.shard_multiple, shards) {
+            (Some(0), _) => problems.push(
+                "`shard_multiple` is 0; set the shard number Discord assigned the bot for large \
+                 bot sharding, or leave it out"
+                    .to_owned(),
+            ),
+            (Some(multiple), Some(range)) if range.total() % multiple != 0 => {
+                problems.push(shard_multiple_problem(range.total(), multiple));
+            }
+            _ => {}
+        }
         #[cfg(feature = "persist")]
         if self.persistence.is_some() && self.router.states().get::<crate::store::Store>().is_err()
         {
@@ -1064,10 +1123,12 @@ impl ClientBuilder {
                 intents,
                 dev_guild,
                 shard_range: shards,
+                shard_multiple: self.shard_multiple,
                 identify_queue: self.identify_queue,
                 config,
                 allow_mass_delete: self.allow_mass_delete,
                 clear_commands_if_none: self.clear_commands_if_none,
+                command_sync: self.command_sync,
                 dev_mode: self.dev_mode,
                 strict_accessibility: self.strict_accessibility,
                 health,
@@ -1329,6 +1390,8 @@ struct Inner {
     dev_guild: Option<GuildId>,
     allow_mass_delete: bool,
     clear_commands_if_none: bool,
+    /// Which process syncs the commands.
+    command_sync: CommandSyncPolicy,
     /// What a dev guild sync does with the global commands.
     dev_mode: DevMode,
     strict_accessibility: bool,
@@ -1341,6 +1404,8 @@ struct Inner {
     /// The shards to run, when set (else all of Discord's recommended
     /// count).
     shard_range: Option<crate::config::ShardRange>,
+    /// The large bot sharding multiple the total must be a multiple of.
+    shard_multiple: Option<u32>,
     /// Makes the identify queue, when set in the builder.
     identify_queue: Option<IdentifyQueues>,
     health: Arc<HealthMonitor>,
@@ -1439,6 +1504,7 @@ impl Client {
             dev_guild: None,
             allow_mass_delete: false,
             clear_commands_if_none: false,
+            command_sync: CommandSyncPolicy::every_start(),
             dev_mode: DevMode::GuildOnly,
             strict_accessibility: false,
             components: Vec::new(),
@@ -1461,6 +1527,7 @@ impl Client {
             persistence: None,
             voice: None,
             shards: None,
+            shard_multiple: None,
             identify_queue: None,
         }
     }
@@ -2011,18 +2078,52 @@ impl Client {
             (true, false) => None,
         };
         if let Some(sync) = sync {
-            let report = http
-                .sync_commands(capabilities.application_id, &sync, &commands)
-                .await
-                .map_err(|error| Error::from(error).context("syncing the commands"))?;
-            inner.command_ids.replace(&report.commands);
-            tracing::info!(
-                commands = commands.len(),
-                guild = ?sync_guild(inner),
-                "synced the commands"
-            );
-            if sync_guild(inner).is_some() {
-                dev_guild_globals(inner, &http, capabilities.application_id).await?;
+            let application = capabilities.application_id;
+            match leader::claim(
+                &inner.command_sync,
+                application,
+                sync_guild(inner),
+                &commands,
+            )
+            .await
+            {
+                leader::Claim::Lead(held) => {
+                    let report = match http.sync_commands(application, &sync, &commands).await {
+                        Ok(report) => report,
+                        Err(error) => {
+                            if let Some(held) = held {
+                                held.release().await;
+                            }
+                            return Err(Error::from(error).context("syncing the commands"));
+                        }
+                    };
+                    inner.command_ids.replace(&report.commands);
+                    if let Some(held) = held {
+                        held.publish(&report.commands).await;
+                    }
+                    tracing::info!(
+                        commands = commands.len(),
+                        guild = ?sync_guild(inner),
+                        "synced the commands"
+                    );
+                    if sync_guild(inner).is_some() {
+                        dev_guild_globals(inner, &http, application).await?;
+                    }
+                }
+                leader::Claim::Follow(Some(registered)) => {
+                    inner.command_ids.replace(&registered);
+                }
+                leader::Claim::Follow(None) => {
+                    // The leader has not recorded the IDs (yet): read them
+                    // without changing anything.
+                    let report = http
+                        .sync_commands(application, &sync.force().dry_run(), &commands)
+                        .await
+                        .map_err(|error| {
+                            Error::from(error).context("reading the registered commands")
+                        })?;
+                    inner.command_ids.replace(&report.commands);
+                }
             }
         } else {
             tracing::info!("no commands are registered; the commands on Discord stay as they are");
@@ -2044,6 +2145,12 @@ impl Client {
             }
         };
         let total = range.total();
+        if let Some(multiple) = inner
+            .shard_multiple
+            .filter(|&multiple| multiple != 0 && total % multiple != 0)
+        {
+            return Err(Error::internal(shard_multiple_problem(total, multiple)));
+        }
         let max_concurrency =
             u32::try_from(gateway.session_start_limit.max_concurrency.max(1)).unwrap_or(1);
         if !range.is_aligned(max_concurrency) {
@@ -2450,6 +2557,19 @@ pub enum DevMode {
     /// Activity's entry point command). Only for a development
     /// application that no one else uses.
     ClearGlobal,
+}
+
+/// Why `total` shards do not work for a bot whose large bot sharding
+/// number is `multiple`.
+fn shard_multiple_problem(total: u32, multiple: u32) -> String {
+    // discord: events/gateway.mdx, "Sharding for Large Bots": the shard
+    // count must be a multiple of the assigned number, else close 4010.
+    format!(
+        "{total} shards is not a multiple of {multiple}, the shard number set with \
+         `shard_multiple` for large bot sharding; Discord would close every connection with \
+         4010 (invalid shard). Use a total such as {}, or check the number Discord assigned",
+        total.div_ceil(multiple).max(1) * multiple
+    )
 }
 
 /// The guild commands are synced to, or `None` for global commands.

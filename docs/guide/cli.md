@@ -1,8 +1,9 @@
 # The `rda` command-line tool
 
 The `rda-cli` crate builds a binary named `rda` with tools for working on
-a bot: creating a project, a fast edit-and-restart loop, syncing commands,
-permission values and invite links, and translation checks.
+a bot: creating a project, a fast edit-and-restart loop, syncing and
+checking commands, permission values and invite links, linked role
+metadata, test entitlements and translation checks.
 
 > `rda-cli` is not on crates.io yet. Until it is, install it from a
 > checkout of the repository:
@@ -150,6 +151,66 @@ Dry run: nothing was changed. Run `rda commands sync --apply` to apply.
   `--allow-dirty` overrides this.
 - An Activity's entry point command is kept: guilds cannot have one, and
   a global sync carries it over if the bot does not define it.
+
+## `rda commands check`: the lock file in CI
+
+```sh
+rda commands check            # fails while commands.lock is out of date
+rda commands check --update   # write the current commands to it
+```
+
+`commands.lock` holds the bot's normalized command definitions and is
+committed with the code, so a change to the commands users see shows up
+in review. `rda commands check` (or `rda lock check`) reads the bot's
+commands like `rda commands diff` does (or from `--from <FILE>`),
+compares them with the lock and exits with `1` while they differ,
+listing the changes in four groups: breaking for users (a removed or
+renamed command or option, a changed option type, a new required
+option, ...), additions, settings and cosmetic. It needs no token and
+sends nothing to Discord, so it suits a CI job; `--lock <FILE>` checks
+another file. The same comparison is available as a test with
+`rda_test::commands::assert_commands_lock`.
+
+## `rda linked-roles sync`: role connection metadata
+
+```sh
+rda linked-roles sync                 # dry run: show what would change
+rda linked-roles sync --apply         # register the records
+```
+
+Registers the records a bot with [linked roles](oauth2.md) provides,
+from `linked-roles.json` (or `--file <FILE>`): a JSON array in the form
+Discord takes, at most five records.
+
+```json
+[
+  {"type": 7, "key": "verified", "name": "Verified",
+   "description": "Has a verified account"},
+  {"type": 2, "key": "level", "name": "Level",
+   "description": "Reached at least this level",
+   "name_localizations": {"de": "Stufe"}}
+]
+```
+
+The records are checked against Discord's limits first. They replace the
+registered ones, so a record missing from the file is removed; the dry
+run lists records to add (`+`), change (`~`) and remove (`-`) and exits
+with `1` when anything would change.
+
+## `rda entitlements test`: test entitlements
+
+```sh
+rda entitlements test --sku 1088510058284990888 --user @me
+rda entitlements test --sku 1088510058284990888 --guild 81384788765712384
+rda entitlements test --delete 1019653849998299136
+```
+
+Creates a test entitlement, which makes Discord act as though the user
+(`@me` is the application's owner, or the team's owner) or the server
+owns the SKU, without an end date; reload the Discord client to see it.
+It prints the entitlement's ID, which `--delete` takes to remove it
+again. See [monetization](monetization.md) for how the bot sees
+entitlements.
 
 ## `rda perms`: permission values
 

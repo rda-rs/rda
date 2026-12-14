@@ -22,6 +22,43 @@ All crates in the workspace share one version and one changelog.
   dropped (counted in `CallStats::frames_dropped`), never sent in the
   clear.
 
+- `deploy/`: basic Grafana dashboards (`deploy/grafana/`: fleet, REST,
+  interactions and jobs) and alert rules as a `PrometheusRule`
+  (`deploy/prometheus/rda-rules.yaml`), built on the stable metric names
+  of `rda_base::metrics` and the proxy's metrics, and a Dockerfile for a
+  bot (`deploy/docker/bot.Dockerfile`: release build, distroless,
+  non-root). A workspace test keeps the files to known metric names.
+- `rda entitlements test --sku <ID> (--user <ID|@me> | --guild <ID>)`
+  creates a test entitlement (`@me` is the application's owner, or the
+  team owner), and `rda entitlements test --delete <ID>` deletes one.
+- `rda linked-roles sync`: registers the application's role connection
+  metadata records from a JSON file (`--file`, default
+  `linked-roles.json`, records as Discord takes them). The records are
+  checked against Discord's limits first and compared with the
+  registered ones; the command is a dry run (exit code 1 when something
+  would change) unless `--apply` is given.
+- `rda commands check` (also `rda lock check`): fails with exit code 1
+  while the bot's commands differ from the committed `commands.lock`,
+  listing the changes as breaking for users, additions, settings and
+  cosmetic; `--update` rewrites the lock. It needs no token. The commands
+  come from the bot's export or `--from`, the lock from `--lock`
+  (default `commands.lock`).
+- `rda_model::command_lock::{render_normalized, compare_normalized}` for
+  commands that are already normalized, such as an exported manifest.
+- `ClientBuilder::shard_multiple(n)` for bots on large bot sharding:
+  `build()` refuses a shard range whose total is not a multiple of the
+  shard number Discord assigned, and the client refuses to start when
+  Discord's recommended count is not one either, instead of every shard
+  failing with close code 4010.
+- Leader-only command sync: `ClientBuilder::command_sync(CommandSyncPolicy::leader(store.lease("command-sync")))`
+  lets only the process that holds the lease sync the commands at start;
+  the others skip the sync with a log line and take the command IDs the
+  leader wrote to the store (or read them from Discord when there are
+  none yet). The lease is per command set, so a deployment with changed
+  commands syncs at once; it is held for its TTL (`LeaderLease::ttl`, 10
+  minutes by default) and released when the sync fails.
+  `CommandSyncPolicy::every_start()` is the default. `Store::lease(name)`
+  makes such a `LeaderLease`.
 - Audit log correlation: `EventCtx::audit_for(&event)` returns the audit
   log entry behind a kick (`GuildMemberRemove`), ban or unban, member
   update, or channel or role change: who did it and why. Entries from
