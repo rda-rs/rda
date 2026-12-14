@@ -23,7 +23,7 @@ use crate::api::{
     LaunchActivityInteractionCallbackRequest, ModalInteractionCallbackRequest,
     PongInteractionCallbackRequest, UpdateMessageInteractionCallbackRequest,
 };
-use crate::client::{Http, RawResponse};
+use crate::client::{Body, Http, RawResponse};
 use crate::error::HttpError;
 use crate::request::{FromResponse, Request, join, parse_json, segment};
 use crate::route::{Major, Method, Route, RouteKind};
@@ -87,6 +87,51 @@ from_body!(
     Modal(ModalInteractionCallbackRequest),
     LaunchActivity(LaunchActivityInteractionCallbackRequest),
 );
+
+impl InteractionResponse {
+    /// The response encoded as an HTTP body, for an endpoint that receives
+    /// interactions over HTTP and answers in its HTTP response instead of
+    /// with [`create_interaction_response`](Http::create_interaction_response).
+    ///
+    /// Without files the body is the JSON object with the content type
+    /// `application/json`. With files it is a `multipart/form-data` body:
+    /// the JSON object in the `payload_json` part, with an `attachments`
+    /// list naming each file inside its `data` object (created if
+    /// missing), followed by one part per file, exactly as
+    /// [`Request::callback_files`] sends them. Encoding the same response
+    /// twice gives the same bytes.
+    ///
+    /// Returns `None` when the response cannot be encoded: it fails to
+    /// serialize, or files are given and its `data` is not a JSON object.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::api::PongInteractionCallbackRequest;
+    /// use rda_http::interaction::InteractionResponse;
+    /// use rda_model::interaction::InteractionCallbackType;
+    ///
+    /// let pong = InteractionResponse::from(PongInteractionCallbackRequest::new(
+    ///     InteractionCallbackType::Pong,
+    /// ));
+    /// let body = pong.to_body(&[]).unwrap();
+    /// assert_eq!(body.content_type, "application/json");
+    /// assert_eq!(&body.bytes[..], br#"{"type":1}"#);
+    /// ```
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Responding to an Interaction": an HTTP endpoint may answer with the
+    // interaction response as its HTTP response body; files use the same
+    // multipart encoding as the callback endpoint (reference.mdx,
+    // "Uploading Files").
+    #[must_use]
+    pub fn to_body(&self, files: &[crate::builders::upload::Upload]) -> Option<Body> {
+        let json = serde_json::to_vec(self).ok()?;
+        if files.is_empty() {
+            return Some(Body::json(json));
+        }
+        crate::builders::upload::multipart(&json, files, Some("data"))
+    }
+}
 
 impl FromResponse for InteractionCallback {
     fn from_response(route: &Route, response: RawResponse) -> Result<Self, HttpError> {
@@ -307,5 +352,49 @@ impl Http {
             webhook_path(application, token, &rest),
         );
         Request::new(self, route)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rda_model::interaction::InteractionCallbackType;
+
+    use super::*;
+    use crate::api::IncomingWebhookInteractionRequest;
+    use crate::builders::upload::Upload;
+
+    fn message() -> InteractionResponse {
+        CreateMessageInteractionCallbackRequest::new(
+            InteractionCallbackType::ChannelMessageWithSource,
+        )
+        .data(IncomingWebhookInteractionRequest::new().content("Hello"))
+        .into()
+    }
+
+    #[test]
+    fn a_response_without_files_is_a_json_body() {
+        let body = message().to_body(&[]).unwrap();
+        assert_eq!(body.content_type, "application/json");
+        assert_eq!(&body.bytes[..], br#"{"data":{"content":"Hello"},"type":4}"#);
+    }
+
+    #[test]
+    fn a_response_with_files_is_a_multipart_body_with_attachments_in_data() {
+        let files = [Upload::bytes("report.txt", &b"line"[..])];
+        let body = message().to_body(&files).unwrap();
+        assert!(
+            body.content_type
+                .starts_with("multipart/form-data; boundary=")
+        );
+        let text = String::from_utf8(body.bytes.to_vec()).unwrap();
+        assert!(
+            text.contains(r#"{"data":{"attachments":[{"filename":"report.txt","id":0}],"content":"Hello"},"type":4}"#),
+            "{text}"
+        );
+        assert!(
+            text.contains("name=\"files[0]\"; filename=\"report.txt\""),
+            "{text}"
+        );
+        assert_eq!(message().to_body(&files).unwrap().bytes, body.bytes);
     }
 }
