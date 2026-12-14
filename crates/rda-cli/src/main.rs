@@ -12,10 +12,13 @@
 //!   [`new`]).
 //! - `rda dev`: rebuilds and restarts the bot on every change (see
 //!   [`dev`]).
+//! - `rda commands diff|sync`: compares the bot's commands with the
+//!   registered ones and syncs them (see [`commands`]).
 //! - `rda i18n check [DIR]`: checks Fluent translation files (see
 //!   [`i18n`]).
 
 mod args;
+mod commands;
 mod config;
 mod dev;
 mod i18n;
@@ -27,8 +30,6 @@ use std::process::ExitCode;
 
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.
-use rda_http as _;
-use rda_rt as _;
 use rda_store as _;
 
 /// Success, or a check with warnings only.
@@ -47,6 +48,8 @@ Usage: rda <COMMAND> [ARGS]
 Commands:
   new <NAME>         Create a bot project
   dev                Run the bot, rebuilding and restarting it on changes
+  commands diff      Compare the bot's commands with the registered ones
+  commands sync      Sync them (a dry run unless --apply)
   i18n check [DIR]   Check Fluent translation files (DIR defaults to locales)
   help               Show this help
 
@@ -85,6 +88,7 @@ fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
     match args.first().map(|arg| arg.to_string_lossy()).as_deref() {
         Some("new") => new::run(&args[1..], streams),
         Some("dev") => dev::run(&args[1..], streams),
+        Some("commands") => commands::run(&args[1..], streams),
         Some("i18n") => i18n::run(&args[1..], streams),
         Some("help" | "-h" | "--help") => {
             let _ = writeln!(streams.out, "{USAGE}");

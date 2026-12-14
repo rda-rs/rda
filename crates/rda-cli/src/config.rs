@@ -1,5 +1,5 @@
-//! The settings the commands share: the bot token and the development
-//! guild, from the environment or a `.env` file.
+//! The settings the commands share: the bot token, the development guild
+//! and the application ID, from the environment or a `.env` file.
 //!
 //! The variables are the bot's own (`RDA_TOKEN`, `RDA_TOKEN_FILE` or
 //! `DISCORD_TOKEN`, then `RDA_DEV_GUILD`), so the tool and the bot always
@@ -10,11 +10,15 @@
 
 use std::path::Path;
 
-use rda_model::id::GuildId;
+use rda_model::id::{ApplicationId, GuildId};
 use rda_model::secret::{TOKEN_VARIABLES, Token};
 
 /// The variable holding the development guild, as the bot reads it.
 pub(crate) const DEV_GUILD: &str = "RDA_DEV_GUILD";
+
+/// The variable holding the application ID, which saves asking Discord
+/// for it (and lets `rda invite` work without a token).
+pub(crate) const APPLICATION_ID: &str = "RDA_APPLICATION_ID";
 
 /// Looks a variable up in the process environment (or a test's map).
 type Lookup = Box<dyn Fn(&str) -> Option<String>>;
@@ -112,6 +116,18 @@ impl Settings {
     pub(crate) fn dev_guild(&self) -> Result<Option<GuildId>, String> {
         self.get(DEV_GUILD)
             .map(|value| parse_id(DEV_GUILD, &value).map(GuildId::new))
+            .transpose()
+            .map(Option::flatten)
+    }
+
+    /// The application ID from `RDA_APPLICATION_ID`, if set.
+    ///
+    /// # Errors
+    ///
+    /// A message when the value is not an ID.
+    pub(crate) fn application_id(&self) -> Result<Option<ApplicationId>, String> {
+        self.get(APPLICATION_ID)
+            .map(|value| parse_id(APPLICATION_ID, &value).map(ApplicationId::new))
             .transpose()
             .map(Option::flatten)
     }
@@ -309,5 +325,12 @@ DOUBLE=\"line\\nnext \\\"quoted\\\"\"
                 .dev_guild()
                 .is_err()
         );
+        assert_eq!(
+            settings(&[("RDA_APPLICATION_ID", "42")], &[])
+                .application_id()
+                .unwrap(),
+            ApplicationId::new(42)
+        );
+        assert_eq!(settings(&[], &[]).application_id().unwrap(), None);
     }
 }

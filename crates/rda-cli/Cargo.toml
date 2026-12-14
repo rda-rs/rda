@@ -25,6 +25,10 @@ rda-model = { workspace = true }
 rda-rt = { workspace = true }
 rda-store = { workspace = true }
 serde_json = { workspace = true }
+tokio = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+rda-test = { path = "../rda-test", default-features = false }
 
 [lints]
 workspace = true

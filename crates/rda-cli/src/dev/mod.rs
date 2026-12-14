@@ -15,7 +15,7 @@
 //! daily session starts. The new process starts only after the old one
 //! has exited, which a `LocalStore` requires (one process per file).
 
-mod build;
+pub(crate) mod build;
 mod process;
 mod watch;
 
@@ -68,7 +68,7 @@ const SETTLE: Duration = Duration::from_millis(300);
     clippy::disallowed_methods,
     reason = "the polling loop of a command-line tool, not library code"
 )]
-fn pause(duration: Duration) {
+pub(crate) fn pause(duration: Duration) {
     std::thread::sleep(duration);
 }
 
