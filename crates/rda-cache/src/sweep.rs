@@ -36,9 +36,9 @@ pub enum Sweeper {
     /// Members the [`MemberPolicy`](crate::MemberPolicy) no longer keeps,
     /// for example after the guild changed owner.
     Members,
-    /// Entitlements whose `ends_at` has passed. Discord does not delete
-    /// an entitlement when it expires, so without this ended
-    /// subscriptions would stay cached.
+    /// Entitlements whose `ends_at` has passed, and inactive
+    /// subscriptions whose last period is over. Discord deletes neither
+    /// when it ends, so without this they would stay cached.
     ExpiredEntitlements,
     /// Presences of members that went offline. Discord sends an offline
     /// presence when a member goes offline and nothing after it, so
@@ -388,6 +388,8 @@ pub struct CacheStats {
     pub invites: usize,
     /// Entitlements (shared by all guilds).
     pub entitlements: usize,
+    /// Subscriptions (shared by all guilds).
+    pub subscriptions: usize,
     /// DM channels (0 unless
     /// [`CachePolicy::dm_channels`](crate::CachePolicy::dm_channels) is
     /// on).
@@ -449,6 +451,7 @@ impl Cache {
             users: self.user_count(),
             entitlements: self.entitlement_count(),
             dm_channels: self.dm_channel_count(),
+            subscriptions: self.subscription_count(),
             ..CacheStats::default()
         };
         for (_, cache) in self.guilds.pin().iter() {
@@ -499,7 +502,9 @@ impl Cache {
     /// yourself only when you manage the cache directly.
     pub fn sweep(&self, sweeper: Sweeper, now: Wall) -> usize {
         match sweeper {
-            Sweeper::ExpiredEntitlements => return self.sweep_expired_entitlements(now),
+            Sweeper::ExpiredEntitlements => {
+                return self.sweep_expired_entitlements(now) + self.sweep_ended_subscriptions(now);
+            }
             Sweeper::UnusedUsers => return crate::user::sweep_unused(&self.users),
             Sweeper::IdleDmChannels { idle_for } => {
                 return self.sweep_idle_dm_channels(idle_for, now);

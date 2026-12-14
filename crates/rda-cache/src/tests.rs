@@ -1606,3 +1606,51 @@ fn dm_channels_are_learned_from_messages_and_swept_when_idle() {
     off.apply(&event(EventKind::MessageCreate, MESSAGE));
     assert_eq!(off.dm_channel_count(), 0);
 }
+
+fn subscription_json(id: u64, status: u8) -> String {
+    format!(
+        r#"{{"id":"{id}","user_id":"2","sku_ids":["9"],"entitlement_ids":["1"],"renewal_sku_ids":null,"current_period_start":"2026-01-01T00:00:00+00:00","current_period_end":"2026-02-01T00:00:00+00:00","status":{status},"canceled_at":null}}"#
+    )
+}
+
+#[test]
+fn subscriptions_follow_their_events_and_ended_ones_are_swept() {
+    use rda_model::id::SubscriptionId;
+    let cache = Cache::new();
+    cache.apply(&event(
+        EventKind::SubscriptionCreate,
+        &subscription_json(1, 0),
+    ));
+    cache.apply(&event(
+        EventKind::SubscriptionCreate,
+        &subscription_json(2, 0),
+    ));
+    assert_eq!(cache.user_subscriptions(UserId::new(2).unwrap()).len(), 2);
+    assert_eq!(cache.stats().subscriptions, 2);
+
+    // The first one is no longer charged; the second still runs.
+    cache.apply(&event(
+        EventKind::SubscriptionUpdate,
+        &subscription_json(1, 1),
+    ));
+    let before_end = Wall::from_unix_millis(1_769_000_000_000);
+    assert_eq!(cache.sweep(Sweeper::ExpiredEntitlements, before_end), 0);
+    assert_eq!(cache.sweep(Sweeper::ExpiredEntitlements, far_future()), 1);
+    assert!(
+        cache
+            .subscription(SubscriptionId::new(1).unwrap())
+            .is_none()
+    );
+    cache.apply(&event(
+        EventKind::SubscriptionDelete,
+        &subscription_json(2, 0),
+    ));
+    assert_eq!(cache.subscription_count(), 0);
+
+    let off = Cache::with_policy(CachePolicy::default().subscriptions(false));
+    off.apply(&event(
+        EventKind::SubscriptionCreate,
+        &subscription_json(1, 0),
+    ));
+    assert_eq!(off.subscription_count(), 0);
+}

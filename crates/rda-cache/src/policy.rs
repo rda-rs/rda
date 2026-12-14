@@ -242,6 +242,10 @@ pub struct CachePolicy {
     /// (see [`Cache::entitlement`](crate::Cache::entitlement)). On by
     /// default; needs no intent.
     pub entitlements: bool,
+    /// Whether to keep the subscriptions to the application's SKUs from
+    /// their events (see [`Cache::subscription`](crate::Cache::subscription)).
+    /// On by default; needs no intent.
+    pub subscriptions: bool,
     /// Whether to keep the guilds' soundboard sounds (see
     /// [`GuildStructure::soundboard_sound`](crate::GuildStructure::soundboard_sound)).
     /// Off by default. They arrive in `GUILD_CREATE` and their own events
@@ -295,6 +299,7 @@ impl Default for CachePolicy {
             members: MemberPolicy::default(),
             voice_states: false,
             entitlements: true,
+            subscriptions: true,
             soundboard_sounds: false,
             automod_rules: false,
             integrations: false,
@@ -331,6 +336,14 @@ impl CachePolicy {
     #[must_use]
     pub fn entitlements(mut self, keep: bool) -> Self {
         self.entitlements = keep;
+        self
+    }
+
+    /// Keeps the subscriptions to the application's SKUs (`true`, the
+    /// default) or ignores their events (`false`).
+    #[must_use]
+    pub fn subscriptions(mut self, keep: bool) -> Self {
+        self.subscriptions = keep;
         self
     }
 

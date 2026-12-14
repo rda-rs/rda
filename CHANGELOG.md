@@ -66,6 +66,13 @@ All crates in the workspace share one version and one changelog.
   `dm_channel_with`, `dm_channel_count`, `CachedDmChannel`,
   `CacheStats::dm_channels`. `Sweeper::IdleDmChannels` drops channels
   without a message for an hour.
+- The cache keeps subscriptions to the application's SKUs from
+  `SUBSCRIPTION_CREATE/UPDATE/DELETE` (`Cache::subscription`,
+  `user_subscriptions`, `subscription_count`,
+  `CacheStats::subscriptions`), switchable with
+  `CachePolicy::subscriptions` (on by default).
+  `Sweeper::ExpiredEntitlements` also drops inactive subscriptions whose
+  last period is over.
 - `rda::monetization`: `EntitlementExt` (`is_active(now)` with the same
   rule as the `requires_sku` gate, `is_test`, `is_guild_subscription`,
   `consume(&via)`), `ApplicationIdExt` (`entitlements` pager,

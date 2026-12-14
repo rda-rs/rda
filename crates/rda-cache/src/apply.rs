@@ -370,6 +370,13 @@ impl Cache {
                 }
             }
             DispatchEvent::MessageCreate(message) => self.dm_message(message),
+            DispatchEvent::SubscriptionCreate(subscription)
+            | DispatchEvent::SubscriptionUpdate(subscription) => {
+                self.subscription_upsert(subscription);
+            }
+            DispatchEvent::SubscriptionDelete(subscription) => {
+                self.subscription_remove(subscription);
+            }
             DispatchEvent::EntitlementCreate(entitlement)
             | DispatchEvent::EntitlementUpdate(entitlement) => {
                 self.entitlement_upsert(entitlement);
