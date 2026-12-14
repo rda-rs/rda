@@ -195,8 +195,10 @@ mod tests {
             assert!(bytes < 16 * 1024, "{resource}: {bytes}");
         }
         // Members and users stay small: they are the most numerous entries.
+        // A user entry is the full `User` (about 400 bytes, including the
+        // OAuth2 `email` and `verified` fields) plus map overhead.
         assert!(CacheResource::Members.entry_bytes() <= 512);
-        assert!(CacheResource::Users.entry_bytes() <= 512);
+        assert!(CacheResource::Users.entry_bytes() <= 576);
     }
 
     #[test]
