@@ -178,3 +178,47 @@ async fn test_entitlements_are_created_for_typed_owners_and_deleted() {
         "/api/v10/applications/7/entitlements/30"
     );
 }
+
+const CONSUME: &str = "/applications/{application_id}/entitlements/{entitlement_id}/consume";
+const COINS: u64 = 1_200_000_000_000_000_000;
+
+/// Gives the coins the user bought
+#[rda::command]
+async fn claim(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    use rda::prelude::*;
+
+    let now = ctx.http().clock().wall();
+    let mut claimed = 0;
+    for entitlement in ctx.entitlements() {
+        if entitlement.sku_id.get() == COINS && entitlement.is_active(now) {
+            entitlement.consume(&ctx).await?;
+            claimed += 1;
+        }
+    }
+    ctx.reply(format!("Claimed {claimed}")).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn handlers_read_and_consume_the_payload_entitlements() {
+    let bot = rda_test::bot::TestBot::new(|router| router.register(claim));
+    bot.discord()
+        .respond(Method::Post, CONSUME, MockResponse::no_content());
+
+    let out = bot
+        .slash("claim")
+        .entitlement(COINS)
+        .entitlement(5)
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("Claimed 1"));
+    let calls = bot.discord().calls_to(Method::Post, CONSUME);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(
+        calls[0].path_and_query,
+        "/api/v10/applications/1000000000000000000/entitlements/1100000000000000000/consume"
+    );
+
+    let none = bot.slash("claim").send().await;
+    assert_eq!(none.reply().unwrap().content(), Some("Claimed 0"));
+}

@@ -14,6 +14,12 @@ All crates in the workspace share one version and one changelog.
   commands and component clicks off (or on) per guild at run time, kept
   in the bot's store. New translatable text `rda-plugin-disabled`.
 
+- `rda::monetization`: `EntitlementExt` (`is_active(now)` with the same
+  rule as the `requires_sku` gate, `is_test`, `is_guild_subscription`,
+  `consume(&via)`), `ApplicationIdExt` (`entitlements` pager,
+  `fetch_skus`, `create_test_entitlement`, `delete_test_entitlement`) and
+  `Ctx::entitlements()`, the interaction's entitlements typed. Both traits
+  are in the prelude.
 - `rda_model::monetization::{Sku, SkuKind, SkuFlags}` and
   `Http::list_skus`, the application's SKUs (an endpoint missing from
   Discord's OpenAPI description).
