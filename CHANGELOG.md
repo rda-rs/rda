@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_model::utils::args`: a runtime-free reader for the arguments of
+  text commands. `Args` splits text into arguments with ASCII and
+  typographic quotes, backslash escapes and whole code spans, reports
+  unclosed quotes, hands out the raw rest of the input and reads code
+  blocks (`CodeBlock`, with the language). Input is capped at 4000 bytes
+  and 64 arguments; `ArgError` names the failing argument and the reason.
+
 - `#[rda::test]`: an async test on a single-threaded runtime with a
   paused clock (feature `test-util`, enabled by `rda-test`; a clear
   compile error without it).

@@ -25,6 +25,8 @@
 //!
 //! - [`unknown`]: [`UnknownValue`](unknown::UnknownValue), the payload of the
 //!   `Unknown` variant every generated enum has.
+//! - [`utils`]: runtime-free helpers, such as the argument parser of text
+//!   commands ([`utils::args`]).
 //!
 //! The domain modules ([`channel`], [`guild`], [`message`], [`user`] and the
 //! others) hold the types generated from Discord's OpenAPI schema.
@@ -66,5 +68,6 @@ pub mod str;
 pub mod timestamp;
 pub mod unknown;
 pub mod user;
+pub mod utils;
 pub mod voice;
 pub mod webhook;
