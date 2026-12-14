@@ -38,7 +38,6 @@ use rda_base::rt::BoxFuture;
 use rda_http::builders::Reply;
 use rda_model::id::{Id, MessageId};
 use rda_model::message::Message;
-use rda_model::raw::RawValue;
 use rda_model::str::Str;
 
 use super::Interaction;
@@ -241,6 +240,14 @@ impl ComponentCtx {
             .unwrap_or_default()
     }
 
+    /// The typed data of the click: the custom ID, the component type,
+    /// the values chosen in a select menu and the users, roles and
+    /// channels they name. `None` only when Discord sent data RDA could
+    /// not read at all.
+    pub fn data(&self) -> Option<&rda_model::interaction::ComponentData> {
+        self.0.interaction().data().as_component()
+    }
+
     /// The message the component is on.
     pub fn message_id(&self) -> Option<MessageId> {
         self.0.interaction().core.message_id
@@ -296,20 +303,15 @@ impl Deref for ComponentCtx {
 // Component Data Structure": `values` (strings) is always present for
 // select menus; option values for string selects, IDs for the others.
 fn select_values<T: FromStr>(ctx: &Ctx) -> Result<Vec<T>> {
-    let values = ctx
+    let data = ctx
         .interaction()
-        .payload
-        .get("data")
-        .and_then(|data| data.get("values"))
-        .and_then(|values| match values {
-            RawValue::Array(values) => Some(values),
-            _ => None,
-        })
+        .data()
+        .as_component()
+        .filter(|data| data.is_select())
         .ok_or_else(|| Error::internal("the interaction is not from a select menu"))?;
-    values
+    data.values
         .iter()
-        .map(|value| {
-            let text = value.as_str().unwrap_or_default();
+        .map(|text| {
             text.parse().map_err(|_| {
                 Error::internal(format!(
                     "select value `{text}` is not a `{}`",

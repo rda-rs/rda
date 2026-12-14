@@ -42,8 +42,9 @@ use std::time::Duration;
 
 use rda_http::builders::Reply;
 use rda_http::builders::modal::Modal as Form;
+use rda_model::id::AttachmentId;
+use rda_model::interaction::{ModalComponent, ModalSubmitData, Parsed};
 use rda_model::message::Message;
-use rda_model::raw::RawValue;
 
 use super::Interaction;
 use super::component::ComponentId;
@@ -73,46 +74,25 @@ pub trait Modal: Sized {
     fn read(submission: &Interaction) -> Result<Self>;
 }
 
-// discord: developers/interactions/receiving-and-responding.mdx, "Modal
-// Submit Data Structure", and components/reference.mdx, "Label Interaction
-// Response Structure": each top-level component is a Label (18) holding
-// one `component`, or an Action Row (1) holding `components` (the older
-// layout); a Text Input (4) answers with its `custom_id` and `value`.
-/// The submitted component with `custom_id`, if the submission has it.
-fn submitted<'a>(submission: &'a Interaction, custom_id: &str) -> Option<&'a RawValue> {
-    let components = match submission.payload.get("data")?.get("components")? {
-        RawValue::Array(components) => components,
-        _ => return None,
-    };
-    let mut children = components.iter().flat_map(|top| {
-        let nested = match top.get("components") {
-            Some(RawValue::Array(children)) => children.iter().collect(),
-            _ => Vec::new(),
-        };
-        top.get("component").into_iter().chain(nested)
-    });
-    children.find(|child| child.get("custom_id").and_then(RawValue::as_str) == Some(custom_id))
+/// The submitted input with `custom_id`, if the submission has it: in a
+/// label or, in the older layout, in an action row.
+fn submitted<'a>(submission: &'a Interaction, custom_id: &str) -> Option<&'a ModalComponent> {
+    submission.data().as_modal_submit()?.component(custom_id)
 }
 
-/// The text submitted for the input `custom_id`, if the submission has it.
+/// The text submitted for the input `custom_id` (a text input's text, a
+/// radio group's choice), if the submission has it.
 #[doc(hidden)]
 pub fn submitted_text<'a>(submission: &'a Interaction, custom_id: &str) -> Option<&'a str> {
-    submitted(submission, custom_id)?
-        .get("value")
-        .and_then(RawValue::as_str)
+    submitted(submission, custom_id)?.text()
 }
 
-// discord: developers/components/reference.mdx, the "Interaction Response
-// Structure" of each modal component: selects, checkbox groups and file
-// uploads send `values` (strings; file uploads send attachment IDs found
-// in `data.resolved.attachments`), a radio group sends `value` (a string
-// or null), a checkbox sends `value` (a boolean).
-/// The `values` strings submitted for `custom_id`; empty when missing.
+/// The `values` submitted for `custom_id` (selects, checkbox groups,
+/// file uploads); empty when missing.
 fn submitted_values<'a>(submission: &'a Interaction, custom_id: &str) -> Vec<&'a str> {
-    match submitted(submission, custom_id).and_then(|child| child.get("values")) {
-        Some(RawValue::Array(values)) => values.iter().filter_map(RawValue::as_str).collect(),
-        _ => Vec::new(),
-    }
+    submitted(submission, custom_id)
+        .map(|input| input.values().iter().map(String::as_str).collect())
+        .unwrap_or_default()
 }
 
 /// Reads a required text field.
@@ -145,6 +125,13 @@ pub fn optional_text(submission: &Interaction, custom_id: &str) -> Option<String
 pub struct ModalCtx(Ctx);
 
 impl ModalCtx {
+    /// The typed submission: the custom ID, every submitted component
+    /// (rows, labels and inputs) and the resolved objects. `None` only
+    /// when Discord sent data RDA could not read at all.
+    pub fn data(&self) -> Option<&ModalSubmitData> {
+        self.0.interaction().data().as_modal_submit()
+    }
+
     /// The modal's custom ID.
     pub fn custom_id(&self) -> &str {
         self.0
@@ -186,9 +173,10 @@ impl ModalCtx {
     /// Whether the checkbox `custom_id` was checked (`false` when the form
     /// has no such checkbox).
     pub fn checked(&self, custom_id: &str) -> bool {
-        submitted(self.0.interaction(), custom_id)
-            .and_then(|child| child.get("value"))
-            .is_some_and(|value| matches!(value, RawValue::Bool(true)))
+        matches!(
+            submitted(self.0.interaction(), custom_id),
+            Some(ModalComponent::Checkbox { value: true, .. })
+        )
     }
 
     /// The files uploaded with the file upload `custom_id`, in the order
@@ -200,22 +188,23 @@ impl ModalCtx {
     /// interaction's resolved data or cannot be read.
     pub fn files(&self, custom_id: &str) -> Result<Vec<rda_model::message::Attachment>> {
         let interaction = self.0.interaction();
-        let resolved = interaction
-            .payload
-            .get("data")
-            .and_then(|data| data.get("resolved"))
-            .and_then(|resolved| resolved.get("attachments"));
+        let attachments = self.data().map(|data| &data.resolved.attachments);
         submitted_values(interaction, custom_id)
             .into_iter()
             .map(|id| {
-                let raw = resolved.and_then(|attachments| attachments.get(id)).ok_or_else(|| {
-                    Error::internal(format!(
+                let entry = id
+                    .parse::<AttachmentId>()
+                    .ok()
+                    .and_then(|id| attachments?.get(&id));
+                match entry {
+                    Some(Parsed::Value(file)) => Ok(file.clone()),
+                    Some(Parsed::Unparsed(_)) => Err(Error::internal(format!(
+                        "the uploaded file {id} of `{custom_id}` could not be read"
+                    ))),
+                    None => Err(Error::internal(format!(
                         "the uploaded file {id} of `{custom_id}` is missing from the resolved data"
-                    ))
-                })?;
-                raw.clone().into_typed().map_err(|error| {
-                    Error::internal(format!("the uploaded file {id} could not be read: {error}"))
-                })
+                    ))),
+                }
             })
             .collect()
     }

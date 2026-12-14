@@ -1,6 +1,7 @@
 //! Interactions with parts RDA cannot read still reach their handlers:
 //! the unreadable parts are kept raw and counted.
 
+use rda::interaction::component::{ComponentCtx, Selected};
 use rda::interaction::ctx::Ctx;
 use rda::interaction::modal::ModalCtx;
 use rda_model::user::User;
@@ -24,9 +25,39 @@ async fn whois(ctx: Ctx, #[option(desc = "Who")] user: User) -> rda::Result {
 #[rda::modal("form")]
 async fn form_sent(ctx: ModalCtx) -> rda::Result {
     let data = ctx.interaction().data();
+    assert_eq!(ctx.data().is_some(), data.as_modal_submit().is_some());
     ctx.reply(format!("unparsed={}", data.unparsed_fields()))
         .await?;
     Ok(())
+}
+
+#[rda::component("pick")]
+async fn picked(
+    ctx: ComponentCtx,
+    Selected(roles): Selected<rda_model::id::RoleId>,
+) -> rda::Result {
+    let data = ctx.data().unwrap();
+    let unreadable = data
+        .resolved
+        .roles
+        .values()
+        .filter(|role| role.is_unparsed())
+        .count();
+    ctx.reply(format!("roles={} unreadable={unreadable}", roles.len()))
+        .await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_select_with_an_unreadable_role_still_gives_its_values() {
+    let bot = TestBot::new(|router| router.register_component(picked));
+    let out = bot
+        .select("pick", 1, &["7", "8"])
+        .resolved("roles", 7, json!({"id": "7", "name": ["Mods"]}))
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("roles=2 unreadable=1"));
+    assert_eq!(bot.stats().parse_partial, 1);
 }
 
 #[tokio::test(start_paused = true)]

@@ -1613,6 +1613,10 @@ All crates in the workspace share one version and one changelog.
   `Options::from_data`, `Options::data` and `Ctx::command_data`. A
   resolved entry RDA cannot read gives the option error "could not be
   read" while the other options still work.
+- Component clicks and modal submissions are read from the typed data
+  too: `ComponentCtx::data` and `ModalCtx::data` expose it, and select
+  values, text inputs, radio groups, checkboxes and file uploads read
+  as before.
 - **Breaking:** `oneOf` fields in generated request bodies are typed
   instead of `RawValue`. Message component lists (message create and
   edit, webhook and interaction message bodies, action rows, containers,
