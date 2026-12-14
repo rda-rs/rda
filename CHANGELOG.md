@@ -17,6 +17,10 @@ All crates in the workspace share one version and one changelog.
   sets how often its sweeper runs and, for archived threads and idle DM
   channels, after how long entries go; `Sweep::off()` stops a sweeper.
   `Sweeper::resource` and `CacheResource::sweeper` map between the two.
+- The client logs a warning, once, when presence updates are more than
+  70% of the gateway events it receives (checked over windows of 10,000
+  events), advising to drop `Intents::GUILD_PRESENCES` if the bot does
+  not read presences.
 - Feature `memstats` (on `rda` and `rda-cache`): `CacheStats::bytes_by_resource`,
   `bytes`, `total_bytes` and `Cache::bytes_by_resource` estimate the
   memory of each cache resource from its entry count and a documented

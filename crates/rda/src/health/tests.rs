@@ -213,3 +213,34 @@ fn states_and_reasons_have_names() {
         "loading"
     );
 }
+
+#[test]
+fn presence_traffic_warns_once_above_the_threshold() {
+    let traffic = PresenceTraffic::default();
+    let window = PresenceTraffic::WINDOW;
+    // 70% exactly is not above the threshold.
+    let mut warnings = Vec::new();
+    for event in 0..window {
+        warnings.extend(traffic.count(event % 10 < 7));
+    }
+    assert!(warnings.is_empty());
+    // A window with 80% presences warns, once.
+    for event in 0..window {
+        warnings.extend(traffic.count(event % 10 < 8));
+    }
+    assert_eq!(warnings, [80]);
+    for _ in 0..window {
+        warnings.extend(traffic.count(true));
+    }
+    assert_eq!(warnings, [80]);
+}
+
+#[test]
+fn presence_traffic_checks_whole_windows_only() {
+    let traffic = PresenceTraffic::default();
+    // A burst of presences shorter than a window says nothing yet.
+    for _ in 0..PresenceTraffic::WINDOW - 1 {
+        assert_eq!(traffic.count(true), None);
+    }
+    assert_eq!(traffic.count(true), Some(100));
+}

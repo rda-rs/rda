@@ -50,6 +50,7 @@
 use std::collections::HashSet;
 use std::fmt;
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -478,6 +479,8 @@ pub(crate) struct HealthMonitor {
     monitor: Mutex<Monitor>,
     /// The health server's bound address, while it runs.
     address: Mutex<Option<SocketAddr>>,
+    /// The share of presence updates in the dispatched events.
+    presences: PresenceTraffic,
 }
 
 impl fmt::Debug for HealthMonitor {
@@ -500,6 +503,7 @@ impl HealthMonitor {
                 started: false,
             }),
             address: Mutex::new(None),
+            presences: PresenceTraffic::default(),
         }
     }
 
@@ -610,6 +614,18 @@ impl HealthMonitor {
     /// Updates the state from an event on its way to the handlers.
     pub(crate) fn observe(&self, envelope: &Envelope) {
         let shard = envelope.shard;
+        if let Payload::Event(event) = &envelope.payload
+            && let Some(percent) = self
+                .presences
+                .count(matches!(event, DispatchEvent::PresenceUpdate(_)))
+        {
+            tracing::warn!(
+                percent,
+                "presence updates are {percent}% of the gateway events this bot receives; if it \
+                 does not read presences, remove `Intents::GUILD_PRESENCES` (and presence caching) \
+                 to save bandwidth and CPU"
+            );
+        }
         match &envelope.payload {
             Payload::Event(DispatchEvent::Ready(ready)) => {
                 self.ready(shard, ready.guilds.iter().map(|guild| guild.id));
@@ -674,6 +690,54 @@ impl HealthMonitor {
     /// The health server's bound address, while it runs.
     pub(crate) fn address(&self) -> Option<SocketAddr> {
         *self.address.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Counts presence updates among the dispatched events, to warn once when
+/// they are most of the traffic: the `GUILD_PRESENCES` intent is often on
+/// by habit, and its updates then dwarf everything the bot uses.
+///
+/// It lives here rather than in the cache because it is about intents (a
+/// client setting), it needs a logger the cache does not have, and it must
+/// count presences the cache does not keep. Counting is two relaxed
+/// atomic additions per event and stops after the warning.
+#[derive(Debug, Default)]
+pub(crate) struct PresenceTraffic {
+    /// Events counted, over all windows.
+    events: AtomicU64,
+    /// Presence updates in the current window.
+    presences: AtomicU64,
+    /// Whether the warning was given.
+    warned: AtomicBool,
+}
+
+impl PresenceTraffic {
+    /// The events in one window: the share is checked when one closes, so
+    /// a burst at start-up alone cannot trigger it.
+    const WINDOW: u64 = 10_000;
+    /// The share of presence updates, in percent, above which the warning
+    /// is given.
+    const THRESHOLD_PERCENT: u64 = 70;
+
+    /// Counts one event (`presence` if it is a presence update). Returns
+    /// the share of presence updates in percent when a window just closed
+    /// above the threshold and the warning was not given yet.
+    pub(crate) fn count(&self, presence: bool) -> Option<u64> {
+        if self.warned.load(Ordering::Relaxed) {
+            return None;
+        }
+        if presence {
+            self.presences.fetch_add(1, Ordering::Relaxed);
+        }
+        let events = self.events.fetch_add(1, Ordering::Relaxed) + 1;
+        if !events.is_multiple_of(Self::WINDOW) {
+            return None;
+        }
+        // Racing shards may move a few events between windows; the share
+        // stays close enough for an advice.
+        let percent = self.presences.swap(0, Ordering::Relaxed) * 100 / Self::WINDOW;
+        (percent > Self::THRESHOLD_PERCENT && !self.warned.swap(true, Ordering::Relaxed))
+            .then_some(percent)
     }
 }
 

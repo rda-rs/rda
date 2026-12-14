@@ -105,6 +105,10 @@ The cache policy adds intents the same way: keeping bans adds
 `GUILD_MODERATION`, keeping messages adds the message intents. Resources
 the cache keeps by default add none.
 
+Presence updates are often most of a bot's traffic. If they are more
+than 70% of the events the bot receives, the client logs a warning once;
+drop `GUILD_PRESENCES` if the bot does not read presences.
+
 Two cases need you:
 
 - **Privileged intents** (Server Members, Presence, Message Content) must
