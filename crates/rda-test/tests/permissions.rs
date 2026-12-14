@@ -360,6 +360,29 @@ fn from_commands_is_the_union_of_bot_permissions() {
     assert_eq!(router.bot_permissions(), expected);
 }
 
+#[test]
+fn the_command_manifest_lists_the_commands_and_bot_permissions() {
+    let client = rda::client::Client::builder(rda_model::secret::Token::new("abc.def").unwrap())
+        .commands((ban, promote, purge, moderation))
+        .build()
+        .unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(&client.command_manifest()).unwrap();
+    assert_eq!(manifest["format"], 1);
+    let expected = Permissions::BAN_MEMBERS
+        | Permissions::MANAGE_ROLES
+        | Permissions::PIN_MESSAGES
+        | Permissions::MODERATE_MEMBERS
+        | Permissions::KICK_MEMBERS;
+    assert_eq!(manifest["bot_permissions"], expected.bits().to_string());
+    let names: Vec<_> = manifest["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|command| command["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["ban", "moderation", "promote", "purge"]);
+}
+
 /// Restarts the bot
 #[rda::command(owners_only)]
 async fn restart(ctx: Ctx) -> rda::Result {

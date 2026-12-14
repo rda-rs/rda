@@ -26,6 +26,8 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+mod tooling;
+
 use crate::capabilities::Capabilities;
 use crate::interaction::mention::CommandIds;
 
@@ -1589,6 +1591,28 @@ impl Client {
         crate::members::request(context, request).await
     }
 
+    /// The client's commands and the permissions they declare for the bot,
+    /// as JSON, for tools that work with the registered commands without
+    /// running the bot (`rda commands diff`, `rda invite --from-commands`):
+    ///
+    /// ```json
+    /// {
+    /// "format": 1,
+    /// "bot_permissions": "8192",
+    /// "commands": [{"type": 1, "name": "ping", "description": "Checks that the bot is online"}]}
+    /// ```
+    ///
+    /// `commands` holds the commands in the normalized form the command
+    /// sync compares (the form of a `commands.lock` file, ordered by type
+    /// and name), with translations applied. `bot_permissions` is the
+    /// union of the commands' declared `bot_permissions` as a decimal
+    /// string, what a least-privilege invite link asks for (see
+    /// [`PermissionsExt::from_commands`](crate::ext::PermissionsExt::from_commands)).
+    /// `format` changes only when the layout changes incompatibly.
+    pub fn command_manifest(&self) -> String {
+        tooling::manifest(&self.inner.commands, self.inner.router.bot_permissions())
+    }
+
     /// The running shards' handles, by shard number.
     fn shard_handles(&self) -> Vec<ShardHandle> {
         self.inner
@@ -1619,6 +1643,22 @@ impl Client {
     /// leaves the registered commands untouched, unless
     /// [`clear_commands_if_none`](ClientBuilder::clear_commands_if_none)
     /// is set.
+    ///
+    /// # Tooling hooks
+    ///
+    /// Two environment variables let the `rda` command-line tool drive the
+    /// bot's own binary; a bot run normally never has them set:
+    ///
+    /// - `RDA_EXPORT_COMMANDS=<file>`: writes the
+    ///   [command manifest](Self::command_manifest) to the file and
+    ///   returns `Ok(())` at once, without connecting (`rda commands`,
+    ///   `rda invite --from-commands`). This applies to
+    ///   [`run_until`](Self::run_until) and
+    ///   [`run_with_http`](Self::run_with_http) too.
+    /// - `RDA_STOP_ON_STDIN_EOF=1`: also shuts down gracefully, as on
+    ///   Ctrl-C, when standard input ends. `rda dev` stops the bot this way
+    ///   before starting the next build, on every platform, so the new
+    ///   process can resume the sessions the old one saved.
     ///
     /// # Errors
     ///
@@ -1713,6 +1753,9 @@ impl Client {
         tracker: TaskTracker,
         signal: impl Future<Output = ()>,
     ) -> Result {
+        if let Some(result) = tooling::export_if_requested(self) {
+            return result;
+        }
         let inner = &self.inner;
         // Large payloads (the GUILD_CREATE of a big guild) are parsed on a
         // few threads, so a shard's heartbeats and small events are not held
@@ -2258,7 +2301,8 @@ fn dev_guild_from_env() -> Option<GuildId> {
     std::env::var("RDA_DEV_GUILD").ok()?.trim().parse().ok()
 }
 
-/// Completes on Ctrl-C, or on Unix also on SIGTERM. A signal that cannot
+/// Completes on Ctrl-C, or on Unix also on SIGTERM, or when standard input
+/// ends if `RDA_STOP_ON_STDIN_EOF` is set. A signal that cannot
 /// be listened for (an unsupported platform) never completes, leaving
 /// [`Client::shutdown`] as the way to stop.
 async fn shutdown_signal() {
@@ -2281,6 +2325,7 @@ async fn shutdown_signal() {
     tokio::select! {
         () = ctrl_c => {}
         () = terminate => {}
+        () = tooling::stdin_closed() => {}
     }
 }
 
