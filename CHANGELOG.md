@@ -1681,6 +1681,11 @@ All crates in the workspace share one version and one changelog.
   `state` matched a redirect with an empty one. An empty `state` is now
   refused as missing.
 
+- The HTTP interactions and webhook events server accepted a bare CR or
+  LF, NUL and other control bytes inside a request head, and a head of
+  up to about 24 KiB. Such requests now get `400`, and a head larger
+  than 16 KiB gets `431` however it arrives.
+
 - `HttpBot` with a `timestamp_window` wider than 15 seconds ran a
   replayed interaction request again once 30 seconds had passed, though
   its signature still verified. Interaction IDs are now remembered for
