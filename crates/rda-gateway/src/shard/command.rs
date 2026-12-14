@@ -226,6 +226,39 @@ impl BotPresence {
         // "Gateway Opcodes": 3 is Presence Update.
         encode(3, self.to_json())
     }
+
+    /// Reads a presence back from its serialized opcode 3 command, as
+    /// [`payload`](Self::payload) writes it: for a process that receives
+    /// the command from elsewhere, such as a gateway process sending a
+    /// worker's presence. `None` when `payload` is not a presence update.
+    ///
+    /// Activity fields a bot cannot set are ignored, as Discord ignores
+    /// them.
+    pub fn from_payload(payload: &[u8]) -> Option<Self> {
+        let value: Value = serde_json::from_slice(payload).ok()?;
+        if value.get("op")?.as_u64()? != 3 {
+            return None;
+        }
+        let data = value.get("d")?;
+        let mut presence = Self::new(PresenceStatus::from_value(data.get("status")?.as_str()?));
+        presence.afk = data.get("afk").and_then(Value::as_bool).unwrap_or(false);
+        presence.since = data.get("since").and_then(Value::as_u64);
+        let text = |activity: &Value, field: &str| {
+            activity
+                .get(field)
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned)
+        };
+        for activity in data.get("activities")?.as_array()? {
+            presence.activities.push(BotActivity {
+                kind: ActivityType::from_value(activity.get("type")?.as_i64()?),
+                name: text(activity, "name")?,
+                state: text(activity, "state"),
+                url: text(activity, "url"),
+            });
+        }
+        Some(presence)
+    }
 }
 
 impl Default for BotPresence {

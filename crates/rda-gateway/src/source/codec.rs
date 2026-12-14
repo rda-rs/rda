@@ -25,8 +25,8 @@ use super::EventEnvelope;
 const VERSION: u8 = 1;
 /// The envelope has a trace context.
 const FLAG_TRACE: u8 = 1;
-/// The envelope ends with a key ID and a MAC.
-const FLAG_MAC: u8 = 2;
+/// The record ends with a key ID and a MAC.
+pub(super) const FLAG_MAC: u8 = 2;
 /// The MAC's length: HMAC-SHA256 truncated to 128 bits.
 const MAC_BYTES: usize = 16;
 /// The shortest secret [`EnvelopeKeys`] accepts.
@@ -138,15 +138,17 @@ pub enum DecodeError {
 impl fmt::Display for DecodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Malformed => f.write_str("the event envelope is cut off or malformed"),
+            Self::Malformed => {
+                f.write_str("the event envelope or gateway command is cut off or malformed")
+            }
             Self::Version(version) => write!(
                 f,
-                "the event envelope has format version {version}, which this build cannot read; \
-                 upgrade the workers before the gateway processes"
+                "the event envelope or gateway command has format version {version}, which this \
+                 build cannot read; upgrade the workers and gateway processes to one release"
             ),
             Self::Unauthenticated => f.write_str(
-                "the event envelope's MAC is missing or wrong; it was not published with this \
-                 worker's keys",
+                "the MAC of the event envelope or gateway command is missing or wrong; it was not \
+                 published with this process's keys",
             ),
         }
     }
@@ -185,12 +187,44 @@ pub fn encode(envelope: &EventEnvelope, keys: Option<&EnvelopeKeys>) -> Vec<u8> 
     out.extend_from_slice(&len.to_be_bytes());
     out.extend_from_slice(&envelope.raw);
     if let Some(keys) = keys {
-        let (id, secret) = (&keys.keys[0].0, &keys.keys[0].1);
-        out.extend_from_slice(&id.to_be_bytes());
-        let mac = rda_rt::crypto::hmac_sha256(secret, &out);
-        out.extend_from_slice(&mac[..MAC_BYTES]);
+        sign(&mut out, keys);
     }
     out
+}
+
+/// Appends the signing key's ID and the MAC of everything before it.
+pub(super) fn sign(out: &mut Vec<u8>, keys: &EnvelopeKeys) {
+    let (id, secret) = (&keys.keys[0].0, &keys.keys[0].1);
+    out.extend_from_slice(&id.to_be_bytes());
+    let mac = rda_rt::crypto::hmac_sha256(secret, out);
+    out.extend_from_slice(&mac[..MAC_BYTES]);
+}
+
+/// Reads the key ID and MAC at `reader`'s position when `signed`, checks
+/// them against `keys`, and checks that nothing follows.
+pub(super) fn verify(
+    reader: &mut Reader<'_>,
+    signed: bool,
+    keys: Option<&EnvelopeKeys>,
+) -> Result<(), DecodeError> {
+    if signed {
+        let id = u32::from_be_bytes(reader.array()?);
+        let covered = reader.at;
+        let mac = reader.take(MAC_BYTES)?;
+        if let Some(keys) = keys {
+            let secret = keys.get(id).ok_or(DecodeError::Unauthenticated)?;
+            let expected = rda_rt::crypto::hmac_sha256(secret, &reader.bytes[..covered]);
+            if !rda_rt::crypto::constant_time_eq(&expected[..MAC_BYTES], mac) {
+                return Err(DecodeError::Unauthenticated);
+            }
+        }
+    } else if keys.is_some() {
+        return Err(DecodeError::Unauthenticated);
+    }
+    if reader.at != reader.bytes.len() {
+        return Err(DecodeError::Malformed);
+    }
+    Ok(())
 }
 
 /// Reads an envelope written by [`encode`]. With `keys`, the envelope must
@@ -200,7 +234,7 @@ pub fn encode(envelope: &EventEnvelope, keys: Option<&EnvelopeKeys>) -> Vec<u8> 
 ///
 /// [`DecodeError`] says why the bytes are not a usable envelope.
 pub fn decode(bytes: &[u8], keys: Option<&EnvelopeKeys>) -> Result<EventEnvelope, DecodeError> {
-    let mut reader = Reader { bytes, at: 0 };
+    let mut reader = Reader::new(bytes);
     let version = reader.u8()?;
     if version != VERSION {
         return Err(DecodeError::Version(version));
@@ -220,24 +254,7 @@ pub fn decode(bytes: &[u8], keys: Option<&EnvelopeKeys>) -> Result<EventEnvelope
     };
     let len = u32::from_be_bytes(reader.array()?) as usize;
     let raw = Bytes::copy_from_slice(reader.take(len)?);
-    let signed = flags & FLAG_MAC != 0;
-    if signed {
-        let id = u32::from_be_bytes(reader.array()?);
-        let covered = reader.at;
-        let mac = reader.take(MAC_BYTES)?;
-        if let Some(keys) = keys {
-            let secret = keys.get(id).ok_or(DecodeError::Unauthenticated)?;
-            let expected = rda_rt::crypto::hmac_sha256(secret, &bytes[..covered]);
-            if !rda_rt::crypto::constant_time_eq(&expected[..MAC_BYTES], mac) {
-                return Err(DecodeError::Unauthenticated);
-            }
-        }
-    } else if keys.is_some() {
-        return Err(DecodeError::Unauthenticated);
-    }
-    if reader.at != bytes.len() {
-        return Err(DecodeError::Malformed);
-    }
+    verify(&mut reader, flags & FLAG_MAC != 0, keys)?;
     Ok(EventEnvelope {
         shard,
         session_id,
@@ -252,28 +269,33 @@ pub fn decode(bytes: &[u8], keys: Option<&EnvelopeKeys>) -> Result<EventEnvelope
     })
 }
 
-struct Reader<'a> {
+/// Reads the fields of an encoded record in order.
+pub(super) struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
 }
 
 impl<'a> Reader<'a> {
-    fn take(&mut self, len: usize) -> Result<&'a [u8], DecodeError> {
+    pub(super) fn new(bytes: &'a [u8]) -> Self {
+        Self { bytes, at: 0 }
+    }
+
+    pub(super) fn take(&mut self, len: usize) -> Result<&'a [u8], DecodeError> {
         let end = self.at.checked_add(len).ok_or(DecodeError::Malformed)?;
         let out = self.bytes.get(self.at..end).ok_or(DecodeError::Malformed)?;
         self.at = end;
         Ok(out)
     }
 
-    fn u8(&mut self) -> Result<u8, DecodeError> {
+    pub(super) fn u8(&mut self) -> Result<u8, DecodeError> {
         Ok(self.take(1)?[0])
     }
 
-    fn array<const N: usize>(&mut self) -> Result<[u8; N], DecodeError> {
+    pub(super) fn array<const N: usize>(&mut self) -> Result<[u8; N], DecodeError> {
         self.take(N)?.try_into().map_err(|_| DecodeError::Malformed)
     }
 
-    fn text(&mut self) -> Result<Box<str>, DecodeError> {
+    pub(super) fn text(&mut self) -> Result<Box<str>, DecodeError> {
         let len = u16::from_be_bytes(self.array()?) as usize;
         std::str::from_utf8(self.take(len)?)
             .map(Into::into)

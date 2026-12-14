@@ -30,10 +30,12 @@
 //! reader recognizes envelopes it cannot decode.
 
 pub mod codec;
+pub mod command;
 pub mod partition;
 pub mod router;
 
 use std::fmt;
+use std::sync::Arc;
 
 use bytes::Bytes;
 use rda_base::rt::BoxFuture;
@@ -251,4 +253,12 @@ pub trait EventSource: Send + 'static {
         deliveries: Deliveries,
         cancel: Cancellation,
     ) -> BoxFuture<'static, Result<(), SourceError>>;
+
+    /// Where the consumer's gateway commands go, if the source can carry
+    /// them back to the process that runs the shards (see [`command`]).
+    /// Called once per run, before [`run`](Self::run). The default carries
+    /// none: commands then fail as if no shard were running.
+    fn commands(&self) -> Option<Arc<dyn command::CommandSink>> {
+        None
+    }
 }

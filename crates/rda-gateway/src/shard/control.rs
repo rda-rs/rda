@@ -177,7 +177,7 @@ impl ShardHandle {
             .map_err(|_| CommandError::ShardStopped)
     }
 
-    async fn command(&self, kind: CommandKind) -> Result<(), CommandError> {
+    pub(crate) async fn command(&self, kind: CommandKind) -> Result<(), CommandError> {
         let (reply, outcome) = oneshot::channel();
         self.sender
             .send(Request::Command { kind, reply })
@@ -196,6 +196,17 @@ impl ShardHandle {
 #[derive(Debug)]
 pub struct ShardControl {
     receiver: mpsc::UnboundedReceiver<Request>,
+}
+
+#[cfg(feature = "unstable-event-source")]
+impl ShardControl {
+    /// Polls for the next request; `None` once every handle is gone.
+    pub(crate) fn poll_recv(
+        &mut self,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Request>> {
+        self.receiver.poll_recv(cx)
+    }
 }
 
 /// The next request from `control`. Never completes when there is no

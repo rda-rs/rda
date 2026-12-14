@@ -69,6 +69,13 @@ pub enum CommandError {
     QueueFull,
     /// The shard has stopped (or was never started).
     ShardStopped,
+    /// The command is not one that may be forwarded to a shard of another
+    /// process: only presence updates, voice state updates and member
+    /// requests are.
+    Unsupported,
+    /// The command could not be handed to the process that runs the shard,
+    /// because the broker between them cannot be reached. Try again later.
+    Unavailable,
 }
 
 impl fmt::Display for CommandError {
@@ -88,6 +95,14 @@ impl fmt::Display for CommandError {
                 "too many gateway commands are waiting for this shard; send fewer at once",
             ),
             Self::ShardStopped => f.write_str("the shard is not running; start the client first"),
+            Self::Unsupported => f.write_str(
+                "only presence updates, voice state updates and member requests can be sent to \
+                 the shards of a gateway process",
+            ),
+            Self::Unavailable => f.write_str(
+                "the broker to the gateway process cannot be reached; the command was not sent, \
+                 try again later",
+            ),
         }
     }
 }
