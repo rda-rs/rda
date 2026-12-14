@@ -30,10 +30,14 @@
 //! consume. Consuming twice is harmless, as Discord ignores the second
 //! call, but granting twice is not: a purchase can be seen more than once
 //! (an `EntitlementCreate` event and an interaction payload, a gateway
-//! event and a webhook event, a retried handler). Record which
-//! entitlement IDs you have granted (in your database, keyed by the
-//! entitlement ID) and skip the ones you already did. RDA does not keep
-//! such a ledger yet.
+//! event and a webhook event, a retried handler). A [`ConsumableLedger`]
+//! on the bot's [`Store`](crate::store::Store) records which entitlements
+//! were credited and runs the credit for the first sighting only, across
+//! processes and restarts, then consumes the entitlement.
+
+mod ledger;
+
+pub use self::ledger::{ConsumableLedger, DEFAULT_CLAIM_TTL, LedgerStatus, Redemption};
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;

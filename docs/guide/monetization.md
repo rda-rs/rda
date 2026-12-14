@@ -98,25 +98,62 @@ Every subscription shows up twice: use the `Subscription` SKU, not the
 ## Consumable items
 
 A consumable can be bought again only after the app has **consumed**
-the entitlement. Grant the item first, then consume:
+the entitlement. Grant the item first, then consume. Consuming twice is
+harmless (Discord ignores the second call), granting twice is not, and
+the same purchase can reach the bot more than once: as an
+`EntitlementCreate` event and in an interaction, from the gateway and
+from a webhook event, in a REST listing, or in a handler retried after
+a crash between granting and consuming.
+
+A `ConsumableLedger` takes care of this. It keeps a record per
+entitlement ID in the bot's store and runs your credit for the first
+sighting only, then consumes the entitlement:
 
 ```rust
-let now = ctx.http().clock().wall();
+use rda::monetization::{ConsumableLedger, Redemption};
+
+let ledger = ConsumableLedger::new(store.clone());
 for entitlement in ctx.entitlements() {
-    if entitlement.sku_id == COINS && entitlement.is_active(now) {
-        grant_coins(ctx.user_id(), entitlement.id).await?; // your code
-        entitlement.consume(&ctx).await?;
+    if entitlement.sku_id != COINS {
+        continue;
+    }
+    let user = ctx.user_id();
+    let outcome = ledger
+        .redeem(&ctx, &entitlement, async |entitlement| {
+            grant_coins(user, entitlement.id).await // your code
+        })
+        .await?;
+    if outcome == Redemption::Credited {
+        ctx.reply("100 coins added!").await?;
     }
 }
 ```
 
-Consuming twice is harmless: Discord ignores the second call. Granting
-twice is not. The same purchase can reach the bot more than once: as an
-`EntitlementCreate` event and in an interaction, from the gateway and
-from a webhook event, or in a handler that is retried after a crash
-between granting and consuming. Store the IDs of the entitlements you
-have granted (in your database, keyed by entitlement ID) and skip the
-ones you already granted. RDA does not keep such a ledger for you yet.
+Call `redeem` for every sighting: in the command, in the
+`EntitlementCreate` handler, when listing. It returns `Credited` the
+first time, `AlreadyCredited` afterwards, `InProgress` while another
+delivery is crediting the same purchase, and `Deleted` or
+`ConsumedElsewhere` for purchases that must not be credited. A failed
+credit is not recorded, so the next sighting tries again; a failed
+consume keeps the credit, and the next sighting only consumes.
+
+What survives a crash:
+
+- **Claimed, credit not given:** the claim lapses after
+  `claim_ttl` (10 minutes by default), and the next sighting credits.
+- **Credited, not consumed:** the next sighting consumes only.
+- **Consumed, not recorded:** the next sighting consumes again (Discord
+  ignores it) or records the consume from the payload.
+
+The one window the ledger cannot close alone is a crash after your
+credit committed and before the ledger recorded it, a few
+milliseconds: the next sighting credits again. Close it by making the
+credit idempotent per entitlement ID (a unique key on the ID in your
+database), which is why the entitlement is passed to the credit. A
+consumed entitlement the ledger never credited is never credited, so a
+ledger that lost its records does not hand out every past purchase
+again. Use a durable store: `Store::memory` forgets everything on
+restart.
 
 ## Test entitlements
 

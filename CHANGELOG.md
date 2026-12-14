@@ -156,6 +156,13 @@ All crates in the workspace share one version and one changelog.
   `fetch_skus`, `create_test_entitlement`, `delete_test_entitlement`) and
   `Ctx::entitlements()`, the interaction's entitlements typed. Both traits
   are in the prelude.
+- `rda::monetization::ConsumableLedger`: credits a consumable purchase
+  exactly once per entitlement ID across gateway events, webhook events,
+  interactions, REST listings, processes and restarts (records in the
+  `Store`, claimed by compare-and-set), then consumes it on Discord.
+  `redeem` reports what happened (`Redemption`); a purchase interrupted
+  by a crash is finished by its next delivery, and a consumed
+  entitlement the ledger never credited is not credited.
 - `rda_model::monetization::{Sku, SkuKind, SkuFlags}` and
   `Http::list_skus`, the application's SKUs (an endpoint missing from
   Discord's OpenAPI description).
