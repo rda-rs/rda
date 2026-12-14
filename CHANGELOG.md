@@ -2065,3 +2065,12 @@ All crates in the workspace share one version and one changelog.
   other credit then failed. The new `ConsumableLedger::redeem_event`
   returns an error instead, so the change stays undelivered and
   reconciliation delivers it again; the stream examples use it.
+- `EntitlementEvents` delivered a change twice when it arrived both on
+  the gateway and as a webhook event: webhook payloads carry no
+  `starts_at` or `ends_at`, so their fingerprint differed, and repairing
+  the cache from them erased the cached dates. A payload without both
+  now matches a known state with the same deleted and consumed flags,
+  and the cache keeps its dates.
+- An `EntitlementEvents` delivery that ran longer than `DELIVERY_CLAIM`
+  and was taken over by another delivery no longer marks or removes the
+  newer delivery's claim when it finishes.

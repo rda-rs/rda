@@ -32,8 +32,13 @@ pub enum EntitlementChange {
     /// A user or guild got the entitlement: bought the SKU, was given it,
     /// or a test entitlement was created (`ENTITLEMENT_CREATE`).
     Created,
-    /// The entitlement changed: a subscription renewed or got an end date,
-    /// or it was consumed (`ENTITLEMENT_UPDATE`).
+    /// The entitlement changed (`ENTITLEMENT_UPDATE`, or a new state found
+    /// by reconciliation). Discord sends `ENTITLEMENT_UPDATE` when a
+    /// subscription ends: `ends_at` then says when. Renewals do not
+    /// change the entitlement, and consuming one is not reported as an
+    /// event; reconciliation reports a consumed entitlement it finds.
+    // discord: developers/events/gateway-events.mdx, "Entitlement
+    // Update": for subscriptions, sent only when the subscription ends.
     Updated,
     /// Discord deleted the entitlement: a refund, removal by Discord, or a
     /// deleted test entitlement (`ENTITLEMENT_DELETE`). Ended entitlements
@@ -99,6 +104,17 @@ type Handler = Arc<dyn Fn(EntitlementEvent) -> BoxFuture<'static, Result> + Send
 /// `ends_at`, `deleted` and `consumed`. The states each entitlement went
 /// through are kept in the [`Store`] (key `rda:entitlement:{id}`), so the
 /// processes sharing it, and a restarted process, recognize them too.
+/// These keys never expire: a forgotten entitlement would be delivered
+/// again as created by the next reconciliation. They take a few dozen
+/// bytes per entitlement.
+///
+/// Webhook events carry neither `starts_at` nor `ends_at`. A payload
+/// without both says nothing about them: it is the same state as any
+/// known one with the same `deleted` and `consumed`. So a webhook copy of
+/// a change the gateway reported is a duplicate, whichever comes first;
+/// but the end of a subscription reported only by a webhook event cannot
+/// be told from its creation, and reaches the handlers through
+/// reconciliation, which lists full entitlements.
 ///
 /// - A state seen before is a **duplicate**: its handlers do not run
 ///   ([`duplicates`](Self::duplicates) counts them).
@@ -106,11 +122,20 @@ type Handler = Arc<dyn Fn(EntitlementEvent) -> BoxFuture<'static, Result> + Send
 ///   any change after a delete, arrive out of order and are dropped as
 ///   stale.
 /// - A change is marked delivered only after every handler returned
-///   `Ok`. While its handlers run, the same change from another source is
-///   held back for [`DELIVERY_CLAIM`]. If a handler fails, or the process
-///   stops, the change can be delivered again: by a webhook retry, or by
-///   the next reconciliation. Handlers therefore run **at least once**
-///   per change and, barring failures, exactly once.
+///   `Ok`. While its handlers run, copies of the same change from other
+///   sources are dropped, not queued; a claim older than
+///   [`DELIVERY_CLAIM`] counts as left by a stopped process.
+/// - If a handler fails, or the process stops, the change stays
+///   undelivered, and only a later copy delivers it. The gateway never
+///   sends an event again, and the webhook receiver acknowledges an event
+///   before its handlers run, so Discord does not retry it either: the
+///   copy that comes for sure is the next
+///   [reconciliation](Self::reconcile), which runs hourly by default
+///   while the stream is attached to a client
+///   ([`reconcile_every`](Self::reconcile_every)). With reconciliation,
+///   handlers run at least once per change that is still visible in
+///   Discord's listing; without it, a failed change is lost unless
+///   another copy happens to arrive.
 ///
 /// Feed it with
 /// [`ClientBuilder::entitlement_events`](crate::client::ClientBuilder::entitlement_events)
@@ -282,7 +307,15 @@ impl EntitlementEvents {
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone();
             if let Some(cache) = cache {
-                let payload = Box::new(entitlement.clone());
+                let mut payload = Box::new(entitlement.clone());
+                // A webhook payload carries no start or end: keep the
+                // cached ones rather than erase them.
+                if partial(entitlement)
+                    && let Some(cached) = cache.entitlement(entitlement.id)
+                {
+                    payload.starts_at = cached.starts_at;
+                    payload.ends_at = cached.ends_at;
+                }
                 let _ = cache.apply(&match change {
                     EntitlementChange::Deleted => DispatchEvent::EntitlementDelete(payload),
                     _ => DispatchEvent::EntitlementUpdate(payload),
@@ -296,8 +329,8 @@ impl EntitlementEvents {
     pub(super) async fn remember(&self, entitlement: &Entitlement) -> Result {
         let state = fingerprint(EntitlementChange::Updated, entitlement);
         let key = key(entitlement.id);
-        if self.claim(&key, &state, EntitlementChange::Updated).await? {
-            self.finish(&key, &state, true).await?;
+        if let Some(claim) = self.claim(&key, &state, EntitlementChange::Updated).await? {
+            self.finish(&key, &claim, true).await?;
         }
         Ok(())
     }
@@ -317,7 +350,7 @@ impl EntitlementEvents {
     ) -> Result<bool> {
         let state = fingerprint(change, &entitlement);
         let key = key(entitlement.id);
-        if !self.claim(&key, &state, change).await? {
+        let Some(claim) = self.claim(&key, &state, change).await? else {
             // Reconciliation re-reads every entitlement; its repeats are
             // expected, not duplicates.
             if source == EntitlementSource::Reconciliation {
@@ -330,7 +363,7 @@ impl EntitlementEvents {
                 "suppressed a repeated entitlement change"
             );
             return Ok(false);
-        }
+        };
         if source != EntitlementSource::Gateway {
             // The gateway's events reach the cache by themselves.
             self.repair_cache(change, &entitlement);
@@ -347,36 +380,57 @@ impl EntitlementEvents {
                 failure.get_or_insert(error);
             }
         }
-        self.finish(&key, &state, failure.is_none()).await?;
+        self.finish(&key, &claim, failure.is_none()).await?;
         failure.map_or(Ok(true), Err)
     }
 
-    /// Records a claim on `state`; `false` when it is a duplicate or
+    /// Records a claim on `state`; `None` when it is a duplicate or
     /// stale.
-    async fn claim(&self, key: &str, state: &str, change: EntitlementChange) -> Result<bool> {
+    async fn claim(
+        &self,
+        key: &str,
+        state: &str,
+        change: EntitlementChange,
+    ) -> Result<Option<Claim>> {
         let kv = self.store.kv();
         let now = kv.now().await?;
         for _ in 0..4 {
             let (mut states, expect) = self.read(key).await?;
             let stale = states.iter().any(|seen| seen.deleted())
                 || (change == EntitlementChange::Created
-                    && states.iter().any(|seen| seen.state != state));
-            match states.iter().find(|seen| seen.state == state) {
-                Some(seen) if seen.claimed_at.is_none_or(|at| !lapsed(at, now)) => {
-                    return Ok(false);
+                    && states.iter().any(|seen| !same_state(state, &seen.state)));
+            let claim = match states
+                .iter()
+                .position(|seen| same_state(state, &seen.state))
+            {
+                Some(index) => {
+                    let seen = &mut states[index];
+                    if seen.claimed_at.is_none_or(|at| !lapsed(at, now)) {
+                        return Ok(None);
+                    }
+                    // Taken over from a stopped delivery; the state
+                    // recorded first stays, as it may be the fuller one.
+                    seen.claimed_at = Some(now);
+                    seen.state.clone()
                 }
-                None if stale => return Ok(false),
-                _ => {}
-            }
-            states.retain(|seen| seen.state != state);
-            states.push(Seen {
-                state: state.to_owned(),
-                claimed_at: Some(now),
-            });
-            let excess = states.len().saturating_sub(STATES_KEPT);
-            states.drain(..excess);
+                None if stale => return Ok(None),
+                None => {
+                    states.push(Seen {
+                        state: state.to_owned(),
+                        claimed_at: Some(now),
+                    });
+                    let excess = states.len().saturating_sub(STATES_KEPT);
+                    states.drain(..excess);
+                    state.to_owned()
+                }
+            };
             match kv.put(key, encode(&states), None, expect).await {
-                Ok(_) => return Ok(true),
+                Ok(_) => {
+                    return Ok(Some(Claim {
+                        state: claim,
+                        at: now,
+                    }));
+                }
                 Err(error) if error.is_conflict() => {}
                 Err(error) => return Err(error.into()),
             }
@@ -386,17 +440,24 @@ impl EntitlementEvents {
         ))))
     }
 
-    /// Marks the claim on `state` delivered, or removes it after a failure
-    /// so the change can be delivered again.
-    async fn finish(&self, key: &str, state: &str, delivered: bool) -> Result {
+    /// Marks `claim` delivered, or removes it after a failure so the
+    /// change can be delivered again. A claim another delivery took over
+    /// (this one ran longer than [`DELIVERY_CLAIM`]) is left to it.
+    async fn finish(&self, key: &str, claim: &Claim, delivered: bool) -> Result {
         for _ in 0..4 {
             let (mut states, expect) = self.read(key).await?;
+            let Some(index) = states.iter().position(|seen| claim.holds(seen)) else {
+                tracing::warn!(
+                    key,
+                    "an entitlement change was delivered again by another delivery while its \
+                     handlers ran longer than the delivery claim"
+                );
+                return Ok(());
+            };
             if delivered {
-                for seen in states.iter_mut().filter(|seen| seen.state == state) {
-                    seen.claimed_at = None;
-                }
+                states[index].claimed_at = None;
             } else {
-                states.retain(|seen| seen.state != state);
+                states.remove(index);
             }
             let written = if states.is_empty() {
                 self.store.kv().delete(key, expect).await.map(drop)
@@ -502,6 +563,53 @@ impl Seen {
     }
 }
 
+/// A delivery's claim on a state: the state as recorded and when it was
+/// claimed, which tells it from a later claim on the same state.
+#[derive(Debug)]
+struct Claim {
+    state: String,
+    at: Wall,
+}
+
+impl Claim {
+    /// Whether `seen` is still this claim.
+    fn holds(&self, seen: &Seen) -> bool {
+        seen.state == self.state && seen.claimed_at == Some(self.at)
+    }
+}
+
+/// Whether the payload lacks both `starts_at` and `ends_at`, as webhook
+/// events (and test entitlements, which have neither) do.
+// discord: developers/events/webhook-events.mdx, "Entitlement Create
+// Example": the data has no starts_at or ends_at.
+fn partial(entitlement: &Entitlement) -> bool {
+    entitlement.starts_at.is_none() && entitlement.ends_at.is_none()
+}
+
+/// Whether the fingerprint `new` is the state `seen` (see [`fingerprint`]).
+///
+/// The flags (deleted, consumed) must be equal. A state without start and
+/// end (a partial payload) says nothing about them, so it matches any
+/// state with the same flags. A recorded partial state matches a full one
+/// that has no end yet: the end date is the only time that changes over
+/// an entitlement's life, so a full state with one is a later change.
+fn same_state(new: &str, seen: &str) -> bool {
+    if new == seen {
+        return true;
+    }
+    let (Some((new_times, new_flags)), Some((seen_times, seen_flags))) =
+        (new.rsplit_once('/'), seen.rsplit_once('/'))
+    else {
+        return false;
+    };
+    new_flags == seen_flags
+        && (new_times == UNKNOWN_TIMES
+            || (seen_times == UNKNOWN_TIMES && new_times.ends_with("/-")))
+}
+
+/// The times of a fingerprint without start and end.
+const UNKNOWN_TIMES: &str = "-/-";
+
 /// Whether a claim made at `at` is older than [`DELIVERY_CLAIM`] at `now`.
 fn lapsed(at: Wall, now: Wall) -> bool {
     let claim = i64::try_from(DELIVERY_CLAIM.as_millis()).unwrap_or(i64::MAX);
@@ -509,7 +617,8 @@ fn lapsed(at: Wall, now: Wall) -> bool {
 }
 
 /// The state of `entitlement` after `change`: start, end, deleted and
-/// consumed, such as `1700000000000/-/--`.
+/// consumed, such as `1700000000000/-/--`. Compare two with
+/// [`same_state`], which knows that a payload may lack the times.
 // discord: developers/resources/entitlement.mdx, "Entitlement Object":
 // the fields that change over an entitlement's life.
 pub(crate) fn fingerprint(change: EntitlementChange, entitlement: &Entitlement) -> String {
@@ -588,5 +697,50 @@ mod tests {
         assert!(decode(b"garbage\n").is_empty());
         let now = Wall::from_unix_millis(1_000_000_000);
         assert!(!lapsed(now, now) && lapsed(Wall::from_unix_millis(0), now));
+    }
+
+    #[test]
+    fn a_payload_without_times_matches_the_known_states() {
+        let (created, ended, partial) = ("1/-/--", "1/5/--", "-/-/--");
+        assert!(same_state(partial, created) && same_state(partial, ended));
+        assert!(
+            same_state(created, partial),
+            "the webhook's copy came first"
+        );
+        assert!(!same_state(ended, partial), "an end date is a new state");
+        assert!(!same_state("-/-/-c", created) && !same_state("-/-/d-", created));
+        assert!(!same_state("2/-/--", created) && !same_state(ended, created));
+    }
+
+    #[cfg(feature = "cache")]
+    #[tokio::test]
+    async fn a_payload_without_times_keeps_the_cached_ones() {
+        use rda_model::json::FromJson as _;
+
+        let clock = rda_rt::test::TestClock::new(Wall::from_unix_millis(0));
+        let events = EntitlementEvents::new(Store::memory(Arc::new(clock)));
+        let cache = Arc::new(rda_cache::Cache::new());
+        events.attach_cache(Arc::clone(&cache));
+        // discord: developers/resources/entitlement.mdx, "Example
+        // Entitlement Object", and the webhook event of the same one.
+        let entitlement = |times: &str| {
+            let mut json = format!(
+                r#"{{"id": "1019653849998299136", "sku_id": "9", "application_id": "7",
+                "user_id": "2", "type": 8, "deleted": false{times}}}"#
+            )
+            .into_bytes();
+            Entitlement::from_json(&mut json).unwrap()
+        };
+        let full = entitlement(
+            r#","starts_at": "2022-09-14T17:00:18.704163+00:00",
+            "ends_at": "2022-10-14T17:00:18.704163+00:00""#,
+        );
+        events.repair_cache(EntitlementChange::Updated, &full);
+        events.repair_cache(EntitlementChange::Updated, &entitlement(""));
+        let cached = cache.entitlement(full.id).unwrap();
+        assert_eq!(
+            (cached.starts_at, cached.ends_at),
+            (full.starts_at, full.ends_at)
+        );
     }
 }

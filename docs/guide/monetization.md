@@ -230,8 +230,9 @@ Discord reports entitlement changes as events:
 
 - `EntitlementCreate`: a user or server bought something, or a test
   entitlement was created.
-- `EntitlementUpdate`: an entitlement changed, for example a
-  subscription was cancelled and now has an end date.
+- `EntitlementUpdate`: an entitlement changed. For a subscription,
+  Discord sends it when the subscription ends, with `ends_at` saying
+  when; renewals do not change the entitlement.
 - `EntitlementDelete`: Discord removed an entitlement (a refund, or a
   deleted test entitlement). Entitlements are not deleted when they
   expire; check `ends_at`.
@@ -275,11 +276,18 @@ Client::builder(token)
 
 A change is recognized by the entitlement's ID and its state: start,
 end, deleted and consumed. Events carry no ID of their own. The states
-seen are kept in the store, so several processes sharing it, and a
-restarted process, recognize them too. A repeat does not reach the
-handlers, and neither does a change that arrives after a later one (a
-webhook's create after the gateway's update, anything after a delete).
-`event.source` says where the change was seen first.
+seen are kept in the store (`rda:entitlement:{id}`, never expiring), so
+several processes sharing it, and a restarted process, recognize them
+too. A repeat does not reach the handlers, and neither does a change
+that arrives after a later one (a webhook's create after the gateway's
+update, anything after a delete). `event.source` says where the change
+was seen first.
+
+Webhook events carry no start or end date. Such a copy counts as the
+same state as a known one with the same deleted and consumed flags,
+whichever source came first, so it is not delivered twice. The end of
+a subscription reported only by a webhook event therefore looks like
+its creation; it reaches the handlers through reconciliation.
 
 A change counts as delivered once every handler returned `Ok`. While
 its handlers run, other sources' copies wait for up to 10 minutes; after
