@@ -13,7 +13,10 @@ use tokio_postgres::types::Type;
 use crate::error;
 
 /// The migrations, by version. `{s}` stands for the quoted schema name.
-const MIGRATIONS: &[(i32, &str)] = &[(1, include_str!("../migrations/0001_kv.sql"))];
+const MIGRATIONS: &[(i32, &str)] = &[
+    (1, include_str!("../migrations/0001_kv.sql")),
+    (2, include_str!("../migrations/0002_leases.sql")),
+];
 
 /// The schema version this build of the crate creates and expects.
 pub(crate) const VERSION: i32 = MIGRATIONS[MIGRATIONS.len() - 1].0;

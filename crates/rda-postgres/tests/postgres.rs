@@ -15,7 +15,7 @@ use std::time::Duration;
 use rda_base::time::{Boot, Clock, ClockEpoch, ClockJumps, Mono, Sleep, Wall, secs};
 use rda_postgres::PostgresStore;
 use rda_rt::test::TestClock;
-use rda_store::{Expect, Kv, StoreErrorKind, conformance};
+use rda_store::{Expect, Kv, LeaseStore, StoreErrorKind, conformance};
 
 /// A clock whose wall time stands still unless moved, so store times in
 /// the conformance suite are exact while the runtime keeps real time.
@@ -109,6 +109,51 @@ async fn passes_the_kv_conformance_suite() {
 }
 
 #[tokio::test]
+async fn passes_the_lease_conformance_suite() {
+    let Some(url) = url() else { return };
+    let schema = schema("lease");
+    let (store, clock) = frozen_store(&url, &schema).await;
+    conformance::lease(&store, |by| {
+        clock.advance(by);
+        std::future::ready(())
+    })
+    .await;
+    drop_schema(&url, &schema).await;
+}
+
+#[tokio::test]
+async fn one_of_several_processes_wins_a_lease() {
+    let Some(url) = url() else { return };
+    let schema = schema("lease_race");
+    let mut stores = Vec::new();
+    for _ in 0..4 {
+        let store = PostgresStore::builder(&url)
+            .schema(&schema)
+            .connect()
+            .await
+            .unwrap();
+        stores.push(store);
+    }
+    for round in 0..5 {
+        let key = format!("race:{round}");
+        let acquires = stores.iter().enumerate().map(|(n, store)| {
+            let key = key.clone();
+            let store = store.clone();
+            tokio::spawn(async move { store.acquire(&key, &format!("p{n}"), secs(30)).await })
+        });
+        let mut winners = Vec::new();
+        for acquire in acquires.collect::<Vec<_>>() {
+            if let Some(lease) = acquire.await.unwrap().unwrap() {
+                winners.push(lease);
+            }
+        }
+        assert_eq!(winners.len(), 1, "round {round}: {winners:?}");
+        assert_eq!(winners[0].fence, 1);
+    }
+    drop_schema(&url, &schema).await;
+}
+
+#[tokio::test]
 async fn uses_the_server_time() {
     let Some(url) = url() else { return };
     let schema = schema("server_time");
@@ -133,6 +178,12 @@ async fn uses_the_server_time() {
         .unwrap();
     let entry = store.get("k").await.unwrap().unwrap();
     assert!(entry.expires_at.unwrap() >= now.saturating_add(secs(60)));
+    let lease = LeaseStore::acquire(&store, "l", "a", secs(15))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(lease.expires_at > now);
+    LeaseStore::release(&store, &lease).await.unwrap();
     drop_schema(&url, &schema).await;
 }
 

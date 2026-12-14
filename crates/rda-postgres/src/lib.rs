@@ -3,9 +3,10 @@
 //! leases and job queues, and a bot that keeps its own data in Postgres
 //! needs no second database.
 //!
-//! [`PostgresStore`] implements [`Kv`](rda_store::Kv). Give it to the bot
-//! as its store; every process that connects to the same database (and
-//! [schema](PostgresStoreBuilder::schema)) shares its state.
+//! [`PostgresStore`] implements [`Kv`](rda_store::Kv) and
+//! [`LeaseStore`](rda_store::LeaseStore). Give it to the bot as its store;
+//! every process that connects to the same database (and
+//! [schema](PostgresStoreBuilder::schema)) shares its state and leases.
 //!
 //! ```no_run
 //! # async fn demo() -> Result<(), rda_store::StoreError> {
@@ -26,6 +27,10 @@
 //! - The tables live in one schema (`rda` by default), created and
 //!   upgraded at connect by embedded, numbered migrations; the schema
 //!   records its version in `<schema>.migrations`.
+//! - A lease is a row that stays after release or expiry, so its fence
+//!   never goes back. Taking a lease is one `INSERT .. ON CONFLICT DO
+//!   UPDATE`, which the server serializes per key: of several processes
+//!   that race for a free key, exactly one wins.
 //! - A store keeps a few connections (4 by default) and replaces one that
 //!   failed on its next use. Calls made while the server is unreachable
 //!   fail with `Unavailable`.
@@ -36,6 +41,11 @@
 //! first time (to create the schema) or on the schema (for upgrades); with
 //! [`migrate(false)`](PostgresStoreBuilder::migrate) the tables must exist
 //! already and plain read and write rights on them are enough.
+//!
+//! A lease is as safe as the server: after a failover to a replica that
+//! missed the last commits (asynchronous replication), two processes may
+//! briefly both believe they hold a lease. The fence protects the writes
+//! RDA makes; make your own effects safe to repeat.
 //!
 //! Keys, owners, queue names and workers are `text`: they cannot contain
 //! NUL characters, and an operation with one fails with `Corrupt`.
@@ -50,6 +60,7 @@
 //! says so.
 
 mod kv;
+mod lease;
 mod pool;
 mod schema;
 
