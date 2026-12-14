@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `#[option(autocomplete = f, checks = false)]` and
+  `CommandBuilder::autocomplete_unchecked`: let one option's completer
+  skip the built-in checks (see the change below).
+  `Command::autocomplete_checks_at` reports the choice for hand-written
+  commands, `Args::autocomplete_unchecked` for option groups.
 - `rda_cache`: a message cache, off by default. Turn it on with
   `CachePolicy::messages(Lru(n))` for the newest `n` messages per channel,
   or a `MessagePolicy` with a byte budget for all channels together
@@ -1723,6 +1728,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- Autocomplete requests of a registered command now run its cheap
+  built-in checks before the completer: required user and bot
+  permissions, `owners_only`, `requires_sku` and the `check` functions of
+  the command and its groups. A user who may not run the command gets an
+  empty list (never an error message), so an owner-only command's
+  suggestions no longer leak. Cooldowns and concurrency limits still do
+  not apply to autocomplete.
 - **Breaking:** `Redirect::verify` refuses a redirect without an `iss`
   parameter with the new `RedirectError::MissingIssuer`: Discord sends
   `iss=https://discord.com` with every authorization response.

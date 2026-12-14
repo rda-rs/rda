@@ -140,9 +140,19 @@ async fn built_commands_run_checks_and_complete_options() {
         .send()
         .await;
     assert_eq!(out.reply().unwrap().content(), Some("Painted red"));
+    // The check runs on autocomplete too: outside a server, no
+    // suggestions and no error message.
     let out = bot
         .autocomplete("paint")
         .focused("color", "gr")
+        .send()
+        .await;
+    assert_eq!(out.responses().len(), 1);
+    assert!(out.suggestions().is_empty());
+    let out = bot
+        .autocomplete("paint")
+        .focused("color", "gr")
+        .guild(4)
         .send()
         .await;
     let names: Vec<_> = out

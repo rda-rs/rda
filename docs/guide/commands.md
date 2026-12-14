@@ -617,6 +617,30 @@ async fn fruit(
 - Discord does not force the user to pick a suggestion. Validate the final
   value in the command.
 
+### Who gets suggestions
+
+The command's cheap checks run on autocomplete too, before the completer:
+its required permissions (`user_permissions`, `bot_permissions`),
+`owners_only`, `requires_sku` and its `check` functions, and those of its
+groups. A user who may not run the command gets an empty list, so the
+suggestions of an owner-only command do not leak. The user never sees an
+error message while typing; the reason is logged at debug level (a check
+that fails with an internal error, at warning level). Cooldowns and
+concurrency limits do not apply to autocomplete, so typing does not use up
+a cooldown.
+
+Since checks run while the user types, keep them fast and do not answer
+from them. To skip them for one option, for suggestions that reveal
+nothing, add `checks = false`:
+
+```rust
+#[option(desc = "Region", autocomplete = complete_region, checks = false)]
+region: String,
+```
+
+The same key works on `#[derive(Args)]` fields. With the builders, use
+`CommandBuilder::autocomplete_unchecked` instead of `autocomplete`.
+
 See the [`autocomplete`](../../examples/examples/autocomplete.rs) example.
 
 ## Checks and cooldowns

@@ -459,6 +459,27 @@ pub trait Command: Send + Sync + 'static {
         self.autocomplete(interaction)
     }
 
+    /// Whether the cheap built-in checks run on the autocomplete request
+    /// `interaction` before its completer, for the option it focuses
+    /// `depth` levels down a subcommand path.
+    ///
+    /// The checks are the [`permissions_at`](Self::permissions_at)
+    /// requirements (user and bot permissions, `owners_only`, SKUs) and
+    /// the command's and its groups' `check` functions; cooldowns and
+    /// concurrency limits never run on autocomplete. A request that fails
+    /// them is answered with no suggestions, never with an error message,
+    /// so a user who may not run a command cannot read its suggestions
+    /// either.
+    ///
+    /// Default: `true`. `#[option(autocomplete = f, checks = false)]`
+    /// turns the checks off for one option (for suggestions that are not
+    /// sensitive and must stay fast), and a group asks the subcommand
+    /// named at `depth`.
+    fn autocomplete_checks_at(&self, interaction: &Interaction, depth: usize) -> bool {
+        let _ = (interaction, depth);
+        true
+    }
+
     /// The command's own [`ResponseSettings`]. Default: none set.
     fn settings(&self) -> ResponseSettings {
         ResponseSettings::new()
@@ -651,6 +672,14 @@ pub trait Args: Sized {
         let _ = (ctx, focused);
         None
     }
+
+    /// Whether the field option `option` opted out of the built-in checks
+    /// on autocomplete (`#[option(autocomplete = f, checks = false)]`;
+    /// see [`Command::autocomplete_checks_at`]). Default: `false`.
+    fn autocomplete_unchecked(option: &str) -> bool {
+        let _ = option;
+        false
+    }
 }
 
 /// How the `#[command]` macro treats a parameter: as one option
@@ -699,6 +728,11 @@ pub mod param {
         ) -> Option<BoxFuture<'a, Vec<Suggestion>>> {
             None
         }
+        /// Whether the parameter's option `option` opted out of the
+        /// built-in checks on autocomplete.
+        fn param_autocomplete_unchecked(_option: &str) -> bool {
+            false
+        }
     }
 
     impl<T: SlashOption + Send + 'static> Param<OptionMarker> for T {
@@ -727,6 +761,10 @@ pub mod param {
             focused: &'a Focused,
         ) -> Option<BoxFuture<'a, Vec<Suggestion>>> {
             T::complete(ctx, focused)
+        }
+
+        fn param_autocomplete_unchecked(option: &str) -> bool {
+            T::autocomplete_unchecked(option)
         }
     }
 

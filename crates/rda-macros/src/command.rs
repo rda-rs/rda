@@ -52,6 +52,9 @@ pub(crate) struct OptionParam {
     /// `types = [..]`: the file types an attachment option allows.
     pub(crate) file_types: Option<Vec<String>>,
     pub(crate) autocomplete: Option<Path>,
+    /// `checks = ..`: whether the built-in checks run before the
+    /// completer (`None`: not set, they do).
+    checks: Option<bool>,
     optional: bool,
     pub(crate) span: Span,
     /// A destructuring pattern (`State(db): State<Db>`): only an extractor
@@ -79,6 +82,7 @@ impl OptionParam {
             channel_types: None,
             file_types: None,
             autocomplete: None,
+            checks: None,
             span,
             extractor_only: false,
             rest: false,
@@ -95,6 +99,12 @@ impl OptionParam {
             || self.channel_types.is_some()
             || self.file_types.is_some()
             || self.autocomplete.is_some()
+    }
+
+    /// Whether `checks = false` turned the built-in checks off for the
+    /// option's completer.
+    pub(crate) fn unchecked(&self) -> bool {
+        self.checks == Some(false)
     }
 
     /// Whether the type is recognizably a single option, for the option
@@ -546,12 +556,62 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             }
         }
     });
+    // The command's `check` functions run before the completer, unless
+    // the focused option opted out with `checks = false`.
+    let checks = args
+        .top
+        .autocomplete_checks(&quote!(#krate::__private))
+        .map(|checks| {
+            quote! {
+                let interaction = if __checked {
+                    let __ctx = #krate::__private::Ctx::new(interaction)?;
+                    #checks
+                    __ctx.into_interaction()
+                } else {
+                    interaction
+                };
+            }
+        });
+    let checked = checks.as_ref().map(|_| {
+        quote!(let __checked = #krate::__private::Command::autocomplete_checks_at(self, &interaction, 0);)
+    });
+    let unchecked: Vec<_> = options
+        .iter()
+        .filter(|option| option.unchecked())
+        .map(|option| &option.name)
+        .collect();
+    let unchecked_groups: Vec<_> = options
+        .iter()
+        .filter(|option| !option.is_single() && !option.extractor_only && !option.is_known_option())
+        .map(|option| &option.ty)
+        .collect();
+    let autocomplete_checks_at = (!unchecked.is_empty() || !unchecked_groups.is_empty()).then(|| {
+        quote! {
+            fn autocomplete_checks_at(
+                &self,
+                interaction: &#krate::__private::Interaction,
+                _depth: usize,
+            ) -> bool {
+                let ::core::option::Option::Some(focused) =
+                    #krate::__private::Options::of(interaction).focused()
+                else {
+                    return true;
+                };
+                let name = focused.name.as_str();
+                let unchecked: &[&str] = &[#(#unchecked),*];
+                !unchecked.contains(&name)
+                    #(&& !<#unchecked_groups as #krate::__private::Param<_>>::param_autocomplete_unchecked(name))*
+            }
+        }
+    });
     let autocomplete = quote! {
         fn autocomplete(
             &self,
             interaction: #krate::__private::Interaction,
         ) -> #krate::__private::BoxFuture<'static, #krate::__private::Result> {
+            #checked
             ::std::boxed::Box::pin(async move {
+                #checks
                 let __autocomplete = #krate::__private::AutocompleteCtx::new(interaction)?;
                 let interaction = &__autocomplete;
                 let focused = interaction.options().focused();
@@ -579,6 +639,8 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
                 ::core::result::Result::Ok(())
             })
         }
+
+        #autocomplete_checks_at
     };
     let top_level = args.top.tokens(&quote!(#krate::__private));
     let run_checks = args.top.run_checks(&quote!(#krate::__private));
@@ -827,6 +889,7 @@ pub(crate) fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> s
             "min_length" => option.min_length = Some(meta.value()?.parse()?),
             "max_length" => option.max_length = Some(meta.value()?.parse()?),
             "autocomplete" => option.autocomplete = Some(meta.value()?.parse()?),
+            "checks" => option.checks = Some(meta.value()?.parse::<syn::LitBool>()?.value),
             "channel_types" => {
                 option.channel_types = Some(parse_channel_types(meta.value()?)?);
             }
@@ -835,12 +898,19 @@ pub(crate) fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> s
             _ => {
                 return Err(meta.error(
                     "unknown `#[option]` key; expected name, desc, min, max, min_length, \
-                     max_length, channel_types, types, autocomplete or rest",
+                     max_length, channel_types, types, autocomplete, checks or rest",
                 ));
             }
         }
         Ok(())
-    })
+    })?;
+    if option.checks.is_some() && option.autocomplete.is_none() {
+        return Err(syn::Error::new_spanned(
+            attr,
+            "`checks` only applies to an option's completer; add `autocomplete = ..` or remove it",
+        ));
+    }
+    Ok(())
 }
 
 /// The first paragraph of the doc comment, lines joined with spaces.
@@ -911,6 +981,22 @@ pub(crate) fn check_description(desc: &str, span: Span, errors: &mut Errors) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checks_needs_a_completer() {
+        let mut option = OptionParam::new(
+            format_ident!("region"),
+            syn::parse_quote!(String),
+            Span::call_site(),
+        );
+        let attr: Attribute = syn::parse_quote!(#[option(checks = false)]);
+        let error = parse_option_attr(&attr, &mut option).unwrap_err();
+        assert!(error.to_string().contains("add `autocomplete"), "{error}");
+
+        let attr: Attribute = syn::parse_quote!(#[option(autocomplete = names, checks = false)]);
+        parse_option_attr(&attr, &mut option).unwrap();
+        assert!(option.unchecked());
+    }
 
     #[test]
     fn slash_names_are_checked_per_character() {

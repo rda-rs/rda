@@ -133,7 +133,23 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         .unwrap_or_else(|| quote!(#private::RequiredPermissions::new()));
     let scope = top.scope(&private);
     let call = dispatch(quote!(call_at), checked);
-    let complete = dispatch(quote!(autocomplete_at), None);
+    // The group's `check` functions run on autocomplete too, unless the
+    // focused option opted out; cooldowns and concurrency limits do not.
+    let autocomplete_checks = top.autocomplete_checks(&private).map(|checks| {
+        quote! {
+            let interaction = if __checked {
+                let __ctx = #private::Ctx::new(interaction)?;
+                #checks
+                __ctx.into_interaction()
+            } else {
+                interaction
+            };
+        }
+    });
+    let checked = autocomplete_checks.as_ref().map(|_| {
+        quote!(let __checked = #private::Command::autocomplete_checks_at(self, &interaction, depth);)
+    });
+    let complete = dispatch(quote!(autocomplete_at), autocomplete_checks);
 
     quote! {
         #(#attrs)*
@@ -175,7 +191,29 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                 interaction: #private::Interaction,
                 depth: usize,
             ) -> #private::BoxFuture<'static, #private::Result> {
+                #checked
                 #complete
+            }
+
+            fn autocomplete_checks_at(
+                &self,
+                interaction: &#private::Interaction,
+                depth: usize,
+            ) -> bool {
+                let ::core::result::Result::Ok(name) = #private::subcommand_at(interaction, depth)
+                else {
+                    return true;
+                };
+                #(
+                    if #private::Command::spec(&#subcommands).name() == name {
+                        return #private::Command::autocomplete_checks_at(
+                            &#subcommands,
+                            interaction,
+                            depth + 1,
+                        );
+                    }
+                )*
+                true
             }
 
             fn settings(&self) -> #private::ResponseSettings {

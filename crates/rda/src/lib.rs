@@ -274,7 +274,12 @@ pub use rda_base::metrics;
 /// and `autocomplete = path` naming an
 /// `async fn(AutocompleteCtx, String) -> impl IntoSuggestions` that gets what
 /// the user typed so far (see
-/// [`autocomplete`](crate::interaction::autocomplete)). Names, descriptions, option counts and
+/// [`autocomplete`](crate::interaction::autocomplete)). The command's
+/// permissions, `owners_only`, `requires_sku` and `check` functions run
+/// before the completer, and a user who fails them gets no suggestions;
+/// `checks = false` next to `autocomplete` skips them for that option (see
+/// [`Command::autocomplete_checks_at`](crate::interaction::command::Command::autocomplete_checks_at)).
+/// Names, descriptions, option counts and
 /// option order are checked at compile time.
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use rda_macros::command;
@@ -515,7 +520,7 @@ pub use rda_macros::i18n;
 /// and described by the first paragraph of its doc comment (or
 /// `#[option(desc)]`; the field name if neither). The field keys are those
 /// of `#[command]` parameters (`min`, `max`, `min_length`, `max_length`,
-/// `channel_types`, `types`, `autocomplete`). Several `Args` and plain options can be mixed in one
+/// `channel_types`, `types`, `autocomplete`, `checks`). Several `Args` and plain options can be mixed in one
 /// command; overlapping option names are rejected when the command is
 /// validated. `#[args(crate = path)]` changes the `rda` path.
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
@@ -593,7 +598,7 @@ pub mod __private {
 
     pub use crate::interaction::Interaction;
     pub use crate::interaction::autocomplete::{
-        AutocompleteCtx, IntoSuggestions, Suggestion, suggest,
+        AutocompleteCtx, IntoSuggestions, Suggestion, suggest, withhold_suggestions,
     };
     pub use crate::interaction::command::param::Param;
     pub use crate::interaction::command::{
