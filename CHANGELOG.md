@@ -55,6 +55,40 @@ All crates in the workspace share one version and one changelog.
   in one call (filter from `RUST_LOG`, format from `RDA_LOG_FORMAT`), and
   `init_with(Telemetry::json().filter(..))` sets them in code. Text,
   pretty and JSON lines; JSON includes the current span list.
+- `App::on_error`: a plugin's own error handler, for the errors of its
+  commands, components and modals, between their own handlers and the
+  global one. `App::middleware` now limits command, component and
+  outgoing middleware to the plugin's interactions; event middleware
+  still apply to the whole bot.
+
+- `#[command]` and `#[group]` take `on_error = path` (an
+  `async fn(ErrorCtx) -> Result` for the command's or every subcommand's
+  errors) and `middleware = path` (repeatable; an
+  `async fn(Ctx, Next<point::Command>) -> Result` around its uses only).
+
+- `CommandBuilder::on_error`, `CommandBuilder::middleware`,
+  `GroupBuilder::on_error` and `GroupBuilder::middleware`: an error
+  handler and command middleware for one built command or group.
+
+- Scopes (`rda::interaction::scope::Scope`): an error handler and
+  middleware that apply only to the interactions one command, group or
+  plugin owns. Middleware run global → plugin → group → command, inside
+  the global ones; errors go command → group → plugin → global → default
+  presentation. `Router::scoped` registers routes inside a scope, and
+  `Command::scope` / `Command::scopes_at` give a command's own.
+
+- Error handlers form a chain: an error handler hands an error to the
+  next one with `ErrorCtx::propagate` (or `ErrorCtx::into_error`), and
+  the first one that returns `Ok` ends it. An error handler that panics
+  or fails with an error of its own is logged and the original error goes
+  on, so a bug in an error handler no longer leaves the user without an
+  answer.
+
+- Handler timeouts reach the error handler: a router handler that runs
+  past its time limit is cancelled and its error, of the new kind
+  `ErrorKind::Timeout { limit }`, goes to `on_error` like any other, so
+  a bot can answer "this took too long" its own way. Error handlers get
+  ten more seconds before the worker's final cutoff.
 
 - RDA's own texts (cooldown, missing permissions, the generic error, an
   unknown or switched-off command) can be translated: with

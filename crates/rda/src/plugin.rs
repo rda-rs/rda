@@ -63,7 +63,8 @@ use rda_model::gateway::Intents;
 use crate::client::{ClientBuilder, IntoCommands, IntoComponents};
 use crate::error::Result;
 use crate::event::{Event, EventFn};
-use crate::middleware::{Invocation, Middleware};
+use crate::interaction::router::ErrorHandler;
+use crate::middleware::{Invocation, Middleware, point};
 
 /// A feature that registers itself on a client: commands, components,
 /// modals, event handlers, middleware, shared state and intents.
@@ -143,11 +144,17 @@ pub(crate) fn add<P: Plugin>(builder: &mut ClientBuilder, plugin: P) {
         needs: Vec::new(),
         failure: None,
     });
+    // Everything the plugin registers belongs to its scope, inside the
+    // scope of the plugin that added it, if any.
+    let (outer, scope) = builder.router_mut().open_scope();
     let mut app = App {
         builder: &mut *builder,
         index,
+        scope,
     };
-    if let Err(error) = plugin.build(&mut app) {
+    let built = plugin.build(&mut app);
+    builder.router_mut().close_scope(outer);
+    if let Err(error) = built {
         builder.plugins[index].failure = Some(error.to_string());
     }
 }
@@ -192,13 +199,19 @@ pub(crate) fn check(plugins: &[PluginRecord], problems: &mut Vec<String>) {
 /// [`ClientBuilder::build`]: a command name used by two plugins is a build
 /// error like any other duplicate.
 ///
-/// Settings that belong to the whole bot (token, clock, dev guild, cache
-/// policy, health server, error handler) are only on [`ClientBuilder`].
+/// The plugin's [error handler](Self::on_error) and its command,
+/// component and outgoing [middleware](Self::middleware) apply only to
+/// the commands, components and modals it registers (its
+/// [scope](crate::interaction::scope)), including those of plugins it
+/// adds. Settings that belong to the whole bot (token, clock, dev guild,
+/// cache policy, health server) are only on [`ClientBuilder`].
 #[must_use = "an App registers through its methods; it does nothing by itself"]
 pub struct App<'a> {
     builder: &'a mut ClientBuilder,
     /// The plugin being set up, in `builder.plugins`.
     index: usize,
+    /// The plugin's scope in the router.
+    scope: usize,
 }
 
 impl std::fmt::Debug for App<'_> {
@@ -255,13 +268,68 @@ impl App<'_> {
         self
     }
 
-    /// Adds a middleware, like [`ClientBuilder::middleware`].
+    /// Adds a middleware for this plugin's interactions.
     ///
-    /// The middleware runs around every call of its point in the whole
-    /// bot, not only around this plugin's commands, in the order of
-    /// registration across the builder and all plugins.
+    /// A [command](crate::middleware::point::Command),
+    /// [component](crate::middleware::point::Component) or
+    /// [outgoing](crate::middleware::point::Outgoing) middleware runs only
+    /// for the commands, components and modals this plugin (or a plugin
+    /// it adds) registers, inside the bot's global middleware and outside
+    /// the middleware of its groups and commands. Within the plugin they
+    /// run in registration order. See [`scope`](crate::interaction::scope)
+    /// for the whole order.
+    ///
+    /// An [event](crate::middleware::point::Event) middleware cannot be
+    /// limited to a plugin, since events belong to no plugin: it runs
+    /// around every event of the bot, like one added with
+    /// [`ClientBuilder::middleware`].
     pub fn middleware<I: Invocation>(&mut self, middleware: impl Middleware<I>) -> &mut Self {
-        self.builder.add_middleware(middleware);
+        if TypeId::of::<I>() == TypeId::of::<point::Event>() {
+            self.builder.add_middleware(middleware);
+        } else {
+            self.builder
+                .router_mut()
+                .plugin_scope_mut(self.scope)
+                .add_any_middleware(middleware);
+        }
+        self
+    }
+
+    /// Sets the plugin's error handler, replacing an earlier one. It gets
+    /// the errors of this plugin's commands, components and modals after
+    /// their own error handlers (and their groups') hand them on, and
+    /// before the bot's global one ([`ClientBuilder::on_error`]); a
+    /// plugin added by this one hands its errors here before that. See
+    /// [`scope`](crate::interaction::scope) for the chain and
+    /// [`ErrorCtx::propagate`](crate::interaction::router::ErrorCtx::propagate)
+    /// to hand an error on.
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    /// use rda::interaction::router::ErrorCtx;
+    ///
+    /// struct Music;
+    ///
+    /// impl Plugin for Music {
+    ///     fn build(self, app: &mut App) -> Result {
+    ///         app.on_error(async |ctx: ErrorCtx| {
+    ///             if ctx.error().is_user() {
+    ///                 return ctx.propagate();
+    ///             }
+    ///             ctx.responder()
+    ///                 .reply(Reply::new().content("The music player hit a problem."))
+    ///                 .await?;
+    ///             Ok(())
+    ///         });
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
+    pub fn on_error(&mut self, handler: impl ErrorHandler) -> &mut Self {
+        self.builder
+            .router_mut()
+            .plugin_scope_mut(self.scope)
+            .set_on_error(handler);
         self
     }
 

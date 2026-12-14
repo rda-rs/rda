@@ -39,6 +39,7 @@ use rda_model::raw::RawValue;
 
 use super::Interaction;
 use super::autocomplete::{AutocompleteCtx, Suggestion};
+use super::scope::Scope;
 use crate::error::{Error, Result};
 
 /// When an unanswered interaction is deferred automatically.
@@ -317,6 +318,26 @@ pub trait Command: Send + Sync + 'static {
     fn permissions_at(&self, interaction: &Interaction, depth: usize) -> RequiredPermissions {
         let _ = (interaction, depth);
         self.permissions()
+    }
+
+    /// The command's own [`Scope`]: the error handler and middleware that
+    /// apply only to its uses (the `on_error` and `middleware` keys of
+    /// `#[command]` and `#[group]`, or the builders' `on_error` and
+    /// `middleware`). Default: an empty scope.
+    fn scope(&self) -> Scope {
+        Scope::new()
+    }
+
+    /// The scopes of a use `depth` levels down a subcommand path,
+    /// outermost first: a group returns its own [`scope`](Self::scope)
+    /// followed by its child's, so the group's middleware run around the
+    /// subcommand's and the subcommand's error handler runs before the
+    /// group's (see [`scope`](super::scope)). The router calls
+    /// `scopes_at(interaction, 0)` for each use; empty scopes are
+    /// skipped.
+    fn scopes_at(&self, interaction: &Interaction, depth: usize) -> Vec<Scope> {
+        let _ = (interaction, depth);
+        vec![self.scope()]
     }
 
     /// Every permission the bot may need for some use of the command: its

@@ -43,7 +43,10 @@ use super::component::Component;
 use super::concurrency::{Concurrency, ConcurrencyPermit};
 use super::cooldown::Cooldown;
 use super::ctx::{Ctx, Entry, Extract};
+use super::router::ErrorHandler;
+use super::scope::Scope;
 use crate::error::Result;
+use crate::middleware::{Middleware, point};
 
 /// Builds a [`Command`] from a definition and a handler. See the
 /// [module documentation](self).
@@ -55,6 +58,7 @@ pub struct CommandBuilder {
     permissions: RequiredPermissions,
     guards: Guards,
     completers: Vec<(String, Completer)>,
+    scope: Scope,
 }
 
 impl fmt::Debug for CommandBuilder {
@@ -142,6 +146,7 @@ impl CommandBuilder {
             permissions: RequiredPermissions::new(),
             guards: Guards::default(),
             completers: Vec::new(),
+            scope: Scope::new(),
         }
     }
 
@@ -230,6 +235,24 @@ impl CommandBuilder {
         self
     }
 
+    /// Sets the command's error handler (the `on_error` key): it gets
+    /// the command's errors first, before its groups', its plugin's and
+    /// the global error handler. See [`scope`](super::scope) for the
+    /// chain and how to hand an error on.
+    pub fn on_error(mut self, handler: impl ErrorHandler) -> Self {
+        self.scope.set_on_error(handler);
+        self
+    }
+
+    /// Adds a command middleware that runs only around this command's
+    /// uses (the `middleware` key), inside the global, plugin and group
+    /// middleware and outside the command's permissions, checks,
+    /// cooldown and concurrency limit. Several run in the order added.
+    pub fn middleware(mut self, middleware: impl Middleware<point::Command>) -> Self {
+        self.scope.add_middleware(middleware);
+        self
+    }
+
     /// The definition so far.
     pub fn spec(&self) -> &CommandSpec {
         &self.spec
@@ -244,6 +267,7 @@ impl CommandBuilder {
             guards: self.guards,
             completers: Arc::new(self.completers),
             handler: Arc::new(Erase(Arc::new(handler), std::marker::PhantomData)),
+            scope: self.scope,
         }
     }
 }
@@ -258,6 +282,7 @@ pub struct BuiltCommand {
     guards: Guards,
     completers: Arc<Vec<(String, Completer)>>,
     handler: Arc<dyn Run>,
+    scope: Scope,
 }
 
 impl fmt::Debug for BuiltCommand {
@@ -308,6 +333,10 @@ impl Command for BuiltCommand {
 
     fn permissions(&self) -> RequiredPermissions {
         self.permissions
+    }
+
+    fn scope(&self) -> Scope {
+        self.scope.clone()
     }
 }
 
@@ -461,6 +490,7 @@ pub struct GroupBuilder {
     permissions: RequiredPermissions,
     guards: Guards,
     children: Vec<(String, Arc<dyn Command>)>,
+    scope: Scope,
 }
 
 impl fmt::Debug for GroupBuilder {
@@ -489,6 +519,7 @@ impl GroupBuilder {
             permissions: RequiredPermissions::new(),
             guards: Guards::default(),
             children: Vec::new(),
+            scope: Scope::new(),
         }
     }
 
@@ -553,6 +584,22 @@ impl GroupBuilder {
         self
     }
 
+    /// Sets the group's error handler (the `on_error` key on a group):
+    /// it gets the errors of every subcommand after the subcommand's own
+    /// error handler (and a nested group's) handed them on.
+    pub fn on_error(mut self, handler: impl ErrorHandler) -> Self {
+        self.scope.set_on_error(handler);
+        self
+    }
+
+    /// Adds a command middleware that runs around every subcommand's uses
+    /// (the `middleware` key on a group), outside the subcommands' own
+    /// middleware and inside the global and plugin ones.
+    pub fn middleware(mut self, middleware: impl Middleware<point::Command>) -> Self {
+        self.scope.add_middleware(middleware);
+        self
+    }
+
     /// Finishes the group.
     pub fn build(self) -> BuiltGroup {
         let spec = self.children.iter().fold(self.spec, |spec, (_, child)| {
@@ -564,6 +611,7 @@ impl GroupBuilder {
             permissions: self.permissions,
             guards: self.guards,
             children: Arc::new(self.children),
+            scope: self.scope,
         }
     }
 }
@@ -576,6 +624,7 @@ pub struct BuiltGroup {
     permissions: RequiredPermissions,
     guards: Guards,
     children: Arc<Vec<(String, Arc<dyn Command>)>>,
+    scope: Scope,
 }
 
 impl fmt::Debug for BuiltGroup {
@@ -654,6 +703,18 @@ impl Command for BuiltGroup {
                 .union(child.permissions_at(interaction, depth + 1)),
             Err(_) => self.permissions,
         }
+    }
+
+    fn scope(&self) -> Scope {
+        self.scope.clone()
+    }
+
+    fn scopes_at(&self, interaction: &Interaction, depth: usize) -> Vec<Scope> {
+        let mut scopes = vec![self.scope.clone()];
+        if let Ok(child) = self.child(interaction, depth) {
+            scopes.extend(child.scopes_at(interaction, depth + 1));
+        }
+        scopes
     }
 
     fn all_bot_permissions(&self) -> Permissions {

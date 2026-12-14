@@ -9,6 +9,11 @@
 //! that returns `Ok` without answering gets a short ephemeral note, or its
 //! unfilled "thinking..." placeholder removed.
 //!
+//! A handler that runs past its time limit (see
+//! [`WorkerConfig::timeout`](super::WorkerConfig::timeout)) is cancelled
+//! and treated like one that returned an
+//! [`ErrorKind::Timeout`] error.
+//!
 //! A handler that panics 20 times within a minute is switched off for a
 //! while (30 seconds, doubling on each trip, at most 15 minutes); its
 //! interactions are answered with "temporarily unavailable" meanwhile, so a
@@ -18,11 +23,13 @@ use super::messages::{self, Text, Translator, Value};
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::Poll;
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
-use rda_base::time::{Clock, Mono};
+use rda_base::time::{Clock, Mono, Sleep};
 use rda_http::builders::Reply;
 use rda_model::command::CommandSpec;
 use rda_model::interaction::InteractionType;
@@ -31,6 +38,7 @@ use rda_model::permissions::Permissions;
 use super::command::{Command, ResponseSettings};
 use super::component::{Component, ComponentCtx};
 use super::ctx::{Ctx, Entry, States};
+use super::scope::Scope;
 use super::{Interaction, InteractionCore, InteractionHandler, Responder, ResponseState};
 use crate::error::{Error, ErrorKind, Result};
 use crate::middleware::{Chain, Invocation, Middleware, Middlewares, point};
@@ -60,13 +68,44 @@ where
     }
 }
 
-/// What an error handler gets: the error and a way to answer.
-#[derive(Debug)]
+/// What an error handler gets: the error, the interaction it happened
+/// for and a way to answer.
+///
+/// The error handlers of a command, its groups, its plugin and the bot
+/// form a chain (see [`scope`](super::scope)). An error handler ends the
+/// chain by returning `Ok`, usually after answering through
+/// [`responder`](Self::responder) or [`reply_default`](Self::reply_default),
+/// or hands the error to the next one by returning
+/// [`propagate`](Self::propagate).
 pub struct ErrorCtx {
     error: Error,
+    /// Whether the error was taken out by `propagate` or `into_error`.
+    taken: bool,
+    /// Where the error goes back when the context is dropped without
+    /// being taken, so the chain can go on after a failing or panicking
+    /// error handler.
+    returned: Arc<Mutex<Option<Error>>>,
     core: InteractionCore,
     responder: Responder,
     translator: Translator,
+}
+
+impl fmt::Debug for ErrorCtx {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ErrorCtx")
+            .field("error", &self.error)
+            .field("interaction", &self.core)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for ErrorCtx {
+    fn drop(&mut self) {
+        if !self.taken {
+            let error = std::mem::replace(&mut self.error, Error::internal("taken"));
+            *self.returned.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
+        }
+    }
 }
 
 impl ErrorCtx {
@@ -91,23 +130,44 @@ impl ErrorCtx {
         present(&self.responder, &self.error, &self.translator).await;
     }
 
-    /// Hands the error on: return this from the error handler to have the
-    /// default presentation answer it.
+    /// Hands the error to the next error handler of the chain (see
+    /// [`scope`](super::scope)), or to the default presentation after
+    /// the last one: return this from the error handler.
     ///
     /// # Errors
     ///
-    /// Always: the error itself.
+    /// Always: the error itself, marked as handed on.
     pub fn propagate(self) -> Result {
-        Err(self.error)
+        Err(self.into_error())
+    }
+
+    /// Takes the error out, marked as handed on: an `Err` made from it
+    /// (for example with more [`context`](crate::error::ResultExt)) goes
+    /// to the next error handler as if [`propagate`](Self::propagate)
+    /// had been returned.
+    pub fn into_error(mut self) -> Error {
+        self.taken = true;
+        std::mem::replace(&mut self.error, Error::internal("taken"))
     }
 }
 
-/// An error handler of a [`Router`]. Implemented for async closures taking
-/// an [`ErrorCtx`] and returning [`Result`]. When it returns an error
-/// (such as through [`ErrorCtx::propagate`]), that error gets the default
-/// presentation.
+/// An error handler: of a command or group (the `on_error` key), a plugin
+/// ([`App::on_error`](crate::plugin::App::on_error)), a
+/// [`Scope`] or the whole [`Router`]. Implemented for
+/// async closures and functions taking an [`ErrorCtx`] and returning
+/// [`Result`].
+///
+/// Returning `Ok` ends the error chain. Returning
+/// [`ErrorCtx::propagate`] hands the error to the next error handler, and
+/// after the last one to the default presentation. Any other error, and a
+/// panic, is logged as a failure of the error handler, and the original
+/// error goes on to the next one.
 pub trait ErrorHandler: Send + Sync + 'static {
     /// Handles the error in `ctx`.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCtx::propagate`] to hand the error on; see the trait docs.
     fn call(&self, ctx: ErrorCtx) -> BoxFuture<'static, Result>;
 }
 
@@ -181,13 +241,25 @@ fn log_handler_error(handler: Option<&str>, error: &Error) {
     }
 }
 
-/// A route: a handler and its panic breaker.
 type SettingsFn = Box<dyn Fn(&Interaction) -> ResponseSettings + Send + Sync>;
+type ScopesFn = Arc<dyn Fn(&Interaction) -> Vec<Scope> + Send + Sync>;
 
+/// A route: a handler, the scopes it belongs to and its panic breaker.
 struct Route {
     handler: Box<dyn RouteHandler>,
     settings: Option<SettingsFn>,
+    /// The command's own scopes (its groups' and its own), outermost
+    /// first.
+    scopes: Option<ScopesFn>,
+    /// The plugin scope it was registered in.
+    plugin: Option<usize>,
     breaker: Mutex<Breaker>,
+}
+
+/// A plugin scope and the one it was opened in.
+struct PluginScope {
+    scope: Scope,
+    parent: Option<usize>,
 }
 
 #[derive(Default)]
@@ -238,6 +310,9 @@ pub struct Router {
     bot_permissions: Permissions,
     states: States,
     middlewares: Middlewares,
+    plugin_scopes: Vec<PluginScope>,
+    /// The plugin scope new routes belong to.
+    current_scope: Option<usize>,
 }
 
 impl fmt::Debug for Router {
@@ -248,14 +323,6 @@ impl fmt::Debug for Router {
             .field("modals", &self.modals.len())
             .finish_non_exhaustive()
     }
-}
-
-fn route(handler: impl RouteHandler) -> Arc<Route> {
-    Arc::new(Route {
-        handler: Box::new(handler),
-        settings: None,
-        breaker: Mutex::default(),
-    })
 }
 
 impl Router {
@@ -271,6 +338,8 @@ impl Router {
             specs: Vec::new(),
             bot_permissions: Permissions::empty(),
             middlewares: Middlewares::default(),
+            plugin_scopes: Vec::new(),
+            current_scope: None,
             states: {
                 let mut states = States::default();
                 states.insert(super::cooldown::CommandCooldowns::default());
@@ -308,8 +377,12 @@ impl Router {
     /// Each use is first checked against the command's
     /// [`permissions_at`](Command::permissions_at) (its
     /// `user_permissions` and `bot_permissions`, a group's included),
-    /// after the router's middleware and before the command's own checks,
+    /// after the middleware and before the command's own checks,
     /// cooldown and concurrency limit, so a refused use costs nothing.
+    ///
+    /// The command's [scopes](Command::scopes_at) (its own error handler
+    /// and middleware, and its groups') apply to its uses; its error
+    /// handlers also get the errors of its autocomplete requests.
     pub fn register(mut self, command: impl Command) -> Self {
         let spec = command.spec();
         let name = spec.name().to_owned();
@@ -318,10 +391,14 @@ impl Router {
         let command = Arc::new(command);
         let for_autocomplete = Arc::clone(&command);
         let for_settings = Arc::clone(&command);
-        self.autocomplete.insert(
-            name.clone(),
-            route(move |interaction: Interaction| for_autocomplete.autocomplete(interaction)),
-        );
+        let for_scopes = Arc::clone(&command);
+        let scopes: ScopesFn =
+            Arc::new(move |interaction: &Interaction| for_scopes.scopes_at(interaction, 0));
+        let mut autocomplete =
+            self.route(move |interaction: Interaction| for_autocomplete.autocomplete(interaction));
+        autocomplete.scopes = Some(Arc::clone(&scopes));
+        self.autocomplete
+            .insert(name.clone(), Arc::new(autocomplete));
         let route = Route {
             handler: Box::new(move |interaction: Interaction| {
                 if let Err(error) = command.permissions_at(&interaction, 0).check(&interaction) {
@@ -332,6 +409,8 @@ impl Router {
             settings: Some(Box::new(move |interaction: &Interaction| {
                 for_settings.settings_at(interaction, 0)
             })),
+            scopes: Some(scopes),
+            plugin: self.current_scope,
             breaker: Mutex::default(),
         };
         self.commands.insert(name, Arc::new(route));
@@ -389,34 +468,138 @@ impl Router {
 
     /// Handles the command `name` (slash or context menu).
     pub fn command(mut self, name: impl Into<String>, handler: impl RouteHandler) -> Self {
-        self.commands.insert(name.into(), route(handler));
+        let route = Arc::new(self.route(handler));
+        self.commands.insert(name.into(), route);
         self
     }
 
     /// Handles autocomplete requests of the command `name`.
     pub fn autocomplete(mut self, name: impl Into<String>, handler: impl RouteHandler) -> Self {
-        self.autocomplete.insert(name.into(), route(handler));
+        let route = Arc::new(self.route(handler));
+        self.autocomplete.insert(name.into(), route);
         self
     }
 
     /// Handles component clicks whose custom ID starts with `prefix`; the
     /// longest matching prefix wins.
     pub fn component(mut self, prefix: impl Into<String>, handler: impl RouteHandler) -> Self {
-        self.components.push((prefix.into(), route(handler)));
+        let route = Arc::new(self.route(handler));
+        self.components.push((prefix.into(), route));
         self
     }
 
     /// Handles modal submissions whose custom ID starts with `prefix`; the
     /// longest matching prefix wins.
     pub fn modal(mut self, prefix: impl Into<String>, handler: impl RouteHandler) -> Self {
-        self.modals.push((prefix.into(), route(handler)));
+        let route = Arc::new(self.route(handler));
+        self.modals.push((prefix.into(), route));
         self
     }
 
-    /// Handles errors of every route instead of the default presentation.
+    /// Sets the global error handler, replacing an earlier one. It gets
+    /// the errors of every route after the error handlers of the route's
+    /// command, groups and plugin have handed them on, and before the
+    /// default presentation ([`present_error`]). See
+    /// [`scope`](super::scope) for the whole chain.
     pub fn on_error(mut self, handler: impl ErrorHandler) -> Self {
         self.on_error = Some(Arc::new(handler));
         self
+    }
+
+    /// Registers the routes `routes` adds inside `scope`: its error
+    /// handler and middleware apply to those commands, components and
+    /// modals only, inside the router's own (see [`scope`](super::scope)
+    /// for the order). This is what a plugin's registrations go through;
+    /// use it directly for a bare router.
+    ///
+    /// Scopes nest: routes added in a `scoped` call inside another
+    /// belong to both, the inner one closer to the handler. Middleware
+    /// added with [`middleware`](Self::middleware) inside `routes` are
+    /// global as usual; put scoped ones in `scope`.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use rda::interaction::Interaction;
+    /// use rda::interaction::router::{ErrorCtx, Router};
+    /// use rda::interaction::scope::Scope;
+    /// use rda_rt::tokio::RealClock;
+    ///
+    /// async fn export(_: Interaction) -> rda::Result {
+    ///     Err(rda::Error::internal("the export service is down"))
+    /// }
+    ///
+    /// let reports = Scope::new().on_error(async |ctx: ErrorCtx| {
+    ///     // Handles the errors of the commands inside the scope only.
+    ///     ctx.reply_default().await;
+    ///     Ok(())
+    /// });
+    /// let router = Router::new(Arc::new(RealClock::new()))
+    ///     .scoped(reports, |router| router.command("export", export));
+    /// # let _ = router;
+    /// ```
+    pub fn scoped(mut self, scope: Scope, routes: impl FnOnce(Self) -> Self) -> Self {
+        let (outer, index) = self.open_scope();
+        *self.plugin_scope_mut(index) = scope;
+        let mut router = routes(self);
+        router.close_scope(outer);
+        router
+    }
+
+    /// Opens a new, empty plugin scope inside the current one and makes
+    /// it current. Returns the scope that was current before, to restore
+    /// with [`close_scope`](Self::close_scope), and the new scope's index.
+    pub(crate) fn open_scope(&mut self) -> (Option<usize>, usize) {
+        let outer = self.current_scope;
+        self.plugin_scopes.push(PluginScope {
+            scope: Scope::new(),
+            parent: outer,
+        });
+        let index = self.plugin_scopes.len() - 1;
+        self.current_scope = Some(index);
+        (outer, index)
+    }
+
+    /// Makes `outer` (from [`open_scope`](Self::open_scope)) current
+    /// again.
+    pub(crate) fn close_scope(&mut self, outer: Option<usize>) {
+        self.current_scope = outer;
+    }
+
+    /// The plugin scope `index`, to add to while its plugin sets up.
+    pub(crate) fn plugin_scope_mut(&mut self, index: usize) -> &mut Scope {
+        &mut self.plugin_scopes[index].scope
+    }
+
+    /// A route for `handler` in the current plugin scope.
+    fn route(&self, handler: impl RouteHandler) -> Route {
+        Route {
+            handler: Box::new(handler),
+            settings: None,
+            scopes: None,
+            plugin: self.current_scope,
+            breaker: Mutex::default(),
+        }
+    }
+
+    /// The non-empty scopes `route` belongs to for `interaction`,
+    /// outermost first: its plugins', then its command's.
+    fn scopes_of(&self, route: &Route, interaction: &Interaction) -> Vec<Scope> {
+        let mut scopes = Vec::new();
+        let mut plugin = route.plugin;
+        while let Some(index) = plugin {
+            let Some(entry) = self.plugin_scopes.get(index) else {
+                break;
+            };
+            scopes.push(entry.scope.clone());
+            plugin = entry.parent;
+        }
+        scopes.reverse();
+        if let Some(own) = &route.scopes {
+            scopes.extend(own(interaction));
+        }
+        scopes.retain(|scope| !scope.is_empty());
+        scopes
     }
 
     /// Adds a middleware, after the ones of its point added so far: a
@@ -440,9 +623,13 @@ impl Router {
     }
 
     /// Makes `interaction`'s responder pass its replies through the
-    /// outgoing middleware.
-    fn attach_outgoing(&self, interaction: &Interaction) {
-        let chain = self.middlewares.chain::<point::Outgoing>();
+    /// global outgoing middleware and those of `scopes`, the global ones
+    /// outermost. Only the first call per interaction counts.
+    fn attach_outgoing(&self, interaction: &Interaction, scopes: &[Scope]) {
+        let chain = Chain::concat(
+            std::iter::once(self.middlewares.chain::<point::Outgoing>())
+                .chain(scopes.iter().map(Scope::chain::<point::Outgoing>)),
+        );
         if !chain.is_empty() {
             interaction.responder.set_outgoing(chain);
         }
@@ -476,8 +663,13 @@ impl InteractionHandler for Router {
         // The worker asks for the settings of every interaction, also of
         // those a View or a waiting handler takes instead of a route, so
         // their replies pass the outgoing middleware too.
-        self.attach_outgoing(interaction);
-        self.find(&interaction.core)
+        let route = self.find(&interaction.core);
+        let scopes = route
+            .as_ref()
+            .map(|route| self.scopes_of(route, interaction))
+            .unwrap_or_default();
+        self.attach_outgoing(interaction, &scopes);
+        route
             .and_then(|route| {
                 route
                     .settings
@@ -489,12 +681,29 @@ impl InteractionHandler for Router {
 
     fn handle(&self, mut interaction: Interaction) -> BoxFuture<'static, ()> {
         interaction.states = self.states.clone();
-        self.attach_outgoing(&interaction);
         let route = self.find(&interaction.core);
+        let scopes = route
+            .as_ref()
+            .map(|route| self.scopes_of(route, &interaction))
+            .unwrap_or_default();
+        self.attach_outgoing(&interaction, &scopes);
+        // Global first (outermost), then each scope's, the command's last.
+        let commands = Chain::concat(
+            std::iter::once(self.middlewares.chain::<point::Command>())
+                .chain(scopes.iter().map(Scope::chain::<point::Command>)),
+        );
+        let components = Chain::concat(
+            std::iter::once(self.middlewares.chain::<point::Component>())
+                .chain(scopes.iter().map(Scope::chain::<point::Component>)),
+        );
+        // The command's first (innermost), the global one last.
+        let error_handlers: Vec<Arc<dyn ErrorHandler>> = scopes
+            .iter()
+            .rev()
+            .filter_map(|scope| scope.error_handler().cloned())
+            .chain(self.on_error.clone())
+            .collect();
         let clock = Arc::clone(&self.clock);
-        let on_error = self.on_error.clone();
-        let commands = self.middlewares.chain::<point::Command>();
-        let components = self.middlewares.chain::<point::Component>();
         let translator = Translator::new(&interaction.states, &interaction.payload);
         Box::pin(async move {
             let responder = interaction.responder.clone();
@@ -521,10 +730,29 @@ impl InteractionHandler for Router {
                 return;
             }
             let core = interaction.core.clone();
-            let call = invoke(Arc::clone(&route), interaction, &commands, &components);
-            let result = match CatchUnwind(call).await {
-                Ok(result) => result,
-                Err(()) => {
+            let deadline = interaction.deadline.clone();
+            let call = CatchUnwind(invoke(
+                Arc::clone(&route),
+                interaction,
+                &commands,
+                &components,
+            ));
+            let outcome = match &deadline {
+                Some(deadline) => before(call, clock.sleep_until(deadline.at)).await,
+                None => Some(call.await),
+            };
+            let result = match outcome {
+                Some(Ok(result)) => result,
+                // The handler's future is dropped here; the error handlers
+                // still get to answer before the worker's final cutoff.
+                None => Err(deadline.map_or_else(
+                    || Error::internal("the handler timed out"),
+                    |deadline| {
+                        deadline.expire();
+                        Error::timeout(deadline.limit)
+                    },
+                )),
+                Some(Err(())) => {
                     breaker().record_panic(clock.mono());
                     Err(Error::internal(format!(
                         "the handler for `{}` panicked",
@@ -539,25 +767,73 @@ impl InteractionHandler for Router {
                 Ok(()) => responder.answer_missing().await,
                 Err(error) => {
                     log_handler_error(core.name.as_deref().or(core.custom_id.as_deref()), &error);
-                    let handled = match on_error {
-                        Some(on_error) => {
-                            let ctx = ErrorCtx {
-                                error,
-                                core,
-                                responder: responder.clone(),
-                                translator: translator.clone(),
-                            };
-                            on_error.call(ctx).await
-                        }
-                        None => Err(error),
-                    };
-                    if let Err(error) = handled {
+                    let unhandled =
+                        run_error_handlers(&error_handlers, error, &core, &responder, &translator)
+                            .await;
+                    if let Some(error) = unhandled {
                         present(&responder, &error, &translator).await;
                     }
                 }
             }
         })
     }
+}
+
+/// Passes `error` along `handlers` until one handles it; the error none
+/// handled, for the default presentation.
+async fn run_error_handlers(
+    handlers: &[Arc<dyn ErrorHandler>],
+    mut error: Error,
+    core: &InteractionCore,
+    responder: &Responder,
+    translator: &Translator,
+) -> Option<Error> {
+    for handler in handlers {
+        let returned = Arc::new(Mutex::new(None));
+        let ctx = ErrorCtx {
+            error,
+            taken: false,
+            returned: Arc::clone(&returned),
+            core: core.clone(),
+            responder: responder.clone(),
+            translator: translator.clone(),
+        };
+        let outcome = CatchUnwind(handler.call(ctx)).await;
+        // The context is gone by now (the handler's future is finished or
+        // dropped), so an error it did not hand on is back in `returned`.
+        let original = returned
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        error = match (outcome, original) {
+            (Ok(Ok(())), _) => return None,
+            (Ok(Err(propagated)), None) => propagated,
+            (Ok(Err(own)), Some(original)) => {
+                tracing::warn!(
+                    reference = %original.reference(),
+                    error = ?own,
+                    "an error handler failed; the error goes to the next one"
+                );
+                original
+            }
+            (Err(()), original) => {
+                tracing::error!("an error handler panicked; the error goes to the next one");
+                original.unwrap_or_else(|| Error::internal("an error handler panicked"))
+            }
+        };
+    }
+    Some(error)
+}
+
+/// `work`'s output, or `None` if `deadline` fires first.
+async fn before<T>(mut work: impl Future<Output = T> + Unpin, mut deadline: Sleep) -> Option<T> {
+    std::future::poll_fn(|cx| {
+        if let Poll::Ready(output) = Pin::new(&mut work).poll(cx) {
+            return Poll::Ready(Some(output));
+        }
+        Pin::new(&mut deadline).poll(cx).map(|()| None)
+    })
+    .await
 }
 
 /// Calls `route` for `interaction`, through the command or component

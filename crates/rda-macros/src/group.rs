@@ -131,6 +131,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let own_permissions = top
         .required_permissions(&private)
         .unwrap_or_else(|| quote!(#private::RequiredPermissions::new()));
+    let scope = top.scope(&private);
     let call = dispatch(quote!(call_at), checked);
     let complete = dispatch(quote!(autocomplete_at), None);
 
@@ -222,6 +223,27 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                     }
                 )*
                 own
+            }
+
+            #scope
+
+            fn scopes_at(
+                &self,
+                interaction: &#private::Interaction,
+                depth: usize,
+            ) -> ::std::vec::Vec<#private::Scope> {
+                let mut scopes = ::std::vec![#private::Command::scope(self)];
+                if let ::core::result::Result::Ok(name) = #private::subcommand_at(interaction, depth) {
+                    #(
+                        if #private::Command::spec(&#subcommands).name() == name {
+                            scopes.extend(
+                                #private::Command::scopes_at(&#subcommands, interaction, depth + 1),
+                            );
+                            return scopes;
+                        }
+                    )*
+                }
+                scopes
             }
 
             fn all_bot_permissions(&self) -> #private::Permissions {
