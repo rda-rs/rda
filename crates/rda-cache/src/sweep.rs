@@ -214,6 +214,10 @@ pub struct CacheStats {
     pub voice_states: usize,
     /// Entitlements (shared by all guilds).
     pub entitlements: usize,
+    /// Soundboard sounds (0 unless
+    /// [`CachePolicy::soundboard_sounds`](crate::CachePolicy::soundboard_sounds)
+    /// is on).
+    pub soundboard_sounds: usize,
 }
 
 impl Cache {
@@ -239,6 +243,7 @@ impl Cache {
             stats.stickers += structure.stickers.len();
             stats.stage_instances += structure.stage_instances.len();
             stats.scheduled_events += structure.scheduled_events.len();
+            stats.soundboard_sounds += structure.soundboard_sounds.len();
             stats.threads += cache.threads.read().threads.len();
             stats.members += cache.members.read().len();
             stats.voice_states += cache.voice_states.read().len();

@@ -29,6 +29,11 @@ All crates in the workspace share one version and one changelog.
   `CacheStats::entitlements`), switchable with
   `CachePolicy::entitlements`. The new default sweeper
   `Sweeper::ExpiredEntitlements` drops ended ones.
+- The cache can keep guild soundboard sounds
+  (`CachePolicy::soundboard_sounds`, off by default) from `GUILD_CREATE`,
+  the `GUILD_SOUNDBOARD_SOUND*` events and the `SOUNDBOARD_SOUNDS` reply:
+  `GuildStructure::soundboard_sound` / `soundboard_sounds`,
+  `CacheStats::soundboard_sounds`.
 - `rda::monetization`: `EntitlementExt` (`is_active(now)` with the same
   rule as the `requires_sku` gate, `is_test`, `is_guild_subscription`,
   `consume(&via)`), `ApplicationIdExt` (`entitlements` pager,

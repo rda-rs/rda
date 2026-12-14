@@ -1113,3 +1113,79 @@ fn entitlements_follow_their_events_and_expire() {
     ));
     assert_eq!(off.entitlement_count(), 0);
 }
+
+fn sound_json(id: u64, name: &str) -> String {
+    format!(
+        r#"{{"name":"{name}","sound_id":"{id}","volume":1.0,"emoji_id":null,"emoji_name":null,"guild_id":"{GUILD}","available":true}}"#
+    )
+}
+
+fn sound_cache(policy: CachePolicy) -> Cache {
+    let cache = Cache::with_policy(policy);
+    let json = FIXTURE.replacen(
+        "\"soundboard_sounds\": []",
+        &format!("\"soundboard_sounds\": [{}]", sound_json(1, "Glocke")),
+        1,
+    );
+    assert_ne!(json, FIXTURE, "the fixture's soundboard line moved");
+    cache.apply(&event(EventKind::GuildCreate, &json));
+    cache
+}
+
+#[test]
+fn soundboard_sounds_are_kept_only_when_the_policy_asks() {
+    use rda_model::id::SoundboardSoundId;
+    let sound = |id| SoundboardSoundId::new(id).unwrap();
+
+    let off = sound_cache(CachePolicy::default());
+    off.apply(&event(
+        EventKind::GuildSoundboardSoundCreate,
+        &sound_json(2, "Hupe"),
+    ));
+    assert_eq!(off.stats().soundboard_sounds, 0, "off by default");
+
+    let cache = sound_cache(CachePolicy::default().soundboard_sounds(true));
+    assert_eq!(
+        &*structure(&cache).soundboard_sound(sound(1)).unwrap().name,
+        "Glocke"
+    );
+    cache.apply(&event(
+        EventKind::GuildSoundboardSoundCreate,
+        &sound_json(2, "Hupe"),
+    ));
+    cache.apply(&event(
+        EventKind::GuildSoundboardSoundUpdate,
+        &sound_json(2, "Tröte"),
+    ));
+    assert_eq!(
+        &*structure(&cache).soundboard_sound(sound(2)).unwrap().name,
+        "Tröte"
+    );
+    cache.apply(&event(
+        EventKind::GuildSoundboardSoundDelete,
+        &format!(r#"{{"guild_id":"{GUILD}","sound_id":"1"}}"#),
+    ));
+    assert!(structure(&cache).soundboard_sound(sound(1)).is_none());
+
+    // A partial update merges; the reply to a request replaces the list.
+    cache.apply(&event(
+        EventKind::GuildSoundboardSoundsUpdate,
+        &format!(
+            r#"{{"guild_id":"{GUILD}","soundboard_sounds":[{}]}}"#,
+            sound_json(3, "Gong")
+        ),
+    ));
+    assert_eq!(cache.stats().soundboard_sounds, 2);
+    cache.apply(&event(
+        EventKind::SoundboardSounds,
+        &format!(
+            r#"{{"guild_id":"{GUILD}","soundboard_sounds":[{}]}}"#,
+            sound_json(4, "Pfeife")
+        ),
+    ));
+    let names: Vec<_> = structure(&cache)
+        .soundboard_sounds()
+        .map(|sound| sound.name.to_string())
+        .collect();
+    assert_eq!(names, ["Pfeife"]);
+}

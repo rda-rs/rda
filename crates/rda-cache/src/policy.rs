@@ -220,6 +220,12 @@ pub struct CachePolicy {
     /// (see [`Cache::entitlement`](crate::Cache::entitlement)). On by
     /// default; needs no intent.
     pub entitlements: bool,
+    /// Whether to keep the guilds' soundboard sounds (see
+    /// [`GuildStructure::soundboard_sound`](crate::GuildStructure::soundboard_sound)).
+    /// Off by default. They arrive in `GUILD_CREATE` and their own events
+    /// with the `GUILD_EXPRESSIONS` intent; the `SOUNDBOARD_SOUNDS` reply to
+    /// a soundboard request replaces a guild's list.
+    pub soundboard_sounds: bool,
 }
 
 impl Default for CachePolicy {
@@ -228,6 +234,7 @@ impl Default for CachePolicy {
             members: MemberPolicy::default(),
             voice_states: false,
             entitlements: true,
+            soundboard_sounds: false,
         }
     }
 }
@@ -253,6 +260,14 @@ impl CachePolicy {
     #[must_use]
     pub fn entitlements(mut self, keep: bool) -> Self {
         self.entitlements = keep;
+        self
+    }
+
+    /// Keeps the guilds' soundboard sounds (`true`) or ignores them
+    /// (`false`, the default).
+    #[must_use]
+    pub fn soundboard_sounds(mut self, keep: bool) -> Self {
+        self.soundboard_sounds = keep;
         self
     }
 }

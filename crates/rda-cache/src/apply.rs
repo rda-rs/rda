@@ -6,8 +6,8 @@ use std::sync::atomic::Ordering;
 
 use rda_model::channel::{Channel, StageInstance, Thread};
 use rda_model::gateway::{DispatchEvent, GuildCreate, Ready, ThreadListSync, ThreadMembersUpdate};
-use rda_model::guild::{Guild, GuildChannel};
-use rda_model::id::{ChannelId, GuildId, ScheduledEventId, UserId};
+use rda_model::guild::{Guild, GuildChannel, SoundboardSound};
+use rda_model::id::{ChannelId, GuildId, ScheduledEventId, SoundboardSoundId, UserId};
 use rda_model::scheduled_event::AnyScheduledEvent;
 use rda_model::user::User;
 use rda_model::voice::VoiceState;
@@ -227,6 +227,48 @@ impl Cache {
                     }
                 }
             }),
+            DispatchEvent::GuildSoundboardSoundCreate(sound)
+            | DispatchEvent::GuildSoundboardSoundUpdate(sound) => {
+                if let Some(guild) = sound.guild_id.filter(|_| self.policy.soundboard_sounds) {
+                    self.with_guild(guild, |cache| {
+                        cache.update(|structure| {
+                            structure
+                                .soundboard_sounds
+                                .insert(sound.sound_id, Arc::new(SoundboardSound::clone(sound)));
+                        });
+                    });
+                }
+            }
+            DispatchEvent::GuildSoundboardSoundDelete(sound) => {
+                self.with_guild(sound.guild_id, |cache| {
+                    if cache.structure().soundboard_sound(sound.sound_id).is_some() {
+                        cache.update(|structure| {
+                            structure.soundboard_sounds.remove(&sound.sound_id);
+                        });
+                    }
+                });
+            }
+            // discord: developers/events/gateway-events.mdx, "Guild
+            // Soundboard Sounds Update" carries the sounds that changed;
+            // "Soundboard Sounds" (the reply to a request) the whole list.
+            DispatchEvent::GuildSoundboardSoundsUpdate(update) if self.policy.soundboard_sounds => {
+                self.with_guild(update.guild_id, |cache| {
+                    cache.update(|structure| {
+                        for sound in &update.soundboard_sounds {
+                            structure
+                                .soundboard_sounds
+                                .insert(sound.sound_id, Arc::new(sound.clone()));
+                        }
+                    });
+                });
+            }
+            DispatchEvent::SoundboardSounds(list) if self.policy.soundboard_sounds => {
+                self.with_guild(list.guild_id, |cache| {
+                    cache.update(|structure| {
+                        structure.soundboard_sounds = sound_map(&list.soundboard_sounds);
+                    });
+                });
+            }
             DispatchEvent::EntitlementCreate(entitlement)
             | DispatchEvent::EntitlementUpdate(entitlement) => {
                 self.entitlement_upsert(entitlement);
@@ -363,6 +405,9 @@ impl Cache {
                     .iter()
                     .map(|stage| (stage.id, Arc::new(stage.clone())))
                     .collect();
+                if self.policy.soundboard_sounds {
+                    structure.soundboard_sounds = sound_map(&guild.soundboard_sounds);
+                }
                 structure.scheduled_events = guild
                     .guild_scheduled_events
                     .iter()
@@ -683,6 +728,16 @@ fn thread_members_update(
     } else if removed {
         threads.joined.remove(&update.id);
     }
+}
+
+/// Soundboard sounds keyed by their IDs.
+fn sound_map(
+    sounds: &[SoundboardSound],
+) -> std::collections::HashMap<SoundboardSoundId, Arc<SoundboardSound>> {
+    sounds
+        .iter()
+        .map(|sound| (sound.sound_id, Arc::new(sound.clone())))
+        .collect()
 }
 
 /// The guild and ID of a scheduled event of a known kind.

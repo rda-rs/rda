@@ -8,9 +8,10 @@ use arc_swap::ArcSwap;
 use parking_lot::RwLock;
 use rda_base::time::Wall;
 use rda_model::channel::{ChannelType, StageInstance, Thread};
-use rda_model::guild::{Emoji, Guild, GuildChannel, GuildRole, GuildSticker};
+use rda_model::guild::{Emoji, Guild, GuildChannel, GuildRole, GuildSticker, SoundboardSound};
 use rda_model::id::{
-    ChannelId, EmojiId, GuildId, RoleId, ScheduledEventId, StageInstanceId, StickerId, UserId,
+    ChannelId, EmojiId, GuildId, RoleId, ScheduledEventId, SoundboardSoundId, StageInstanceId,
+    StickerId, UserId,
 };
 use rda_model::permissions::{
     ChannelPermissions, ChannelView, GuildView, MemberView, Permissions, RoleView, UnknownReason,
@@ -155,8 +156,9 @@ impl CachedChannel {
 }
 
 /// The rarely changing part of a cached guild, as one consistent version:
-/// metadata, roles, channels, emojis, stickers, stage instances and
-/// scheduled events.
+/// metadata, roles, channels, emojis, stickers, stage instances, scheduled
+/// events and, if the [`CachePolicy`](crate::CachePolicy) asks for them,
+/// soundboard sounds.
 ///
 /// A [`GuildCache`] swaps in a new version on every change, so a structure a
 /// reader holds never changes under it, and a permission computed from it
@@ -173,6 +175,7 @@ pub struct GuildStructure {
     pub(crate) stickers: HashMap<StickerId, Arc<GuildSticker>>,
     pub(crate) stage_instances: HashMap<StageInstanceId, Arc<StageInstance>>,
     pub(crate) scheduled_events: HashMap<ScheduledEventId, Arc<AnyScheduledEvent>>,
+    pub(crate) soundboard_sounds: HashMap<SoundboardSoundId, Arc<SoundboardSound>>,
 }
 
 impl GuildStructure {
@@ -187,6 +190,7 @@ impl GuildStructure {
             stickers: HashMap::new(),
             stage_instances: HashMap::new(),
             scheduled_events: HashMap::new(),
+            soundboard_sounds: HashMap::new(),
         }
     }
 
@@ -265,6 +269,21 @@ impl GuildStructure {
     /// The guild's scheduled events, in no particular order.
     pub fn scheduled_events(&self) -> impl Iterator<Item = &Arc<AnyScheduledEvent>> {
         self.scheduled_events.values()
+    }
+
+    /// Soundboard sound `id` of the guild, if cached. Soundboard sounds are
+    /// cached only with
+    /// [`CachePolicy::soundboard_sounds`](crate::CachePolicy::soundboard_sounds)
+    /// on; otherwise this is always `None`.
+    pub fn soundboard_sound(&self, id: SoundboardSoundId) -> Option<&Arc<SoundboardSound>> {
+        self.soundboard_sounds.get(&id)
+    }
+
+    /// The guild's cached soundboard sounds, in no particular order (none
+    /// unless [`CachePolicy::soundboard_sounds`](crate::CachePolicy::soundboard_sounds)
+    /// is on).
+    pub fn soundboard_sounds(&self) -> impl Iterator<Item = &Arc<SoundboardSound>> {
+        self.soundboard_sounds.values()
     }
 
     /// Role `id`, if the guild has it.
