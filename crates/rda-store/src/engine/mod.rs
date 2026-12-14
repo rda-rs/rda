@@ -30,7 +30,7 @@ pub(crate) enum Table {
     Lease,
     /// Job records by `(queue, id)`.
     Jobs,
-    /// The due index: `(queue, due time, id)`, empty values.
+    /// The due index: `(queue, priority level, due time, id)`, empty values.
     Due,
     /// Unique keys: `(queue, key)` to job ID.
     Unique,
@@ -93,7 +93,7 @@ pub(crate) trait Txn {
     not(all(feature = "local", not(target_arch = "wasm32"))),
     allow(dead_code)
 )]
-pub(crate) const FORMAT_VERSION: u64 = 2;
+pub(crate) const FORMAT_VERSION: u64 = 3;
 #[cfg_attr(
     not(all(feature = "local", not(target_arch = "wasm32"))),
     allow(dead_code)

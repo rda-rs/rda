@@ -1739,6 +1739,13 @@ All crates in the workspace share one version and one changelog.
   `#[job(misfire = ..)]`; a job that is too late expires without running.
   `JobCtx::late_by` tells a run how late it is, and
   `rda_store::queue::ClaimedJob::due_at` when the claimed job became due.
+- Job priorities: `JobPriority` (`High`, `Normal`, `Low`, `Bulk`) on
+  `rda_store::queue::NewJob`, with `QueueStore::claim` handing out due
+  jobs by priority with aging (one level per 10 minutes overdue), and the
+  `conformance::priorities` suite. In `rda::jobs`, set it per job type
+  with `JobOptions::priority` or `#[job(priority = ..)]` and per job with
+  `Schedule::priority`; `JobCtx::priority` reads it. `LocalStore` files
+  now use format version 3.
 
 ### Changed
 

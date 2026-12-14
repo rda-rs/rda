@@ -64,6 +64,16 @@
 //! while), it keeps the running attempt under the new claim instead of
 //! starting a second one.
 //!
+//! # Priorities
+//!
+//! When more jobs are due than the worker can run, it takes them by
+//! [`JobPriority`]: `High` first, then `Normal` (the default), `Low` and
+//! `Bulk`. A job waiting for its turn moves up one level for every 10
+//! minutes it is overdue, so urgent jobs go first but never starve the
+//! others. Set a job type's priority with
+//! [`JobOptions::priority`] (`#[job(priority = Low)]`) and override it for
+//! one job with [`Schedule::priority`].
+//!
 //! # Late jobs
 //!
 //! A job can be picked up long after it was due: the bot was down, or
@@ -114,7 +124,7 @@ use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;
 use rda_model::json::{DeserializeOwned, Serialize};
 use rda_store::queue::NewJob;
-pub use rda_store::queue::{AttemptError, Enqueued, JobId};
+pub use rda_store::queue::{AttemptError, Enqueued, JobId, JobPriority};
 
 pub use self::ctx::JobCtx;
 pub use self::worker::Worker;
@@ -501,6 +511,9 @@ pub struct JobOptions {
     /// What happens when the job is picked up late. Default
     /// [`Misfire::fire_now`]: it runs however late.
     pub misfire: Misfire,
+    /// The priority of the job type's jobs; one job can be given another
+    /// with [`Schedule::priority`]. Default [`JobPriority::Normal`].
+    pub priority: JobPriority,
 }
 
 impl JobOptions {
@@ -511,6 +524,7 @@ impl JobOptions {
             backoff: Backoff::exponential(Duration::from_secs(5), Duration::from_secs(3600)),
             timeout: Duration::from_secs(300),
             misfire: Misfire::fire_now(),
+            priority: JobPriority::Normal,
         }
     }
 
@@ -539,6 +553,13 @@ impl JobOptions {
     #[must_use]
     pub const fn misfire(mut self, misfire: Misfire) -> Self {
         self.misfire = misfire;
+        self
+    }
+
+    /// Sets [`priority`](Self::priority).
+    #[must_use]
+    pub const fn priority(mut self, priority: JobPriority) -> Self {
+        self.priority = priority;
         self
     }
 }
@@ -634,6 +655,7 @@ impl Jobs {
             payload,
             at: When::Now,
             unique: None,
+            priority: None,
             job: PhantomData,
         }
     }
@@ -759,6 +781,7 @@ pub struct Schedule<'a, J: JobHandler> {
     payload: J::Payload,
     at: When,
     unique: Option<String>,
+    priority: Option<JobPriority>,
     job: PhantomData<fn() -> J>,
 }
 
@@ -784,14 +807,22 @@ impl<J: JobHandler> Schedule<'_, J> {
         self
     }
 
+    /// Gives this job `priority` instead of the job type's
+    /// [`JobOptions::priority`].
+    pub fn priority(mut self, priority: JobPriority) -> Self {
+        self.priority = Some(priority);
+        self
+    }
+
     async fn save(self) -> Result<Enqueued> {
         let jobs = self.jobs;
-        if jobs.handler(J::NAME).is_none() {
+        let Some(handler) = jobs.handler(J::NAME) else {
             return Err(Error::internal(format!(
                 "job `{}` is not registered; add it with `Jobs::register`",
                 J::NAME
             )));
-        }
+        };
+        let options = handler.options();
         let payload = rda_model::json::to_vec(&self.payload)?;
         if payload.len() > MAX_PAYLOAD {
             return Err(Error::internal(format!(
@@ -801,7 +832,8 @@ impl<J: JobHandler> Schedule<'_, J> {
                 payload.len()
             )));
         }
-        let mut job = NewJob::new(envelope::encode(J::NAME, &payload));
+        let priority = self.priority.unwrap_or(options.priority);
+        let mut job = NewJob::new(envelope::encode(J::NAME, &payload)).priority(priority);
         let now = || jobs.shared.store.clock().wall();
         match self.at {
             When::Now => {}

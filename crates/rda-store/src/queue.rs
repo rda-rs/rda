@@ -20,6 +20,56 @@ impl fmt::Display for JobId {
     }
 }
 
+/// How urgent a job is: [`QueueStore::claim`] hands out due jobs of a
+/// higher priority first.
+///
+/// Waiting raises a job's priority one level for every
+/// [`AGING`](Self::AGING) it is overdue, so a busy queue of urgent jobs
+/// delays the others but never starves them.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub enum JobPriority {
+    /// Before all others: work a user is waiting for.
+    High,
+    /// The default.
+    #[default]
+    Normal,
+    /// After normal jobs: maintenance that may wait.
+    Low,
+    /// Last: large batches of background work.
+    Bulk,
+}
+
+impl JobPriority {
+    /// Every priority, the highest first.
+    pub const ALL: [Self; 4] = [Self::High, Self::Normal, Self::Low, Self::Bulk];
+
+    /// How long a job must be overdue to move up one priority level:
+    /// 10 minutes.
+    pub const AGING: Duration = Duration::from_secs(600);
+
+    /// The priority's level, from 0 for [`High`](Self::High) to 3 for
+    /// [`Bulk`](Self::Bulk). A lower level is claimed first.
+    pub const fn level(self) -> u8 {
+        match self {
+            Self::High => 0,
+            Self::Normal => 1,
+            Self::Low => 2,
+            Self::Bulk => 3,
+        }
+    }
+
+    /// The priority with `level`, or `None` when it is above 3.
+    pub const fn from_level(level: u8) -> Option<Self> {
+        match level {
+            0 => Some(Self::High),
+            1 => Some(Self::Normal),
+            2 => Some(Self::Low),
+            3 => Some(Self::Bulk),
+            _ => None,
+        }
+    }
+}
+
 /// A job to put on a queue with [`QueueStore::enqueue`].
 ///
 /// # Examples
@@ -44,6 +94,8 @@ pub struct NewJob {
     /// enqueue with the same key returns the existing job instead of adding a
     /// second one. The key is freed when the job completes or is removed.
     pub unique_key: Option<Box<str>>,
+    /// How urgent the job is; see [`QueueStore::claim`].
+    pub priority: JobPriority,
 }
 
 impl NewJob {
@@ -53,6 +105,7 @@ impl NewJob {
             payload,
             run_at: None,
             unique_key: None,
+            priority: JobPriority::Normal,
         }
     }
 
@@ -67,6 +120,13 @@ impl NewJob {
     #[must_use]
     pub fn unique(mut self, key: impl Into<Box<str>>) -> Self {
         self.unique_key = Some(key.into());
+        self
+    }
+
+    /// Sets the job's [`priority`](Self::priority).
+    #[must_use]
+    pub fn priority(mut self, priority: JobPriority) -> Self {
+        self.priority = priority;
         self
     }
 }
@@ -109,6 +169,8 @@ pub struct ClaimedJob {
     /// How many times the job has been claimed, this claim included (minus
     /// refunded attempts). Starts at 1.
     pub attempt: u32,
+    /// The job's priority.
+    pub priority: JobPriority,
     /// The token of this claim; a later claim of the same job gets another.
     pub claim: u64,
     /// When the claim lapses unless renewed (store time).
@@ -145,6 +207,8 @@ pub struct JobInfo {
     pub attempt: u32,
     /// The job's unique key, if it has one.
     pub unique_key: Option<Box<str>>,
+    /// The job's priority.
+    pub priority: JobPriority,
     /// Whether the job is waiting or claimed.
     pub state: JobState,
 }
@@ -217,6 +281,8 @@ pub struct DeadJob {
     pub attempt: u32,
     /// The unique key the job had; it was freed when the job died.
     pub unique_key: Option<Box<str>>,
+    /// The job's priority, which it keeps when it is retried.
+    pub priority: JobPriority,
     /// Why the job died, as given to [`QueueStore::bury`].
     pub reason: Box<str>,
     /// The newest failed attempts, oldest first.
@@ -277,9 +343,18 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
     /// Claims up to `max` due jobs of `queue` for `worker` for `visibility`.
     ///
     /// A job is due when it is waiting and its run time has passed, or when it
-    /// is claimed and the claim has lapsed. Jobs are handed out in the order
-    /// they became due, ties broken by ID. Returns an empty list when nothing
+    /// is claimed and the claim has lapsed. Returns an empty list when nothing
     /// is due.
+    ///
+    /// Due jobs are handed out by [priority](JobPriority) with aging: in the
+    /// order of the time they became due plus [`JobPriority::AGING`] for each
+    /// [level](JobPriority::level), ties broken by ID. Among jobs that became
+    /// due at the same time the higher priority goes first; a job of a lower
+    /// priority goes before a higher one once it has been due for longer by
+    /// the aging of the levels between them (a [`Low`](JobPriority::Low) job
+    /// overdue for 25 minutes goes before a [`High`](JobPriority::High) job
+    /// overdue for 4). Jobs of one priority come in the order they became
+    /// due.
     ///
     /// A job whose stored record cannot be read (a damaged file, or data
     /// written by an incompatible version) is skipped and quarantined: it

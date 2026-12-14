@@ -16,10 +16,13 @@ struct Args {
     timeout: Option<Expr>,
     backoff: Option<Expr>,
     misfire: Option<Expr>,
+    priority: Option<syn::Ident>,
     krate: Path,
 }
 
-const KEYS: &str = "name, max_attempts, timeout, backoff, misfire or crate";
+const KEYS: &str = "name, max_attempts, timeout, backoff, misfire, priority or crate";
+
+const PRIORITIES: [&str; 4] = ["High", "Normal", "Low", "Bulk"];
 
 pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut errors = Errors::default();
@@ -29,6 +32,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         timeout: None,
         backoff: None,
         misfire: None,
+        priority: None,
         krate: syn::parse_quote!(::rda),
     };
     let parser = syn::meta::parser(|meta| {
@@ -39,6 +43,16 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             Some("timeout") => args.timeout = Some(meta.value()?.parse()?),
             Some("backoff") => args.backoff = Some(meta.value()?.parse()?),
             Some("misfire") => args.misfire = Some(meta.value()?.parse()?),
+            Some("priority") => {
+                let priority: syn::Ident = meta.value()?.parse()?;
+                if !PRIORITIES.contains(&priority.to_string().as_str()) {
+                    return Err(syn::Error::new(
+                        priority.span(),
+                        "a job priority is `High`, `Normal`, `Low` or `Bulk`",
+                    ));
+                }
+                args.priority = Some(priority);
+            }
             Some("crate") => args.krate = meta.value()?.parse()?,
             _ => return Err(meta.error(format!("unknown `#[job]` key; expected {KEYS}"))),
         }
@@ -118,6 +132,9 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
     }
     if let Some(misfire) = &args.misfire {
         options = quote!(#options.misfire(#private::Misfire::#misfire));
+    }
+    if let Some(priority) = &args.priority {
+        options = quote!(#options.priority(#private::JobPriority::#priority));
     }
 
     let vis = function.vis.clone();
@@ -220,9 +237,14 @@ mod tests {
         let output = expand(quote!(name = "has space"), item.clone()).to_string();
         assert!(output.contains("job name"), "{output}");
         assert!(
-            expand(quote!(retries = 3), item)
+            expand(quote!(retries = 3), item.clone())
                 .to_string()
                 .contains("unknown")
         );
+        let output = expand(quote!(priority = Urgent), item.clone()).to_string();
+        assert!(output.contains("job priority"), "{output}");
+        let output = expand(quote!(priority = Low, misfire = skip()), item).to_string();
+        assert!(output.contains("JobPriority :: Low"), "{output}");
+        assert!(output.contains("Misfire :: skip ()"), "{output}");
     }
 }

@@ -217,6 +217,29 @@ async fn give_up_ends_a_job_without_retrying() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn higher_priorities_run_first() {
+    let s = setup(Act::Succeed, fast().priority(JobPriority::Low));
+    for (payload, priority) in [
+        ("low", None),
+        ("bulk", Some(JobPriority::Bulk)),
+        ("high", Some(JobPriority::High)),
+        ("normal", Some(JobPriority::Normal)),
+    ] {
+        let mut schedule = s.jobs.enqueue_as::<Probe>(payload.into());
+        if let Some(priority) = priority {
+            schedule = schedule.priority(priority);
+        }
+        schedule.await.unwrap();
+    }
+    let queued: Vec<_> = s.queued().await.iter().map(|j| j.priority).collect();
+    assert_eq!(queued[0], JobPriority::Low, "the job type's priority");
+    let (_stop, _worker) = spawn(s.jobs.worker().concurrency(1));
+    s.clock.sleep(secs(1)).await;
+    let names: Vec<String> = s.log.lock().unwrap().iter().map(|e| e.0.clone()).collect();
+    assert_eq!(names, ["high", "normal", "low", "bulk"]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn late_jobs_run_and_know_how_late_they_are() {
     let s = setup(Act::Succeed, fast());
     s.jobs

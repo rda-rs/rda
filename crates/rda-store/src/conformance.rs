@@ -36,10 +36,13 @@ use rda_base::time::{Wall, secs};
 
 use crate::kv::{Expect, Kv};
 use crate::lease::LeaseStore;
-use crate::queue::{Enqueued, JobState, MAX_ERROR_LEN, MAX_ERRORS, NewJob, QueueStore, Retry};
+use crate::queue::{
+    Enqueued, JobPriority, JobState, MAX_ERROR_LEN, MAX_ERRORS, NewJob, QueueStore, Retry,
+};
 use crate::{StoreError, StoreErrorKind};
 
-/// Runs [`kv`], [`lease`], [`queue`] and [`dead_jobs`] against one store.
+/// Runs [`kv`], [`lease`], [`queue`], [`priorities`] and [`dead_jobs`]
+/// against one store.
 ///
 /// # Panics
 ///
@@ -53,6 +56,7 @@ where
     kv(store, &advance).await;
     lease(store, &advance).await;
     queue(store, &advance).await;
+    priorities(store, &advance).await;
     dead_jobs(store, &advance).await;
 }
 
@@ -519,6 +523,96 @@ where
     );
     assert_eq!(other.len(), 1, "queues are separate");
     assert_eq!(other[0].payload, b"other");
+}
+
+/// Tests the claim order of [`QueueStore`] across [priorities](JobPriority):
+/// higher priorities first, aging by [`JobPriority::AGING`] per level, and
+/// [`next_due`](QueueStore::next_due) over all priorities.
+///
+/// # Panics
+///
+/// Panics when the store violates the contract or an operation fails.
+pub async fn priorities<S, A, F>(store: &S, advance: A)
+where
+    S: QueueStore + ?Sized,
+    A: Fn(Duration) -> F,
+    F: Future<Output = ()>,
+{
+    let q = "conformance:priority";
+    let enqueue = async |priority: JobPriority, payload: u8| {
+        let job = NewJob::new(vec![payload]).priority(priority);
+        ok(store.enqueue(q, job).await, "enqueue").id()
+    };
+    let claim_all = async || {
+        let jobs = ok(store.claim(q, "w", 10, secs(10)).await, "claim");
+        for job in &jobs {
+            ok(store.complete(job).await, "complete");
+        }
+        jobs
+    };
+
+    // Due at the same time: strictly by priority, then by ID.
+    let low = enqueue(JobPriority::Low, 0).await;
+    let bulk = enqueue(JobPriority::Bulk, 1).await;
+    let normal = enqueue(JobPriority::Normal, 2).await;
+    let high = enqueue(JobPriority::High, 3).await;
+    let normal2 = enqueue(JobPriority::Normal, 4).await;
+    let listed = ok(store.list(q, 10).await, "list");
+    assert_eq!(listed[0].priority, JobPriority::Low);
+    let first = ok(store.claim(q, "w", 2, secs(10)).await, "claim");
+    assert_eq!(
+        first.iter().map(|j| (j.id, j.priority)).collect::<Vec<_>>(),
+        [(high, JobPriority::High), (normal, JobPriority::Normal)],
+        "the highest priorities are claimed first"
+    );
+    for job in &first {
+        ok(store.complete(job).await, "complete");
+    }
+    let rest: Vec<_> = claim_all().await.iter().map(|j| j.id).collect();
+    assert_eq!(rest, [normal2, low, bulk]);
+
+    // Aging: a job overdue long enough goes before a higher priority.
+    let old_low = enqueue(JobPriority::Low, 5).await;
+    let old_normal = enqueue(JobPriority::Normal, 6).await;
+    advance(secs(25 * 60)).await;
+    let new_high = enqueue(JobPriority::High, 7).await;
+    let new_normal = enqueue(JobPriority::Normal, 8).await;
+    let order: Vec<_> = claim_all().await.iter().map(|j| j.id).collect();
+    assert_eq!(
+        order,
+        [old_normal, old_low, new_high, new_normal],
+        "a job ranks by its due time plus the aging of its level"
+    );
+
+    // `next_due` is the earliest due time over every priority.
+    let now = due_now(store, q).await;
+    let bulk_job = NewJob::new(vec![]).priority(JobPriority::Bulk);
+    let high_job = NewJob::new(vec![]).priority(JobPriority::High);
+    ok(
+        store
+            .enqueue(q, high_job.run_at(now.saturating_add(secs(20))))
+            .await,
+        "enqueue",
+    );
+    ok(
+        store
+            .enqueue(q, bulk_job.run_at(now.saturating_add(secs(10))))
+            .await,
+        "enqueue",
+    );
+    assert_eq!(
+        ok(store.next_due(q).await, "next_due"),
+        Some(now.saturating_add(secs(10)))
+    );
+    assert!(claim_all().await.is_empty(), "nothing is due yet");
+    advance(secs(20)).await;
+    let late = claim_all().await;
+    assert_eq!(
+        late.iter().map(|j| j.priority).collect::<Vec<_>>(),
+        [JobPriority::High, JobPriority::Bulk],
+        "due 10 s apart, three levels apart: High first"
+    );
+    assert_eq!(ok(store.next_due(q).await, "next_due"), None);
 }
 
 /// Tests the dead set of [`QueueStore`]: [`bury`](QueueStore::bury) keeps

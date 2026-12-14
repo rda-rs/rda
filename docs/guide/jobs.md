@@ -94,6 +94,15 @@ for example by checking whether the work is already done. A long job can
 save its progress with `ctx.checkpoint(&progress)` and read it back on
 the next attempt with `ctx.saved()`.
 
+## Priorities
+
+When more jobs are due than the worker can run at once, it picks them by
+priority: `High`, then `Normal` (the default), `Low` and `Bulk`. A job
+that waits moves up one level for every 10 minutes it is overdue, so
+urgent work goes first without starving the rest. Set the priority of a
+job type with `#[rda::job(priority = Low)]`, or of one job with
+`.priority(JobPriority::High)` when you enqueue it.
+
 ## Late jobs
 
 A job can be picked up long after its time, for example when the bot

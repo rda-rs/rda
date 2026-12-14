@@ -91,6 +91,11 @@ impl JobCtx {
         self.inner.max_attempts
     }
 
+    /// The job's priority.
+    pub fn priority(&self) -> super::JobPriority {
+        self.inner.claim.priority
+    }
+
     /// How late the job was picked up: the time from the moment it became
     /// due (its run time or retry time, or when an earlier claim lapsed)
     /// to the moment this run's claim was made. Zero for a job picked up

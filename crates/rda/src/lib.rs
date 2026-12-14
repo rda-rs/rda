@@ -440,8 +440,9 @@ pub use rda_macros::group;
 /// function's name by default; renaming it orphans saved jobs),
 /// `max_attempts`, `timeout`, `backoff = exponential(base, cap)` or
 /// `fixed(wait)`, `misfire = fire_now()`, `fire_within(max_late)`,
-/// `skip()` or `skip_after(threshold)` (see
-/// [`JobOptions`](crate::jobs::JobOptions)) and `crate = path`. Durations use [`secs`](crate::prelude::secs) and the
+/// `skip()` or `skip_after(threshold)`, `priority = High`, `Normal`, `Low`
+/// or `Bulk` (see [`JobOptions`](crate::jobs::JobOptions)) and
+/// `crate = path`. Durations use [`secs`](crate::prelude::secs) and the
 /// other helpers, which are in scope inside the keys.
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use rda_macros::job;
@@ -612,7 +613,7 @@ pub mod __private {
     };
     pub use crate::interaction::resolved::FileTypes;
     pub use crate::interaction::scope::Scope;
-    pub use crate::jobs::{Backoff, Job, JobCtx, JobHandler, JobOptions, Misfire};
+    pub use crate::jobs::{Backoff, Job, JobCtx, JobHandler, JobOptions, JobPriority, Misfire};
     pub use crate::middleware::command as command_middleware;
     pub use crate::{Error, Result};
     pub use rda_http::builders::modal::{Label, Modal as ModalForm, TextInput};
