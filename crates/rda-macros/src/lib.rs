@@ -14,6 +14,7 @@ mod job;
 mod modal;
 mod settings;
 mod skus;
+mod task;
 mod test;
 
 /// Discord limits the macros check at expansion time, generated from the same
@@ -92,6 +93,16 @@ pub fn job(
     item: proc_macro::TokenStream,
 ) -> proc_macro::TokenStream {
     job::expand(attr.into(), item.into()).into()
+}
+
+/// Turns an async function into a recurring task; see `rda::task` for the
+/// documentation.
+#[proc_macro_attribute]
+pub fn task(
+    attr: proc_macro::TokenStream,
+    item: proc_macro::TokenStream,
+) -> proc_macro::TokenStream {
+    task::expand(attr.into(), item.into()).into()
 }
 
 /// Turns an async function into a flow; see `rda::flow` for the
