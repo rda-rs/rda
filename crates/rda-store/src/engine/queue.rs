@@ -1,0 +1,320 @@
+//! Queue operations.
+//!
+//! A job lives in three tables: its record in [`Table::Jobs`] under
+//! `(queue, id)`, one entry in the due index [`Table::Due`] under
+//! `(queue, due time, id)`, and optionally its unique key in
+//! [`Table::Unique`]. The due time is the run time of a waiting job and the
+//! claim lapse of a claimed one, so lapsed claims show up in the same scan as
+//! due jobs and recovery needs no sweep.
+
+use std::time::Duration;
+
+use rda_base::time::Wall;
+
+use super::{Reader, Table, Txn, Writer, deadline, name_prefix, next_id, ordered, prefix_end};
+use crate::StoreError;
+use crate::queue::{ClaimedJob, Enqueued, JobId, JobInfo, JobState, NewJob, Retry};
+
+struct Record {
+    attempt: u32,
+    run_at: Wall,
+    /// The current claim token, 0 while the job is waiting.
+    claim: u64,
+    worker: Box<str>,
+    locked_until: Wall,
+    unique_key: Option<Box<str>>,
+    checkpoint: Option<Vec<u8>>,
+    payload: Vec<u8>,
+}
+
+impl Record {
+    fn due(&self) -> Wall {
+        if self.claim == 0 {
+            self.run_at
+        } else {
+            self.locked_until
+        }
+    }
+}
+
+fn job_key(queue: &str, id: JobId) -> Vec<u8> {
+    let mut key = name_prefix(queue);
+    key.extend_from_slice(&id.0.to_be_bytes());
+    key
+}
+
+fn due_key(queue: &str, due: Wall, id: JobId) -> Vec<u8> {
+    let mut key = name_prefix(queue);
+    key.extend_from_slice(&ordered(due).to_be_bytes());
+    key.extend_from_slice(&id.0.to_be_bytes());
+    key
+}
+
+fn unique_key(queue: &str, unique: &str) -> Vec<u8> {
+    let mut key = name_prefix(queue);
+    key.extend_from_slice(unique.as_bytes());
+    key
+}
+
+/// The trailing big-endian `u64` of a key.
+fn trailing_u64(key: &[u8]) -> Result<u64, StoreError> {
+    let start = key
+        .len()
+        .checked_sub(8)
+        .ok_or_else(|| StoreError::corrupt("a queue index key is truncated"))?;
+    Reader::new(&key[start..]).u64()
+}
+
+fn decode(raw: &[u8]) -> Result<Record, StoreError> {
+    let mut reader = Reader::new(raw);
+    Ok(Record {
+        attempt: reader.u32()?,
+        run_at: reader.wall()?,
+        claim: reader.u64()?,
+        worker: reader.text()?,
+        locked_until: reader.wall()?,
+        unique_key: reader.opt()?.map(super::to_text).transpose()?,
+        checkpoint: reader.opt()?.map(<[u8]>::to_vec),
+        payload: reader.rest().to_vec(),
+    })
+}
+
+fn encode(record: &Record) -> Vec<u8> {
+    Writer::default()
+        .u32(record.attempt)
+        .wall(record.run_at)
+        .u64(record.claim)
+        .bytes(record.worker.as_bytes())
+        .wall(record.locked_until)
+        .opt(record.unique_key.as_deref().map(str::as_bytes))
+        .opt(record.checkpoint.as_deref())
+        .rest(&record.payload)
+}
+
+fn read(txn: &mut dyn Txn, queue: &str, id: JobId) -> Result<Option<Record>, StoreError> {
+    txn.get(Table::Jobs, &job_key(queue, id))?
+        .map(|raw| decode(&raw))
+        .transpose()
+}
+
+/// Writes `record` and moves its due index entry from `old_due` (if any).
+fn write(
+    txn: &mut dyn Txn,
+    queue: &str,
+    id: JobId,
+    record: &Record,
+    old_due: Option<Wall>,
+) -> Result<(), StoreError> {
+    if let Some(old) = old_due {
+        txn.remove(Table::Due, &due_key(queue, old, id))?;
+    }
+    txn.put(Table::Due, &due_key(queue, record.due(), id), &[])?;
+    txn.put(Table::Jobs, &job_key(queue, id), &encode(record))
+}
+
+fn delete(txn: &mut dyn Txn, queue: &str, id: JobId, record: &Record) -> Result<(), StoreError> {
+    txn.remove(Table::Due, &due_key(queue, record.due(), id))?;
+    txn.remove(Table::Jobs, &job_key(queue, id))?;
+    if let Some(unique) = &record.unique_key {
+        let key = unique_key(queue, unique);
+        // Only free the key if it still points at this job.
+        if let Some(raw) = txn.get(Table::Unique, &key)?
+            && Reader::new(&raw).u64()? == id.0
+        {
+            txn.remove(Table::Unique, &key)?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn enqueue(
+    txn: &mut dyn Txn,
+    queue: &str,
+    job: NewJob,
+    now: Wall,
+) -> Result<Enqueued, StoreError> {
+    if let Some(unique) = &job.unique_key
+        && let Some(raw) = txn.get(Table::Unique, &unique_key(queue, unique))?
+    {
+        let existing = JobId(Reader::new(&raw).u64()?);
+        if read(txn, queue, existing)?.is_some() {
+            return Ok(Enqueued::Existing(existing));
+        }
+    }
+    let id = JobId(next_id(txn)?);
+    let record = Record {
+        attempt: 0,
+        run_at: job.run_at.unwrap_or(now),
+        claim: 0,
+        worker: "".into(),
+        locked_until: Wall::from_unix_millis(i64::MIN),
+        unique_key: job.unique_key,
+        checkpoint: None,
+        payload: job.payload,
+    };
+    if let Some(unique) = &record.unique_key {
+        txn.put(
+            Table::Unique,
+            &unique_key(queue, unique),
+            &id.0.to_be_bytes(),
+        )?;
+    }
+    write(txn, queue, id, &record, None)?;
+    Ok(Enqueued::Created(id))
+}
+
+pub(crate) fn claim(
+    txn: &mut dyn Txn,
+    queue: &str,
+    worker: &str,
+    max: usize,
+    visibility: Duration,
+    now: Wall,
+) -> Result<Vec<ClaimedJob>, StoreError> {
+    if max == 0 {
+        return Ok(Vec::new());
+    }
+    let start = name_prefix(queue);
+    // Everything due at or before `now`: keys below `(queue, now + 1 ms)`.
+    let mut end = start.clone();
+    end.extend_from_slice(&ordered(now.saturating_add(Duration::from_millis(1))).to_be_bytes());
+    let due = txn.scan(Table::Due, &start, Some(&end), max)?;
+
+    let mut claimed = Vec::with_capacity(due.len());
+    for (key, _) in due {
+        let id = JobId(trailing_u64(&key)?);
+        let Some(mut record) = read(txn, queue, id)? else {
+            // A dangling index entry; drop it.
+            txn.remove(Table::Due, &key)?;
+            continue;
+        };
+        let old_due = record.due();
+        record.claim = next_id(txn)?;
+        record.attempt = record.attempt.saturating_add(1);
+        record.worker = worker.into();
+        record.locked_until = deadline(now, visibility);
+        write(txn, queue, id, &record, Some(old_due))?;
+        claimed.push(ClaimedJob {
+            id,
+            queue: queue.into(),
+            attempt: record.attempt,
+            claim: record.claim,
+            locked_until: record.locked_until,
+            checkpoint: record.checkpoint,
+            payload: record.payload,
+        });
+    }
+    Ok(claimed)
+}
+
+/// The record of `job` if its claim is still the current one.
+fn claimed(txn: &mut dyn Txn, job: &ClaimedJob) -> Result<Record, StoreError> {
+    read(txn, &job.queue, job.id)?
+        .filter(|record| record.claim == job.claim)
+        .ok_or_else(|| {
+            StoreError::conflict(format!(
+                "the claim on job {} in queue `{}` was lost (claimed again, released, \
+                 completed or removed); stop working on it",
+                job.id, job.queue
+            ))
+        })
+}
+
+pub(crate) fn heartbeat(
+    txn: &mut dyn Txn,
+    job: &ClaimedJob,
+    visibility: Duration,
+    now: Wall,
+) -> Result<Wall, StoreError> {
+    let mut record = claimed(txn, job)?;
+    let old_due = record.due();
+    record.locked_until = deadline(now, visibility);
+    write(txn, &job.queue, job.id, &record, Some(old_due))?;
+    Ok(record.locked_until)
+}
+
+pub(crate) fn checkpoint(
+    txn: &mut dyn Txn,
+    job: &ClaimedJob,
+    data: Vec<u8>,
+) -> Result<(), StoreError> {
+    let mut record = claimed(txn, job)?;
+    record.checkpoint = Some(data);
+    txn.put(Table::Jobs, &job_key(&job.queue, job.id), &encode(&record))
+}
+
+pub(crate) fn complete(txn: &mut dyn Txn, job: &ClaimedJob) -> Result<(), StoreError> {
+    let record = claimed(txn, job)?;
+    delete(txn, &job.queue, job.id, &record)
+}
+
+pub(crate) fn release(txn: &mut dyn Txn, job: &ClaimedJob, retry: Retry) -> Result<(), StoreError> {
+    let mut record = claimed(txn, job)?;
+    let old_due = record.due();
+    record.claim = 0;
+    record.worker = "".into();
+    record.locked_until = Wall::from_unix_millis(i64::MIN);
+    record.run_at = retry.at;
+    if retry.refund_attempt {
+        record.attempt = record.attempt.saturating_sub(1);
+    }
+    write(txn, &job.queue, job.id, &record, Some(old_due))
+}
+
+pub(crate) fn remove(txn: &mut dyn Txn, queue: &str, id: JobId) -> Result<bool, StoreError> {
+    let Some(record) = read(txn, queue, id)? else {
+        return Ok(false);
+    };
+    delete(txn, queue, id, &record)?;
+    Ok(true)
+}
+
+pub(crate) fn list(
+    txn: &mut dyn Txn,
+    queue: &str,
+    limit: usize,
+) -> Result<Vec<JobInfo>, StoreError> {
+    let start = name_prefix(queue);
+    let end = prefix_end(&start);
+    let mut jobs = Vec::new();
+    for (key, raw) in txn.scan(Table::Jobs, &start, end.as_deref(), limit)? {
+        let record = decode(&raw)?;
+        let state = if record.claim == 0 {
+            JobState::Waiting {
+                run_at: record.run_at,
+            }
+        } else {
+            JobState::Claimed {
+                worker: record.worker,
+                locked_until: record.locked_until,
+            }
+        };
+        jobs.push(JobInfo {
+            id: JobId(trailing_u64(&key)?),
+            attempt: record.attempt,
+            unique_key: record.unique_key,
+            state,
+        });
+    }
+    Ok(jobs)
+}
+
+pub(crate) fn next_due(txn: &mut dyn Txn, queue: &str) -> Result<Option<Wall>, StoreError> {
+    let start = name_prefix(queue);
+    let end = prefix_end(&start);
+    let Some((key, _)) = txn
+        .scan(Table::Due, &start, end.as_deref(), 1)?
+        .into_iter()
+        .next()
+    else {
+        return Ok(None);
+    };
+    // The key is `(queue, due, id)`: the due time is the 8 bytes before the ID.
+    let due_end = key
+        .len()
+        .checked_sub(8)
+        .filter(|&end| end >= start.len() + 8)
+        .ok_or_else(|| StoreError::corrupt("a queue index key is truncated"))?;
+    let raw = Reader::new(&key[due_end - 8..due_end]).u64()?;
+    Ok(Some(super::from_ordered(raw)))
+}

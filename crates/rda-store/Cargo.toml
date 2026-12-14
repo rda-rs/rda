@@ -1,6 +1,6 @@
 [package]
 name = "rda-store"
-description = "Storage traits for RDA (key-value, lease, queue, blob) with an in-memory backend."
+description = "Storage traits for RDA (key-value, lease, queue) with in-memory and on-disk backends."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,8 +11,16 @@ documentation = "https://docs.rs/rda-store"
 keywords = ["discord", "discord-api", "bot", "storage"]
 categories = ["api-bindings", "asynchronous"]
 
+[features]
+# `LocalStore`: a persistent single-process backend in one file (redb). Not
+# available on wasm32.
+local = ["dep:redb"]
+
 [dependencies]
 rda-base = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+redb = { workspace = true, optional = true }
 
 [dev-dependencies]
 rda-rt = { path = "../rda-rt", features = ["test-util"] }
@@ -24,3 +32,7 @@ workspace = true
 [package.metadata.docs.rs]
 # Document every optional API; docs.rs builds with all features enabled.
 all-features = true
+
+[[test]]
+name = "local"
+required-features = ["local"]

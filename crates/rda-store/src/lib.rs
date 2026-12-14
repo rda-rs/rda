@@ -1,6 +1,47 @@
-//! Storage capability traits (key-value, lease, queue, blob), the domain stores built on them, an in-memory backend and a conformance test suite for backend authors.
+//! Storage capability traits (key-value, lease, queue), the domain stores built on them, an in-memory backend and a conformance test suite for backend authors.
 //!
-//! This crate is part of RDA and is in early development. So far it has
-//! [`identify`], the identify queue that paces new gateway sessions.
+//! This crate is part of RDA and is in early development.
+//!
+//! # Capabilities
+//!
+//! A storage backend implements up to three capability traits, and RDA builds
+//! its persistent features on them:
+//!
+//! | Trait | Operations | Used for |
+//! |---|---|---|
+//! | [`Kv`] | get, compare-and-set, delete, expiry | View and Flow state, guild configuration, deduplication |
+//! | [`LeaseStore`] | acquire, renew, release, fence token | shard sessions, singletons, partitions |
+//! | [`QueueStore`] | enqueue, claim, heartbeat, checkpoint, complete, release | durable jobs, cluster cron, the outbox |
+//!
+//! # Backends
+//!
+//! - [`Memory`]: in-process, nothing survives a restart. For tests and bots
+//!   that need no persistence.
+//! - `LocalStore` (`local` feature, not on wasm32): a single file on disk,
+//!   for one process on one machine; survives restarts and crashes.
+//!
+//! Every backend, including third-party ones, must pass the shared
+//! [`conformance`] suite.
+//!
+//! # Domain stores
+//!
+//! - [`identify`]: the identify queue that paces new gateway sessions.
 
+pub mod conformance;
+mod engine;
+mod error;
 pub mod identify;
+pub mod kv;
+pub mod lease;
+#[cfg(all(feature = "local", not(target_arch = "wasm32")))]
+mod local;
+mod memory;
+pub mod queue;
+
+pub use error::{StoreError, StoreErrorKind};
+pub use kv::{Expect, Kv, KvEntry};
+pub use lease::{Lease, LeaseStore};
+#[cfg(all(feature = "local", not(target_arch = "wasm32")))]
+pub use local::LocalStore;
+pub use memory::Memory;
+pub use queue::QueueStore;
