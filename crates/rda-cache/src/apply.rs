@@ -580,10 +580,10 @@ impl Cache {
         }
     }
 
-    /// Applies the guild list of a new session of shard `shard` of `total`
-    /// (the guilds its `READY` named) to the cached guilds `include`
-    /// selects, and records `user` as the bot's user: what `READY` does,
-    /// limited to a part of the shard's guilds.
+    /// Applies the guild list of a new session of shard `shard.0` of
+    /// `shard.1` (the guilds its `READY` named) to the cached guilds
+    /// `include` selects, and records `user` as the bot's user: what
+    /// `READY` does, limited to a part of the shard's guilds.
     ///
     /// Selected guilds of the shard that the list does not name are
     /// removed; listed guilds the cache has become
@@ -592,27 +592,37 @@ impl Cache {
     /// [`Loading`](GuildCacheState::Loading). Pass only the listed guilds
     /// that `include` selects; others are ignored.
     ///
+    /// `at` is the list's position in the guilds' event order, if known: a
+    /// guild that applied an event at `at` or later is newer than the list
+    /// and left as it is (it came from a snapshot taken after the list).
+    ///
     /// For a worker of an event broker, which receives the guilds of some
     /// partitions only: applying the whole `READY` there would add every
     /// guild of the shard and remove none of another worker's.
     pub fn sync_shard_guilds(
         &self,
         user: UserId,
-        shard: u32,
-        total: u32,
+        shard: (u32, u32),
         guilds: &[GuildId],
+        at: Option<EventPosition>,
         include: impl Fn(GuildId) -> bool,
     ) {
         self.current_user.store(user.get(), Ordering::Release);
-        let total = i64::from(total.max(1));
+        let (number, total) = (i64::from(shard.0), i64::from(shard.1.max(1)));
         self.shard_total
             .store(total.unsigned_abs(), Ordering::Release);
         let listed: HashSet<GuildId> = guilds.iter().copied().filter(|id| include(*id)).collect();
+        let newer = |cache: &GuildCache| {
+            at.is_some_and(|at| cache.applied().is_some_and(|applied| applied >= at))
+        };
         let cached = self.guilds.pin();
         for (id, cache) in cached.iter() {
+            if newer(cache) {
+                continue;
+            }
             if listed.contains(id) {
                 cache.set_state(GuildCacheState::Stale);
-            } else if shard_of(*id, total) == i64::from(shard)
+            } else if shard_of(*id, total) == number
                 && include(*id)
                 && let Some(cache) = cached.remove(id)
             {

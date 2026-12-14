@@ -223,9 +223,18 @@ fn a_shard_guild_list_prunes_and_adds_only_the_selected_guilds() {
     for id in [kept, gone, foreign] {
         cache.apply_at(&guild_create(id), EventPosition::new(1, 1));
     }
+    // Applied after the list: newer than it, so untouched.
+    let later = GUILD + 4;
+    cache.apply_at(&guild_create(later), EventPosition::new(9, 0));
     let selected = |guild: GuildId| guild.get() != foreign;
     let listed = [kept, new, foreign].map(|id| GuildId::new(id).unwrap());
-    cache.sync_shard_guilds(UserId::new(MEMBER).unwrap(), 0, 1, &listed, selected);
+    cache.sync_shard_guilds(
+        UserId::new(MEMBER).unwrap(),
+        (0, 1),
+        &listed,
+        Some(EventPosition::new(5, 0)),
+        selected,
+    );
     let state = |id: u64| {
         cache
             .guild(GuildId::new(id).unwrap())
@@ -238,6 +247,11 @@ fn a_shard_guild_list_prunes_and_adds_only_the_selected_guilds() {
         state(foreign),
         Some(GuildCacheState::Ready),
         "not selected: untouched"
+    );
+    assert_eq!(
+        state(later),
+        Some(GuildCacheState::Ready),
+        "newer than the list"
     );
     assert_eq!(cache.current_user_id(), UserId::new(MEMBER));
 }

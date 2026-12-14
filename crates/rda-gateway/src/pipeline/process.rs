@@ -173,7 +173,10 @@ impl Stages {
                     .iter()
                     .filter_map(|&id| rda_model::id::GuildId::new(id))
                     .collect();
-                cache.sync_shard_guilds(user, list.shard, list.total, &guilds, |guild| {
+                let at = seq
+                    .and_then(SeqToken::cache_position)
+                    .map(|(major, minor)| rda_cache::EventPosition::new(major, minor));
+                cache.sync_shard_guilds(user, (list.shard, list.total), &guilds, at, |guild| {
                     list.covers(guild.get())
                 });
             }
