@@ -1,0 +1,348 @@
+//! Recurring tasks: work that runs on a schedule while the bot runs.
+//!
+//! A task is a [`TaskHandler`]: a name, [`TaskOptions`] that say when it
+//! runs, and an async function. The [`task`](crate::task) attribute writes
+//! one from a function; [`Tasks::add`] takes a closure:
+//!
+//! ```
+//! use rda::prelude::*;
+//! use rda::tasks::{TaskCtx, TaskOptions, Tasks};
+//!
+//! let tasks = Tasks::new().add("status", TaskOptions::every(mins(5)), async |ctx: TaskCtx| {
+//!     println!("{} is still running", ctx.name());
+//!     Ok(())
+//! });
+//! # let _ = tasks;
+//! ```
+//!
+//! Give the tasks to the client with
+//! [`ClientBuilder::tasks`](crate::client::ClientBuilder::tasks); they
+//! start with the client and stop at shutdown. Without a client, run them
+//! with [`Tasks::runner`].
+//!
+//! # Timing
+//!
+//! - [`TaskOptions::every`] runs at a **fixed rate**: at the start, then
+//!   every period after it (`start + k · period`), whatever a run takes.
+//!   Ticks missed while the process was stalled are skipped, not caught
+//!   up. [`start_after`](TaskOptions::start_after) delays the first run.
+//! - [`TaskOptions::fixed_delay`] waits the period *after* each run
+//!   finishes, so runs never overlap.
+//! - When a fixed-rate run is still going at the next tick, the
+//!   [`Overlap`] policy decides: skip the tick (the default), run once
+//!   more when the current run ends, or start a second run alongside.
+//! - [`jitter`](TaskOptions::jitter) delays each run by a random time up
+//!   to the given duration, so many bots (or processes) do not all run at
+//!   the same moment.
+//!
+//! All times come from the client's clock, so tests drive tasks with a
+//! test clock.
+//!
+//! # Errors
+//!
+//! An error returned by a run, or a panic, is logged with the task's name;
+//! the task runs again at its next tick.
+//!
+//! # Shutdown
+//!
+//! When the runner stops, no new runs start, and running ones are told so
+//! through [`TaskCtx::stopping`] (and [`TaskCtx::guard`] returns an
+//! error). They get a [grace period](Runner::shutdown_grace) (5 seconds by
+//! default) to finish; runs still going then are dropped.
+
+mod ctx;
+mod runner;
+
+use std::fmt;
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+
+use rda_base::rt::BoxFuture;
+
+pub use self::ctx::{TaskCtx, TaskStopped};
+pub use self::runner::Runner;
+use crate::error::Result;
+
+/// A recurring task: its name, when it runs and what it does. Usually
+/// written by the [`task`](crate::task) attribute; see the
+/// [module docs](self).
+///
+/// Implement it by hand on a type that holds data:
+///
+/// ```
+/// use rda::prelude::*;
+/// use rda::tasks::{TaskCtx, TaskHandler, TaskOptions};
+/// use rda_base::rt::BoxFuture;
+///
+/// struct Prune {
+///     days: u32,
+/// }
+///
+/// impl TaskHandler for Prune {
+///     const NAME: &'static str = "prune";
+///
+///     fn options(&self) -> TaskOptions {
+///         TaskOptions::every(hours(6))
+///     }
+///
+///     fn run(&self, _ctx: TaskCtx) -> BoxFuture<'static, rda::Result> {
+///         let days = self.days;
+///         Box::pin(async move {
+///             let _ = days;
+///             Ok(())
+///         })
+///     }
+/// }
+/// ```
+pub trait TaskHandler: Send + Sync + 'static {
+    /// The task's name, unique among the bot's tasks: 1 to 64 ASCII
+    /// letters, digits, `_`, `-`, `.` or `:`. It appears in logs and names
+    /// the task's shared state in the store.
+    const NAME: &'static str;
+
+    /// When the task runs.
+    fn options(&self) -> TaskOptions;
+
+    /// Runs the task once.
+    fn run(&self, ctx: TaskCtx) -> BoxFuture<'static, Result>;
+}
+
+/// When a task runs; see [`TaskOptions`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Trigger {
+    /// At a fixed rate: at the start and then every period after it.
+    Every(Duration),
+    /// The period after each run finishes.
+    FixedDelay(Duration),
+}
+
+/// What a fixed-rate task does when a run is still going at its next
+/// tick.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Overlap {
+    /// Skips the tick (the default): at most one run at a time, and a run
+    /// that takes longer than the period makes the task miss ticks.
+    #[default]
+    Skip,
+    /// Runs once more as soon as the current run ends, however many ticks
+    /// passed meanwhile: at most one run at a time, none lost entirely.
+    Queue1,
+    /// Starts another run alongside: runs may overlap.
+    Allow,
+}
+
+/// How and when a task runs.
+///
+/// # Examples
+///
+/// ```
+/// use rda::prelude::*;
+/// use rda::tasks::{Overlap, TaskOptions};
+///
+/// let options = TaskOptions::every(mins(10))
+///     .start_after(secs(30))
+///     .jitter(secs(5))
+///     .overlap(Overlap::Queue1);
+/// assert_eq!(options.jitter, secs(5));
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TaskOptions {
+    /// When the task runs.
+    pub trigger: Trigger,
+    /// How long after the start the first run of a fixed-rate or
+    /// fixed-delay task comes. Default: at once.
+    pub start_after: Duration,
+    /// What a fixed-rate task does when a run is still going at its next
+    /// tick. Default [`Overlap::Skip`].
+    pub overlap: Overlap,
+    /// The longest random delay added before each run. Default none.
+    pub jitter: Duration,
+}
+
+impl TaskOptions {
+    /// Runs at a fixed rate: at the start, then every `period` (at least
+    /// 1 millisecond).
+    pub const fn every(period: Duration) -> Self {
+        Self::with(Trigger::Every(period))
+    }
+
+    /// Runs at the start, then `delay` after each run finishes.
+    pub const fn fixed_delay(delay: Duration) -> Self {
+        Self::with(Trigger::FixedDelay(delay))
+    }
+
+    const fn with(trigger: Trigger) -> Self {
+        Self {
+            trigger,
+            start_after: Duration::ZERO,
+            overlap: Overlap::Skip,
+            jitter: Duration::ZERO,
+        }
+    }
+
+    /// Sets [`start_after`](Self::start_after).
+    #[must_use]
+    pub const fn start_after(mut self, delay: Duration) -> Self {
+        self.start_after = delay;
+        self
+    }
+
+    /// Sets [`overlap`](Self::overlap).
+    #[must_use]
+    pub const fn overlap(mut self, overlap: Overlap) -> Self {
+        self.overlap = overlap;
+        self
+    }
+
+    /// Sets [`jitter`](Self::jitter).
+    #[must_use]
+    pub const fn jitter(mut self, jitter: Duration) -> Self {
+        self.jitter = jitter;
+        self
+    }
+
+    /// Why the options cannot work, if they cannot.
+    fn problem(&self) -> Option<&'static str> {
+        match self.trigger {
+            Trigger::Every(period) | Trigger::FixedDelay(period) if period.is_zero() => {
+                Some("its period is zero")
+            }
+            Trigger::FixedDelay(_) if self.overlap != Overlap::Skip => {
+                Some("a fixed-delay task never overlaps; remove the overlap policy")
+            }
+            _ => None,
+        }
+    }
+}
+
+/// A registered task with its handler type erased.
+trait Erased: Send + Sync {
+    fn run(&self, ctx: TaskCtx) -> BoxFuture<'static, Result>;
+}
+
+impl<T: TaskHandler> Erased for T {
+    fn run(&self, ctx: TaskCtx) -> BoxFuture<'static, Result> {
+        TaskHandler::run(self, ctx)
+    }
+}
+
+/// A task given as a closure to [`Tasks::add`].
+struct FnTask<F>(F);
+
+impl<F, Fut> Erased for FnTask<F>
+where
+    F: Fn(TaskCtx) -> Fut + Send + Sync,
+    Fut: Future<Output = Result> + Send + 'static,
+{
+    fn run(&self, ctx: TaskCtx) -> BoxFuture<'static, Result> {
+        Box::pin((self.0)(ctx))
+    }
+}
+
+/// One registered task.
+struct Entry {
+    name: Arc<str>,
+    options: TaskOptions,
+    handler: Arc<dyn Erased>,
+}
+
+/// The bot's recurring tasks. Register them with
+/// [`register`](Self::register) or [`add`](Self::add) and give them to the
+/// client ([`ClientBuilder::tasks`](crate::client::ClientBuilder::tasks)),
+/// or run them with a [`Runner`]. Cheap to clone.
+#[derive(Clone, Default)]
+pub struct Tasks {
+    entries: Arc<Vec<Arc<Entry>>>,
+}
+
+impl Tasks {
+    /// No tasks yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registers `task`, usually a [`task`](crate::task) function.
+    ///
+    /// # Panics
+    ///
+    /// When the name is invalid (see [`TaskHandler::NAME`]) or taken, or
+    /// the options cannot work (a zero period, an overlap policy on a
+    /// fixed-delay task).
+    #[must_use]
+    pub fn register<T: TaskHandler>(self, task: T) -> Self {
+        let options = task.options();
+        self.push(T::NAME.into(), options, Arc::new(task))
+    }
+
+    /// Registers a task named `name` that runs `run` with `options`.
+    ///
+    /// # Panics
+    ///
+    /// Like [`register`](Self::register).
+    #[must_use]
+    pub fn add<F, Fut>(self, name: &str, options: TaskOptions, run: F) -> Self
+    where
+        F: Fn(TaskCtx) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        self.push(name.into(), options, Arc::new(FnTask(run)))
+    }
+
+    fn push(mut self, name: Arc<str>, options: TaskOptions, handler: Arc<dyn Erased>) -> Self {
+        assert!(
+            valid_name(&name),
+            "task name `{name}` is invalid: use 1 to 64 ASCII letters, digits, `_`, `-`, `.` or `:`"
+        );
+        if let Some(problem) = options.problem() {
+            panic!("task `{name}` cannot run: {problem}");
+        }
+        assert!(
+            self.entries.iter().all(|entry| entry.name != name),
+            "two tasks are named `{name}`; give one another name"
+        );
+        Arc::make_mut(&mut self.entries).push(Arc::new(Entry {
+            name,
+            options,
+            handler,
+        }));
+        self
+    }
+
+    /// The names of the registered tasks, in registration order.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.entries.iter().map(|entry| &*entry.name)
+    }
+
+    /// Whether no task is registered.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// A runner for these tasks on `clock`; see [`Runner`].
+    pub fn runner(&self, clock: Arc<dyn rda_base::time::Clock>) -> Runner {
+        Runner::new(self.clone(), clock)
+    }
+}
+
+impl fmt::Debug for Tasks {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tasks")
+            .field("tasks", &self.names().collect::<Vec<_>>())
+            .finish()
+    }
+}
+
+/// Whether `name` is a valid [`TaskHandler::NAME`].
+fn valid_name(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'))
+}
+
+#[cfg(test)]
+mod tests;

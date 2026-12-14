@@ -462,6 +462,16 @@ impl ClientBuilder {
         self.state(jobs)
     }
 
+    /// Runs `tasks` while the client runs: a
+    /// [`Runner`](crate::tasks::Runner) starts with the shards, its tasks
+    /// reach the client's REST client and shared state through their
+    /// [`TaskCtx`](crate::tasks::TaskCtx), and on shutdown running tasks
+    /// are told to stop and get 5 seconds to finish. See
+    /// [`tasks`](crate::tasks).
+    pub fn tasks(self, tasks: crate::tasks::Tasks) -> Self {
+        self.state(tasks)
+    }
+
     /// Registers an event handler: an async function or closure taking an
     /// event type such as [`MessageCreate`](crate::event::MessageCreate),
     /// then up to six values such as [`EventCtx`](crate::event::EventCtx)
@@ -1931,6 +1941,15 @@ impl Client {
             let stop = cancel.clone();
             // Tracked: shutdown waits for the running jobs.
             let _ = tracker.spawn(async move { worker.run(stop.cancelled()).await });
+        }
+        if let Ok(tasks) = inner.router.states().get::<crate::tasks::Tasks>() {
+            let runner = tasks
+                .runner(Arc::clone(&inner.clock))
+                .http(http.clone())
+                .states(inner.router.states());
+            let stop = cancel.clone();
+            // Tracked: shutdown waits for the running tasks.
+            let _ = tracker.spawn(async move { runner.run(stop.cancelled()).await });
         }
         // Runs the handlers of the client's own signals, answering with
         // this run's REST client.

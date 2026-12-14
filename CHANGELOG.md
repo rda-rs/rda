@@ -10,6 +10,18 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Recurring tasks (`rda::tasks`): `#[task(every = .., fixed_delay = ..)]`
+  turns an `async fn(TaskCtx, State<T>, ..)` into a `TaskHandler`;
+  `Tasks::register` / `Tasks::add` collect them and
+  `ClientBuilder::tasks` runs them with the client (or `Tasks::runner`
+  without one). Fixed-rate tasks skip missed ticks and follow an
+  `Overlap` policy (`Skip`, `Queue1`, `Allow`); `start_after` and
+  `jitter` shift runs. `TaskCtx` gives the run's schedule, the REST
+  client, shared state, `stopping()` and `guard()`; errors and panics
+  are logged and the task goes on; at shutdown runs get a grace period.
+- The job worker looks at its queue at once when the clock reports a
+  wall clock jump, so delayed jobs (the durable timers) that became due
+  during a suspend fire right away.
 - `rda-lavalink`: a Lavalink v4 client. `Lavalink` keeps a pool of nodes
   (websocket with resumable sessions and reconnect backoff, REST for
   loading tracks and changing players) and one `Player` per guild with

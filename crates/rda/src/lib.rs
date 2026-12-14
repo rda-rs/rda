@@ -65,6 +65,8 @@ mod server;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod skew;
 pub mod store;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub mod tasks;
 #[cfg(feature = "telemetry")]
 pub mod telemetry;
 #[cfg(all(
@@ -471,6 +473,44 @@ pub use rda_macros::group;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use rda_macros::job;
 
+/// Makes an `async fn` a recurring task: a unit struct of the same name
+/// that implements [`TaskHandler`](crate::tasks::TaskHandler); see
+/// [`tasks`].
+///
+/// ```
+/// use rda::prelude::*;
+/// use rda::tasks::{TaskCtx, Tasks};
+///
+/// struct Db;
+///
+/// impl Db {
+///     async fn purge_expired(&self) -> Result {
+///         Ok(())
+///     }
+/// }
+///
+/// /// Deletes expired rows every hour.
+/// #[rda::task(every = hours(1), jitter = mins(1))]
+/// async fn cleanup(ctx: TaskCtx, State(db): State<Db>) -> Result {
+///     ctx.guard().await?;
+///     db.purge_expired().await
+/// }
+///
+/// let tasks = Tasks::new().register(cleanup);
+/// # let _ = tasks;
+/// ```
+///
+/// The first parameter is the [`TaskCtx`](crate::tasks::TaskCtx); each
+/// further one is a shared value as `State(value): State<T>`, read on
+/// every run. Keys: the schedule, `every = period` (fixed rate) or
+/// `fixed_delay = delay`; `start_after`, `jitter`, `overlap = Skip`,
+/// `Queue1` or `Allow` (see [`TaskOptions`](crate::tasks::TaskOptions));
+/// `name = "..."` (the function's name by default) and `crate = path`.
+/// Durations use [`secs`](crate::prelude::secs) and the other helpers,
+/// which are in scope inside the keys.
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub use rda_macros::task;
+
 /// Makes an `async fn` a flow: a unit struct of the same name that
 /// implements [`IntoFlow`](crate::flow::IntoFlow); see [`flow`](mod@flow).
 ///
@@ -725,6 +765,7 @@ pub mod __private {
         Backoff, Job, JobCtx, JobHandler, JobOptions, JobPriority, Misfire, unsupported_version,
     };
     pub use crate::middleware::command as command_middleware;
+    pub use crate::tasks::{Overlap, TaskCtx, TaskHandler, TaskOptions};
     pub use crate::{Error, Result};
     pub use rda_http::builders::modal::{Label, Modal as ModalForm, TextInput};
     pub use rda_model::json::from_slice as json_from_slice;
