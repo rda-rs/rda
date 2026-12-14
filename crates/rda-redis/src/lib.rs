@@ -1,13 +1,288 @@
-//! Redis implementations of the RDA store traits, shared REST rate-limit counters and a Redis Streams event broker.
+//! Redis backends for RDA: the store traits of `rda-store` on a Redis (or
+//! Valkey) server, so several processes of a bot share key-value state,
+//! leases and job queues.
 //!
-//! This crate is part of RDA and is in early development: it has no public API yet.
+//! [`RedisStore`] implements [`Kv`](rda_store::Kv) and
+//! [`LeaseStore`](rda_store::LeaseStore): give it to the bot as its
+//! store, and every process that connects to the same server (with the
+//! same [prefix](RedisStoreBuilder::prefix)) shares guild settings,
+//! singleton leases, durable jobs and cluster task occurrences.
+//!
+//! ```no_run
+//! # async fn demo() -> Result<(), rda_store::StoreError> {
+//! use rda_redis::RedisStore;
+//!
+//! let store = RedisStore::connect("redis://127.0.0.1:6379").await?;
+//! # let _ = store;
+//! # Ok(()) }
+//! ```
+//!
+//! # How it works
+//!
+//! - Every operation that reads and writes runs as one Lua script on the
+//!   server, so it is atomic: compare-and-set, lease takeover, claiming
+//!   jobs. No lock is held between calls and no Redlock is used.
+//! - Time is the server's (`TIME`), so processes with skewed clocks agree
+//!   on expiry, run times and lease ownership. Expiry is checked by the
+//!   scripts against that time; Redis' own key expiry only frees memory a
+//!   minute later.
+//! - Keys start with the prefix (`rda:` by default). The keys of one
+//!   queue, of one lease, and all key-value entries share a hash tag each,
+//!   so the scripts work on Redis Cluster.
+//! - Leases are server-side records with a fence counter that never goes
+//!   back, also across releases and expiry.
+//!
+//! # Requirements and limits
+//!
+//! The scripts need Redis 6.2 or later, or Valkey.
+//!
+//! A lease is as safe as the server: after a failover to a replica that
+//! missed the last writes, two processes may briefly both believe they
+//! hold a lease. The fence protects the writes RDA makes; make your own
+//! effects safe to repeat.
+//!
+//! The account needs the commands the scripts use (`EVALSHA`, `EVAL`,
+//! `TIME` and the hash, sorted set, list and string commands on the
+//! prefix), so an ACL user can be limited to them and to `~rda:*`.
+
+mod kv;
+mod lease;
+
+use std::fmt;
+use std::sync::Arc;
+use std::time::Duration;
+
+use rda_base::time::{Clock, Wall};
+use rda_store::StoreError;
+use redis::Value;
+use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.
-use rda_base as _;
 #[cfg(feature = "broker")]
 use rda_gateway as _;
 #[cfg(feature = "ratelimit")]
 use rda_http as _;
 use rda_rt as _;
-use rda_store as _;
+
+/// How long after their logical expiry Redis drops expired records.
+const SLACK: Duration = Duration::from_secs(60);
+
+/// A connection to a Redis server that serves as the bot's store; see the
+/// [crate docs](crate). Cheap to clone: clones share the connection.
+#[derive(Clone)]
+pub struct RedisStore {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    connection: ConnectionManager,
+    prefix: Box<str>,
+    clock: Option<Arc<dyn Clock>>,
+}
+
+impl RedisStore {
+    /// Connects to the server at `url` (`redis://host:port/db`, with
+    /// `user:password@` when the server needs it) with the default
+    /// settings.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] (`Unavailable`) when the URL is invalid or the server
+    /// cannot be reached.
+    pub async fn connect(url: &str) -> Result<Self, StoreError> {
+        Self::builder(url).connect().await
+    }
+
+    /// A builder for a connection to `url`, to change the key prefix.
+    pub fn builder(url: &str) -> RedisStoreBuilder {
+        RedisStoreBuilder {
+            url: url.into(),
+            prefix: "rda:".into(),
+            clock: None,
+        }
+    }
+
+    /// The key prefix.
+    pub fn prefix(&self) -> &str {
+        &self.inner.prefix
+    }
+
+    fn connection(&self) -> ConnectionManager {
+        self.inner.connection.clone()
+    }
+
+    /// The `now` argument of a script: empty to use the server's time, or
+    /// the clock's time in milliseconds.
+    fn now_arg(&self) -> String {
+        self.inner
+            .clock
+            .as_ref()
+            .map(|clock| clock.wall().as_unix_millis().to_string())
+            .unwrap_or_default()
+    }
+
+    /// The store's current time.
+    async fn now(&self) -> Result<Wall, StoreError> {
+        if let Some(clock) = &self.inner.clock {
+            return Ok(clock.wall());
+        }
+        let (seconds, micros): (i64, i64) = redis::cmd("TIME")
+            .query_async(&mut self.connection())
+            .await
+            .map_err(unavailable)?;
+        Ok(Wall::from_unix_millis(seconds * 1000 + micros / 1000))
+    }
+}
+
+impl fmt::Debug for RedisStore {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RedisStore")
+            .field("prefix", &self.inner.prefix)
+            .field("server_time", &self.inner.clock.is_none())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Settings of a [`RedisStore`], from [`RedisStore::builder`].
+#[must_use = "a builder does nothing until `connect` is awaited"]
+pub struct RedisStoreBuilder {
+    url: String,
+    prefix: Box<str>,
+    clock: Option<Arc<dyn Clock>>,
+}
+
+impl RedisStoreBuilder {
+    /// The prefix of every key the store writes (default `rda:`). Bots or
+    /// environments that share a server use different prefixes; the
+    /// processes of one bot use the same.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `prefix` contains `{` or `}`: the store puts hash tags
+    /// after the prefix, and a brace in it would change which part of a key
+    /// Redis Cluster hashes.
+    pub fn prefix(mut self, prefix: &str) -> Self {
+        assert!(
+            !prefix.contains(['{', '}']),
+            "a Redis key prefix must not contain `{{` or `}}`; got `{prefix}`"
+        );
+        self.prefix = prefix.into();
+        self
+    }
+
+    /// Takes the store's time from `clock` instead of the server's `TIME`.
+    ///
+    /// For tests, which move a test clock to make entries expire and jobs
+    /// come due. Never use it in processes that share the store: their
+    /// clocks disagree, and expiry and lease ownership would too.
+    pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = Some(clock);
+        self
+    }
+
+    /// Connects. The connection reconnects by itself after a failure;
+    /// calls made while the server is unreachable fail with
+    /// `Unavailable`. A connection attempt gives up after 5 seconds (and is
+    /// tried up to 4 times), a call after 2 seconds without a reply.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] (`Unavailable`) when the URL is invalid or the server
+    /// cannot be reached.
+    pub async fn connect(self) -> Result<RedisStore, StoreError> {
+        let client = redis::Client::open(self.url.as_str()).map_err(unavailable)?;
+        let config = ConnectionManagerConfig::new()
+            .set_connection_timeout(Some(Duration::from_secs(5)))
+            .set_response_timeout(Some(Duration::from_secs(2)))
+            .set_number_of_retries(3)
+            .set_max_delay(Duration::from_secs(2));
+        let connection = client
+            .get_connection_manager_with_config(config)
+            .await
+            .map_err(unavailable)?;
+        Ok(RedisStore {
+            inner: Arc::new(Inner {
+                connection,
+                prefix: self.prefix,
+                clock: self.clock,
+            }),
+        })
+    }
+}
+
+impl fmt::Debug for RedisStoreBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The URL may hold a password.
+        f.debug_struct("RedisStoreBuilder")
+            .field("prefix", &self.prefix)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A Redis error as a store error.
+fn unavailable(error: redis::RedisError) -> StoreError {
+    StoreError::unavailable(format!("redis: {error}")).with_source(error)
+}
+
+/// A reply that does not have the expected form.
+fn corrupt(what: &str) -> StoreError {
+    StoreError::corrupt(format!("redis: unexpected reply to {what}"))
+}
+
+/// The milliseconds of a duration, for script arguments.
+fn millis(duration: Duration) -> i64 {
+    i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
+}
+
+/// Reads script replies.
+mod reply {
+    use super::{StoreError, Value, corrupt};
+
+    pub(crate) fn int(value: &Value, what: &str) -> Result<i64, StoreError> {
+        match value {
+            Value::Int(n) => Ok(*n),
+            Value::BulkString(bytes) => std::str::from_utf8(bytes)
+                .ok()
+                .and_then(|text| text.parse().ok())
+                .ok_or_else(|| corrupt(what)),
+            Value::SimpleString(text) => text.parse().map_err(|_| corrupt(what)),
+            _ => Err(corrupt(what)),
+        }
+    }
+
+    pub(crate) fn bytes(value: Value, what: &str) -> Result<Vec<u8>, StoreError> {
+        match value {
+            Value::BulkString(bytes) => Ok(bytes),
+            Value::SimpleString(text) => Ok(text.into_bytes()),
+            _ => Err(corrupt(what)),
+        }
+    }
+
+    pub(crate) fn text(value: Value, what: &str) -> Result<String, StoreError> {
+        String::from_utf8(bytes(value, what)?).map_err(|_| corrupt(what))
+    }
+
+    pub(crate) fn array(value: Value, what: &str) -> Result<Vec<Value>, StoreError> {
+        match value {
+            Value::Array(items) => Ok(items),
+            _ => Err(corrupt(what)),
+        }
+    }
+}
+
+/// The Lua function every script starts with: `now()` is the store time
+/// in milliseconds, from `ARGV[1]` when it is set, else the server's
+/// `TIME`.
+const NOW: &str = r"
+local function now()
+  if ARGV[1] ~= '' then return tonumber(ARGV[1]) end
+  local t = redis.call('TIME')
+  return tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+end
+";
+
+/// A script with the [`NOW`] function.
+fn script(body: &str) -> redis::Script {
+    redis::Script::new(&format!("{NOW}{body}"))
+}
