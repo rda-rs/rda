@@ -1,0 +1,135 @@
+# HTTP interactions and webhook events
+
+Discord can deliver two kinds of traffic to a public HTTPS URL instead of
+over the gateway:
+
+- **Interactions** (slash commands, buttons, modals, autocomplete), when an
+  *Interactions Endpoint URL* is set on the app's *General Information*
+  page. Once it is set, interactions **no longer arrive over the
+  gateway**: run either a gateway bot or an HTTP bot for them, not both.
+- **Webhook events** (app authorized or deauthorized, entitlements
+  created, updated or deleted, lobby and game messages), when a *Webhook
+  Events URL* is set on the app's **Webhooks** page and events are
+  enabled there.
+
+RDA serves both with a small built-in HTTP/1.1 server. Put it behind your
+HTTPS reverse proxy or load balancer; Discord only calls `https://` URLs.
+
+## Interactions over HTTP
+
+Enable the `http-mode` feature:
+
+```toml
+[dependencies]
+rda = { version = "0.1", features = ["http-mode"] }
+```
+
+The commands, components and modals are the same ones a gateway bot uses:
+
+```rust
+use rda::http_mode::HttpBot;
+use rda::prelude::*;
+
+/// Answers with pong
+#[command]
+async fn ping(ctx: Ctx) -> Result {
+    ctx.reply("pong").await?;
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> Result {
+    let key = std::env::var("DISCORD_PUBLIC_KEY")?.parse()?;
+    HttpBot::builder(key)
+        .commands(ping)
+        .path("/interactions")
+        .build()?
+        .serve(Token::from_env()?, ([0, 0, 0, 0], 8080), async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await
+}
+```
+
+`DISCORD_PUBLIC_KEY` is the *Public Key* shown on the app's *General
+Information* page. Start the server, then save
+`https://your.domain/interactions` as the Interactions Endpoint URL:
+Discord sends a `PING` to check it, and RDA answers it.
+
+What RDA does with every request:
+
+1. Only `POST` to the configured path is accepted. The body needs a
+   `Content-Length` and may be at most 1 MiB; the head must arrive within
+   5 seconds and the body within 10.
+2. The signature (`X-Signature-Ed25519` over `X-Signature-Timestamp` and
+   the raw body) is checked with the public key, and the timestamp must
+   be within 15 seconds of your clock. Anything else gets `401` without
+   the body being parsed. Discord sends deliberately broken signatures to
+   check this. Keep the host's clock synchronised (NTP).
+3. The interaction goes through the same router as on the gateway:
+   middleware, checks, cooldowns, error handlers.
+
+### Responding
+
+Over HTTP the first answer to an interaction is the HTTP response itself.
+RDA handles this for you: the first `ctx.reply`, `ctx.defer`, update or
+modal becomes the response body, and every later answer goes to Discord's
+REST API with the interaction token. `serve` takes the bot token for
+that (`Token::from_env()` reads `RDA_TOKEN`). Your handler code does not change.
+
+Slow handlers are deferred automatically after 2.5 seconds, as on the
+gateway: the "thinking..." response is sent, and your later `reply` fills
+it in. If you turned the automatic defer off, RDA still defers at 2.8
+seconds, because Discord drops interactions not answered within three.
+Two things to keep in mind:
+
+- A modal can only be the first answer, so open it right away.
+- Discord returns no message for the HTTP response, so the first
+  `ctx.reply` returns `None` instead of the message.
+
+### What is not available
+
+There is no gateway connection in HTTP mode, so there is no cache, no
+gateway events and no inline waiting (`ctx.modal()`, `wait_for`,
+`collect`): use routed `#[component]` and `#[modal]` handlers. Commands are
+not synced at start-up; register `bot.commands()` with Discord from a
+deploy step. A replayed request is refused only within one process.
+
+## Webhook events
+
+Enable the `webhook-events` feature and register handlers for the events
+you want. A handler takes a typed event (`ApplicationAuthorized`,
+`ApplicationDeauthorized`, `EntitlementCreate`, `EntitlementUpdate`,
+`EntitlementDelete`) or `WebhookEvent` for every event, including types
+without a typed form:
+
+```rust
+use rda::webhook_events::{ApplicationDeauthorized, EntitlementCreate, WebhookEvents};
+
+let events = WebhookEvents::new(key)
+    .path("/events")
+    .on(|event: EntitlementCreate| async move {
+        tracing::info!(sku = event.entitlement.sku_id.get(), "granted");
+        Ok(())
+    })
+    .on(|event: ApplicationDeauthorized| async move {
+        // Delete what you store about event.user.id.
+        Ok(())
+    });
+
+// On its own port...
+events.serve(([0, 0, 0, 0], 8081), shutdown).await?;
+// ...or next to interactions (with `http-mode`):
+// HttpBot::builder(key).commands(ping).webhook_events(events)
+```
+
+Requests are verified like interactions. RDA answers `204` at once and runs
+your handlers in the background, so a slow handler never makes Discord
+think delivery failed. Discord retries events it thinks were not
+delivered for up to 10 minutes; RDA recognizes such repeats for 15 minutes
+and skips them. This memory is per process, and a handler that is still
+running when the process stops does not finish, so write handlers that
+can safely run twice.
+
+`APPLICATION_DEAUTHORIZED` is the place to delete a user's data when they
+remove your app.

@@ -159,9 +159,11 @@ these limits:
   your own database.
 - **One process.** All shards run in one process; splitting shards across
   processes or machines is not supported yet.
-- **Gateway only.** Interactions arrive over the gateway connection; an
-  HTTP interactions endpoint (receiving interactions as webhooks) is not
-  available yet.
+- **Interactions over HTTP are basic.** The `http-mode` feature receives
+  interactions on an Interactions Endpoint URL (see
+  [HTTP interactions and webhook events](http-interactions.md)), but
+  replay protection is per process and there is no serverless adapter
+  yet.
 - **No voice**, no scheduled or durable background jobs, and no
   storage backends besides memory.
 

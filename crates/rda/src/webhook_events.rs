@@ -51,6 +51,11 @@
 //! running when the process stops is lost, and the duplicate check lives in
 //! this process only: with several replicas, or after a restart, an event
 //! can reach a handler twice. Make handlers idempotent.
+//!
+//! With the `http-mode` feature, [`HttpBotBuilder::webhook_events`] serves
+//! webhook events next to interactions on one port.
+//!
+//! [`HttpBotBuilder::webhook_events`]: crate::http_mode::HttpBotBuilder::webhook_events
 
 use std::collections::HashMap;
 use std::fmt;
@@ -176,7 +181,7 @@ impl WebhookEvent {
     }
 
     /// The data, or `null` when there is none.
-    fn data(&self) -> RawValue {
+    fn data_or_null(&self) -> RawValue {
         self.data.clone().unwrap_or_default()
     }
 
@@ -316,7 +321,7 @@ macro_rules! entitlement_events {
             fn from_webhook_event(event: &WebhookEvent) -> Option<Result<Self>> {
                 (event.kind == $kind).then(|| {
                     Ok(Self {
-                        entitlement: event.shaped(None, event.data().into_typed())?,
+                        entitlement: event.shaped(None, event.data_or_null().into_typed())?,
                         timestamp: event.timestamp.clone(),
                     })
                 })
@@ -497,6 +502,12 @@ impl WebhookEvents {
         self.clock
             .clone()
             .unwrap_or_else(|| Arc::new(RealClock::new()))
+    }
+
+    /// The path set with [`path`](Self::path).
+    #[cfg_attr(not(feature = "http-mode"), allow(dead_code))]
+    pub(crate) fn configured_path(&self) -> &str {
+        &self.path
     }
 
     /// The endpoint that answers webhook event requests; handlers run in

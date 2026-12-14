@@ -164,6 +164,12 @@ pub struct BuildError {
 }
 
 impl BuildError {
+    /// An error listing `problems`.
+    #[cfg_attr(not(feature = "http-mode"), allow(dead_code))]
+    pub(crate) fn new(problems: Vec<String>) -> Self {
+        Self { problems }
+    }
+
     /// The problems, one sentence each.
     pub fn problems(&self) -> &[String] {
         &self.problems
@@ -790,7 +796,7 @@ impl ClientBuilder {
     }
 }
 
-fn check_commands(specs: &[CommandSpec], problems: &mut Vec<String>) {
+pub(crate) fn check_commands(specs: &[CommandSpec], problems: &mut Vec<String>) {
     let mut seen: HashMap<(usize, &str), usize> = HashMap::new();
     let mut counts = [0usize; 3];
     let mut entry_points = 0usize;
@@ -843,7 +849,7 @@ fn check_commands(specs: &[CommandSpec], problems: &mut Vec<String>) {
     }
 }
 
-fn check_prefixes(what: &str, prefixes: &[&'static str], problems: &mut Vec<String>) {
+pub(crate) fn check_prefixes(what: &str, prefixes: &[&'static str], problems: &mut Vec<String>) {
     for (index, first) in prefixes.iter().enumerate() {
         for second in &prefixes[index + 1..] {
             if first.starts_with(second) || second.starts_with(first) {

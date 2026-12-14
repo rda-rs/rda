@@ -23,6 +23,9 @@ compress-zstd = ["rda-gateway?/compress-zstd"]
 i18n = ["dep:fluent-bundle"]
 # One-call log setup: `rda::telemetry::init()` (RUST_LOG, text or JSON lines).
 telemetry = ["dep:tracing-subscriber"]
+# Receive interactions over HTTP (`rda::http_mode`): an Interactions
+# Endpoint URL server with signature checks, routed like gateway ones.
+http-mode = ["gateway", "rda-rt/crypto"]
 # Discord's webhook events (`rda::webhook_events`), received over HTTP.
 webhook-events = ["dep:tokio", "rda-rt/crypto"]
 test-util = ["rda-rt/test-util", "tokio/rt", "tokio/time", "tokio/test-util"]

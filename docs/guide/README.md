@@ -24,6 +24,9 @@ can run.
 6. [OAuth2 and linked roles](oauth2.md): act on a user's behalf with the
    authorization code grant and PKCE, keep tokens fresh, and set up
    linked roles.
+7. [HTTP interactions and webhook events](http-interactions.md): receive
+   interactions on an Interactions Endpoint URL instead of the gateway,
+   and Discord's webhook events.
 
 Reference:
 

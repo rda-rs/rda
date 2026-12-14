@@ -30,6 +30,8 @@ pub mod ext;
 pub mod health;
 #[cfg(feature = "cache")]
 pub mod helpers;
+#[cfg(all(feature = "http-mode", not(target_arch = "wasm32")))]
+pub mod http_mode;
 #[cfg(feature = "i18n")]
 pub mod i18n;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
@@ -40,7 +42,10 @@ pub mod members;
 pub mod middleware;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod plugin;
-#[cfg(all(feature = "webhook-events", not(target_arch = "wasm32")))]
+#[cfg(all(
+    any(feature = "http-mode", feature = "webhook-events"),
+    not(target_arch = "wasm32")
+))]
 mod server;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod skew;

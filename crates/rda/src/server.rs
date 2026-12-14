@@ -1,5 +1,6 @@
-//! A small HTTP/1.1 server for the signed `POST` requests Discord sends,
-//! such as webhook events ([`webhook_events`](crate::webhook_events)).
+//! A small HTTP/1.1 server for the signed `POST` requests Discord sends:
+//! interactions ([`http_mode`](crate::http_mode)) and webhook events
+//! ([`webhook_events`](crate::webhook_events)).
 //!
 //! It serves only what those endpoints need and refuses everything else
 //! early, before a body is read:
@@ -61,6 +62,9 @@ pub(crate) struct Request {
     pub(crate) headers: Vec<(String, String)>,
     /// The raw body.
     pub(crate) body: Vec<u8>,
+    /// When its first byte arrived.
+    #[cfg_attr(not(feature = "http-mode"), allow(dead_code))]
+    pub(crate) received_at: Mono,
 }
 
 impl Request {
@@ -103,6 +107,21 @@ impl Response {
             status,
             content_type: Some("text/plain; charset=utf-8"),
             body: format!("{text}\n").into_bytes(),
+            headers: "",
+        }
+    }
+
+    /// A response with `body` of type `content_type`.
+    #[cfg_attr(not(feature = "http-mode"), allow(dead_code))]
+    pub(crate) fn with_body(
+        status: &'static str,
+        content_type: &'static str,
+        body: Vec<u8>,
+    ) -> Self {
+        Self {
+            status,
+            content_type: Some(content_type),
+            body,
             headers: "",
         }
     }
@@ -267,6 +286,7 @@ impl Connection {
         clock: &dyn Clock,
     ) -> Result<(Request, Arc<dyn Endpoint>, bool), ReadError> {
         let head_deadline = clock.mono().saturating_add(HEADER_TIMEOUT);
+        let mut received_at = (!self.buffer.is_empty()).then(|| clock.mono());
         let head_end = loop {
             if let Some(end) = head_end(&self.buffer) {
                 break end;
@@ -278,7 +298,9 @@ impl Connection {
                 )));
             }
             self.fill(head_deadline, clock).await?;
+            received_at.get_or_insert_with(|| clock.mono());
         };
+        let received_at = received_at.unwrap_or_else(|| clock.mono());
         let head = parse_head(&self.buffer[..head_end]).map_err(ReadError::Refused)?;
         let Some(endpoint) = routes
             .iter()
@@ -310,6 +332,7 @@ impl Connection {
         let request = Request {
             headers: head.headers,
             body,
+            received_at,
         };
         Ok((request, endpoint, head.keep_alive))
     }
@@ -569,9 +592,9 @@ mod tests {
             "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nCache-Control: no-store\r\n\
              Connection: keep-alive\r\n\r\n"
         );
-        let body = Response::text("400 Bad Request", "bad").encode(false);
+        let body = Response::with_body("200 OK", "application/json", b"{}".to_vec()).encode(false);
         let text = String::from_utf8(body).unwrap();
-        assert!(text.starts_with("HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain"));
-        assert!(text.ends_with("Connection: close\r\n\r\nbad\n"), "{text}");
+        assert!(text.starts_with("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"));
+        assert!(text.ends_with("Connection: close\r\n\r\n{}"), "{text}");
     }
 }

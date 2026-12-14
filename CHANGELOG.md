@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Feature `http-mode`: `rda::http_mode::HttpBot` receives interactions on
+  an Interactions Endpoint URL and routes them through the same `Router`
+  and interaction worker as the gateway client. Requests are verified
+  before parsing, `PING`s get a `PONG`, replays are refused, and the
+  first answer (reply, defer, update, modal, with files as multipart) is
+  the HTTP response body while later ones go over REST. Slow handlers
+  are deferred in the body before Discord's three seconds.
+  `HttpBotBuilder::webhook_events` serves webhook events on the same
+  port. `InteractionResponse::to_body` encodes a callback as an HTTP
+  body.
+
 - Feature `webhook-events`: typed webhook events in
   `rda::webhook_events` (`ApplicationAuthorized`,
   `ApplicationDeauthorized`, `EntitlementCreate`/`Update`/`Delete`), read

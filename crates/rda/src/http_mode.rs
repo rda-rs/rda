@@ -1,0 +1,562 @@
+//! Receiving interactions over HTTP: an *Interactions Endpoint URL* server
+//! that runs the same commands, components and modals as a gateway
+//! [`Client`](crate::client::Client).
+//!
+//! When an Interactions Endpoint URL is set on the app's *General
+//! Information* page in the Developer Portal, Discord sends every
+//! interaction to that URL as a signed `POST` request **instead of** over
+//! the gateway. [`HttpBot`] serves that URL:
+//!
+//! ```no_run
+//! use rda::http_mode::HttpBot;
+//! use rda::prelude::*;
+//! use rda_rt::crypto::PublicKey;
+//!
+//! /// Answers with pong
+//! #[command]
+//! async fn ping(ctx: Ctx) -> Result {
+//!     ctx.reply("pong").await?;
+//!     Ok(())
+//! }
+//!
+//! # async fn run() -> Result {
+//! let key: PublicKey = std::env::var("DISCORD_PUBLIC_KEY")?.parse()?;
+//! HttpBot::builder(key)
+//!     .commands(ping)
+//!     .path("/interactions")
+//!     .build()?
+//!     .serve(Token::from_env()?, ([0, 0, 0, 0], 8080), async {
+//!         let _ = tokio::signal::ctrl_c().await;
+//!     })
+//!     .await
+//! # }
+//! ```
+//!
+//! # What happens to a request
+//!
+//! 1. Only `POST` to the configured path is served, with the limits of the
+//!    built-in server: a 1 MiB body with a `Content-Length`, 5 seconds for
+//!    the head and 10 for the body, a bounded number of connections.
+//! 2. The Ed25519 signature over `X-Signature-Timestamp` and the raw body
+//!    is checked with the app's public key, and the timestamp must be
+//!    within 15 seconds of the local clock. Any failure is answered `401`
+//!    without parsing the body: Discord checks this with deliberately
+//!    invalid signatures.
+//! 3. A body that is not JSON gets `400`. A `PING` (type 1, sent when the
+//!    URL is saved in the Developer Portal) gets a `PONG`.
+//! 4. An interaction ID seen in the last 30 seconds (a replay inside the
+//!    signature window) gets an empty `200` and runs nothing. This check
+//!    lives in this process only.
+//! 5. Everything else goes to the same [`Router`] and interaction worker a
+//!    gateway client uses: middleware, checks, cooldowns, error handlers
+//!    and the automatic defer all work unchanged.
+//!
+//! # The initial response is the HTTP response
+//!
+//! Over HTTP, the first answer to an interaction is the body of the HTTP
+//! response to Discord's request, not a REST callback. The handler's first
+//! [`reply`](crate::interaction::Responder::reply),
+//! [`defer`](crate::interaction::Responder::defer),
+//! [`update`](crate::interaction::Responder::update) or
+//! [modal](crate::interaction::Responder::modal) becomes that body (with
+//! files, a `multipart/form-data` body); every later answer goes over REST
+//! with the interaction token through the bot's REST client, exactly as in
+//! a gateway bot.
+//!
+//! A slow handler is deferred as usual: unless the command turned it off,
+//! the automatic defer is sent 2.5 seconds after the request arrived, as
+//! the HTTP body, and the handler carries on and answers with followups.
+//! If nothing was sent after 2.8 seconds (the automatic defer is off), the
+//! server defers itself in the way the interaction's kind calls for, so
+//! Discord always gets an answer within its three seconds. An autocomplete
+//! request cannot be deferred: without choices by then it gets an empty
+//! list. A modal can only be the first answer, so it must be opened within
+//! that time.
+//!
+//! Because the response is the HTTP body, Discord returns no message for
+//! it: the first `reply` returns `Ok(None)`.
+//!
+//! # Limits
+//!
+//! There is no gateway: no cache, no gateway events and no collectors.
+//! Waiting for a click or a modal ([`collect`](crate::interaction::collect),
+//! [`Ctx::modal`](crate::interaction::ctx::Ctx::modal)) fails; use routed
+//! components and modals instead. Commands are not synced at startup:
+//! register [`HttpBot::commands`] with Discord yourself, for example from a
+//! deploy step.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use rda_base::rt::BoxFuture;
+use rda_base::time::{Clock, Mono};
+use rda_http::client::Http;
+use rda_model::command::CommandSpec;
+use rda_model::id::InteractionId;
+use rda_model::json::FromJson;
+use rda_model::raw::RawValue;
+use rda_model::secret::Token;
+use rda_rt::crypto::{PublicKey, RequestVerifier, SIGNATURE_HEADER, TIMESTAMP_HEADER};
+use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
+
+use crate::client::{BuildError, IntoCommands, IntoComponents, check_commands, check_prefixes};
+use crate::error::{Error, Result};
+use crate::interaction::router::{ErrorHandler, Router};
+use crate::interaction::{
+    InitialResponse, InteractionCore, InteractionWorker, Responder, WorkerConfig,
+};
+use crate::server::{Endpoint, Request, Response, Routes};
+use rda_model::interaction::InteractionType;
+
+/// How long after a request arrived its HTTP response may wait for the
+/// handler's first answer; after it, the server defers. A little less
+/// than Discord's three seconds, which also cover the way back.
+pub const RESPONSE_BUDGET: Duration = Duration::from_millis(2800);
+
+/// How long an interaction ID is remembered to refuse a replay of its
+/// request: twice the signature window, so a replay inside the window is
+/// always caught.
+const REPLAY_WINDOW: Duration = Duration::from_secs(30);
+
+/// The default path interactions are served on.
+pub const DEFAULT_PATH: &str = "/interactions";
+
+/// Builds an [`HttpBot`]; start with [`HttpBot::builder`].
+#[must_use]
+pub struct HttpBotBuilder {
+    key: PublicKey,
+    clock: Arc<dyn Clock>,
+    router: Router,
+    path: String,
+    window: Option<Duration>,
+    components: Vec<&'static str>,
+    modals: Vec<&'static str>,
+    config: WorkerConfig,
+    #[cfg(feature = "webhook-events")]
+    webhook_events: Option<crate::webhook_events::WebhookEvents>,
+}
+
+impl fmt::Debug for HttpBotBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpBotBuilder")
+            .field("path", &self.path)
+            .field("router", &self.router)
+            .finish_non_exhaustive()
+    }
+}
+
+impl HttpBotBuilder {
+    /// Registers commands: one `#[command]` / `#[group]` or a tuple of
+    /// them, exactly as for [`ClientBuilder::commands`](crate::client::ClientBuilder::commands).
+    pub fn commands(mut self, commands: impl IntoCommands) -> Self {
+        self.router = commands.register_into(self.router);
+        self
+    }
+
+    /// Registers component handlers (`#[component]`), one or a tuple.
+    pub fn components(mut self, components: impl IntoComponents) -> Self {
+        for component in components.into_components() {
+            self.components.push(component.prefix());
+            self.router = self.router.register_component(component);
+        }
+        self
+    }
+
+    /// Registers modal handlers (`#[modal]`), one or a tuple.
+    pub fn modals(mut self, modals: impl IntoComponents) -> Self {
+        for modal in modals.into_components() {
+            self.modals.push(modal.prefix());
+            self.router = self.router.register_modal(modal);
+        }
+        self
+    }
+
+    /// Provides a shared value to every handler, for a `State<T>`
+    /// parameter; see [`Router::state`].
+    pub fn state<T: Send + Sync + 'static>(mut self, value: T) -> Self {
+        self.router = self.router.state(value);
+        self
+    }
+
+    /// Sets the global error handler; see [`Router::on_error`].
+    pub fn on_error(mut self, handler: impl ErrorHandler) -> Self {
+        self.router = self.router.on_error(handler);
+        self
+    }
+
+    /// Changes the router directly, for what the builder has no method
+    /// for: middleware, scopes, plain route handlers.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::http_mode::HttpBot;
+    /// use rda::interaction::Interaction;
+    ///
+    /// # fn setup(key: rda_rt::crypto::PublicKey) {
+    /// let bot = HttpBot::builder(key).router(|router| {
+    ///     router.command("hello", |interaction: Interaction| async move {
+    ///         interaction.responder.reply("Hello!".into()).await?;
+    ///         Ok(())
+    ///     })
+    /// });
+    /// # }
+    /// ```
+    pub fn router(mut self, change: impl FnOnce(Router) -> Router) -> Self {
+        let router = std::mem::replace(&mut self.router, Router::new(Arc::clone(&self.clock)));
+        self.router = change(router);
+        self
+    }
+
+    /// Sets the path interactions are served on: the path of the
+    /// Interactions Endpoint URL. Default [`DEFAULT_PATH`]. Requests to
+    /// other paths get `404`.
+    pub fn path(mut self, path: impl Into<String>) -> Self {
+        self.path = path.into();
+        self
+    }
+
+    /// Sets how far the signed timestamp may be from the local clock, in
+    /// either direction. Default 15 seconds.
+    pub fn timestamp_window(mut self, window: Duration) -> Self {
+        self.window = Some(window);
+        self
+    }
+
+    /// Whether interactions without an answer are deferred 2.5 seconds
+    /// after they arrived. Default on; a command's own `defer` setting
+    /// overrides it. With it off, the server still defers at
+    /// [`RESPONSE_BUDGET`] so Discord gets an answer in time.
+    pub fn auto_defer(mut self, on: bool) -> Self {
+        self.config.auto_defer = on;
+        self
+    }
+
+    /// How long a handler may run. Default 14 minutes, a little less than
+    /// the interaction token's fifteen.
+    pub fn handler_timeout(mut self, timeout: Duration) -> Self {
+        self.config.timeout = timeout;
+        self
+    }
+
+    /// Times requests, deadlines and the signature window by `clock`
+    /// instead of the system clock; for tests.
+    pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.router = self.router.with_clock(Arc::clone(&clock));
+        self.clock = clock;
+        self
+    }
+
+    /// Serves Discord's webhook events on the same port, at the path set
+    /// with [`WebhookEvents::path`](crate::webhook_events::WebhookEvents::path).
+    #[cfg(feature = "webhook-events")]
+    pub fn webhook_events(mut self, events: crate::webhook_events::WebhookEvents) -> Self {
+        self.webhook_events = Some(events);
+        self
+    }
+
+    /// Checks the setup and builds the bot.
+    ///
+    /// # Errors
+    ///
+    /// A [`BuildError`] listing every problem: a command definition Discord
+    /// would reject, two commands of the same kind with the same name, more
+    /// commands than Discord allows, overlapping component or modal
+    /// templates, a path that does not start with `/`, or webhook events on
+    /// the interactions path.
+    pub fn build(self) -> std::result::Result<HttpBot, BuildError> {
+        let mut problems = Vec::new();
+        check_commands(self.router.specs(), &mut problems);
+        check_prefixes("component", &self.components, &mut problems);
+        check_prefixes("modal", &self.modals, &mut problems);
+        if !self.path.starts_with('/') {
+            problems.push(format!(
+                "the interactions path `{}` must start with `/`",
+                self.path
+            ));
+        }
+        #[cfg(feature = "webhook-events")]
+        if let Some(events) = &self.webhook_events
+            && events.configured_path() == self.path
+        {
+            problems.push(format!(
+                "webhook events and interactions are both served on `{}`; give the webhook \
+                 events another path with `WebhookEvents::path`",
+                self.path
+            ));
+        }
+        if !problems.is_empty() {
+            return Err(BuildError::new(problems));
+        }
+        Ok(HttpBot {
+            specs: self.router.specs().to_vec(),
+            key: self.key,
+            clock: self.clock,
+            router: Arc::new(self.router),
+            path: self.path,
+            window: self.window,
+            config: self.config,
+            #[cfg(feature = "webhook-events")]
+            webhook_events: self.webhook_events,
+        })
+    }
+}
+
+/// A server for interactions received over HTTP. See the
+/// [module docs](self).
+pub struct HttpBot {
+    key: PublicKey,
+    clock: Arc<dyn Clock>,
+    router: Arc<Router>,
+    specs: Vec<CommandSpec>,
+    path: String,
+    window: Option<Duration>,
+    config: WorkerConfig,
+    #[cfg(feature = "webhook-events")]
+    webhook_events: Option<crate::webhook_events::WebhookEvents>,
+}
+
+impl fmt::Debug for HttpBot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpBot")
+            .field("path", &self.path)
+            .field("commands", &self.specs.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl HttpBot {
+    /// A builder for a bot whose requests are signed with `key`, the app's
+    /// public key from the Developer Portal's *General Information* page.
+    pub fn builder(key: PublicKey) -> HttpBotBuilder {
+        let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+        HttpBotBuilder {
+            key,
+            router: Router::new(Arc::clone(&clock)),
+            clock,
+            path: DEFAULT_PATH.to_owned(),
+            window: None,
+            components: Vec::new(),
+            modals: Vec::new(),
+            config: WorkerConfig::default(),
+            #[cfg(feature = "webhook-events")]
+            webhook_events: None,
+        }
+    }
+
+    /// The definitions of the registered commands, to register them with
+    /// Discord (HTTP mode does not sync commands at startup).
+    pub fn commands(&self) -> &[CommandSpec] {
+        &self.specs
+    }
+
+    /// Serves interactions on `address` until `shutdown` resolves, then
+    /// waits up to ten seconds for running handlers. Every answer after
+    /// the first one is sent with a REST client built for `token`, the
+    /// app's bot token.
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when `address` cannot be bound or the REST
+    /// client cannot be built.
+    pub async fn serve(
+        self,
+        token: Token,
+        address: impl Into<SocketAddr>,
+        shutdown: impl Future<Output = ()>,
+    ) -> Result {
+        let address = address.into();
+        let listener = std::net::TcpListener::bind(address).map_err(|error| {
+            Error::internal(format!(
+                "the interactions server could not listen on {address}: {error}; choose a \
+                 free port or another address"
+            ))
+        })?;
+        let runtime = TokioRuntime::new(TaskTracker::new());
+        let (http, _limiter) = Http::builder(token)
+            .build(&runtime, Arc::clone(&self.clock))
+            .map_err(|error| Error::from(error).context("building the HTTP client"))?;
+        self.serve_listener(http, listener, shutdown).await
+    }
+
+    /// [`serve`](Self::serve) on a listener bound already (for example to
+    /// port 0, to let the system choose one), with a REST client you
+    /// built: for a REST proxy, a custom transport or other
+    /// [`HttpBuilder`](rda_http::client::HttpBuilder) settings. `http`
+    /// sends every answer after the first one; its rate limiter task keeps
+    /// running on your runtime until every clone of it is dropped.
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when the listener cannot be used.
+    pub async fn serve_listener(
+        self,
+        http: Http,
+        listener: std::net::TcpListener,
+        shutdown: impl Future<Output = ()>,
+    ) -> Result {
+        let tracker = TaskTracker::new();
+        let mut verifier = RequestVerifier::new(self.key, Arc::clone(&self.clock));
+        if let Some(window) = self.window {
+            verifier = verifier.timestamp_window(window);
+        }
+        let worker = InteractionWorker::new(
+            http,
+            self.router,
+            Arc::clone(&self.clock),
+            tracker.clone(),
+            self.config,
+        );
+        let endpoint = Arc::new(Interactions {
+            verifier,
+            worker,
+            clock: Arc::clone(&self.clock),
+            seen: Mutex::new(HashMap::new()),
+        });
+        #[cfg_attr(not(feature = "webhook-events"), allow(unused_mut))]
+        let mut routes: Routes = vec![(self.path, endpoint)];
+        #[cfg(feature = "webhook-events")]
+        if let Some(events) = self.webhook_events {
+            let path = events.configured_path().to_owned();
+            routes.push((
+                path,
+                events
+                    .clock(Arc::clone(&self.clock))
+                    .into_endpoint(tracker.clone()),
+            ));
+        }
+        crate::server::serve_until(listener, routes, self.clock, tracker, shutdown)
+            .await
+            .map_err(|error| Error::internal(format!("serving interactions failed: {error}")))
+    }
+}
+
+/// The endpoint that receives interactions.
+struct Interactions {
+    verifier: RequestVerifier,
+    worker: InteractionWorker,
+    clock: Arc<dyn Clock>,
+    /// Interaction IDs of the last [`REPLAY_WINDOW`], with their expiry.
+    seen: Mutex<HashMap<InteractionId, Mono>>,
+}
+
+// discord: developers/interactions/receiving-and-responding.mdx,
+// "Interaction Callback Type": PONG (1) and AUTOCOMPLETE_RESULT (8).
+const PONG: &[u8] = br#"{"type":1}"#;
+const NO_CHOICES: &[u8] = br#"{"type":8,"data":{"choices":[]}}"#;
+
+impl Interactions {
+    /// Whether `id` was not seen within the replay window; records it.
+    fn first_time(&self, id: InteractionId, now: Mono) -> bool {
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        if seen.len() >= 1024 && seen.len().is_power_of_two() {
+            seen.retain(|_, expiry| *expiry > now);
+        }
+        match seen.get(&id) {
+            Some(expiry) if *expiry > now => false,
+            _ => {
+                seen.insert(id, now.saturating_add(REPLAY_WINDOW));
+                true
+            }
+        }
+    }
+
+    fn receive(&self, request: Request) -> BoxFuture<'static, Response> {
+        let ready =
+            |response| -> BoxFuture<'static, Response> { Box::pin(std::future::ready(response)) };
+        let signature = request.header(SIGNATURE_HEADER).unwrap_or_default();
+        let timestamp = request.header(TIMESTAMP_HEADER).unwrap_or_default();
+        if let Err(error) = self.verifier.verify(signature, timestamp, &request.body) {
+            tracing::debug!(%error, "refused an interaction request");
+            return ready(Response::text(
+                "401 Unauthorized",
+                "invalid request signature",
+            ));
+        }
+        let Ok(payload) = RawValue::from_json(&mut request.body.clone()) else {
+            return ready(Response::text("400 Bad Request", "the body is not JSON"));
+        };
+        // discord: developers/interactions/overview.mdx, "Acknowledging
+        // PING requests": type 1 is answered with a PONG of type 1.
+        if payload.get("type").and_then(RawValue::as_i64) == Some(1) {
+            return ready(Response::with_body(
+                "200 OK",
+                "application/json",
+                PONG.to_vec(),
+            ));
+        }
+        let core = InteractionCore::parse(&payload).map(|(core, _)| core);
+        if let Some(core) = &core
+            && !self.first_time(core.id, self.clock.mono())
+        {
+            tracing::debug!(
+                interaction = core.id.get(),
+                "ignored a replayed interaction"
+            );
+            return ready(Response::empty("200 OK"));
+        }
+        let autocomplete =
+            core.is_some_and(|core| core.kind == InteractionType::ApplicationCommandAutocomplete);
+        let Some((responder, receiver)) = self.worker.accept_http(payload, request.received_at)
+        else {
+            return ready(Response::text(
+                "400 Bad Request",
+                "not an interaction RDA handles",
+            ));
+        };
+        let clock = Arc::clone(&self.clock);
+        let deadline = request.received_at.saturating_add(RESPONSE_BUDGET);
+        Box::pin(initial_response(
+            responder,
+            receiver,
+            clock,
+            deadline,
+            autocomplete,
+        ))
+    }
+}
+
+/// Waits for the handler's first answer until `deadline`, then defers;
+/// the HTTP response carrying whichever came first.
+async fn initial_response(
+    responder: Responder,
+    mut receiver: tokio::sync::oneshot::Receiver<InitialResponse>,
+    clock: Arc<dyn Clock>,
+    deadline: Mono,
+    autocomplete: bool,
+) -> Response {
+    let first = tokio::select! {
+        initial = &mut receiver => initial.ok(),
+        () = clock.sleep_until(deadline) => None,
+    };
+    let initial = match first {
+        Some(initial) => Some(initial),
+        None if !receiver.is_terminated() => {
+            // Defers through the responder, so its state knows; a no-op if
+            // an answer is being sent right now.
+            let ephemeral = responder.is_ephemeral_by_default();
+            let _ = responder.auto_defer(ephemeral).await;
+            receiver.try_recv().ok()
+        }
+        None => None,
+    };
+    let Some(initial) = initial else {
+        if autocomplete {
+            return Response::with_body("200 OK", "application/json", NO_CHOICES.to_vec());
+        }
+        return Response::text("503 Service Unavailable", "no answer");
+    };
+    match initial.body.to_body(&initial.files) {
+        Some(body) => Response::with_body("200 OK", body.content_type, body.bytes.to_vec()),
+        None => Response::text("500 Internal Server Error", "the answer cannot be encoded"),
+    }
+}
+
+impl Endpoint for Interactions {
+    fn handle(&self, request: Request) -> BoxFuture<'static, Response> {
+        self.receive(request)
+    }
+}
