@@ -6,7 +6,10 @@
 //!
 //! [`Config::load`] merges the layers (later ones win) and refuses
 //! configuration that is wrong or ambiguous, such as an unknown `RDA_*`
-//! variable; see [`Config`] for the settings. The `rda.toml` layer and sections need
+//! variable; see [`Config`] for the settings. A client given one with
+//! [`ClientBuilder::config`](crate::client::ClientBuilder::config) re-reads
+//! it on [`Reload`](crate::event::Reload) and hands the bot's changed
+//! sections to a [`ConfigWatch`]. The `rda.toml` layer and sections need
 //! the `config-file` feature.
 //!
 //! ```toml
@@ -75,8 +78,13 @@ use crate::error::{Error, Result};
 
 #[cfg(feature = "config-file")]
 mod file;
+mod live;
 mod load;
 
+pub use self::live::ConfigWatch;
+pub(crate) use self::live::LiveConfig;
+#[cfg(feature = "config-file")]
+pub use self::live::SectionWatch;
 pub use self::load::{Config, ConfigError, ConfigLoader, DEFAULT_FILE, ShardRange};
 use crate::interaction::ctx::{Ctx, Extract};
 use crate::store::Store;

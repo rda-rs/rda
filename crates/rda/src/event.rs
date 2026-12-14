@@ -166,10 +166,15 @@ impl Event for Shutdown {
 /// [`Client::run`](crate::client::Client::run) on Unix, or
 /// [`Client::reload`](crate::client::Client::reload) on any platform.
 ///
-/// RDA itself changes nothing on a reload; re-read your configuration
-/// files in a handler. The token and the shards cannot change while the
-/// client runs. Reloads that come while handlers of an earlier one still
-/// run are not merged: each runs its handlers.
+/// A client given a [`Config`](crate::config::Config) with
+/// [`ClientBuilder::config`](crate::client::ClientBuilder::config) reads it
+/// again first, so the handlers see the new one through
+/// [`ConfigWatch`](crate::config::ConfigWatch) (`State<ConfigWatch>`) or
+/// [`Client::config`](crate::client::Client::config). Otherwise RDA
+/// changes nothing; re-read your own configuration in a handler. The
+/// token and the shards cannot change while the client runs. Reloads that
+/// come while handlers of an earlier one still run are not merged: each
+/// runs its handlers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Reload;

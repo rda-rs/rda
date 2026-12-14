@@ -91,6 +91,7 @@ pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod prelude {
     pub use crate::client::{Client, ClientBuilder};
+    pub use crate::config::{Config, ConfigWatch};
     pub use crate::event::*;
     pub use crate::ext::{
         AsHttp as _, ChannelIdExt, GuildIdExt, MessageExt, PermissionsExt, UserIdExt,

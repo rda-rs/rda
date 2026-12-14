@@ -277,6 +277,26 @@ pub(super) struct Settings {
     pub(super) log_format: Option<&'static str>,
 }
 
+impl Settings {
+    /// The names of the settings that differ from `other`.
+    pub(super) fn changed(&self, other: &Self) -> Vec<&'static str> {
+        let mut changed = Vec::new();
+        if self.dev_guild != other.dev_guild {
+            changed.push(Key::DevGuild.name());
+        }
+        if self.shards != other.shards {
+            changed.push(Key::Shards.name());
+        }
+        if self.log_filter != other.log_filter {
+            changed.push(Key::LogFilter.name());
+        }
+        if self.log_format != other.log_format {
+            changed.push(Key::LogFormat.name());
+        }
+        changed
+    }
+}
+
 /// Where the environment comes from.
 type EnvSource = Arc<dyn Fn() -> Vec<(String, String)> + Send + Sync>;
 
@@ -745,6 +765,11 @@ fn read_token(raw: Raw) -> Result<Token, ConfigError> {
 /// `password_file` in a section is replaced by `password` with the
 /// contents of the file it names (see [`section`](Self::section)).
 ///
+/// Give the configuration to the client with
+/// [`ClientBuilder::config`](crate::client::ClientBuilder::config); the
+/// client then re-reads it on [`Reload`](crate::event::Reload) and hands
+/// changed sections to [`ConfigWatch`](super::ConfigWatch) holders.
+///
 /// # Examples
 ///
 /// ```no_run
@@ -753,7 +778,9 @@ fn read_token(raw: Raw) -> Result<Token, ConfigError> {
 ///
 /// # async fn run() -> rda::Result {
 /// let config = Config::load()?;
-/// Client::builder(config.token()?).run()
+/// Client::builder(config.token()?)
+///     .config(config)
+///     .run()
 ///     .await
 /// # }
 /// ```
@@ -806,7 +833,8 @@ impl Config {
     }
 
     /// Reads all layers again, from the same sources as this
-    /// configuration.
+    /// configuration. The client calls it on
+    /// [`Reload`](crate::event::Reload).
     ///
     /// # Errors
     ///
@@ -865,6 +893,30 @@ impl Config {
         return self.inner.file.as_ref().map(super::file::Document::path);
         #[cfg(not(feature = "config-file"))]
         None
+    }
+
+    /// RDA's own settings, to compare across a reload.
+    pub(super) fn settings(&self) -> &Settings {
+        &self.inner.settings
+    }
+
+    /// The token as loaded, to compare across a reload.
+    pub(super) fn raw_token(&self) -> Option<&Token> {
+        self.inner.token.as_ref()
+    }
+
+    /// This configuration with `settings` and `token` instead of its own:
+    /// what a running client keeps across a reload.
+    pub(super) fn with_fixed(&self, settings: Settings, token: Option<Token>) -> Self {
+        Self {
+            inner: Arc::new(Data {
+                loader: self.inner.loader.clone(),
+                settings,
+                token,
+                #[cfg(feature = "config-file")]
+                file: self.inner.file.clone(),
+            }),
+        }
     }
 
     /// The parsed file, for sections.
