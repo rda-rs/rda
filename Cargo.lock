@@ -2904,6 +2904,7 @@ dependencies = [
 name = "rda-redis"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "rda-base",
  "rda-gateway",
  "rda-http",
@@ -2912,6 +2913,7 @@ dependencies = [
  "redis",
  "rustls",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
