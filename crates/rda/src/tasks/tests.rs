@@ -349,3 +349,141 @@ async fn singletons_without_a_store_do_not_run() {
     clock.sleep(secs(30)).await;
     assert!(seconds(&log).is_empty());
 }
+
+/// What cluster task runs saw: (process, scheduled for, missed).
+type Occurred = Arc<Mutex<Vec<(&'static str, i64, u64)>>>;
+
+/// One simulated process of a clustered bot: a task runner and a job
+/// worker on a store shared with the others.
+struct Process {
+    stop_runner: oneshot::Sender<()>,
+    runner: tokio::task::JoinHandle<()>,
+    stop_worker: oneshot::Sender<()>,
+    worker: tokio::task::JoinHandle<()>,
+}
+
+impl Process {
+    fn start(
+        clock: &TestClock,
+        store: &crate::store::Store,
+        name: &'static str,
+        options: TaskOptions,
+        occurred: &Occurred,
+    ) -> Self {
+        let occurred = Arc::clone(occurred);
+        let tasks = Tasks::new().add("report", options, move |ctx: TaskCtx| {
+            let occurred = Arc::clone(&occurred);
+            async move {
+                let at = (ctx.scheduled_for().as_unix_millis() - START) / 1000;
+                occurred.lock().unwrap().push((name, at, ctx.missed()));
+                Ok(())
+            }
+        });
+        let jobs = crate::jobs::Jobs::new(store.clone()).register(tasks.occurrences());
+        let (stop_worker, stopped) = oneshot::channel::<()>();
+        let worker = tokio::spawn(jobs.worker().run(async move {
+            let _ = stopped.await;
+        }));
+        let (stop_runner, runner) = spawn(tasks.runner(Arc::new(clock.clone())).jobs(jobs));
+        Self {
+            stop_runner,
+            runner,
+            stop_worker,
+            worker,
+        }
+    }
+
+    async fn stop(self) {
+        self.stop_runner.send(()).unwrap();
+        self.runner.await.unwrap();
+        self.stop_worker.send(()).unwrap();
+        self.worker.await.unwrap();
+    }
+}
+
+fn cluster(every: Duration) -> TaskOptions {
+    TaskOptions::every(every).scope(Scope::Cluster)
+}
+
+#[tokio::test(start_paused = true)]
+async fn cluster_occurrences_run_once_across_processes() {
+    let clock = clock();
+    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let occurred = Occurred::default();
+    let a = Process::start(&clock, &store, "a", cluster(secs(60)), &occurred);
+    let b = Process::start(&clock, &store, "b", cluster(secs(60)), &occurred);
+    clock.sleep(secs(305)).await;
+    let mut times: Vec<i64> = occurred.lock().unwrap().iter().map(|run| run.1).collect();
+    times.sort_unstable();
+    assert_eq!(
+        times,
+        [60, 120, 180, 240, 300],
+        "{:?}",
+        occurred.lock().unwrap()
+    );
+    a.stop().await;
+    b.stop().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn missed_cluster_occurrences_follow_the_misfire_policy() {
+    for (misfire, expected) in [
+        (Misfire::Coalesce, vec![(60, 0), (660, 9)]),
+        (Misfire::Skip, vec![(60, 0), (660, 0)]),
+        (
+            Misfire::FireAll { max: 2 },
+            vec![(60, 0), (600, 0), (660, 0)],
+        ),
+    ] {
+        let clock = clock();
+        let store = crate::store::Store::memory(Arc::new(clock.clone()));
+        let occurred = Occurred::default();
+        let options = cluster(secs(60)).misfire(misfire);
+        let a = Process::start(&clock, &store, "a", options.clone(), &occurred);
+        clock.sleep(secs(61)).await;
+        a.stop().await;
+        // Nobody runs for ten minutes; then a new process starts.
+        clock.advance(secs(600)).await;
+        let b = Process::start(&clock, &store, "b", options, &occurred);
+        clock.sleep(secs(5)).await;
+        let mut runs: Vec<(i64, u64)> = occurred
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|run| (run.1, run.2))
+            .collect();
+        runs.sort_unstable();
+        assert_eq!(runs, expected, "{misfire:?}");
+        b.stop().await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn cluster_tasks_without_registered_jobs_do_not_run() {
+    let clock = clock();
+    let log = Log::default();
+    let tasks = Tasks::new().add("report", cluster(secs(10)), probe(&clock, &log, secs(1)));
+    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let jobs = crate::jobs::Jobs::new(store);
+    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone())).jobs(jobs));
+    clock.sleep(secs(30)).await;
+    assert!(seconds(&log).is_empty());
+}
+
+#[test]
+fn cluster_options_are_checked() {
+    let run = |_ctx: TaskCtx| async { Ok(()) };
+    for (options, message) in [
+        (
+            TaskOptions::fixed_delay(secs(1)).scope(Scope::Cluster),
+            "not `fixed_delay`",
+        ),
+        (cluster(secs(1)).singleton(), "drop `singleton`"),
+        (cluster(secs(1)).start_after(secs(1)), "do not apply"),
+    ] {
+        let panic =
+            std::panic::catch_unwind(|| Tasks::new().add("cluster", options, run)).unwrap_err();
+        let text = panic.downcast_ref::<String>().cloned().unwrap_or_default();
+        assert!(text.contains(message), "{text}");
+    }
+}

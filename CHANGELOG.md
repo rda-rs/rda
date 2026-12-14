@@ -28,6 +28,14 @@ All crates in the workspace share one version and one changelog.
   `TaskCtx::guard` fails with `TaskStopped::LeaseLost` (checking the
   store after a clock jump); `TaskCtx::fence` is the lease's fence for
   fencing your own writes.
+- Cluster tasks (`#[task(scope = cluster)]`, `Scope::Cluster`): each
+  occurrence runs once across all processes sharing the store. `every`
+  is aligned to the clock in store time; the first process to record an
+  occurrence (compare-and-set in the store) enqueues it as a job with a
+  per-occurrence unique key, and any job worker runs it (register
+  `Tasks::occurrences()` on the bot's `Jobs`). Occurrences missed while
+  no process ran follow `Misfire::Coalesce` (default, one run with
+  `TaskCtx::missed`), `Skip` or `FireAll { max }`.
 - The job worker looks at its queue at once when the clock reports a
   wall clock jump, so delayed jobs (the durable timers) that became due
   during a suspend fire right away.

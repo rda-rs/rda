@@ -926,10 +926,6 @@ impl Jobs {
     }
 
     /// Whether a job type named `name` is registered.
-    #[cfg_attr(
-        not(any(feature = "flows", feature = "persistent-views")),
-        allow(dead_code)
-    )]
     pub(crate) fn is_registered(&self, name: &str) -> bool {
         self.handler(name).is_some()
     }

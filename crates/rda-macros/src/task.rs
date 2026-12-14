@@ -18,11 +18,14 @@ struct Args {
     overlap: Option<syn::Ident>,
     singleton: bool,
     lease_ttl: Option<Expr>,
+    /// `scope = cluster`.
+    cluster: Option<syn::Ident>,
+    misfire: Option<TokenStream>,
     krate: Path,
 }
 
-const KEYS: &str =
-    "every, fixed_delay, start_after, jitter, overlap, singleton, lease_ttl, name or crate";
+const KEYS: &str = "every, fixed_delay, start_after, jitter, overlap, singleton, lease_ttl, \
+                    scope, misfire, name or crate";
 
 const OVERLAPS: [&str; 3] = ["Skip", "Queue1", "Allow"];
 
@@ -36,6 +39,8 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         overlap: None,
         singleton: false,
         lease_ttl: None,
+        cluster: None,
+        misfire: None,
         krate: syn::parse_quote!(::rda),
     };
     let parser = syn::meta::parser(|meta| {
@@ -66,6 +71,20 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             }
             "singleton" => args.singleton = true,
             "lease_ttl" => args.lease_ttl = Some(meta.value()?.parse()?),
+            "scope" => {
+                let scope: syn::Ident = meta.value()?.parse()?;
+                match scope.to_string().as_str() {
+                    "cluster" => args.cluster = Some(scope),
+                    "process" => args.cluster = None,
+                    _ => {
+                        return Err(syn::Error::new(
+                            scope.span(),
+                            "a task scope is `process` (the default) or `cluster`",
+                        ));
+                    }
+                }
+            }
+            "misfire" => args.misfire = Some(misfire(&meta.value()?.parse()?)?),
             "crate" => args.krate = meta.value()?.parse()?,
             _ => return Err(meta.error(format!("unknown `#[task]` key; expected {KEYS}"))),
         }
@@ -179,6 +198,41 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
         }
         options = quote!(#options.lease_ttl(#ttl));
     }
+    if let Some(cluster) = &args.cluster {
+        let fixed_delay = args
+            .trigger
+            .as_ref()
+            .is_some_and(|(key, _)| key == "fixed_delay");
+        if fixed_delay {
+            errors.at(
+                cluster.span(),
+                "a cluster task needs a fixed schedule: `every`, not `fixed_delay` \
+                 (each process would compute other times)",
+            );
+        }
+        if args.singleton {
+            errors.at(
+                cluster.span(),
+                "a cluster task runs once per occurrence already; drop `singleton`",
+            );
+        }
+        if args.overlap.is_some() || args.start_after.is_some() {
+            errors.at(
+                cluster.span(),
+                "a cluster task follows the clock: `overlap` and `start_after` do not apply",
+            );
+        }
+        options = quote!(#options.scope(#private::TaskScope::Cluster));
+    }
+    if let Some(misfire) = &args.misfire {
+        if args.cluster.is_none() {
+            errors.at(
+                Span::call_site(),
+                "`misfire` applies to `scope = cluster` tasks only",
+            );
+        }
+        options = quote!(#options.misfire(#private::TaskMisfire::#misfire));
+    }
 
     let vis = function.vis.clone();
     let docs: Vec<_> = function
@@ -226,6 +280,24 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
                 })
             }
         }
+    }
+}
+
+/// The `Misfire` variant of a `misfire = ..` value: `coalesce`, `skip`
+/// or `fire_all(max)`.
+fn misfire(value: &Expr) -> syn::Result<TokenStream> {
+    let message = "a task misfire policy is `coalesce`, `skip` or `fire_all(max)`";
+    match value {
+        Expr::Path(path) if path.path.is_ident("coalesce") => Ok(quote!(Coalesce)),
+        Expr::Path(path) if path.path.is_ident("skip") => Ok(quote!(Skip)),
+        Expr::Call(call) if call.args.len() == 1 => match &*call.func {
+            Expr::Path(path) if path.path.is_ident("fire_all") => {
+                let max = &call.args[0];
+                Ok(quote!(FireAll { max: #max }))
+            }
+            _ => Err(syn::Error::new(value.span(), message)),
+        },
+        _ => Err(syn::Error::new(value.span(), message)),
     }
 }
 
@@ -287,11 +359,21 @@ mod tests {
         );
         let output = expand(
             quote!(every = secs(30), singleton, lease_ttl = secs(20)),
-            item,
+            item.clone(),
         )
         .to_string();
         assert!(
             output.contains(". singleton () . lease_ttl (secs (20))"),
+            "{output}"
+        );
+        let output = expand(
+            quote!(every = hours(1), scope = cluster, misfire = fire_all(3)),
+            item,
+        )
+        .to_string();
+        assert!(output.contains("TaskScope :: Cluster"), "{output}");
+        assert!(
+            output.contains("TaskMisfire :: FireAll { max : 3 }"),
             "{output}"
         );
     }
@@ -319,6 +401,23 @@ mod tests {
             (
                 quote!(every = secs(1), lease_ttl = secs(30)),
                 "needs `singleton`",
+            ),
+            (quote!(every = secs(1), scope = galaxy), "task scope"),
+            (
+                quote!(fixed_delay = secs(1), scope = cluster),
+                "fixed schedule",
+            ),
+            (
+                quote!(every = secs(1), scope = cluster, singleton),
+                "drop `singleton`",
+            ),
+            (
+                quote!(every = secs(1), misfire = skip),
+                "cluster` tasks only",
+            ),
+            (
+                quote!(every = secs(1), scope = cluster, misfire = later),
+                "misfire policy",
             ),
         ] {
             let output = expand(attr, item.clone()).to_string();

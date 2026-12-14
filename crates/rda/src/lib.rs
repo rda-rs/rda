@@ -505,8 +505,10 @@ pub use rda_macros::job;
 /// every run. Keys: the schedule, `every = period` (fixed rate) or
 /// `fixed_delay = delay`; `start_after`, `jitter`, `overlap = Skip`,
 /// `Queue1` or `Allow`; `singleton` (one process at a time, see
-/// [singletons](crate::tasks#singletons)) with `lease_ttl` (see
-/// [`TaskOptions`](crate::tasks::TaskOptions));
+/// [singletons](crate::tasks#singletons)) with `lease_ttl`;
+/// `scope = cluster` (once per occurrence across processes, see
+/// [cluster tasks](crate::tasks#cluster-tasks)) with `misfire = coalesce`,
+/// `skip` or `fire_all(max)` (see [`TaskOptions`](crate::tasks::TaskOptions));
 /// `name = "..."` (the function's name by default) and `crate = path`.
 /// Durations use [`secs`](crate::prelude::secs) and the other helpers,
 /// which are in scope inside the keys.
@@ -767,7 +769,9 @@ pub mod __private {
         Backoff, Job, JobCtx, JobHandler, JobOptions, JobPriority, Misfire, unsupported_version,
     };
     pub use crate::middleware::command as command_middleware;
-    pub use crate::tasks::{Overlap, TaskCtx, TaskHandler, TaskOptions};
+    pub use crate::tasks::{
+        Misfire as TaskMisfire, Overlap, Scope as TaskScope, TaskCtx, TaskHandler, TaskOptions,
+    };
     pub use crate::{Error, Result};
     pub use rda_http::builders::modal::{Label, Modal as ModalForm, TextInput};
     pub use rda_model::json::from_slice as json_from_slice;

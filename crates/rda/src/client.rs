@@ -1950,6 +1950,9 @@ impl Client {
             if let Ok(store) = inner.router.states().get::<crate::store::Store>() {
                 runner = runner.store(crate::store::Store::clone(&store));
             }
+            if let Ok(jobs) = inner.router.states().get::<crate::jobs::Jobs>() {
+                runner = runner.jobs(crate::jobs::Jobs::clone(&jobs));
+            }
             let stop = cancel.clone();
             // Tracked: shutdown waits for the running tasks.
             let _ = tracker.spawn(async move { runner.run(stop.cancelled()).await });

@@ -68,6 +68,48 @@
 //! number that grows with every new holder, so a write from an old
 //! holder can be recognised and rejected.
 //!
+//! # Cluster tasks
+//!
+//! A task with [`Scope::Cluster`] runs once per occurrence across all
+//! the processes that share the bot's store, whichever of them is free:
+//! a weekly report, an hourly sync with another service. Its schedule is
+//! tied to the clock, not to the start of a process: `every(hours(1))`
+//! runs at every full hour (multiples of the period since the Unix
+//! epoch, in the store's time), so every process agrees on the
+//! occurrences. A `fixed_delay` schedule cannot be a cluster task.
+//!
+//! Each process watches the schedule; when an occurrence is due, the
+//! first process to record it in the store enqueues it as a job, and any
+//! [job worker](crate::jobs::Worker) runs it, so the task needs the bot's
+//! [`Jobs`](crate::jobs::Jobs) with the occurrence job registered:
+//!
+//! ```
+//! use rda::jobs::Jobs;
+//! use rda::prelude::*;
+//! use rda::store::Store;
+//! use rda::tasks::{Scope, TaskCtx, TaskOptions, Tasks};
+//!
+//! # fn demo(store: Store) {
+//! let tasks = Tasks::new().add(
+//!     "hourly-sync",
+//!     TaskOptions::every(hours(1)).scope(Scope::Cluster),
+//!     async |ctx: TaskCtx| Ok(()),
+//! );
+//! let jobs = Jobs::new(store).register(tasks.occurrences());
+//! // client builder: .jobs(jobs).tasks(tasks)
+//! # let _ = (jobs, tasks);
+//! # }
+//! ```
+//!
+//! Each occurrence is scheduled exactly once and runs at least once: as a
+//! job, it is retried (three attempts) when a run fails or its process
+//! dies, so make it safe to repeat. Occurrences missed while no process
+//! ran are handled by the task's [`Misfire`] policy when a process starts
+//! again; [`TaskCtx::scheduled_for`], [`late_by`](TaskCtx::late_by) and
+//! [`missed`](TaskCtx::missed) tell a run which occurrence it is. A run
+//! may take up to an hour. Two occurrences can overlap when a run takes
+//! longer than the period.
+//!
 //! # Errors
 //!
 //! An error returned by a run, or a panic, is logged with the task's name;
@@ -80,6 +122,7 @@
 //! error). They get a [grace period](Runner::shutdown_grace) (5 seconds by
 //! default) to finish; runs still going then are dropped.
 
+mod cluster;
 mod ctx;
 mod runner;
 mod singleton;
@@ -91,6 +134,7 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 
+pub use self::cluster::TaskOccurrences;
 pub use self::ctx::{TaskCtx, TaskStopped};
 pub use self::runner::Runner;
 use crate::error::Result;
@@ -165,6 +209,41 @@ pub enum Overlap {
     Allow,
 }
 
+/// Where a task runs when the bot runs in several processes.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Scope {
+    /// In every process, on its own schedule (the default).
+    #[default]
+    Process,
+    /// Once per occurrence across all processes that share the store; see
+    /// [cluster tasks](self#cluster-tasks).
+    Cluster,
+}
+
+/// What a [cluster](Scope::Cluster) task does with occurrences that were
+/// missed because no process ran (an outage, a deploy at the wrong
+/// moment). An occurrence counts as missed when it is found more than a
+/// minute after its time.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Misfire {
+    /// Runs once for all of them (the default); [`TaskCtx::missed`] says
+    /// how many runs it stands in for. For aggregating work: statistics,
+    /// cleanups.
+    #[default]
+    Coalesce,
+    /// Drops them: the task runs at its next occurrence. For work that
+    /// makes no sense late, like a "good morning" post.
+    Skip,
+    /// Runs each of the newest `max` missed occurrences (at least 1), the
+    /// others are dropped. For work where each occurrence counts.
+    FireAll {
+        /// How many missed occurrences to run at most.
+        max: u32,
+    },
+}
+
 /// How and when a task runs.
 ///
 /// # Examples
@@ -200,6 +279,12 @@ pub struct TaskOptions {
     /// renewed (default 15 seconds, at least 3). It is renewed every third
     /// of that; it bounds how long a crashed holder blocks the task.
     pub lease_ttl: Duration,
+    /// Whether the task runs in every process or once across them.
+    /// Default [`Scope::Process`].
+    pub scope: Scope,
+    /// What a [cluster](Scope::Cluster) task does with missed
+    /// occurrences. Default [`Misfire::Coalesce`].
+    pub misfire: Misfire,
 }
 
 impl TaskOptions {
@@ -222,6 +307,8 @@ impl TaskOptions {
             jitter: Duration::ZERO,
             singleton: false,
             lease_ttl: LEASE_TTL,
+            scope: Scope::Process,
+            misfire: Misfire::Coalesce,
         }
     }
 
@@ -261,8 +348,43 @@ impl TaskOptions {
         self
     }
 
+    /// Sets [`scope`](Self::scope).
+    #[must_use]
+    pub const fn scope(mut self, scope: Scope) -> Self {
+        self.scope = scope;
+        self
+    }
+
+    /// Sets [`misfire`](Self::misfire).
+    #[must_use]
+    pub const fn misfire(mut self, misfire: Misfire) -> Self {
+        self.misfire = misfire;
+        self
+    }
+
     /// Why the options cannot work, if they cannot.
     fn problem(&self) -> Option<&'static str> {
+        if self.scope == Scope::Cluster {
+            match self.trigger {
+                Trigger::FixedDelay(_) => {
+                    return Some(
+                        "a cluster task needs a fixed schedule (`every` or a cron pattern), \
+                         not `fixed_delay`",
+                    );
+                }
+                _ if self.singleton => {
+                    return Some(
+                        "a cluster task runs once per occurrence already; drop `singleton`",
+                    );
+                }
+                _ if self.overlap != Overlap::Skip || !self.start_after.is_zero() => {
+                    return Some(
+                        "a cluster task follows the clock: `overlap` and `start_after` do not apply",
+                    );
+                }
+                _ => {}
+            }
+        }
         match self.trigger {
             Trigger::Every(period) | Trigger::FixedDelay(period) if period.is_zero() => {
                 Some("its period is zero")
@@ -369,6 +491,21 @@ impl Tasks {
             handler,
         }));
         self
+    }
+
+    /// The job that runs the occurrences of these tasks' cluster tasks.
+    /// Register it on the bot's [`Jobs`](crate::jobs::Jobs) when a task
+    /// has [`Scope::Cluster`]; see [cluster tasks](self#cluster-tasks).
+    pub fn occurrences(&self) -> TaskOccurrences {
+        TaskOccurrences::new(self.clone())
+    }
+
+    /// The task named `name`.
+    fn entry(&self, name: &str) -> Option<Arc<Entry>> {
+        self.entries
+            .iter()
+            .find(|entry| &*entry.name == name)
+            .cloned()
     }
 
     /// The names of the registered tasks, in registration order.

@@ -13,7 +13,9 @@ use tokio::task::{JoinError, JoinSet};
 
 use super::ctx::Run;
 use super::{Entry, Overlap, TaskCtx, Tasks, Trigger};
+use super::{Scope, TaskOccurrences};
 use crate::interaction::ctx::States;
+use crate::jobs::{JobHandler, Jobs};
 use crate::store::Store;
 
 /// Runs the tasks of a [`Tasks`] on their schedules until it is stopped.
@@ -40,6 +42,7 @@ pub struct Runner {
     tasks: Tasks,
     common: Common,
     store: Option<Store>,
+    jobs: Option<Jobs>,
 }
 
 /// What every task loop of a runner shares.
@@ -62,7 +65,19 @@ impl Runner {
                 grace: Duration::from_secs(5),
             },
             store: None,
+            jobs: None,
         }
+    }
+
+    /// The jobs that run the occurrences of
+    /// [cluster](super::Scope::Cluster) tasks, with
+    /// [`Tasks::occurrences`] registered; without them cluster tasks do
+    /// not run (an error is logged). Its store also holds singleton leases
+    /// when the runner has no [`store`](Self::store).
+    #[must_use]
+    pub fn jobs(mut self, jobs: Jobs) -> Self {
+        self.jobs = Some(jobs);
+        self
     }
 
     /// The store that holds the leases of
@@ -112,8 +127,26 @@ impl Runner {
         .into();
         for entry in self.tasks.entries.iter() {
             let (entry, common, stop) = (Arc::clone(entry), self.common.clone(), root.child());
+            if entry.options.scope == Scope::Cluster {
+                let jobs = self
+                    .jobs
+                    .as_ref()
+                    .filter(|jobs| jobs.is_registered(TaskOccurrences::NAME));
+                let Some(jobs) = jobs else {
+                    tracing::error!(
+                        task = %entry.name,
+                        "a cluster task runs as jobs; register `tasks.occurrences()` on the bot's \
+                         `Jobs` and give them to the client with `ClientBuilder::jobs` \
+                         (or the runner with `Runner::jobs`)"
+                    );
+                    continue;
+                };
+                loops.spawn(super::cluster::run(entry, common, stop, jobs.clone()));
+                continue;
+            }
             if entry.options.singleton {
-                let Some(store) = &self.store else {
+                let store = self.store.as_ref().or(self.jobs.as_ref().map(Jobs::store));
+                let Some(store) = store else {
                     tracing::error!(
                         task = %entry.name,
                         "a singleton task needs a store for its lease; give the client one \
