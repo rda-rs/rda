@@ -135,6 +135,35 @@ async fn a_bucket_429_is_retried_after_its_wait() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn reject_on_ratelimit_fails_instead_of_retrying() {
+    let limited = [
+        ("x-ratelimit-bucket", "abc"),
+        ("x-ratelimit-limit", "5"),
+        ("x-ratelimit-remaining", "0"),
+        ("x-ratelimit-reset-after", "2"),
+        ("via", "1.1 google"),
+    ];
+    let script = Script::new([
+        response(429, &limited, r#"{"retry_after": 2}"#),
+        response(200, &[], "{}"),
+    ]);
+    let (http, clock) = client(&script);
+    let start = clock.mono();
+    let result = rda_http::request::Request::<rda_http::client::RawResponse>::new(
+        &http,
+        route(Method::Post, RouteKind::Standard),
+    )
+    .reject_on_ratelimit()
+    .await;
+    assert!(
+        matches!(result, Err(HttpError::RateLimited { .. })),
+        "{result:?}"
+    );
+    assert_eq!(clock.mono(), start, "it did not wait");
+    assert_eq!(script.seen.lock().unwrap().len(), 1, "no second try");
+}
+
+#[tokio::test(start_paused = true)]
 async fn server_errors_are_retried_only_for_idempotent_methods() {
     let script = Script::new([
         response(502, &[], ""),

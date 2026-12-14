@@ -244,6 +244,18 @@ impl<'a, T> Request<'a, T> {
         self
     }
 
+    /// Fails with [`HttpError::RateLimited`] instead of waiting whenever
+    /// the rate limit is not free right now: the same as
+    /// `max_wait(Duration::ZERO)`. For requests that are worthless late,
+    /// such as a typing indicator or a live status edit. A 429 Discord
+    /// answers is not tried again either, since the limiter then knows the
+    /// wait.
+    ///
+    /// [`HttpError::RateLimited`]: crate::error::HttpError::RateLimited
+    pub fn reject_on_ratelimit(self) -> Self {
+        self.max_wait(Duration::ZERO)
+    }
+
     /// Sets the request's [`Priority`]. The default is
     /// [`Priority::Interaction`] on interaction-token routes and
     /// [`Priority::Realtime`] elsewhere.

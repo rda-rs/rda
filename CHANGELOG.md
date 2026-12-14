@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Request::reject_on_ratelimit`: fail at once with
+  `HttpError::RateLimited` instead of waiting or retrying a 429.
+
 - `ClientBuilder::allowed_mentions` sets a bot-wide ping policy for
   messages that choose none themselves (`Reply::default_mentions`).
 
