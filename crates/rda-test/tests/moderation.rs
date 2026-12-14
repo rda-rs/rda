@@ -539,6 +539,105 @@ async fn an_empty_audit_log_and_a_bad_page_size() {
     assert_eq!(discord.calls().len(), 1);
 }
 
+#[tokio::test(start_paused = true)]
+async fn the_audit_log_takes_time_bounds_as_snowflakes() {
+    use rda_model::timestamp::Timestamp;
+
+    // discord: developers/reference.mdx, snowflake = (ms - 1420070400000) << 22.
+    let at = |millis: i64| u64::try_from(millis - 1_420_070_400_000).unwrap() << 22;
+    let start: Timestamp = "2026-05-02T00:00:00Z".parse().unwrap();
+    let since: Timestamp = "2026-05-01T00:00:00Z".parse().unwrap();
+    let (start_ms, since_ms) = (start.as_unix_millis(), since.as_unix_millis());
+
+    let discord = MockDiscord::new();
+    // Newest first: two entries inside the range, one made exactly at
+    // `since` (not strictly after it) and one older.
+    let page = [
+        at(start_ms - 1),
+        at(since_ms + 1),
+        at(since_ms),
+        at(since_ms - 5),
+    ];
+    discord.respond(
+        Method::Get,
+        AUDIT_LOG,
+        MockResponse::json(200, audit_page(&page)),
+    );
+    let http = client(&discord);
+    let entries = {
+        let mut log = GuildId::new(9)
+            .unwrap()
+            .audit_log(&http)
+            .before(start)
+            .after(since)
+            .page_size(4);
+        let mut seen = Vec::new();
+        while let Some(entry) = log.next().await {
+            seen.push(entry.unwrap().id.get());
+        }
+        assert!(
+            log.checkpoint().is_finished(),
+            "the `after` time ends the walk"
+        );
+        seen
+    };
+    assert_eq!(entries, [at(start_ms - 1), at(since_ms + 1)]);
+    let calls = discord.calls_to(Method::Get, AUDIT_LOG);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(
+        calls[0].path_and_query,
+        format!(
+            "/api/v10/guilds/9/audit-logs?limit=4&before={}",
+            at(start_ms)
+        ),
+        "`before` a time is the first snowflake of its millisecond"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_audit_log_resumes_from_a_checkpoint() {
+    let discord = MockDiscord::new();
+    discord.respond(
+        Method::Get,
+        AUDIT_LOG,
+        MockResponse::json(200, audit_page(&[90, 80, 70])),
+    );
+    discord.respond(
+        Method::Get,
+        AUDIT_LOG,
+        MockResponse::error(403, 50013, "Missing Permissions"),
+    );
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+
+    let mut log = guild.audit_log(&http).page_size(3).limit(2);
+    assert_eq!(log.next().await.unwrap().unwrap().id.get(), 90);
+    assert_eq!(log.next().await.unwrap().unwrap().id.get(), 80);
+    assert!(log.next().await.is_none(), "the limit is reached");
+    let checkpoint = log.checkpoint();
+    assert_eq!(
+        checkpoint.to_string(),
+        "id:80",
+        "entry 70 was fetched, not read"
+    );
+
+    let mut log = guild
+        .audit_log(&http)
+        .page_size(3)
+        .resume(checkpoint.to_string().parse().unwrap())
+        .unwrap();
+    assert!(log.next().await.unwrap().is_err());
+    assert!(log.next().await.is_none(), "the pager ends after an error");
+    assert_eq!(log.checkpoint(), checkpoint, "an error keeps the position");
+    let calls = discord.calls_to(Method::Get, AUDIT_LOG);
+    assert_eq!(calls.len(), 2);
+    assert!(
+        calls[1].path_and_query.ends_with("?limit=3&before=80"),
+        "{}",
+        calls[1].path_and_query
+    );
+}
+
 fn guild_with_members(count: u64) -> String {
     GUILD_FIXTURE.replacen(
         "{\n",

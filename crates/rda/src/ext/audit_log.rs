@@ -2,11 +2,12 @@
 //! [`GuildIdExt::audit_log`](super::GuildIdExt::audit_log), newest entry
 //! first.
 
-use std::collections::VecDeque;
 use std::fmt;
 
-use rda_http::client::Http;
+use rda_http::client::{Http, Priority};
+use rda_http::paginate::{Bound, Cursor, CursorError, Key, KeyKind, Order, Paginator};
 use rda_model::audit_log::{AuditLogActionType, AuditLogEntry, GuildAuditLog};
+use rda_model::id::marker::AuditLogEntryMarker;
 use rda_model::id::{AuditLogEntryId, GenericId, GuildId, Id, UserId};
 use rda_model::permissions::Permissions;
 
@@ -32,8 +33,10 @@ const PAGE_SIZE_MAX: u8 = 100;
 /// The pager stops after the [`limit`](Self::limit), at the
 /// [`after`](Self::after) bound, or when Discord returns a page shorter
 /// than requested (the end of the log). After an error it returns no more
-/// entries; make a new pager, starting [`before`](Self::before) the
-/// [`cursor`](Self::cursor), to try again.
+/// entries; make a new pager and [`resume`](Self::resume) it from the
+/// [`checkpoint`](Self::checkpoint) to try again. The bounds take an
+/// entry ID or a [`Timestamp`](rda_model::timestamp::Timestamp), such as
+/// "the entries of the last day".
 ///
 /// # Examples
 ///
@@ -61,16 +64,10 @@ pub struct AuditLog {
     user: Option<UserId>,
     target: Option<GenericId>,
     action: Option<AuditLogActionType>,
-    /// Entries below this ID are fetched next: the oldest entry seen so
-    /// far, or the starting point.
-    before: Option<AuditLogEntryId>,
-    after: Option<AuditLogEntryId>,
-    limit: Option<usize>,
+    /// The requested page size, checked on the first read.
     page_size: u8,
-    returned: usize,
-    buffer: VecDeque<AuditLogEntry>,
+    pages: Paginator<AuditLogEntry>,
     checked: bool,
-    done: bool,
 }
 
 impl AuditLog {
@@ -82,14 +79,16 @@ impl AuditLog {
             user: None,
             target: None,
             action: None,
-            before: None,
-            after: None,
-            limit: None,
             page_size: PAGE_SIZE_MAX,
-            returned: 0,
-            buffer: VecDeque::new(),
+            // Always page with `before` (or neither, which starts at the
+            // newest entry): Discord sorts newest first then. `after` would
+            // flip the order, so that bound is the engine's far bound.
+            // discord: developers/resources/audit-log.mdx, "Get Guild Audit
+            // Log": `before` sorts by ID descending, `after` ascending.
+            pages: Paginator::new(Order::Descending, PAGE_SIZE_MAX.into(), |entry| {
+                Key::from(entry.id)
+            }),
             checked: false,
-            done: false,
         }
     }
 
@@ -113,25 +112,27 @@ impl AuditLog {
         self
     }
 
-    /// Starts below entry `entry`: only entries older than it. Use the
-    /// [`cursor`](Self::cursor) of an earlier pager to continue where it
-    /// stopped.
-    pub fn before(mut self, entry: AuditLogEntryId) -> Self {
-        self.before = Some(entry);
+    /// Starts below `bound`: only entries older than the entry ID, or
+    /// made strictly before the time. Use the [`cursor`](Self::cursor) of
+    /// an earlier pager to continue where it stopped.
+    pub fn before(mut self, bound: impl Into<Bound<AuditLogEntryMarker>>) -> Self {
+        self.pages
+            .set_start(bound.into().before_id().map(Key::from));
         self
     }
 
-    /// Stops at entry `entry`: only entries newer than it. The order stays
-    /// newest first; the pager ends once it reaches `entry`.
-    pub fn after(mut self, entry: AuditLogEntryId) -> Self {
-        self.after = Some(entry);
+    /// Stops at `bound`: only entries newer than the entry ID, or made
+    /// strictly after the time. The order stays newest first; the pager
+    /// ends once it reaches the bound.
+    pub fn after(mut self, bound: impl Into<Bound<AuditLogEntryMarker>>) -> Self {
+        self.pages.set_stop(bound.into().after_id().map(Key::from));
         self
     }
 
     /// Returns at most `limit` entries in total. Without it the pager
     /// reads to the end of the log.
     pub fn limit(mut self, limit: usize) -> Self {
-        self.limit = Some(limit);
+        self.pages.set_limit(Some(limit));
         self
     }
 
@@ -143,11 +144,41 @@ impl AuditLog {
         self
     }
 
+    /// The priority of the page requests (see
+    /// [`Priority`]); a long walk nobody waits on can use
+    /// [`Priority::Background`]. Without it requests keep their default.
+    pub fn priority(mut self, priority: Priority) -> Self {
+        self.pages.set_priority(Some(priority));
+        self
+    }
+
     /// The ID of the oldest entry read so far (or the
     /// [`before`](Self::before) starting point): pass it to `before` of a
     /// new pager to resume after a restart or an error.
     pub fn cursor(&self) -> Option<AuditLogEntryId> {
-        self.before
+        self.pages.position().and_then(Key::id)
+    }
+
+    /// Where the walk is, as a storable [`Cursor`]: after the last entry
+    /// read, or [`Cursor::end`] once the log was read to its end (or to
+    /// the [`after`](Self::after) bound). Pass it to
+    /// [`resume`](Self::resume) of a new pager with the same filters.
+    pub fn checkpoint(&self) -> Cursor {
+        self.pages.cursor()
+    }
+
+    /// Continues a walk saved with [`checkpoint`](Self::checkpoint): only
+    /// entries older than its position are read, and nothing at all for a
+    /// finished cursor. It replaces a [`before`](Self::before) bound.
+    ///
+    /// # Errors
+    ///
+    /// [`CursorError::WrongKind`] for a time cursor (the audit log is
+    /// paged by entry ID), which most likely came from another kind of
+    /// pager.
+    pub fn resume(mut self, cursor: Cursor) -> std::result::Result<Self, CursorError> {
+        self.pages.resume(cursor, KeyKind::Id)?;
+        Ok(self)
     }
 
     /// The next entry, fetching the next page when the current one is
@@ -161,26 +192,17 @@ impl AuditLog {
     /// fails.
     pub async fn next(&mut self) -> Option<Result<AuditLogEntry>> {
         loop {
-            if let Some(entry) = self.buffer.pop_front() {
-                return Some(Ok(entry));
+            while let Some(entry) = self.pages.pop() {
+                if entry.action_type.is_some() {
+                    return Some(Ok(entry));
+                }
+                // Discord sometimes sends an entry without an action type;
+                // it says nothing usable, so `next` skips it (pages keep
+                // it).
+                tracing::debug!("audit log: skipped an entry without an action type");
             }
             match self.fetch().await {
-                Ok(Some(page)) => {
-                    // Discord sometimes sends an entry without an action
-                    // type; it says nothing usable, so `next` skips it
-                    // (pages keep it).
-                    let (typed, untyped): (Vec<_>, Vec<_>) = page
-                        .audit_log_entries
-                        .into_iter()
-                        .partition(|entry| entry.action_type.is_some());
-                    if !untyped.is_empty() {
-                        tracing::debug!(
-                            skipped = untyped.len(),
-                            "audit log: skipped entries without an action type"
-                        );
-                    }
-                    self.buffer.extend(typed);
-                }
+                Ok(Some(_)) => {}
                 Ok(None) => return None,
                 Err(error) => return Some(Err(error)),
             }
@@ -201,20 +223,27 @@ impl AuditLog {
     /// lacks View Audit Log; otherwise when Discord rejects a request.
     /// The pager ends after an error.
     pub async fn next_page(&mut self) -> Result<Option<GuildAuditLog>> {
-        self.buffer.clear();
-        self.fetch().await
+        self.pages.discard_buffered();
+        let Some(mut page) = self.fetch().await? else {
+            return Ok(None);
+        };
+        page.audit_log_entries = self.pages.drain();
+        Ok(Some(page))
     }
 
+    /// Fetches pages until one has entries to give, which wait in the
+    /// paginator; returns that page without its entries, or `None` at the
+    /// end.
     async fn fetch(&mut self) -> Result<Option<GuildAuditLog>> {
         let result = self.fetch_inner().await;
         if result.is_err() {
-            self.done = true;
+            self.pages.fail();
         }
         result
     }
 
     async fn fetch_inner(&mut self) -> Result<Option<GuildAuditLog>> {
-        if self.done {
+        if self.pages.is_done() {
             return Ok(None);
         }
         if !self.checked {
@@ -226,23 +255,14 @@ impl AuditLog {
             // discord: developers/resources/audit-log.mdx, "Get Guild Audit
             // Log": needs VIEW_AUDIT_LOG.
             self.gate.guild(self.guild, Permissions::VIEW_AUDIT_LOG)?;
+            self.pages.set_page_size(self.page_size.into());
             self.checked = true;
         }
-        while !self.done {
-            let remaining = self
-                .limit
-                .map_or(usize::MAX, |limit| limit.saturating_sub(self.returned));
-            if remaining == 0 {
-                self.done = true;
-                break;
-            }
-            let size = self
-                .page_size
-                .min(u8::try_from(remaining).unwrap_or(u8::MAX));
+        while let Some(next) = self.pages.next_request() {
             let mut request = self
                 .http
                 .list_guild_audit_log_entries(self.guild)
-                .limit(u64::from(size));
+                .limit(next.size.into());
             if let Some(user) = self.user {
                 request = request.user_id(user);
             }
@@ -252,41 +272,16 @@ impl AuditLog {
             if let Some(action) = self.action {
                 request = request.action_type(action);
             }
-            // Always page with `before` (or neither, which starts at the
-            // newest entry): Discord sorts newest first then. `after` would
-            // flip the order, so that bound is applied here instead.
-            // discord: developers/resources/audit-log.mdx, "Get Guild Audit
-            // Log": `before` sorts by ID descending, `after` ascending.
-            if let Some(before) = self.before {
+            if let Some(before) = next.from.and_then(Key::id::<AuditLogEntryMarker>) {
                 request = request.before(before);
             }
+            if let Some(priority) = next.priority {
+                request = request.priority(priority);
+            }
             let mut page = request.await?;
-            if page.audit_log_entries.len() < usize::from(size) {
-                // A short or empty page: the log has no more entries.
-                self.done = true;
-            }
-            let previous = self.before;
-            if let Some(oldest) = page.audit_log_entries.iter().map(|entry| entry.id).min() {
-                if previous.is_some_and(|previous| oldest >= previous) {
-                    // No progress: stop instead of asking for the same page
-                    // again.
-                    self.done = true;
-                }
-                self.before = Some(oldest);
-            }
-            let after = self.after;
-            page.audit_log_entries.retain(|entry| {
-                previous.is_none_or(|previous| entry.id < previous)
-                    && after.is_none_or(|after| entry.id > after)
-            });
-            if let Some(after) = after
-                && self.before.is_some_and(|oldest| oldest <= after)
-            {
-                self.done = true;
-            }
-            page.audit_log_entries.truncate(remaining);
-            if !page.audit_log_entries.is_empty() {
-                self.returned += page.audit_log_entries.len();
+            let entries = std::mem::take(&mut page.audit_log_entries);
+            self.pages.accept(entries, None);
+            if self.pages.buffered() > 0 {
                 return Ok(Some(page));
             }
         }
@@ -301,12 +296,8 @@ impl fmt::Debug for AuditLog {
             .field("user", &self.user)
             .field("target", &self.target)
             .field("action", &self.action)
-            .field("before", &self.before)
-            .field("after", &self.after)
-            .field("limit", &self.limit)
             .field("page_size", &self.page_size)
-            .field("returned", &self.returned)
-            .field("done", &self.done)
+            .field("pages", &self.pages)
             .finish_non_exhaustive()
     }
 }

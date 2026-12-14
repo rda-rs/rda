@@ -3,9 +3,15 @@
 //! A pager fetches the next page only when the items already fetched are
 //! used up, so stopping early sends no more requests. Call `next().await`
 //! in a loop, or `collect` for every item at once.
+//!
+//! Every pager runs on the same engine, [`Paginator`], and shares its
+//! behaviour: a total `limit`, a `page_size` up to Discord's maximum,
+//! items repeated at a page boundary given once, and a [`Cursor`] from
+//! `checkpoint()` that a new pager continues from with `resume(cursor)`,
+//! for example after a restart, in a later job run or after an error.
+//! Lists sorted by snowflake take time bounds too ([`Bound`]).
 
-use std::collections::VecDeque;
-
+use rda_model::id::marker::UserMarker;
 use rda_model::id::{ChannelId, MessageId, UserId};
 use rda_model::message::{PinnedMessage, PinnedMessages, ReactionType};
 use rda_model::timestamp::Timestamp;
@@ -13,6 +19,12 @@ use rda_model::user::User;
 
 use crate::client::{Http, Priority};
 use crate::error::HttpError;
+
+mod cursor;
+mod engine;
+
+pub use cursor::{Bound, Cursor, CursorError, Key, KeyKind};
+pub use engine::{Order, PageRequest, Paginator};
 
 // discord: developers/resources/poll.mdx, "Get Answer Voters": `limit` is
 // 1 to 100 (default 25) and `after` is a user ID.
@@ -54,12 +66,12 @@ pub struct AnswerVoters {
     channel: ChannelId,
     message: MessageId,
     answer: u64,
-    after: Option<UserId>,
-    page_size: u8,
-    left: Option<usize>,
-    priority: Option<Priority>,
-    buffered: VecDeque<User>,
-    done: bool,
+    pages: Paginator<User>,
+}
+
+/// The key users are paged by: their ID.
+fn user_key(user: &User) -> Key {
+    Key::from(user.id)
 }
 
 impl Http {
@@ -81,12 +93,7 @@ impl Http {
             channel,
             message,
             answer,
-            after: None,
-            page_size: MAX_VOTERS_PAGE,
-            left: None,
-            priority: None,
-            buffered: VecDeque::new(),
-            done: false,
+            pages: Paginator::new(Order::Ascending, MAX_VOTERS_PAGE.into(), user_key),
         }
     }
 }
@@ -95,21 +102,21 @@ impl AnswerVoters {
     /// Starts after the user `user`: only voters with a higher user ID are
     /// given. Use it to continue a walk from the last voter seen.
     pub fn after(mut self, user: UserId) -> Self {
-        self.after = Some(user);
+        self.pages.set_start(Some(user.into()));
         self
     }
 
     /// Gives at most `limit` voters in total; the last page asks only for
     /// what is still needed. Without it every voter is given.
     pub fn limit(mut self, limit: usize) -> Self {
-        self.left = Some(limit);
+        self.pages.set_limit(Some(limit));
         self
     }
 
     /// How many voters to ask for per request, from 1 to 100 (the default);
     /// values outside that range are clamped into it.
     pub fn page_size(mut self, size: u8) -> Self {
-        self.page_size = size.clamp(1, MAX_VOTERS_PAGE);
+        self.pages.set_page_size(size.into());
         self
     }
 
@@ -117,8 +124,29 @@ impl AnswerVoters {
     /// [`Request::priority`](crate::request::Request::priority)); a long
     /// walk nobody waits on can use [`Priority::Background`].
     pub fn priority(mut self, priority: Priority) -> Self {
-        self.priority = Some(priority);
+        self.pages.set_priority(Some(priority));
         self
+    }
+
+    /// Where the walk is: after the last voter given, or
+    /// [`Cursor::end`] once every voter was given. Store it and pass it
+    /// to [`resume`](Self::resume) of a new pager for the same answer to
+    /// continue there.
+    pub fn checkpoint(&self) -> Cursor {
+        self.pages.cursor()
+    }
+
+    /// Continues a walk saved with [`checkpoint`](Self::checkpoint): only
+    /// voters after its position are given, and nothing at all for a
+    /// finished cursor.
+    ///
+    /// # Errors
+    ///
+    /// [`CursorError::WrongKind`] for a time cursor (voters are paged by
+    /// user ID), which most likely came from another kind of pager.
+    pub fn resume(mut self, cursor: Cursor) -> Result<Self, CursorError> {
+        self.pages.resume(cursor, KeyKind::Id)?;
+        Ok(self)
     }
 
     /// The next voter, fetching the next page when needed; `None` once the
@@ -129,21 +157,16 @@ impl AnswerVoters {
     /// The error of a page request, such as an unknown message or answer,
     /// or missing access to the channel. The walk ends after an error.
     pub async fn next(&mut self) -> Option<Result<User, HttpError>> {
-        if self.left == Some(0) {
-            return None;
+        while let Some(page) = self.pages.next_request() {
+            match self.fetch(page).await {
+                Ok(users) => self.pages.accept(users, None),
+                Err(error) => {
+                    self.pages.fail();
+                    return Some(Err(error));
+                }
+            }
         }
-        if self.buffered.is_empty()
-            && !self.done
-            && let Err(error) = self.fetch().await
-        {
-            self.done = true;
-            return Some(Err(error));
-        }
-        let user = self.buffered.pop_front()?;
-        if let Some(left) = &mut self.left {
-            *left -= 1;
-        }
-        Some(Ok(user))
+        self.pages.pop().map(Ok)
     }
 
     /// Every remaining voter (up to the [`limit`](Self::limit)), fetching
@@ -161,42 +184,18 @@ impl AnswerVoters {
         Ok(users)
     }
 
-    /// Fetches the next page into the buffer, or marks the walk done.
-    async fn fetch(&mut self) -> Result<(), HttpError> {
-        let wanted = match self.left {
-            Some(left) => left.min(usize::from(self.page_size)),
-            None => usize::from(self.page_size),
-        };
+    async fn fetch(&self, page: PageRequest) -> Result<Vec<User>, HttpError> {
         let mut request = self
             .http
             .get_answer_voters(self.channel, self.message, self.answer)
-            .limit(u64::try_from(wanted).unwrap_or(u64::from(MAX_VOTERS_PAGE)));
-        if let Some(after) = self.after {
+            .limit(page.size.into());
+        if let Some(after) = page.from.and_then(Key::id::<UserMarker>) {
             request = request.after(after);
         }
-        if let Some(priority) = self.priority {
+        if let Some(priority) = page.priority {
             request = request.priority(priority);
         }
-        let page = request.await?.users;
-        // A short page is the last one.
-        self.done = page.len() < wanted;
-        let before = self.after;
-        for user in page {
-            // Users come in ascending ID order after `after`; anything at or
-            // below it was given already.
-            if before.is_some_and(|after| user.id <= after) {
-                continue;
-            }
-            if self.after.is_none_or(|after| user.id > after) {
-                self.after = Some(user.id);
-            }
-            self.buffered.push_back(user);
-        }
-        // A page that did not move the cursor would repeat forever.
-        if self.after == before {
-            self.done = true;
-        }
-        Ok(())
+        Ok(request.await?.users)
     }
 }
 
@@ -233,12 +232,7 @@ pub struct ReactionUsers {
     message: MessageId,
     emoji: String,
     kind: Option<ReactionType>,
-    after: Option<UserId>,
-    page_size: u8,
-    left: Option<usize>,
-    priority: Option<Priority>,
-    buffered: VecDeque<User>,
-    done: bool,
+    pages: Paginator<User>,
 }
 
 impl Http {
@@ -260,12 +254,7 @@ impl Http {
             message,
             emoji: emoji.into(),
             kind: None,
-            after: None,
-            page_size: MAX_REACTIONS_PAGE,
-            left: None,
-            priority: None,
-            buffered: VecDeque::new(),
-            done: false,
+            pages: Paginator::new(Order::Ascending, MAX_REACTIONS_PAGE.into(), user_key),
         }
     }
 
@@ -275,12 +264,9 @@ impl Http {
         Pins {
             http: self.clone(),
             channel,
-            before: None,
-            page_size: MAX_PINS_PAGE,
-            left: None,
-            priority: None,
-            buffered: VecDeque::new(),
-            done: false,
+            pages: Paginator::new(Order::Descending, MAX_PINS_PAGE.into(), |pin| {
+                Key::from(pin.pinned_at)
+            }),
         }
     }
 }
@@ -295,27 +281,45 @@ impl ReactionUsers {
 
     /// Starts after the user `user`: only users with a higher ID are given.
     pub fn after(mut self, user: UserId) -> Self {
-        self.after = Some(user);
+        self.pages.set_start(Some(user.into()));
         self
     }
 
     /// Gives at most `limit` users in total.
     pub fn limit(mut self, limit: usize) -> Self {
-        self.left = Some(limit);
+        self.pages.set_limit(Some(limit));
         self
     }
 
     /// How many users to ask for per request, from 1 to 100 (the default);
     /// values outside that range are clamped into it.
     pub fn page_size(mut self, size: u8) -> Self {
-        self.page_size = size.clamp(1, MAX_REACTIONS_PAGE);
+        self.pages.set_page_size(size.into());
         self
     }
 
     /// The priority of the page requests.
     pub fn priority(mut self, priority: Priority) -> Self {
-        self.priority = Some(priority);
+        self.pages.set_priority(Some(priority));
         self
+    }
+
+    /// Where the walk is: after the last user given, or [`Cursor::end`]
+    /// once every user was given. Pass it to [`resume`](Self::resume) of
+    /// a new pager for the same message and emoji to continue there.
+    pub fn checkpoint(&self) -> Cursor {
+        self.pages.cursor()
+    }
+
+    /// Continues a walk saved with [`checkpoint`](Self::checkpoint).
+    ///
+    /// # Errors
+    ///
+    /// [`CursorError::WrongKind`] for a time cursor (reacting users are
+    /// paged by user ID).
+    pub fn resume(mut self, cursor: Cursor) -> Result<Self, CursorError> {
+        self.pages.resume(cursor, KeyKind::Id)?;
+        Ok(self)
     }
 
     /// The next user, fetching the next page when needed; `None` once the
@@ -326,21 +330,16 @@ impl ReactionUsers {
     /// The error of a page request, such as an unknown message or emoji.
     /// The walk ends after an error.
     pub async fn next(&mut self) -> Option<Result<User, HttpError>> {
-        if self.left == Some(0) {
-            return None;
+        while let Some(page) = self.pages.next_request() {
+            match self.fetch(page).await {
+                Ok(users) => self.pages.accept(users, None),
+                Err(error) => {
+                    self.pages.fail();
+                    return Some(Err(error));
+                }
+            }
         }
-        if self.buffered.is_empty()
-            && !self.done
-            && let Err(error) = self.fetch().await
-        {
-            self.done = true;
-            return Some(Err(error));
-        }
-        let user = self.buffered.pop_front()?;
-        if let Some(left) = &mut self.left {
-            *left -= 1;
-        }
-        Some(Ok(user))
+        self.pages.pop().map(Ok)
     }
 
     /// Every remaining user (up to the [`limit`](Self::limit)).
@@ -356,39 +355,21 @@ impl ReactionUsers {
         Ok(users)
     }
 
-    async fn fetch(&mut self) -> Result<(), HttpError> {
-        let wanted = self.left.map_or(usize::from(self.page_size), |left| {
-            left.min(usize::from(self.page_size))
-        });
+    async fn fetch(&self, page: PageRequest) -> Result<Vec<User>, HttpError> {
         let mut request = self
             .http
             .list_message_reactions_by_emoji(self.channel, self.message, &self.emoji)
-            .limit(u64::try_from(wanted).unwrap_or(u64::from(MAX_REACTIONS_PAGE)));
-        if let Some(after) = self.after {
+            .limit(page.size.into());
+        if let Some(after) = page.from.and_then(Key::id::<UserMarker>) {
             request = request.after(after);
         }
         if let Some(kind) = self.kind {
             request = request.kind(kind);
         }
-        if let Some(priority) = self.priority {
+        if let Some(priority) = page.priority {
             request = request.priority(priority);
         }
-        let page = request.await?;
-        self.done = page.len() < wanted;
-        let before = self.after;
-        for user in page {
-            if before.is_some_and(|after| user.id <= after) {
-                continue;
-            }
-            if self.after.is_none_or(|after| user.id > after) {
-                self.after = Some(user.id);
-            }
-            self.buffered.push_back(user);
-        }
-        if self.after == before {
-            self.done = true;
-        }
-        Ok(())
+        request.await
     }
 }
 
@@ -423,38 +404,52 @@ pub const MAX_PINS_PAGE: u8 = 50;
 pub struct Pins {
     http: Http,
     channel: ChannelId,
-    before: Option<Timestamp>,
-    page_size: u8,
-    left: Option<usize>,
-    priority: Option<Priority>,
-    buffered: VecDeque<PinnedMessage>,
-    done: bool,
+    pages: Paginator<PinnedMessage>,
 }
 
 impl Pins {
     /// Starts with the pins made before `time`.
     pub fn before(mut self, time: Timestamp) -> Self {
-        self.before = Some(time);
+        self.pages.set_start(Some(time.into()));
         self
     }
 
     /// Gives at most `limit` pins in total.
     pub fn limit(mut self, limit: usize) -> Self {
-        self.left = Some(limit);
+        self.pages.set_limit(Some(limit));
         self
     }
 
     /// How many pins to ask for per request, from 1 to 50 (the default);
     /// values outside that range are clamped into it.
     pub fn page_size(mut self, size: u8) -> Self {
-        self.page_size = size.clamp(1, MAX_PINS_PAGE);
+        self.pages.set_page_size(size.into());
         self
     }
 
     /// The priority of the page requests.
     pub fn priority(mut self, priority: Priority) -> Self {
-        self.priority = Some(priority);
+        self.pages.set_priority(Some(priority));
         self
+    }
+
+    /// Where the walk is: the pin time of the last pin given (pins are
+    /// paged by when they were pinned), or [`Cursor::end`] once every pin
+    /// was given. Pass it to [`resume`](Self::resume) of a new pager for
+    /// the same channel to continue there.
+    pub fn checkpoint(&self) -> Cursor {
+        self.pages.cursor()
+    }
+
+    /// Continues a walk saved with [`checkpoint`](Self::checkpoint).
+    ///
+    /// # Errors
+    ///
+    /// [`CursorError::WrongKind`] for an ID cursor (pins are paged by pin
+    /// time).
+    pub fn resume(mut self, cursor: Cursor) -> Result<Self, CursorError> {
+        self.pages.resume(cursor, KeyKind::Time)?;
+        Ok(self)
     }
 
     /// The next pin, fetching the next page when needed; `None` once the
@@ -465,21 +460,16 @@ impl Pins {
     /// The error of a page request, such as missing access to the
     /// channel. The walk ends after an error.
     pub async fn next(&mut self) -> Option<Result<PinnedMessage, HttpError>> {
-        if self.left == Some(0) {
-            return None;
+        while let Some(page) = self.pages.next_request() {
+            match self.fetch(page).await {
+                Ok(pins) => self.pages.accept(pins.items, Some(pins.has_more)),
+                Err(error) => {
+                    self.pages.fail();
+                    return Some(Err(error));
+                }
+            }
         }
-        if self.buffered.is_empty()
-            && !self.done
-            && let Err(error) = self.fetch().await
-        {
-            self.done = true;
-            return Some(Err(error));
-        }
-        let pin = self.buffered.pop_front()?;
-        if let Some(left) = &mut self.left {
-            *left -= 1;
-        }
-        Some(Ok(pin))
+        self.pages.pop().map(Ok)
     }
 
     /// Every remaining pin (up to the [`limit`](Self::limit)).
@@ -495,10 +485,7 @@ impl Pins {
         Ok(pins)
     }
 
-    async fn fetch(&mut self) -> Result<(), HttpError> {
-        let wanted = self.left.map_or(usize::from(self.page_size), |left| {
-            left.min(usize::from(self.page_size))
-        });
+    async fn fetch(&self, page: PageRequest) -> Result<PinnedMessages, HttpError> {
         // `before` is a timestamp, which the generated request has no
         // setter for; the route is the same as `list_pins`.
         let route = crate::route::Route::new(
@@ -509,23 +496,13 @@ impl Pins {
             crate::request::join(&[&"/channels/", &self.channel.get(), &"/messages/pins"]),
         );
         let mut request = crate::request::Request::<PinnedMessages>::new(&self.http, route)
-            .query("limit", wanted);
-        if let Some(before) = self.before {
+            .query("limit", page.size);
+        if let Some(before) = page.from.and_then(Key::time) {
             request = request.query("before", before);
         }
-        if let Some(priority) = self.priority {
+        if let Some(priority) = page.priority {
             request = request.priority(priority);
         }
-        let page = request.await?;
-        let before = self.before;
-        for pin in page.items {
-            if self.before.is_none_or(|oldest| pin.pinned_at < oldest) {
-                self.before = Some(pin.pinned_at);
-            }
-            self.buffered.push_back(pin);
-        }
-        // No more pages, or a page that did not move the cursor.
-        self.done = !page.has_more || self.before == before;
-        Ok(())
+        request.await
     }
 }

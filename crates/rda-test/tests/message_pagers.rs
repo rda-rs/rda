@@ -6,6 +6,7 @@ use std::sync::Arc;
 use rda::ext::{ChannelIdExt as _, MessageExt as _};
 use rda_base::time::Wall;
 use rda_http::client::Http;
+use rda_http::paginate::{Cursor, CursorError};
 use rda_http::route::Method;
 use rda_model::id::{ChannelId, MessageId};
 use rda_model::json::FromJson as _;
@@ -126,6 +127,107 @@ async fn reaction_users_are_paged_after_the_last_user() {
     assert_eq!(
         calls[1].path_and_query,
         "/api/v10/channels/10/messages/7/reactions/%F0%9F%91%8D?limit=2&after=5&type=1"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_limited_walk_resumes_from_its_checkpoint() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Get, REACTIONS, users([4, 5]));
+    discord.respond(Method::Get, REACTIONS, users([6, 7]));
+    let http = client(&discord);
+    let message = Message::from_json(&mut message_json(7).into_bytes()).unwrap();
+
+    let mut first = message.reaction_users(&http, "👍").page_size(2).limit(3);
+    let mut ids = Vec::new();
+    while let Some(user) = first.next().await {
+        ids.push(user.unwrap().id.get());
+    }
+    assert_eq!(ids, [4, 5, 6]);
+    let checkpoint = first.checkpoint();
+    assert_eq!(
+        checkpoint.to_string(),
+        "id:6",
+        "user 7 was fetched but not given, so the walk resumes before it"
+    );
+
+    // The cursor survives a round trip through storage.
+    let stored = serde_json::to_string(&checkpoint).unwrap();
+    let restored: Cursor = serde_json::from_str(&stored).unwrap();
+    discord.respond(Method::Get, REACTIONS, users([7]));
+    let mut rest = message
+        .reaction_users(&http, "👍")
+        .page_size(2)
+        .resume(restored)
+        .unwrap();
+    assert_eq!(rest.next().await.unwrap().unwrap().id.get(), 7);
+    assert!(rest.next().await.is_none());
+    assert_eq!(rest.checkpoint(), Cursor::end());
+    let calls = discord.calls_to(Method::Get, REACTIONS);
+    assert_eq!(calls.len(), 3);
+    assert!(
+        calls[2].path_and_query.ends_with("?limit=2&after=6"),
+        "{}",
+        calls[2].path_and_query
+    );
+
+    // A finished walk sends nothing when resumed.
+    let done = message
+        .reaction_users(&http, "👍")
+        .resume(Cursor::end())
+        .unwrap()
+        .collect()
+        .await
+        .unwrap();
+    assert!(done.is_empty());
+    assert_eq!(discord.calls().len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_pin_walk_resumes_after_the_last_pin_given() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Get, PINS, pins(&[(1, 20), (2, 10)], true));
+    discord.respond(
+        Method::Get,
+        PINS,
+        MockResponse::error(403, 50001, "Missing Access"),
+    );
+    let http = client(&discord);
+    let channel = ChannelId::new(10).unwrap();
+
+    let mut walk = channel.pinned_messages(&http).page_size(2);
+    assert!(walk.next().await.unwrap().is_ok());
+    assert!(walk.next().await.unwrap().is_ok());
+    assert!(walk.next().await.unwrap().is_err());
+    assert!(walk.next().await.is_none(), "the walk ends after an error");
+    let checkpoint = walk.checkpoint();
+    assert_eq!(checkpoint.to_string(), "time:2026-05-10T00:00:00.000+00:00");
+
+    assert!(
+        matches!(
+            channel
+                .pinned_messages(&http)
+                .resume(Cursor::at(MessageId::new(5).unwrap())),
+            Err(CursorError::WrongKind { .. })
+        ),
+        "pins are paged by time, not by ID"
+    );
+
+    discord.respond(Method::Get, PINS, pins(&[(3, 5)], false));
+    let rest = channel
+        .pinned_messages(&http)
+        .resume(checkpoint)
+        .unwrap()
+        .collect()
+        .await
+        .unwrap();
+    assert_eq!(rest.len(), 1);
+    let last = discord.calls_to(Method::Get, PINS).pop().unwrap();
+    assert!(
+        last.path_and_query
+            .ends_with("before=2026-05-10T00%3A00%3A00.000%2B00%3A00"),
+        "{}",
+        last.path_and_query
     );
 }
 
