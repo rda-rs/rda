@@ -142,46 +142,46 @@ fn next_id(txn: &mut dyn Txn) -> Result<u64, StoreError> {
 
 /// Appends big-endian fields to a buffer.
 #[derive(Default)]
-struct Writer(Vec<u8>);
+pub(crate) struct Writer(pub(crate) Vec<u8>);
 
 impl Writer {
-    fn u32(mut self, value: u32) -> Self {
+    pub(crate) fn u32(mut self, value: u32) -> Self {
         self.0.extend_from_slice(&value.to_be_bytes());
         self
     }
-    fn u64(mut self, value: u64) -> Self {
+    pub(crate) fn u64(mut self, value: u64) -> Self {
         self.0.extend_from_slice(&value.to_be_bytes());
         self
     }
-    fn wall(self, value: Wall) -> Self {
+    pub(crate) fn wall(self, value: Wall) -> Self {
         self.u64(ordered(value))
     }
-    fn bytes(self, value: &[u8]) -> Self {
+    pub(crate) fn bytes(self, value: &[u8]) -> Self {
         let len = u32::try_from(value.len()).unwrap_or(u32::MAX);
         let mut this = self.u32(len);
         this.0.extend_from_slice(value);
         this
     }
-    fn opt(self, value: Option<&[u8]>) -> Self {
+    pub(crate) fn opt(self, value: Option<&[u8]>) -> Self {
         match value {
             None => self.u32(u32::MAX),
             Some(bytes) => self.bytes(bytes),
         }
     }
-    fn rest(mut self, value: &[u8]) -> Vec<u8> {
+    pub(crate) fn rest(mut self, value: &[u8]) -> Vec<u8> {
         self.0.extend_from_slice(value);
         self.0
     }
 }
 
 /// Reads fields written by [`Writer`]; every short read is a corrupt record.
-struct Reader<'a>(&'a [u8]);
+pub(crate) struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
-    fn new(raw: &'a [u8]) -> Self {
+    pub(crate) fn new(raw: &'a [u8]) -> Self {
         Self(raw)
     }
-    fn take(&mut self, n: usize) -> Result<&'a [u8], StoreError> {
+    pub(crate) fn take(&mut self, n: usize) -> Result<&'a [u8], StoreError> {
         if self.0.len() < n {
             return Err(StoreError::corrupt("a stored record is truncated"));
         }
@@ -189,30 +189,30 @@ impl<'a> Reader<'a> {
         self.0 = tail;
         Ok(head)
     }
-    fn u32(&mut self) -> Result<u32, StoreError> {
+    pub(crate) fn u32(&mut self) -> Result<u32, StoreError> {
         let mut buf = [0; 4];
         buf.copy_from_slice(self.take(4)?);
         Ok(u32::from_be_bytes(buf))
     }
-    fn u64(&mut self) -> Result<u64, StoreError> {
+    pub(crate) fn u64(&mut self) -> Result<u64, StoreError> {
         let mut buf = [0; 8];
         buf.copy_from_slice(self.take(8)?);
         Ok(u64::from_be_bytes(buf))
     }
-    fn wall(&mut self) -> Result<Wall, StoreError> {
+    pub(crate) fn wall(&mut self) -> Result<Wall, StoreError> {
         self.u64().map(from_ordered)
     }
-    fn opt(&mut self) -> Result<Option<&'a [u8]>, StoreError> {
+    pub(crate) fn opt(&mut self) -> Result<Option<&'a [u8]>, StoreError> {
         match self.u32()? {
             u32::MAX => Ok(None),
             len => self.take(len as usize).map(Some),
         }
     }
-    fn bytes(&mut self) -> Result<&'a [u8], StoreError> {
+    pub(crate) fn bytes(&mut self) -> Result<&'a [u8], StoreError> {
         self.opt()?
             .ok_or_else(|| StoreError::corrupt("a required field of a stored record is missing"))
     }
-    fn text(&mut self) -> Result<Box<str>, StoreError> {
+    pub(crate) fn text(&mut self) -> Result<Box<str>, StoreError> {
         to_text(self.bytes()?)
     }
     fn rest(self) -> &'a [u8] {

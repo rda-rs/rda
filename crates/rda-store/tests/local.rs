@@ -153,3 +153,38 @@ async fn a_file_that_is_not_a_store_is_refused() {
     let error = LocalStore::open(dir.file(), Arc::new(clock()), runtime).unwrap_err();
     assert_ne!(error.kind(), StoreErrorKind::Conflict, "{error}");
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_session_and_its_snapshot_survive_reopening() {
+    use rda_store::session::{SessionRecord, SessionStore, SnapshotStore};
+
+    let dir = TempDir::new();
+    let clock = clock();
+    let store = Arc::new(open(&dir.file(), &clock));
+    let sessions = SessionStore::new(store.clone(), store.clone());
+    let lease = sessions.acquire(0, "a", secs(15)).await.unwrap().unwrap();
+    let snapshot = SnapshotStore::new(store.clone())
+        .put(0, b"cache", secs(600))
+        .await
+        .unwrap();
+    let mut record = SessionRecord::new("session", 0, 1);
+    record.watermark_seq = 7;
+    record.snapshot = Some(snapshot);
+    sessions.save(&mut record, &lease, secs(600)).await.unwrap();
+    sessions.release(&lease).await.unwrap();
+    drop((sessions, store));
+
+    let store = Arc::new(open(&dir.file(), &clock));
+    let sessions = SessionStore::new(store.clone(), store.clone());
+    let lease = sessions.acquire(0, "b", secs(15)).await.unwrap().unwrap();
+    assert!(lease.fence > record.fence, "released: free at once");
+    assert_eq!(sessions.load(0).await.unwrap(), Some(record));
+    assert_eq!(
+        SnapshotStore::new(store)
+            .get(0, snapshot)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(&b"cache"[..])
+    );
+}

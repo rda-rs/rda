@@ -26,6 +26,8 @@
 //! # Domain stores
 //!
 //! - [`identify`]: the identify queue that paces new gateway sessions.
+//! - [`session`]: gateway session records and cache snapshots, so a
+//!   restarted bot resumes its sessions instead of identifying.
 
 pub mod conformance;
 mod engine;
@@ -37,6 +39,7 @@ pub mod lease;
 mod local;
 mod memory;
 pub mod queue;
+pub mod session;
 
 pub use error::{StoreError, StoreErrorKind};
 pub use kv::{Expect, Kv, KvEntry};
