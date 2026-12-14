@@ -11,6 +11,18 @@
 //! guild (check [`PluginToggles::is_enabled`] in them where it matters),
 //! and its commands stay registered with Discord. To hide a command too,
 //! combine this with per-guild command updates.
+//!
+//! Autocomplete requests are not gated: they pass through no middleware,
+//! so the plugin's autocomplete handlers still suggest choices where it
+//! is off, and the command itself then answers that the feature is
+//! turned off. Check [`PluginToggles::is_enabled`] in an autocomplete
+//! handler that must not run (one that reads private data, say).
+//!
+//! The gate is a command and component middleware of the plugin's scope
+//! and runs in registration order with the plugin's own middleware:
+//! call [`App::toggleable`](super::App::toggleable) before
+//! [`App::middleware`](super::App::middleware), so that no middleware of
+//! the plugin runs where it is off.
 
 use std::any::Any;
 use std::sync::Arc;

@@ -61,9 +61,10 @@
 //! time, kept in the bot's [`Store`](crate::store::Store) and changed
 //! with [`PluginToggles`]. While it is off in a guild, the plugin's
 //! commands and component clicks there answer "This feature is turned off
-//! in this server." and do not run. Its event handlers are not gated, and
-//! its commands stay registered with Discord. Plugins cannot be unloaded
-//! at run time; this is how a feature is switched off without a restart.
+//! in this server." and do not run. Its event handlers and autocomplete
+//! handlers are not gated, and its commands stay registered with Discord.
+//! Plugins cannot be unloaded at run time; this is how a feature is
+//! switched off without a restart.
 
 mod toggle;
 
@@ -354,6 +355,31 @@ impl App<'_> {
     /// state in guilds that never set it. Needs a store
     /// ([`ClientBuilder::store`]); without one, its interactions fail with
     /// an internal error naming the missing store.
+    ///
+    /// The gate is a command and component middleware of this plugin and
+    /// runs in registration order with the others: call `toggleable`
+    /// first in [`build`](Plugin::build), before
+    /// [`middleware`](Self::middleware), or the middleware added before it
+    /// also run in guilds where the plugin is off (a cooldown or a log
+    /// line for an interaction that is then refused, for example).
+    ///
+    /// ```
+    /// use rda::plugin::Toggle;
+    /// use rda::prelude::*;
+    ///
+    /// struct Music;
+    ///
+    /// impl Plugin for Music {
+    ///     fn build(self, app: &mut App) -> Result {
+    ///         app.toggleable(Toggle::On)
+    ///             .middleware(rda::middleware::command(async |ctx: Ctx, next| {
+    ///                 // Runs only where the plugin is on.
+    ///                 next.run(ctx).await
+    ///             }));
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
     ///
     /// See [Toggleable plugins](self#toggleable-plugins) for what is gated.
     pub fn toggleable(&mut self, default: Toggle) -> &mut Self {
