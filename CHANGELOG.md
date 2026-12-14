@@ -47,6 +47,11 @@ All crates in the workspace share one version and one changelog.
   cached user; a partial one never erases cached fields.
 - `Cache::sweepers()`: the default sweepers plus those of the resources
   the policy turned on. The client now runs this list.
+- The cache can keep bans (`CachePolicy::bans`) and invites
+  (`CachePolicy::invites`), both off by default, from their gateway
+  events: `GuildCache::ban(s)`, `invite(s)`, `CacheStats::bans` /
+  `invites`. Invites of a deleted channel are dropped with it, and the
+  new `Sweeper::ExpiredInvites` drops expired ones.
 - `rda::monetization`: `EntitlementExt` (`is_active(now)` with the same
   rule as the `requires_sku` gate, `is_test`, `is_guild_subscription`,
   `consume(&via)`), `ApplicationIdExt` (`entitlements` pager,

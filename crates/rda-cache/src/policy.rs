@@ -240,6 +240,14 @@ pub struct CachePolicy {
     /// updates are often most of a bot's gateway traffic, so turn this on
     /// only when you read them.
     pub presences: bool,
+    /// Whether to keep the guilds' bans from `GUILD_BAN_ADD` and
+    /// `GUILD_BAN_REMOVE` (see [`GuildCache::ban`](crate::GuildCache::ban)).
+    /// Off by default; needs the `GUILD_MODERATION` intent.
+    pub bans: bool,
+    /// Whether to keep the guilds' invites from `INVITE_CREATE` and
+    /// `INVITE_DELETE` (see [`GuildCache::invite`](crate::GuildCache::invite)).
+    /// Off by default; needs the `GUILD_INVITES` intent.
+    pub invites: bool,
 }
 
 impl Default for CachePolicy {
@@ -252,6 +260,8 @@ impl Default for CachePolicy {
             automod_rules: false,
             integrations: false,
             presences: false,
+            bans: false,
+            invites: false,
         }
     }
 }
@@ -311,6 +321,24 @@ impl CachePolicy {
     #[must_use]
     pub fn presences(mut self, keep: bool) -> Self {
         self.presences = keep;
+        self
+    }
+
+    /// Keeps the guilds' bans (`true`) or ignores them (`false`, the
+    /// default).
+    #[must_use]
+    pub fn bans(mut self, keep: bool) -> Self {
+        self.bans = keep;
+        self
+    }
+
+    /// Keeps the guilds' invites (`true`) or ignores them (`false`, the
+    /// default). Turning it on adds
+    /// [`Sweeper::ExpiredInvites`](crate::Sweeper::ExpiredInvites) to
+    /// [`Cache::sweepers`](crate::Cache::sweepers).
+    #[must_use]
+    pub fn invites(mut self, keep: bool) -> Self {
+        self.invites = keep;
         self
     }
 }

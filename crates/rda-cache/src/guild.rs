@@ -9,7 +9,7 @@ use parking_lot::RwLock;
 use rda_base::time::Wall;
 use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{ChannelType, StageInstance, Thread};
-use rda_model::gateway::{GatewayIntegration, Presence};
+use rda_model::gateway::{GatewayIntegration, InviteCreate, Presence};
 use rda_model::guild::{Emoji, Guild, GuildChannel, GuildRole, GuildSticker, SoundboardSound};
 use rda_model::id::{
     AutoModerationRuleId, ChannelId, EmojiId, GuildId, IntegrationId, RoleId, ScheduledEventId,
@@ -20,6 +20,8 @@ use rda_model::permissions::{
     VisibleChannel, permissions_in,
 };
 use rda_model::scheduled_event::AnyScheduledEvent;
+use rda_model::str::Str;
+use rda_model::user::User;
 use rda_model::voice::VoiceState;
 
 use crate::command::Tombstones;
@@ -484,6 +486,10 @@ pub struct GuildCache {
     pub(crate) voice_states: RwLock<hashbrown::HashMap<UserId, Arc<VoiceState>>>,
     /// Presences of members, if the policy keeps them.
     pub(crate) presences: RwLock<hashbrown::HashMap<UserId, Arc<Presence>>>,
+    /// Banned users, if the policy keeps bans.
+    pub(crate) bans: RwLock<hashbrown::HashMap<UserId, Arc<User>>>,
+    /// Invites by code, if the policy keeps them.
+    pub(crate) invites: RwLock<hashbrown::HashMap<Str, Arc<InviteCreate>>>,
 }
 
 impl GuildCache {
@@ -498,6 +504,8 @@ impl GuildCache {
             members: RwLock::default(),
             voice_states: RwLock::default(),
             presences: RwLock::default(),
+            bans: RwLock::default(),
+            invites: RwLock::default(),
         }
     }
 
@@ -600,6 +608,43 @@ impl GuildCache {
     /// [`presence`](Self::presence).
     pub fn presences(&self) -> Vec<Arc<Presence>> {
         self.presences.read().values().cloned().collect()
+    }
+
+    /// The banned user `user`, if the cache saw the ban.
+    ///
+    /// Bans are cached only with
+    /// [`CachePolicy::bans`](crate::CachePolicy::bans) on, and only from
+    /// `GUILD_BAN_ADD`: `GUILD_CREATE` does not list them, so a ban older
+    /// than the bot's session is not here, and `None` does not mean "not
+    /// banned". Fetch the ban over REST for a definite answer.
+    pub fn ban(&self, user: UserId) -> Option<Arc<User>> {
+        self.bans.read().get(&user).cloned()
+    }
+
+    /// The banned users the cache saw, copied out (in no particular
+    /// order). See [`ban`](Self::ban).
+    pub fn bans(&self) -> Vec<Arc<User>> {
+        self.bans.read().values().cloned().collect()
+    }
+
+    /// Invite `code` of the guild, if the cache saw it created.
+    ///
+    /// Invites are cached only with
+    /// [`CachePolicy::invites`](crate::CachePolicy::invites) on, and only
+    /// from `INVITE_CREATE`: invites older than the bot's session are not
+    /// here. An invite leaves the cache on `INVITE_DELETE`, when its
+    /// channel is deleted, or when
+    /// [`Sweeper::ExpiredInvites`](crate::Sweeper::ExpiredInvites) finds it
+    /// expired. Its `uses` count is the one from its creation: Discord
+    /// sends no event when an invite is used.
+    pub fn invite(&self, code: &str) -> Option<Arc<InviteCreate>> {
+        self.invites.read().get(code).cloned()
+    }
+
+    /// The guild's cached invites, copied out (in no particular order).
+    /// See [`invite`](Self::invite).
+    pub fn invites(&self) -> Vec<Arc<InviteCreate>> {
+        self.invites.read().values().cloned().collect()
     }
 
     pub(crate) fn in_voice(&self, user: UserId) -> bool {

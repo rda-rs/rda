@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use rda_base::time::{Wall, mins};
-use rda_model::gateway::PresenceStatus;
+use rda_model::gateway::{InviteCreate, PresenceStatus};
 use rda_model::id::{ChannelId, ScheduledEventId, StageInstanceId, UserId};
 use rda_model::scheduled_event::{AnyScheduledEvent, GuildScheduledEventStatus};
 
@@ -48,6 +48,10 @@ pub enum Sweeper {
     /// [`Cache::sweepers`] when
     /// [`CachePolicy::presences`](crate::CachePolicy::presences) is on.
     OfflinePresences,
+    /// Invites whose `expires_at` has passed. Discord sends no event when
+    /// an invite expires. Part of [`Cache::sweepers`] when
+    /// [`CachePolicy::invites`](crate::CachePolicy::invites) is on.
+    ExpiredInvites,
 }
 
 impl Sweeper {
@@ -128,6 +132,17 @@ impl Sweeper {
             }
             // Not guild data; `Cache::sweep` removes these directly.
             Self::ExpiredEntitlements => Vec::new(),
+            // Invite codes are not IDs: the writer finds them again by
+            // itself, so this only says how many there are.
+            Self::ExpiredInvites => {
+                let expired = cache
+                    .invites
+                    .read()
+                    .values()
+                    .filter(|invite| invite_expired(invite, now))
+                    .count();
+                vec![0; expired]
+            }
             Self::OfflinePresences => cache
                 .presences
                 .read()
@@ -141,6 +156,12 @@ impl Sweeper {
     /// Removes the candidates in `ids` that still qualify. Runs on the
     /// guild's writer.
     pub(crate) fn remove(self, owner: &Cache, cache: &GuildCache, now: Wall, ids: &[u64]) -> usize {
+        if self == Self::ExpiredInvites {
+            let mut invites = cache.invites.write();
+            let before = invites.len();
+            invites.retain(|_, invite| !invite_expired(invite, now));
+            return before - invites.len();
+        }
         let qualified: Vec<u64> = {
             let current = self.candidates(owner, cache, now);
             ids.iter()
@@ -183,7 +204,7 @@ impl Sweeper {
                     owner.remove_member(cache, UserId::new(id).expect("a cached ID is non-zero"));
                 }
             }
-            Self::ExpiredEntitlements => {}
+            Self::ExpiredEntitlements | Self::ExpiredInvites => {}
             Self::OfflinePresences => {
                 let mut presences = cache.presences.write();
                 for &id in &qualified {
@@ -193,6 +214,12 @@ impl Sweeper {
         }
         qualified.len()
     }
+}
+
+fn invite_expired(invite: &InviteCreate, now: Wall) -> bool {
+    invite
+        .expires_at
+        .is_some_and(|expires| expires.to_wall() <= now)
 }
 
 fn finished(event: &AnyScheduledEvent) -> bool {
@@ -239,6 +266,12 @@ pub struct CacheStats {
     /// Presences (0 unless
     /// [`CachePolicy::presences`](crate::CachePolicy::presences) is on).
     pub presences: usize,
+    /// Bans (0 unless [`CachePolicy::bans`](crate::CachePolicy::bans) is
+    /// on).
+    pub bans: usize,
+    /// Invites (0 unless
+    /// [`CachePolicy::invites`](crate::CachePolicy::invites) is on).
+    pub invites: usize,
     /// Entitlements (shared by all guilds).
     pub entitlements: usize,
     /// Soundboard sounds (0 unless
@@ -264,6 +297,9 @@ impl Cache {
         let mut sweepers = Sweeper::defaults().to_vec();
         if self.policy.presences {
             sweepers.push((Sweeper::OfflinePresences, mins(10)));
+        }
+        if self.policy.invites {
+            sweepers.push((Sweeper::ExpiredInvites, mins(10)));
         }
         sweepers
     }
@@ -297,6 +333,8 @@ impl Cache {
             stats.members += cache.members.read().len();
             stats.voice_states += cache.voice_states.read().len();
             stats.presences += cache.presences.read().len();
+            stats.bans += cache.bans.read().len();
+            stats.invites += cache.invites.read().len();
         }
         stats
     }

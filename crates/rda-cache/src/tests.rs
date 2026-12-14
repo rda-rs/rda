@@ -1319,3 +1319,76 @@ fn cache_with_fixture(policy: CachePolicy) -> Cache {
     cache.apply(&event(EventKind::GuildCreate, FIXTURE));
     cache
 }
+
+fn invite_json(code: &str, channel: u64, expires_at: &str) -> String {
+    format!(
+        r#"{{"channel_id":"{channel}","code":"{code}","created_at":"2026-01-01T00:00:00+00:00","expires_at":{expires_at},"guild_id":"{GUILD}","max_age":86400,"max_uses":0,"temporary":false,"uses":0}}"#
+    )
+}
+
+#[test]
+fn bans_and_invites_follow_their_events_and_expired_invites_are_swept() {
+    let banned = UserId::new(66).unwrap();
+    let ban = format!(
+        r#"{{"guild_id":"{GUILD}","user":{{"id":"66","username":"spam","discriminator":"0","global_name":null,"avatar":null}}}}"#
+    );
+    let policy = CachePolicy::default().bans(true).invites(true);
+    let cache = Cache::with_policy(policy);
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    let guild = cache.guild(guild_id()).unwrap();
+    cache.apply(&event(EventKind::GuildBanAdd, &ban));
+    assert_eq!(&*guild.ban(banned).unwrap().username, "spam");
+    cache.apply(&event(EventKind::GuildBanRemove, &ban));
+    assert!(guild.ban(banned).is_none());
+
+    let ends = r#""2026-01-02T00:00:00+00:00""#;
+    cache.apply(&event(
+        EventKind::InviteCreate,
+        &invite_json("abc", TEXT, ends),
+    ));
+    cache.apply(&event(
+        EventKind::InviteCreate,
+        &invite_json("forever", TEXT, "null"),
+    ));
+    cache.apply(&event(
+        EventKind::InviteCreate,
+        &invite_json("voice", VOICE, "null"),
+    ));
+    assert_eq!(guild.invite("abc").unwrap().channel_id.get(), TEXT);
+    cache.apply(&event(
+        EventKind::InviteDelete,
+        &format!(r#"{{"channel_id":"{TEXT}","guild_id":"{GUILD}","code":"forever"}}"#),
+    ));
+    assert!(guild.invite("forever").is_none());
+    cache.apply(&event(EventKind::ChannelDelete, &channel(VOICE, 0)));
+    assert!(guild.invite("voice").is_none(), "gone with its channel");
+
+    assert_eq!(
+        cache.sweep(Sweeper::ExpiredInvites, Wall::from_unix_millis(0)),
+        0
+    );
+    assert_eq!(cache.sweep(Sweeper::ExpiredInvites, far_future()), 1);
+    cache.run_commands(0);
+    assert_eq!(cache.stats().invites, 0);
+    assert!(
+        cache
+            .sweepers()
+            .iter()
+            .any(|(sweeper, _)| *sweeper == Sweeper::ExpiredInvites)
+    );
+
+    // Missed events cannot be told apart, so a new GUILD_CREATE starts over.
+    cache.apply(&event(EventKind::GuildBanAdd, &ban));
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    assert_eq!(cache.stats().bans, 0);
+
+    let off = cache_with_fixture(CachePolicy::default());
+    off.apply(&event(EventKind::GuildBanAdd, &ban));
+    off.apply(&event(
+        EventKind::InviteCreate,
+        &invite_json("abc", TEXT, ends),
+    ));
+    let stats = off.stats();
+    assert_eq!((stats.bans, stats.invites), (0, 0), "off by default");
+}

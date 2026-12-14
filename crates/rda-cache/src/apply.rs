@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{Channel, StageInstance, Thread};
 use rda_model::gateway::{
-    DispatchEvent, GatewayIntegration, GuildCreate, Presence, Ready, ThreadListSync,
+    DispatchEvent, GatewayIntegration, GuildCreate, InviteCreate, Presence, Ready, ThreadListSync,
     ThreadMembersUpdate,
 };
 use rda_model::guild::{Guild, GuildChannel, SoundboardSound};
@@ -82,6 +82,12 @@ impl Cache {
                             structure.channels.remove(&channel.id);
                         });
                         cache.tombstone(channel.id);
+                        // Its invites stop working; Discord may not send
+                        // an `INVITE_DELETE` for each.
+                        cache
+                            .invites
+                            .write()
+                            .retain(|_, invite| invite.channel_id != channel.id);
                         // The channel's threads go with it.
                         let threads = cache.threads.write().remove_children(channel.id);
                         for thread in threads {
@@ -335,6 +341,34 @@ impl Cache {
                     });
                 }
             }
+            DispatchEvent::GuildBanAdd(ban) if self.policy.bans => {
+                self.with_guild(ban.guild_id, |cache| {
+                    cache
+                        .bans
+                        .write()
+                        .insert(ban.user.id, Arc::new(ban.user.clone()));
+                });
+            }
+            DispatchEvent::GuildBanRemove(ban) => self.with_guild(ban.guild_id, |cache| {
+                cache.bans.write().remove(&ban.user.id);
+            }),
+            DispatchEvent::InviteCreate(invite) if self.policy.invites => {
+                if let Some(guild) = invite.guild_id {
+                    self.with_guild(guild, |cache| {
+                        cache
+                            .invites
+                            .write()
+                            .insert(invite.code.clone(), Arc::new(InviteCreate::clone(invite)));
+                    });
+                }
+            }
+            DispatchEvent::InviteDelete(invite) => {
+                if let Some(guild) = invite.guild_id {
+                    self.with_guild(guild, |cache| {
+                        cache.invites.write().remove(&*invite.code);
+                    });
+                }
+            }
             DispatchEvent::EntitlementCreate(entitlement)
             | DispatchEvent::EntitlementUpdate(entitlement) => {
                 self.entitlement_upsert(entitlement);
@@ -548,6 +582,10 @@ impl Cache {
                 *cache.threads.write() = threads;
                 *cache.voice_states.write() = voice_states;
                 *cache.presences.write() = presences;
+                // Events about these may have been missed before this
+                // `GUILD_CREATE`, and it does not list them.
+                cache.bans.write().clear();
+                cache.invites.write().clear();
                 let old = std::mem::replace(&mut *cache.members.write(), members);
                 for member in old.values() {
                     user::release(&self.users, &member.user);
