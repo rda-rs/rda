@@ -62,7 +62,7 @@ impl Http {
     ///
     /// # Errors
     ///
-    /// When awaited: the [`HttpError`](crate::error::HttpError) of a failed
+    /// When awaited: the [`HttpError`] of a failed
     /// request, such as an application ID that is not the bot's.
     pub fn list_skus(&self, application_id: ApplicationId) -> Request<'_, Vec<Sku>> {
         // discord: developers/resources/sku.mdx, "List SKUs" (the route
@@ -92,7 +92,7 @@ impl Http {
     ///
     /// # Errors
     ///
-    /// When awaited: the [`HttpError`](crate::error::HttpError) of a
+    /// When awaited: the [`HttpError`] of a
     /// failed request, such as an unknown SKU.
     pub fn create_test_entitlement(
         &self,
@@ -120,7 +120,7 @@ impl Http {
     ///
     /// # Errors
     ///
-    /// When awaited: the [`HttpError`](crate::error::HttpError) of a
+    /// When awaited: the [`HttpError`] of a
     /// failed request, such as an entitlement that is not a test one.
     pub fn delete_test_entitlement(
         &self,
