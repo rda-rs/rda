@@ -34,6 +34,36 @@ translation key (see translating framework texts in the commands
 chapter). The builder API
 has the same gate: `CommandBuilder::requires_sku(sku)`.
 
+### Naming SKUs with a lock file
+
+Bare IDs are easy to mix up. Pin the app's SKUs by name in a
+`skus.lock` file next to `Cargo.toml`, one per line:
+
+```text
+PRO = 1200000000000000000 subscription
+COINS_100 = 1200000000000000001 consumable
+```
+
+Write it from Discord's list once (and after adding SKUs) with
+`rda_model::sku_lock::render(&app.fetch_skus(&http).await?)`, and keep it
+in the repository. `include_skus!` turns it into constants at compile
+time; a missing or malformed file is a compile error:
+
+```rust
+rda::include_skus!("skus.lock");
+
+#[command(requires_sku = skus::PRO)]
+async fn export(ctx: Ctx) -> Result { /* .. */ Ok(()) }
+```
+
+Whether the SKUs still exist cannot be known while compiling. Check it
+at start-up, so a SKU deleted or changed in the Developer Portal stops
+the bot with a clear message instead of failing for customers:
+
+```rust
+rda::monetization::verify_skus(&http, application_id, skus::LOCK).await?;
+```
+
 ## The premium button
 
 To offer a SKU anywhere else, add a premium button to a reply:
@@ -93,30 +123,68 @@ handler the application ID comes from `client.capabilities()`.
 `app.fetch_skus(&ctx)` lists the app's SKUs with their kind
 (`SkuKind::Durable`, `Consumable`, `Subscription`, `SubscriptionGroup`).
 Every subscription shows up twice: use the `Subscription` SKU, not the
-`SubscriptionGroup` Discord creates next to it.
+`SubscriptionGroup` Discord creates next to it (lock files leave the
+group out).
 
 ## Consumable items
 
 A consumable can be bought again only after the app has **consumed**
-the entitlement. Grant the item first, then consume:
+the entitlement. Grant the item first, then consume. Consuming twice is
+harmless (Discord ignores the second call), granting twice is not, and
+the same purchase can reach the bot more than once: as an
+`EntitlementCreate` event and in an interaction, from the gateway and
+from a webhook event, in a REST listing, or in a handler retried after
+a crash between granting and consuming.
+
+A `ConsumableLedger` takes care of this. It keeps a record per
+entitlement ID in the bot's store and runs your credit for the first
+sighting only, then consumes the entitlement:
 
 ```rust
-let now = ctx.http().clock().wall();
+use rda::monetization::{ConsumableLedger, Redemption};
+
+let ledger = ConsumableLedger::new(store.clone());
 for entitlement in ctx.entitlements() {
-    if entitlement.sku_id == COINS && entitlement.is_active(now) {
-        grant_coins(ctx.user_id(), entitlement.id).await?; // your code
-        entitlement.consume(&ctx).await?;
+    if entitlement.sku_id != COINS {
+        continue;
+    }
+    let user = ctx.user_id();
+    let outcome = ledger
+        .redeem(&ctx, &entitlement, async |entitlement| {
+            grant_coins(user, entitlement.id).await // your code
+        })
+        .await?;
+    if outcome == Redemption::Credited {
+        ctx.reply("100 coins added!").await?;
     }
 }
 ```
 
-Consuming twice is harmless: Discord ignores the second call. Granting
-twice is not. The same purchase can reach the bot more than once: as an
-`EntitlementCreate` event and in an interaction, from the gateway and
-from a webhook event, or in a handler that is retried after a crash
-between granting and consuming. Store the IDs of the entitlements you
-have granted (in your database, keyed by entitlement ID) and skip the
-ones you already granted. RDA does not keep such a ledger for you yet.
+Call `redeem` for every sighting: in the command, in the
+`EntitlementCreate` handler, when listing. It returns `Credited` the
+first time, `AlreadyCredited` afterwards, `InProgress` while another
+delivery is crediting the same purchase, and `Deleted` or
+`ConsumedElsewhere` for purchases that must not be credited. A failed
+credit is not recorded, so the next sighting tries again; a failed
+consume keeps the credit, and the next sighting only consumes.
+
+What survives a crash:
+
+- **Claimed, credit not given:** the claim lapses after
+  `claim_ttl` (10 minutes by default), and the next sighting credits.
+- **Credited, not consumed:** the next sighting consumes only.
+- **Consumed, not recorded:** the next sighting consumes again (Discord
+  ignores it) or records the consume from the payload.
+
+The one window the ledger cannot close alone is a crash after your
+credit committed and before the ledger recorded it, a few
+milliseconds: the next sighting credits again. Close it by making the
+credit idempotent per entitlement ID (a unique key on the ID in your
+database), which is why the entitlement is passed to the credit. A
+consumed entitlement the ledger never credited is never credited, so a
+ledger that lost its records does not hand out every past purchase
+again. Use a durable store: `Store::memory` forgets everything on
+restart.
 
 ## Test entitlements
 
@@ -166,7 +234,84 @@ arrive on shard 0. Bots that receive interactions over HTTP get the same
 events as webhook events (feature `webhook-events`, see the HTTP
 interactions chapter).
 
-The cache keeps the entitlements it has seen in these events:
+### One stream for the gateway and webhook events
+
+A bot that receives entitlement events both on the gateway and as
+webhook events sees each change twice, and Discord retries webhook
+events it thinks were lost. `EntitlementEvents` merges the sources and
+runs its handlers once per change:
+
+```rust
+use rda::monetization::{EntitlementChange, EntitlementEvents};
+
+let entitlements = EntitlementEvents::new(store.clone()).on(async |event| {
+    if event.change == EntitlementChange::Created {
+        println!("{:?} bought SKU {}", event.entitlement.user_id, event.entitlement.sku_id);
+    }
+    Ok(())
+});
+
+let webhooks = WebhookEvents::new(public_key).entitlement_events(entitlements.clone());
+Client::builder(token)
+    .store(store)
+    .entitlement_events(entitlements)
+    .run()
+    .await?;
+```
+
+A change is recognized by the entitlement's ID and its state: start,
+end, deleted and consumed. Events carry no ID of their own. The states
+seen are kept in the store, so several processes sharing it, and a
+restarted process, recognize them too. A repeat does not reach the
+handlers, and neither does a change that arrives after a later one (a
+webhook's create after the gateway's update, anything after a delete).
+`event.source` says where the change was seen first.
+
+A change counts as delivered once every handler returned `Ok`. While
+its handlers run, other sources' copies wait for up to 10 minutes; after
+a failure, or if the process stopped, the next copy is delivered again.
+Handlers therefore run at least once per change and, barring failures,
+exactly once. An event passes as `via` to REST helpers, so a consumable
+can be redeemed right in the handler:
+`ledger.redeem(&event, &event.entitlement, ..)`.
+
+The plain `EntitlementCreate`, `EntitlementUpdate` and
+`EntitlementDelete` handlers still see every gateway event.
+
+### Reconciliation
+
+Events can be missed: the bot was offline, the gateway connection
+dropped, Discord disabled the webhook endpoint, or a handler failed.
+Reconciliation lists the app's entitlements from Discord and delivers
+every change the stream has not seen, with
+`EntitlementSource::Reconciliation`:
+
+```rust
+use rda::monetization::DEFAULT_RECONCILE_INTERVAL;
+
+let entitlements = EntitlementEvents::new(store.clone())
+    .reconcile_every(DEFAULT_RECONCILE_INTERVAL) // hourly, while the client runs
+    .on(handler);
+```
+
+An entitlement the stream never saw arrives as `Created`, one with a
+new state as `Updated`, a deleted one as `Deleted`. Entitlements first
+seen already consumed or deleted are recorded without running the
+handlers. Unconsumed purchases whose credit failed are delivered again,
+so a handler that redeems them with a `ConsumableLedger` finishes the
+job. Several processes sharing a store take turns: only one runs each
+pass. The listed entitlements also go into the client's cache, which
+then knows purchases made before the bot connected.
+
+On a store that knows nothing yet (the first deployment, or
+`Store::memory` after a restart) the first pass delivers every active
+entitlement once as `Created`. Without a client, run a pass with
+`entitlements.reconcile(application_id)`, or the loop with
+`run_reconciliation(application_id, interval, stop)`.
+
+The cache keeps the entitlements it has seen in these events (and,
+with an `EntitlementEvents` stream, in webhook events and
+reconciliation):
 `cache.entitlement(id)`, `cache.user_entitlements(user)` and
 `cache.guild_entitlements(guild)`. It starts empty and only learns from
 events, so it does not know about purchases made before the bot

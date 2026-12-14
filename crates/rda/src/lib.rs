@@ -497,6 +497,39 @@ pub use rda_macros::job;
 #[cfg(feature = "i18n")]
 pub use rda_macros::i18n;
 
+/// `include_skus!("skus.lock")` reads the SKU lock file (relative to the
+/// crate's `Cargo.toml`, see [`model::sku_lock`] for the format) at
+/// compile time and expands to a `skus` module with one
+/// [`SkuId`](model::id::SkuId) constant per line, ready for
+/// `#[command(requires_sku = skus::PRO)]` and premium buttons, and
+/// `skus::LOCK`, the file's text.
+///
+/// ```ignore
+/// rda::include_skus!("skus.lock");
+///
+/// #[command(requires_sku = skus::PRO)]
+/// async fn export(ctx: Ctx) -> rda::Result { /* .. */ Ok(()) }
+/// ```
+///
+/// Compile errors: a missing or unreadable file, a line that does not
+/// follow the format, a name used twice, and a path outside the crate.
+/// Whether the SKUs still exist on Discord cannot be known at compile
+/// time: check that at start-up with
+/// `rda::monetization::verify_skus(&http, application, skus::LOCK)`.
+/// Write the file from Discord's list with
+/// [`model::sku_lock::render`].
+///
+/// `crate = path` names the `rda` crate when it is renamed:
+/// `include_skus!("skus.lock", crate = my_rda)`. Cargo rebuilds when the
+/// file changes.
+///
+/// A missing file does not compile:
+///
+/// ```compile_fail
+/// rda::include_skus!("no-such-file.lock");
+/// ```
+pub use rda_macros::include_skus;
+
 /// Makes a struct with named fields a group of options
 /// ([`Args`](crate::interaction::command::Args)); as a command parameter
 /// its fields are flattened into the command's options.

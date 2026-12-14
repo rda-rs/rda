@@ -1766,6 +1766,26 @@ impl Client {
             .map_err(|error| Error::from(error).context("reading the gateway URL"))?;
 
         let cancel = inner.shutdown.child();
+        if let Ok(events) = inner
+            .router
+            .states()
+            .get::<crate::monetization::EntitlementEvents>()
+        {
+            events.attach(http.clone());
+            #[cfg(feature = "cache")]
+            if let Some(cache) = &inner.cache {
+                events.attach_cache(Arc::clone(cache));
+            }
+            if let Some(interval) = events.reconcile_interval() {
+                let (events, stop) = (events.clone(), cancel.clone());
+                let application = capabilities.application_id;
+                let _ = tracker.spawn(async move {
+                    events
+                        .run_reconciliation(application, interval, stop.cancelled())
+                        .await;
+                });
+            }
+        }
         if let Ok(jobs) = inner.router.states().get::<crate::jobs::Jobs>() {
             let worker = jobs
                 .worker()

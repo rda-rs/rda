@@ -20,7 +20,8 @@
 //! creates and deletes test entitlements. Entitlement changes arrive as
 //! the `EntitlementCreate`, `EntitlementUpdate` and `EntitlementDelete`
 //! gateway events (and as webhook events with the `webhook-events`
-//! feature).
+//! feature); [`EntitlementEvents`] merges both into one stream that
+//! delivers each change once.
 //!
 //! # Consumables
 //!
@@ -30,17 +31,27 @@
 //! consume. Consuming twice is harmless, as Discord ignores the second
 //! call, but granting twice is not: a purchase can be seen more than once
 //! (an `EntitlementCreate` event and an interaction payload, a gateway
-//! event and a webhook event, a retried handler). Record which
-//! entitlement IDs you have granted (in your database, keyed by the
-//! entitlement ID) and skip the ones you already did. RDA does not keep
-//! such a ledger yet.
+//! event and a webhook event, a retried handler). A [`ConsumableLedger`]
+//! on the bot's [`Store`](crate::store::Store) records which entitlements
+//! were credited and runs the credit for the first sighting only, across
+//! processes and restarts, then consumes the entitlement.
+
+mod events;
+mod ledger;
+mod reconcile;
+
+pub use self::events::{
+    DELIVERY_CLAIM, EntitlementChange, EntitlementEvent, EntitlementEvents, EntitlementSource,
+};
+pub use self::ledger::{ConsumableLedger, DEFAULT_CLAIM_TTL, LedgerStatus, Redemption};
+pub use self::reconcile::{DEFAULT_RECONCILE_INTERVAL, Reconciled};
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;
 use rda_model::id::{ApplicationId, EntitlementId, SkuId};
 use rda_model::timestamp::Timestamp;
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::ext::AsHttp;
 use crate::interaction::ctx::Ctx;
 
@@ -264,6 +275,41 @@ impl ApplicationIdExt for ApplicationId {
         let http = via.as_http().clone();
         Box::pin(async move { Ok(http.delete_test_entitlement(self, entitlement).await?) })
     }
+}
+
+/// Checks a SKU lock file (such as `skus::LOCK` from
+/// [`include_skus!`](crate::include_skus)) against the SKUs Discord lists
+/// for `application` now. Call it at start-up, so a SKU deleted or
+/// changed in the Developer Portal stops the bot with a clear message
+/// instead of failing for customers. SKUs Discord lists that the lock does
+/// not name are fine.
+///
+/// # Errors
+///
+/// A lock file that does not parse, Discord's error when listing, or an
+/// error naming every locked SKU that no longer exists or changed kind.
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run(http: rda::prelude::Http, app: rda::model::id::ApplicationId) -> rda::Result {
+/// let lock = "PRO = 1200000000000000001 subscription\n"; // usually skus::LOCK
+/// rda::monetization::verify_skus(&http, app, lock).await?;
+/// # Ok(()) }
+/// ```
+pub async fn verify_skus(via: &impl AsHttp, application: ApplicationId, lock: &str) -> Result {
+    let lock =
+        rda_model::sku_lock::parse(lock).map_err(|error| Error::internal(error.to_string()))?;
+    let current = via.as_http().list_skus(application).await?;
+    let problems = rda_model::sku_lock::check(&lock, &current);
+    if problems.is_empty() {
+        return Ok(());
+    }
+    Err(Error::internal(format!(
+        "skus.lock does not match the application's SKUs: {}; update the file from Discord's SKU \
+         list",
+        problems.join("; ")
+    )))
 }
 
 impl Ctx {

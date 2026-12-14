@@ -199,6 +199,34 @@ All crates in the workspace share one version and one changelog.
   `fetch_skus`, `create_test_entitlement`, `delete_test_entitlement`) and
   `Ctx::entitlements()`, the interaction's entitlements typed. Both traits
   are in the prelude.
+- `rda::monetization::ConsumableLedger`: credits a consumable purchase
+  exactly once per entitlement ID across gateway events, webhook events,
+  interactions, REST listings, processes and restarts (records in the
+  `Store`, claimed by compare-and-set), then consumes it on Discord.
+  `redeem` reports what happened (`Redemption`); a purchase interrupted
+  by a crash is finished by its next delivery, and a consumed
+  entitlement the ledger never credited is not credited.
+- `rda::monetization::EntitlementEvents`: one stream of entitlement
+  changes from the gateway (`ClientBuilder::entitlement_events`) and
+  webhook events (`WebhookEvents::entitlement_events`), delivered once
+  per change. Changes are recognized by entitlement ID and state
+  (`starts_at`, `ends_at`, `deleted`, `consumed`) kept in the `Store`;
+  repeats and late, out-of-order changes are suppressed and counted
+  (`rda_entitlement_duplicates_total`). A change whose handlers failed,
+  or whose process stopped, can be delivered again.
+- Entitlement reconciliation: `EntitlementEvents::reconcile` lists the
+  application's entitlements that have not ended and delivers the changes
+  no event reported (`EntitlementSource::Reconciliation`), retrying
+  deliveries whose handlers failed and filling the client's cache.
+  `reconcile_every(DEFAULT_RECONCILE_INTERVAL)` makes the client run it
+  hourly; processes sharing a store take turns. Webhook and reconciled
+  changes also update the cache. New metric name
+  `rda_entitlement_reconciled_total`.
+- SKU lock files: `rda_model::sku_lock` (`render` from Discord's SKU
+  list, `parse`, `check`, `constant_name`), `rda::include_skus!` (a
+  `SkuId` constant per locked SKU at compile time, compile errors for a
+  missing or malformed file) and `rda::monetization::verify_skus`, which
+  checks the lock against Discord's SKUs at start-up.
 - `rda_model::monetization::{Sku, SkuKind, SkuFlags}` and
   `Http::list_skus`, the application's SKUs (an endpoint missing from
   Discord's OpenAPI description).

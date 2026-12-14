@@ -128,3 +128,73 @@ async fn oversized_and_unframed_bodies_are_refused_before_reading() {
     stop.send(()).unwrap();
     server.await.unwrap().unwrap();
 }
+
+#[cfg(feature = "gateway")]
+#[tokio::test]
+async fn entitlement_webhook_events_join_the_entitlement_stream() {
+    use std::sync::Arc;
+
+    use rda::monetization::{EntitlementChange, EntitlementEvents, EntitlementSource};
+    use rda::store::Store;
+    use rda_base::time::Clock;
+    use rda_model::json::FromJson as _;
+    use rda_model::monetization::Entitlement;
+    use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
+
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) =
+        rda_http::client::Http::builder(rda_model::secret::Token::new("abc.def").unwrap())
+            .transport(rda_test::mock::MockDiscord::new().transport())
+            .build(&runtime, Arc::clone(&clock))
+            .unwrap();
+    let (seen, mut received) = mpsc::unbounded_channel();
+    let stream = EntitlementEvents::new(Store::memory(clock))
+        .http(http)
+        .on(move |event| {
+            let seen = seen.clone();
+            async move {
+                seen.send((event.change, event.source)).unwrap();
+                Ok(())
+            }
+        });
+    let signer = Signer::new();
+    let events = WebhookEvents::new(signer.public_key()).entitlement_events(stream.clone());
+    let (listener, address) = listener();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let server = tokio::spawn(events.serve_listener(listener, async {
+        let _ = stopped.await;
+    }));
+
+    let reply = send(
+        address,
+        post_request("/", &signer.headers(ENTITLEMENT), ENTITLEMENT),
+    )
+    .await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    let first = tokio::time::timeout(Duration::from_secs(5), received.recv()).await;
+    assert_eq!(
+        first.unwrap(),
+        Some((EntitlementChange::Created, EntitlementSource::Webhook))
+    );
+    // The gateway's copy of the same change is a duplicate.
+    let mut data = br#"{"application_id":"1234560123453231555","consumed":false,
+        "deleted":false,"id":"1234505980407808808","sku_id":"123489045643835123",
+        "type":4,"user_id":"111178765189277770"}"#
+        .to_vec();
+    let entitlement = Entitlement::from_json(&mut data).unwrap();
+    let delivered = stream
+        .deliver(
+            EntitlementChange::Created,
+            entitlement,
+            EntitlementSource::Gateway,
+        )
+        .await
+        .unwrap();
+    assert!(!delivered);
+    assert_eq!(stream.duplicates(), 1);
+
+    stop.send(()).unwrap();
+    server.await.unwrap().unwrap();
+    assert!(received.try_recv().is_err());
+}

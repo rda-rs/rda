@@ -12,6 +12,7 @@ mod i18n;
 mod job;
 mod modal;
 mod settings;
+mod skus;
 mod test;
 
 /// Discord limits the macros check at expansion time, generated from the same
@@ -107,4 +108,11 @@ pub fn test(
 #[proc_macro]
 pub fn i18n(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
     i18n::expand(input.into()).into()
+}
+
+/// Makes a constant of each SKU in a `skus.lock` file; see
+/// `rda::include_skus!` for the documentation.
+#[proc_macro]
+pub fn include_skus(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    skus::expand(input.into()).into()
 }

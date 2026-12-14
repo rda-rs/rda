@@ -64,6 +64,7 @@ pub mod permissions;
 pub mod raw;
 pub mod scheduled_event;
 pub mod secret;
+pub mod sku_lock;
 pub mod str;
 pub mod timestamp;
 pub mod unknown;

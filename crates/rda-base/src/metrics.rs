@@ -342,6 +342,15 @@ metrics! {
     TASK_RUNS_TOTAL = "task_runs_total", Counter, ["task", "outcome"];
     /// Runs of recurring tasks that were still going when the next was due.
     TASK_OVERRUNS_TOTAL = "task_overruns_total", Counter, ["task"];
+
+    // Monetization.
+    /// Entitlement changes not delivered again because another source
+    /// (the gateway or webhook events) or an earlier delivery already
+    /// reported them, or because they arrived after a later change.
+    ENTITLEMENT_DUPLICATES_TOTAL = "entitlement_duplicates_total", Counter, [];
+    /// Entitlement changes no event reported, found by listing the
+    /// application's entitlements and delivered by reconciliation.
+    ENTITLEMENT_RECONCILED_TOTAL = "entitlement_reconciled_total", Counter, [];
 }
 
 /// The catalog entry for the metric named `name`, or `None` if RDA has no

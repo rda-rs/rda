@@ -441,6 +441,34 @@ impl WebhookEvents {
         self
     }
 
+    /// Feeds `events` with the `ENTITLEMENT_CREATE`, `_UPDATE` and
+    /// `_DELETE` webhook events. Give the same stream (a clone) to the
+    /// gateway client with
+    /// [`ClientBuilder::entitlement_events`](crate::client::ClientBuilder::entitlement_events)
+    /// so a change reported both ways reaches its handlers once; without
+    /// a client, give it a REST client with
+    /// [`EntitlementEvents::http`](crate::monetization::EntitlementEvents::http).
+    /// Errors of the stream's handlers go to the [error handler](Self::on_error).
+    #[cfg(feature = "gateway")]
+    pub fn entitlement_events(self, events: crate::monetization::EntitlementEvents) -> Self {
+        use crate::monetization::{EntitlementChange, EntitlementSource};
+        let deliver = move |change: EntitlementChange, entitlement: Entitlement| {
+            let events = events.clone();
+            async move {
+                events
+                    .deliver(change, entitlement, EntitlementSource::Webhook)
+                    .await
+                    .map(drop)
+            }
+        };
+        let (update, delete) = (deliver.clone(), deliver.clone());
+        self.on(move |event: EntitlementCreate| {
+            deliver(EntitlementChange::Created, event.entitlement)
+        })
+        .on(move |event: EntitlementUpdate| update(EntitlementChange::Updated, event.entitlement))
+        .on(move |event: EntitlementDelete| delete(EntitlementChange::Deleted, event.entitlement))
+    }
+
     /// Handles the errors handlers return, the panics of handlers, and
     /// events whose data has an unexpected shape: `handler` gets the error
     /// and the event type. Default: an error-level log line.
