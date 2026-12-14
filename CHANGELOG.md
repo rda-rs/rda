@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda linked-roles sync`: registers the application's role connection
+  metadata records from a JSON file (`--file`, default
+  `linked-roles.json`, records as Discord takes them). The records are
+  checked against Discord's limits first and compared with the
+  registered ones; the command is a dry run (exit code 1 when something
+  would change) unless `--apply` is given.
 - `rda commands check` (also `rda lock check`): fails with exit code 1
   while the bot's commands differ from the committed `commands.lock`,
   listing the changes as breaking for users, additions, settings and

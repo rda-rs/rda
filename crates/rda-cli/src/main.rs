@@ -23,6 +23,8 @@
 //!   permissions its commands declare (see [`invite`]).
 //! - `rda i18n check [DIR]`: checks Fluent translation files (see
 //!   [`i18n`]).
+//! - `rda linked-roles sync`: registers the application's role
+//!   connection metadata records from a file (see [`linked_roles`]).
 
 mod args;
 mod commands;
@@ -30,8 +32,10 @@ mod config;
 mod dev;
 mod i18n;
 mod invite;
+mod linked_roles;
 mod new;
 mod perms;
+mod rest;
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -65,6 +69,7 @@ Commands:
   perms explain <N>  List the permissions in a value
   invite             Print the bot's invite link
   i18n check [DIR]   Check Fluent translation files (DIR defaults to locales)
+  linked-roles sync  Register the linked role metadata records from a file
   help               Show this help
 
 Options:
@@ -107,6 +112,7 @@ fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         Some("perms") => perms::run(&args[1..], streams),
         Some("invite") => invite::run(&args[1..], streams),
         Some("i18n") => i18n::run(&args[1..], streams),
+        Some("linked-roles") => linked_roles::run(&args[1..], streams),
         Some("help" | "-h" | "--help") => {
             let _ = writeln!(streams.out, "{USAGE}");
             EXIT_OK
@@ -206,6 +212,8 @@ mod tests {
             &["i18n", "check", "one", "two"],
             &["lock"],
             &["lock", "fix"],
+            &["linked-roles"],
+            &["linked-roles", "push"],
             &["commands", "check", "--apply"],
         ] {
             let (code, out, err) = run_with(args);
