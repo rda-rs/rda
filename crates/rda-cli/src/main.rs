@@ -10,10 +10,14 @@
 //!
 //! - `rda new <NAME>`: creates a bot project from a template (see
 //!   [`new`]).
+//! - `rda dev`: rebuilds and restarts the bot on every change (see
+//!   [`dev`]).
 //! - `rda i18n check [DIR]`: checks Fluent translation files (see
 //!   [`i18n`]).
 
 mod args;
+mod config;
+mod dev;
 mod i18n;
 mod new;
 
@@ -24,7 +28,6 @@ use std::process::ExitCode;
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.
 use rda_http as _;
-use rda_model as _;
 use rda_rt as _;
 use rda_store as _;
 
@@ -43,6 +46,7 @@ Usage: rda <COMMAND> [ARGS]
 
 Commands:
   new <NAME>         Create a bot project
+  dev                Run the bot, rebuilding and restarting it on changes
   i18n check [DIR]   Check Fluent translation files (DIR defaults to locales)
   help               Show this help
 
@@ -80,6 +84,7 @@ fn main() -> ExitCode {
 fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
     match args.first().map(|arg| arg.to_string_lossy()).as_deref() {
         Some("new") => new::run(&args[1..], streams),
+        Some("dev") => dev::run(&args[1..], streams),
         Some("i18n") => i18n::run(&args[1..], streams),
         Some("help" | "-h" | "--help") => {
             let _ = writeln!(streams.out, "{USAGE}");

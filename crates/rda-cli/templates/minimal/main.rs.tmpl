@@ -11,8 +11,9 @@ async fn ping(ctx: Ctx) -> Result {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Reads the token from `DISCORD_TOKEN` (or `RDA_TOKEN`).
-    let token = Token::from_env()?;
+    // Reads the token from `DISCORD_TOKEN` (or `RDA_TOKEN`); the error
+    // message says which variable to set.
+    let token = Token::from_env().map_err(|error| error.to_string())?;
     Client::builder(token)
         // Commands are synced when the bot starts; only changes are sent.
         // Debug builds sync to the server in `RDA_DEV_GUILD`, if set.

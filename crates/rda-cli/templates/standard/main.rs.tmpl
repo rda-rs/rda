@@ -10,8 +10,9 @@ use rda_store::LocalStore;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Reads the token from `DISCORD_TOKEN` (or `RDA_TOKEN`).
-    let token = Token::from_env()?;
+    // Reads the token from `DISCORD_TOKEN` (or `RDA_TOKEN`); the error
+    // message says which variable to set.
+    let token = Token::from_env().map_err(|error| error.to_string())?;
 
     // A store on disk. With it the bot saves its gateway sessions when it
     // stops and resumes them when it starts again, so a restart (such as

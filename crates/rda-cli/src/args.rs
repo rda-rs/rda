@@ -77,7 +77,6 @@ impl Args {
     }
 
     /// Whether the flag `name` was given.
-    #[cfg_attr(not(test), expect(dead_code, reason = "no command has flags yet"))]
     pub(crate) fn flag(&self, name: &str) -> bool {
         self.flags.contains(&name)
     }
