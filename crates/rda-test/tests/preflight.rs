@@ -148,7 +148,7 @@ async fn a_denied_request_is_not_sent_and_says_what_is_missing() {
     let via = checked(&discord);
 
     let error = message(5, TEXT, 2).pin(&via).await.unwrap_err();
-    assert_eq!(*error.kind(), ErrorKind::MissingPermissions);
+    assert!(matches!(error.kind(), ErrorKind::MissingPermissions { .. }));
     assert!(error.is_user());
     assert_eq!(
         error.user_message(),
@@ -229,7 +229,7 @@ async fn bans_follow_the_role_hierarchy() {
     let error = ban(&via, Target::Member(MemberView::new(user, &mods)))
         .await
         .unwrap_err();
-    assert_eq!(*error.kind(), ErrorKind::MissingPermissions);
+    assert!(matches!(error.kind(), ErrorKind::MissingPermissions { .. }));
     assert_eq!(
         error.user_message(),
         Some("target member's highest role 'Mod' is above the bot's highest role 'Bot'")
@@ -256,7 +256,7 @@ async fn a_bulk_ban_needs_manage_guild_too() {
         .bulk_ban(&via, [UserId::new(9).unwrap()])
         .await
         .unwrap_err();
-    assert_eq!(*error.kind(), ErrorKind::MissingPermissions);
+    assert!(matches!(error.kind(), ErrorKind::MissingPermissions { .. }));
     assert!(
         error.user_message().unwrap().contains("Manage Guild"),
         "{:?}",
@@ -296,7 +296,7 @@ async fn a_poll_needs_send_polls() {
         .send(&via, Reply::new().poll(poll))
         .await
         .unwrap_err();
-    assert_eq!(*error.kind(), ErrorKind::MissingPermissions);
+    assert!(matches!(error.kind(), ErrorKind::MissingPermissions { .. }));
     assert_eq!(
         error.user_message(),
         Some(format!("Send Polls missing in <#{TEXT}>").as_str())
@@ -311,7 +311,7 @@ async fn a_prune_needs_manage_guild_and_kick_members_or_administrator() {
 
     let via = checked(&discord);
     let error = guild.prune(&via).days(7).dry_run().await.unwrap_err();
-    assert_eq!(*error.kind(), ErrorKind::MissingPermissions);
+    assert!(matches!(error.kind(), ErrorKind::MissingPermissions { .. }));
     let missing = error.user_message().unwrap();
     assert!(
         missing.contains("Manage Guild") && missing.contains("Kick Members"),
@@ -320,7 +320,7 @@ async fn a_prune_needs_manage_guild_and_kick_members_or_administrator() {
 
     let via = checked_with(&discord, cache_with_features(r#""PRUNE_REQUIRES_ADMIN""#));
     let error = guild.prune(&via).await.unwrap_err();
-    assert_eq!(*error.kind(), ErrorKind::MissingPermissions);
+    assert!(matches!(error.kind(), ErrorKind::MissingPermissions { .. }));
     assert!(
         error.user_message().unwrap().contains("Administrator"),
         "{:?}",

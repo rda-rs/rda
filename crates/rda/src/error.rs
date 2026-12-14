@@ -34,6 +34,18 @@ const CANNOT_FORWARD_UNREADABLE: u32 = 160014;
 const CANNOT_FORWARD_TEXT: &str =
     "I can't forward that message because I'm not allowed to read its content.";
 
+/// Who lacks the permissions of a
+/// [`MissingPermissions`](ErrorKind::MissingPermissions) error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum PermissionHolder {
+    /// The user who used the command (its `user_permissions`).
+    User,
+    /// The bot: a command's `bot_permissions`, a permission preflight, or
+    /// Discord's error 50013.
+    Bot,
+}
+
 /// What kind of error an [`Error`] is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -54,7 +66,13 @@ pub enum ErrorKind {
     /// to fail and did not send it. A preflight error is a
     /// [user error](Error::is_user) whose message says what is missing
     /// (see [`Error::missing_permissions`]).
-    MissingPermissions,
+    MissingPermissions {
+        /// What is missing; empty when Discord refused (error 50013),
+        /// which does not say.
+        missing: rda_model::permissions::Permissions,
+        /// Who lacks them.
+        holder: PermissionHolder,
+    },
     /// The bot cannot see the resource (Discord error 50001).
     MissingAccess,
     /// The interaction expired; nothing can be sent for it.
@@ -171,7 +189,10 @@ impl Error {
     /// internal errors of the same kind.
     pub fn missing_permissions(denial: &rda_model::permissions::preflight::Denial) -> Self {
         Self::new(
-            ErrorKind::MissingPermissions,
+            ErrorKind::MissingPermissions {
+                missing: denial.missing(),
+                holder: PermissionHolder::Bot,
+            },
             Some(denial.to_string()),
             None,
         )
@@ -187,7 +208,10 @@ impl Error {
     pub fn missing_user_permissions(missing: rda_model::permissions::Permissions) -> Self {
         let noun = permission_noun(missing);
         Self::new(
-            ErrorKind::MissingPermissions,
+            ErrorKind::MissingPermissions {
+                missing,
+                holder: PermissionHolder::User,
+            },
             Some(format!(
                 "You need the {} {noun} to use this command.",
                 missing.names()
@@ -211,7 +235,10 @@ impl Error {
     pub fn missing_bot_permissions(missing: rda_model::permissions::Permissions) -> Self {
         let noun = permission_noun(missing);
         Self::new(
-            ErrorKind::MissingPermissions,
+            ErrorKind::MissingPermissions {
+                missing,
+                holder: PermissionHolder::Bot,
+            },
             Some(format!(
                 "I need the {} {noun} here to do that.",
                 missing.names()
@@ -308,7 +335,7 @@ impl Error {
             ErrorKind::User | ErrorKind::Cooldown { .. } => true,
             // A preflight denial carries its message; Discord's 50013
             // arrives as a source with no message and stays internal.
-            ErrorKind::MissingPermissions => {
+            ErrorKind::MissingPermissions { .. } => {
                 self.inner.message.is_some() && self.inner.source.is_none()
             }
             _ => false,
@@ -421,7 +448,10 @@ fn classify(error: &(dyn StdError + 'static)) -> ErrorKind {
                 retry_after: *retry_after,
             },
             _ => match error.code() {
-                Some(MISSING_PERMISSIONS) => ErrorKind::MissingPermissions,
+                Some(MISSING_PERMISSIONS) => ErrorKind::MissingPermissions {
+                    missing: rda_model::permissions::Permissions::empty(),
+                    holder: PermissionHolder::Bot,
+                },
                 Some(MISSING_ACCESS) => ErrorKind::MissingAccess,
                 Some(UNKNOWN_INTERACTION) => ErrorKind::InteractionExpired,
                 _ => ErrorKind::Http,
@@ -642,10 +672,21 @@ mod tests {
             .flatten(),
             body: bytes_body(),
         };
+        let lacking = rda_model::permissions::Permissions::BAN_MEMBERS;
         assert_eq!(
-            *Error::from(status(50013)).kind(),
-            ErrorKind::MissingPermissions
+            *Error::missing_user_permissions(lacking).kind(),
+            ErrorKind::MissingPermissions {
+                missing: lacking,
+                holder: PermissionHolder::User,
+            }
         );
+        assert!(matches!(
+            *Error::from(status(50013)).kind(),
+            ErrorKind::MissingPermissions {
+                holder: PermissionHolder::Bot,
+                ..
+            }
+        ));
         assert!(
             !Error::from(status(50013)).is_user(),
             "Discord's refusal stays internal"

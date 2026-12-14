@@ -1320,6 +1320,13 @@ All crates in the workspace share one version and one changelog.
   type (it can be deserialized into any model type), and ID kinds for attachments, commands, entitlements, lobbies, SKUs,
   subscriptions, tags and more.
 
+### Changed
+
+- `ErrorKind::MissingPermissions` now carries the missing permissions
+  and who lacks them (`PermissionHolder::{User, Bot}`), so error handlers
+  can answer without parsing the message. Discord's error 50013 does not
+  name the permissions; it reports an empty set.
+
 ### Fixed
 
 - Applications owned by a team failed to parse: team members'
