@@ -35,6 +35,25 @@ The job is saved under its function's name (`remind`); change it with
 and the payload is read back by a newer build of the bot, so keep its
 form compatible: give new fields `#[serde(default)]`.
 
+## Changing a payload
+
+Jobs are saved with the version of their payload, so a newer build can
+read the jobs an older one saved. Adding a field with `#[serde(default)]`
+needs no new version. For a change that is not compatible, raise the
+version and keep the old payload types, each converting into the next
+with `From`:
+
+```rust
+#[rda::job(version = 3, migrate_from = [ReminderV1, ReminderV2])]
+async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result { ... }
+```
+
+Here a job saved as version 1 is read as `ReminderV1`, converted into a
+`ReminderV2` and then into a `Reminder`. While an older and a newer build
+run side by side, the older one leaves jobs of the newer version alone.
+A job whose type no running build knows is retried every minute and
+moves to the dead jobs after a day.
+
 ## Running jobs
 
 Register the jobs on a `Jobs` made from the store, and give it to the
@@ -75,6 +94,8 @@ async fn remindme(ctx: Ctx, State(jobs): State<Jobs>, minutes: u64, text: String
 - `.unique(key)` enqueues only if no job of the same type with that key
   is waiting or running, and returns the existing job's ID otherwise:
   one reminder per user with `.unique(user_id.to_string())`.
+- `#[rda::job(unique = args)]` does the same with the payload itself as
+  the key: a job is not enqueued twice with an equal payload.
 - Awaiting gives `Enqueued::Created(id)` or `Enqueued::Existing(id)`.
   `jobs.cancel(id)` removes a job that has not run yet.
 
@@ -84,15 +105,73 @@ A job that returns an error, panics or runs past its `timeout` is
 retried after a wait that doubles each time (`backoff`, by default from
 5 seconds up to an hour), with a random part so jobs that failed
 together do not all retry at once. After `max_attempts` failed runs
-(8 by default) the job is dropped and the error is logged. Return
-`Err(GiveUp::new("reason").into())` to drop a job at once, when another
-attempt cannot help.
+(8 by default) the job moves to the dead jobs and the error is logged.
+Return `Err(GiveUp::new("reason").into())` to end a job at once, when
+another attempt cannot help.
 
 Jobs run **at least once**, not exactly once: if the bot stops in the
 middle of a job, the job runs again. Make a job's effects safe to repeat,
 for example by checking whether the work is already done. A long job can
 save its progress with `ctx.checkpoint(&progress)` and read it back on
 the next attempt with `ctx.saved()`.
+
+## Priorities
+
+When more jobs are due than the worker can run at once, it picks them by
+priority: `High`, then `Normal` (the default), `Low` and `Bulk`. A job
+that waits moves up one level for every 10 minutes it is overdue, so
+urgent work goes first without starving the rest. Set the priority of a
+job type with `#[rda::job(priority = Low)]`, or of one job with
+`.priority(JobPriority::High)` when you enqueue it.
+
+## Late jobs
+
+A job can be picked up long after its time, for example when the bot
+was offline. `ctx.late_by()` says how late the run is. The `misfire`
+setting decides whether a late job still runs:
+
+- `misfire = fire_now()` (the default) runs it however late.
+- `misfire = fire_within(hours(1))` runs it only if it is at most an
+  hour late.
+- `misfire = skip()` runs it only if it is at most a minute late
+  (`skip_after(duration)` sets another limit).
+
+A job that is too late expires: it is removed without running and the
+expiry is logged. It does not count as a failure.
+
+```rust
+/// Reminds a channel of something; pointless when more than an hour late.
+#[rda::job(misfire = fire_within(hours(1)))]
+async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
+    let mut text = reminder.text;
+    if ctx.late_by() > mins(5) {
+        text.push_str(" (sorry, this reminder is late)");
+    }
+    reminder.channel.send(ctx.http()?, text).await?;
+    Ok(())
+}
+```
+
+## Dead jobs
+
+A job that cannot succeed is not thrown away. When its attempts are used
+up, when it gives up, or when its saved payload cannot be read (for
+example after an incompatible change to the payload type), it moves to
+the dead jobs with its payload, the reason and its last ten errors:
+
+```rust
+for job in jobs.dead(50).await? {
+    println!("{} {:?}: {}", job.id, job.name, job.reason);
+    for error in &job.errors {
+        println!("  attempt {}: {}", error.attempt, error.message);
+    }
+}
+```
+
+Once the cause is fixed, `jobs.retry_dead(id)` puts a job back on the
+queue with all its attempts available again; `jobs.delete_dead(id)`
+removes it. Dead jobs are deleted after 30 days; change that with the
+worker's `dead_retention`.
 
 ## Shutting down
 
@@ -123,4 +202,4 @@ tokio::spawn(worker.run(async move { stop.await.ok(); }));
 Its settings: `concurrency` (jobs at the same time), `visibility` (how
 long a claim lasts without renewal), `poll_interval` (how often it looks
 for jobs enqueued by other processes; jobs enqueued through the same
-`Jobs` wake it at once) and `shutdown_grace`.
+`Jobs` wake it at once), `shutdown_grace` and `dead_retention`.

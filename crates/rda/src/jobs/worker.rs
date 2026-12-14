@@ -14,7 +14,10 @@ use rda_store::queue::{ClaimedJob, Retry};
 use rda_store::{QueueStore, StoreError};
 use tokio::task::{AbortHandle, JoinError, JoinSet};
 
-use super::{GiveUp, Interrupted, JobCtx, JobId, JobOptions, Jobs, QUEUE, envelope, random};
+use super::{
+    DeadReason, GiveUp, Interrupted, JobCtx, JobId, JobOptions, Jobs, Misfire, QUEUE, envelope,
+    random,
+};
 use crate::error::Error;
 use crate::interaction::ctx::States;
 use crate::unwind::CatchUnwind;
@@ -27,9 +30,20 @@ const MIN_WAIT: Duration = Duration::from_millis(250);
 /// ([`Store::purge_expired`](crate::store::Store::purge_expired)).
 const PURGE_INTERVAL: Duration = Duration::from_secs(3600);
 
+/// How long dead jobs are kept by default ([`Worker::dead_retention`]).
+const DEAD_RETENTION: Duration = Duration::from_secs(30 * 24 * 3600);
+
 /// How long a job of an unregistered type waits before it is looked at
 /// again (another process, or a later build, may know it).
 const UNKNOWN_DELAY: Duration = Duration::from_secs(60);
+
+/// How long this worker keeps putting back a job of an unregistered type
+/// before it moves it to the dead jobs.
+const UNKNOWN_LIMIT: Duration = Duration::from_secs(24 * 3600);
+
+/// The most unregistered jobs whose first sighting the worker remembers;
+/// past it, it forgets them all and starts counting again.
+const UNKNOWN_TRACKED: usize = 4096;
 
 /// Runs the jobs of a [`Jobs`]: claims due jobs from the store, up to a
 /// concurrency limit, runs each in its own task, and records the result.
@@ -52,8 +66,9 @@ const UNKNOWN_DELAY: Duration = Duration::from_secs(60);
 /// another worker runs them.
 ///
 /// It also purges the store's expired key-value entries every hour
-/// ([`Store::purge_expired`](crate::store::Store::purge_expired)), so a
-/// bot with a worker needs no timer of its own for that.
+/// ([`Store::purge_expired`](crate::store::Store::purge_expired)), and
+/// dead jobs older than the [`dead_retention`](Self::dead_retention), so
+/// a bot with a worker needs no timer of its own for that.
 ///
 /// # Examples
 ///
@@ -74,6 +89,7 @@ pub struct Worker {
     visibility: Duration,
     poll_interval: Duration,
     grace: Duration,
+    dead_retention: Duration,
     http: Option<Http>,
     states: States,
 }
@@ -115,6 +131,7 @@ impl Worker {
             visibility: Duration::from_secs(30),
             poll_interval: Duration::from_secs(30),
             grace: Duration::from_secs(5),
+            dead_retention: DEAD_RETENTION,
             http: None,
             states: States::default(),
         }
@@ -155,6 +172,15 @@ impl Worker {
         self
     }
 
+    /// How long dead jobs are kept before the worker deletes them
+    /// (default 30 days). The worker checks every hour; see
+    /// [`Jobs::purge_dead`].
+    #[must_use]
+    pub fn dead_retention(mut self, retention: Duration) -> Self {
+        self.dead_retention = retention;
+        self
+    }
+
     /// The REST client jobs reach with [`JobCtx::http`].
     #[must_use]
     pub fn http(mut self, http: Http) -> Self {
@@ -185,6 +211,7 @@ impl Worker {
             running: HashMap::new(),
             runs: 0,
             stopping: false,
+            unknown: HashMap::new(),
         };
         let beat = self.visibility / 3;
         let mut next_beat = clock.mono() + beat;
@@ -202,6 +229,10 @@ impl Worker {
                 match self.jobs.store().purge_expired().await {
                     Ok(purged) => tracing::debug!(purged, "purged expired store entries"),
                     Err(error) => tracing::warn!(%error, "could not purge expired store entries"),
+                }
+                match self.jobs.purge_dead(self.dead_retention).await {
+                    Ok(purged) => tracing::debug!(purged, "purged old dead jobs"),
+                    Err(error) => tracing::warn!(%error, "could not purge old dead jobs"),
                 }
                 next_purge = clock.mono() + PURGE_INTERVAL;
             }
@@ -248,6 +279,7 @@ impl fmt::Debug for Worker {
             .field("visibility", &self.visibility)
             .field("poll_interval", &self.poll_interval)
             .field("shutdown_grace", &self.grace)
+            .field("dead_retention", &self.dead_retention)
             .finish_non_exhaustive()
     }
 }
@@ -264,6 +296,8 @@ struct Pool<'a> {
     /// How many runs were started, for [`Running::run`].
     runs: u64,
     stopping: bool,
+    /// When this worker first claimed each job of an unregistered type.
+    unknown: HashMap<JobId, Mono>,
 }
 
 impl Pool<'_> {
@@ -306,18 +340,26 @@ impl Pool<'_> {
         }
         let jobs = &self.worker.jobs;
         let mut payload = claim.payload.clone();
-        let Some((name, body)) = envelope::decode(&mut payload) else {
-            tracing::error!(job = %claim.id, "dropping a job that is not in a known format");
-            self.write(&claim, Write::Complete).await;
+        let Some((name, version, body)) = envelope::decode(&mut payload) else {
+            tracing::error!(job = %claim.id, "a job is not in a known format; it moves to the dead jobs");
+            let error = "the saved job is not in a known format".to_owned();
+            self.write(&claim, Write::Bury(DeadReason::Undecodable, error))
+                .await;
             return;
         };
         let Some((&name, handler)) = jobs.registry.get_key_value(name.as_str()) else {
-            tracing::warn!(job = %claim.id, name, "a job of an unregistered type is due; register it with `Jobs::register`");
+            return self.unknown(claim, &name).await;
+        };
+        self.unknown.remove(&claim.id);
+        if version > handler.version() {
+            // Saved by a newer build during a rolling deploy: leave it to
+            // the processes that can read it.
+            tracing::warn!(job = %claim.id, name, version, supported = handler.version(), "a job was saved by a newer version of its payload; it waits for a worker that reads it");
             let at = self.clock.wall().saturating_add(UNKNOWN_DELAY);
             self.write(&claim, Write::Release(Retry::at(at).refund()))
                 .await;
             return;
-        };
+        }
         let options = handler.options();
         if claim.attempt > options.max_attempts {
             // Every attempt was counted when it started, so the earlier
@@ -329,10 +371,25 @@ impl Pool<'_> {
                 attempt = claim.attempt,
                 max_attempts = options.max_attempts,
                 "job failed for good: its attempts were used up by runs that never finished \
-                 (the process stopped while they ran)"
+                 (the process stopped while they ran); it moves to the dead jobs"
             );
+            let error = "the run never finished (the process stopped while it ran)".to_owned();
+            self.write(&claim, Write::Bury(DeadReason::AttemptsExhausted, error))
+                .await;
+            return;
+        }
+        let late_by = self
+            .clock
+            .wall()
+            .checked_duration_since(claim.due_at)
+            .unwrap_or_default();
+        if options.misfire.expires(late_by) {
+            tracing::warn!(job = %claim.id, name, ?late_by, misfire = ?options.misfire, "job expired: it was picked up too late for its misfire policy and does not run");
             self.write(&claim, Write::Complete).await;
             return;
+        }
+        if late_by > Misfire::THRESHOLD {
+            tracing::info!(job = %claim.id, name, ?late_by, "job runs late");
         }
         let stop = Cancellation::new();
         let token = Arc::new(AtomicU64::new(claim.claim));
@@ -341,16 +398,19 @@ impl Pool<'_> {
             Arc::clone(&token),
             name,
             options.max_attempts,
+            late_by,
             jobs.clone(),
             stop.clone(),
             self.worker.http.clone(),
             self.worker.states.clone(),
         );
-        let run = match handler.start(ctx, body) {
+        let run = match handler.start(ctx, version, body) {
             Ok(run) => run,
             Err(error) => {
-                tracing::error!(job = %claim.id, name, %error, "dropping a job whose payload does not parse");
-                self.write(&claim, Write::Complete).await;
+                tracing::error!(job = %claim.id, name, %error, "a job's payload does not parse; it moves to the dead jobs");
+                let error = format!("the payload does not parse: {error}");
+                self.write(&claim, Write::Bury(DeadReason::Undecodable, error))
+                    .await;
                 return;
             }
         };
@@ -383,6 +443,29 @@ impl Pool<'_> {
                 abort,
             },
         );
+    }
+
+    /// Puts back a job of an unregistered type: another process, or a
+    /// later build, may know it. After a day of seeing it here it moves to
+    /// the dead jobs.
+    async fn unknown(&mut self, claim: ClaimedJob, name: &str) {
+        if self.unknown.len() >= UNKNOWN_TRACKED && !self.unknown.contains_key(&claim.id) {
+            self.unknown.clear();
+        }
+        let now = self.clock.mono();
+        let since = *self.unknown.entry(claim.id).or_insert(now);
+        if now.saturating_duration_since(since) >= UNKNOWN_LIMIT {
+            self.unknown.remove(&claim.id);
+            tracing::error!(job = %claim.id, name, "a job of an unregistered type was not picked up by any worker for a day; it moves to the dead jobs");
+            let error = format!("no job named `{name}` is registered");
+            return self
+                .write(&claim, Write::Bury(DeadReason::UnknownKind, error))
+                .await;
+        }
+        tracing::warn!(job = %claim.id, name, "a job of an unregistered type is due; register it with `Jobs::register`");
+        let at = self.clock.wall().saturating_add(UNKNOWN_DELAY);
+        self.write(&claim, Write::Release(Retry::at(at).refund()))
+            .await;
     }
 
     /// Records the end of a run.
@@ -428,9 +511,15 @@ impl Pool<'_> {
                 .write(claim, Write::Release(Retry::at(at).refund()))
                 .await;
         }
-        if error.downcast_ref::<GiveUp>().is_some() || attempt >= run.options.max_attempts {
-            tracing::error!(job = %id, name, attempt, %error, "job failed for good");
-            return self.write(claim, Write::Complete).await;
+        let reason = if error.downcast_ref::<GiveUp>().is_some() {
+            Some(DeadReason::GaveUp)
+        } else {
+            (attempt >= run.options.max_attempts).then_some(DeadReason::AttemptsExhausted)
+        };
+        if let Some(reason) = reason {
+            tracing::error!(job = %id, name, attempt, %error, "job failed for good; it moves to the dead jobs");
+            let error = error.to_string();
+            return self.write(claim, Write::Bury(reason, error)).await;
         }
         tracing::warn!(job = %id, name, attempt, %error, retry_in = ?delay, "job failed; retrying");
         // A claim adopted during the run counted a second attempt for one
@@ -440,7 +529,8 @@ impl Pool<'_> {
         } else {
             Retry::at(at)
         };
-        self.write(claim, Write::Release(retry)).await;
+        self.write(claim, Write::Fail(retry, error.to_string()))
+            .await;
     }
 
     /// Renews the claims of the running jobs; stops a job whose claim was
@@ -500,6 +590,10 @@ impl Pool<'_> {
         let result = match write {
             Write::Complete => self.queues.complete(claim).await,
             Write::Release(retry) => self.queues.release(claim, retry).await,
+            Write::Fail(retry, error) => self.queues.fail(claim, retry, &error).await,
+            Write::Bury(reason, error) => {
+                self.queues.bury(claim, reason.as_str(), Some(&error)).await
+            }
         };
         match result {
             Ok(()) => {}
@@ -517,4 +611,8 @@ impl Pool<'_> {
 enum Write {
     Complete,
     Release(Retry),
+    /// Release after a failed attempt, recording the error.
+    Fail(Retry, String),
+    /// Move to the dead set, recording the last error.
+    Bury(DeadReason, String),
 }

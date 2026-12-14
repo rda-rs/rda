@@ -1763,6 +1763,45 @@ All crates in the workspace share one version and one changelog.
 - `rda-model`: `RawValue`, an owned JSON value for data the model does not
   type (it can be deserialized into any model type), and ID kinds for attachments, commands, entitlements, lobbies, SKUs,
   subscriptions, tags and more.
+- `rda::jobs`: dead jobs. A job whose attempts are used up, that returned
+  `GiveUp`, or whose saved payload cannot be read moves to a dead set
+  instead of being dropped, keeping its payload, checkpoint, the reason
+  (`DeadReason`) and its newest ten errors (attempt, time, message).
+  `Jobs::dead` lists them, `Jobs::retry_dead` puts one back with fresh
+  attempts, `Jobs::delete_dead` and `Jobs::purge_dead` remove them, and
+  the worker deletes dead jobs after `Worker::dead_retention` (30 days).
+- `rda_store::QueueStore`: `fail` (release after a failed attempt,
+  recording the error), `bury` (move to the dead set), `dead`,
+  `retry_dead`, `delete_dead` and `purge_dead`, with defaults for
+  backends without a dead set, and the `conformance::dead_jobs` suite.
+  `Memory` and `LocalStore` implement them; `LocalStore` files now use
+  format version 2.
+- `rda::jobs`: misfire policies for jobs picked up late. `Misfire`
+  (`fire_now`, the default, `fire_within(max_late)`, `skip` and
+  `skip_after(threshold)`) is set with `JobOptions::misfire` or
+  `#[job(misfire = ..)]`; a job that is too late expires without running.
+  `JobCtx::late_by` tells a run how late it is, and
+  `rda_store::queue::ClaimedJob::due_at` when the claimed job became due.
+- Job priorities: `JobPriority` (`High`, `Normal`, `Low`, `Bulk`) on
+  `rda_store::queue::NewJob`, with `QueueStore::claim` handing out due
+  jobs by priority with aging (one level per 10 minutes overdue), and the
+  `conformance::priorities` suite. In `rda::jobs`, set it per job type
+  with `JobOptions::priority` or `#[job(priority = ..)]` and per job with
+  `Schedule::priority`; `JobCtx::priority` reads it. `LocalStore` files
+  now use format version 3.
+- `rda::jobs`: payload versions. `JobHandler::VERSION` is saved with each
+  job and `JobHandler::migrate` reads older ones;
+  `#[job(version = n, migrate_from = [V1, V2])]` writes both from a chain
+  of `From` conversions. A worker leaves jobs of a newer version on the
+  queue without using an attempt, and moves jobs of a type no worker has
+  registered for a day to the dead jobs (`DeadReason::UnknownKind`).
+  `DeadJob::version` gives the saved version.
+- `rda::jobs`: `#[job(unique = args)]` and `JobOptions::unique_args`
+  deduplicate jobs by their payload.
+- `rda_store`: `Memory` and `LocalStore` log a warning (through
+  `tracing`) with the queue and job ID when `QueueStore::claim`
+  quarantines a job record that cannot be read, instead of skipping it
+  silently.
 
 ### Changed
 

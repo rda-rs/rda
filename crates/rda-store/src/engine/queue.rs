@@ -2,10 +2,12 @@
 //!
 //! A job lives in three tables: its record in [`Table::Jobs`] under
 //! `(queue, id)`, one entry in the due index [`Table::Due`] under
-//! `(queue, due time, id)`, and optionally its unique key in
+//! `(queue, priority level, due time, id)`, and optionally its unique key in
 //! [`Table::Unique`]. The due time is the run time of a waiting job and the
 //! claim lapse of a claimed one, so lapsed claims show up in the same scan as
-//! due jobs and recovery needs no sweep.
+//! due jobs and recovery needs no sweep. A dead job lives only in
+//! [`Table::Dead`] under `(queue, id)`: its death time and reason followed by
+//! its job record.
 
 use std::time::Duration;
 
@@ -13,10 +15,14 @@ use rda_base::time::Wall;
 
 use super::{Reader, Table, Txn, Writer, deadline, name_prefix, next_id, ordered, prefix_end};
 use crate::StoreError;
-use crate::queue::{ClaimedJob, Enqueued, JobId, JobInfo, JobState, NewJob, Retry};
+use crate::queue::{
+    AttemptError, ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, JobPriority, JobState,
+    MAX_ERROR_LEN, MAX_ERRORS, NewJob, Retry,
+};
 
 struct Record {
     attempt: u32,
+    priority: JobPriority,
     run_at: Wall,
     /// The current claim token, 0 while the job is waiting.
     claim: u64,
@@ -24,6 +30,8 @@ struct Record {
     locked_until: Wall,
     unique_key: Option<Box<str>>,
     checkpoint: Option<Vec<u8>>,
+    /// The newest failed attempts, oldest first, at most [`MAX_ERRORS`].
+    errors: Vec<AttemptError>,
     payload: Vec<u8>,
 }
 
@@ -35,6 +43,30 @@ impl Record {
             self.locked_until
         }
     }
+
+    /// Where the job stands in claim order: its due time, pushed back by
+    /// the aging of its priority level.
+    fn rank(&self) -> Wall {
+        let levels = u32::from(self.priority.level());
+        self.due()
+            .saturating_add(JobPriority::AGING.saturating_mul(levels))
+    }
+
+    /// Records a failure of the current attempt, dropping the oldest
+    /// errors beyond [`MAX_ERRORS`].
+    fn push_error(&mut self, message: &str, now: Wall) {
+        let mut end = message.len().min(MAX_ERROR_LEN);
+        while !message.is_char_boundary(end) {
+            end -= 1;
+        }
+        self.errors.push(AttemptError {
+            attempt: self.attempt,
+            at: now,
+            message: message[..end].into(),
+        });
+        let excess = self.errors.len().saturating_sub(MAX_ERRORS);
+        self.errors.drain(..excess);
+    }
 }
 
 fn job_key(queue: &str, id: JobId) -> Vec<u8> {
@@ -43,8 +75,15 @@ fn job_key(queue: &str, id: JobId) -> Vec<u8> {
     key
 }
 
-fn due_key(queue: &str, due: Wall, id: JobId) -> Vec<u8> {
+/// The start of the due index of `queue` at `priority`.
+fn due_prefix(queue: &str, priority: JobPriority) -> Vec<u8> {
     let mut key = name_prefix(queue);
+    key.push(priority.level());
+    key
+}
+
+fn due_key(queue: &str, priority: JobPriority, due: Wall, id: JobId) -> Vec<u8> {
+    let mut key = due_prefix(queue, priority);
     key.extend_from_slice(&ordered(due).to_be_bytes());
     key.extend_from_slice(&id.0.to_be_bytes());
     key
@@ -66,29 +105,80 @@ fn trailing_u64(key: &[u8]) -> Result<u64, StoreError> {
 }
 
 fn decode(raw: &[u8]) -> Result<Record, StoreError> {
-    let mut reader = Reader::new(raw);
+    decode_from(Reader::new(raw))
+}
+
+fn decode_from(mut reader: Reader<'_>) -> Result<Record, StoreError> {
+    let attempt = reader.u32()?;
+    let level = u8::try_from(reader.u32()?).ok();
+    let priority = level
+        .and_then(JobPriority::from_level)
+        .ok_or_else(|| StoreError::corrupt("a stored job has an unknown priority"))?;
+    let run_at = reader.wall()?;
+    let claim = reader.u64()?;
+    let worker = reader.text()?;
+    let locked_until = reader.wall()?;
+    let unique_key = reader.opt()?.map(super::to_text).transpose()?;
+    let checkpoint = reader.opt()?.map(<[u8]>::to_vec);
+    let count = reader.u32()?;
+    let mut errors = Vec::with_capacity((count as usize).min(MAX_ERRORS));
+    for _ in 0..count {
+        errors.push(AttemptError {
+            attempt: reader.u32()?,
+            at: reader.wall()?,
+            message: reader.text()?,
+        });
+    }
     Ok(Record {
-        attempt: reader.u32()?,
-        run_at: reader.wall()?,
-        claim: reader.u64()?,
-        worker: reader.text()?,
-        locked_until: reader.wall()?,
-        unique_key: reader.opt()?.map(super::to_text).transpose()?,
-        checkpoint: reader.opt()?.map(<[u8]>::to_vec),
+        attempt,
+        priority,
+        run_at,
+        claim,
+        worker,
+        locked_until,
+        unique_key,
+        checkpoint,
+        errors,
         payload: reader.rest().to_vec(),
     })
 }
 
 fn encode(record: &Record) -> Vec<u8> {
-    Writer::default()
+    encode_into(Writer::default(), record)
+}
+
+fn encode_into(writer: Writer, record: &Record) -> Vec<u8> {
+    let count = u32::try_from(record.errors.len()).unwrap_or(u32::MAX);
+    let mut writer = writer
         .u32(record.attempt)
+        .u32(u32::from(record.priority.level()))
         .wall(record.run_at)
         .u64(record.claim)
         .bytes(record.worker.as_bytes())
         .wall(record.locked_until)
         .opt(record.unique_key.as_deref().map(str::as_bytes))
         .opt(record.checkpoint.as_deref())
-        .rest(&record.payload)
+        .u32(count);
+    for error in &record.errors {
+        writer = writer
+            .u32(error.attempt)
+            .wall(error.at)
+            .bytes(error.message.as_bytes());
+    }
+    writer.rest(&record.payload)
+}
+
+/// A dead job: when and why it died, then its record.
+fn encode_dead(record: &Record, reason: &str, died_at: Wall) -> Vec<u8> {
+    let writer = Writer::default().wall(died_at).bytes(reason.as_bytes());
+    encode_into(writer, record)
+}
+
+fn decode_dead(raw: &[u8]) -> Result<(Wall, Box<str>, Record), StoreError> {
+    let mut reader = Reader::new(raw);
+    let died_at = reader.wall()?;
+    let reason = reader.text()?;
+    Ok((died_at, reason, decode_from(reader)?))
 }
 
 fn read(txn: &mut dyn Txn, queue: &str, id: JobId) -> Result<Option<Record>, StoreError> {
@@ -106,14 +196,16 @@ fn write(
     old_due: Option<Wall>,
 ) -> Result<(), StoreError> {
     if let Some(old) = old_due {
-        txn.remove(Table::Due, &due_key(queue, old, id))?;
+        txn.remove(Table::Due, &due_key(queue, record.priority, old, id))?;
     }
-    txn.put(Table::Due, &due_key(queue, record.due(), id), &[])?;
+    let key = due_key(queue, record.priority, record.due(), id);
+    txn.put(Table::Due, &key, &[])?;
     txn.put(Table::Jobs, &job_key(queue, id), &encode(record))
 }
 
 fn delete(txn: &mut dyn Txn, queue: &str, id: JobId, record: &Record) -> Result<(), StoreError> {
-    txn.remove(Table::Due, &due_key(queue, record.due(), id))?;
+    let key = due_key(queue, record.priority, record.due(), id);
+    txn.remove(Table::Due, &key)?;
     txn.remove(Table::Jobs, &job_key(queue, id))?;
     if let Some(unique) = &record.unique_key {
         let key = unique_key(queue, unique);
@@ -127,6 +219,24 @@ fn delete(txn: &mut dyn Txn, queue: &str, id: JobId, record: &Record) -> Result<
     Ok(())
 }
 
+/// The live job holding `unique` on `queue`, if any.
+fn unique_holder(
+    txn: &mut dyn Txn,
+    queue: &str,
+    unique: &str,
+) -> Result<Option<JobId>, StoreError> {
+    let Some(raw) = txn.get(Table::Unique, &unique_key(queue, unique))? else {
+        return Ok(None);
+    };
+    let holder = JobId(Reader::new(&raw).u64()?);
+    // A quarantined (undecodable) job never runs, so it does not hold its
+    // key: a new job takes it over.
+    let live = txn
+        .get(Table::Jobs, &job_key(queue, holder))?
+        .is_some_and(|raw| decode(&raw).is_ok());
+    Ok(live.then_some(holder))
+}
+
 pub(crate) fn enqueue(
     txn: &mut dyn Txn,
     queue: &str,
@@ -134,27 +244,21 @@ pub(crate) fn enqueue(
     now: Wall,
 ) -> Result<Enqueued, StoreError> {
     if let Some(unique) = &job.unique_key
-        && let Some(raw) = txn.get(Table::Unique, &unique_key(queue, unique))?
+        && let Some(holder) = unique_holder(txn, queue, unique)?
     {
-        let existing = JobId(Reader::new(&raw).u64()?);
-        // A quarantined (undecodable) job never runs, so it does not hold
-        // its key: the new job takes it over.
-        let live = txn
-            .get(Table::Jobs, &job_key(queue, existing))?
-            .is_some_and(|raw| decode(&raw).is_ok());
-        if live {
-            return Ok(Enqueued::Existing(existing));
-        }
+        return Ok(Enqueued::Existing(holder));
     }
     let id = JobId(next_id(txn)?);
     let record = Record {
         attempt: 0,
+        priority: job.priority,
         run_at: job.run_at.unwrap_or(now),
         claim: 0,
         worker: "".into(),
         locked_until: Wall::from_unix_millis(i64::MIN),
         unique_key: job.unique_key,
         checkpoint: None,
+        errors: Vec::new(),
         payload: job.payload,
     };
     if let Some(unique) = &record.unique_key {
@@ -168,6 +272,31 @@ pub(crate) fn enqueue(
     Ok(Enqueued::Created(id))
 }
 
+/// The result of [`claim`]: the claimed jobs, and the jobs whose records
+/// did not decode and were quarantined on the way.
+pub(crate) struct Claimed {
+    pub(crate) jobs: Vec<ClaimedJob>,
+    pub(crate) quarantined: Vec<JobId>,
+}
+
+impl Claimed {
+    /// Logs the quarantined jobs of `queue` and returns the claimed ones.
+    /// Called by the backends once the transaction is over, so no lock is
+    /// held while the log subscriber runs.
+    pub(crate) fn into_jobs(self, queue: &str) -> Vec<ClaimedJob> {
+        for id in self.quarantined {
+            tracing::warn!(
+                queue,
+                job = %id,
+                "a stored job cannot be read (a damaged store, or data from an incompatible \
+                 version); it was quarantined and never runs. Inspect it in the store or \
+                 delete it with `QueueStore::remove`"
+            );
+        }
+        self.jobs
+    }
+}
+
 pub(crate) fn claim(
     txn: &mut dyn Txn,
     queue: &str,
@@ -175,76 +304,127 @@ pub(crate) fn claim(
     max: usize,
     visibility: Duration,
     now: Wall,
-) -> Result<Vec<ClaimedJob>, StoreError> {
+) -> Result<Claimed, StoreError> {
+    let mut quarantined = Vec::new();
     if max == 0 {
-        return Ok(Vec::new());
+        return Ok(Claimed {
+            jobs: Vec::new(),
+            quarantined,
+        });
     }
-    let start = name_prefix(queue);
-    // Everything due at or before `now`: keys below `(queue, now + 1 ms)`.
-    let mut end = start.clone();
-    end.extend_from_slice(&ordered(now.saturating_add(Duration::from_millis(1))).to_be_bytes());
+    // Everything due at or before `now`: keys below
+    // `(queue, level, now + 1 ms)`.
+    let end = ordered(now.saturating_add(Duration::from_millis(1))).to_be_bytes();
+    // Within a level the index is in claim order, so the first `max`
+    // usable entries of each level hold the `max` best overall.
+    let mut candidates = Vec::new();
+    for priority in JobPriority::ALL {
+        let start = due_prefix(queue, priority);
+        let mut stop = start.clone();
+        stop.extend_from_slice(&end);
+        let found = due_records(txn, queue, start, &stop, max, &mut quarantined)?;
+        candidates.extend(found);
+    }
+    candidates.sort_by_key(|(id, record)| (record.rank(), *id));
+    candidates.truncate(max);
 
-    let mut claimed = Vec::with_capacity(max.min(64));
-    let mut from = start;
-    while claimed.len() < max {
-        let due = txn.scan(Table::Due, &from, Some(&end), max - claimed.len())?;
+    let mut claimed = Vec::with_capacity(candidates.len());
+    for (id, mut record) in candidates {
+        let old_due = record.due();
+        record.claim = next_id(txn)?;
+        record.attempt = record.attempt.saturating_add(1);
+        record.worker = worker.into();
+        record.locked_until = deadline(now, visibility);
+        write(txn, queue, id, &record, Some(old_due))?;
+        claimed.push(ClaimedJob {
+            id,
+            queue: queue.into(),
+            attempt: record.attempt,
+            priority: record.priority,
+            claim: record.claim,
+            locked_until: record.locked_until,
+            due_at: old_due,
+            checkpoint: record.checkpoint,
+            payload: record.payload,
+        });
+    }
+    Ok(Claimed {
+        jobs: claimed,
+        quarantined,
+    })
+}
+
+/// Up to `max` usable records of the due index between `from` and
+/// `stop`, in index order, dropping unusable entries on the way (see
+/// [`due_record`]) and noting quarantined jobs in `quarantined`.
+fn due_records(
+    txn: &mut dyn Txn,
+    queue: &str,
+    mut from: Vec<u8>,
+    stop: &[u8],
+    max: usize,
+    quarantined: &mut Vec<JobId>,
+) -> Result<Vec<(JobId, Record)>, StoreError> {
+    let mut found = Vec::new();
+    while found.len() < max {
+        let due = txn.scan(Table::Due, &from, Some(stop), max - found.len())?;
         let Some((last, _)) = due.last() else {
             break;
         };
         // The next scan starts after this batch, so an entry is never
-        // looked at twice (a claim with a zero visibility stays due).
+        // looked at twice.
         from = last.clone();
         from.push(0);
         let mut skipped = false;
         for (key, _) in due {
-            let Some(mut record) = due_record(txn, queue, &key)? else {
-                skipped = true;
-                continue;
-            };
-            let id = JobId(trailing_u64(&key)?);
-            let old_due = record.due();
-            record.claim = next_id(txn)?;
-            record.attempt = record.attempt.saturating_add(1);
-            record.worker = worker.into();
-            record.locked_until = deadline(now, visibility);
-            write(txn, queue, id, &record, Some(old_due))?;
-            claimed.push(ClaimedJob {
-                id,
-                queue: queue.into(),
-                attempt: record.attempt,
-                claim: record.claim,
-                locked_until: record.locked_until,
-                checkpoint: record.checkpoint,
-                payload: record.payload,
-            });
+            match due_record(txn, queue, &key)? {
+                Due::Record(id, record) => found.push((id, record)),
+                Due::Quarantined(id) => {
+                    quarantined.push(id);
+                    skipped = true;
+                }
+                Due::Dangling => skipped = true,
+            }
         }
         if !skipped {
             // A full batch without skips: either `max` is reached or the
-            // scan returned everything that is due.
+            // scan returned everything there is.
             break;
         }
     }
-    Ok(claimed)
+    Ok(found)
 }
 
-/// The record behind the due index entry `key`, or `None` after dropping
-/// an entry that cannot be used: one whose job is gone (a dangling entry)
-/// or whose record does not decode. A record that does not decode is
-/// quarantined: it stays in [`Table::Jobs`] for inspection, but without a
-/// due entry it is never claimed again, so it cannot block the queue.
-/// [`remove`] deletes it.
-fn due_record(txn: &mut dyn Txn, queue: &str, key: &[u8]) -> Result<Option<Record>, StoreError> {
-    let record = match trailing_u64(key) {
-        Ok(id) => match txn.get(Table::Jobs, &job_key(queue, JobId(id)))? {
-            Some(raw) => decode(&raw).ok(),
-            None => None,
+/// What a due index entry leads to; see [`due_record`].
+enum Due {
+    Record(JobId, Record),
+    /// The job's record does not decode.
+    Quarantined(JobId),
+    /// The entry is malformed or its job is gone.
+    Dangling,
+}
+
+/// The record behind the due index entry `key`, after dropping an entry
+/// that cannot be used: one whose job is gone (a dangling entry) or whose
+/// record does not decode. A record that does not decode is quarantined:
+/// it stays in [`Table::Jobs`] for inspection, but without a due entry it
+/// is never claimed again, so it cannot block the queue. [`remove`]
+/// deletes it.
+fn due_record(txn: &mut dyn Txn, queue: &str, key: &[u8]) -> Result<Due, StoreError> {
+    let due = match trailing_u64(key).map(JobId) {
+        Ok(id) => match txn.get(Table::Jobs, &job_key(queue, id))? {
+            Some(raw) => match decode(&raw) {
+                Ok(record) => Due::Record(id, record),
+                Err(_) => Due::Quarantined(id),
+            },
+            None => Due::Dangling,
         },
-        Err(_) => None,
+        Err(_) => Due::Dangling,
     };
-    if record.is_none() {
+    if !matches!(due, Due::Record(..)) {
         txn.remove(Table::Due, key)?;
     }
-    Ok(record)
+    Ok(due)
 }
 
 /// The record of `job` if its claim is still the current one.
@@ -289,7 +469,29 @@ pub(crate) fn complete(txn: &mut dyn Txn, job: &ClaimedJob) -> Result<(), StoreE
 }
 
 pub(crate) fn release(txn: &mut dyn Txn, job: &ClaimedJob, retry: Retry) -> Result<(), StoreError> {
+    let record = claimed(txn, job)?;
+    put_back(txn, job, record, retry)
+}
+
+pub(crate) fn fail(
+    txn: &mut dyn Txn,
+    job: &ClaimedJob,
+    retry: Retry,
+    error: &str,
+    now: Wall,
+) -> Result<(), StoreError> {
     let mut record = claimed(txn, job)?;
+    record.push_error(error, now);
+    put_back(txn, job, record, retry)
+}
+
+/// Makes the claimed `record` of `job` wait again until `retry.at`.
+fn put_back(
+    txn: &mut dyn Txn,
+    job: &ClaimedJob,
+    mut record: Record,
+    retry: Retry,
+) -> Result<(), StoreError> {
     let old_due = record.due();
     record.claim = 0;
     record.worker = "".into();
@@ -344,30 +546,142 @@ pub(crate) fn list(
             id: JobId(id),
             attempt: record.attempt,
             unique_key: record.unique_key,
+            priority: record.priority,
             state,
         });
     }
     Ok(jobs)
 }
 
-pub(crate) fn next_due(txn: &mut dyn Txn, queue: &str) -> Result<Option<Wall>, StoreError> {
+pub(crate) fn bury(
+    txn: &mut dyn Txn,
+    job: &ClaimedJob,
+    reason: &str,
+    error: Option<&str>,
+    now: Wall,
+) -> Result<(), StoreError> {
+    let mut record = claimed(txn, job)?;
+    if let Some(error) = error {
+        record.push_error(error, now);
+    }
+    delete(txn, &job.queue, job.id, &record)?;
+    record.claim = 0;
+    record.worker = "".into();
+    record.locked_until = Wall::from_unix_millis(i64::MIN);
+    txn.put(
+        Table::Dead,
+        &job_key(&job.queue, job.id),
+        &encode_dead(&record, reason, now),
+    )
+}
+
+pub(crate) fn dead(
+    txn: &mut dyn Txn,
+    queue: &str,
+    limit: usize,
+) -> Result<Vec<DeadJob>, StoreError> {
     let start = name_prefix(queue);
     let end = prefix_end(&start);
-    let Some((key, _)) = txn
-        .scan(Table::Due, &start, end.as_deref(), 1)?
-        .into_iter()
-        .next()
-    else {
+    let mut jobs = Vec::new();
+    for (key, raw) in txn.scan(Table::Dead, &start, end.as_deref(), limit)? {
+        let (Ok((died_at, reason, record)), Ok(id)) = (decode_dead(&raw), trailing_u64(&key))
+        else {
+            continue;
+        };
+        jobs.push(DeadJob {
+            id: JobId(id),
+            payload: record.payload,
+            checkpoint: record.checkpoint,
+            attempt: record.attempt,
+            unique_key: record.unique_key,
+            priority: record.priority,
+            reason,
+            errors: record.errors,
+            died_at,
+        });
+    }
+    Ok(jobs)
+}
+
+pub(crate) fn retry_dead(
+    txn: &mut dyn Txn,
+    queue: &str,
+    id: JobId,
+    at: Wall,
+) -> Result<Option<Enqueued>, StoreError> {
+    let key = job_key(queue, id);
+    let Some(raw) = txn.get(Table::Dead, &key)? else {
         return Ok(None);
     };
-    // The key is `(queue, due, id)`: the due time is the 8 bytes before the ID.
-    let due_end = key
-        .len()
-        .checked_sub(8)
-        .filter(|&end| end >= start.len() + 8)
-        .ok_or_else(|| StoreError::corrupt("a queue index key is truncated"))?;
-    let raw = Reader::new(&key[due_end - 8..due_end]).u64()?;
-    Ok(Some(super::from_ordered(raw)))
+    let (_, _, mut record) = decode_dead(&raw)?;
+    if let Some(unique) = &record.unique_key
+        && let Some(holder) = unique_holder(txn, queue, unique)?
+    {
+        return Ok(Some(Enqueued::Existing(holder)));
+    }
+    record.attempt = 0;
+    record.run_at = at;
+    if let Some(unique) = &record.unique_key {
+        txn.put(
+            Table::Unique,
+            &unique_key(queue, unique),
+            &id.0.to_be_bytes(),
+        )?;
+    }
+    txn.remove(Table::Dead, &key)?;
+    write(txn, queue, id, &record, None)?;
+    Ok(Some(Enqueued::Created(id)))
+}
+
+pub(crate) fn delete_dead(txn: &mut dyn Txn, queue: &str, id: JobId) -> Result<bool, StoreError> {
+    let key = job_key(queue, id);
+    let found = txn.get(Table::Dead, &key)?.is_some();
+    if found {
+        txn.remove(Table::Dead, &key)?;
+    }
+    Ok(found)
+}
+
+pub(crate) fn purge_dead(txn: &mut dyn Txn, queue: &str, before: Wall) -> Result<u64, StoreError> {
+    let start = name_prefix(queue);
+    let end = prefix_end(&start);
+    let mut removed = 0;
+    for (key, raw) in txn.scan(Table::Dead, &start, end.as_deref(), usize::MAX)? {
+        // The death time leads the record; one that cannot be read goes too.
+        if Reader::new(&raw)
+            .wall()
+            .ok()
+            .is_none_or(|died_at| died_at < before)
+        {
+            txn.remove(Table::Dead, &key)?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
+pub(crate) fn next_due(txn: &mut dyn Txn, queue: &str) -> Result<Option<Wall>, StoreError> {
+    let mut next: Option<Wall> = None;
+    for priority in JobPriority::ALL {
+        let start = due_prefix(queue, priority);
+        let end = prefix_end(&start);
+        let Some((key, _)) = txn
+            .scan(Table::Due, &start, end.as_deref(), 1)?
+            .into_iter()
+            .next()
+        else {
+            continue;
+        };
+        // The key is `(queue, level, due, id)`: the due time follows the
+        // level.
+        let due = key
+            .get(start.len()..start.len() + 8)
+            .filter(|_| key.len() == start.len() + 16)
+            .ok_or_else(|| StoreError::corrupt("a queue index key is truncated"))?;
+        let due = super::from_ordered(Reader::new(due).u64()?);
+        next = Some(next.map_or(due, |next| next.min(due)));
+    }
+    Ok(next)
 }
 
 /// Overwrites the record of job `id` with bytes that do not decode, as a

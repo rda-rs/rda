@@ -3,6 +3,7 @@
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use rda_http::client::Http;
 use rda_model::json::{DeserializeOwned, Serialize};
@@ -30,6 +31,7 @@ struct Inner {
     token: Arc<AtomicU64>,
     name: &'static str,
     max_attempts: u32,
+    late_by: Duration,
     jobs: Jobs,
     stop: Cancellation,
     http: Option<Http>,
@@ -46,6 +48,7 @@ impl JobCtx {
         token: Arc<AtomicU64>,
         name: &'static str,
         max_attempts: u32,
+        late_by: Duration,
         jobs: Jobs,
         stop: Cancellation,
         http: Option<Http>,
@@ -57,6 +60,7 @@ impl JobCtx {
                 token,
                 name,
                 max_attempts,
+                late_by,
                 jobs,
                 stop,
                 http,
@@ -85,6 +89,21 @@ impl JobCtx {
     /// ([`JobOptions::max_attempts`](super::JobOptions::max_attempts)).
     pub fn max_attempts(&self) -> u32 {
         self.inner.max_attempts
+    }
+
+    /// The job's priority.
+    pub fn priority(&self) -> super::JobPriority {
+        self.inner.claim.priority
+    }
+
+    /// How late the job was picked up: the time from the moment it became
+    /// due (its run time or retry time, or when an earlier claim lapsed)
+    /// to the moment this run's claim was made. Zero for a job picked up
+    /// on time. Use it to adapt a late run ("sorry, this reminder is 2
+    /// hours late"); the job's [`Misfire`](super::Misfire) policy decides
+    /// whether a late job runs at all.
+    pub fn late_by(&self) -> Duration {
+        self.inner.late_by
     }
 
     /// Whether a failure now drops the job instead of retrying it.
@@ -240,6 +259,7 @@ impl fmt::Debug for JobCtx {
             .field("name", &self.name())
             .field("attempt", &self.attempt())
             .field("max_attempts", &self.max_attempts())
+            .field("late_by", &self.late_by())
             .finish_non_exhaustive()
     }
 }

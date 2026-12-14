@@ -51,17 +51,83 @@
 //! job (a crash, a lost lease) leaves it to run again. Make the effects
 //! of a job safe to repeat. A failed run is retried with exponential
 //! backoff ([`Backoff`]) until [`max_attempts`](JobOptions::max_attempts)
-//! runs have failed; then the job is dropped and the error logged. The
-//! attempt is counted when a run starts, so a job that crashes the process
-//! (an abort, a stack overflow, the process being killed) still uses up
-//! its attempts: once a job is claimed with more attempts counted than it
-//! has, it is dropped without running. A panic counts as a failed run.
+//! runs have failed; then the job moves to the dead set and the error is
+//! logged. The attempt is counted when a run starts, so a job that crashes
+//! the process (an abort, a stack overflow, the process being killed) still
+//! uses up its attempts: once a job is claimed with more attempts counted
+//! than it has, it moves to the dead set without running. A panic counts as
+//! a failed run.
 //!
 //! A worker runs a job at most once at a time: if it claims a job it is
 //! still running (its claim lapsed while the run went on, for example
 //! after the wall clock jumped forward or the store was unreachable for a
 //! while), it keeps the running attempt under the new claim instead of
 //! starting a second one.
+//!
+//! # Payload versions
+//!
+//! A job is saved with its payload's version ([`JobHandler::VERSION`], 1
+//! by default), so a newer build can still read jobs an older one saved.
+//! Compatible changes (a new field with `#[serde(default)]`) need no new
+//! version. For a change that is not compatible, raise the version and
+//! name the payload types of the older versions; each converts into the
+//! next with `From`:
+//!
+//! ```
+//! use rda::jobs::{Job, JobCtx};
+//! use rda::prelude::*;
+//!
+//! /// Version 1 saved only the channel.
+//! #[derive(serde::Serialize, serde::Deserialize)]
+//! struct ReminderV1(ChannelId);
+//!
+//! #[derive(serde::Serialize, serde::Deserialize)]
+//! struct Reminder {
+//!     channel: ChannelId,
+//!     text: String,
+//! }
+//!
+//! impl From<ReminderV1> for Reminder {
+//!     fn from(old: ReminderV1) -> Self {
+//!         Self { channel: old.0, text: "Reminder!".into() }
+//!     }
+//! }
+//!
+//! /// Sends a reminder.
+//! #[rda::job(version = 2, migrate_from = ReminderV1)]
+//! async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
+//!     reminder.channel.send(ctx.http()?, reminder.text).await?;
+//!     Ok(())
+//! }
+//! # let _ = remind;
+//! ```
+//!
+//! A job saved with a newer version than the worker knows (by a newer
+//! build, during a rolling deploy) is left on the queue, without using an
+//! attempt, for a worker that knows it. A job whose type no worker has
+//! registered is put back the same way, and moves to the dead jobs after a
+//! day.
+//!
+//! # Priorities
+//!
+//! When more jobs are due than the worker can run, it takes them by
+//! [`JobPriority`]: `High` first, then `Normal` (the default), `Low` and
+//! `Bulk`. A job waiting for its turn moves up one level for every 10
+//! minutes it is overdue, so urgent jobs go first but never starve the
+//! others. Set a job type's priority with
+//! [`JobOptions::priority`] (`#[job(priority = Low)]`) and override it for
+//! one job with [`Schedule::priority`].
+//!
+//! # Late jobs
+//!
+//! A job can be picked up long after it was due: the bot was down, or
+//! every worker was busy. [`JobCtx::late_by`] tells the run how late it
+//! is, and the job's [`Misfire`] policy decides whether a late job still
+//! runs: by default it does, however late; a reminder that makes no sense
+//! an hour late uses [`Misfire::fire_within`], a job that only matters on
+//! time uses [`Misfire::skip`]. A job that is too late *expires*: it is
+//! removed without running (it is not a failure, so it does not move to
+//! the dead jobs) and the expiry is logged.
 //!
 //! # Shutdown
 //!
@@ -73,6 +139,16 @@
 //! continues from the checkpoint. Runs still going after the
 //! [grace period](Worker::shutdown_grace) are dropped and put back the
 //! same way.
+//!
+//! # Dead jobs
+//!
+//! A job that cannot succeed (its attempts are used up, it returned
+//! [`GiveUp`], or its saved payload cannot be read) is not dropped: it
+//! moves to the dead set (a dead-letter queue) with its payload, the
+//! reason ([`DeadReason`]) and its newest errors. [`Jobs::dead`] lists the
+//! dead jobs, [`Jobs::retry_dead`] runs one again once the cause is fixed,
+//! and [`Jobs::delete_dead`] removes one. The worker deletes dead jobs
+//! after a [retention](Worker::dead_retention) of 30 days.
 //!
 //! Jobs are kept by the store: with [`Store::memory`] they are lost when
 //! the process ends; a durable backend keeps them across restarts.
@@ -92,7 +168,7 @@ use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;
 use rda_model::json::{DeserializeOwned, Serialize};
 use rda_store::queue::NewJob;
-pub use rda_store::queue::{Enqueued, JobId};
+pub use rda_store::queue::{AttemptError, Enqueued, JobId, JobPriority};
 
 pub use self::ctx::JobCtx;
 pub use self::worker::Worker;
@@ -137,8 +213,17 @@ pub const MAX_PAYLOAD: usize = 64 * 1024;
 pub trait JobHandler: Send + Sync + 'static {
     /// The data a job carries, saved as JSON. Keep its form backward
     /// compatible (new fields with `#[serde(default)]`): jobs enqueued by
-    /// an older build run with the newer type.
+    /// an older build run with the newer type. For a change that cannot be
+    /// compatible, raise [`VERSION`](Self::VERSION) and read the older
+    /// forms in [`migrate`](Self::migrate).
     type Payload: Serialize + DeserializeOwned + Send + 'static;
+
+    /// The version of the payload's saved form, from 1 (the default). It
+    /// is saved with every job. A worker reads jobs of this version as
+    /// [`Payload`](Self::Payload), older ones with
+    /// [`migrate`](Self::migrate), and leaves newer ones (saved by a newer
+    /// build during a rolling deploy) to workers that know them.
+    const VERSION: u32 = 1;
 
     /// The name the job is saved under, unique among the bot's jobs:
     /// ASCII letters, digits, `_`, `-`, `.` and `:`, at most 64
@@ -155,6 +240,31 @@ pub trait JobHandler: Send + Sync + 'static {
     /// again later, unless the error is a [`GiveUp`] or the attempts are
     /// used up.
     fn run(&self, ctx: JobCtx, payload: Self::Payload) -> BoxFuture<'static, Result>;
+
+    /// Reads `payload`, the JSON of a job saved with an older payload
+    /// `version` (below [`VERSION`](Self::VERSION)), as the current
+    /// [`Payload`](Self::Payload). The [`job`](crate::job) attribute writes
+    /// it from `migrate_from`.
+    ///
+    /// # Errors
+    ///
+    /// An error when the version is not supported or the payload does not
+    /// parse; the job then moves to the dead jobs. The default refuses
+    /// every older version.
+    fn migrate(&self, version: u32, payload: Vec<u8>) -> Result<Self::Payload> {
+        let _ = payload;
+        Err(unsupported_version(Self::NAME, version))
+    }
+}
+
+/// The error of [`JobHandler::migrate`] for a payload `version` that job
+/// `name` cannot read.
+#[doc(hidden)]
+pub fn unsupported_version(name: &str, version: u32) -> Error {
+    Error::internal(format!(
+        "job `{name}` cannot read a payload saved as version {version}; \
+         read it in `JobHandler::migrate` (`migrate_from` in `#[job]`)"
+    ))
 }
 
 /// The payload of a job, as the second parameter of a [`job`](crate::job)
@@ -195,6 +305,213 @@ impl fmt::Display for Interrupted {
 }
 
 impl std::error::Error for Interrupted {}
+
+/// Why a job moved to the dead set; see [`DeadJob`].
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum DeadReason {
+    /// Every attempt failed ([`JobOptions::max_attempts`]), or the runs
+    /// that used them up never finished (the process stopped while they
+    /// ran).
+    AttemptsExhausted,
+    /// A run returned [`GiveUp`].
+    GaveUp,
+    /// The saved job could not be read: it is not in a known format, or
+    /// its payload does not parse as the job's payload type.
+    Undecodable,
+    /// No worker had the job's type registered for a day (see
+    /// [`Jobs::register`]).
+    UnknownKind,
+    /// A reason this version of RDA does not know, as saved by another
+    /// one.
+    Other(Box<str>),
+}
+
+impl DeadReason {
+    /// The reason as it is saved in the store.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::AttemptsExhausted => "attempts_exhausted",
+            Self::GaveUp => "gave_up",
+            Self::Undecodable => "undecodable",
+            Self::UnknownKind => "unknown_kind",
+            Self::Other(reason) => reason,
+        }
+    }
+
+    /// The reason saved as `text`.
+    fn parse(text: &str) -> Self {
+        match text {
+            "attempts_exhausted" => Self::AttemptsExhausted,
+            "gave_up" => Self::GaveUp,
+            "undecodable" => Self::Undecodable,
+            "unknown_kind" => Self::UnknownKind,
+            other => Self::Other(other.into()),
+        }
+    }
+}
+
+impl fmt::Display for DeadReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::AttemptsExhausted => "its attempts are used up",
+            Self::GaveUp => "it gave up",
+            Self::Undecodable => "its saved form cannot be read",
+            Self::UnknownKind => "no worker knows its type",
+            Self::Other(reason) => reason,
+        })
+    }
+}
+
+/// A job in the dead set, from [`Jobs::dead`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DeadJob {
+    /// The job's ID; give it to [`Jobs::retry_dead`] or
+    /// [`Jobs::delete_dead`].
+    pub id: JobId,
+    /// The job's [name](JobHandler::NAME), or `None` when the saved job is
+    /// not in a known format.
+    pub name: Option<String>,
+    /// The version of the payload's saved form
+    /// ([`JobHandler::VERSION`]), or 0 when [`name`](Self::name) is
+    /// `None`.
+    pub version: u32,
+    /// The payload as JSON, or the saved bytes as they are when
+    /// [`name`](Self::name) is `None`. Read it with
+    /// [`payload_as`](Self::payload_as).
+    pub payload: Vec<u8>,
+    /// How many attempts the job used.
+    pub attempt: u32,
+    /// Why the job is dead.
+    pub reason: DeadReason,
+    /// The newest failed attempts, oldest first, at most
+    /// [`MAX_ERRORS`](rda_store::queue::MAX_ERRORS).
+    pub errors: Vec<AttemptError>,
+    /// When the job died (store time).
+    pub died_at: Wall,
+}
+
+impl DeadJob {
+    fn from_store(dead: rda_store::queue::DeadJob) -> Self {
+        let mut saved = dead.payload;
+        let (name, version, payload) = match envelope::decode(&mut saved) {
+            Some((name, version, payload)) => (Some(name), version, payload.to_vec()),
+            None => (None, 0, saved),
+        };
+        Self {
+            id: dead.id,
+            name,
+            version,
+            payload,
+            attempt: dead.attempt,
+            reason: DeadReason::parse(&dead.reason),
+            errors: dead.errors,
+            died_at: dead.died_at,
+        }
+    }
+
+    /// The payload parsed as `T`, usually the job's
+    /// [`Payload`](JobHandler::Payload) type.
+    ///
+    /// # Errors
+    ///
+    /// An error when the payload does not parse as `T`.
+    pub fn payload_as<T: DeserializeOwned>(&self) -> Result<T> {
+        let mut bytes = self.payload.clone();
+        Ok(rda_model::json::from_slice(&mut bytes)?)
+    }
+}
+
+/// What a worker does with a job it picks up later than it was due; see
+/// the [module docs](self#late-jobs). The lateness is the time between the
+/// moment the job became due (its run time, or its retry time) and the
+/// moment a worker claimed it.
+///
+/// One-off jobs know two policies: run anyway ([`fire_now`](Self::fire_now),
+/// the default, or [`fire_within`](Self::fire_within) a limit), or
+/// [`skip`](Self::skip) the job once it is late at all.
+///
+/// # Examples
+///
+/// ```
+/// use rda::jobs::{Job, JobCtx};
+/// use rda::prelude::*;
+///
+/// /// Reminds a channel of something; pointless when more than an hour late.
+/// #[rda::job(misfire = fire_within(hours(1)))]
+/// async fn remind(ctx: JobCtx, Job((channel, text)): Job<(ChannelId, String)>) -> Result {
+///     let text = if ctx.late_by() > mins(5) {
+///         format!("{text} (sorry, this reminder is late)")
+///     } else {
+///         text
+///     };
+///     channel.send(ctx.http()?, text).await?;
+///     Ok(())
+/// }
+/// # let _ = remind;
+/// ```
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Misfire {
+    /// Runs the job however late it is, unless it is later than
+    /// `max_late`: then it expires without running.
+    FireNow {
+        /// The latest a run still makes sense, or `None` for no limit.
+        max_late: Option<Duration>,
+    },
+    /// Expires the job without running it when it is later than
+    /// `threshold`.
+    Skip {
+        /// How late a job may be before it counts as missed.
+        threshold: Duration,
+    },
+}
+
+impl Misfire {
+    /// How late a job may be before [`skip`](Self::skip) counts it as
+    /// missed, and before a late run is logged: 60 seconds, so ordinary
+    /// delays (a busy worker, a short restart) do not count.
+    pub const THRESHOLD: Duration = Duration::from_secs(60);
+
+    /// Runs the job however late it is (the default).
+    pub const fn fire_now() -> Self {
+        Self::FireNow { max_late: None }
+    }
+
+    /// Runs the job if it is at most `max_late` late; otherwise it expires.
+    /// For work that is pointless after a while, like a reminder.
+    pub const fn fire_within(max_late: Duration) -> Self {
+        Self::FireNow {
+            max_late: Some(max_late),
+        }
+    }
+
+    /// Expires the job when it is more than [`THRESHOLD`](Self::THRESHOLD)
+    /// late. For work that only matters on time.
+    pub const fn skip() -> Self {
+        Self::skip_after(Self::THRESHOLD)
+    }
+
+    /// Expires the job when it is more than `threshold` late.
+    pub const fn skip_after(threshold: Duration) -> Self {
+        Self::Skip { threshold }
+    }
+
+    /// Whether a job that is `late` expires instead of running.
+    pub fn expires(&self, late: Duration) -> bool {
+        match *self {
+            Self::FireNow { max_late } => max_late.is_some_and(|max| late > max),
+            Self::Skip { threshold } => late > threshold,
+        }
+    }
+}
+
+impl Default for Misfire {
+    fn default() -> Self {
+        Self::fire_now()
+    }
+}
 
 /// How long to wait before retrying a failed job.
 ///
@@ -258,13 +575,14 @@ impl Backoff {
 /// # Examples
 ///
 /// ```
-/// use rda::jobs::{Backoff, JobOptions};
+/// use rda::jobs::{Backoff, JobOptions, Misfire};
 /// use rda::prelude::*;
 ///
 /// let options = JobOptions::new()
 ///     .max_attempts(3)
 ///     .backoff(Backoff::exponential(secs(1), mins(1)))
-///     .timeout(secs(30));
+///     .timeout(secs(30))
+///     .misfire(Misfire::fire_within(mins(10)));
 /// assert_eq!(options.max_attempts, 3);
 /// ```
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -279,6 +597,22 @@ pub struct JobOptions {
     /// How long one attempt may run before it is stopped and counted as
     /// failed. Default 5 minutes.
     pub timeout: Duration,
+    /// What happens when the job is picked up late. Default
+    /// [`Misfire::fire_now`]: it runs however late.
+    pub misfire: Misfire,
+    /// The priority of the job type's jobs; one job can be given another
+    /// with [`Schedule::priority`]. Default [`JobPriority::Normal`].
+    pub priority: JobPriority,
+    /// Whether every job is enqueued as if with
+    /// [`Schedule::unique`]`(payload)`: a job is not enqueued while one of
+    /// the same type with an equal payload (the same JSON) is waiting or
+    /// running. An explicit [`Schedule::unique`] key takes precedence.
+    /// Default `false`.
+    ///
+    /// The payload's JSON is the key, so keep the payload small, and use
+    /// types whose JSON does not depend on chance: a `HashMap` lists its
+    /// entries in random order, a `BTreeMap` does not.
+    pub unique_args: bool,
 }
 
 impl JobOptions {
@@ -288,6 +622,9 @@ impl JobOptions {
             max_attempts: 8,
             backoff: Backoff::exponential(Duration::from_secs(5), Duration::from_secs(3600)),
             timeout: Duration::from_secs(300),
+            misfire: Misfire::fire_now(),
+            priority: JobPriority::Normal,
+            unique_args: false,
         }
     }
 
@@ -311,6 +648,27 @@ impl JobOptions {
         self.timeout = timeout;
         self
     }
+
+    /// Sets [`misfire`](Self::misfire).
+    #[must_use]
+    pub const fn misfire(mut self, misfire: Misfire) -> Self {
+        self.misfire = misfire;
+        self
+    }
+
+    /// Sets [`priority`](Self::priority).
+    #[must_use]
+    pub const fn priority(mut self, priority: JobPriority) -> Self {
+        self.priority = priority;
+        self
+    }
+
+    /// Sets [`unique_args`](Self::unique_args).
+    #[must_use]
+    pub const fn unique_args(mut self, unique: bool) -> Self {
+        self.unique_args = unique;
+        self
+    }
 }
 
 impl Default for JobOptions {
@@ -322,8 +680,17 @@ impl Default for JobOptions {
 /// A registered job with its payload type erased.
 trait Erased: Send + Sync {
     fn options(&self) -> JobOptions;
-    /// Decodes `payload` and starts a run; `Err` when it does not decode.
-    fn start(&self, ctx: JobCtx, payload: &mut [u8]) -> Result<BoxFuture<'static, Result>>;
+    fn version(&self) -> u32;
+    /// Decodes `payload`, saved as `version` (at most [`version`]), and
+    /// starts a run; `Err` when it does not decode.
+    ///
+    /// [`version`]: Erased::version
+    fn start(
+        &self,
+        ctx: JobCtx,
+        version: u32,
+        payload: &mut [u8],
+    ) -> Result<BoxFuture<'static, Result>>;
 }
 
 impl<J: JobHandler> Erased for J {
@@ -331,8 +698,21 @@ impl<J: JobHandler> Erased for J {
         JobHandler::options(self)
     }
 
-    fn start(&self, ctx: JobCtx, payload: &mut [u8]) -> Result<BoxFuture<'static, Result>> {
-        let payload = rda_model::json::from_slice::<J::Payload>(payload)?;
+    fn version(&self) -> u32 {
+        J::VERSION
+    }
+
+    fn start(
+        &self,
+        ctx: JobCtx,
+        version: u32,
+        payload: &mut [u8],
+    ) -> Result<BoxFuture<'static, Result>> {
+        let payload = if version == J::VERSION {
+            rda_model::json::from_slice::<J::Payload>(payload)?
+        } else {
+            self.migrate(version, payload.to_vec())?
+        };
         Ok(self.run(ctx, payload))
     }
 }
@@ -370,12 +750,18 @@ impl Jobs {
     /// # Panics
     ///
     /// When `J::NAME` is not a valid job name (see
-    /// [`JobHandler::NAME`]) or another job has the same name.
+    /// [`JobHandler::NAME`]), another job has the same name, or
+    /// `J::VERSION` is 0.
     #[must_use]
     pub fn register<J: JobHandler>(mut self, job: J) -> Self {
         assert!(
             valid_name(J::NAME),
             "job name `{}` is invalid: use 1 to 64 ASCII letters, digits, `_`, `-`, `.` or `:`",
+            J::NAME
+        );
+        assert!(
+            J::VERSION >= 1,
+            "job `{}` has payload version 0; versions start at 1",
             J::NAME
         );
         let registry = Arc::make_mut(&mut self.registry);
@@ -404,6 +790,7 @@ impl Jobs {
             payload,
             at: When::Now,
             unique: None,
+            priority: None,
             job: PhantomData,
         }
     }
@@ -416,6 +803,77 @@ impl Jobs {
     /// The store's error.
     pub async fn cancel(&self, id: JobId) -> Result<bool> {
         Ok(self.shared.store.queues().remove(QUEUE, id).await?)
+    }
+
+    /// Up to `limit` jobs of the dead set, oldest ID first: jobs that ran
+    /// out of attempts, gave up or could not be read. See the
+    /// [module docs](self#dead-jobs).
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # async fn demo(jobs: rda::jobs::Jobs) -> rda::Result {
+    /// for job in jobs.dead(50).await? {
+    ///     let last = job.errors.last().map_or("", |error| &*error.message);
+    ///     println!("{} ({:?}): {} after {} attempts: {last}", job.id, job.name, job.reason, job.attempt);
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub async fn dead(&self, limit: usize) -> Result<Vec<DeadJob>> {
+        let dead = self.shared.store.queues().dead(QUEUE, limit).await?;
+        Ok(dead.into_iter().map(DeadJob::from_store).collect())
+    }
+
+    /// Puts dead job `id` back on the queue to run at once, with all its
+    /// attempts available again and its last checkpoint kept.
+    ///
+    /// Gives `None` when there is no dead job `id`, and
+    /// [`Enqueued::Created`] with the job's own ID when it was put back.
+    /// When the job had a [unique](Schedule::unique) key that another job
+    /// holds now, the job stays dead and [`Enqueued::Existing`] names the
+    /// other job.
+    ///
+    /// # Errors
+    ///
+    /// The store's error, also when the dead job's record is damaged
+    /// (delete it with [`delete_dead`](Self::delete_dead)).
+    pub async fn retry_dead(&self, id: JobId) -> Result<Option<Enqueued>> {
+        let now = self.shared.store.clock().wall();
+        let retried = self
+            .shared
+            .store
+            .queues()
+            .retry_dead(QUEUE, id, now)
+            .await?;
+        if matches!(retried, Some(Enqueued::Created(_))) {
+            self.shared.wake.notify_one();
+        }
+        Ok(retried)
+    }
+
+    /// Deletes dead job `id` and returns whether it was there.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn delete_dead(&self, id: JobId) -> Result<bool> {
+        Ok(self.shared.store.queues().delete_dead(QUEUE, id).await?)
+    }
+
+    /// Deletes the dead jobs that died more than `age` ago (and damaged
+    /// dead records) and returns how many there were. The worker does
+    /// this hourly with its [retention](Worker::dead_retention).
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn purge_dead(&self, age: Duration) -> Result<u64> {
+        let before = self.shared.store.clock().wall().saturating_sub(age);
+        Ok(self.shared.store.queues().purge_dead(QUEUE, before).await?)
     }
 
     /// A worker that runs these jobs; see [`Worker`].
@@ -458,6 +916,7 @@ pub struct Schedule<'a, J: JobHandler> {
     payload: J::Payload,
     at: When,
     unique: Option<String>,
+    priority: Option<JobPriority>,
     job: PhantomData<fn() -> J>,
 }
 
@@ -477,20 +936,30 @@ impl<J: JobHandler> Schedule<'_, J> {
     /// Enqueues the job only if no job of the same type with `key` is
     /// waiting or running; otherwise the existing job's ID is returned
     /// and this payload is dropped. The key is freed when that job
-    /// completes, is dropped or is cancelled.
+    /// completes, moves to the dead jobs or is cancelled. A job type with
+    /// [`JobOptions::unique_args`] (`#[job(unique = args)]`) uses the
+    /// payload's JSON as the key when none is given.
     pub fn unique(mut self, key: impl Into<String>) -> Self {
         self.unique = Some(key.into());
         self
     }
 
+    /// Gives this job `priority` instead of the job type's
+    /// [`JobOptions::priority`].
+    pub fn priority(mut self, priority: JobPriority) -> Self {
+        self.priority = Some(priority);
+        self
+    }
+
     async fn save(self) -> Result<Enqueued> {
         let jobs = self.jobs;
-        if jobs.handler(J::NAME).is_none() {
+        let Some(handler) = jobs.handler(J::NAME) else {
             return Err(Error::internal(format!(
                 "job `{}` is not registered; add it with `Jobs::register`",
                 J::NAME
             )));
-        }
+        };
+        let options = handler.options();
         let payload = rda_model::json::to_vec(&self.payload)?;
         if payload.len() > MAX_PAYLOAD {
             return Err(Error::internal(format!(
@@ -500,14 +969,21 @@ impl<J: JobHandler> Schedule<'_, J> {
                 payload.len()
             )));
         }
-        let mut job = NewJob::new(envelope::encode(J::NAME, &payload));
+        let priority = self.priority.unwrap_or(options.priority);
+        let unique = self.unique.or_else(|| {
+            options
+                .unique_args
+                .then(|| String::from_utf8_lossy(&payload).into_owned())
+        });
+        let mut job =
+            NewJob::new(envelope::encode(J::NAME, J::VERSION, &payload)).priority(priority);
         let now = || jobs.shared.store.clock().wall();
         match self.at {
             When::Now => {}
             When::After(delay) => job = job.run_at(now().saturating_add(delay)),
             When::At(at) => job = job.run_at(at),
         }
-        if let Some(key) = self.unique {
+        if let Some(key) = unique {
             job = job.unique(format!("{}:{key}", J::NAME));
         }
         let enqueued = jobs.shared.store.queues().enqueue(QUEUE, job).await?;
@@ -538,14 +1014,13 @@ fn random(seed: impl std::hash::Hash) -> u64 {
     RandomState::new().hash_one(seed)
 }
 
-/// The saved form of a job: `{"k":"<name>","v":1,"a":<payload>}`, JSON
-/// that management tools can read. Names are checked by
-/// [`valid_name`], so they need no escaping.
+/// The saved form of a job: `{"k":"<name>","v":<version>,"a":<payload>}`,
+/// JSON that management tools can read, where `v` is the payload's
+/// [`JobHandler::VERSION`]. Names are checked by [`valid_name`], so they
+/// need no escaping.
 mod envelope {
-    const VERSION: u32 = 1;
-
-    pub(super) fn encode(name: &str, payload: &[u8]) -> Vec<u8> {
-        let head = format!(r#"{{"k":"{name}","v":{VERSION},"a":"#);
+    pub(super) fn encode(name: &str, version: u32, payload: &[u8]) -> Vec<u8> {
+        let head = format!(r#"{{"k":"{name}","v":{version},"a":"#);
         let mut bytes = Vec::with_capacity(head.len() + payload.len() + 1);
         bytes.extend_from_slice(head.as_bytes());
         bytes.extend_from_slice(payload);
@@ -553,9 +1028,9 @@ mod envelope {
         bytes
     }
 
-    /// The name and payload of a saved job, `None` when it is not in the
-    /// form [`encode`] writes or has a newer version.
-    pub(super) fn decode(bytes: &mut [u8]) -> Option<(String, &mut [u8])> {
+    /// The name, payload version and payload of a saved job, `None` when
+    /// it is not in the form [`encode`] writes.
+    pub(super) fn decode(bytes: &mut [u8]) -> Option<(String, u32, &mut [u8])> {
         let rest = bytes.strip_prefix(br#"{"k":""#)?;
         let end = rest.iter().position(|&b| b == b'"')?;
         let name = std::str::from_utf8(&rest[..end]).ok()?.to_owned();
@@ -563,12 +1038,12 @@ mod envelope {
         let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
         let version: u32 = std::str::from_utf8(&rest[..digits]).ok()?.parse().ok()?;
         let rest = rest[digits..].strip_prefix(br#","a":"#)?;
-        if version > VERSION || rest.last() != Some(&b'}') {
+        if version == 0 || rest.last() != Some(&b'}') {
             return None;
         }
         let start = bytes.len() - rest.len();
         let end = bytes.len() - 1;
-        Some((name, &mut bytes[start..end]))
+        Some((name, version, &mut bytes[start..end]))
     }
 }
 

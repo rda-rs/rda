@@ -36,10 +36,13 @@ use rda_base::time::{Wall, secs};
 
 use crate::kv::{Expect, Kv};
 use crate::lease::LeaseStore;
-use crate::queue::{Enqueued, JobState, NewJob, QueueStore, Retry};
+use crate::queue::{
+    Enqueued, JobPriority, JobState, MAX_ERROR_LEN, MAX_ERRORS, NewJob, QueueStore, Retry,
+};
 use crate::{StoreError, StoreErrorKind};
 
-/// Runs [`kv`], [`lease`] and [`queue`] against one store.
+/// Runs [`kv`], [`lease`], [`queue`], [`priorities`] and [`dead_jobs`]
+/// against one store.
 ///
 /// # Panics
 ///
@@ -53,6 +56,8 @@ where
     kv(store, &advance).await;
     lease(store, &advance).await;
     queue(store, &advance).await;
+    priorities(store, &advance).await;
+    dead_jobs(store, &advance).await;
 }
 
 fn ok<T>(result: Result<T, StoreError>, what: &str) -> T {
@@ -344,12 +349,10 @@ where
     }
     assert!(ids.windows(2).all(|w| w[0] < w[1]), "job IDs must increase");
     let now = due_now(store, q).await;
+    let delayed_at = now.saturating_add(secs(60));
     let delayed = ok(
         store
-            .enqueue(
-                q,
-                NewJob::new(b"later".to_vec()).run_at(now.saturating_add(secs(60))),
-            )
+            .enqueue(q, NewJob::new(b"later".to_vec()).run_at(delayed_at))
             .await,
         "enqueue",
     )
@@ -371,6 +374,10 @@ where
         first
             .iter()
             .all(|j| j.attempt == 1 && j.checkpoint.is_none() && &*j.queue == q)
+    );
+    assert!(
+        first.iter().all(|j| j.due_at == now),
+        "a job is due from its run time"
     );
     assert_eq!(first[0].payload, [0]);
     let third = ok(store.claim(q, "w", 10, secs(10)).await, "claim");
@@ -408,6 +415,10 @@ where
         "a lapsed claim is recovered"
     );
     assert_ne!(recovered[0].claim, third[0].claim);
+    assert_eq!(
+        recovered[0].due_at, third[0].locked_until,
+        "a recovered job is due from its claim's lapse"
+    );
     conflict(
         store.heartbeat(&third[0], secs(10)).await,
         "heartbeat on a lost claim",
@@ -462,6 +473,8 @@ where
         [ids[1], delayed]
     );
     assert_eq!(late[0].attempt, 2);
+    assert_eq!(late[0].due_at, now.saturating_add(secs(30)));
+    assert_eq!(late[1].due_at, delayed_at, "the delayed job");
     for job in &late {
         ok(store.complete(job).await, "complete");
     }
@@ -510,6 +523,248 @@ where
     );
     assert_eq!(other.len(), 1, "queues are separate");
     assert_eq!(other[0].payload, b"other");
+}
+
+/// Tests the claim order of [`QueueStore`] across [priorities](JobPriority):
+/// higher priorities first, aging by [`JobPriority::AGING`] per level, and
+/// [`next_due`](QueueStore::next_due) over all priorities.
+///
+/// # Panics
+///
+/// Panics when the store violates the contract or an operation fails.
+pub async fn priorities<S, A, F>(store: &S, advance: A)
+where
+    S: QueueStore + ?Sized,
+    A: Fn(Duration) -> F,
+    F: Future<Output = ()>,
+{
+    let q = "conformance:priority";
+    let enqueue = async |priority: JobPriority, payload: u8| {
+        let job = NewJob::new(vec![payload]).priority(priority);
+        ok(store.enqueue(q, job).await, "enqueue").id()
+    };
+    let claim_all = async || {
+        let jobs = ok(store.claim(q, "w", 10, secs(10)).await, "claim");
+        for job in &jobs {
+            ok(store.complete(job).await, "complete");
+        }
+        jobs
+    };
+
+    // Due at the same time: strictly by priority, then by ID.
+    let low = enqueue(JobPriority::Low, 0).await;
+    let bulk = enqueue(JobPriority::Bulk, 1).await;
+    let normal = enqueue(JobPriority::Normal, 2).await;
+    let high = enqueue(JobPriority::High, 3).await;
+    let normal2 = enqueue(JobPriority::Normal, 4).await;
+    let listed = ok(store.list(q, 10).await, "list");
+    assert_eq!(listed[0].priority, JobPriority::Low);
+    let first = ok(store.claim(q, "w", 2, secs(10)).await, "claim");
+    assert_eq!(
+        first.iter().map(|j| (j.id, j.priority)).collect::<Vec<_>>(),
+        [(high, JobPriority::High), (normal, JobPriority::Normal)],
+        "the highest priorities are claimed first"
+    );
+    for job in &first {
+        ok(store.complete(job).await, "complete");
+    }
+    let rest: Vec<_> = claim_all().await.iter().map(|j| j.id).collect();
+    assert_eq!(rest, [normal2, low, bulk]);
+
+    // Aging: a job overdue long enough goes before a higher priority.
+    let old_low = enqueue(JobPriority::Low, 5).await;
+    let old_normal = enqueue(JobPriority::Normal, 6).await;
+    advance(secs(25 * 60)).await;
+    let new_high = enqueue(JobPriority::High, 7).await;
+    let new_normal = enqueue(JobPriority::Normal, 8).await;
+    let order: Vec<_> = claim_all().await.iter().map(|j| j.id).collect();
+    assert_eq!(
+        order,
+        [old_normal, old_low, new_high, new_normal],
+        "a job ranks by its due time plus the aging of its level"
+    );
+
+    // `next_due` is the earliest due time over every priority.
+    let now = due_now(store, q).await;
+    let bulk_job = NewJob::new(vec![]).priority(JobPriority::Bulk);
+    let high_job = NewJob::new(vec![]).priority(JobPriority::High);
+    ok(
+        store
+            .enqueue(q, high_job.run_at(now.saturating_add(secs(20))))
+            .await,
+        "enqueue",
+    );
+    ok(
+        store
+            .enqueue(q, bulk_job.run_at(now.saturating_add(secs(10))))
+            .await,
+        "enqueue",
+    );
+    assert_eq!(
+        ok(store.next_due(q).await, "next_due"),
+        Some(now.saturating_add(secs(10)))
+    );
+    assert!(claim_all().await.is_empty(), "nothing is due yet");
+    advance(secs(20)).await;
+    let late = claim_all().await;
+    assert_eq!(
+        late.iter().map(|j| j.priority).collect::<Vec<_>>(),
+        [JobPriority::High, JobPriority::Bulk],
+        "due 10 s apart, three levels apart: High first"
+    );
+    assert_eq!(ok(store.next_due(q).await, "next_due"), None);
+}
+
+/// Tests the dead set of [`QueueStore`]: [`bury`](QueueStore::bury) keeps
+/// a job's payload, checkpoint and newest errors, frees its unique key, and
+/// the job can be listed, retried, deleted and purged.
+///
+/// # Panics
+///
+/// Panics when the store violates the contract or an operation fails.
+pub async fn dead_jobs<S, A, F>(store: &S, advance: A)
+where
+    S: QueueStore + ?Sized,
+    A: Fn(Duration) -> F,
+    F: Future<Output = ()>,
+{
+    let q = "conformance:dead";
+    let claim_one = async || {
+        let mut jobs = ok(store.claim(q, "w", 1, secs(10)).await, "claim");
+        assert_eq!(jobs.len(), 1, "one job is due");
+        jobs.remove(0)
+    };
+    let id = ok(
+        store
+            .enqueue(q, NewJob::new(b"data".to_vec()).unique("u"))
+            .await,
+        "enqueue",
+    )
+    .id();
+    let first = claim_one().await;
+    ok(store.checkpoint(&first, b"cp".to_vec()).await, "checkpoint");
+    let now = due_now(store, q).await;
+    ok(store.fail(&first, Retry::at(now), "e1").await, "fail");
+    let second = claim_one().await;
+    assert_eq!(second.attempt, 2);
+    ok(store.bury(&second, "gave_up", Some("e2")).await, "bury");
+    conflict(store.complete(&second).await, "completing a buried job");
+    conflict(
+        store.bury(&second, "again", None).await,
+        "burying a lost claim",
+    );
+
+    let dead = ok(store.dead(q, 10).await, "dead");
+    assert_eq!(dead.len(), 1, "the buried job is in the dead set");
+    let job = &dead[0];
+    assert_eq!((job.id, job.attempt), (id, 2));
+    assert_eq!(job.payload, b"data");
+    assert_eq!(job.checkpoint.as_deref(), Some(&b"cp"[..]));
+    assert_eq!(job.unique_key.as_deref(), Some("u"));
+    assert_eq!(&*job.reason, "gave_up");
+    let errors: Vec<_> = job
+        .errors
+        .iter()
+        .map(|e| (e.attempt, &*e.message))
+        .collect();
+    assert_eq!(errors, [(1, "e1"), (2, "e2")], "errors oldest first");
+    assert!(ok(store.list(q, 10).await, "list").is_empty());
+    assert_eq!(ok(store.next_due(q).await, "next_due"), None);
+
+    // The unique key was freed; retrying waits while another job holds it.
+    let holder = ok(
+        store.enqueue(q, NewJob::new(vec![]).unique("u")).await,
+        "enqueue",
+    );
+    assert!(matches!(holder, Enqueued::Created(other) if other != id));
+    assert_eq!(
+        ok(store.retry_dead(q, id, now).await, "retry_dead"),
+        Some(Enqueued::Existing(holder.id())),
+        "retrying respects the unique key"
+    );
+    assert_eq!(ok(store.dead(q, 10).await, "dead").len(), 1);
+    assert!(ok(store.remove(q, holder.id()).await, "remove"));
+    assert_eq!(
+        ok(store.retry_dead(q, id, now).await, "retry_dead"),
+        Some(Enqueued::Created(id))
+    );
+    assert!(ok(store.dead(q, 10).await, "dead").is_empty());
+    assert_eq!(
+        ok(store.retry_dead(q, id, now).await, "retry_dead"),
+        None,
+        "the dead set no longer has the job"
+    );
+    let duplicate = ok(
+        store.enqueue(q, NewJob::new(vec![]).unique("u")).await,
+        "enqueue",
+    );
+    assert_eq!(
+        duplicate,
+        Enqueued::Existing(id),
+        "the retried job holds its key"
+    );
+    let retried = claim_one().await;
+    assert_eq!(retried.id, id);
+    assert_eq!(
+        (retried.attempt, retried.payload.as_slice()),
+        (1, &b"data"[..])
+    );
+    assert_eq!(retried.checkpoint.as_deref(), Some(&b"cp"[..]));
+
+    // Only the newest errors are kept, each cut to the maximum length.
+    let mut job = retried;
+    let long = "é".repeat(MAX_ERROR_LEN);
+    for _ in 0..MAX_ERRORS {
+        ok(store.fail(&job, Retry::at(now), &long).await, "fail");
+        job = claim_one().await;
+    }
+    ok(store.bury(&job, "attempts_exhausted", None).await, "bury");
+    let dead = ok(store.dead(q, 10).await, "dead");
+    let errors = &dead[0].errors;
+    assert_eq!(
+        errors.len(),
+        MAX_ERRORS,
+        "at most {MAX_ERRORS} errors are kept"
+    );
+    assert_eq!(
+        errors.iter().map(|e| e.attempt).collect::<Vec<_>>(),
+        (1..=10).collect::<Vec<_>>(),
+        "the oldest errors (of the earlier life) are dropped"
+    );
+    assert!(
+        errors
+            .iter()
+            .all(|e| e.message.len() <= MAX_ERROR_LEN && e.message.starts_with('é'))
+    );
+
+    // Deleting and purging.
+    assert!(ok(store.delete_dead(q, id).await, "delete_dead"));
+    assert!(!ok(store.delete_dead(q, id).await, "delete_dead twice"));
+    for payload in [1u8, 2] {
+        ok(
+            store.enqueue(q, NewJob::new(vec![payload])).await,
+            "enqueue",
+        );
+        let job = claim_one().await;
+        ok(store.bury(&job, "gave_up", None).await, "bury");
+        advance(secs(60)).await;
+    }
+    let now = due_now(store, q).await;
+    let purged = ok(
+        store.purge_dead(q, now.saturating_sub(secs(90))).await,
+        "purge_dead",
+    );
+    assert_eq!(
+        purged, 1,
+        "only the job that died before the cutoff is purged"
+    );
+    let left = ok(store.dead(q, 10).await, "dead");
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].payload, [2]);
+    assert_eq!(
+        ok(store.dead("conformance:none", 10).await, "dead").len(),
+        0
+    );
 }
 
 /// The store time, read through a job's run time (the queue has no `now`).

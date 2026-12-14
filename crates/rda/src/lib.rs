@@ -444,8 +444,13 @@ pub use rda_macros::group;
 /// is serde-serializable. Keys: `name = "..."` (the saved name; the
 /// function's name by default; renaming it orphans saved jobs),
 /// `max_attempts`, `timeout`, `backoff = exponential(base, cap)` or
-/// `fixed(wait)` (see [`JobOptions`](crate::jobs::JobOptions)) and
-/// `crate = path`. Durations use [`secs`](crate::prelude::secs) and the
+/// `fixed(wait)`, `misfire = fire_now()`, `fire_within(max_late)`,
+/// `skip()` or `skip_after(threshold)`, `priority = High`, `Normal`, `Low`
+/// or `Bulk`, `unique = args` (see [`JobOptions`](crate::jobs::JobOptions)),
+/// `version = n` with `migrate_from = Old` or `[Oldest, .., Old]` (the
+/// payload types of the versions before `n`, each converting with `From`
+/// into the next; see [`JobHandler::migrate`](crate::jobs::JobHandler::migrate))
+/// and `crate = path`. Durations use [`secs`](crate::prelude::secs) and the
 /// other helpers, which are in scope inside the keys.
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use rda_macros::job;
@@ -616,10 +621,13 @@ pub mod __private {
     };
     pub use crate::interaction::resolved::FileTypes;
     pub use crate::interaction::scope::Scope;
-    pub use crate::jobs::{Backoff, Job, JobCtx, JobHandler, JobOptions};
+    pub use crate::jobs::{
+        Backoff, Job, JobCtx, JobHandler, JobOptions, JobPriority, Misfire, unsupported_version,
+    };
     pub use crate::middleware::command as command_middleware;
     pub use crate::{Error, Result};
     pub use rda_http::builders::modal::{Label, Modal as ModalForm, TextInput};
+    pub use rda_model::json::from_slice as json_from_slice;
 }
 #[cfg(not(any(
     feature = "cache",

@@ -2,6 +2,7 @@
 //! at-least-once delivery.
 
 use std::fmt;
+use std::future::ready;
 use std::time::Duration;
 
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
@@ -16,6 +17,56 @@ pub struct JobId(pub u64);
 impl fmt::Display for JobId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.0)
+    }
+}
+
+/// How urgent a job is: [`QueueStore::claim`] hands out due jobs of a
+/// higher priority first.
+///
+/// Waiting raises a job's priority one level for every
+/// [`AGING`](Self::AGING) it is overdue, so a busy queue of urgent jobs
+/// delays the others but never starves them.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub enum JobPriority {
+    /// Before all others: work a user is waiting for.
+    High,
+    /// The default.
+    #[default]
+    Normal,
+    /// After normal jobs: maintenance that may wait.
+    Low,
+    /// Last: large batches of background work.
+    Bulk,
+}
+
+impl JobPriority {
+    /// Every priority, the highest first.
+    pub const ALL: [Self; 4] = [Self::High, Self::Normal, Self::Low, Self::Bulk];
+
+    /// How long a job must be overdue to move up one priority level:
+    /// 10 minutes.
+    pub const AGING: Duration = Duration::from_secs(600);
+
+    /// The priority's level, from 0 for [`High`](Self::High) to 3 for
+    /// [`Bulk`](Self::Bulk). A lower level is claimed first.
+    pub const fn level(self) -> u8 {
+        match self {
+            Self::High => 0,
+            Self::Normal => 1,
+            Self::Low => 2,
+            Self::Bulk => 3,
+        }
+    }
+
+    /// The priority with `level`, or `None` when it is above 3.
+    pub const fn from_level(level: u8) -> Option<Self> {
+        match level {
+            0 => Some(Self::High),
+            1 => Some(Self::Normal),
+            2 => Some(Self::Low),
+            3 => Some(Self::Bulk),
+            _ => None,
+        }
     }
 }
 
@@ -43,6 +94,8 @@ pub struct NewJob {
     /// enqueue with the same key returns the existing job instead of adding a
     /// second one. The key is freed when the job completes or is removed.
     pub unique_key: Option<Box<str>>,
+    /// How urgent the job is; see [`QueueStore::claim`].
+    pub priority: JobPriority,
 }
 
 impl NewJob {
@@ -52,6 +105,7 @@ impl NewJob {
             payload,
             run_at: None,
             unique_key: None,
+            priority: JobPriority::Normal,
         }
     }
 
@@ -66,6 +120,13 @@ impl NewJob {
     #[must_use]
     pub fn unique(mut self, key: impl Into<Box<str>>) -> Self {
         self.unique_key = Some(key.into());
+        self
+    }
+
+    /// Sets the job's [`priority`](Self::priority).
+    #[must_use]
+    pub fn priority(mut self, priority: JobPriority) -> Self {
+        self.priority = priority;
         self
     }
 }
@@ -108,10 +169,16 @@ pub struct ClaimedJob {
     /// How many times the job has been claimed, this claim included (minus
     /// refunded attempts). Starts at 1.
     pub attempt: u32,
+    /// The job's priority.
+    pub priority: JobPriority,
     /// The token of this claim; a later claim of the same job gets another.
     pub claim: u64,
     /// When the claim lapses unless renewed (store time).
     pub locked_until: Wall,
+    /// When the job became due (store time): its run time, or for a job
+    /// whose earlier claim lapsed, the time the claim lapsed. The claim
+    /// time minus this is how late the job was picked up.
+    pub due_at: Wall,
 }
 
 /// Where a job is in its life, as reported by [`QueueStore::list`].
@@ -140,6 +207,8 @@ pub struct JobInfo {
     pub attempt: u32,
     /// The job's unique key, if it has one.
     pub unique_key: Option<Box<str>>,
+    /// The job's priority.
+    pub priority: JobPriority,
     /// Whether the job is waiting or claimed.
     pub state: JobState,
 }
@@ -171,6 +240,57 @@ impl Retry {
     }
 }
 
+/// How many [`AttemptError`]s a job keeps: the newest ten. Older ones are
+/// dropped as new ones are recorded.
+pub const MAX_ERRORS: usize = 10;
+
+/// The longest [`AttemptError::message`] a backend keeps, in bytes. Longer
+/// messages are cut at a character boundary.
+pub const MAX_ERROR_LEN: usize = 1024;
+
+/// One failed attempt of a job, recorded by [`QueueStore::fail`] and
+/// [`QueueStore::bury`] for management views. A job keeps the newest
+/// [`MAX_ERRORS`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AttemptError {
+    /// The attempt that failed, as counted in [`ClaimedJob::attempt`].
+    pub attempt: u32,
+    /// When the failure was recorded (store time).
+    pub at: Wall,
+    /// What went wrong, at most [`MAX_ERROR_LEN`] bytes.
+    pub message: Box<str>,
+}
+
+/// A job in the dead set of a queue (the dead-letter queue), as reported by
+/// [`QueueStore::dead`].
+///
+/// A job lands there through [`QueueStore::bury`] when it cannot succeed:
+/// its attempts are used up, it gave up, or its payload cannot be read. It
+/// keeps everything needed to look into it and to run it again with
+/// [`QueueStore::retry_dead`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeadJob {
+    /// The job's ID, the same it had on the queue.
+    pub id: JobId,
+    /// The job's data.
+    pub payload: Vec<u8>,
+    /// The last checkpoint the job saved, if any. A retried job continues
+    /// from it.
+    pub checkpoint: Option<Vec<u8>>,
+    /// How many attempts the job had used.
+    pub attempt: u32,
+    /// The unique key the job had; it was freed when the job died.
+    pub unique_key: Option<Box<str>>,
+    /// The job's priority, which it keeps when it is retried.
+    pub priority: JobPriority,
+    /// Why the job died, as given to [`QueueStore::bury`].
+    pub reason: Box<str>,
+    /// The newest failed attempts, oldest first.
+    pub errors: Vec<AttemptError>,
+    /// When the job died (store time).
+    pub died_at: Wall,
+}
+
 /// Named work queues: timed jobs, claims with a visibility timeout, and
 /// at-least-once delivery. The capability behind durable jobs, cluster cron
 /// and the durable outbox.
@@ -190,9 +310,23 @@ impl Retry {
 /// [`Conflict`](crate::StoreErrorKind::Conflict) its next heartbeat, checkpoint,
 /// completion or release returns.
 ///
+/// # Dead jobs
+///
+/// A job that cannot succeed is moved to the queue's dead set with
+/// [`bury`](Self::bury) instead of being dropped, keeping its payload,
+/// checkpoint and newest errors. [`dead`](Self::dead) lists the set,
+/// [`retry_dead`](Self::retry_dead) puts a job back on the queue,
+/// [`delete_dead`](Self::delete_dead) and [`purge_dead`](Self::purge_dead)
+/// remove dead jobs. These methods have default implementations for
+/// backends without a dead set: `fail` is `release`, `bury` is `complete`
+/// (the job is dropped), and the dead set is always empty. `Memory` and
+/// `LocalStore` keep a dead set.
+///
 /// # Contract
 ///
-/// Every backend passes [`conformance::queue`](crate::conformance::queue).
+/// Every backend passes [`conformance::queue`](crate::conformance::queue);
+/// a backend with a dead set also passes
+/// [`conformance::dead_jobs`](crate::conformance::dead_jobs).
 pub trait QueueStore: MaybeSend + MaybeSync + 'static {
     /// Adds `job` to `queue`, or returns the existing job with the same
     /// [`unique_key`](NewJob::unique_key).
@@ -209,15 +343,26 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
     /// Claims up to `max` due jobs of `queue` for `worker` for `visibility`.
     ///
     /// A job is due when it is waiting and its run time has passed, or when it
-    /// is claimed and the claim has lapsed. Jobs are handed out in the order
-    /// they became due, ties broken by ID. Returns an empty list when nothing
+    /// is claimed and the claim has lapsed. Returns an empty list when nothing
     /// is due.
+    ///
+    /// Due jobs are handed out by [priority](JobPriority) with aging: in the
+    /// order of the time they became due plus [`JobPriority::AGING`] for each
+    /// [level](JobPriority::level), ties broken by ID. Among jobs that became
+    /// due at the same time the higher priority goes first; a job of a lower
+    /// priority goes before a higher one once it has been due for longer by
+    /// the aging of the levels between them (a [`Low`](JobPriority::Low) job
+    /// overdue for 25 minutes goes before a [`High`](JobPriority::High) job
+    /// overdue for 4). Jobs of one priority come in the order they became
+    /// due.
     ///
     /// A job whose stored record cannot be read (a damaged file, or data
     /// written by an incompatible version) is skipped and quarantined: it
     /// stays in the store but is never due again, so it cannot block the
     /// queue, and its unique key can be used by a new job. It no longer
     /// appears in [`list`](Self::list); [`remove`](Self::remove) deletes it.
+    /// `Memory` and `LocalStore` log a warning with the queue and the job's
+    /// ID when they quarantine a job.
     ///
     /// # Errors
     ///
@@ -309,4 +454,121 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
     ///
     /// [`StoreError`] when the backend fails.
     fn next_due<'a>(&'a self, queue: &'a str) -> BoxFuture<'a, Result<Option<Wall>, StoreError>>;
+
+    /// [`release`](Self::release)s the claimed job after a failed attempt
+    /// and records `error` in its newest errors (see [`AttemptError`]),
+    /// which [`bury`](Self::bury) keeps when the job dies later.
+    ///
+    /// The default implementation calls `release` and keeps no errors.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] with [`Conflict`](crate::StoreErrorKind::Conflict) when
+    /// the claim was lost (see [`heartbeat`](Self::heartbeat)).
+    fn fail<'a>(
+        &'a self,
+        job: &'a ClaimedJob,
+        retry: Retry,
+        error: &'a str,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        let _ = error;
+        self.release(job, retry)
+    }
+
+    /// Moves the claimed job from its queue to the queue's dead set, with
+    /// `reason` and, if given, `error` recorded as its last failed attempt.
+    /// Its unique key is freed, as by [`complete`](Self::complete).
+    ///
+    /// The default implementation calls `complete`: the job is dropped.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] with [`Conflict`](crate::StoreErrorKind::Conflict) when
+    /// the claim was lost (see [`heartbeat`](Self::heartbeat)).
+    fn bury<'a>(
+        &'a self,
+        job: &'a ClaimedJob,
+        reason: &'a str,
+        error: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        let _ = (reason, error);
+        self.complete(job)
+    }
+
+    /// Up to `limit` jobs of the dead set of `queue`, in ID order.
+    /// Records that cannot be read are left out.
+    ///
+    /// The default implementation returns an empty list.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the backend fails.
+    fn dead<'a>(
+        &'a self,
+        queue: &'a str,
+        limit: usize,
+    ) -> BoxFuture<'a, Result<Vec<DeadJob>, StoreError>> {
+        let _ = (queue, limit);
+        Box::pin(ready(Ok(Vec::new())))
+    }
+
+    /// Puts dead job `id` back on `queue`, waiting until `at` with no
+    /// attempts used, its checkpoint and errors kept.
+    ///
+    /// Returns `None` when the dead set has no job `id`, and otherwise
+    /// [`Enqueued::Created`] with the job's own ID. When the job had a
+    /// unique key that another job on the queue holds now, the dead job
+    /// stays where it is and [`Enqueued::Existing`] gives that other job.
+    ///
+    /// The default implementation returns `None`.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the backend fails or the dead record cannot be
+    /// read ([`Corrupt`](crate::StoreErrorKind::Corrupt); delete it with
+    /// [`delete_dead`](Self::delete_dead)).
+    fn retry_dead<'a>(
+        &'a self,
+        queue: &'a str,
+        id: JobId,
+        at: Wall,
+    ) -> BoxFuture<'a, Result<Option<Enqueued>, StoreError>> {
+        let _ = (queue, id, at);
+        Box::pin(ready(Ok(None)))
+    }
+
+    /// Deletes dead job `id` of `queue` and returns whether it was there.
+    ///
+    /// The default implementation returns `false`.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the backend fails.
+    fn delete_dead<'a>(
+        &'a self,
+        queue: &'a str,
+        id: JobId,
+    ) -> BoxFuture<'a, Result<bool, StoreError>> {
+        let _ = (queue, id);
+        Box::pin(ready(Ok(false)))
+    }
+
+    /// Deletes every dead job of `queue` that died before `before`, and
+    /// dead records that cannot be read, and returns how many there were.
+    /// Call it periodically to bound the dead set (the jobs worker of RDA
+    /// does).
+    ///
+    /// The default implementation returns 0.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the backend fails.
+    fn purge_dead<'a>(
+        &'a self,
+        queue: &'a str,
+        before: Wall,
+    ) -> BoxFuture<'a, Result<u64, StoreError>> {
+        let _ = (queue, before);
+        Box::pin(ready(Ok(0)))
+    }
 }
