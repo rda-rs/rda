@@ -180,6 +180,9 @@ impl PrefixDispatch {
     }
 }
 
+/// The text for a DM-only command used in a server.
+const DM_ONLY: &str = "This only works in DMs.";
+
 /// The text for permissions that cannot be checked right now.
 const UNCHECKED: &str = "This is temporarily unavailable. Please try again later.";
 
@@ -193,8 +196,14 @@ fn check(route: &PrefixRoute, ctx: &Ctx) -> Result {
     let spec = &route.spec;
     let required = &route.permissions;
     let in_guild = message.guild_id.is_some();
+    if spec.guild_only && spec.dm_only {
+        return Err(Error::needs_interaction());
+    }
     if spec.guild_only && !in_guild {
         return Err(Error::user_text(messages::GUILD_ONLY, GUILD_ONLY));
+    }
+    if spec.dm_only && in_guild {
+        return Err(Error::user_text(messages::DM_ONLY, DM_ONLY));
     }
     if spec.nsfw || required.skus().next().is_some() {
         return Err(Error::needs_interaction());

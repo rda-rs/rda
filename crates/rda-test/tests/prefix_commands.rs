@@ -86,9 +86,16 @@ async fn server(ctx: Ctx) -> Result {
     Ok(())
 }
 
+/// Shows your notes
+#[command(prefix, contexts = [bot_dm])]
+async fn notes(ctx: Ctx) -> Result {
+    ctx.reply("your notes").await?;
+    Ok(())
+}
+
 fn client(config: PrefixConfig) -> Client {
     Client::builder(Token::new("test.token").unwrap())
-        .commands((roll, echo, secret, slow, form, purge, shutdown, server))
+        .commands((roll, echo, secret, slow, form, purge, shutdown, server, notes))
         .state(7_u32)
         .prefix(config)
         // The mock application is not approved for MESSAGE_CONTENT; the
@@ -365,6 +372,24 @@ async fn permissions_and_owners_are_checked_for_messages() {
     assert_eq!(content(2), "❌ Only the bot's owners can use this.");
     assert_eq!(content(3), "❌ This only works in a server.");
     assert_eq!(content(4), format!("server {GUILD}"));
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn dm_only_commands_are_refused_in_servers() {
+    let mut running = start(PrefixConfig::new().prefix("!")).await;
+    send(&mut running, 100, 40, "!notes", &in_guild(&[])).await;
+    send(&mut running, 101, 40, "!notes", "").await;
+    let bodies = posted(&running, 2).await;
+    let content = |id: &str| {
+        let body = bodies
+            .iter()
+            .find(|body| body["message_reference"]["message_id"] == id)
+            .unwrap();
+        body["content"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(content("100"), "❌ This only works in DMs.");
+    assert_eq!(content("101"), "your notes");
     running.stop_within(LIMIT).await;
 }
 

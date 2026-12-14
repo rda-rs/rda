@@ -1672,6 +1672,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Prefix commands respect `contexts` in both directions: a command
+  without the `guild` context is refused in servers ("This only works
+  in DMs.", new message key `rda-dm-only`), and a DM with the bot counts
+  as the `bot_dm` context only, not `private_channel`. New
+  `PrefixSpec::dm_only`.
+
 - A subcommand that requires a SKU no longer replaces the SKU its group
   requires: every `requires_sku` on the subcommand path must be owned,
   and the premium button offers the first one the user lacks.

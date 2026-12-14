@@ -134,7 +134,10 @@ takes longer.
 Discord enforces a slash command's settings itself; for messages RDA
 enforces them:
 
-- `guild_only` (or `contexts` without a DM context) refuses DMs.
+- `guild_only` (or `contexts` without `bot_dm`) refuses DMs, and
+  `contexts` without `guild` refuses server channels ("This only works
+  in DMs."). A message in a DM with the bot is the `bot_dm` context;
+  `private_channel` alone does not allow it.
 - `default_permissions` is required like `user_permissions`
   (`admins_only` means Administrator).
 - `user_permissions` are computed from the roles in the message and the
