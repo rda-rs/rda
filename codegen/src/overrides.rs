@@ -29,6 +29,10 @@ pub struct Overrides {
     /// union's place.
     #[serde(default)]
     pub request_union: BTreeMap<String, String>,
+    /// Operations `rda-http` implements by hand, by operation ID; no method
+    /// is generated for them.
+    #[serde(default)]
+    pub hand_written_endpoints: Vec<String>,
     /// Modules for unions that should not live with their first variant, by
     /// union name.
     #[serde(default)]

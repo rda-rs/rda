@@ -54,6 +54,10 @@ pub fn emit(
         if operation.method == "GATEWAY" {
             continue;
         }
+        if overrides.hand_written_endpoints.contains(&operation.id) {
+            skipped.push(format!("{}: written by hand", operation.id));
+            continue;
+        }
         if !operation
             .security
             .iter()

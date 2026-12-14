@@ -40,6 +40,10 @@ tolerant = [
     "UserResponse",
 ]
 
+# Operations rda-http implements by hand: the interaction callback takes the
+# hand-written `InteractionResponse` and also has a `with_response` form.
+hand_written_endpoints = ["create_interaction_response"]
+
 # Type names the automatic cleanup gets wrong. The cleanup strips a `Response` or
 # `Enum` suffix, turns a `Types` suffix into `Type` and writes acronyms as words
 # (`GuildMFALevel` becomes `GuildMfaLevel`); plural names are fixed here.
@@ -145,6 +149,16 @@ source = "discord-api-docs developers/topics/oauth2.mdx, OAuth2 Scopes"
 "MessageCreateRequest.components" = "crate::builders::component::Component"
 "ModalInteractionCallbackRequestData.components" = "crate::builders::modal::ModalComponent"
 "SectionComponentForMessageRequest.accessory" = "crate::builders::component::Component"
+# Whole request bodies, keyed by operation ID.
+"create_auto_moderation_rule" = "CreateAutoModerationRuleRequest"
+"create_channel_invite" = "CreateChannelInviteRequest"
+"create_guild_scheduled_event" = "CreateGuildScheduledEventRequest"
+"create_interaction_response" = "crate::interaction::InteractionResponse"
+"create_thread" = "CreateThreadRequest"
+"execute_webhook" = "ExecuteWebhookRequest"
+"update_auto_moderation_rule" = "UpdateAutoModerationRuleRequest"
+"update_channel" = "UpdateChannelRequest"
+"update_guild_scheduled_event" = "UpdateGuildScheduledEventRequest"
 
 # Modules for unions that should not live with their first variant.
 [union_module]

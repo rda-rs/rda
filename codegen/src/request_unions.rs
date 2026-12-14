@@ -45,30 +45,27 @@ impl RequestUnion {
 /// Request unions by their sorted variant schema names.
 pub type RequestUnions = BTreeMap<Vec<String>, RequestUnion>;
 
-/// Finds the unions used by the properties of request objects. `owners` are
-/// the request objects (schema name and properties); `objects` the locations
-/// of the request structs, which are the possible variants; `taken` the
-/// names already used in `api`, extended with the generated enum names.
+/// Finds the unions among request schemas. `fields` are the schemas to look
+/// at, each with its user key: `Schema.field` for a property of a request
+/// object, the operation ID for a whole request body. `objects` are the
+/// locations of the request structs, which are the possible variants;
+/// `taken` the names already used in `api`, extended with the generated
+/// enum names.
 ///
 /// # Errors
 ///
 /// Fails when a union has no entry in `[request_union]`, a name is taken,
 /// or an entry names no union.
 pub fn discover<'a>(
-    owners: impl IntoIterator<Item = (&'a str, &'a [(String, Schema)])>,
+    fields: impl IntoIterator<Item = (String, &'a Schema)>,
     objects: &BTreeMap<String, Location>,
     overrides: &Overrides,
     taken: &mut BTreeSet<String>,
 ) -> Result<RequestUnions, String> {
     let mut users: BTreeMap<Vec<String>, Vec<String>> = BTreeMap::new();
-    for (owner, properties) in owners {
-        for (field, schema) in properties {
-            if let Some(members) = union_members(schema, objects) {
-                users
-                    .entry(members)
-                    .or_default()
-                    .push(format!("{owner}.{field}"));
-            }
+    for (user, schema) in fields {
+        if let Some(members) = union_members(schema, objects) {
+            users.entry(members).or_default().push(user);
         }
     }
     let mut unions = RequestUnions::new();
@@ -145,8 +142,9 @@ pub fn merged(model: &Unions, requests: &RequestUnions) -> Unions {
 
 /// Variant names: the struct names without the words all of them share at
 /// the start and at the end (`BlockMessageAction` and `FlagToChannelAction`
-/// become `BlockMessage` and `FlagToChannel`). A name that would be empty
-/// keeps its full form.
+/// become `BlockMessage` and `FlagToChannel`). When that would leave a name
+/// empty, only the shared words at the end are dropped; when even that
+/// would, the full names are used.
 fn variant_names(names: &[&str]) -> Vec<String> {
     let words: Vec<Vec<String>> = names.iter().map(|n| split_words(n)).collect();
     let shortest = words.iter().map(Vec::len).min().unwrap_or_default();
@@ -155,18 +153,16 @@ fn variant_names(names: &[&str]) -> Vec<String> {
             .take_while(|&i| words.iter().all(|w| pick(w, i) == pick(&words[0], i)))
             .count()
     };
-    let front = shared(&|w, i| &w[i]);
     let back = shared(&|w, i| &w[w.len() - 1 - i]);
+    let fits = |front: usize| words.iter().all(|w| front + back < w.len());
+    let front = shared(&|w, i| &w[i]);
+    let front = if fits(front) { front } else { 0 };
+    if !fits(front) {
+        return names.iter().map(|n| (*n).to_owned()).collect();
+    }
     words
         .iter()
-        .zip(names)
-        .map(|(w, name)| {
-            if front + back >= w.len() {
-                (*name).to_owned()
-            } else {
-                w[front..w.len() - back].concat()
-            }
-        })
+        .map(|w| w[front..w.len() - back].concat())
         .collect()
 }
 
@@ -198,7 +194,7 @@ pub fn emit(union: &RequestUnion) -> TokenStream {
     let summary = summary.lines().map(|line| quote! { #[doc = #line] });
     let variants = union.variants.iter().map(|(variant, ty)| {
         let variant = format_ident!("{variant}");
-        let doc = format!(" A [`{ty}`](crate::api::{ty}).");
+        let doc = format!(" The [`{ty}`](crate::api::{ty}) shape.");
         let ty = format_ident!("{ty}");
         quote! { #[doc = #doc] #variant(crate::api::#ty), }
     });
@@ -265,10 +261,14 @@ mod tests {
             ]),
             ["String", "SubcommandGroup"]
         );
-        // A name that would be empty keeps its full form.
+        // Names that would be empty keep their shared start.
         assert_eq!(
             variant_names(&["IncomingWebhookRequest", "IncomingWebhookUpdateRequest"]),
-            ["IncomingWebhookRequest", "Update"]
+            ["IncomingWebhook", "IncomingWebhookUpdate"]
+        );
+        assert_eq!(
+            variant_names(&["Request", "OtherRequest"]),
+            ["Request", "OtherRequest"]
         );
     }
 
@@ -289,8 +289,7 @@ mod tests {
             Schema::Ref("UserValue".to_owned()),
             Schema::Ref("RoleValue".to_owned()),
         ])));
-        let properties = vec![("values".to_owned(), union)];
-        let owners = || [("Select", properties.as_slice())];
+        let owners = || [("Select.values".to_owned(), &union)];
         let named: Overrides =
             toml::from_str("[request_union]\n\"Select.values\" = \"DefaultValueRequest\"\n")
                 .unwrap();

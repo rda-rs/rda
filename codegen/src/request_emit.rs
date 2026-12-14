@@ -215,10 +215,29 @@ pub fn collect(
         .filter(|(name, location)| location.module == MODULE && !model.contains_key(*name))
         .map(|(name, location)| (name.clone(), location.clone()))
         .collect();
-    let owners = defs
-        .values()
-        .map(|def| (def.source.as_str(), def.properties.as_slice()));
-    let unions = request_unions::discover(owners, &objects, overrides, &mut names)?;
+    let properties = defs.values().flat_map(|def| {
+        def.properties
+            .iter()
+            .map(|(field, schema)| (format!("{}.{field}", def.source), schema))
+    });
+    let whole_bodies = spec
+        .operations
+        .iter()
+        .filter_map(|operation| Some((operation.id.clone(), json_body(operation)?)));
+    let unions = request_unions::discover(
+        properties.chain(whole_bodies),
+        &objects,
+        overrides,
+        &mut names,
+    )?;
+    // A body that is a union of request objects takes the union.
+    for union in unions.values() {
+        for user in &union.users {
+            if let Some(body) = bodies.get_mut(user) {
+                *body = BodyType::Typed(type_path(&union.location));
+            }
+        }
+    }
     Ok(Requests {
         defs,
         bodies,

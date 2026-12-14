@@ -17140,27 +17140,27 @@ impl serde_core::Serialize for WelcomeScreenPatchRequestPartial {
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
 pub enum ApplicationCommandOptionRequest {
-    /// A [`ApplicationCommandAttachmentOption`](crate::api::ApplicationCommandAttachmentOption).
+    /// The [`ApplicationCommandAttachmentOption`](crate::api::ApplicationCommandAttachmentOption) shape.
     Attachment(crate::api::ApplicationCommandAttachmentOption),
-    /// A [`ApplicationCommandBooleanOption`](crate::api::ApplicationCommandBooleanOption).
+    /// The [`ApplicationCommandBooleanOption`](crate::api::ApplicationCommandBooleanOption) shape.
     Boolean(crate::api::ApplicationCommandBooleanOption),
-    /// A [`ApplicationCommandChannelOption`](crate::api::ApplicationCommandChannelOption).
+    /// The [`ApplicationCommandChannelOption`](crate::api::ApplicationCommandChannelOption) shape.
     Channel(crate::api::ApplicationCommandChannelOption),
-    /// A [`ApplicationCommandIntegerOption`](crate::api::ApplicationCommandIntegerOption).
+    /// The [`ApplicationCommandIntegerOption`](crate::api::ApplicationCommandIntegerOption) shape.
     Integer(crate::api::ApplicationCommandIntegerOption),
-    /// A [`ApplicationCommandMentionableOption`](crate::api::ApplicationCommandMentionableOption).
+    /// The [`ApplicationCommandMentionableOption`](crate::api::ApplicationCommandMentionableOption) shape.
     Mentionable(crate::api::ApplicationCommandMentionableOption),
-    /// A [`ApplicationCommandNumberOption`](crate::api::ApplicationCommandNumberOption).
+    /// The [`ApplicationCommandNumberOption`](crate::api::ApplicationCommandNumberOption) shape.
     Number(crate::api::ApplicationCommandNumberOption),
-    /// A [`ApplicationCommandRoleOption`](crate::api::ApplicationCommandRoleOption).
+    /// The [`ApplicationCommandRoleOption`](crate::api::ApplicationCommandRoleOption) shape.
     Role(crate::api::ApplicationCommandRoleOption),
-    /// A [`ApplicationCommandStringOption`](crate::api::ApplicationCommandStringOption).
+    /// The [`ApplicationCommandStringOption`](crate::api::ApplicationCommandStringOption) shape.
     String(crate::api::ApplicationCommandStringOption),
-    /// A [`ApplicationCommandSubcommandGroupOption`](crate::api::ApplicationCommandSubcommandGroupOption).
+    /// The [`ApplicationCommandSubcommandGroupOption`](crate::api::ApplicationCommandSubcommandGroupOption) shape.
     SubcommandGroup(crate::api::ApplicationCommandSubcommandGroupOption),
-    /// A [`ApplicationCommandSubcommandOption`](crate::api::ApplicationCommandSubcommandOption).
+    /// The [`ApplicationCommandSubcommandOption`](crate::api::ApplicationCommandSubcommandOption) shape.
     Subcommand(crate::api::ApplicationCommandSubcommandOption),
-    /// A [`ApplicationCommandUserOption`](crate::api::ApplicationCommandUserOption).
+    /// The [`ApplicationCommandUserOption`](crate::api::ApplicationCommandUserOption) shape.
     User(crate::api::ApplicationCommandUserOption),
     /// Any JSON object, sent as it is: for a shape this version of RDA
     /// has no type for.
@@ -17263,23 +17263,23 @@ impl serde_core::Serialize for ApplicationCommandOptionRequest {
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
 pub enum SubcommandOptionRequest {
-    /// A [`ApplicationCommandAttachmentOption`](crate::api::ApplicationCommandAttachmentOption).
+    /// The [`ApplicationCommandAttachmentOption`](crate::api::ApplicationCommandAttachmentOption) shape.
     Attachment(crate::api::ApplicationCommandAttachmentOption),
-    /// A [`ApplicationCommandBooleanOption`](crate::api::ApplicationCommandBooleanOption).
+    /// The [`ApplicationCommandBooleanOption`](crate::api::ApplicationCommandBooleanOption) shape.
     Boolean(crate::api::ApplicationCommandBooleanOption),
-    /// A [`ApplicationCommandChannelOption`](crate::api::ApplicationCommandChannelOption).
+    /// The [`ApplicationCommandChannelOption`](crate::api::ApplicationCommandChannelOption) shape.
     Channel(crate::api::ApplicationCommandChannelOption),
-    /// A [`ApplicationCommandIntegerOption`](crate::api::ApplicationCommandIntegerOption).
+    /// The [`ApplicationCommandIntegerOption`](crate::api::ApplicationCommandIntegerOption) shape.
     Integer(crate::api::ApplicationCommandIntegerOption),
-    /// A [`ApplicationCommandMentionableOption`](crate::api::ApplicationCommandMentionableOption).
+    /// The [`ApplicationCommandMentionableOption`](crate::api::ApplicationCommandMentionableOption) shape.
     Mentionable(crate::api::ApplicationCommandMentionableOption),
-    /// A [`ApplicationCommandNumberOption`](crate::api::ApplicationCommandNumberOption).
+    /// The [`ApplicationCommandNumberOption`](crate::api::ApplicationCommandNumberOption) shape.
     Number(crate::api::ApplicationCommandNumberOption),
-    /// A [`ApplicationCommandRoleOption`](crate::api::ApplicationCommandRoleOption).
+    /// The [`ApplicationCommandRoleOption`](crate::api::ApplicationCommandRoleOption) shape.
     Role(crate::api::ApplicationCommandRoleOption),
-    /// A [`ApplicationCommandStringOption`](crate::api::ApplicationCommandStringOption).
+    /// The [`ApplicationCommandStringOption`](crate::api::ApplicationCommandStringOption) shape.
     String(crate::api::ApplicationCommandStringOption),
-    /// A [`ApplicationCommandUserOption`](crate::api::ApplicationCommandUserOption).
+    /// The [`ApplicationCommandUserOption`](crate::api::ApplicationCommandUserOption) shape.
     User(crate::api::ApplicationCommandUserOption),
     /// Any JSON object, sent as it is: for a shape this version of RDA
     /// has no type for.
@@ -17361,13 +17361,13 @@ impl serde_core::Serialize for SubcommandOptionRequest {
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
 pub enum AutoModerationActionRequest {
-    /// A [`BlockMessageAction`](crate::api::BlockMessageAction).
+    /// The [`BlockMessageAction`](crate::api::BlockMessageAction) shape.
     BlockMessage(crate::api::BlockMessageAction),
-    /// A [`FlagToChannelAction`](crate::api::FlagToChannelAction).
+    /// The [`FlagToChannelAction`](crate::api::FlagToChannelAction) shape.
     FlagToChannel(crate::api::FlagToChannelAction),
-    /// A [`QuarantineUserAction`](crate::api::QuarantineUserAction).
+    /// The [`QuarantineUserAction`](crate::api::QuarantineUserAction) shape.
     QuarantineUser(crate::api::QuarantineUserAction),
-    /// A [`UserCommunicationDisabledAction`](crate::api::UserCommunicationDisabledAction).
+    /// The [`UserCommunicationDisabledAction`](crate::api::UserCommunicationDisabledAction) shape.
     UserCommunicationDisabled(crate::api::UserCommunicationDisabledAction),
     /// Any JSON object, sent as it is: for a shape this version of RDA
     /// has no type for.
@@ -17419,25 +17419,25 @@ impl serde_core::Serialize for AutoModerationActionRequest {
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
 pub enum LabelInputForModalRequest {
-    /// A [`ChannelSelectComponentForModalRequest`](crate::api::ChannelSelectComponentForModalRequest).
+    /// The [`ChannelSelectComponentForModalRequest`](crate::api::ChannelSelectComponentForModalRequest) shape.
     ChannelSelect(crate::api::ChannelSelectComponentForModalRequest),
-    /// A [`CheckboxComponentForModalRequest`](crate::api::CheckboxComponentForModalRequest).
+    /// The [`CheckboxComponentForModalRequest`](crate::api::CheckboxComponentForModalRequest) shape.
     Checkbox(crate::api::CheckboxComponentForModalRequest),
-    /// A [`CheckboxGroupComponentForModalRequest`](crate::api::CheckboxGroupComponentForModalRequest).
+    /// The [`CheckboxGroupComponentForModalRequest`](crate::api::CheckboxGroupComponentForModalRequest) shape.
     CheckboxGroup(crate::api::CheckboxGroupComponentForModalRequest),
-    /// A [`FileUploadComponentForModalRequest`](crate::api::FileUploadComponentForModalRequest).
+    /// The [`FileUploadComponentForModalRequest`](crate::api::FileUploadComponentForModalRequest) shape.
     FileUpload(crate::api::FileUploadComponentForModalRequest),
-    /// A [`MentionableSelectComponentForModalRequest`](crate::api::MentionableSelectComponentForModalRequest).
+    /// The [`MentionableSelectComponentForModalRequest`](crate::api::MentionableSelectComponentForModalRequest) shape.
     MentionableSelect(crate::api::MentionableSelectComponentForModalRequest),
-    /// A [`RadioGroupComponentForModalRequest`](crate::api::RadioGroupComponentForModalRequest).
+    /// The [`RadioGroupComponentForModalRequest`](crate::api::RadioGroupComponentForModalRequest) shape.
     RadioGroup(crate::api::RadioGroupComponentForModalRequest),
-    /// A [`RoleSelectComponentForModalRequest`](crate::api::RoleSelectComponentForModalRequest).
+    /// The [`RoleSelectComponentForModalRequest`](crate::api::RoleSelectComponentForModalRequest) shape.
     RoleSelect(crate::api::RoleSelectComponentForModalRequest),
-    /// A [`StringSelectComponentForModalRequest`](crate::api::StringSelectComponentForModalRequest).
+    /// The [`StringSelectComponentForModalRequest`](crate::api::StringSelectComponentForModalRequest) shape.
     StringSelect(crate::api::StringSelectComponentForModalRequest),
-    /// A [`TextInputComponentForModalRequest`](crate::api::TextInputComponentForModalRequest).
+    /// The [`TextInputComponentForModalRequest`](crate::api::TextInputComponentForModalRequest) shape.
     TextInput(crate::api::TextInputComponentForModalRequest),
-    /// A [`UserSelectComponentForModalRequest`](crate::api::UserSelectComponentForModalRequest).
+    /// The [`UserSelectComponentForModalRequest`](crate::api::UserSelectComponentForModalRequest) shape.
     UserSelect(crate::api::UserSelectComponentForModalRequest),
     /// Any JSON object, sent as it is: for a shape this version of RDA
     /// has no type for.
@@ -17524,16 +17524,384 @@ impl serde_core::Serialize for LabelInputForModalRequest {
 }
 /// One of several request object shapes.
 ///
+/// Used by `create_thread`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum CreateThreadRequest {
+    /// The [`CreateForumThreadRequest`](crate::api::CreateForumThreadRequest) shape.
+    ForumThread(crate::api::CreateForumThreadRequest),
+    /// The [`CreateTextThreadWithoutMessageRequest`](crate::api::CreateTextThreadWithoutMessageRequest) shape.
+    TextThreadWithoutMessage(crate::api::CreateTextThreadWithoutMessageRequest),
+    /// Any JSON object, sent as it is: for a shape this version of RDA
+    /// has no type for.
+    Raw(rda_model::raw::RawValue),
+}
+impl From<crate::api::CreateForumThreadRequest> for CreateThreadRequest {
+    fn from(value: crate::api::CreateForumThreadRequest) -> Self {
+        Self::ForumThread(value)
+    }
+}
+impl From<crate::api::CreateTextThreadWithoutMessageRequest> for CreateThreadRequest {
+    fn from(value: crate::api::CreateTextThreadWithoutMessageRequest) -> Self {
+        Self::TextThreadWithoutMessage(value)
+    }
+}
+impl From<rda_model::raw::RawValue> for CreateThreadRequest {
+    fn from(value: rda_model::raw::RawValue) -> Self {
+        Self::Raw(value)
+    }
+}
+impl serde_core::Serialize for CreateThreadRequest {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::ForumThread(value) => value.serialize(serializer),
+            Self::TextThreadWithoutMessage(value) => value.serialize(serializer),
+            Self::Raw(value) => value.serialize(serializer),
+        }
+    }
+}
+/// One of several request object shapes.
+///
+/// Used by `create_channel_invite`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum CreateChannelInviteRequest {
+    /// The [`CreateGroupDmInviteRequest`](crate::api::CreateGroupDmInviteRequest) shape.
+    GroupDm(crate::api::CreateGroupDmInviteRequest),
+    /// The [`CreateGuildInviteRequest`](crate::api::CreateGuildInviteRequest) shape.
+    Guild(crate::api::CreateGuildInviteRequest),
+    /// Any JSON object, sent as it is: for a shape this version of RDA
+    /// has no type for.
+    Raw(rda_model::raw::RawValue),
+}
+impl From<crate::api::CreateGroupDmInviteRequest> for CreateChannelInviteRequest {
+    fn from(value: crate::api::CreateGroupDmInviteRequest) -> Self {
+        Self::GroupDm(value)
+    }
+}
+impl From<crate::api::CreateGuildInviteRequest> for CreateChannelInviteRequest {
+    fn from(value: crate::api::CreateGuildInviteRequest) -> Self {
+        Self::Guild(value)
+    }
+}
+impl From<rda_model::raw::RawValue> for CreateChannelInviteRequest {
+    fn from(value: rda_model::raw::RawValue) -> Self {
+        Self::Raw(value)
+    }
+}
+impl serde_core::Serialize for CreateChannelInviteRequest {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::GroupDm(value) => value.serialize(serializer),
+            Self::Guild(value) => value.serialize(serializer),
+            Self::Raw(value) => value.serialize(serializer),
+        }
+    }
+}
+/// One of several request object shapes.
+///
+/// Used by `create_auto_moderation_rule`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum CreateAutoModerationRuleRequest {
+    /// The [`DefaultKeywordListUpsertRequest`](crate::api::DefaultKeywordListUpsertRequest) shape.
+    DefaultKeywordList(crate::api::DefaultKeywordListUpsertRequest),
+    /// The [`KeywordUpsertRequest`](crate::api::KeywordUpsertRequest) shape.
+    Keyword(crate::api::KeywordUpsertRequest),
+    /// The [`MlSpamUpsertRequest`](crate::api::MlSpamUpsertRequest) shape.
+    MlSpam(crate::api::MlSpamUpsertRequest),
+    /// The [`MentionSpamUpsertRequest`](crate::api::MentionSpamUpsertRequest) shape.
+    MentionSpam(crate::api::MentionSpamUpsertRequest),
+    /// The [`UserProfileUpsertRequest`](crate::api::UserProfileUpsertRequest) shape.
+    UserProfile(crate::api::UserProfileUpsertRequest),
+    /// Any JSON object, sent as it is: for a shape this version of RDA
+    /// has no type for.
+    Raw(rda_model::raw::RawValue),
+}
+impl From<crate::api::DefaultKeywordListUpsertRequest>
+for CreateAutoModerationRuleRequest {
+    fn from(value: crate::api::DefaultKeywordListUpsertRequest) -> Self {
+        Self::DefaultKeywordList(value)
+    }
+}
+impl From<crate::api::KeywordUpsertRequest> for CreateAutoModerationRuleRequest {
+    fn from(value: crate::api::KeywordUpsertRequest) -> Self {
+        Self::Keyword(value)
+    }
+}
+impl From<crate::api::MlSpamUpsertRequest> for CreateAutoModerationRuleRequest {
+    fn from(value: crate::api::MlSpamUpsertRequest) -> Self {
+        Self::MlSpam(value)
+    }
+}
+impl From<crate::api::MentionSpamUpsertRequest> for CreateAutoModerationRuleRequest {
+    fn from(value: crate::api::MentionSpamUpsertRequest) -> Self {
+        Self::MentionSpam(value)
+    }
+}
+impl From<crate::api::UserProfileUpsertRequest> for CreateAutoModerationRuleRequest {
+    fn from(value: crate::api::UserProfileUpsertRequest) -> Self {
+        Self::UserProfile(value)
+    }
+}
+impl From<rda_model::raw::RawValue> for CreateAutoModerationRuleRequest {
+    fn from(value: rda_model::raw::RawValue) -> Self {
+        Self::Raw(value)
+    }
+}
+impl serde_core::Serialize for CreateAutoModerationRuleRequest {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::DefaultKeywordList(value) => value.serialize(serializer),
+            Self::Keyword(value) => value.serialize(serializer),
+            Self::MlSpam(value) => value.serialize(serializer),
+            Self::MentionSpam(value) => value.serialize(serializer),
+            Self::UserProfile(value) => value.serialize(serializer),
+            Self::Raw(value) => value.serialize(serializer),
+        }
+    }
+}
+/// One of several request object shapes.
+///
+/// Used by `update_auto_moderation_rule`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum UpdateAutoModerationRuleRequest {
+    /// The [`DefaultKeywordListUpsertRequestPartial`](crate::api::DefaultKeywordListUpsertRequestPartial) shape.
+    DefaultKeywordList(crate::api::DefaultKeywordListUpsertRequestPartial),
+    /// The [`KeywordUpsertRequestPartial`](crate::api::KeywordUpsertRequestPartial) shape.
+    Keyword(crate::api::KeywordUpsertRequestPartial),
+    /// The [`MlSpamUpsertRequestPartial`](crate::api::MlSpamUpsertRequestPartial) shape.
+    MlSpam(crate::api::MlSpamUpsertRequestPartial),
+    /// The [`MentionSpamUpsertRequestPartial`](crate::api::MentionSpamUpsertRequestPartial) shape.
+    MentionSpam(crate::api::MentionSpamUpsertRequestPartial),
+    /// The [`UserProfileUpsertRequestPartial`](crate::api::UserProfileUpsertRequestPartial) shape.
+    UserProfile(crate::api::UserProfileUpsertRequestPartial),
+    /// Any JSON object, sent as it is: for a shape this version of RDA
+    /// has no type for.
+    Raw(rda_model::raw::RawValue),
+}
+impl From<crate::api::DefaultKeywordListUpsertRequestPartial>
+for UpdateAutoModerationRuleRequest {
+    fn from(value: crate::api::DefaultKeywordListUpsertRequestPartial) -> Self {
+        Self::DefaultKeywordList(value)
+    }
+}
+impl From<crate::api::KeywordUpsertRequestPartial> for UpdateAutoModerationRuleRequest {
+    fn from(value: crate::api::KeywordUpsertRequestPartial) -> Self {
+        Self::Keyword(value)
+    }
+}
+impl From<crate::api::MlSpamUpsertRequestPartial> for UpdateAutoModerationRuleRequest {
+    fn from(value: crate::api::MlSpamUpsertRequestPartial) -> Self {
+        Self::MlSpam(value)
+    }
+}
+impl From<crate::api::MentionSpamUpsertRequestPartial>
+for UpdateAutoModerationRuleRequest {
+    fn from(value: crate::api::MentionSpamUpsertRequestPartial) -> Self {
+        Self::MentionSpam(value)
+    }
+}
+impl From<crate::api::UserProfileUpsertRequestPartial>
+for UpdateAutoModerationRuleRequest {
+    fn from(value: crate::api::UserProfileUpsertRequestPartial) -> Self {
+        Self::UserProfile(value)
+    }
+}
+impl From<rda_model::raw::RawValue> for UpdateAutoModerationRuleRequest {
+    fn from(value: rda_model::raw::RawValue) -> Self {
+        Self::Raw(value)
+    }
+}
+impl serde_core::Serialize for UpdateAutoModerationRuleRequest {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::DefaultKeywordList(value) => value.serialize(serializer),
+            Self::Keyword(value) => value.serialize(serializer),
+            Self::MlSpam(value) => value.serialize(serializer),
+            Self::MentionSpam(value) => value.serialize(serializer),
+            Self::UserProfile(value) => value.serialize(serializer),
+            Self::Raw(value) => value.serialize(serializer),
+        }
+    }
+}
+/// One of several request object shapes.
+///
+/// Used by `create_guild_scheduled_event`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum CreateGuildScheduledEventRequest {
+    /// The [`ExternalScheduledEventCreateRequest`](crate::api::ExternalScheduledEventCreateRequest) shape.
+    External(crate::api::ExternalScheduledEventCreateRequest),
+    /// The [`StageScheduledEventCreateRequest`](crate::api::StageScheduledEventCreateRequest) shape.
+    Stage(crate::api::StageScheduledEventCreateRequest),
+    /// The [`VoiceScheduledEventCreateRequest`](crate::api::VoiceScheduledEventCreateRequest) shape.
+    Voice(crate::api::VoiceScheduledEventCreateRequest),
+    /// Any JSON object, sent as it is: for a shape this version of RDA
+    /// has no type for.
+    Raw(rda_model::raw::RawValue),
+}
+impl From<crate::api::ExternalScheduledEventCreateRequest>
+for CreateGuildScheduledEventRequest {
+    fn from(value: crate::api::ExternalScheduledEventCreateRequest) -> Self {
+        Self::External(value)
+    }
+}
+impl From<crate::api::StageScheduledEventCreateRequest>
+for CreateGuildScheduledEventRequest {
+    fn from(value: crate::api::StageScheduledEventCreateRequest) -> Self {
+        Self::Stage(value)
+    }
+}
+impl From<crate::api::VoiceScheduledEventCreateRequest>
+for CreateGuildScheduledEventRequest {
+    fn from(value: crate::api::VoiceScheduledEventCreateRequest) -> Self {
+        Self::Voice(value)
+    }
+}
+impl From<rda_model::raw::RawValue> for CreateGuildScheduledEventRequest {
+    fn from(value: rda_model::raw::RawValue) -> Self {
+        Self::Raw(value)
+    }
+}
+impl serde_core::Serialize for CreateGuildScheduledEventRequest {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::External(value) => value.serialize(serializer),
+            Self::Stage(value) => value.serialize(serializer),
+            Self::Voice(value) => value.serialize(serializer),
+            Self::Raw(value) => value.serialize(serializer),
+        }
+    }
+}
+/// One of several request object shapes.
+///
+/// Used by `update_guild_scheduled_event`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum UpdateGuildScheduledEventRequest {
+    /// The [`ExternalScheduledEventPatchRequestPartial`](crate::api::ExternalScheduledEventPatchRequestPartial) shape.
+    External(crate::api::ExternalScheduledEventPatchRequestPartial),
+    /// The [`StageScheduledEventPatchRequestPartial`](crate::api::StageScheduledEventPatchRequestPartial) shape.
+    Stage(crate::api::StageScheduledEventPatchRequestPartial),
+    /// The [`VoiceScheduledEventPatchRequestPartial`](crate::api::VoiceScheduledEventPatchRequestPartial) shape.
+    Voice(crate::api::VoiceScheduledEventPatchRequestPartial),
+    /// Any JSON object, sent as it is: for a shape this version of RDA
+    /// has no type for.
+    Raw(rda_model::raw::RawValue),
+}
+impl From<crate::api::ExternalScheduledEventPatchRequestPartial>
+for UpdateGuildScheduledEventRequest {
+    fn from(value: crate::api::ExternalScheduledEventPatchRequestPartial) -> Self {
+        Self::External(value)
+    }
+}
+impl From<crate::api::StageScheduledEventPatchRequestPartial>
+for UpdateGuildScheduledEventRequest {
+    fn from(value: crate::api::StageScheduledEventPatchRequestPartial) -> Self {
+        Self::Stage(value)
+    }
+}
+impl From<crate::api::VoiceScheduledEventPatchRequestPartial>
+for UpdateGuildScheduledEventRequest {
+    fn from(value: crate::api::VoiceScheduledEventPatchRequestPartial) -> Self {
+        Self::Voice(value)
+    }
+}
+impl From<rda_model::raw::RawValue> for UpdateGuildScheduledEventRequest {
+    fn from(value: rda_model::raw::RawValue) -> Self {
+        Self::Raw(value)
+    }
+}
+impl serde_core::Serialize for UpdateGuildScheduledEventRequest {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::External(value) => value.serialize(serializer),
+            Self::Stage(value) => value.serialize(serializer),
+            Self::Voice(value) => value.serialize(serializer),
+            Self::Raw(value) => value.serialize(serializer),
+        }
+    }
+}
+/// One of several request object shapes.
+///
+/// Used by `execute_webhook`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum ExecuteWebhookRequest {
+    /// The [`IncomingWebhookRequestPartial`](crate::api::IncomingWebhookRequestPartial) shape.
+    IncomingWebhook(crate::api::IncomingWebhookRequestPartial),
+    /// The [`IncomingWebhookUpdateRequestPartial`](crate::api::IncomingWebhookUpdateRequestPartial) shape.
+    IncomingWebhookUpdate(crate::api::IncomingWebhookUpdateRequestPartial),
+    /// Any JSON object, sent as it is: for a shape this version of RDA
+    /// has no type for.
+    Raw(rda_model::raw::RawValue),
+}
+impl From<crate::api::IncomingWebhookRequestPartial> for ExecuteWebhookRequest {
+    fn from(value: crate::api::IncomingWebhookRequestPartial) -> Self {
+        Self::IncomingWebhook(value)
+    }
+}
+impl From<crate::api::IncomingWebhookUpdateRequestPartial> for ExecuteWebhookRequest {
+    fn from(value: crate::api::IncomingWebhookUpdateRequestPartial) -> Self {
+        Self::IncomingWebhookUpdate(value)
+    }
+}
+impl From<rda_model::raw::RawValue> for ExecuteWebhookRequest {
+    fn from(value: rda_model::raw::RawValue) -> Self {
+        Self::Raw(value)
+    }
+}
+impl serde_core::Serialize for ExecuteWebhookRequest {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::IncomingWebhook(value) => value.serialize(serializer),
+            Self::IncomingWebhookUpdate(value) => value.serialize(serializer),
+            Self::Raw(value) => value.serialize(serializer),
+        }
+    }
+}
+/// One of several request object shapes.
+///
 /// Used by `ApplicationCommandAutocompleteCallbackRequest.data`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
 pub enum AutocompleteCallbackData {
-    /// A [`InteractionApplicationCommandAutocompleteCallbackIntegerData`](crate::api::InteractionApplicationCommandAutocompleteCallbackIntegerData).
+    /// The [`InteractionApplicationCommandAutocompleteCallbackIntegerData`](crate::api::InteractionApplicationCommandAutocompleteCallbackIntegerData) shape.
     Integer(crate::api::InteractionApplicationCommandAutocompleteCallbackIntegerData),
-    /// A [`InteractionApplicationCommandAutocompleteCallbackNumberData`](crate::api::InteractionApplicationCommandAutocompleteCallbackNumberData).
+    /// The [`InteractionApplicationCommandAutocompleteCallbackNumberData`](crate::api::InteractionApplicationCommandAutocompleteCallbackNumberData) shape.
     Number(crate::api::InteractionApplicationCommandAutocompleteCallbackNumberData),
-    /// A [`InteractionApplicationCommandAutocompleteCallbackStringData`](crate::api::InteractionApplicationCommandAutocompleteCallbackStringData).
+    /// The [`InteractionApplicationCommandAutocompleteCallbackStringData`](crate::api::InteractionApplicationCommandAutocompleteCallbackStringData) shape.
     String(crate::api::InteractionApplicationCommandAutocompleteCallbackStringData),
     /// Any JSON object, sent as it is: for a shape this version of RDA
     /// has no type for.
@@ -17588,9 +17956,9 @@ impl serde_core::Serialize for AutocompleteCallbackData {
 #[non_exhaustive]
 #[allow(clippy::large_enum_variant)]
 pub enum MentionableDefaultValueRequest {
-    /// A [`RoleSelectDefaultValue`](crate::api::RoleSelectDefaultValue).
+    /// The [`RoleSelectDefaultValue`](crate::api::RoleSelectDefaultValue) shape.
     Role(crate::api::RoleSelectDefaultValue),
-    /// A [`UserSelectDefaultValue`](crate::api::UserSelectDefaultValue).
+    /// The [`UserSelectDefaultValue`](crate::api::UserSelectDefaultValue) shape.
     User(crate::api::UserSelectDefaultValue),
     /// Any JSON object, sent as it is: for a shape this version of RDA
     /// has no type for.
@@ -17619,6 +17987,64 @@ impl serde_core::Serialize for MentionableDefaultValueRequest {
         match self {
             Self::Role(value) => value.serialize(serializer),
             Self::User(value) => value.serialize(serializer),
+            Self::Raw(value) => value.serialize(serializer),
+        }
+    }
+}
+/// One of several request object shapes.
+///
+/// Used by `update_channel`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum UpdateChannelRequest {
+    /// The [`UpdateDmRequestPartial`](crate::api::UpdateDmRequestPartial) shape.
+    Dm(crate::api::UpdateDmRequestPartial),
+    /// The [`UpdateGroupDmRequestPartial`](crate::api::UpdateGroupDmRequestPartial) shape.
+    GroupDm(crate::api::UpdateGroupDmRequestPartial),
+    /// The [`UpdateGuildChannelRequestPartial`](crate::api::UpdateGuildChannelRequestPartial) shape.
+    GuildChannel(crate::api::UpdateGuildChannelRequestPartial),
+    /// The [`UpdateThreadRequestPartial`](crate::api::UpdateThreadRequestPartial) shape.
+    Thread(crate::api::UpdateThreadRequestPartial),
+    /// Any JSON object, sent as it is: for a shape this version of RDA
+    /// has no type for.
+    Raw(rda_model::raw::RawValue),
+}
+impl From<crate::api::UpdateDmRequestPartial> for UpdateChannelRequest {
+    fn from(value: crate::api::UpdateDmRequestPartial) -> Self {
+        Self::Dm(value)
+    }
+}
+impl From<crate::api::UpdateGroupDmRequestPartial> for UpdateChannelRequest {
+    fn from(value: crate::api::UpdateGroupDmRequestPartial) -> Self {
+        Self::GroupDm(value)
+    }
+}
+impl From<crate::api::UpdateGuildChannelRequestPartial> for UpdateChannelRequest {
+    fn from(value: crate::api::UpdateGuildChannelRequestPartial) -> Self {
+        Self::GuildChannel(value)
+    }
+}
+impl From<crate::api::UpdateThreadRequestPartial> for UpdateChannelRequest {
+    fn from(value: crate::api::UpdateThreadRequestPartial) -> Self {
+        Self::Thread(value)
+    }
+}
+impl From<rda_model::raw::RawValue> for UpdateChannelRequest {
+    fn from(value: rda_model::raw::RawValue) -> Self {
+        Self::Raw(value)
+    }
+}
+impl serde_core::Serialize for UpdateChannelRequest {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Dm(value) => value.serialize(serializer),
+            Self::GroupDm(value) => value.serialize(serializer),
+            Self::GuildChannel(value) => value.serialize(serializer),
+            Self::Thread(value) => value.serialize(serializer),
             Self::Raw(value) => value.serialize(serializer),
         }
     }

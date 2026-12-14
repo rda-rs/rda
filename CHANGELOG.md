@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Generated `Http` methods for endpoints whose body is one of several
+  shapes: `update_channel`, `create_channel_invite`, `create_thread`,
+  `create_auto_moderation_rule`, `update_auto_moderation_rule`,
+  `create_guild_scheduled_event`, `update_guild_scheduled_event` and
+  `execute_webhook`. Each takes a body enum in `rda_http::api` (such as
+  `UpdateChannelRequest`) built from its variant with `From`.
+
 - `#[command(requires_sku = ..)]` and `.requires_sku(..)` on command
   builders: users without an entitlement get a localized note with a
   premium button. `has_entitlement` checks a payload's entitlements,

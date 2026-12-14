@@ -169,6 +169,25 @@ fn request_unions_serialize_their_variant() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn union_bodies_are_sent_as_their_variant() {
+    use rda_http::api::{UpdateChannelRequest, UpdateGuildChannelRequestPartial};
+
+    let (http, transport) = client(200, "{}");
+    let body = UpdateGuildChannelRequestPartial::new().name("rules");
+    // The response does not parse as a channel; only the request matters.
+    let _ = http
+        .update_channel(
+            ChannelId::new(10).unwrap(),
+            UpdateChannelRequest::from(body),
+        )
+        .await;
+    let seen = transport.seen.lock().unwrap();
+    assert_eq!(seen[0].0, "PATCH");
+    assert!(seen[0].1.ends_with("/channels/10"), "{}", seen[0].1);
+    assert_eq!(seen[0].2.as_ref(), br#"{"name":"rules"}"#);
+}
+
+#[tokio::test(start_paused = true)]
 async fn edit_bodies_tell_cleared_fields_from_untouched_ones() {
     let (http, transport) = client(
         200,
