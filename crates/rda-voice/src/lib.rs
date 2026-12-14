@@ -7,9 +7,13 @@
 use rda_base as _;
 use rda_rt as _;
 
-pub mod error;
 // The protocol pieces are used by the connection driver.
 #[allow(dead_code)]
+mod crypto;
+pub mod error;
+#[allow(dead_code)]
 mod gateway;
+#[allow(dead_code)]
+mod rtp;
 
 pub use error::{DisconnectReason, VoiceError};

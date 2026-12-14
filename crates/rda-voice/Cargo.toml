@@ -12,6 +12,8 @@ categories = ["api-bindings"]
 publish = false
 
 [dependencies]
+# AES-256-GCM and ChaCha20-Poly1305 for transport encryption.
+aws-lc-rs = { workspace = true, features = ["aws-lc-sys", "prebuilt-nasm"] }
 rda-base = { workspace = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }

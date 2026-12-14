@@ -1586,6 +1586,7 @@ dependencies = [
 name = "rda-voice"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "rda-base",
  "rda-model",
  "rda-rt",
