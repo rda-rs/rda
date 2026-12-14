@@ -9,7 +9,7 @@
 //! namespace), which is why the function becomes `roll::run`.
 
 use proc_macro2::{Span, TokenStream};
-use quote::{format_ident, quote};
+use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Attribute, Expr, FnArg, ItemFn, Lit, LitStr, Meta, Pat, Path, Type};
 
@@ -45,6 +45,8 @@ pub(crate) struct OptionParam {
     max_length: Option<Expr>,
     /// `channel_types = [..]`, as Discord's channel type numbers.
     channel_types: Option<Vec<u16>>,
+    /// `types = [..]`: the file types an attachment option allows.
+    pub(crate) file_types: Option<Vec<String>>,
     pub(crate) autocomplete: Option<Path>,
     optional: bool,
     pub(crate) span: Span,
@@ -68,6 +70,7 @@ impl OptionParam {
             min_length: None,
             max_length: None,
             channel_types: None,
+            file_types: None,
             autocomplete: None,
             span,
             extractor_only: false,
@@ -82,6 +85,7 @@ impl OptionParam {
             || self.min_length.is_some()
             || self.max_length.is_some()
             || self.channel_types.is_some()
+            || self.file_types.is_some()
             || self.autocomplete.is_some()
     }
 
@@ -145,10 +149,72 @@ pub(crate) fn option_spec(option: &OptionParam, krate: &Path) -> TokenStream {
     if let Some(types) = &option.channel_types {
         spec = quote!(#spec.channel_types([#(#types),*]));
     }
+    if let Some(types) = &option.file_types {
+        spec = quote!(#spec.file_types([#(#types),*]));
+    }
     if option.autocomplete.is_some() {
         spec = quote!(#spec.autocomplete());
     }
     spec
+}
+
+/// The statement checking a read attachment option against its `types`,
+/// if it has any.
+pub(crate) fn file_type_check(option: &OptionParam, krate: &Path) -> Option<TokenStream> {
+    let types = option.file_types.as_ref()?;
+    let OptionParam {
+        binding, ty, name, ..
+    } = option;
+    Some(quote_spanned! {ty.span()=>
+        <#ty as #krate::__private::FileTypes>::check_file_types(&#binding, #name, &[#(#types),*])?;
+    })
+}
+
+// discord: developers/reference.mdx, "File Type Filtering": up to 10
+// values, each `image`, `video`, `audio` or a dot-prefixed extension.
+const FILE_TYPES_MAX: usize = 10;
+
+/// `["image", ".zip"]` as checked file types.
+fn parse_file_types(input: syn::parse::ParseStream<'_>) -> syn::Result<Vec<String>> {
+    let list: syn::ExprArray = input.parse()?;
+    let mut types = Vec::new();
+    for element in &list.elems {
+        let value = match element {
+            Expr::Lit(syn::ExprLit {
+                lit: Lit::Str(text),
+                ..
+            }) => text.value(),
+            _ => return Err(syn::Error::new(element.span(), "expected a string")),
+        };
+        let extension = value.strip_prefix('.').is_some_and(|extension| {
+            !extension.is_empty()
+                && extension
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        });
+        if !matches!(value.as_str(), "image" | "video" | "audio") && !extension {
+            let hint = if value.contains('/') {
+                "MIME types are not supported; "
+            } else {
+                ""
+            };
+            return Err(syn::Error::new(
+                element.span(),
+                format!(
+                    "{hint}a file type is `image`, `video`, `audio` or a dot-prefixed \
+                     extension such as `.pdf`"
+                ),
+            ));
+        }
+        types.push(value);
+    }
+    if types.is_empty() || types.len() > FILE_TYPES_MAX {
+        return Err(syn::Error::new(
+            list.span(),
+            format!("list 1-{FILE_TYPES_MAX} file types"),
+        ));
+    }
+    Ok(types)
 }
 
 // discord: developers/resources/channel.mdx, "Channel Types": the names
@@ -516,7 +582,8 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         if option.extractor_only {
             quote!(let #binding: #ty = <#ty as #krate::__private::Extract>::extract(&__ctx).await?;)
         } else if option.is_single() {
-            quote!(let #binding: #ty = __ctx.options().get::<#ty>(#name)?;)
+            let check = file_type_check(option, krate);
+            quote!(let #binding: #ty = __ctx.options().get::<#ty>(#name)?; #check)
         } else {
             quote! {
                 let #binding: #ty =
@@ -609,10 +676,11 @@ pub(crate) fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> s
             "channel_types" => {
                 option.channel_types = Some(parse_channel_types(meta.value()?)?);
             }
+            "types" => option.file_types = Some(parse_file_types(meta.value()?)?),
             _ => {
                 return Err(meta.error(
                     "unknown `#[option]` key; expected name, desc, min, max, min_length, \
-                     max_length, channel_types or autocomplete",
+                     max_length, channel_types, types or autocomplete",
                 ));
             }
         }
@@ -798,5 +866,35 @@ mod tests {
         )
         .to_string();
         assert!(output.contains("unknown channel type"), "{output}");
+    }
+
+    #[test]
+    fn file_types_are_groups_or_extensions() {
+        let output = expand(
+            quote!(),
+            quote! {
+                /// Shares a file
+                async fn share(interaction: I, #[option(types = ["image", ".zip"])] file: A) -> R {
+                    Ok(())
+                }
+            },
+        )
+        .to_string();
+        assert!(
+            output.contains(r#"file_types (["image" , ".zip"])"#),
+            "{output}"
+        );
+        assert!(output.contains("check_file_types"), "{output}");
+        let output = expand(
+            quote!(),
+            quote! {
+                /// Shares a file
+                async fn share(interaction: I, #[option(types = ["image/png"])] file: A) -> R {
+                    Ok(())
+                }
+            },
+        )
+        .to_string();
+        assert!(output.contains("MIME types are not supported"), "{output}");
     }
 }

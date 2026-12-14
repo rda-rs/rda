@@ -150,6 +150,7 @@ pub struct CommandOption {
     choices: Vec<(Text, ChoiceValue)>,
     options: Vec<CommandOption>,
     channel_types: Vec<u16>,
+    file_types: Vec<String>,
     min_value: Option<f64>,
     max_value: Option<f64>,
     min_length: Option<u16>,
@@ -168,6 +169,7 @@ impl CommandOption {
             choices: Vec::new(),
             options: Vec::new(),
             channel_types: Vec::new(),
+            file_types: Vec::new(),
             min_value: None,
             max_value: None,
             min_length: None,
@@ -210,6 +212,19 @@ impl CommandOption {
     /// Limits a channel parameter to these channel types.
     pub fn channel_types(mut self, types: impl IntoIterator<Item = u16>) -> Self {
         self.channel_types = types.into_iter().collect();
+        self
+    }
+
+    // discord: developers/interactions/application-commands.mdx,
+    // "Application Command Option Structure": `file_types` for ATTACHMENT
+    // options, and developers/reference.mdx, "File Type Filtering".
+    /// Limits the files an attachment parameter offers to pick: each
+    /// value is a group (`image`, `video` or `audio`) or a dot-prefixed
+    /// extension such as `.pdf`; at most 10. Discord matches only the
+    /// file name's extension, in its client, so check the file itself
+    /// before trusting it.
+    pub fn file_types<S: Into<String>>(mut self, types: impl IntoIterator<Item = S>) -> Self {
+        self.file_types = types.into_iter().map(Into::into).collect();
         self
     }
 
@@ -603,6 +618,7 @@ fn option_json(option: &CommandOption) -> Value {
         option.options.iter().map(option_json).collect(),
     );
     object.insert("channel_types".into(), to_value(&option.channel_types));
+    object.insert("file_types".into(), to_value(&option.file_types));
     for (key, value) in [
         ("min_value", option.min_value),
         ("max_value", option.max_value),
@@ -749,6 +765,21 @@ fn check_locales(text: &Text, path: &str) -> Result<(), CommandError> {
 
 /// Checks one level of options; `depth` is 0 at the command, 1 inside a
 /// subcommand or group, 2 inside a subcommand of a group.
+// discord: developers/reference.mdx, "File Type Filtering": up to 10
+// values, each a group name or a dot-prefixed extension.
+const FILE_TYPES_MAX: usize = 10;
+
+/// Whether `kind` is a file type Discord accepts in `file_types`.
+fn is_file_type(kind: &str) -> bool {
+    matches!(kind, "image" | "video" | "audio")
+        || kind.strip_prefix('.').is_some_and(|extension| {
+            !extension.is_empty()
+                && extension
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        })
+}
+
 fn check_options(options: &[CommandOption], parent: &str, depth: u8) -> Result<(), CommandError> {
     if options.len() > OPTIONS_MAX {
         return Err(CommandError::new(parent, "at most 25 options"));
@@ -799,6 +830,14 @@ fn check_options(options: &[CommandOption], parent: &str, depth: u8) -> Result<(
         }
         if option.choices.len() > CHOICES_MAX {
             return Err(CommandError::new(&path, "at most 25 choices"));
+        }
+        if option.file_types.len() > FILE_TYPES_MAX
+            || !option.file_types.iter().all(|kind| is_file_type(kind))
+        {
+            return Err(CommandError::new(
+                &path,
+                "file types are at most 10 of image, video, audio or a dot-prefixed extension",
+            ));
         }
         if option.autocomplete && !option.choices.is_empty() {
             return Err(CommandError::new(
@@ -1116,5 +1155,26 @@ mod tests {
         assert!(grouped.normalized().to_json().contains(r#""type":2"#));
         assert_ne!(renamed.normalized(), ban().normalized());
         assert_eq!(ban().normalized().name(), "ban");
+    }
+
+    #[test]
+    fn file_types_are_sent_and_checked() {
+        let option = |types: &[&str]| {
+            CommandSpec::slash("upload", "Uploads a file").option(
+                CommandOption::new(OptionKind::Attachment, "file", "The file")
+                    .file_types(types.iter().copied()),
+            )
+        };
+        let spec = option(&["image", ".pdf"]);
+        assert_eq!(spec.validate(), Ok(()));
+        assert!(
+            spec.normalized()
+                .to_json()
+                .contains(r#""file_types":["image",".pdf"]"#)
+        );
+        assert!(!option(&[]).normalized().to_json().contains("file_types"));
+        assert!(option(&["image/png"]).validate().is_err());
+        assert!(option(&["pdf"]).validate().is_err());
+        assert!(option(&[".a"; 11]).validate().is_err());
     }
 }

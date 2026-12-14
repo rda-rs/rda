@@ -28,6 +28,14 @@ All crates in the workspace share one version and one changelog.
   themselves. `#[option(channel_types = [text, voice])]` sets the types
   explicitly.
 
+- Attachment file types: `#[option(types = ["image", ".zip"])]` on an
+  `Attachment` parameter sends Discord's `file_types` filter (groups
+  `image`, `video`, `audio` or dot-prefixed extensions, checked at
+  compile time) and rejects other files with a user error naming the
+  allowed types, since Discord only filters by extension in its client.
+  `CommandOption::file_types` and `resolved::check_file_types` do the
+  same without the macro; `CommandSpec::validate` checks the values.
+
 - RDA's own texts (cooldown, missing permissions, the generic error, an
   unknown or switched-off command) can be translated: with
   `ClientBuilder::locales`, a locale that defines the text's `rda-` key

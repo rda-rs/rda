@@ -4,7 +4,20 @@
 use rda::interaction::command::Command;
 use rda::interaction::ctx::Ctx;
 use rda::interaction::resolved::{ResolvedChannel, TextChannel, Thread, VoiceChannel};
+use rda_model::message::Attachment;
 use serde_json::Value;
+
+/// Shares a file
+#[rda::command]
+async fn share(
+    ctx: Ctx,
+    #[option(desc = "The file", types = ["image", ".zip"])] file: Attachment,
+    #[option(desc = "A second file", types = [".pdf"])] extra: Option<Attachment>,
+) -> rda::Result {
+    let extra = extra.map_or_else(|| "none".to_owned(), |extra| extra.filename.to_string());
+    ctx.reply(format!("{} {extra}", file.filename)).await?;
+    Ok(())
+}
 
 /// Moves a conversation
 #[rda::command]
@@ -60,4 +73,17 @@ fn channel_parameters_set_the_option_type_and_channel_types() {
             ),
         ]
     );
+}
+
+#[test]
+fn attachment_types_are_part_of_the_definition() {
+    let options = options(&share);
+    assert_eq!(options[0]["type"], 11);
+    assert_eq!(
+        options[0]["file_types"],
+        serde_json::json!(["image", ".zip"])
+    );
+    assert_eq!(options[0]["required"], true);
+    assert_eq!(options[1]["file_types"], serde_json::json!([".pdf"]));
+    assert!(options[1].get("required").is_none());
 }

@@ -487,6 +487,96 @@ channel_kind! {
     ForumChannel: "a forum channel" => [GuildForum, GuildMedia];
 }
 
+/// Checks an uploaded file against the file types its option allows:
+/// what `#[option(types = ["image", ".zip"])]` runs for an [`Attachment`]
+/// parameter. Call it yourself for commands built without the macro,
+/// with the types given to
+/// [`CommandOption::file_types`](rda_model::command::CommandOption::file_types).
+///
+/// Discord already filters the file picker by `types`, but only by the
+/// file name's extension and only in clients that know the filter, so
+/// the bot checks again:
+///
+/// - a dot-prefixed extension (`.zip`) matches the end of the file name,
+///   ignoring case;
+/// - a group (`image`, `video`, `audio`) matches the media type Discord
+///   detected for the file (`content_type`, such as `image/png`). Discord
+///   documents the extensions of each group as subject to change, so they
+///   are not listed here.
+///
+/// An empty `types` allows every file.
+///
+/// # Errors
+///
+/// A user [`Error`](crate::Error) naming the option `name` and the
+/// allowed types ("`file` must be an image or a .zip file.") when the
+/// file matches none of them.
+pub fn check_file_types(name: &str, attachment: &Attachment, types: &[&str]) -> crate::Result<()> {
+    if types.is_empty() || types.iter().any(|kind| file_type_matches(attachment, kind)) {
+        return Ok(());
+    }
+    let mut allowed: Vec<String> = types
+        .iter()
+        .map(|kind| match *kind {
+            "image" => "an image".to_owned(),
+            "video" => "a video".to_owned(),
+            "audio" => "an audio file".to_owned(),
+            extension => format!("a {} file", extension.to_ascii_lowercase()),
+        })
+        .collect();
+    let last = allowed.pop().unwrap_or_default();
+    let list = if allowed.is_empty() {
+        last
+    } else {
+        format!("{} or {last}", allowed.join(", "))
+    };
+    let mut error = OptionError::invalid(format!("must be {list}."));
+    error.name = name.to_owned();
+    Err(crate::Error::user(error.to_string()))
+}
+
+// discord: developers/reference.mdx, "File Type Filtering": extensions
+// are case-insensitive; groups are `image`, `video` and `audio`.
+fn file_type_matches(attachment: &Attachment, kind: &str) -> bool {
+    if kind.starts_with('.') {
+        let filename = attachment.filename.to_ascii_lowercase();
+        return filename.ends_with(&kind.to_ascii_lowercase()) && filename.len() > kind.len();
+    }
+    attachment
+        .content_type
+        .as_deref()
+        .and_then(|media| media.split('/').next())
+        .is_some_and(|group| group.eq_ignore_ascii_case(kind))
+}
+
+/// The parameter types `#[option(types = [..])]` works on.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "`types` only works on `Attachment` and `Option<Attachment>` options, not `{Self}`",
+    label = "not an attachment option"
+)]
+pub trait FileTypes {
+    /// Runs [`check_file_types`] on the file, if there is one.
+    ///
+    /// # Errors
+    ///
+    /// As for [`check_file_types`].
+    fn check_file_types(&self, name: &str, types: &[&str]) -> crate::Result<()>;
+}
+
+impl FileTypes for Attachment {
+    fn check_file_types(&self, name: &str, types: &[&str]) -> crate::Result<()> {
+        check_file_types(name, self, types)
+    }
+}
+
+impl FileTypes for Option<Attachment> {
+    fn check_file_types(&self, name: &str, types: &[&str]) -> crate::Result<()> {
+        self.as_ref()
+            .map_or(Ok(()), |file| check_file_types(name, file, types))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rda_model::json::FromJson;
@@ -639,5 +729,29 @@ mod tests {
         );
         // No limit: the empty list is left out.
         assert_eq!(types(ResolvedChannel::option("to", "Where")), "");
+    }
+
+    #[test]
+    fn file_types_match_extensions_and_media_groups() {
+        let data = data(true);
+        let resolved = Resolved::new(Some(&data), true);
+        let file = Attachment::from_resolved(Some(&id("9")), &resolved).unwrap();
+        assert!(check_file_types("file", &file, &[]).is_ok());
+        assert!(check_file_types("file", &file, &[".PDF"]).is_ok());
+        assert!(check_file_types("file", &file, &["image", ".pdf"]).is_ok());
+        let error = check_file_types("file", &file, &["image", "video", ".zip"]).unwrap_err();
+        assert!(error.is_user());
+        assert_eq!(
+            error.to_string(),
+            "`file` must be an image, a video or a .zip file."
+        );
+        let mut picture = file.clone();
+        picture.content_type = Some("image/png".into());
+        assert!(check_file_types("file", &picture, &["image"]).is_ok());
+        assert!(
+            None::<Attachment>
+                .check_file_types("file", &["image"])
+                .is_ok()
+        );
     }
 }

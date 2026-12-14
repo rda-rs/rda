@@ -196,7 +196,13 @@ pub use rda_base::metrics;
 /// `group_dm`, `category`, `announcement`, `announcement_thread`,
 /// `public_thread`, `private_thread`, `stage_voice`, `directory`, `forum`,
 /// `media`; the channel types of [`resolved`](crate::interaction::resolved)
-/// set it by themselves), and `autocomplete = path` naming an
+/// set it by themselves), `types = ["image", ".zip"]` (the files an
+/// [`Attachment`](crate::model::message::Attachment) option accepts:
+/// `image`, `video`, `audio` or dot-prefixed extensions, at most 10;
+/// Discord filters the picker and RDA rejects other files with a user
+/// error, see
+/// [`check_file_types`](crate::interaction::resolved::check_file_types)),
+/// and `autocomplete = path` naming an
 /// `async fn(AutocompleteCtx, String) -> impl IntoSuggestions` that gets what
 /// the user typed so far (see
 /// [`autocomplete`](crate::interaction::autocomplete)). Names, descriptions, option counts and
@@ -385,7 +391,7 @@ pub use rda_macros::i18n;
 /// and described by the first paragraph of its doc comment (or
 /// `#[option(desc)]`; the field name if neither). The field keys are those
 /// of `#[command]` parameters (`min`, `max`, `min_length`, `max_length`,
-/// `channel_types`, `autocomplete`). Several `Args` and plain options can be mixed in one
+/// `channel_types`, `types`, `autocomplete`). Several `Args` and plain options can be mixed in one
 /// command; overlapping option names are rejected when the command is
 /// validated. `#[args(crate = path)]` changes the `rda` path.
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
@@ -421,6 +427,7 @@ pub mod __private {
     };
     pub use crate::interaction::ctx::{Ctx, Entry, Extract};
     pub use crate::interaction::modal::{Modal, optional_text, required_text};
+    pub use crate::interaction::resolved::FileTypes;
     pub use crate::{Error, Result};
     pub use rda_http::builders::modal::{Label, Modal as ModalForm, TextInput};
 }
