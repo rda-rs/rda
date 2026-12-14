@@ -50,6 +50,10 @@
 //!   [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction).
 //! - Permissions come from the cache, since a message carries none: see
 //!   [`RequiredPermissions`](super::command::RequiredPermissions).
+//! - Middleware and error handlers apply as for slash uses: the global
+//!   ones, the plugin's (its per-guild switch included) and the
+//!   command's own. Error handlers see the use through
+//!   [`ErrorCtx::message`](super::router::ErrorCtx::message).
 //! - A prefix command runs like an event handler: in its channel's turn,
 //!   with the event handler time limit (60 s by default). Spawn longer
 //!   work.
@@ -69,7 +73,7 @@ use rda_model::gateway::MessageCreate;
 use rda_model::message::Message;
 use rda_model::permissions::Permissions;
 
-pub(crate) use self::dispatch::{PrefixDispatch, PrefixRoute};
+pub(crate) use self::dispatch::{PrefixDispatch, PrefixRoute, present};
 
 use super::ctx::{Ctx, States};
 use crate::error::{Error, Result};

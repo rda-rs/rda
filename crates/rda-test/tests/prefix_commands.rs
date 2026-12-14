@@ -411,6 +411,97 @@ async fn command_middleware_reads_prefix_uses_without_an_interaction() {
     running.stop_within(LIMIT).await;
 }
 
+/// Plays a song
+#[command(prefix)]
+async fn play(ctx: Ctx, song: Option<String>) -> Result {
+    if song.as_deref() == Some("broken") {
+        return Err(Error::internal("the player crashed"));
+    }
+    ctx.reply("playing").await?;
+    Ok(())
+}
+
+/// A plugin servers can switch off, with its own middleware and error
+/// handler.
+struct Music {
+    seen: Arc<Mutex<Vec<String>>>,
+}
+
+impl rda::plugin::Plugin for Music {
+    fn name(&self) -> &'static str {
+        "music"
+    }
+
+    fn build(self, app: &mut rda::plugin::App<'_>) -> Result {
+        let seen = self.seen;
+        app.toggleable(rda::plugin::Toggle::On)
+            .middleware(rda::middleware::command(move |ctx: Ctx, next| {
+                let seen = Arc::clone(&seen);
+                async move {
+                    seen.lock()
+                        .unwrap()
+                        .push(format!("music {}", ctx.user_id()));
+                    next.run(ctx).await
+                }
+            }))
+            .on_error(async |ctx: rda::interaction::router::ErrorCtx| {
+                if ctx.message().is_some() && !ctx.error().is_user() {
+                    ctx.reply("The player hit a problem.").await?;
+                    return Ok(());
+                }
+                ctx.propagate()
+            })
+            .commands(play);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn plugin_switches_middleware_and_error_handlers_cover_prefix_uses() {
+    use rda::plugin::PluginToggles;
+    use rda::store::Store;
+
+    let store = Store::memory(Arc::new(RealClock::new()));
+    PluginToggles::new(&store)
+        .set("music", GuildId::new(GUILD).unwrap(), false)
+        .await
+        .unwrap();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .store(store)
+        .plugin(Music {
+            seen: Arc::clone(&seen),
+        })
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "!play", &in_guild(&[])).await;
+    send(&mut running, 101, 41, "!play", "").await;
+    send(&mut running, 102, 42, "!play broken", "").await;
+    let bodies = posted(&running, 3).await;
+    let content = |id: &str| {
+        let body = bodies
+            .iter()
+            .find(|body| body["message_reference"]["message_id"] == id)
+            .unwrap();
+        body["content"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(
+        content("100"),
+        "❌ This feature is turned off in this server."
+    );
+    assert_eq!(content("101"), "playing");
+    assert_eq!(content("102"), "The player hit a problem.");
+    let mut seen = seen.lock().unwrap().clone();
+    seen.sort();
+    assert_eq!(
+        seen,
+        ["music 41", "music 42"],
+        "the switch stops the use first"
+    );
+    running.stop_within(LIMIT).await;
+}
+
 #[tokio::test]
 async fn dm_only_commands_are_refused_in_servers() {
     let mut running = start(PrefixConfig::new().prefix("!")).await;

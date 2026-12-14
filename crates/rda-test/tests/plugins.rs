@@ -399,8 +399,7 @@ async fn a_plugin_error_handler_and_middleware_cover_its_commands_only() {
             app.commands(daily)
                 .middleware(counting(&plugin_seen))
                 .on_error(async |ctx: ErrorCtx| {
-                    ctx.responder()
-                        .reply(Reply::new().content("The economy is closed today."))
+                    ctx.reply(Reply::new().content("The economy is closed today."))
                         .await?;
                     Ok(())
                 });

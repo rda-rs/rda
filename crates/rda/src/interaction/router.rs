@@ -70,15 +70,23 @@ where
     }
 }
 
-/// What an error handler gets: the error, the interaction it happened
-/// for and a way to answer.
+/// What an error handler gets: the error, the use it happened for (an
+/// interaction, or a message that invoked a prefix command) and a way to
+/// answer.
 ///
 /// The error handlers of a command, its groups, its plugin and the bot
 /// form a chain (see [`scope`](super::scope)). An error handler ends the
-/// chain by returning `Ok`, usually after answering through
-/// [`responder`](Self::responder) or [`reply_default`](Self::reply_default),
+/// chain by returning `Ok`, usually after answering with
+/// [`reply`](Self::reply) or [`reply_default`](Self::reply_default),
 /// or hands the error to the next one by returning
 /// [`propagate`](Self::propagate).
+///
+/// Prefix commands (`#[command(prefix)]`) go through the same chain, so
+/// an error handler may see a use without an interaction:
+/// [`interaction`](Self::interaction) and [`responder`](Self::responder)
+/// are `None` then, and [`message`](Self::message) gives the invoking
+/// message. [`reply`](Self::reply) and
+/// [`reply_default`](Self::reply_default) answer either kind.
 pub struct ErrorCtx {
     error: Error,
     /// Whether the error was taken out by `propagate` or `into_error`.
@@ -87,17 +95,31 @@ pub struct ErrorCtx {
     /// being taken, so the chain can go on after a failing or panicking
     /// error handler.
     returned: Arc<Mutex<Option<Error>>>,
-    core: InteractionCore,
-    responder: Responder,
+    source: ErrorSource,
     translator: Translator,
+}
+
+/// The use an error happened for.
+#[derive(Clone)]
+pub(crate) enum ErrorSource {
+    /// An interaction, answered through its responder.
+    Interaction {
+        core: InteractionCore,
+        responder: Responder,
+    },
+    /// A prefix command's message, answered through its context.
+    Message(Ctx),
 }
 
 impl fmt::Debug for ErrorCtx {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ErrorCtx")
-            .field("error", &self.error)
-            .field("interaction", &self.core)
-            .finish_non_exhaustive()
+        let mut debug = f.debug_struct("ErrorCtx");
+        debug.field("error", &self.error);
+        match &self.source {
+            ErrorSource::Interaction { core, .. } => debug.field("interaction", core),
+            ErrorSource::Message(ctx) => debug.field("command", &ctx.command_name()),
+        };
+        debug.finish_non_exhaustive()
     }
 }
 
@@ -116,20 +138,75 @@ impl ErrorCtx {
         &self.error
     }
 
-    /// The interaction the error happened for.
-    pub fn interaction(&self) -> &InteractionCore {
-        &self.core
+    /// The interaction the error happened for; `None` for a prefix
+    /// command used from a message (see [`message`](Self::message)).
+    pub fn interaction(&self) -> Option<&InteractionCore> {
+        match &self.source {
+            ErrorSource::Interaction { core, .. } => Some(core),
+            ErrorSource::Message(_) => None,
+        }
     }
 
-    /// The interaction's responder, to answer differently from the
-    /// default.
-    pub fn responder(&self) -> &Responder {
-        &self.responder
+    /// The message that invoked the prefix command the error happened
+    /// for; `None` for an interaction.
+    pub fn message(&self) -> Option<&rda_model::gateway::MessageCreate> {
+        match &self.source {
+            ErrorSource::Message(ctx) => ctx.origin().message(),
+            ErrorSource::Interaction { .. } => None,
+        }
     }
 
-    /// Answers with the default presentation ([`present_error`]).
+    /// The name of the command the error happened for, as registered
+    /// (not an alias): Discord's `data.name` for an interaction, which
+    /// components and modals do not have.
+    pub fn command_name(&self) -> Option<&str> {
+        match &self.source {
+            ErrorSource::Interaction { core, .. } => core.name.as_deref(),
+            ErrorSource::Message(ctx) => ctx.command_name(),
+        }
+    }
+
+    /// The interaction's responder, to answer in ways
+    /// [`reply`](Self::reply) does not cover (a followup, an update);
+    /// `None` for a prefix command used from a message.
+    pub fn responder(&self) -> Option<&Responder> {
+        match &self.source {
+            ErrorSource::Interaction { responder, .. } => Some(responder),
+            ErrorSource::Message(_) => None,
+        }
+    }
+
+    /// Answers the use: through the interaction's responder (an initial
+    /// response, a placeholder edit or a followup, whichever fits), or
+    /// for a prefix command as a reply to the invoking message.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Responder::reply`] or, for a prefix command,
+    /// [`Ctx::reply`].
+    pub async fn reply(&self, reply: impl Into<Reply>) -> Result {
+        match &self.source {
+            ErrorSource::Interaction { responder, .. } => {
+                responder.reply(reply.into()).await?;
+            }
+            ErrorSource::Message(ctx) => {
+                ctx.reply(reply).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Answers with the default presentation ([`present_error`]; for a
+    /// prefix command, the same text as a reply to the invoking message).
     pub async fn reply_default(&self) {
-        present(&self.responder, &self.error, &self.translator).await;
+        match &self.source {
+            ErrorSource::Interaction { responder, .. } => {
+                present(responder, &self.error, &self.translator).await;
+            }
+            ErrorSource::Message(ctx) => {
+                super::prefix::present(ctx, &self.error).await;
+            }
+        }
     }
 
     /// Hands the error to the next error handler of the chain (see
@@ -408,6 +485,8 @@ impl Router {
                     spec,
                     permissions: command.permissions(),
                     ephemeral: command.settings().ephemeral.unwrap_or(false),
+                    scope: command.scope(),
+                    plugin: self.current_scope,
                     call: Box::new(move |ctx| for_prefix.call_prefix(ctx)),
                 }));
         }
@@ -616,8 +695,18 @@ impl Router {
     /// The non-empty scopes `route` belongs to for `interaction`,
     /// outermost first: its plugins', then its command's.
     fn scopes_of(&self, route: &Route, interaction: &Interaction) -> Vec<Scope> {
+        let mut scopes = self.plugin_scopes_of(route.plugin);
+        if let Some(own) = &route.scopes {
+            scopes.extend(own(interaction));
+        }
+        scopes.retain(|scope| !scope.is_empty());
+        scopes
+    }
+
+    /// The scopes of plugin scope `plugin` and the ones around it,
+    /// outermost first.
+    fn plugin_scopes_of(&self, mut plugin: Option<usize>) -> Vec<Scope> {
         let mut scopes = Vec::new();
-        let mut plugin = route.plugin;
         while let Some(index) = plugin {
             let Some(entry) = self.plugin_scopes.get(index) else {
                 break;
@@ -626,11 +715,27 @@ impl Router {
             plugin = entry.parent;
         }
         scopes.reverse();
-        if let Some(own) = &route.scopes {
-            scopes.extend(own(interaction));
-        }
+        scopes
+    }
+
+    /// The non-empty scopes of the prefix command `route`, outermost
+    /// first: its plugins', then its command's, as for its slash uses.
+    pub(crate) fn prefix_scopes(&self, route: &super::prefix::PrefixRoute) -> Vec<Scope> {
+        let mut scopes = self.plugin_scopes_of(route.plugin);
+        scopes.push(route.scope.clone());
         scopes.retain(|scope| !scope.is_empty());
         scopes
+    }
+
+    /// The error handlers for a route in `scopes`, the innermost first and
+    /// the global one last.
+    pub(crate) fn error_handlers(&self, scopes: &[Scope]) -> Vec<Arc<dyn ErrorHandler>> {
+        scopes
+            .iter()
+            .rev()
+            .filter_map(|scope| scope.error_handler().cloned())
+            .chain(self.on_error.clone())
+            .collect()
     }
 
     /// Adds a middleware, after the ones of its point added so far: a
@@ -657,7 +762,10 @@ impl Router {
 
     /// The chain of point `I` for a route in `scopes`: the global
     /// middleware first (outermost), then each scope's.
-    fn chain<I: crate::middleware::ScopedInvocation>(&self, scopes: &[Scope]) -> Chain<I> {
+    pub(crate) fn chain<I: crate::middleware::ScopedInvocation>(
+        &self,
+        scopes: &[Scope],
+    ) -> Chain<I> {
         Chain::concat(
             std::iter::once(self.middlewares.chain::<I>())
                 .chain(scopes.iter().map(Scope::chain::<I>)),
@@ -736,12 +844,7 @@ impl InteractionHandler for Router {
             autocomplete: self.chain(&scopes),
         };
         // The command's first (innermost), the global one last.
-        let error_handlers: Vec<Arc<dyn ErrorHandler>> = scopes
-            .iter()
-            .rev()
-            .filter_map(|scope| scope.error_handler().cloned())
-            .chain(self.on_error.clone())
-            .collect();
+        let error_handlers = self.error_handlers(&scopes);
         let clock = Arc::clone(&self.clock);
         let translator = Translator::new(&interaction.states, &interaction.payload);
         Box::pin(async move {
@@ -807,9 +910,12 @@ impl InteractionHandler for Router {
                 Ok(()) => responder.answer_missing(&translator).await,
                 Err(error) => {
                     log_handler_error(core.name.as_deref().or(core.custom_id.as_deref()), &error);
+                    let source = ErrorSource::Interaction {
+                        core: core.clone(),
+                        responder: responder.clone(),
+                    };
                     let unhandled =
-                        run_error_handlers(&error_handlers, error, &core, &responder, &translator)
-                            .await;
+                        run_error_handlers(&error_handlers, error, &source, &translator).await;
                     // An autocomplete request can only be answered with
                     // choices, so an unhandled error is only logged.
                     if let Some(error) = unhandled
@@ -825,11 +931,10 @@ impl InteractionHandler for Router {
 
 /// Passes `error` along `handlers` until one handles it; the error none
 /// handled, for the default presentation.
-async fn run_error_handlers(
+pub(crate) async fn run_error_handlers(
     handlers: &[Arc<dyn ErrorHandler>],
     mut error: Error,
-    core: &InteractionCore,
-    responder: &Responder,
+    source: &ErrorSource,
     translator: &Translator,
 ) -> Option<Error> {
     for handler in handlers {
@@ -838,8 +943,7 @@ async fn run_error_handlers(
             error,
             taken: false,
             returned: Arc::clone(&returned),
-            core: core.clone(),
-            responder: responder.clone(),
+            source: source.clone(),
             translator: translator.clone(),
         };
         let outcome = CatchUnwind(handler.call(ctx)).await;

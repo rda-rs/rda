@@ -837,12 +837,7 @@ fn add_prefix_dispatch(
     }
     let config = config.unwrap_or_default();
     let mut problems = Vec::new();
-    let dispatch = crate::interaction::prefix::PrefixDispatch::new(
-        config,
-        router.prefix_routes(),
-        router.middleware_chain(),
-        &mut problems,
-    );
+    let dispatch = crate::interaction::prefix::PrefixDispatch::new(config, router, &mut problems);
     if !problems.is_empty() {
         return Err(BuildError { problems });
     }

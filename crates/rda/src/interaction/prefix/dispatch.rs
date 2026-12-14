@@ -17,6 +17,8 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::event::EventCtx;
 use crate::interaction::command::{Owners, RequiredPermissions};
 use crate::interaction::ctx::{Ctx, GUILD_ONLY};
+use crate::interaction::router::{ErrorHandler, ErrorSource, Router, run_error_handlers};
+use crate::interaction::scope::Scope;
 use crate::messages::{self, Text, Translator, Value};
 use crate::middleware::{Chain, point};
 use crate::unwind::CatchUnwind;
@@ -30,31 +32,52 @@ pub(crate) struct PrefixRoute {
     pub(crate) permissions: RequiredPermissions,
     /// Whether the command answers ephemerally by default.
     pub(crate) ephemeral: bool,
+    /// The command's own scope: its `on_error` and `middleware`.
+    pub(crate) scope: Scope,
+    /// The plugin scope the command was registered in.
+    pub(crate) plugin: Option<usize>,
     pub(crate) call: Call,
+}
+
+/// A prefix route with what applies to its uses, resolved once when the
+/// client is built: the same middleware and error handlers as its slash
+/// uses.
+struct Resolved {
+    route: Arc<PrefixRoute>,
+    /// The command middleware: global, then the plugins', then the
+    /// command's own.
+    middleware: Chain<point::Command>,
+    /// The outgoing middleware its answers pass, in the same order;
+    /// `None` when there are none.
+    outgoing: Option<Chain<point::Outgoing>>,
+    /// The error handlers: the command's, the plugins' (innermost first)
+    /// and the global one.
+    error_handlers: Vec<Arc<dyn ErrorHandler>>,
 }
 
 /// Turns messages into prefix command uses.
 pub(crate) struct PrefixDispatch {
     config: PrefixConfig,
     /// The routes by name and alias, lowercase when matching ignores case.
-    routes: HashMap<String, Arc<PrefixRoute>>,
-    /// The command middleware, which prefix uses pass like slash ones.
-    middleware: Chain<point::Command>,
+    routes: HashMap<String, Arc<Resolved>>,
     /// The bot's user ID, learned from `READY`; 0 until then.
     bot_id: Arc<AtomicU64>,
 }
 
 impl PrefixDispatch {
-    /// The dispatch for `routes`; names that cannot be typed and names
-    /// used twice go to `problems`.
-    pub(crate) fn new(
-        config: PrefixConfig,
-        routes: &[Arc<PrefixRoute>],
-        middleware: Chain<point::Command>,
-        problems: &mut Vec<String>,
-    ) -> Self {
-        let mut table: HashMap<String, Arc<PrefixRoute>> = HashMap::new();
-        for route in routes {
+    /// The dispatch for the prefix commands of `router`; names that
+    /// cannot be typed and names used twice go to `problems`.
+    pub(crate) fn new(config: PrefixConfig, router: &Router, problems: &mut Vec<String>) -> Self {
+        let mut table: HashMap<String, Arc<Resolved>> = HashMap::new();
+        for route in router.prefix_routes() {
+            let scopes = router.prefix_scopes(route);
+            let outgoing = router.chain::<point::Outgoing>(&scopes);
+            let resolved = Arc::new(Resolved {
+                route: Arc::clone(route),
+                middleware: router.chain(&scopes),
+                outgoing: (!outgoing.is_empty()).then_some(outgoing),
+                error_handlers: router.error_handlers(&scopes),
+            });
             let names = std::iter::once(&route.spec.name).chain(&route.spec.aliases);
             for name in names {
                 if name.is_empty() || name.contains(char::is_whitespace) {
@@ -70,10 +93,10 @@ impl PrefixDispatch {
                 } else {
                     name.clone()
                 };
-                if let Some(other) = table.insert(key, Arc::clone(route)) {
+                if let Some(other) = table.insert(key, Arc::clone(&resolved)) {
                     problems.push(format!(
                         "prefix commands `{}` and `{}` both use the name `{name}`",
-                        other.spec.name, route.spec.name
+                        other.route.spec.name, route.spec.name
                     ));
                 }
             }
@@ -81,7 +104,6 @@ impl PrefixDispatch {
         Self {
             config,
             routes: table,
-            middleware,
             bot_id: Arc::default(),
         }
     }
@@ -97,39 +119,51 @@ impl PrefixDispatch {
         Arc::clone(&self.bot_id)
     }
 
-    /// Runs the command `message` invokes, if any; errors are answered as
-    /// a reply, so the returned future always succeeds.
+    /// Runs the command `message` invokes, if any, like the router runs
+    /// its slash uses: through the global, plugin and command middleware,
+    /// with errors going through the command's, plugins' and global error
+    /// handlers before the default answer, a reply. The returned future
+    /// always succeeds.
     pub(crate) fn handle(
         &self,
         message: crate::event::MessageCreate,
         event: &EventCtx,
     ) -> BoxFuture<'static, Result> {
         let bot = UserId::new(self.bot_id.load(Ordering::Relaxed));
-        let Some((route, arguments)) = self.find(&message, bot) else {
+        let Some((resolved, arguments)) = self.find(&message, bot) else {
             return Box::pin(async { Ok(()) });
         };
+        let route = Arc::clone(&resolved.route);
         let source = MessageSource {
             message: message.into_payload(),
             http: event.http().clone(),
             states: event.states().clone(),
-            outgoing: event.outgoing().cloned(),
+            outgoing: resolved.outgoing.clone(),
             command: route.spec.name.clone(),
             arguments,
             ephemeral: self.config.ephemeral,
             ephemeral_by_default: route.ephemeral,
         };
         let ctx = Ctx::from_message(source);
-        let middleware = self.middleware.clone();
         Box::pin(async move {
             let name = route.spec.name.clone();
             let run = {
                 let ctx = ctx.clone();
+                let middleware = resolved.middleware.clone();
                 async move {
-                    check(&route, &ctx)?;
+                    // Inside the middleware, like a slash command's
+                    // built-in checks, so a middleware (a plugin's
+                    // per-guild switch) also sees the uses they refuse.
+                    let call = move |ctx: Ctx| -> BoxFuture<'static, Result> {
+                        if let Err(error) = check(&route, &ctx) {
+                            return Box::pin(async move { Err(error) });
+                        }
+                        (route.call)(ctx)
+                    };
                     if middleware.is_empty() {
-                        (route.call)(ctx).await
+                        call(ctx).await
                     } else {
-                        middleware.run(ctx, move |ctx: Ctx| (route.call)(ctx)).await
+                        middleware.run(ctx, call).await
                     }
                 }
             };
@@ -141,7 +175,13 @@ impl PrefixDispatch {
             };
             if let Err(error) = result {
                 crate::interaction::router::log_handler_error(Some(&name), &error);
-                present(&ctx, &error).await;
+                let translator = Translator::without_locale(ctx.states());
+                let source = ErrorSource::Message(ctx.clone());
+                let unhandled =
+                    run_error_handlers(&resolved.error_handlers, error, &source, &translator).await;
+                if let Some(error) = unhandled {
+                    present(&ctx, &error).await;
+                }
             }
             Ok(())
         })
@@ -152,7 +192,7 @@ impl PrefixDispatch {
         &self,
         message: &crate::event::MessageCreate,
         bot: Option<UserId>,
-    ) -> Option<(Arc<PrefixRoute>, String)> {
+    ) -> Option<(Arc<Resolved>, String)> {
         // Only what a user typed: not bots (the bot itself included), not
         // webhooks, not system messages such as pins or joins.
         // discord: developers/resources/message.mdx, "Message Types": only
@@ -302,7 +342,7 @@ fn bot_permissions(_: &Ctx, _: &MessageCreate) -> Option<Permissions> {
 /// Answers `error` as a reply to the invocation: a user error as
 /// `❌ {message}`, an internal one with its reference. Always public: the
 /// user looks for the answer where they typed.
-async fn present(ctx: &Ctx, error: &Error) {
+pub(crate) async fn present(ctx: &Ctx, error: &Error) {
     let Some(source) = ctx.message_source() else {
         return;
     };

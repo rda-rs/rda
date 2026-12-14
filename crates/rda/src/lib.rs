@@ -230,7 +230,7 @@ pub use rda_base::metrics;
 ///     if ctx.error().is_user() {
 ///         return ctx.propagate();
 ///     }
-///     ctx.responder()
+///     ctx
 ///         .reply(rda::builders::Reply::new().content("The archive is offline."))
 ///         .await?;
 ///     Ok(())

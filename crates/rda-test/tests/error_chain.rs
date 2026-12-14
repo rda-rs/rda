@@ -41,8 +41,7 @@ async fn a_timed_out_handler_reaches_the_error_handler() {
                         seen.lock()
                             .unwrap()
                             .push(format!("timeout after {limit:?}"));
-                        ctx.responder()
-                            .reply(Reply::new().content("The export took too long."))
+                        ctx.reply(Reply::new().content("The export took too long."))
                             .await?;
                         return Ok(());
                     }
@@ -126,7 +125,7 @@ fn answering(log: &Log, name: &'static str, text: &'static str) -> impl ErrorHan
         let log = Arc::clone(&log);
         async move {
             log.lock().unwrap().push(name.to_owned());
-            ctx.responder().reply(Reply::new().content(text)).await?;
+            ctx.reply(Reply::new().content(text)).await?;
             Ok(())
         }
     }

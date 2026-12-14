@@ -392,7 +392,7 @@ impl App<'_> {
     ///             if ctx.error().is_user() {
     ///                 return ctx.propagate();
     ///             }
-    ///             ctx.responder()
+    ///             ctx
     ///                 .reply(Reply::new().content("The music player hit a problem."))
     ///                 .await?;
     ///             Ok(())

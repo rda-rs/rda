@@ -121,9 +121,18 @@ For a message, the answers become channel messages:
 | `.ephemeral()` / `#[command(ephemeral)]` | Follows `PrefixConfig::ephemeral`: `EphemeralFallback::Error` (the default) refuses with "This only works with the slash command.", `Dm` sends it as a DM, `Public` posts it normally |
 | `ctx.show_modal(..)`, Views, `wait_for_component`, Activities | Fail with `ErrorKind::NeedsInteraction` |
 
-Errors are answered as a reply to the invoking message: `❌` and the
-message for user errors, the generic text with a reference for internal
-ones.
+A prefix use passes the same middleware and error handlers as a slash
+use of the command: the global ones, its plugin's (including the
+per-server switch of `App::toggleable`) and the command's own. Command
+middleware therefore also see prefix uses; read them with methods that
+work for both (`ctx.command_name()`, `ctx.user_id()`,
+`ctx.try_interaction()`), since `ctx.interaction()` panics for a
+message. In an error handler, `ErrorCtx::message()` gives the invoking
+message and `ErrorCtx::reply` answers either kind of use.
+
+Errors no handler takes are answered as a reply to the invoking
+message: `❌` and the message for user errors, the generic text with a
+reference for internal ones.
 
 A prefix command runs like an event handler: in its channel's turn and
 with the event handler time limit (60 seconds by default). Spawn work that

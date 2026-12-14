@@ -1636,6 +1636,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `ErrorCtx` also serves prefix command uses:
+  `ErrorCtx::interaction` and `ErrorCtx::responder` return `Option`
+  (`None` for a message). New `ErrorCtx::reply` answers either kind,
+  `ErrorCtx::message` gives the invoking message and
+  `ErrorCtx::command_name` the command.
+
 - **Breaking:** `RequiredPermissions::sku` is replaced by
   `RequiredPermissions::skus()`, since a command can require several
   SKUs (its own and its groups').
@@ -1676,6 +1682,12 @@ All crates in the workspace share one version and one changelog.
   name the permissions; it reports an empty set.
 
 ### Fixed
+
+- Prefix commands pass their plugin's and their own middleware and
+  error handlers, not only the global middleware: a toggleable plugin
+  switched off in a server no longer runs its prefix commands there,
+  and plugin, command and global `on_error` handlers see prefix
+  errors. Their answers also pass the scoped outgoing middleware.
 
 - The entitlement pager no longer stops at a short page while SKU,
   ended or deleted filters are in effect (deleted entitlements are
