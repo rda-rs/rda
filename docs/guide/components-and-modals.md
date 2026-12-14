@@ -316,9 +316,17 @@ ID carries only the record's key.
 - Raise `VERSION` when old states can no longer be read as the type:
   clicks on old messages then get the expired note. Adding fields with
   `#[serde(default)]` needs no new version.
+- An expired View keeps its buttons unless its type sets
+  `REMOVE_ON_EXPIRY = true` and the bot's [jobs](jobs.md) run the
+  `PersistentViewExpiry` job: `Jobs::new(store).register(PersistentViewExpiry)`.
+  Each render then schedules the removal of its message's components at
+  its expiry; a later click moves it.
 - Signing proves a custom ID came from the bot, not that the clicker may
   do what it says: check permissions in the action as a command would.
   Anyone can read a custom ID, so never put secrets in a View's state.
+
+For a conversation of several steps (a select, then a form, then a
+confirmation) use a [flow](flows.md) instead.
 
 ## Components V2
 

@@ -36,6 +36,8 @@ can run.
 11. [Premium apps](monetization.md): gate commands behind a SKU, the
     premium button, checking and consuming entitlements, test
     entitlements and entitlement events.
+12. [Flows](flows.md): one `async fn` that asks several questions in a
+    row (buttons, selects, modals) and survives restarts.
 
 Reference:
 

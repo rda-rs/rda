@@ -481,9 +481,10 @@ impl Flow {
         self.turn.show_modal::<M>(key).await
     }
 
-    /// Ends the flow: answers the current interaction with `reply` (in
-    /// place of the last prompt when there is one) and deletes nothing
-    /// but the waiting. Return its result from the body.
+    /// Ends the flow: answers the current interaction with `reply`, in
+    /// place of the last prompt when there is one. Later answers to the
+    /// flow's prompts get the expired note. Return its result from the
+    /// body; a body that returns without calling it ends the flow too.
     ///
     /// # Errors
     ///
