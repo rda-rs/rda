@@ -70,6 +70,10 @@ pub enum OldValue {
     StageInstance(Arc<rda_model::channel::StageInstance>),
     /// The scheduled event before a `GUILD_SCHEDULED_EVENT_UPDATE`.
     ScheduledEvent(Arc<rda_model::scheduled_event::AnyScheduledEvent>),
+    /// The message before a `MESSAGE_UPDATE`, or the message a
+    /// `MESSAGE_DELETE` removes, if the message cache had it (see
+    /// [`CachePolicy::messages`](crate::CachePolicy::messages)).
+    Message(Arc<crate::CachedMessage>),
 }
 
 /// Where an event sits in its shard's stream: the session epoch (counted up

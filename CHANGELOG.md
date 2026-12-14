@@ -19,6 +19,12 @@ All crates in the workspace share one version and one changelog.
   `MESSAGE_DELETE_BULK`; read them with `Cache::message` and
   `Cache::channel_messages` (newest first). A `CachedMessage` keeps its
   attachments without their expiring URLs.
+- `rda_cache`: cached messages count their reactions (normal and super
+  reactions, and whether the bot reacted) and poll votes from the
+  reaction and poll vote events. Messages leave with their channel,
+  thread or guild, and when their channel is hidden from the bot.
+  `Cache::old_value` gives the cached message before a `MESSAGE_UPDATE`
+  and the one a `MESSAGE_DELETE` removes (`OldValue::Message`).
 
 - `rda_test::sim`: a deterministic simulation harness. `Sim::new(seed)`
   bundles a `TestClock`, a seeded `SimRng`, a `MockDiscord` behind a

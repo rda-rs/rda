@@ -55,6 +55,7 @@ impl Cache {
                     });
                 } else if let Some(cache) = self.guilds.pin().remove(&guild.id) {
                     self.release_members(cache);
+                    self.forget_guild_messages(guild.id);
                 }
             }
             DispatchEvent::ChannelCreate(channel) => {
@@ -72,7 +73,7 @@ impl Cache {
                 if let Channel::Guild(channel) = &**channel {
                     return self
                         .guild(channel.guild_id)
-                        .and_then(|cache| channel_update(&cache, channel));
+                        .and_then(|cache| channel_update(self, &cache, channel));
                 }
             }
             DispatchEvent::ChannelDelete(channel) => {
@@ -88,10 +89,12 @@ impl Cache {
                             .invites
                             .write()
                             .retain(|_, invite| invite.channel_id != channel.id);
-                        // The channel's threads go with it.
+                        // The channel's threads and messages go with it.
+                        self.forget_channel_messages(channel.id);
                         let threads = cache.threads.write().remove_children(channel.id);
                         for thread in threads {
                             cache.tombstone(thread);
+                            self.forget_channel_messages(thread);
                         }
                     });
                 }
@@ -186,6 +189,7 @@ impl Cache {
             DispatchEvent::ThreadDelete(thread) => self.with_guild(thread.guild_id, |cache| {
                 cache.threads.write().remove(thread.id);
                 cache.tombstone(thread.id);
+                self.forget_channel_messages(thread.id);
             }),
             DispatchEvent::ThreadListSync(sync) => {
                 self.with_guild(sync.guild_id, |cache| thread_list_sync(cache, sync));
@@ -383,6 +387,32 @@ impl Cache {
             DispatchEvent::MessageDeleteBulk(messages) => {
                 self.message_remove(messages.channel_id, &messages.ids);
             }
+            DispatchEvent::MessageReactionAdd(reaction) => self.message_reaction(
+                reaction.message_id,
+                &reaction.emoji,
+                reaction.user_id,
+                reaction.burst,
+                true,
+            ),
+            DispatchEvent::MessageReactionRemove(reaction) => self.message_reaction(
+                reaction.message_id,
+                &reaction.emoji,
+                reaction.user_id,
+                reaction.burst,
+                false,
+            ),
+            DispatchEvent::MessageReactionRemoveAll(reaction) => {
+                self.message_reactions_cleared(reaction.message_id, None);
+            }
+            DispatchEvent::MessageReactionRemoveEmoji(reaction) => {
+                self.message_reactions_cleared(reaction.message_id, Some(&reaction.emoji));
+            }
+            DispatchEvent::MessagePollVoteAdd(vote) => {
+                self.message_poll_vote(vote.message_id, vote.answer_id, vote.user_id, true);
+            }
+            DispatchEvent::MessagePollVoteRemove(vote) => {
+                self.message_poll_vote(vote.message_id, vote.answer_id, vote.user_id, false);
+            }
             DispatchEvent::SubscriptionCreate(subscription)
             | DispatchEvent::SubscriptionUpdate(subscription) => {
                 self.subscription_upsert(subscription);
@@ -425,13 +455,31 @@ impl Cache {
 
     /// The cached value that the update `event` will replace: call it just
     /// before [`apply`](Self::apply) or [`apply_at`](Self::apply_at) to give
-    /// handlers the state before the change.
+    /// handlers the state before the change. For a `MESSAGE_DELETE` it is
+    /// the message being deleted.
     ///
     /// `None` when the cache does not keep that kind of value, does not
     /// have this one (for example a channel the bot could not see), or when
     /// `at` is given and the guild already applied an event at or after it:
     /// a repeated event changes nothing, so it has no old value.
     pub fn old_value(&self, event: &DispatchEvent, at: Option<EventPosition>) -> Option<OldValue> {
+        // Messages are not guild data: DMs have one too.
+        let message = match event {
+            DispatchEvent::MessageUpdate(message) => Some(message.id),
+            DispatchEvent::MessageDelete(message) => Some(message.id),
+            _ => None,
+        };
+        if let Some(id) = message {
+            let repeated = at.zip(
+                event
+                    .guild_id()
+                    .and_then(|guild| self.guild(guild)?.applied()),
+            );
+            if repeated.is_some_and(|(at, applied)| applied >= at) {
+                return None;
+            }
+            return self.old_message(id).map(OldValue::Message);
+        }
         let guild = self.guild(event.guild_id()?)?;
         if let (Some(at), Some(applied)) = (at, guild.applied())
             && applied >= at
@@ -489,6 +537,7 @@ impl Cache {
                 && let Some(cache) = guilds.remove(id)
             {
                 self.release_members(cache);
+                self.forget_guild_messages(*id);
             }
         }
         for id in listed {
@@ -793,7 +842,7 @@ impl Cache {
 }
 
 /// `CHANNEL_UPDATE` of a guild channel, noticing visibility changes.
-fn channel_update(cache: &GuildCache, channel: &GuildChannel) -> Option<CacheEvent> {
+fn channel_update(owner: &Cache, cache: &GuildCache, channel: &GuildChannel) -> Option<CacheEvent> {
     let new = CachedChannel::from_channel(channel);
     let old = cache.structure().channel(channel.id).cloned();
     let event = match (&old, &new) {
@@ -818,7 +867,10 @@ fn channel_update(cache: &GuildCache, channel: &GuildChannel) -> Option<CacheEve
     if matches!(event, Some(CacheEvent::ChannelHidden { .. })) {
         // discord: developers/resources/channel.mdx, "Obfuscated Channels":
         // no more events arrive for what the bot cannot see.
-        cache.threads.write().remove_children(channel.id);
+        owner.forget_channel_messages(channel.id);
+        for thread in cache.threads.write().remove_children(channel.id) {
+            owner.forget_channel_messages(thread);
+        }
     }
     event
 }

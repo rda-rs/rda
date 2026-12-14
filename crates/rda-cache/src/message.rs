@@ -345,7 +345,7 @@ impl CachedMessage {
             || cold.poll.is_some()
             || cold.reference.is_some()
             || !cold.snapshots.is_empty();
-        let mut cached = Self {
+        Self {
             id: message.id,
             channel_id: message.channel_id,
             guild_id: message.guild_id,
@@ -359,11 +359,10 @@ impl CachedMessage {
             author: author.unwrap_or_else(|| UserEntry::detached(&message.author)),
             cold: has_cold.then(|| Arc::new(cold)),
             owns_author,
+            // Both set when the message is stored.
             weight: 0,
             kept: false,
-        };
-        cached.weight = cached.estimate_weight();
-        cached
+        }
     }
 
     /// An estimate of the memory the message takes, in bytes.
@@ -465,6 +464,8 @@ type Store = quick_cache::sync::Cache<
 /// per-channel limit applies to, and those `keep` exempts from it.
 #[derive(Debug, Default)]
 struct Ring {
+    /// The channel's guild, so a guild's rings can be found when it goes.
+    guild_id: Option<GuildId>,
     ids: VecDeque<MessageId>,
     kept: Vec<MessageId>,
     /// Removed from the ring map: a writer holding it must look again.
@@ -545,12 +546,24 @@ impl Messages {
 
     /// Stores `message` and records it in its channel's ring, dropping the
     /// channel's oldest messages over the per-channel limit.
-    fn put(&self, message: Arc<CachedMessage>) {
-        let (id, channel, kept) = (message.id, message.channel_id, message.kept);
-        self.store.insert(id, message);
+    fn put(&self, mut message: CachedMessage) {
+        message.weight = message.estimate_weight();
+        message.kept = self.policy.keep.as_ref().is_some_and(|keep| keep(&message));
+        let (id, channel, guild, kept) = (
+            message.id,
+            message.channel_id,
+            message.guild_id,
+            message.kept,
+        );
+        self.store.insert(id, Arc::new(message));
         let rings = self.rings.pin();
         loop {
-            let ring = Arc::clone(rings.get_or_insert_with(channel, Arc::default));
+            let ring = Arc::clone(rings.get_or_insert_with(channel, || {
+                Arc::new(Mutex::new(Ring {
+                    guild_id: guild,
+                    ..Ring::default()
+                }))
+            }));
             let mut locked = ring.lock();
             if locked.dead {
                 // The sweeper is removing this ring: help, then retry.
@@ -565,6 +578,47 @@ impl Messages {
                 }
             }
             return;
+        }
+    }
+
+    /// Replaces message `id` with what `change` makes of a copy, unless
+    /// it is not cached or `change` returns `false` (nothing changed).
+    fn modify(&self, id: MessageId, change: impl FnOnce(&mut CachedMessage) -> bool) {
+        // Peeked, not read: an event is not a use.
+        let Some(old) = self.store.peek(&id) else {
+            return;
+        };
+        let mut message = CachedMessage::clone(&old);
+        if change(&mut message) {
+            // `keep` may look at what changed, so the message is stored
+            // anew rather than replaced in place.
+            self.put(message);
+        }
+    }
+
+    /// Removes the messages of channel `channel` and its ring.
+    fn forget_channel(&self, channel: ChannelId) {
+        let Some(ring) = self.rings.pin().remove(&channel).cloned() else {
+            return;
+        };
+        let mut ring = ring.lock();
+        ring.dead = true;
+        for id in ring.ids.iter().chain(&ring.kept) {
+            self.store.remove(id);
+        }
+    }
+
+    /// Removes the messages of every channel of guild `guild`.
+    fn forget_guild(&self, guild: GuildId) {
+        let channels: Vec<ChannelId> = self
+            .rings
+            .pin()
+            .iter()
+            .filter(|(_, ring)| ring.lock().guild_id == Some(guild))
+            .map(|(channel, _)| *channel)
+            .collect();
+        for channel in channels {
+            self.forget_channel(channel);
         }
     }
 
@@ -637,13 +691,7 @@ impl Cache {
         // Shares the cached user when there is one, without holding a
         // membership reference: the message keeps that version alive.
         let author = self.users.pin().get(&message.author.id).cloned();
-        let mut cached = CachedMessage::new(message, author, old.as_deref());
-        cached.kept = messages
-            .policy
-            .keep
-            .as_ref()
-            .is_some_and(|keep| keep(&cached));
-        messages.put(Arc::new(cached));
+        messages.put(CachedMessage::new(message, author, old.as_deref()));
     }
 
     /// Removes messages `ids` of channel `channel` after a delete event.
@@ -652,6 +700,205 @@ impl Cache {
             messages.remove(channel, ids);
         }
     }
+
+    /// A reaction by `user` with `emoji` was added (`added`) or removed.
+    pub(crate) fn message_reaction(
+        &self,
+        id: MessageId,
+        emoji: &MessageReactionEmoji,
+        user: UserId,
+        burst: bool,
+        added: bool,
+    ) {
+        let Some(messages) = &self.messages else {
+            return;
+        };
+        let me = self.current_user_id() == Some(user);
+        messages.modify(id, |message| {
+            let mut reactions = message.reactions.to_vec();
+            let changed = if added {
+                add_reaction(&mut reactions, emoji, burst, me)
+            } else {
+                remove_reaction(&mut reactions, emoji, burst, me)
+            };
+            message.reactions = reactions.into();
+            changed
+        });
+    }
+
+    /// Every reaction (`emoji` `None`), or every reaction with `emoji`,
+    /// was removed from message `id`.
+    pub(crate) fn message_reactions_cleared(
+        &self,
+        id: MessageId,
+        emoji: Option<&MessageReactionEmoji>,
+    ) {
+        let Some(messages) = &self.messages else {
+            return;
+        };
+        messages.modify(id, |message| {
+            let before = message.reactions.len();
+            message.reactions = message
+                .reactions
+                .iter()
+                .filter(|reaction| emoji.is_some_and(|emoji| !same_emoji(&reaction.emoji, emoji)))
+                .cloned()
+                .collect();
+            message.reactions.len() != before
+        });
+    }
+
+    /// `user` voted for answer `answer` of the poll of message `id`
+    /// (`added`) or took the vote back.
+    pub(crate) fn message_poll_vote(&self, id: MessageId, answer: i64, user: UserId, added: bool) {
+        let Some(messages) = &self.messages else {
+            return;
+        };
+        let me = self.current_user_id() == Some(user);
+        messages.modify(id, |message| {
+            if message.poll().is_none() {
+                return false;
+            }
+            let Some(poll) = message
+                .cold
+                .as_mut()
+                .and_then(|cold| Arc::make_mut(cold).poll.as_mut())
+            else {
+                return false;
+            };
+            let counts = &mut poll.answer_counts;
+            let index = counts.iter().position(|count| count.answer_id == answer);
+            if added {
+                let index = index.unwrap_or_else(|| {
+                    counts.push(PollAnswerCount {
+                        answer_id: answer,
+                        count: 0,
+                        me_voted: false,
+                    });
+                    counts.len() - 1
+                });
+                let count = &mut counts[index];
+                if me && count.me_voted {
+                    // Already counted: the event came twice.
+                    return false;
+                }
+                count.count += 1;
+                count.me_voted |= me;
+            } else {
+                let Some(index) = index else {
+                    return false;
+                };
+                let count = &mut counts[index];
+                count.count = count.count.saturating_sub(1);
+                count.me_voted &= !me;
+                // discord: developers/resources/poll.mdx, "Poll Results
+                // Object": an answer without votes has no entry.
+                if count.count == 0 {
+                    counts.remove(index);
+                }
+            }
+            true
+        });
+    }
+
+    /// Removes the messages of channel or thread `channel`, which was
+    /// deleted or hidden from the bot.
+    pub(crate) fn forget_channel_messages(&self, channel: ChannelId) {
+        if let Some(messages) = &self.messages {
+            messages.forget_channel(channel);
+        }
+    }
+
+    /// Removes the messages of guild `guild`, which the bot left.
+    pub(crate) fn forget_guild_messages(&self, guild: GuildId) {
+        if let Some(messages) = &self.messages {
+            messages.forget_guild(guild);
+        }
+    }
+
+    /// The cached message an update or delete of message `id` replaces,
+    /// without counting as a use.
+    pub(crate) fn old_message(&self, id: MessageId) -> Option<Arc<CachedMessage>> {
+        self.messages.as_ref()?.store.peek(&id)
+    }
+}
+
+/// Whether two reaction emojis are the same: custom emojis by ID, Unicode
+/// emojis by their text.
+fn same_emoji(a: &MessageReactionEmoji, b: &MessageReactionEmoji) -> bool {
+    match (a.id, b.id) {
+        (Some(a), Some(b)) => a == b,
+        (None, None) => a.name == b.name,
+        _ => false,
+    }
+}
+
+/// Counts a reaction; `false` if the bot's own reaction was counted
+/// already (a repeated event).
+fn add_reaction(
+    reactions: &mut Vec<CachedReaction>,
+    emoji: &MessageReactionEmoji,
+    burst: bool,
+    me: bool,
+) -> bool {
+    let index = match reactions
+        .iter()
+        .position(|reaction| same_emoji(&reaction.emoji, emoji))
+    {
+        Some(index) => index,
+        None => {
+            reactions.push(CachedReaction {
+                emoji: emoji.clone(),
+                count: 0,
+                normal_count: 0,
+                burst_count: 0,
+                me: false,
+                me_burst: false,
+            });
+            reactions.len() - 1
+        }
+    };
+    let reaction = &mut reactions[index];
+    let (kind_count, mine) = if burst {
+        (&mut reaction.burst_count, &mut reaction.me_burst)
+    } else {
+        (&mut reaction.normal_count, &mut reaction.me)
+    };
+    if me && *mine {
+        return false;
+    }
+    *kind_count += 1;
+    *mine |= me;
+    reaction.count += 1;
+    true
+}
+
+/// Uncounts a reaction, dropping the emoji when none is left.
+fn remove_reaction(
+    reactions: &mut Vec<CachedReaction>,
+    emoji: &MessageReactionEmoji,
+    burst: bool,
+    me: bool,
+) -> bool {
+    let Some(index) = reactions
+        .iter()
+        .position(|reaction| same_emoji(&reaction.emoji, emoji))
+    else {
+        return false;
+    };
+    let reaction = &mut reactions[index];
+    let (kind_count, mine) = if burst {
+        (&mut reaction.burst_count, &mut reaction.me_burst)
+    } else {
+        (&mut reaction.normal_count, &mut reaction.me)
+    };
+    *kind_count = kind_count.saturating_sub(1);
+    *mine &= !me;
+    reaction.count = reaction.count.saturating_sub(1);
+    if reaction.count == 0 {
+        reactions.remove(index);
+    }
+    true
 }
 
 #[cfg(test)]

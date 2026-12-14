@@ -168,3 +168,236 @@ fn the_byte_budget_evicts_across_channels() {
         + cache.channel_messages(channel(OTHER), 10_000).len();
     assert_eq!(listed, count);
 }
+
+fn reaction(kind: EventKind, message: u64, user: u64, emoji: &str, burst: bool) -> DispatchEvent {
+    event(
+        kind,
+        &format!(
+            r#"{{"user_id":"{user}","channel_id":"{TEXT}","message_id":"{message}","guild_id":"{GUILD}","emoji":{emoji},"burst":{burst},"type":{}}}"#,
+            u8::from(burst)
+        ),
+    )
+}
+
+const BOT: u64 = 80_351_110_224_678_912;
+
+fn ready(cache: &Cache) {
+    cache.apply(&event(
+        EventKind::Ready,
+        &format!(
+            r#"{{"v":10,"session_id":"s","resume_gateway_url":"wss://x","guilds":[],"user":{{"id":"{BOT}","username":"bot","discriminator":"0","global_name":null,"avatar":null}},"application":{{"id":"1","flags":0}}}}"#
+        ),
+    ));
+}
+
+#[test]
+fn reactions_are_counted_on_the_message() {
+    let cache = messages(Lru(10));
+    ready(&cache);
+    create(&cache, 1, TEXT);
+    let star = r#"{"id":null,"name":"star"}"#;
+    let custom = r#"{"id":"77","name":"blob","animated":false}"#;
+    cache.apply(&reaction(EventKind::MessageReactionAdd, 1, 5, star, false));
+    cache.apply(&reaction(
+        EventKind::MessageReactionAdd,
+        1,
+        BOT,
+        star,
+        false,
+    ));
+    // The bot's own reaction delivered twice counts once.
+    cache.apply(&reaction(
+        EventKind::MessageReactionAdd,
+        1,
+        BOT,
+        star,
+        false,
+    ));
+    cache.apply(&reaction(EventKind::MessageReactionAdd, 1, 6, star, true));
+    // A custom emoji is matched by ID, whatever its name says.
+    cache.apply(&reaction(
+        EventKind::MessageReactionAdd,
+        1,
+        5,
+        custom,
+        false,
+    ));
+    cache.apply(&reaction(
+        EventKind::MessageReactionAdd,
+        1,
+        6,
+        r#"{"id":"77","name":"renamed"}"#,
+        false,
+    ));
+    let message = cache.message(id(1)).unwrap();
+    let [star_reaction, custom_reaction] = &*message.reactions else {
+        panic!("{:?}", message.reactions);
+    };
+    assert_eq!(
+        (
+            star_reaction.count,
+            star_reaction.normal_count,
+            star_reaction.burst_count
+        ),
+        (3, 2, 1)
+    );
+    assert!(star_reaction.me && !star_reaction.me_burst);
+    assert_eq!(custom_reaction.count, 2);
+
+    cache.apply(&reaction(
+        EventKind::MessageReactionRemove,
+        1,
+        BOT,
+        star,
+        false,
+    ));
+    let star_reaction = cache.message(id(1)).unwrap().reactions[0].clone();
+    assert_eq!((star_reaction.count, star_reaction.me), (2, false));
+    // An emoji without reactions left goes.
+    cache.apply(&event(
+        EventKind::MessageReactionRemoveEmoji,
+        &format!(
+            r#"{{"channel_id":"{TEXT}","message_id":"1","guild_id":"{GUILD}","emoji":{star}}}"#
+        ),
+    ));
+    assert_eq!(cache.message(id(1)).unwrap().reactions.len(), 1);
+    cache.apply(&reaction(
+        EventKind::MessageReactionRemove,
+        1,
+        5,
+        custom,
+        false,
+    ));
+    cache.apply(&reaction(
+        EventKind::MessageReactionRemove,
+        1,
+        6,
+        custom,
+        false,
+    ));
+    assert!(cache.message(id(1)).unwrap().reactions.is_empty());
+
+    cache.apply(&reaction(EventKind::MessageReactionAdd, 1, 5, star, false));
+    cache.apply(&event(
+        EventKind::MessageReactionRemoveAll,
+        &format!(r#"{{"channel_id":"{TEXT}","message_id":"1","guild_id":"{GUILD}"}}"#),
+    ));
+    assert!(cache.message(id(1)).unwrap().reactions.is_empty());
+    // A reaction to a message the cache does not have changes nothing.
+    cache.apply(&reaction(EventKind::MessageReactionAdd, 2, 5, star, false));
+    assert!(cache.message(id(2)).is_none());
+}
+
+#[test]
+fn poll_votes_are_counted_on_the_message() {
+    let cache = messages(Lru(10));
+    ready(&cache);
+    let poll = r#","poll":{"question":{"text":"Kaffee oder Tee?"},"answers":[{"answer_id":1,"poll_media":{"text":"Kaffee"}},{"answer_id":2,"poll_media":{"text":"Tee"}}],"expiry":"2017-07-12T17:27:07+00:00","allow_multiselect":false,"layout_type":1,"results":{"is_finalized":false,"answer_counts":[{"id":1,"count":1,"me_voted":false}]}}"#;
+    cache.apply(&event(
+        EventKind::MessageCreate,
+        &message_json(1, TEXT, "", poll),
+    ));
+    let vote = |kind, user: u64, answer: u8| {
+        event(
+            kind,
+            &format!(
+                r#"{{"user_id":"{user}","channel_id":"{TEXT}","message_id":"1","guild_id":"{GUILD}","answer_id":{answer}}}"#
+            ),
+        )
+    };
+    cache.apply(&vote(EventKind::MessagePollVoteAdd, BOT, 1));
+    cache.apply(&vote(EventKind::MessagePollVoteAdd, 5, 2));
+    let counts = cache
+        .message(id(1))
+        .unwrap()
+        .poll()
+        .unwrap()
+        .answer_counts
+        .clone();
+    assert_eq!(
+        counts
+            .iter()
+            .map(|count| (count.answer_id, count.count, count.me_voted))
+            .collect::<Vec<_>>(),
+        [(1, 2, true), (2, 1, false)]
+    );
+    cache.apply(&vote(EventKind::MessagePollVoteRemove, 5, 2));
+    cache.apply(&vote(EventKind::MessagePollVoteRemove, BOT, 1));
+    let poll = cache.message(id(1)).unwrap().poll().unwrap().clone();
+    assert_eq!(poll.answer_counts.len(), 1, "no entry without votes");
+    assert_eq!(
+        (poll.answer_counts[0].count, poll.answer_counts[0].me_voted),
+        (1, false)
+    );
+    assert_eq!(&*poll.poll.question.text.unwrap(), "Kaffee oder Tee?");
+}
+
+#[test]
+fn deleted_or_hidden_channels_threads_and_guilds_drop_their_messages() {
+    let cache = messages(Lru(10));
+    let fixture = include_str!("../../../rda-model/tests/fixtures/guild_create.json");
+    cache.apply(&event(EventKind::GuildCreate, fixture));
+    let thread = 61;
+    cache.apply(&event(
+        EventKind::ThreadCreate,
+        &format!(
+            r#"{{"id":"{thread}","guild_id":"{GUILD}","type":11,"name":"t","parent_id":"{TEXT}","owner_id":"1","message_count":0,"member_count":1,"flags":0,"total_message_sent":0,"thread_metadata":{{"archived":false,"auto_archive_duration":60,"locked":false}}}}"#
+        ),
+    ));
+    create(&cache, 1, TEXT);
+    create(&cache, 2, thread);
+    create(&cache, 3, OTHER);
+    let channel_json = |id: u64, flags: u32| {
+        format!(
+            r#"{{"id":"{id}","guild_id":"{GUILD}","name":"c","type":0,"position":1,"permission_overwrites":[],"flags":{flags}}}"#
+        )
+    };
+    // Hidden from the bot: no more events will keep its messages current.
+    cache.apply(&event(
+        EventKind::ChannelUpdate,
+        &channel_json(TEXT, 1 << 17),
+    ));
+    assert!(cache.message(id(1)).is_none() && cache.message(id(2)).is_none());
+    assert!(cache.channel_messages(channel(TEXT), 10).is_empty());
+
+    create(&cache, 4, TEXT);
+    cache.apply(&event(EventKind::ChannelDelete, &channel_json(TEXT, 0)));
+    assert!(cache.message(id(4)).is_none());
+
+    create(&cache, 5, thread);
+    cache.apply(&event(
+        EventKind::ThreadDelete,
+        &format!(r#"{{"id":"{thread}","guild_id":"{GUILD}","parent_id":"{TEXT}","type":11}}"#),
+    ));
+    assert!(cache.message(id(5)).is_none());
+
+    // A DM is in no guild and stays when the guild goes.
+    let dm = include_str!("../../../rda-model/tests/fixtures/message.json");
+    cache.apply(&event(EventKind::MessageCreate, dm));
+    cache.apply(&event(
+        EventKind::GuildDelete,
+        &format!(r#"{{"id":"{GUILD}"}}"#),
+    ));
+    assert!(cache.message(id(3)).is_none());
+    assert_eq!(cache.message_count(), 1);
+}
+
+#[test]
+fn old_value_gives_the_message_before_an_update_or_delete() {
+    let cache = messages(Lru(10));
+    create(&cache, 1, TEXT);
+    let update = event(EventKind::MessageUpdate, &message_json(1, TEXT, "Neu", ""));
+    let Some(crate::OldValue::Message(old)) = cache.old_value(&update, None) else {
+        panic!("no old message");
+    };
+    assert_eq!(&*old.content, "Hallo");
+    cache.apply(&update);
+    let delete = event(
+        EventKind::MessageDelete,
+        &format!(r#"{{"id":"1","channel_id":"{TEXT}","guild_id":"{GUILD}"}}"#),
+    );
+    let Some(crate::OldValue::Message(old)) = cache.old_value(&delete, None) else {
+        panic!("no deleted message");
+    };
+    assert_eq!(&*old.content, "Neu");
+}
