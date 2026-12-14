@@ -310,3 +310,54 @@ async fn rediss_urls_connect_with_tls() {
     assert!(!error.to_string().contains("hunter2"), "{error}");
     closing.abort();
 }
+
+/// Waits for `listener` up to `limit`; whether it was signalled.
+async fn signalled(listener: &mut rda_store::queue::QueueListener, limit: Duration) -> bool {
+    tokio::time::timeout(limit, listener.notified())
+        .await
+        .is_ok()
+}
+
+#[tokio::test]
+async fn workers_hear_of_jobs_from_other_processes() {
+    let Some(url) = url() else { return };
+    let prefix = prefix("signals");
+    let connect = || RedisStore::builder(&url).prefix(&prefix).connect();
+    let (worker, other) = (connect().await.unwrap(), connect().await.unwrap());
+    let mut listener = worker.listen("mail").unwrap();
+    // Woken once when the connection subscribes, for jobs it may have
+    // missed.
+    assert!(signalled(&mut listener, secs(10)).await);
+
+    other.enqueue("mail", NewJob::new(vec![1])).await.unwrap();
+    assert!(signalled(&mut listener, secs(5)).await);
+    // Another queue's jobs do not wake this listener, nor does a job that
+    // already exists.
+    other.enqueue("other", NewJob::new(vec![2])).await.unwrap();
+    let unique = || NewJob::new(vec![3]).unique("k");
+    other.enqueue("mail", unique()).await.unwrap();
+    assert!(signalled(&mut listener, secs(5)).await);
+    other.enqueue("mail", unique()).await.unwrap();
+    assert!(!signalled(&mut listener, Duration::from_millis(500)).await);
+
+    // The subscribing connection is lost: it reconnects and wakes the
+    // listener once, then signals as before.
+    let client = redis::Client::open(url.as_str()).unwrap();
+    let mut connection = client.get_multiplexed_async_connection().await.unwrap();
+    let _: i64 = redis::cmd("CLIENT")
+        .arg("KILL")
+        .arg("TYPE")
+        .arg("pubsub")
+        .query_async(&mut connection)
+        .await
+        .unwrap();
+    assert!(
+        signalled(&mut listener, secs(10)).await,
+        "woken after reconnecting"
+    );
+    other.enqueue("mail", NewJob::new(vec![4])).await.unwrap();
+    assert!(signalled(&mut listener, secs(5)).await);
+
+    drop((listener, worker, other));
+    cleanup(&url, &prefix).await;
+}

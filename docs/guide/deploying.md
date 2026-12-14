@@ -358,9 +358,15 @@ Things to know about Redis:
 
 - **Use the same prefix** in every process of one bot, and a different
   one for each bot or environment that shares the server.
-- **Restrict the account.** The store needs `EVALSHA`, `EVAL`, `TIME`
-  and the string, hash, list and sorted set commands on its prefix; an
-  ACL user limited to `~my-bot:*` and those commands is enough.
+- **Restrict the account.** The store needs `EVALSHA`, `EVAL`, `TIME`,
+  `PUBLISH`, `SUBSCRIBE` and the string, hash, list and sorted set
+  commands on its prefix; an ACL user limited to `~my-bot:*`, the channel
+  `&my-bot:queues` and those commands is enough.
+- **New jobs wake the workers.** Adding a job publishes the queue's name
+  on `<prefix>queues`, and every process with a job worker subscribes on
+  one extra connection, so jobs run at once wherever they were enqueued.
+  While that connection is down the workers poll (every 30 seconds by
+  default) and it reconnects by itself.
 - **Persistence and failover.** Jobs are only as durable as the server:
   turn on AOF (`appendonly yes`) if losing the last second of jobs
   matters. After a failover to a replica that missed the last writes, a

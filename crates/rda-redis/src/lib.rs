@@ -35,6 +35,12 @@
 //!   so the scripts work on Redis Cluster.
 //! - Leases are server-side records with a fence counter that never goes
 //!   back, also across releases and expiry.
+//! - Adding a job `PUBLISH`es the queue's name on the channel
+//!   `<prefix>queues`, and each store that has workers subscribes to it on
+//!   a connection of its own
+//!   ([`listen`](rda_store::queue::QueueStore::listen)), so workers in
+//!   every process run new jobs at once. While that connection is down,
+//!   it reconnects with backoff and the workers poll.
 //!
 //! # Requirements and limits
 //!
@@ -51,12 +57,14 @@
 //! connect with an error that says so.
 //!
 //! The account needs the commands the scripts use (`EVALSHA`, `EVAL`,
-//! `TIME` and the hash, sorted set, list and string commands on the
-//! prefix), so an ACL user can be limited to them and to `~rda:*`.
+//! `TIME`, `PUBLISH`, `SUBSCRIBE` and the hash, sorted set, list and
+//! string commands on the prefix), so an ACL user can be limited to them,
+//! to the keys `~rda:*` and to the channel `&rda:queues`.
 
 mod identify;
 mod kv;
 mod lease;
+mod listen;
 mod queue;
 #[cfg(feature = "ratelimit")]
 mod ratelimit;
@@ -78,7 +86,6 @@ use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 // from the start; these lines go away as real code uses the crates.
 #[cfg(feature = "broker")]
 use rda_gateway as _;
-use rda_rt as _;
 // Selects the aws-lc-rs crypto provider for the TLS of redis' connections.
 #[cfg(feature = "tls")]
 use rustls as _;
@@ -95,8 +102,12 @@ pub struct RedisStore {
 
 struct Inner {
     connection: ConnectionManager,
+    /// Opens the pub/sub connection of the wake-up signals.
+    client: redis::Client,
     prefix: Box<str>,
     clock: Option<Arc<dyn Clock>>,
+    /// The wake-up signals of the queues and the task that subscribes.
+    signals: listen::Signals,
 }
 
 impl RedisStore {
@@ -124,6 +135,22 @@ impl RedisStore {
     /// The key prefix.
     pub fn prefix(&self) -> &str {
         &self.inner.prefix
+    }
+
+    /// The pub/sub channel of the queues' wake-up signals.
+    fn signal_channel(&self) -> String {
+        format!("{}queues", self.inner.prefix)
+    }
+
+    /// A wake-up listener for `queue`; see [`listen`](crate::listen).
+    fn queue_listener(&self, queue: &str) -> Option<rda_store::queue::QueueListener> {
+        let clock = self.inner.clock.clone().unwrap_or_else(|| {
+            let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+            clock
+        });
+        self.inner
+            .signals
+            .listen(queue, &self.inner.client, self.signal_channel(), clock)
     }
 
     fn connection(&self) -> ConnectionManager {
@@ -222,8 +249,10 @@ impl RedisStoreBuilder {
         Ok(RedisStore {
             inner: Arc::new(Inner {
                 connection,
+                client,
                 prefix: self.prefix,
                 clock: self.clock,
+                signals: listen::Signals::new(),
             }),
         })
     }

@@ -28,7 +28,7 @@ use rda_base::time::Wall;
 use rda_store::StoreError;
 use rda_store::queue::{
     AttemptError, ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, JobPriority, JobState,
-    MAX_ERROR_LEN, NewJob, QueueStats, QueueStore, Retry,
+    MAX_ERROR_LEN, NewJob, QueueListener, QueueStats, QueueStore, Retry,
 };
 use redis::{Script, Value};
 
@@ -74,7 +74,8 @@ fn queue_script(body: &str) -> Script {
 }
 
 /// `ARGV[2]` payload, `[3]` run time or '', `[4]` unique key or '', `[5]`
-/// level. Returns `{created, id}`.
+/// level, `[6]` the signal channel, `[7]` the queue's name. Returns
+/// `{created, id}`.
 static ENQUEUE: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
@@ -92,6 +93,7 @@ if ARGV[4] ~= '' then
 end
 redis.call('ZADD', b .. ':due:' .. ARGV[5], run, pad(id))
 redis.call('ZADD', b .. ':ids', id, pad(id))
+redis.call('PUBLISH', ARGV[6], ARGV[7])
 return {1, id}
 ",
     )
@@ -300,8 +302,9 @@ return out
     )
 });
 
-/// `ARGV[2]` id, `[3]` run time. Returns nil when there is no such dead
-/// job, else `{created, id}`.
+/// `ARGV[2]` id, `[3]` run time, `[4]` the signal channel, `[5]` the
+/// queue's name. Returns nil when there is no such dead job, else
+/// `{created, id}`.
 static RETRY_DEAD: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
@@ -324,6 +327,7 @@ redis.call('ZREM', b .. ':dead', pad(id))
 redis.call('ZREM', b .. ':died', pad(id))
 redis.call('ZADD', b .. ':due:' .. h[1], ARGV[3], pad(id))
 redis.call('ZADD', b .. ':ids', id, pad(id))
+redis.call('PUBLISH', ARGV[4], ARGV[5])
 return {1, tonumber(id)}
 ",
     )
@@ -493,6 +497,10 @@ fn fields<const N: usize>(value: Value, what: &str) -> Result<[Value; N], StoreE
 }
 
 impl QueueStore for RedisStore {
+    fn listen(&self, queue: &str) -> Option<QueueListener> {
+        self.queue_listener(queue)
+    }
+
     fn enqueue<'a>(
         &'a self,
         queue: &'a str,
@@ -508,6 +516,8 @@ impl QueueStore for RedisStore {
                     .map(|key| key.as_bytes().to_vec())
                     .unwrap_or_default(),
                 arg(job.priority.level()),
+                self.signal_channel().into_bytes(),
+                queue.as_bytes().to_vec(),
             ];
             enqueued(self.run(&ENQUEUE, queue, args).await?)
         })
@@ -741,7 +751,12 @@ impl QueueStore for RedisStore {
         at: Wall,
     ) -> BoxFuture<'a, Result<Option<Enqueued>, StoreError>> {
         Box::pin(async move {
-            let args = vec![arg(id.0), arg(at.as_unix_millis())];
+            let args = vec![
+                arg(id.0),
+                arg(at.as_unix_millis()),
+                self.signal_channel().into_bytes(),
+                queue.as_bytes().to_vec(),
+            ];
             match self.run(&RETRY_DEAD, queue, args).await? {
                 Value::Nil => Ok(None),
                 value => enqueued(value).map(Some),

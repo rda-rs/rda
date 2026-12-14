@@ -26,6 +26,12 @@ All crates in the workspace share one version and one changelog.
   extra session connection with TCP keepalives, reconnects with backoff
   when it is lost (workers poll meanwhile), and wakes its listeners
   once when it listens again.
+- Redis store: job workers are woken through pub/sub. Adding a job
+  (`enqueue`, `retry_dead`) publishes the queue's name on
+  `<prefix>queues` from the same script; each store subscribes on one
+  extra connection, reconnects with backoff when it is lost (workers
+  poll meanwhile) and wakes its listeners once when it is back. ACL
+  users need `PUBLISH`, `SUBSCRIBE` and the channel.
 - Postgres store: the new `rda-postgres` crate implements the key-value,
   lease and queue capabilities of `rda-store` (with dead jobs, paging
   and queue statistics) on PostgreSQL 13 or later, and passes the same

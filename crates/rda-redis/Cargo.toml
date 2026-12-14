@@ -19,6 +19,8 @@ ratelimit = ["dep:rda-http"]
 tls = ["redis/tokio-rustls-comp", "dep:rustls"]
 
 [dependencies]
+# Polls the pub/sub message stream of the queues' wake-up signals.
+futures-core = { workspace = true }
 rda-base = { workspace = true }
 rda-gateway = { workspace = true, optional = true }
 rda-http = { workspace = true, optional = true }
@@ -27,6 +29,9 @@ rda-store = { workspace = true }
 redis = { workspace = true }
 # Only for its `aws_lc_rs` feature: the crypto provider redis' TLS uses.
 rustls = { workspace = true, optional = true }
+# Runs the task that listens for the queues' wake-up signals.
+tokio = { workspace = true, features = ["rt", "sync"] }
+tracing = { workspace = true }
 
 [dev-dependencies]
 rda-rt = { path = "../rda-rt", features = ["test-util"] }
