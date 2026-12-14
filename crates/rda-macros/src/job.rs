@@ -1,0 +1,222 @@
+//! `#[job]`: an `async fn(JobCtx, Job<T>) -> Result` becomes a unit
+//! struct implementing `JobHandler`, which `Jobs::register` and
+//! `Jobs::enqueue` take.
+
+use proc_macro2::{Span, TokenStream};
+use quote::{format_ident, quote};
+use syn::spanned::Spanned;
+use syn::{Expr, FnArg, GenericArgument, ItemFn, LitInt, LitStr, Path, PathArguments, Type};
+
+use crate::command::Errors;
+
+/// The parsed `#[job(..)]` keys.
+struct Args {
+    name: Option<LitStr>,
+    max_attempts: Option<LitInt>,
+    timeout: Option<Expr>,
+    backoff: Option<Expr>,
+    krate: Path,
+}
+
+const KEYS: &str = "name, max_attempts, timeout, backoff or crate";
+
+pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
+    let mut errors = Errors::default();
+    let mut args = Args {
+        name: None,
+        max_attempts: None,
+        timeout: None,
+        backoff: None,
+        krate: syn::parse_quote!(::rda),
+    };
+    let parser = syn::meta::parser(|meta| {
+        let key = meta.path.get_ident().map(ToString::to_string);
+        match key.as_deref() {
+            Some("name") => args.name = Some(meta.value()?.parse()?),
+            Some("max_attempts") => args.max_attempts = Some(meta.value()?.parse()?),
+            Some("timeout") => args.timeout = Some(meta.value()?.parse()?),
+            Some("backoff") => args.backoff = Some(meta.value()?.parse()?),
+            Some("crate") => args.krate = meta.value()?.parse()?,
+            _ => return Err(meta.error(format!("unknown `#[job]` key; expected {KEYS}"))),
+        }
+        Ok(())
+    });
+    if let Err(error) = syn::parse::Parser::parse2(parser, attr) {
+        errors.push(error);
+    }
+    let function = match syn::parse2::<ItemFn>(item) {
+        Ok(function) => function,
+        Err(error) => return error.to_compile_error(),
+    };
+    let output = generate(&args, function, &mut errors);
+    match errors.0 {
+        Some(error) => error.to_compile_error(),
+        None => output,
+    }
+}
+
+fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStream {
+    let ident = function.sig.ident.clone();
+    if function.sig.asyncness.is_none() {
+        errors.at(function.sig.span(), "a `#[job]` must be an `async fn`");
+    }
+    if !function.sig.generics.params.is_empty() {
+        errors.at(function.sig.generics.span(), "a `#[job]` cannot be generic");
+    }
+    let inputs: Vec<&FnArg> = function.sig.inputs.iter().collect();
+    let payload = match inputs.as_slice() {
+        [_, FnArg::Typed(payload)] => payload_type(&payload.ty).unwrap_or_else(|| {
+            errors.at(
+                payload.ty.span(),
+                "the second parameter must be the payload: `Job(value): Job<T>`",
+            );
+            syn::parse_quote!(())
+        }),
+        _ => {
+            errors.at(
+                function.sig.inputs.span(),
+                "a `#[job]` takes two parameters: `ctx: JobCtx, Job(value): Job<T>`",
+            );
+            syn::parse_quote!(())
+        }
+    };
+    let name = match &args.name {
+        Some(name) => {
+            let text = name.value();
+            let valid = (1..=64).contains(&text.len())
+                && text
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'));
+            if !valid {
+                errors.at(
+                    name.span(),
+                    "a job name is 1 to 64 ASCII letters, digits, `_`, `-`, `.` or `:`",
+                );
+            }
+            name.clone()
+        }
+        None => LitStr::new(
+            ident.to_string().trim_start_matches("r#"),
+            Span::call_site(),
+        ),
+    };
+
+    let krate = &args.krate;
+    let private = quote!(#krate::__private);
+    let mut options = quote!(#private::JobOptions::new());
+    if let Some(attempts) = &args.max_attempts {
+        options = quote!(#options.max_attempts(#attempts));
+    }
+    if let Some(timeout) = &args.timeout {
+        options = quote!(#options.timeout(#timeout));
+    }
+    if let Some(backoff) = &args.backoff {
+        options = quote!(#options.backoff(#private::Backoff::#backoff));
+    }
+
+    let vis = function.vis.clone();
+    let docs: Vec<_> = function
+        .attrs
+        .iter()
+        .filter(|attr| attr.path().is_ident("doc"))
+        .cloned()
+        .collect();
+    function.sig.ident = format_ident!("run", span = ident.span());
+    function.vis = syn::parse_quote!(pub);
+
+    quote! {
+        #(#docs)*
+        #[allow(non_camel_case_types)]
+        #[derive(Clone, Copy, Debug)]
+        #vis struct #ident;
+
+        impl #ident {
+            #function
+        }
+
+        impl #private::JobHandler for #ident {
+            type Payload = #payload;
+            const NAME: &'static str = #name;
+
+            fn options(&self) -> #private::JobOptions {
+                #[allow(unused_imports)]
+                use #private::{hours, millis, mins, secs};
+                #options
+            }
+
+            fn run(
+                &self,
+                ctx: #private::JobCtx,
+                payload: Self::Payload,
+            ) -> #private::BoxFuture<'static, #private::Result> {
+                ::std::boxed::Box::pin(async move {
+                    #ident::run(ctx, #private::Job(payload))
+                        .await
+                        .map_err(::core::convert::Into::<#private::Error>::into)
+                })
+            }
+        }
+    }
+}
+
+/// `T` of a `Job<T>` parameter type.
+fn payload_type(ty: &Type) -> Option<Type> {
+    let Type::Path(path) = ty else { return None };
+    let last = path.path.segments.last()?;
+    if last.ident != "Job" {
+        return None;
+    }
+    let PathArguments::AngleBracketed(arguments) = &last.arguments else {
+        return None;
+    };
+    match arguments.args.first()? {
+        GenericArgument::Type(ty) if arguments.args.len() == 1 => Some(ty.clone()),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{expand, payload_type};
+    use quote::quote;
+
+    #[test]
+    fn payload_types_come_from_job_parameters() {
+        let ty = payload_type(&syn::parse_quote!(rda::jobs::Job<Vec<u8>>)).unwrap();
+        assert_eq!(quote!(#ty).to_string(), quote!(Vec<u8>).to_string());
+        assert!(payload_type(&syn::parse_quote!(Vec<u8>)).is_none());
+        assert!(payload_type(&syn::parse_quote!(Job)).is_none());
+    }
+
+    #[test]
+    fn bad_jobs_are_reported() {
+        let item = quote!(
+            fn sync_job(ctx: JobCtx, Job(x): Job<u8>) -> Result {
+                Ok(())
+            }
+        );
+        assert!(expand(quote!(), item).to_string().contains("async fn"));
+        let item = quote!(
+            async fn one(ctx: JobCtx) -> Result {
+                Ok(())
+            }
+        );
+        assert!(
+            expand(quote!(), item)
+                .to_string()
+                .contains("two parameters")
+        );
+        let item = quote!(
+            async fn named(ctx: JobCtx, Job(x): Job<u8>) -> Result {
+                Ok(())
+            }
+        );
+        let output = expand(quote!(name = "has space"), item.clone()).to_string();
+        assert!(output.contains("job name"), "{output}");
+        assert!(
+            expand(quote!(retries = 3), item)
+                .to_string()
+                .contains("unknown")
+        );
+    }
+}

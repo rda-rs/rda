@@ -1,0 +1,543 @@
+//! Background jobs: typed work that is saved in the bot's [`Store`] and
+//! runs later, retried until it succeeds.
+//!
+//! A job is a [`JobHandler`]: a name, a serde payload type and an async
+//! function. The [`job`](crate::job) attribute writes one from a function:
+//!
+//! ```
+//! use rda::jobs::{Job, JobCtx};
+//! use rda::prelude::*;
+//!
+//! #[derive(serde::Serialize, serde::Deserialize)]
+//! struct Reminder {
+//!     channel: ChannelId,
+//!     text: String,
+//! }
+//!
+//! /// Sends a reminder.
+//! #[rda::job(max_attempts = 5, timeout = secs(30))]
+//! async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
+//!     reminder.channel.send(ctx.http()?, reminder.text).await?;
+//!     Ok(())
+//! }
+//! # let _ = remind;
+//! ```
+//!
+//! Register the jobs on a [`Jobs`] made from the store, give it to the
+//! client with [`ClientBuilder::jobs`](crate::client::ClientBuilder::jobs),
+//! and enqueue from any handler that takes `State<Jobs>`:
+//!
+//! ```
+//! # use rda::jobs::{Job, JobCtx, Jobs};
+//! # use rda::prelude::*;
+//! # #[derive(serde::Serialize, serde::Deserialize)]
+//! # struct Reminder { channel: ChannelId, text: String }
+//! # #[rda::job]
+//! # async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result { Ok(()) }
+//! /// Reminds you of something
+//! #[command]
+//! async fn remindme(ctx: Ctx, State(jobs): State<Jobs>, minutes: u64, text: String) -> Result {
+//!     let channel = ctx.channel_id().or_user("Use this in a channel.")?;
+//!     jobs.enqueue(remind, Reminder { channel, text }).after(mins(minutes)).await?;
+//!     ctx.reply("I'll remind you.").await?;
+//!     Ok(())
+//! }
+//! # let _ = remindme;
+//! ```
+//!
+//! # Delivery
+//!
+//! A job runs **at least once**: a worker that stops in the middle of a
+//! job (a crash, a lost lease) leaves it to run again. Make the effects
+//! of a job safe to repeat. A failed run is retried with exponential
+//! backoff ([`Backoff`]) until [`max_attempts`](JobOptions::max_attempts)
+//! runs have failed; then the job is dropped and the error logged. The
+//! attempt is counted when a run starts, so a job that crashes the process
+//! still uses up its attempts. A panic counts as a failed run.
+//!
+//! Jobs are kept by the store: with [`Store::memory`] they are lost when
+//! the process ends; a durable backend keeps them across restarts.
+
+mod ctx;
+mod worker;
+
+use std::collections::HashMap;
+use std::fmt;
+use std::future::IntoFuture;
+use std::hash::{BuildHasher, RandomState};
+use std::marker::PhantomData;
+use std::sync::Arc;
+use std::time::Duration;
+
+use rda_base::rt::BoxFuture;
+use rda_base::time::Wall;
+use rda_model::json::{DeserializeOwned, Serialize};
+use rda_store::queue::NewJob;
+pub use rda_store::queue::{Enqueued, JobId};
+
+pub use self::ctx::JobCtx;
+pub use self::worker::Worker;
+use crate::error::{Error, Result};
+use crate::store::Store;
+
+/// The store queue that holds every job of a [`Jobs`].
+const QUEUE: &str = "rda:jobs";
+
+/// The largest encoded payload [`Schedule`] accepts.
+pub const MAX_PAYLOAD: usize = 64 * 1024;
+
+/// A typed job: what runs, with which payload, under which name. Usually
+/// written by the [`job`](crate::job) attribute; see the
+/// [module docs](self).
+///
+/// Implement it by hand on a unit struct when the attribute does not fit:
+///
+/// ```
+/// use rda::jobs::{JobCtx, JobHandler, JobOptions};
+/// use rda_base::rt::BoxFuture;
+///
+/// struct Prune;
+///
+/// impl JobHandler for Prune {
+///     type Payload = u32;
+///     const NAME: &'static str = "prune";
+///
+///     fn options(&self) -> JobOptions {
+///         JobOptions::new().max_attempts(3)
+///     }
+///
+///     fn run(&self, _ctx: JobCtx, days: u32) -> BoxFuture<'static, rda::Result> {
+///         Box::pin(async move {
+///             let _ = days;
+///             Ok(())
+///         })
+///     }
+/// }
+/// ```
+pub trait JobHandler: Send + Sync + 'static {
+    /// The data a job carries, saved as JSON. Keep its form backward
+    /// compatible (new fields with `#[serde(default)]`): jobs enqueued by
+    /// an older build run with the newer type.
+    type Payload: Serialize + DeserializeOwned + Send + 'static;
+
+    /// The name the job is saved under, unique among the bot's jobs:
+    /// ASCII letters, digits, `_`, `-`, `.` and `:`, at most 64
+    /// characters. Renaming a job orphans its saved jobs.
+    const NAME: &'static str;
+
+    /// How the job is retried and timed. The default is
+    /// [`JobOptions::new`].
+    fn options(&self) -> JobOptions {
+        JobOptions::new()
+    }
+
+    /// Runs one attempt of the job. An `Err` (or a panic) makes it run
+    /// again later, unless the error is a [`GiveUp`] or the attempts are
+    /// used up.
+    fn run(&self, ctx: JobCtx, payload: Self::Payload) -> BoxFuture<'static, Result>;
+}
+
+/// The payload of a job, as the second parameter of a [`job`](crate::job)
+/// function: `Job(reminder): Job<Reminder>`.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Job<T>(pub T);
+
+/// An error that ends a job without retrying it, for failures that
+/// another attempt cannot fix (the channel was deleted, the input is
+/// invalid). Return it with `Err(GiveUp::new("..").into())`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GiveUp(Box<str>);
+
+impl GiveUp {
+    /// A give-up error with `reason`, which is logged.
+    pub fn new(reason: impl Into<Box<str>>) -> Self {
+        Self(reason.into())
+    }
+}
+
+impl fmt::Display for GiveUp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "gave up: {}", self.0)
+    }
+}
+
+impl std::error::Error for GiveUp {}
+
+/// How long to wait before retrying a failed job.
+///
+/// The wait after the `n`th failed attempt is `base · 2^(n−1)`, at most
+/// `cap`. With jitter (the default) the actual wait is a random time
+/// between zero and that value ("full jitter"), so jobs that failed
+/// together do not all retry at the same moment.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Backoff {
+    base: Duration,
+    cap: Duration,
+    jitter: bool,
+}
+
+impl Backoff {
+    /// Doubling waits from `base` up to `cap`, with jitter.
+    pub const fn exponential(base: Duration, cap: Duration) -> Self {
+        Self {
+            base,
+            cap,
+            jitter: true,
+        }
+    }
+
+    /// The same wait after every failure, with jitter.
+    pub const fn fixed(wait: Duration) -> Self {
+        Self::exponential(wait, wait)
+    }
+
+    /// Waits exactly the computed time, without jitter (for tests, or
+    /// when retries must be predictable).
+    #[must_use]
+    pub const fn without_jitter(mut self) -> Self {
+        self.jitter = false;
+        self
+    }
+
+    /// The longest wait after failed attempt `attempt` (counting from 1).
+    pub fn ceiling(&self, attempt: u32) -> Duration {
+        let doublings = attempt.saturating_sub(1).min(31);
+        self.base
+            .checked_mul(1 << doublings)
+            .unwrap_or(self.cap)
+            .min(self.cap)
+    }
+
+    /// The wait after failed attempt `attempt`; `random` (any value) picks
+    /// the point within the jitter range.
+    pub(crate) fn delay(&self, attempt: u32, random: u64) -> Duration {
+        let ceiling = self.ceiling(attempt);
+        if !self.jitter {
+            return ceiling;
+        }
+        let millis = u64::try_from(ceiling.as_millis()).unwrap_or(u64::MAX);
+        Duration::from_millis(random % millis.saturating_add(1))
+    }
+}
+
+/// How a job is retried and timed.
+///
+/// # Examples
+///
+/// ```
+/// use rda::jobs::{Backoff, JobOptions};
+/// use rda::prelude::*;
+///
+/// let options = JobOptions::new()
+///     .max_attempts(3)
+///     .backoff(Backoff::exponential(secs(1), mins(1)))
+///     .timeout(secs(30));
+/// assert_eq!(options.max_attempts, 3);
+/// ```
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct JobOptions {
+    /// How many attempts a job gets before it is dropped (at least 1).
+    /// Default 8.
+    pub max_attempts: u32,
+    /// The wait before each retry. Default: from 5 seconds, doubling up to
+    /// an hour, with jitter.
+    pub backoff: Backoff,
+    /// How long one attempt may run before it is stopped and counted as
+    /// failed. Default 5 minutes.
+    pub timeout: Duration,
+}
+
+impl JobOptions {
+    /// The default options.
+    pub const fn new() -> Self {
+        Self {
+            max_attempts: 8,
+            backoff: Backoff::exponential(Duration::from_secs(5), Duration::from_secs(3600)),
+            timeout: Duration::from_secs(300),
+        }
+    }
+
+    /// Sets [`max_attempts`](Self::max_attempts) (0 counts as 1).
+    #[must_use]
+    pub const fn max_attempts(mut self, attempts: u32) -> Self {
+        self.max_attempts = if attempts == 0 { 1 } else { attempts };
+        self
+    }
+
+    /// Sets [`backoff`](Self::backoff).
+    #[must_use]
+    pub const fn backoff(mut self, backoff: Backoff) -> Self {
+        self.backoff = backoff;
+        self
+    }
+
+    /// Sets [`timeout`](Self::timeout).
+    #[must_use]
+    pub const fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+}
+
+impl Default for JobOptions {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A registered job with its payload type erased.
+trait Erased: Send + Sync {
+    fn options(&self) -> JobOptions;
+    /// Decodes `payload` and starts a run; `Err` when it does not decode.
+    fn start(&self, ctx: JobCtx, payload: &mut [u8]) -> Result<BoxFuture<'static, Result>>;
+}
+
+impl<J: JobHandler> Erased for J {
+    fn options(&self) -> JobOptions {
+        JobHandler::options(self)
+    }
+
+    fn start(&self, ctx: JobCtx, payload: &mut [u8]) -> Result<BoxFuture<'static, Result>> {
+        let payload = rda_model::json::from_slice::<J::Payload>(payload)?;
+        Ok(self.run(ctx, payload))
+    }
+}
+
+/// The bot's jobs: the registered job types and the store they are saved
+/// in. Enqueue with [`enqueue`](Self::enqueue); run them with a
+/// [`Worker`] (the client starts one). Cheap to clone.
+#[derive(Clone)]
+pub struct Jobs {
+    shared: Arc<Shared>,
+    registry: Arc<HashMap<&'static str, Arc<dyn Erased>>>,
+}
+
+struct Shared {
+    store: Store,
+    /// Wakes a waiting worker of this process when a job is enqueued.
+    wake: tokio::sync::Notify,
+}
+
+impl Jobs {
+    /// No jobs yet, saved in `store`.
+    pub fn new(store: Store) -> Self {
+        Self {
+            shared: Arc::new(Shared {
+                store,
+                wake: tokio::sync::Notify::new(),
+            }),
+            registry: Arc::default(),
+        }
+    }
+
+    /// Registers `job`, so it can be enqueued and run. Register every job
+    /// before the `Jobs` is cloned or given to the client.
+    ///
+    /// # Panics
+    ///
+    /// When `J::NAME` is not a valid job name (see
+    /// [`JobHandler::NAME`]) or another job has the same name.
+    #[must_use]
+    pub fn register<J: JobHandler>(mut self, job: J) -> Self {
+        assert!(
+            valid_name(J::NAME),
+            "job name `{}` is invalid: use 1 to 64 ASCII letters, digits, `_`, `-`, `.` or `:`",
+            J::NAME
+        );
+        let registry = Arc::make_mut(&mut self.registry);
+        let previous = registry.insert(J::NAME, Arc::new(job));
+        assert!(
+            previous.is_none(),
+            "two jobs are named `{}`; give one another name",
+            J::NAME
+        );
+        self
+    }
+
+    /// Starts enqueueing a `job` run with `payload`: due at once unless
+    /// [`after`](Schedule::after) or [`at`](Schedule::at) says otherwise.
+    /// Await the result to save it.
+    pub fn enqueue<J: JobHandler>(&self, job: J, payload: J::Payload) -> Schedule<'_, J> {
+        let _ = job;
+        self.enqueue_as::<J>(payload)
+    }
+
+    /// [`enqueue`](Self::enqueue) naming the job by its type, for a
+    /// [`JobHandler`] that is not a unit struct (one that holds data).
+    pub fn enqueue_as<J: JobHandler>(&self, payload: J::Payload) -> Schedule<'_, J> {
+        Schedule {
+            jobs: self,
+            payload,
+            at: When::Now,
+            unique: None,
+            job: PhantomData,
+        }
+    }
+
+    /// Removes job `id` before it runs and returns whether it was there.
+    /// A run already in progress finishes, but is not retried.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn cancel(&self, id: JobId) -> Result<bool> {
+        Ok(self.shared.store.queues().remove(QUEUE, id).await?)
+    }
+
+    /// A worker that runs these jobs; see [`Worker`].
+    pub fn worker(&self) -> Worker {
+        Worker::new(self.clone())
+    }
+
+    /// The store the jobs are saved in.
+    pub fn store(&self) -> &Store {
+        &self.shared.store
+    }
+
+    fn handler(&self, name: &str) -> Option<&Arc<dyn Erased>> {
+        self.registry.get(name)
+    }
+}
+
+impl fmt::Debug for Jobs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut names: Vec<_> = self.registry.keys().collect();
+        names.sort_unstable();
+        f.debug_struct("Jobs").field("jobs", &names).finish()
+    }
+}
+
+/// When a [`Schedule`]d job becomes due.
+enum When {
+    Now,
+    After(Duration),
+    At(Wall),
+}
+
+/// A job being enqueued, from [`Jobs::enqueue`]. Await it to save the job;
+/// it gives [`Enqueued::Created`] with the new job's ID, or
+/// [`Enqueued::Existing`] when a job with the same
+/// [`unique`](Self::unique) key is already waiting or running.
+#[must_use = "a job is only saved when the schedule is awaited"]
+pub struct Schedule<'a, J: JobHandler> {
+    jobs: &'a Jobs,
+    payload: J::Payload,
+    at: When,
+    unique: Option<String>,
+    job: PhantomData<fn() -> J>,
+}
+
+impl<J: JobHandler> Schedule<'_, J> {
+    /// Runs the job `delay` from now (by the store's clock).
+    pub fn after(mut self, delay: Duration) -> Self {
+        self.at = When::After(delay);
+        self
+    }
+
+    /// Runs the job at `at` (at once if it has passed).
+    pub fn at(mut self, at: Wall) -> Self {
+        self.at = When::At(at);
+        self
+    }
+
+    /// Enqueues the job only if no job of the same type with `key` is
+    /// waiting or running; otherwise the existing job's ID is returned
+    /// and this payload is dropped. The key is freed when that job
+    /// completes, is dropped or is cancelled.
+    pub fn unique(mut self, key: impl Into<String>) -> Self {
+        self.unique = Some(key.into());
+        self
+    }
+
+    async fn save(self) -> Result<Enqueued> {
+        let jobs = self.jobs;
+        if jobs.handler(J::NAME).is_none() {
+            return Err(Error::internal(format!(
+                "job `{}` is not registered; add it with `Jobs::register`",
+                J::NAME
+            )));
+        }
+        let payload = rda_model::json::to_vec(&self.payload)?;
+        if payload.len() > MAX_PAYLOAD {
+            return Err(Error::internal(format!(
+                "the payload of job `{}` is {} bytes, more than the {MAX_PAYLOAD} allowed; \
+                 save large data elsewhere and enqueue a reference to it",
+                J::NAME,
+                payload.len()
+            )));
+        }
+        let mut job = NewJob::new(envelope::encode(J::NAME, &payload));
+        let now = || jobs.shared.store.clock().wall();
+        match self.at {
+            When::Now => {}
+            When::After(delay) => job = job.run_at(now().saturating_add(delay)),
+            When::At(at) => job = job.run_at(at),
+        }
+        if let Some(key) = self.unique {
+            job = job.unique(format!("{}:{key}", J::NAME));
+        }
+        let enqueued = jobs.shared.store.queues().enqueue(QUEUE, job).await?;
+        jobs.shared.wake.notify_one();
+        Ok(enqueued)
+    }
+}
+
+impl<'a, J: JobHandler> IntoFuture for Schedule<'a, J> {
+    type Output = Result<Enqueued>;
+    type IntoFuture = BoxFuture<'a, Result<Enqueued>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(self.save())
+    }
+}
+
+/// Whether `name` is a valid [`JobHandler::NAME`].
+fn valid_name(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'))
+}
+
+/// A random number for jitter and worker names; no generator needed.
+fn random(seed: impl std::hash::Hash) -> u64 {
+    RandomState::new().hash_one(seed)
+}
+
+/// The saved form of a job: `{"k":"<name>","v":1,"a":<payload>}`, JSON
+/// that management tools can read. Names are checked by
+/// [`valid_name`], so they need no escaping.
+mod envelope {
+    const VERSION: u32 = 1;
+
+    pub(super) fn encode(name: &str, payload: &[u8]) -> Vec<u8> {
+        let head = format!(r#"{{"k":"{name}","v":{VERSION},"a":"#);
+        let mut bytes = Vec::with_capacity(head.len() + payload.len() + 1);
+        bytes.extend_from_slice(head.as_bytes());
+        bytes.extend_from_slice(payload);
+        bytes.push(b'}');
+        bytes
+    }
+
+    /// The name and payload of a saved job, `None` when it is not in the
+    /// form [`encode`] writes or has a newer version.
+    pub(super) fn decode(bytes: &mut [u8]) -> Option<(String, &mut [u8])> {
+        let rest = bytes.strip_prefix(br#"{"k":""#)?;
+        let end = rest.iter().position(|&b| b == b'"')?;
+        let name = std::str::from_utf8(&rest[..end]).ok()?.to_owned();
+        let rest = rest[end..].strip_prefix(br#"","v":"#)?;
+        let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+        let version: u32 = std::str::from_utf8(&rest[..digits]).ok()?.parse().ok()?;
+        let rest = rest[digits..].strip_prefix(br#","a":"#)?;
+        if version > VERSION || rest.last() != Some(&b'}') {
+            return None;
+        }
+        let start = bytes.len() - rest.len();
+        let end = bytes.len() - 1;
+        Some((name, &mut bytes[start..end]))
+    }
+}
+
+#[cfg(test)]
+mod tests;

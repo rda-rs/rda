@@ -3,7 +3,7 @@
 //!
 //! A [`Store`] wraps a backend from [`rda_store`]: [`Memory`] for tests
 //! and single-process bots that can lose their state on restart, or
-//! [`LocalStore`](rda_store::LocalStore) (feature `local` of `rda-store`)
+//! `rda_store::LocalStore` (feature `local` of `rda-store`)
 //! for a file on disk. Give it to the client with
 //! [`ClientBuilder::store`](crate::client::ClientBuilder::store); the
 //! features that need one (such as [`GuildConfig`](crate::config::GuildConfig))
@@ -47,7 +47,11 @@ pub struct Store {
     inner: Arc<Inner>,
 }
 
-#[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+// Used by the gateway features (settings, jobs).
+#[cfg_attr(
+    not(all(feature = "gateway", not(target_arch = "wasm32"))),
+    allow(dead_code)
+)]
 struct Inner {
     kv: Arc<dyn Kv>,
     leases: Arc<dyn LeaseStore>,
@@ -59,8 +63,12 @@ struct Inner {
 
 /// A decoded value, its version in the backend (`None` when it was absent)
 /// and when it was read.
+// Used by the gateway features (settings, jobs).
+#[cfg_attr(
+    not(all(feature = "gateway", not(target_arch = "wasm32"))),
+    allow(dead_code)
+)]
 #[derive(Clone)]
-#[cfg_attr(not(feature = "gateway"), allow(dead_code))]
 pub(crate) struct Cached {
     pub(crate) value: Arc<dyn Any + Send + Sync>,
     pub(crate) version: Option<u64>,
@@ -119,8 +127,20 @@ impl Store {
         &self.inner.queues
     }
 
+    /// The clock the store was made with.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
+    pub(crate) fn clock(&self) -> &Arc<dyn Clock> {
+        &self.inner.clock
+    }
+
     /// The cached entry for `key`, if it is still fresh.
-    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
     pub(crate) fn cached(&self, key: &str) -> Option<Cached> {
         let cache = self
             .inner
@@ -137,7 +157,10 @@ impl Store {
     }
 
     /// Remembers `value` at `version` for `key`.
-    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
     pub(crate) fn remember(
         &self,
         key: &str,
@@ -165,7 +188,10 @@ impl Store {
     }
 
     /// Forgets `key`, so the next read goes to the backend.
-    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
     pub(crate) fn forget(&self, key: &str) {
         self.inner
             .cache

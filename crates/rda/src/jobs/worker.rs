@@ -1,0 +1,430 @@
+//! [`Worker`]: claims due jobs from the store and runs them.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+
+use rda_base::time::{Clock, Mono};
+use rda_http::client::Http;
+use rda_rt::tokio::Cancellation;
+use rda_store::queue::{ClaimedJob, Retry};
+use rda_store::{QueueStore, StoreError};
+use tokio::task::{AbortHandle, JoinError, JoinSet};
+
+use super::{GiveUp, JobCtx, JobId, JobOptions, Jobs, QUEUE, envelope, random};
+use crate::error::Error;
+use crate::interaction::ctx::States;
+use crate::unwind::CatchUnwind;
+
+/// The shortest wait between two claims when the store reports a due job
+/// it did not hand out, so a disagreement cannot spin the worker.
+const MIN_WAIT: Duration = Duration::from_millis(250);
+
+/// How long a job of an unregistered type waits before it is looked at
+/// again (another process, or a later build, may know it).
+const UNKNOWN_DELAY: Duration = Duration::from_secs(60);
+
+/// Runs the jobs of a [`Jobs`]: claims due jobs from the store, up to a
+/// concurrency limit, runs each in its own task, and records the result.
+///
+/// The client starts one when it has [`Jobs`]
+/// ([`ClientBuilder::jobs`](crate::client::ClientBuilder::jobs)); start
+/// one yourself with [`run`](Self::run) to process jobs elsewhere (a
+/// separate worker process, or a test).
+///
+/// # Timing
+///
+/// The worker sleeps until the store's next due job
+/// ([`QueueStore::next_due`]) or until a job is enqueued through the same
+/// [`Jobs`], whichever is first, and at most a
+/// [`poll interval`](Self::poll_interval) (30 seconds by default), which
+/// bounds how late it sees jobs enqueued by other processes. It renews
+/// the claim of every running job each third of the
+/// [`visibility`](Self::visibility), so a long job keeps it; when a
+/// worker dies, its jobs become due again once their claims lapse and
+/// another worker runs them.
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn demo(jobs: rda::jobs::Jobs) {
+/// let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+/// let worker = tokio::spawn(jobs.worker().concurrency(2).run(async move {
+///     let _ = stopped.await;
+/// }));
+/// // ... later: stop it and wait for the running jobs.
+/// let _ = stop.send(());
+/// worker.await.unwrap();
+/// # }
+/// ```
+pub struct Worker {
+    jobs: Jobs,
+    concurrency: usize,
+    visibility: Duration,
+    poll_interval: Duration,
+    grace: Duration,
+    http: Option<Http>,
+    states: States,
+}
+
+/// A job this worker is running.
+struct Running {
+    claim: ClaimedJob,
+    name: &'static str,
+    options: JobOptions,
+    stop: Cancellation,
+    abort: AbortHandle,
+}
+
+/// How a run ended.
+enum Outcome {
+    Done,
+    Failed(Error),
+    Panicked,
+    TimedOut,
+}
+
+impl Worker {
+    pub(super) fn new(jobs: Jobs) -> Self {
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
+        Self {
+            jobs,
+            concurrency: cores.max(4),
+            visibility: Duration::from_secs(30),
+            poll_interval: Duration::from_secs(30),
+            grace: Duration::from_secs(5),
+            http: None,
+            states: States::default(),
+        }
+    }
+
+    /// How many jobs run at the same time (at least 1). Default: the
+    /// number of CPU cores, at least 4.
+    #[must_use]
+    pub fn concurrency(mut self, jobs: usize) -> Self {
+        self.concurrency = jobs.max(1);
+        self
+    }
+
+    /// How long a claim on a running job lasts without being renewed
+    /// (default 30 seconds, at least 1 second). The worker renews it every
+    /// third of that; a dead worker's jobs run again elsewhere this long
+    /// after it stopped renewing.
+    #[must_use]
+    pub fn visibility(mut self, visibility: Duration) -> Self {
+        self.visibility = visibility.max(Duration::from_secs(1));
+        self
+    }
+
+    /// The longest the worker sleeps before asking the store for due jobs
+    /// again (default 30 seconds, at least 250 milliseconds).
+    #[must_use]
+    pub fn poll_interval(mut self, interval: Duration) -> Self {
+        self.poll_interval = interval.max(MIN_WAIT);
+        self
+    }
+
+    /// How long running jobs may take to finish once the worker is told
+    /// to stop (default 5 seconds). Jobs still running then are dropped
+    /// and put back on the queue without using up an attempt.
+    #[must_use]
+    pub fn shutdown_grace(mut self, grace: Duration) -> Self {
+        self.grace = grace;
+        self
+    }
+
+    /// The REST client jobs reach with [`JobCtx::http`].
+    #[must_use]
+    pub fn http(mut self, http: Http) -> Self {
+        self.http = Some(http);
+        self
+    }
+
+    /// The shared values jobs reach with [`JobCtx::state`].
+    pub(crate) fn states(mut self, states: States) -> Self {
+        self.states = states;
+        self
+    }
+
+    /// Runs jobs until `stop` completes, then lets the running jobs finish
+    /// within the [`shutdown_grace`](Self::shutdown_grace) and puts back
+    /// the rest. Store errors are logged and retried; they do not end it.
+    ///
+    /// It needs a tokio runtime: each job runs in a task of its own.
+    pub async fn run(self, stop: impl Future<Output = ()>) {
+        let clock = Arc::clone(self.jobs.store().clock());
+        let name = format!("rda-{:016x}", random(clock.mono()));
+        let mut pool = Pool {
+            worker: &self,
+            name,
+            clock: Arc::clone(&clock),
+            queues: Arc::clone(self.jobs.store().queues()),
+            tasks: JoinSet::new(),
+            running: HashMap::new(),
+            stopping: false,
+        };
+        let beat = self.visibility / 3;
+        let mut next_beat = clock.mono() + beat;
+        let mut failures = 0u32;
+        let mut stop = std::pin::pin!(stop);
+        loop {
+            let now = clock.mono();
+            let mut wake = now + self.poll_interval;
+            if pool.running.len() < self.concurrency {
+                match pool.fill().await {
+                    Ok(next) => {
+                        failures = 0;
+                        if let Some(next) = next {
+                            wake = wake.min(next.max(now + MIN_WAIT));
+                        }
+                    }
+                    Err(error) => {
+                        failures = failures.saturating_add(1);
+                        let wait = Duration::from_secs(1)
+                            .saturating_mul(1 << failures.min(6))
+                            .min(self.poll_interval);
+                        tracing::warn!(%error, retry_in = ?wait, "could not claim jobs");
+                        wake = now + wait;
+                    }
+                }
+            }
+            if !pool.running.is_empty() {
+                wake = wake.min(next_beat);
+            }
+            tokio::select! {
+                biased;
+                () = &mut stop => break,
+                Some(done) = pool.tasks.join_next() => pool.finish(done).await,
+                () = self.jobs.shared.wake.notified() => {}
+                () = clock.sleep_until(wake) => {}
+            }
+            if clock.mono() >= next_beat {
+                pool.renew().await;
+                next_beat = clock.mono() + beat;
+            }
+        }
+        pool.drain(beat).await;
+    }
+}
+
+impl fmt::Debug for Worker {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Worker")
+            .field("concurrency", &self.concurrency)
+            .field("visibility", &self.visibility)
+            .field("poll_interval", &self.poll_interval)
+            .field("shutdown_grace", &self.grace)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The running state of [`Worker::run`].
+struct Pool<'a> {
+    worker: &'a Worker,
+    name: String,
+    clock: Arc<dyn Clock>,
+    queues: Arc<dyn QueueStore>,
+    tasks: JoinSet<(JobId, Outcome)>,
+    running: HashMap<JobId, Running>,
+    stopping: bool,
+}
+
+impl Pool<'_> {
+    /// Claims and starts due jobs for the free slots; returns when the
+    /// next job is due if a slot is still free.
+    async fn fill(&mut self) -> Result<Option<Mono>, StoreError> {
+        let free = self.worker.concurrency - self.running.len();
+        let claimed = self
+            .queues
+            .claim(QUEUE, &self.name, free, self.worker.visibility)
+            .await?;
+        for claim in claimed {
+            self.start(claim).await;
+        }
+        if self.running.len() >= self.worker.concurrency {
+            return Ok(None);
+        }
+        let Some(due) = self.queues.next_due(QUEUE).await? else {
+            return Ok(None);
+        };
+        let wait = due
+            .checked_duration_since(self.clock.wall())
+            .unwrap_or_default();
+        Ok(Some(self.clock.mono() + wait))
+    }
+
+    /// Starts a claimed job in its own task, or settles it at once when it
+    /// cannot run here.
+    async fn start(&mut self, claim: ClaimedJob) {
+        let jobs = &self.worker.jobs;
+        let mut payload = claim.payload.clone();
+        let Some((name, body)) = envelope::decode(&mut payload) else {
+            tracing::error!(job = %claim.id, "dropping a job that is not in a known format");
+            self.write(&claim, Write::Complete).await;
+            return;
+        };
+        let Some((&name, handler)) = jobs.registry.get_key_value(name.as_str()) else {
+            tracing::warn!(job = %claim.id, name, "a job of an unregistered type is due; register it with `Jobs::register`");
+            let at = self.clock.wall().saturating_add(UNKNOWN_DELAY);
+            self.write(&claim, Write::Release(Retry::at(at).refund()))
+                .await;
+            return;
+        };
+        let options = handler.options();
+        let stop = Cancellation::new();
+        let ctx = JobCtx::new(
+            claim.clone(),
+            name,
+            options.max_attempts,
+            jobs.clone(),
+            stop.clone(),
+            self.worker.http.clone(),
+            self.worker.states.clone(),
+        );
+        let run = match handler.start(ctx, body) {
+            Ok(run) => run,
+            Err(error) => {
+                tracing::error!(job = %claim.id, name, %error, "dropping a job whose payload does not parse");
+                self.write(&claim, Write::Complete).await;
+                return;
+            }
+        };
+        let id = claim.id;
+        let mut timeout = self.clock.sleep(options.timeout);
+        let abort = self.tasks.spawn(async move {
+            let outcome = tokio::select! {
+                result = CatchUnwind(run) => match result {
+                    Ok(Ok(())) => Outcome::Done,
+                    Ok(Err(error)) => Outcome::Failed(error),
+                    Err(()) => Outcome::Panicked,
+                },
+                () = &mut timeout => Outcome::TimedOut,
+            };
+            (id, outcome)
+        });
+        self.running.insert(
+            id,
+            Running {
+                claim,
+                name,
+                options,
+                stop,
+                abort,
+            },
+        );
+    }
+
+    /// Records the end of a run.
+    async fn finish(&mut self, done: Result<(JobId, Outcome), JoinError>) {
+        // Only aborted runs fail to join (panics are caught inside), and
+        // those were settled when they were aborted.
+        let Ok((id, outcome)) = done else { return };
+        let Some(run) = self.running.remove(&id) else {
+            return;
+        };
+        let claim = &run.claim;
+        let (name, attempt) = (run.name, claim.attempt);
+        let error = match outcome {
+            Outcome::Done => {
+                tracing::debug!(job = %id, name, attempt, "job done");
+                return self.write(claim, Write::Complete).await;
+            }
+            Outcome::Failed(error) => error,
+            Outcome::Panicked => Error::internal("the job panicked"),
+            Outcome::TimedOut => Error::internal(format!(
+                "the job ran longer than its timeout of {:?}",
+                run.options.timeout
+            )),
+        };
+        if self.stopping {
+            tracing::info!(job = %id, name, attempt, %error, "job stopped for shutdown; it runs again later");
+            let retry = Retry::at(self.clock.wall()).refund();
+            return self.write(claim, Write::Release(retry)).await;
+        }
+        if error.downcast_ref::<GiveUp>().is_some() || attempt >= run.options.max_attempts {
+            tracing::error!(job = %id, name, attempt, %error, "job failed for good");
+            return self.write(claim, Write::Complete).await;
+        }
+        let delay = run.options.backoff.delay(attempt, random((id, attempt)));
+        tracing::warn!(job = %id, name, attempt, %error, retry_in = ?delay, "job failed; retrying");
+        let at = self.clock.wall().saturating_add(delay);
+        self.write(claim, Write::Release(Retry::at(at))).await;
+    }
+
+    /// Renews the claims of the running jobs; stops a job whose claim was
+    /// taken over or cancelled.
+    async fn renew(&mut self) {
+        let mut lost = Vec::new();
+        for (id, run) in &self.running {
+            match self
+                .queues
+                .heartbeat(&run.claim, self.worker.visibility)
+                .await
+            {
+                Ok(_) => {}
+                Err(error) if error.is_conflict() => lost.push(*id),
+                Err(error) => {
+                    tracing::warn!(job = %id, %error, "could not renew a job's claim");
+                }
+            }
+        }
+        for id in lost {
+            if let Some(run) = self.running.remove(&id) {
+                tracing::warn!(job = %id, name = run.name, "lost the claim on a running job (cancelled, or taken over); stopping it");
+                run.stop.cancel();
+                run.abort.abort();
+            }
+        }
+    }
+
+    /// Stops the running jobs: signals them, waits up to the grace
+    /// period, then puts the rest back on the queue.
+    async fn drain(&mut self, beat: Duration) {
+        self.stopping = true;
+        for run in self.running.values() {
+            run.stop.cancel();
+        }
+        let deadline = self.clock.mono() + self.worker.grace;
+        while !self.running.is_empty() && self.clock.mono() < deadline {
+            let wake = deadline.min(self.clock.mono() + beat);
+            tokio::select! {
+                Some(done) = self.tasks.join_next() => self.finish(done).await,
+                () = self.clock.sleep_until(wake) => self.renew().await,
+            }
+        }
+        let now = self.clock.wall();
+        for (id, run) in std::mem::take(&mut self.running) {
+            run.abort.abort();
+            tracing::info!(job = %id, name = run.name, "job did not finish within the shutdown grace; it runs again later");
+            self.write(&run.claim, Write::Release(Retry::at(now).refund()))
+                .await;
+        }
+        self.tasks.shutdown().await;
+    }
+
+    /// Completes or releases `claim`, logging failures: the job then runs
+    /// again once its claim lapses.
+    async fn write(&self, claim: &ClaimedJob, write: Write) {
+        let result = match write {
+            Write::Complete => self.queues.complete(claim).await,
+            Write::Release(retry) => self.queues.release(claim, retry).await,
+        };
+        match result {
+            Ok(()) => {}
+            Err(error) if error.is_conflict() => {
+                tracing::debug!(job = %claim.id, "the job was cancelled or taken over while it ran");
+            }
+            Err(error) => {
+                tracing::warn!(job = %claim.id, %error, "could not record a job's result; it runs again when its claim lapses");
+            }
+        }
+    }
+}
+
+/// What to record for a claimed job.
+enum Write {
+    Complete,
+    Release(Retry),
+}

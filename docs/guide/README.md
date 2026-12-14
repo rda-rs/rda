@@ -31,6 +31,8 @@ can run.
    server, and safe concurrent updates.
 9. [Prefix commands](prefix-commands.md): hybrid commands that also run
    from messages like `!roll 20`, and why new bots should not need them.
+10. [Background jobs](jobs.md): work that runs later and is retried
+    until it succeeds: reminders, delayed clean-up, retries.
 
 Reference:
 
