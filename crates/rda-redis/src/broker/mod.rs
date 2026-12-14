@@ -31,6 +31,19 @@
 //! claim racing a slow worker) is acknowledged without running the
 //! handlers again.
 //!
+//! # Gateway commands
+//!
+//! Workers have no gateway connection; their presence updates, voice
+//! states and member requests go the other way, through a command stream
+//! per shard (`cmd.shard.{id}`), to the gateway process that runs the
+//! shard. A consumer's [`commands`](RedisConsumer::commands) sink publishes
+//! them; the gateway process reads them with a [`CommandReader`] and
+//! records the shard count workers route by
+//! ([`announce_shards`](RedisBroker::announce_shards)). The chunks of a
+//! member request are published to a partition the requesting worker
+//! holds, so they come back to it. See
+//! [`rda_gateway::source::command`] for the command format.
+//!
 //! Each stream is trimmed to about [`max_len`](RedisBroker::max_len)
 //! entries. Workers that fall further behind than that lose the oldest
 //! events: size it for the longest worker outage to ride out.
@@ -40,9 +53,12 @@
 //! Anyone who can write to the streams can make the workers handle events
 //! of their choosing. Give publishers and workers the same
 //! [`EnvelopeKeys`]: envelopes are then signed (HMAC-SHA256) and workers
-//! drop any envelope without a valid MAC. Also restrict the Redis accounts:
-//! publishers need `XADD`, workers `XREADGROUP`, `XACK`, `XPENDING`,
-//! `XCLAIM` and the lease commands.
+//! drop any envelope without a valid MAC; commands are signed and checked
+//! with the same keys. Also restrict the Redis accounts: publishers need
+//! `XADD` on the event streams and `XREADGROUP`/`XACK` on the command
+//! streams, workers `XREADGROUP`, `XACK`, `XPENDING`, `XCLAIM` and the
+//! lease commands on the event streams and `XADD` on the command
+//! streams.
 //!
 //! # Limits
 //!
@@ -50,8 +66,10 @@
 //! streams must live on one server: Redis Cluster is not supported by the
 //! broker yet. Streams need Redis 7.0 or later (or Valkey).
 
+mod command;
 mod consumer;
 
+pub use command::{CommandReader, RedisCommands};
 pub use consumer::{ConsumerStats, RedisConsumer};
 pub use rda_gateway::source::EnvelopeKeys;
 pub use rda_gateway::source::partition::{DEFAULT_PARTITIONS, PartitionKey};

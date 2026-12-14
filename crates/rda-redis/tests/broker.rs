@@ -78,6 +78,13 @@ fn envelope(broker: &RedisBroker, seq: u64, guild: u64) -> EventEnvelope {
     )
 }
 
+/// An opcode 8 request for every member of `guild`, with nonce `n-1`.
+fn member_request(guild: u64) -> Bytes {
+    Bytes::from(format!(
+        r#"{{"op":8,"d":{{"guild_id":"{guild}","query":"","limit":0,"nonce":"n-1"}}}}"#
+    ))
+}
+
 /// A running consumer: its deliveries, counters and stop switch.
 struct Running {
     deliveries: mpsc::Receiver<Delivery>,
@@ -271,5 +278,129 @@ async fn envelopes_without_the_right_mac_are_dropped() {
     drop(delivery);
     consumer.cancel.cancel();
     consumer.task.await.unwrap();
+    cleanup(&url, &prefix).await;
+}
+
+#[tokio::test]
+async fn worker_commands_reach_the_gateway_process_with_their_reply_partition() {
+    use rda_gateway::shard::command::{BotActivity, BotPresence};
+    use rda_gateway::source::command::{CommandKind, CommandSink, ShardCommand};
+
+    let Some(url) = url() else { return };
+    let prefix = prefix("broker-commands");
+    let keys = EnvelopeKeys::new(1, [7; 32]).unwrap();
+    let broker = broker(&url, &prefix).await.keys(keys);
+    let mut reader = broker.command_reader(0..2).await.unwrap();
+    assert_eq!(broker.shard_count().await.unwrap(), None);
+    broker.announce_shards(2).await.unwrap();
+
+    // One worker holds every partition; the other none.
+    let consumer = broker.consumer("bot").name("a");
+    let sink = consumer.commands();
+    let idle = broker.consumer("bot").name("b").commands();
+    let running = start(consumer);
+    eventually(|| running.stats.partitions() == 4).await;
+    assert_eq!(sink.shard_count().await, Some(2));
+
+    let presence = BotPresence::online().activity(BotActivity::playing("chess"));
+    let at = Wall::from_unix_millis(1_000);
+    sink.send(ShardCommand::new(1, presence.payload().unwrap(), at).unwrap())
+        .await
+        .unwrap();
+    let request = member_request(77);
+    sink.send(ShardCommand::new(0, request.clone(), at).unwrap())
+        .await
+        .unwrap();
+    idle.send(ShardCommand::new(0, request.clone(), at).unwrap())
+        .await
+        .unwrap();
+
+    let mut read = Vec::new();
+    timeout(LIMIT, async {
+        while read.len() < 3 {
+            read.extend(reader.read().await.unwrap());
+        }
+    })
+    .await
+    .unwrap();
+    read.sort_by_key(|command| command.shard);
+    let presence_command = read
+        .iter()
+        .find(|c| c.kind == CommandKind::Presence)
+        .unwrap();
+    assert_eq!(presence_command.shard, 1);
+    assert_eq!(
+        BotPresence::from_payload(&presence_command.payload),
+        Some(presence)
+    );
+    let requests: Vec<_> = read
+        .iter()
+        .filter(|c| c.kind == CommandKind::RequestMembers)
+        .collect();
+    assert_eq!(requests.len(), 2);
+    // The worker holding the guild's partition needs no reply partition;
+    // the one holding none cannot get one either.
+    assert!(requests.iter().all(|c| c.reply_partition.is_none()));
+    assert_eq!(requests[0].nonce().as_deref(), Some("n-1"));
+    // The presence is kept for the shard's next IDENTIFY.
+    let kept = broker.last_presence(1).await.unwrap().unwrap();
+    assert_eq!(kept.kind, CommandKind::Presence);
+    assert!(broker.last_presence(0).await.unwrap().is_none());
+    // Nothing is read twice, and unsigned commands are refused.
+    let unsigned = self::broker(&url, &prefix).await;
+    unsigned
+        .send_command(&ShardCommand::new(0, request, at).unwrap())
+        .await
+        .unwrap();
+    let again = reader.read().await.unwrap();
+    assert!(again.is_empty());
+    assert_eq!(reader.rejected(), 1);
+
+    running.cancel.cancel();
+    running.task.await.unwrap();
+    cleanup(&url, &prefix).await;
+}
+
+#[tokio::test]
+async fn a_member_request_names_a_partition_its_worker_holds() {
+    use rda_gateway::source::command::{CommandSink, ShardCommand};
+    use rda_gateway::source::partition::PartitionKey;
+
+    let Some(url) = url() else { return };
+    let prefix = prefix("broker-reply");
+    let broker = broker(&url, &prefix).await;
+    let mut reader = broker.command_reader(0..1).await.unwrap();
+    // Two workers: each holds two of the four partitions.
+    let first = broker.consumer("bot").name("a");
+    let second = broker.consumer("bot").name("b");
+    let sinks = [first.commands(), second.commands()];
+    let mut running = [start(first), start(second)];
+    eventually(|| running.iter().all(|r| r.stats.partitions() == 2)).await;
+
+    // A guild in partition 0 (held by "a") requested from "b".
+    let guild = (1..)
+        .find(|&id| PartitionKey::Guild(id).partition(4) == 0)
+        .unwrap();
+    let command = ShardCommand::new(0, member_request(guild), Wall::UNIX_EPOCH).unwrap();
+    sinks[1].send(command.clone()).await.unwrap();
+    sinks[0].send(command).await.unwrap();
+    let mut read = Vec::new();
+    timeout(LIMIT, async {
+        while read.len() < 2 {
+            read.extend(reader.read().await.unwrap());
+        }
+    })
+    .await
+    .unwrap();
+    // "b" holds partitions 1 and 3 (`p mod 2 == 1`) and names the lowest.
+    assert_eq!(read[0].reply_partition, Some(1));
+    assert_eq!(read[1].reply_partition, None);
+
+    for running in &mut running {
+        running.cancel.cancel();
+    }
+    for running in running {
+        running.task.await.unwrap();
+    }
     cleanup(&url, &prefix).await;
 }

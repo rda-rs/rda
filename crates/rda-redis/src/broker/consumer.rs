@@ -1,6 +1,6 @@
 //! [`RedisConsumer`]: the worker side of the broker, an [`EventSource`].
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
@@ -9,6 +9,7 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Mono};
 use rda_gateway::pipeline::watermark::SeqToken;
+use rda_gateway::source::command::CommandSink;
 use rda_gateway::source::{Deliveries, Delivery, EventEnvelope, EventSource, SourceError, codec};
 use rda_rt::tokio::{Cancellation, RealClock};
 use rda_store::{Lease, LeaseStore, StoreError, StoreErrorKind};
@@ -16,6 +17,7 @@ use redis::aio::ConnectionManager;
 use redis::{Script, Value};
 use tokio::sync::mpsc;
 
+use super::command::{Owned, RedisCommands};
 use super::{FIELD, RedisBroker};
 use crate::{corrupt, millis, reply, script, unavailable};
 
@@ -54,6 +56,8 @@ pub struct ConsumerStats {
     rejected: AtomicU64,
     quarantined: AtomicU64,
     claimed: AtomicU64,
+    rechecked: AtomicU64,
+    fenced: AtomicU64,
     partitions: AtomicUsize,
 }
 
@@ -90,6 +94,18 @@ impl ConsumerStats {
         self.claimed.load(Ordering::Relaxed)
     }
 
+    /// Events delivered again from this consumer's own pending list,
+    /// after their acknowledgement failed.
+    pub fn rechecked(&self) -> u64 {
+        self.rechecked.load(Ordering::Relaxed)
+    }
+
+    /// How often a partition stopped being read because its lease could
+    /// not be renewed in time (self-fencing).
+    pub fn fenced(&self) -> u64 {
+        self.fenced.load(Ordering::Relaxed)
+    }
+
     /// The partitions this consumer holds now.
     pub fn partitions(&self) -> usize {
         self.partitions.load(Ordering::Relaxed)
@@ -111,7 +127,16 @@ impl ConsumerStats {
 ///    [too often](Self::max_attempts);
 /// 3. reads new events of its partitions and hands them to the pipeline;
 /// 4. acknowledges each event once its token is dropped, and records it as
-///    handled for the [dedup window](Self::dedup_window).
+///    handled for the [dedup window](Self::dedup_window). When an
+///    acknowledgement cannot be written, it reads its own pending entries
+///    of that partition again (those it is not handling) and delivers them
+///    once more; the dedup record drops those already handled.
+///
+/// A partition whose lease was not renewed within 60% of the TTL (Redis
+/// slow or unreachable, the process paused) is not read until a renewal
+/// succeeds: before the lease can run out and move to another consumer,
+/// this one stops reading it (self-fencing). The lease's fence token
+/// increases with every new owner.
 ///
 /// When stopped, it waits up to 10 seconds for the events still being
 /// handled, then gives up its partitions and leaves the group, so the
@@ -132,6 +157,14 @@ pub struct RedisConsumer {
     block: Duration,
     clock: Option<Arc<dyn Clock>>,
     stats: Arc<ConsumerStats>,
+    /// The partitions held now, for the command sink's reply routing.
+    owned: Owned,
+    /// Acknowledgement round trips still to fail, to test the recovery.
+    #[cfg(test)]
+    fail_acks: Arc<std::sync::atomic::AtomicU32>,
+    /// Whether lease renewals fail, to test self-fencing.
+    #[cfg(test)]
+    fail_renewals: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl RedisConsumer {
@@ -147,6 +180,11 @@ impl RedisConsumer {
             block: Duration::from_millis(500),
             clock: None,
             stats: Arc::default(),
+            owned: Owned::default(),
+            #[cfg(test)]
+            fail_acks: Arc::default(),
+            #[cfg(test)]
+            fail_renewals: Arc::default(),
         }
     }
 
@@ -215,6 +253,15 @@ impl RedisConsumer {
     pub fn stats(&self) -> Arc<ConsumerStats> {
         Arc::clone(&self.stats)
     }
+
+    /// The sink for this consumer's gateway commands: it publishes them to
+    /// the command streams of the gateway processes, and has the chunks of
+    /// a member request published to a partition this consumer holds (see
+    /// [`RedisCommands`]). The client takes it through
+    /// [`EventSource::commands`] by itself.
+    pub fn commands(&self) -> RedisCommands {
+        RedisCommands::new(self.broker.clone(), Arc::clone(&self.owned))
+    }
 }
 
 impl fmt::Debug for RedisConsumer {
@@ -251,6 +298,10 @@ impl EventSource for RedisConsumer {
             Ok(())
         })
     }
+
+    fn commands(&self) -> Option<Arc<dyn CommandSink>> {
+        Some(Arc::new(RedisConsumer::commands(self)))
+    }
 }
 
 /// A partition this consumer holds.
@@ -260,6 +311,15 @@ struct Held {
     in_flight: Arc<AtomicUsize>,
     /// Whether the events other consumers left pending were claimed.
     claimed: bool,
+    /// Whether this consumer's own pending entries must be read again: an
+    /// acknowledgement failed, so handled events may still be pending.
+    recheck: bool,
+    /// When the lease was last taken or renewed. Past 0.6 of the TTL
+    /// without a renewal, the partition is not read (self-fencing): another
+    /// consumer may take it once the lease runs out.
+    renewed: Mono,
+    /// Whether the partition is fenced now (counted once per fencing).
+    fenced: bool,
     /// Set when the partition belongs to another consumer now: no more
     /// reads; released once its events are handled, or at this time.
     leaving: Option<Mono>,
@@ -278,9 +338,16 @@ struct Ack {
 /// written: repeats of them are dropped before Redis knows.
 type Recent = Arc<Mutex<HashSet<String>>>;
 
+/// The entries (partition, ID) handed to the pipeline and not yet
+/// finished: a recheck of the pending list skips them.
+type Delivered = Arc<Mutex<HashSet<(u32, String)>>>;
+
 /// Counts one delivered event as in flight, in its partition and in
 /// total, until dropped: when its token is dropped, handled or not.
 struct InFlight {
+    /// The entry, in `delivered` while in flight.
+    entry: (u32, String),
+    delivered: Delivered,
     partition: Arc<AtomicUsize>,
     total: Arc<AtomicUsize>,
     /// The event's handled record, in `recent` until the event is handled
@@ -291,11 +358,17 @@ struct InFlight {
 
 impl InFlight {
     fn new(
+        entry: (u32, String),
+        delivered: Delivered,
         partition: Arc<AtomicUsize>,
         total: Arc<AtomicUsize>,
         record: String,
         recent: Recent,
     ) -> Self {
+        delivered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(entry.clone());
         partition.fetch_add(1, Ordering::AcqRel);
         total.fetch_add(1, Ordering::AcqRel);
         recent
@@ -303,6 +376,8 @@ impl InFlight {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(record.clone());
         Self {
+            entry,
+            delivered,
             partition,
             total,
             record: Some(record),
@@ -319,6 +394,10 @@ impl InFlight {
 
 impl Drop for InFlight {
     fn drop(&mut self) {
+        self.delivered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.entry);
         self.partition.fetch_sub(1, Ordering::AcqRel);
         self.total.fetch_sub(1, Ordering::AcqRel);
         if let Some(record) = self.record.take() {
@@ -349,6 +428,7 @@ struct Run {
     /// Tokens not yet dropped, over all partitions.
     outstanding: Arc<AtomicUsize>,
     recent: Recent,
+    delivered: Delivered,
     /// A connection of its own: blocking reads would hold up the shared
     /// one.
     reader: ConnectionManager,
@@ -400,6 +480,7 @@ impl Run {
                         acks,
                         outstanding: Arc::default(),
                         recent: Recent::default(),
+                        delivered: Delivered::default(),
                         reader,
                     };
                     return Some((run, received));
@@ -496,10 +577,15 @@ impl Run {
                 store.release(&lease).await?;
                 continue;
             }
+            #[cfg(test)]
+            if self.config.fail_renewals.load(Ordering::Acquire) {
+                return Err(StoreError::unavailable("redis: injected failure"));
+            }
             match store.renew(&lease, ttl).await {
                 Ok(lease) => {
                     if let Some(held) = self.held().get_mut(&partition) {
                         held.lease = lease;
+                        held.renewed = now;
                     }
                 }
                 Err(error) if error.kind() == StoreErrorKind::Conflict => {
@@ -517,20 +603,54 @@ impl Run {
                 .acquire(&self.lease_key(partition), &self.name, ttl)
                 .await?;
             if let Some(lease) = lease {
+                tracing::debug!(partition, fence = lease.fence, "took a broker partition");
                 self.held().insert(
                     partition,
                     Held {
                         lease,
                         in_flight: Arc::default(),
                         claimed: false,
+                        recheck: false,
+                        renewed: self.clock.mono(),
+                        fenced: false,
                         leaving: None,
                     },
                 );
             }
         }
-        let count = self.held().len();
-        self.config.stats.partitions.store(count, Ordering::Relaxed);
+        self.publish_owned();
         Ok(())
+    }
+
+    /// Whether `held` may be read: not being given up, and its lease
+    /// renewed recently enough that no other consumer can have it.
+    fn live(&self, held: &Held, now: Mono) -> bool {
+        // 0.6 of the TTL, as shard leases use: the rest is margin for
+        // clock drift between this process and Redis.
+        let fence_at = held
+            .renewed
+            .saturating_add(self.config.lease_ttl.mul_f64(0.6));
+        held.leaving.is_none() && now < fence_at
+    }
+
+    /// Shares the partitions held now with the command sink and the stats.
+    fn publish_owned(&self) {
+        let now = self.clock.mono();
+        let (count, live) = {
+            let held = self.held();
+            let live: BTreeSet<u32> = held
+                .iter()
+                .filter(|(_, held)| self.live(held, now))
+                .map(|(&partition, _)| partition)
+                .collect();
+            (held.len(), live)
+        };
+        self.config.stats.partitions.store(count, Ordering::Relaxed);
+        *self
+            .config
+            .owned
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = live;
     }
 
     /// The reading loop.
@@ -570,13 +690,39 @@ impl Run {
     /// or reads new events of the held partitions; `None` when no
     /// partition is held.
     async fn read_once(&self) -> Result<Option<Vec<Entry>>, StoreError> {
+        let now = self.clock.mono();
+        for (&partition, held) in self.held().iter_mut() {
+            let fenced = held.leaving.is_none() && !self.live(held, now);
+            if fenced && !held.fenced {
+                tracing::warn!(
+                    partition,
+                    "a broker partition's lease was not renewed in time; not reading it until it is"
+                );
+                self.config.stats.fenced.fetch_add(1, Ordering::Relaxed);
+            }
+            held.fenced = fenced;
+        }
         let unclaimed = self
             .held()
             .iter()
-            .find(|(_, held)| !held.claimed && held.leaving.is_none())
-            .map(|(&partition, _)| partition);
-        if let Some(partition) = unclaimed {
-            let entries = self.claim(partition).await?;
+            .find(|(_, held)| (!held.claimed || held.recheck) && self.live(held, now))
+            .map(|(&partition, held)| (partition, held.claimed));
+        if let Some((partition, claimed)) = unclaimed {
+            // First what other consumers left; later, after a failed
+            // acknowledgement, what this one left.
+            let own = claimed;
+            if let Some(held) = self.held().get_mut(&partition) {
+                held.recheck = false;
+            }
+            let entries = match self.claim(partition, own).await {
+                Ok(entries) => entries,
+                Err(error) => {
+                    if own && let Some(held) = self.held().get_mut(&partition) {
+                        held.recheck = true;
+                    }
+                    return Err(error);
+                }
+            };
             if let Some(held) = self.held().get_mut(&partition) {
                 held.claimed = true;
             }
@@ -585,7 +731,7 @@ impl Run {
         let partitions: Vec<u32> = self
             .held()
             .iter()
-            .filter(|(_, held)| held.leaving.is_none())
+            .filter(|(_, held)| self.live(held, now))
             .map(|(&partition, _)| partition)
             .collect();
         if partitions.is_empty() {
@@ -630,9 +776,11 @@ impl Run {
         Ok(Some(entries))
     }
 
-    /// Claims the events of `partition` that other consumers left pending;
-    /// moves those delivered too often to quarantine.
-    async fn claim(&self, partition: u32) -> Result<Vec<Entry>, StoreError> {
+    /// Claims the events of `partition` that other consumers left pending,
+    /// or with `own`, those this consumer left pending and is not handling
+    /// (their acknowledgement failed); moves those delivered too often to
+    /// quarantine.
+    async fn claim(&self, partition: u32, own: bool) -> Result<Vec<Entry>, StoreError> {
         let broker = &self.config.broker;
         let stream = broker.stream(partition);
         let mut connection = broker.store.connection();
@@ -653,10 +801,22 @@ impl Run {
                 break;
             };
             start = format!("({last}");
-            let foreign: Vec<&(String, String, u64)> = pending
-                .iter()
-                .filter(|(_, owner, _)| *owner != self.name)
-                .collect();
+            let foreign: Vec<&(String, String, u64)> = {
+                let delivered = self
+                    .delivered
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                pending
+                    .iter()
+                    .filter(|(id, owner, _)| {
+                        if own {
+                            *owner == self.name && !delivered.contains(&(partition, id.clone()))
+                        } else {
+                            *owner != self.name
+                        }
+                    })
+                    .collect()
+            };
             if foreign.is_empty() {
                 continue;
             }
@@ -678,7 +838,12 @@ impl Run {
                     .iter()
                     .find(|(pending, _, _)| *pending == id)
                     .map_or(0, |(_, _, count)| *count);
-                self.config.stats.claimed.fetch_add(1, Ordering::Relaxed);
+                let counter = if own {
+                    &self.config.stats.rechecked
+                } else {
+                    &self.config.stats.claimed
+                };
+                counter.fetch_add(1, Ordering::Relaxed);
                 if attempts >= u64::from(self.config.max_attempts) {
                     self.quarantine(partition, &id, data, attempts).await?;
                     continue;
@@ -771,11 +936,22 @@ impl Run {
                 }
             }
         }
+        // In flight here, or handled and not yet recorded in Redis. Looked
+        // at before Redis: a record leaves `recent` only after it was
+        // written, so an event is caught by one check or the other.
+        let recent: Vec<bool> = {
+            let recent = self.recent.lock().unwrap_or_else(PoisonError::into_inner);
+            decoded
+                .iter()
+                .map(|(_, envelope)| recent.contains(&broker.seen(&self.config.group, envelope)))
+                .collect()
+        };
         let seen = self.seen(&decoded).await;
-        for ((id, envelope), seen) in decoded.into_iter().zip(seen) {
+        for (((id, envelope), seen), recent) in decoded.into_iter().zip(seen).zip(recent) {
             let partition = envelope.partition;
             let record = broker.seen(&self.config.group, &envelope);
             let seen = seen
+                || recent
                 || self
                     .recent
                     .lock()
@@ -799,6 +975,8 @@ impl Run {
                 continue;
             };
             let in_flight = InFlight::new(
+                (partition, id.clone()),
+                Arc::clone(&self.delivered),
                 in_flight,
                 Arc::clone(&self.outstanding),
                 record,
@@ -896,19 +1074,39 @@ impl Run {
                         tracing::warn!(%error, "acknowledging broker events failed; retrying");
                         self.clock.sleep(RETRY).await;
                     }
-                    // Left pending: delivered again later, and dropped as
-                    // a repeat if the handled record was written.
-                    Err(error) => tracing::error!(
-                        %error,
-                        events = batch.len(),
-                        "could not acknowledge broker events"
-                    ),
+                    // Left pending: read again from this consumer's pending
+                    // list (or claimed by the partition's next owner), and
+                    // dropped as a repeat if the handled record was written.
+                    Err(error) => {
+                        tracing::error!(
+                            %error,
+                            events = batch.len(),
+                            "could not acknowledge broker events; they will be read again"
+                        );
+                        let mut held = self.held();
+                        for ack in &batch {
+                            if let Some(held) = held.get_mut(&ack.partition) {
+                                held.recheck = true;
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
     async fn send_acks(&self, batch: &[Ack]) -> Result<(), StoreError> {
+        #[cfg(test)]
+        if self
+            .config
+            .fail_acks
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok()
+        {
+            return Err(StoreError::unavailable("redis: injected failure"));
+        }
         let broker = &self.config.broker;
         let mut pipe = redis::pipe();
         for ack in batch {
@@ -952,6 +1150,11 @@ impl Run {
             }
         }
         self.config.stats.partitions.store(0, Ordering::Relaxed);
+        self.config
+            .owned
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
         let left: Result<(), _> = redis::cmd("ZREM")
             .arg(self.members_key())
             .arg(&self.name)
@@ -990,7 +1193,7 @@ async fn create_groups(broker: &RedisBroker, group: &str) -> Result<(), StoreErr
 type Items = Vec<(String, Option<Vec<u8>>)>;
 
 /// An `XREADGROUP` reply: each stream's name and entries.
-fn streams(value: Value) -> Result<Vec<(String, Items)>, StoreError> {
+pub(super) fn streams(value: Value) -> Result<Vec<(String, Items)>, StoreError> {
     let pairs: Vec<(Value, Value)> = match value {
         Value::Nil => return Ok(Vec::new()),
         Value::Map(pairs) => pairs,
@@ -1053,4 +1256,160 @@ fn pending(value: Value) -> Result<Vec<(String, String, u64)>, StoreError> {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    //! Against a real Redis server, when `RDA_TEST_REDIS_URL` is set (for
+    //! example `redis://127.0.0.1:6379/15`); they pass trivially otherwise.
+
+    use bytes::Bytes;
+    use rda_base::time::Wall;
+    use tokio::time::timeout;
+
+    use super::*;
+    use crate::RedisStore;
+
+    const LIMIT: Duration = Duration::from_secs(30);
+
+    async fn eventually(mut condition: impl FnMut() -> bool) {
+        let clock = RealClock::new();
+        timeout(LIMIT, async {
+            while !condition() {
+                clock.sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the condition holds in time");
+    }
+
+    #[tokio::test]
+    async fn a_partition_whose_lease_is_not_renewed_is_not_read() {
+        let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+            return;
+        };
+        let clock = RealClock::new();
+        let prefix = format!(
+            "rda-test:broker-fence:{}:",
+            rda_base::time::Clock::wall(&clock).as_unix_millis()
+        );
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        let broker = RedisBroker::new(store.clone()).partitions(1);
+        let consumer = broker
+            .consumer("bot")
+            .name("a")
+            .lease_ttl(Duration::from_secs(3))
+            .poll(Duration::from_millis(50));
+        let stats = consumer.stats();
+        let fail = Arc::clone(&consumer.fail_renewals);
+        let (deliveries, mut received) = Deliveries::channel(8);
+        let cancel = Cancellation::new();
+        let task = tokio::spawn({
+            let cancel = cancel.clone();
+            async move { Box::new(consumer).run(deliveries, cancel).await }
+        });
+        eventually(|| stats.partitions() == 1).await;
+        fail.store(true, Ordering::Release);
+        eventually(|| stats.fenced() == 1).await;
+        let raw = Bytes::from_static(br#"{"op":0,"s":1,"t":"TYPING_START","d":{}}"#);
+        let envelope = EventEnvelope::new(0, "s", 1, 1, 0, "TYPING_START", raw, Wall::UNIX_EPOCH);
+        broker.publish(&[envelope]).await.unwrap();
+        assert!(
+            timeout(Duration::from_millis(300), received.recv())
+                .await
+                .is_err(),
+            "a fenced partition is not read"
+        );
+        // Renewed again: reading resumes.
+        fail.store(false, Ordering::Release);
+        let delivery = timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+        assert_eq!(delivery.envelope.seq, 1);
+        drop(delivery);
+        eventually(|| stats.acknowledged() == 1).await;
+        cancel.cancel();
+        task.await.unwrap().unwrap();
+        delete(&store, &prefix).await;
+    }
+
+    async fn delete(store: &RedisStore, prefix: &str) {
+        let keys: Vec<String> = redis::cmd("KEYS")
+            .arg(format!("{prefix}*"))
+            .query_async(&mut store.connection())
+            .await
+            .unwrap();
+        if !keys.is_empty() {
+            let _: () = redis::cmd("DEL")
+                .arg(keys)
+                .query_async(&mut store.connection())
+                .await
+                .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn events_whose_acknowledgement_failed_are_read_again() {
+        let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+            return;
+        };
+        let clock = RealClock::new();
+        let prefix = format!(
+            "rda-test:broker-recheck:{}:",
+            rda_base::time::Clock::wall(&clock).as_unix_millis()
+        );
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        let broker = RedisBroker::new(store.clone()).partitions(1);
+        let consumer = broker
+            .consumer("bot")
+            .name("a")
+            .lease_ttl(Duration::from_secs(3))
+            .poll(Duration::from_millis(50));
+        let stats = consumer.stats();
+        // Every attempt of the first acknowledgement fails.
+        consumer.fail_acks.store(3, Ordering::Release);
+        let (deliveries, mut received) = Deliveries::channel(8);
+        let cancel = Cancellation::new();
+        let task = tokio::spawn({
+            let cancel = cancel.clone();
+            async move { Box::new(consumer).run(deliveries, cancel).await }
+        });
+        eventually(|| stats.partitions() == 1).await;
+        let raw = Bytes::from_static(br#"{"op":0,"s":1,"t":"TYPING_START","d":{}}"#);
+        let envelope = EventEnvelope::new(0, "s", 1, 1, 0, "TYPING_START", raw, Wall::UNIX_EPOCH);
+        broker.publish(&[envelope]).await.unwrap();
+
+        let first = timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+        assert_eq!(first.envelope.seq, 1);
+        drop(first);
+        // The acknowledgement failed, so the event comes back from this
+        // consumer's own pending list, and is acknowledged this time.
+        let again = timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+        assert_eq!((again.envelope.seq, again.envelope.attempt), (1, 1));
+        assert_eq!(stats.rechecked(), 1);
+        drop(again);
+        eventually(|| stats.acknowledged() == 1).await;
+        let pending: Value = redis::cmd("XPENDING")
+            .arg(broker.stream(0))
+            .arg("bot")
+            .query_async(&mut store.connection())
+            .await
+            .unwrap();
+        let count = reply::array(pending, "XPENDING")
+            .unwrap()
+            .into_iter()
+            .next()
+            .map(|count| reply::int(&count, "XPENDING").unwrap());
+        assert_eq!(count, Some(0), "nothing is left pending");
+
+        cancel.cancel();
+        task.await.unwrap().unwrap();
+        delete(&store, &prefix).await;
+    }
 }
