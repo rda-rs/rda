@@ -150,9 +150,13 @@
 //! and [`Jobs::delete_dead`] removes one. The worker deletes dead jobs
 //! after a [retention](Worker::dead_retention) of 30 days.
 //!
+//! [`Jobs::counters`] tells what the workers of this process did, under
+//! the names of the job metrics.
+//!
 //! Jobs are kept by the store: with [`Store::memory`] they are lost when
 //! the process ends; a durable backend keeps them across restarts.
 
+mod counters;
 mod ctx;
 mod worker;
 
@@ -170,6 +174,7 @@ use rda_model::json::{DeserializeOwned, Serialize};
 use rda_store::queue::NewJob;
 pub use rda_store::queue::{AttemptError, Enqueued, JobId, JobPriority};
 
+pub use self::counters::JobCounters;
 pub use self::ctx::JobCtx;
 pub use self::worker::Worker;
 use crate::error::{Error, Result};
@@ -728,6 +733,7 @@ pub struct Jobs {
 
 struct Shared {
     store: Store,
+    counters: counters::Counters,
     /// Wakes a waiting worker of this process when a job is enqueued.
     wake: tokio::sync::Notify,
 }
@@ -738,6 +744,7 @@ impl Jobs {
         Self {
             shared: Arc::new(Shared {
                 store,
+                counters: counters::Counters::default(),
                 wake: tokio::sync::Notify::new(),
             }),
             registry: Arc::default(),
@@ -802,7 +809,11 @@ impl Jobs {
     ///
     /// The store's error.
     pub async fn cancel(&self, id: JobId) -> Result<bool> {
-        Ok(self.shared.store.queues().remove(QUEUE, id).await?)
+        let removed = self.shared.store.queues().remove(QUEUE, id).await?;
+        if removed {
+            counters::bump(&self.shared.counters.cancelled, 1);
+        }
+        Ok(removed)
     }
 
     /// Up to `limit` jobs of the dead set, oldest ID first: jobs that ran
@@ -987,6 +998,9 @@ impl<J: JobHandler> Schedule<'_, J> {
             job = job.unique(format!("{}:{key}", J::NAME));
         }
         let enqueued = jobs.shared.store.queues().enqueue(QUEUE, job).await?;
+        if let Enqueued::Created(_) = enqueued {
+            counters::bump(&jobs.shared.counters.enqueued, 1);
+        }
         jobs.shared.wake.notify_one();
         Ok(enqueued)
     }

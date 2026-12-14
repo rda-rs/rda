@@ -180,6 +180,11 @@ async fn failures_retry_with_backoff_then_succeed() {
     // Waits of 1, 2 and 4 seconds after the failed attempts.
     assert_eq!(s.runs(), [(1, 0), (2, 1), (3, 3), (4, 7)]);
     assert!(s.queued().await.is_empty());
+    let counters = s.jobs.counters();
+    assert_eq!(
+        (counters.claimed, counters.retried, counters.done),
+        (4, 3, 1)
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -279,6 +284,11 @@ async fn misfire_policies_expire_jobs_that_are_too_late() {
         assert!(
             s.jobs.dead(10).await.unwrap().is_empty(),
             "expired is not dead"
+        );
+        let counters = s.jobs.counters();
+        assert_eq!(
+            (counters.done, counters.expired),
+            (u64::from(runs), u64::from(!runs))
         );
     }
 }

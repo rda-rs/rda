@@ -92,11 +92,13 @@ pub mod label {
     pub const ITEM: &str = "item";
     /// The result of a run, such as `ok`, `error` or `skipped`.
     pub const OUTCOME: &str = "outcome";
+    /// The name of a job queue.
+    pub const QUEUE: &str = "queue";
 
     /// Every label name above.
     pub const ALL: &[&str] = &[
         SHARD, STATE, CODE, KIND, SCOPE, EVENT, REASON, HANDLER, TASK, MODE, VERSION, FEATURES,
-        RESOURCE, DIRECTION, ROUTE, METHOD, STATUS, PRIORITY, CLASS, ITEM, OUTCOME,
+        RESOURCE, DIRECTION, ROUTE, METHOD, STATUS, PRIORITY, CLASS, ITEM, OUTCOME, QUEUE,
     ];
 }
 
@@ -342,6 +344,26 @@ metrics! {
     TASK_RUNS_TOTAL = "task_runs_total", Counter, ["task", "outcome"];
     /// Runs of recurring tasks that were still going when the next was due.
     TASK_OVERRUNS_TOTAL = "task_overruns_total", Counter, ["task"];
+
+    // Jobs.
+    /// Jobs saved by an enqueue, by job name.
+    JOBS_ENQUEUED_TOTAL = "jobs_enqueued_total", Counter, ["kind"];
+    /// Jobs claimed by workers, by queue.
+    JOBS_CLAIMED_TOTAL = "jobs_claimed_total", Counter, ["queue"];
+    /// Claimed jobs settled, by job name and outcome: `done`, `retry`,
+    /// `snooze` (put back without using an attempt), `cancel`, `dead`,
+    /// `expired` (too late for its misfire policy) or `fenced` (the claim
+    /// was lost, so the result was dropped).
+    JOBS_FINISHED_TOTAL = "jobs_finished_total", Counter, ["kind", "outcome"];
+    /// Jobs due and waiting for a worker, by queue.
+    JOBS_DUE = "jobs_due", Gauge, ["queue"];
+    /// Jobs being run, by queue.
+    JOBS_RUNNING = "jobs_running", Gauge, ["queue"];
+    /// Jobs in the dead set, by queue. A rising value needs attention.
+    JOBS_DEAD = "jobs_dead", Gauge, ["queue"];
+    /// Runs whose claim on their job was lost to a cancellation or another
+    /// worker, by job name.
+    JOB_LEASE_LOST_TOTAL = "job_lease_lost_total", Counter, ["kind"];
 
     // Monetization.
     /// Entitlement changes not delivered again because another source

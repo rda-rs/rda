@@ -1794,6 +1794,11 @@ All crates in the workspace share one version and one changelog.
   `Jobs::dead` lists them, `Jobs::retry_dead` puts one back with fresh
   attempts, `Jobs::delete_dead` and `Jobs::purge_dead` remove them, and
   the worker deletes dead jobs after `Worker::dead_retention` (30 days).
+- `rda_base::metrics`: the job metrics `jobs_enqueued_total`,
+  `jobs_claimed_total`, `jobs_finished_total`, `jobs_due`,
+  `jobs_running`, `jobs_dead` and `job_lease_lost_total`, and the
+  `queue` label. `rda::jobs::JobCounters` (`Jobs::counters`) counts
+  what the jobs of a process went through under those names.
 - `rda_store::QueueStore`: `list_after` and `dead_after` page through a
   queue's jobs and dead jobs by ID (a skipped unreadable record does not
   shorten a page), and `stats` counts jobs that are scheduled, due,
