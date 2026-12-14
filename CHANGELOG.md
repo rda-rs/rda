@@ -2073,3 +2073,9 @@ All crates in the workspace share one version and one changelog.
   changed with `FakeGateway::handshake_timeout`), every skipped one is
   logged at debug level, and after `MAX_FAILED_HANDSHAKES` (3) failures
   in a row the last error is returned.
+
+- The warning about a cache policy that needs a privileged intent the
+  client does not ask for said the data "stays empty", but the bot's own
+  member, members in voice channels and the bot's own thread memberships
+  still arrive. It now comes once per missing intent and says which data
+  is incomplete and why.

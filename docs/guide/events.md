@@ -118,8 +118,11 @@ Two cases need you:
   also be switched on for the bot in the Developer Portal, under **Bot ›
   Privileged Gateway Intents**. If one is missing there, the bot stops at
   start-up with an error that names it. A cache policy that needs one
-  (members besides the bot, presences) does not add it: the client logs
-  a warning until you ask for it with `.intents(..)`.
+  (members besides the bot, other users in thread member lists,
+  presences) does not add it: the client logs a warning until you ask
+  for it with `.intents(..)`. Until then that data is incomplete, not
+  empty: the cache still holds the bot, members in voice channels and
+  the bot's own thread memberships.
 - **Message Content** does not belong to any event, so RDA cannot infer
   it. Ask for it when you read the text of messages:
 

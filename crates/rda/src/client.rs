@@ -325,10 +325,11 @@ impl ClientBuilder {
     /// with [`CachePolicy::default`](rda_cache::CachePolicy::default); it
     /// is filled from gateway events, so the client adds the intents the
     /// policy's [`required_intents`](rda_cache::CachePolicy::required_intents)
-    /// names. Privileged ones (`GUILD_MEMBERS` for members besides the bot,
-    /// `GUILD_PRESENCES` for presences) are not added: ask for them with
+    /// names. Privileged ones (`GUILD_MEMBERS` for members besides the bot
+    /// and other users in thread member lists, `GUILD_PRESENCES` for
+    /// presences) are not added: ask for them with
     /// [`intents`](Self::intents); `build` logs a warning for each one the
-    /// policy needs that is missing.
+    /// policy needs that is missing, saying which data stays incomplete.
     ///
     /// # Examples
     ///
@@ -927,15 +928,44 @@ fn cache_intents(policy: Option<&rda_cache::CachePolicy>, requested: Intents) ->
     };
     let required = policy.required_intents();
     let missing = required & Intents::PRIVILEGED & !requested;
-    if !missing.is_empty() {
-        tracing::warn!(
-            intents = ?missing,
-            "the cache policy keeps data that needs privileged intents the client does not ask \
-             for, so that data stays empty; add them with `intents(..)` (and enable them in the \
-             Developer Portal) or turn the resources off in the cache policy"
-        );
+    for (name, intent) in missing.iter_names() {
+        if let Some(gap) = privileged_cache_gap(intent) {
+            tracing::warn!(
+                intent = name,
+                "the cache policy keeps data that needs the privileged intent {name}, which \
+                 the client does not ask for, so that data is incomplete: {gap}; add it with \
+                 `intents(..)` (and enable it in the Developer Portal) or turn the resources off \
+                 in the cache policy"
+            );
+        }
     }
     required - Intents::PRIVILEGED
+}
+
+/// What the cache misses without the privileged `intent`: which of its
+/// data still arrives and which does not.
+// discord: developers/events/gateway.mdx ("List of Intents", "Caveats") and
+// developers/events/gateway-events.mdx (Guild Create, Thread Members Update):
+// without GUILD_MEMBERS only the bot's own thread membership changes are
+// sent; without GUILD_PRESENCES, GUILD_CREATE carries only the bot and
+// members in voice channels.
+#[cfg(feature = "cache")]
+fn privileged_cache_gap(intent: Intents) -> Option<&'static str> {
+    if intent == Intents::GUILD_MEMBERS {
+        Some(
+            "no member add, update or remove events arrive, so the cached members are only the \
+             bot and those other events carry (such as members in voice channels), and thread \
+             member lists only track the bot's own membership",
+        )
+    } else if intent == Intents::GUILD_PRESENCES {
+        Some(
+            "no presence updates arrive, and a guild becoming available carries the presences \
+             of the bot and of members in voice channels only, so the cached presences cover \
+             those few and go stale",
+        )
+    } else {
+        None
+    }
 }
 
 /// Routes messages to the prefix commands of `router`, if it has any: a
@@ -2114,6 +2144,26 @@ async fn run_sweepers(cache: Arc<rda_cache::Cache>, clock: Arc<dyn Clock>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "cache")]
+    #[test]
+    fn privileged_cache_gaps_say_what_still_arrives() {
+        let members = privileged_cache_gap(Intents::GUILD_MEMBERS).unwrap();
+        assert!(members.contains("the bot's own membership"), "{members}");
+        let presences = privileged_cache_gap(Intents::GUILD_PRESENCES).unwrap();
+        assert!(presences.contains("voice channels"), "{presences}");
+        // Each privileged intent a cache resource needs has a description.
+        let policy = rda_cache::CachePolicy::default()
+            .members(rda_cache::MemberPolicy::all())
+            .thread_members(true)
+            .presences(true);
+        let required = policy.required_intents() & Intents::PRIVILEGED;
+        assert!(!required.is_empty());
+        for intent in required.iter() {
+            assert!(privileged_cache_gap(intent).is_some(), "{intent:?}");
+        }
+        assert_eq!(privileged_cache_gap(Intents::MESSAGE_CONTENT), None);
+    }
 
     fn builder() -> ClientBuilder {
         Client::builder(Token::new("token").unwrap())
