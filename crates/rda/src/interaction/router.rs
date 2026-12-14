@@ -756,7 +756,13 @@ impl InteractionHandler for Router {
                 return;
             };
             let breaker = || route.breaker.lock().unwrap_or_else(PoisonError::into_inner);
+            let autocomplete =
+                interaction.core.kind == InteractionType::ApplicationCommandAutocomplete;
             if breaker().is_open(clock.mono()) {
+                if autocomplete {
+                    // Only choices can answer it; no suggestions it is.
+                    return;
+                }
                 let _ = responder
                     .reply(
                         Reply::new()
@@ -804,7 +810,11 @@ impl InteractionHandler for Router {
                     let unhandled =
                         run_error_handlers(&error_handlers, error, &core, &responder, &translator)
                             .await;
-                    if let Some(error) = unhandled {
+                    // An autocomplete request can only be answered with
+                    // choices, so an unhandled error is only logged.
+                    if let Some(error) = unhandled
+                        && !autocomplete
+                    {
                         present(&responder, &error, &translator).await;
                     }
                 }

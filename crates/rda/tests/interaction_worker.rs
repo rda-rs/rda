@@ -206,3 +206,37 @@ async fn a_collector_claims_a_click_before_the_handler_sees_it() {
     assert!(timed_out.unwrap().is_none());
     drop(collector);
 }
+
+const AUTOCOMPLETE: &str = r#"{"id":"10","application_id":"3","type":4,"token":"tok3",
+    "guild_id":"5","channel_id":"6","member":{"user":{"id":"42","username":"u",
+    "discriminator":"0"}},"data":{"id":"1","name":"tag","type":1,
+    "options":[{"name":"name","type":3,"value":"re","focused":true}]},"version":1}"#;
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_autocomplete_handler_is_cancelled_at_its_deadline() {
+    let discord = MockDiscord::new();
+    let finished = Arc::new(Mutex::new(false));
+    let (worker, clock) = worker(&discord, {
+        let finished = Arc::clone(&finished);
+        move |interaction: Interaction| {
+            let finished = Arc::clone(&finished);
+            Box::pin(async move {
+                RealClock::new().sleep(Duration::from_secs(4)).await;
+                *finished.lock().unwrap() = true;
+                drop(interaction);
+            })
+        }
+    });
+    worker.accept(frame(&*clock, AUTOCOMPLETE));
+    // Past the 2.5 s deadline but long before the 10 s grace other
+    // handlers get for their error handlers.
+    RealClock::new().sleep(Duration::from_secs(3)).await;
+    assert_eq!(worker.stats().timeouts, 1, "cancelled at its deadline");
+    RealClock::new().sleep(Duration::from_secs(5)).await;
+    assert!(!*finished.lock().unwrap(), "the handler did not run on");
+    assert!(
+        discord.calls().is_empty(),
+        "nothing is sent for an autocomplete request: {:?}",
+        discord.calls()
+    );
+}

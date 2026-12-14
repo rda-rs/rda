@@ -44,7 +44,8 @@ pub const AUTOCOMPLETE_TIMEOUT: Duration = Duration::from_millis(2500);
 /// How long past its deadline a handler may still run its error handlers.
 /// The router stops the handler itself at the deadline and hands a
 /// timeout error to its error handlers; the worker cancels whatever still
-/// runs after this extra time.
+/// runs after this extra time. Autocomplete requests get none: past their
+/// deadline no answer can reach Discord, so the work is cancelled there.
 const ERROR_GRACE: Duration = Duration::from_secs(10);
 
 /// The responder of an interaction received over HTTP and the channel its
@@ -511,6 +512,14 @@ impl InteractionWorker {
             inner.config.timeout
         };
         let deadline = received_at.saturating_add(timeout);
+        // discord: developers/interactions/receiving-and-responding.mdx,
+        // "Responding to an Interaction": the initial response is due
+        // within 3 seconds, and an autocomplete request has no other.
+        let cutoff = if kind == InteractionKind::Autocomplete {
+            deadline
+        } else {
+            deadline.saturating_add(ERROR_GRACE)
+        };
         // The second stage: never fails, keeps what it cannot read raw.
         let data = InteractionData::parse(core.kind, payload.get("data").cloned());
         if data.unparsed_fields() > 0 {
@@ -624,7 +633,7 @@ impl InteractionWorker {
                     }
                     (panicked, false)
                 }
-                () = inner.clock.sleep_until(deadline.saturating_add(ERROR_GRACE)) => (true, true),
+                () = inner.clock.sleep_until(cutoff) => (true, true),
             };
             if timed_out || handler_deadline.is_some_and(|deadline| deadline.is_expired()) {
                 inner.timeouts.fetch_add(1, Ordering::Relaxed);

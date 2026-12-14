@@ -444,6 +444,11 @@ impl Responder {
     /// [`ResponseError::Rejected`] when an outgoing middleware stopped the
     /// message, and [`ResponseError::Http`] when a request fails.
     pub async fn reply(&self, reply: Reply) -> Result<Option<Message>, ResponseError> {
+        if self.inner.target.kind == InteractionKind::Autocomplete {
+            return Err(ResponseError::InvalidResponse(
+                "an autocomplete interaction can only be answered with choices",
+            ));
+        }
         let mut reply = self
             .outgoing(OutgoingKind::InteractionResponse, self.with_default(reply))
             .await?;

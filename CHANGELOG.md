@@ -1677,6 +1677,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A slow autocomplete handler is cancelled at its 2.5 second deadline
+  instead of 10 seconds later, and a failed or timed-out autocomplete
+  request no longer tries to answer with an error message, which
+  Discord does not accept for it. `Responder::reply` refuses
+  autocomplete interactions with `ResponseError::InvalidResponse`.
+
 - Routed modal submissions and autocomplete requests pass through
   middleware, so a plugin's per-guild switch (`App::toggleable`) and
   scoped middleware also cover a plugin's modals (and withhold its
