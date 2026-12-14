@@ -13,7 +13,7 @@ use rda_base::time::Wall;
 use rda_store::StoreError;
 use rda_store::queue::{
     AttemptError, ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, JobPriority, JobState,
-    MAX_ERROR_LEN, NewJob, QueueStats, QueueStore, Retry,
+    MAX_ERROR_LEN, NewJob, QueueListener, QueueStats, QueueStore, Retry,
 };
 use tokio_postgres::Row;
 use tokio_postgres::types::Type;
@@ -288,6 +288,10 @@ impl PostgresStore {
 }
 
 impl QueueStore for PostgresStore {
+    fn listen(&self, queue: &str) -> Option<QueueListener> {
+        self.queue_listener(queue)
+    }
+
     fn enqueue<'a>(
         &'a self,
         queue: &'a str,

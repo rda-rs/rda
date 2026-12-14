@@ -19,6 +19,13 @@ All crates in the workspace share one version and one changelog.
   `conformance::all`) checks them. The job worker wakes on these
   signals, so jobs enqueued elsewhere run at once instead of at the
   next poll.
+- Postgres store: job workers are woken through `LISTEN`/`NOTIFY`.
+  Triggers (schema migration 4) notify the channel `rda_queues` when a
+  job is added, also through `enqueue_statement` in your own transaction
+  on commit, or released to run earlier; each store listens on one
+  extra session connection with TCP keepalives, reconnects with backoff
+  when it is lost (workers poll meanwhile), and wakes its listeners
+  once when it listens again.
 - Postgres store: the new `rda-postgres` crate implements the key-value,
   lease and queue capabilities of `rda-store` (with dead jobs, paging
   and queue statistics) on PostgreSQL 13 or later, and passes the same

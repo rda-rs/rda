@@ -378,8 +378,13 @@ Things to know about Postgres:
 - **Housekeeping.** Expired key-value rows stay until they are
   overwritten or purged; the jobs worker purges them now and then
   (`Store::purge_expired`), and completed jobs are deleted at once.
-  Workers wait for the next due job (`next_due`); Postgres does not
-  notify them.
+- **New jobs wake the workers.** Each store keeps one extra connection
+  that `LISTEN`s on the channel `rda_queues`; a job added by any process
+  (also in your own transaction, when it commits) wakes the workers at
+  once. That connection needs a *session*: a pooler in transaction mode
+  (PgBouncer's default) drops `LISTEN`, so point the store at the server
+  or at a session-mode pool. While it is down the workers poll (every
+  30 seconds by default) and it reconnects by itself.
 - **IDENTIFY pacing is per process.** Bots that split their shards over
   several processes on a Postgres store give each process a shared
   `ClientBuilder::identify_queue`, or pace through Redis.

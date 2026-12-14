@@ -12,11 +12,14 @@ use tokio_postgres::types::Type;
 
 use crate::error;
 
-/// The migrations, by version. `{s}` stands for the quoted schema name.
+/// The migrations, by version. `{s}` stands for the quoted schema name,
+/// `{n}` for the bare one (a [valid](valid_name) name, safe in a string
+/// literal).
 const MIGRATIONS: &[(i32, &str)] = &[
     (1, include_str!("../migrations/0001_kv.sql")),
     (2, include_str!("../migrations/0002_leases.sql")),
     (3, include_str!("../migrations/0003_queues.sql")),
+    (4, include_str!("../migrations/0004_queue_signals.sql")),
 ];
 
 /// The schema version this build of the crate creates and expects.
@@ -115,7 +118,7 @@ pub(crate) async fn migrate(
     }
     for (version, sql) in MIGRATIONS.iter().filter(|(version, _)| *version > current) {
         transaction
-            .batch_execute(&sql.replace("{s}", schema))
+            .batch_execute(&sql.replace("{s}", schema).replace("{n}", name))
             .await
             .map_err(error)?;
         transaction

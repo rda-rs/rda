@@ -67,6 +67,16 @@ impl Pool {
         }
     }
 
+    /// The settings connections are made with.
+    pub(crate) fn config(&self) -> &Config {
+        &self.config
+    }
+
+    /// How connections are secured.
+    pub(crate) fn tls(&self) -> &Tls {
+        &self.tls
+    }
+
     /// An open connection, taking the slots in turn and opening one when
     /// the slot has none or its connection failed.
     pub(crate) async fn get(&self) -> Result<Arc<Client>, StoreError> {

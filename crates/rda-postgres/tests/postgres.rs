@@ -357,3 +357,86 @@ async fn enqueues_in_the_callers_transaction() {
     transaction.commit().await.unwrap();
     drop_schema(&url, &schema).await;
 }
+
+/// Waits for `listener` up to `limit`; whether it was signalled.
+async fn signalled(listener: &mut rda_store::queue::QueueListener, limit: Duration) -> bool {
+    tokio::time::timeout(limit, listener.notified())
+        .await
+        .is_ok()
+}
+
+#[tokio::test]
+async fn workers_hear_of_jobs_from_other_processes() {
+    let Some(url) = url() else { return };
+    let schema = schema("signals");
+    let connect = || {
+        PostgresStore::builder(&url)
+            .schema(&schema)
+            .connections(1)
+            .connect()
+    };
+    let (worker, other) = (connect().await.unwrap(), connect().await.unwrap());
+    let mut listener = worker.listen("mail").unwrap();
+    // Woken once when the connection listens, for jobs it may have missed.
+    assert!(signalled(&mut listener, secs(10)).await);
+
+    // A job from another process, on commit of its statement.
+    other.enqueue("mail", NewJob::new(vec![1])).await.unwrap();
+    assert!(signalled(&mut listener, secs(5)).await);
+    // Another queue's jobs do not wake this listener.
+    other.enqueue("other", NewJob::new(vec![2])).await.unwrap();
+    assert!(!signalled(&mut listener, Duration::from_millis(500)).await);
+
+    // A job added in a transaction that rolls back wakes nobody; one that
+    // commits does.
+    let mut client = client(&url).await;
+    let statement = other.enqueue_statement();
+    for commit in [false, true] {
+        let transaction = client.transaction().await.unwrap();
+        transaction
+            .query_one(
+                &statement,
+                &[&"mail", &b"x".to_vec(), &None::<i64>, &None::<&str>, &1i16],
+            )
+            .await
+            .unwrap();
+        if commit {
+            transaction.commit().await.unwrap();
+        } else {
+            transaction.rollback().await.unwrap();
+        }
+        assert_eq!(signalled(&mut listener, secs(1)).await, commit);
+    }
+
+    // A job released to run now (a shutdown) wakes the others.
+    let claimed = other.claim("mail", "w", 1, secs(30)).await.unwrap();
+    assert_eq!(claimed.len(), 1);
+    let now = claimed[0].due_at;
+    QueueStore::release(
+        &other,
+        &claimed[0],
+        rda_store::queue::Retry::at(now).refund(),
+    )
+    .await
+    .unwrap();
+    assert!(signalled(&mut listener, secs(5)).await);
+
+    // The listening connection is lost: it reconnects and wakes the
+    // listener once, then signals as before.
+    client
+        .batch_execute(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity \
+             WHERE pid <> pg_backend_pid() AND query = 'LISTEN rda_queues'",
+        )
+        .await
+        .unwrap();
+    assert!(
+        signalled(&mut listener, secs(10)).await,
+        "woken after reconnecting"
+    );
+    other.enqueue("mail", NewJob::new(vec![3])).await.unwrap();
+    assert!(signalled(&mut listener, secs(5)).await);
+
+    drop((listener, worker, other));
+    drop_schema(&url, &schema).await;
+}
