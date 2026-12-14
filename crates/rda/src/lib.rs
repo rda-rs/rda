@@ -45,6 +45,8 @@ pub mod messages;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod middleware;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub mod monetization;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod plugin;
 #[cfg(all(
     any(feature = "http-mode", feature = "webhook-events"),
@@ -99,6 +101,7 @@ pub mod prelude {
     pub use crate::interaction::modal::{Modal, ModalCtx};
     pub use crate::interaction::prefix::{EphemeralFallback, PrefixConfig};
     pub use crate::interaction::resolved::Member;
+    pub use crate::monetization::{ApplicationIdExt, EntitlementExt};
     // The derive; the trait of the same name comes from `interaction::modal`.
     pub use crate::Modal;
     pub use crate::interaction::component::Selected;

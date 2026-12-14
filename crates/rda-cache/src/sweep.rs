@@ -35,11 +35,15 @@ pub enum Sweeper {
     /// Members the [`MemberPolicy`](crate::MemberPolicy) no longer keeps,
     /// for example after the guild changed owner.
     Members,
+    /// Entitlements whose `ends_at` has passed. Discord does not delete
+    /// an entitlement when it expires, so without this ended
+    /// subscriptions would stay cached.
+    ExpiredEntitlements,
 }
 
 impl Sweeper {
     /// The sweepers RDA runs by default, each with how often to run it.
-    pub fn defaults() -> [(Self, Duration); 5] {
+    pub fn defaults() -> [(Self, Duration); 6] {
         [
             (
                 Self::ArchivedThreads {
@@ -51,6 +55,7 @@ impl Sweeper {
             (Self::OrphanStageInstances, mins(10)),
             (Self::OrphanVoiceStates, mins(10)),
             (Self::Members, mins(10)),
+            (Self::ExpiredEntitlements, mins(10)),
         ]
     }
 
@@ -110,6 +115,8 @@ impl Sweeper {
                     .map(|member| member.user_id.get())
                     .collect()
             }
+            // Not guild data; `Cache::sweep` removes these directly.
+            Self::ExpiredEntitlements => Vec::new(),
         }
     }
 
@@ -158,6 +165,7 @@ impl Sweeper {
                     owner.remove_member(cache, UserId::new(id).expect("a cached ID is non-zero"));
                 }
             }
+            Self::ExpiredEntitlements => {}
         }
         qualified.len()
     }
@@ -204,6 +212,8 @@ pub struct CacheStats {
     pub users: usize,
     /// Voice states.
     pub voice_states: usize,
+    /// Entitlements (shared by all guilds).
+    pub entitlements: usize,
 }
 
 impl Cache {
@@ -212,6 +222,7 @@ impl Cache {
     pub fn stats(&self) -> CacheStats {
         let mut stats = CacheStats {
             users: self.user_count(),
+            entitlements: self.entitlement_count(),
             ..CacheStats::default()
         };
         for (_, cache) in self.guilds.pin().iter() {
@@ -240,9 +251,15 @@ impl Cache {
     /// Returns how many candidates were queued; guilds whose shard mailbox
     /// is full are skipped until the next run.
     ///
+    /// [`Sweeper::ExpiredEntitlements`] works on data no guild owns: it
+    /// removes the ended entitlements right away and returns how many.
+    ///
     /// The framework runs [`Sweeper::defaults`] on a timer; call this
     /// yourself only when you manage the cache directly.
     pub fn sweep(&self, sweeper: Sweeper, now: Wall) -> usize {
+        if sweeper == Sweeper::ExpiredEntitlements {
+            return self.sweep_expired_entitlements(now);
+        }
         let guilds: Vec<_> = self.guilds.pin().values().cloned().collect();
         let mut queued = 0;
         for cache in guilds {

@@ -1087,7 +1087,10 @@ fn list(value: Option<&RawValue>) -> &[RawValue] {
 /// that is in force at `now`: not deleted, not consumed, started and not
 /// ended. Discord sends the invoking user's (and, in a server, the
 /// server's) entitlements with every interaction of a monetized app, so
-/// this needs no request.
+/// this needs no request. The rule is the one of
+/// [`EntitlementExt::is_active`](crate::monetization::EntitlementExt::is_active);
+/// [`Ctx::entitlements`](crate::interaction::ctx::Ctx::entitlements) gives
+/// the entitlements typed.
 pub fn has_entitlement(payload: &RawValue, sku: SkuId, now: Wall) -> bool {
     // discord: developers/interactions/receiving-and-responding.mdx,
     // "Interaction Object" (`entitlements`), and developers/resources/
@@ -1097,25 +1100,21 @@ pub fn has_entitlement(payload: &RawValue, sku: SkuId, now: Wall) -> bool {
         return false;
     };
     let sku = sku.get().to_string();
-    let millis = |field: &RawValue| {
+    let time = |field: Option<&RawValue>| {
         field
-            .as_str()
+            .and_then(RawValue::as_str)
             .and_then(|text| rda_model::timestamp::Timestamp::parse(text).ok())
-            .map(rda_model::timestamp::Timestamp::as_unix_millis)
     };
     entitlements.iter().any(|entitlement| {
         let flag = |name| matches!(entitlement.get(name), Some(RawValue::Bool(true)));
         entitlement.get("sku_id").and_then(RawValue::as_str) == Some(sku.as_str())
-            && !flag("deleted")
-            && !flag("consumed")
-            && entitlement
-                .get("starts_at")
-                .and_then(millis)
-                .is_none_or(|start| start <= now.as_unix_millis())
-            && entitlement
-                .get("ends_at")
-                .and_then(millis)
-                .is_none_or(|end| now.as_unix_millis() < end)
+            && crate::monetization::in_force(
+                flag("deleted"),
+                flag("consumed"),
+                time(entitlement.get("starts_at")),
+                time(entitlement.get("ends_at")),
+                now,
+            )
     })
 }
 

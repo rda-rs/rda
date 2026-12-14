@@ -23,6 +23,26 @@ All crates in the workspace share one version and one changelog.
   `PersistentViews::edit_message` (re-render by message ID). Expired
   clicks get the `rda-view-expired` note, altered IDs the new
   `rda-component-invalid` note; key rotation accepts the previous key.
+- The cache keeps the application's entitlements from
+  `ENTITLEMENT_CREATE/UPDATE/DELETE` (`Cache::entitlement`,
+  `user_entitlements`, `guild_entitlements`, `entitlement_count`,
+  `CacheStats::entitlements`), switchable with
+  `CachePolicy::entitlements`. The new default sweeper
+  `Sweeper::ExpiredEntitlements` drops ended ones.
+- `rda::monetization`: `EntitlementExt` (`is_active(now)` with the same
+  rule as the `requires_sku` gate, `is_test`, `is_guild_subscription`,
+  `consume(&via)`), `ApplicationIdExt` (`entitlements` pager,
+  `fetch_skus`, `create_test_entitlement`, `delete_test_entitlement`) and
+  `Ctx::entitlements()`, the interaction's entitlements typed. Both traits
+  are in the prelude.
+- `rda_model::monetization::{Sku, SkuKind, SkuFlags}` and
+  `Http::list_skus`, the application's SKUs (an endpoint missing from
+  Discord's OpenAPI description).
+- `Http::entitlements(app)`: a lazy pager over the application's
+  entitlements, oldest first, filtered by user, guild, SKUs and
+  ended/deleted state, with resumable checkpoints.
+- `Http::create_test_entitlement(app, sku, owner)` with a typed
+  `EntitlementOwner::{Guild, User}`, and `Http::delete_test_entitlement`.
 - `rda::store::Store` (one backend for key-value data, leases and queues,
   with a small decoded-value cache) and `ClientBuilder::store`.
 - `rda::config::GuildConfig<T>`: per-guild settings of a `ConfigSection`
@@ -1582,6 +1602,8 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `Entitlement::user_id` is an `Option`: an entitlement
+  granted to a guild may come without a user, which failed to parse.
 - **Breaking:** `oneOf` fields in generated request bodies are typed
   instead of `RawValue`. Message component lists (message create and
   edit, webhook and interaction message bodies, action rows, containers,

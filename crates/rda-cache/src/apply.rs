@@ -227,6 +227,11 @@ impl Cache {
                     }
                 }
             }),
+            DispatchEvent::EntitlementCreate(entitlement)
+            | DispatchEvent::EntitlementUpdate(entitlement) => {
+                self.entitlement_upsert(entitlement);
+            }
+            DispatchEvent::EntitlementDelete(entitlement) => self.entitlement_remove(entitlement),
             _ => {}
         }
         None

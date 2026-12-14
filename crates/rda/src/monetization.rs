@@ -1,0 +1,344 @@
+//! Premium apps: checking, listing and consuming entitlements, listing
+//! SKUs and creating test entitlements.
+//!
+//! An **entitlement** says that a user or a guild has a premium offering
+//! (a **SKU**) of the app: a subscription, a durable item or a consumable
+//! item. Discord sends the invoking user's (and, in a server, the
+//! server's) entitlements with every interaction, so most checks need no
+//! request:
+//!
+//! - gate a whole command with `#[command(requires_sku = ..)]`, which
+//!   answers users without the SKU with a premium button;
+//! - read the entitlements of the current interaction with
+//!   [`Ctx::entitlements`] and check one with
+//!   [`EntitlementExt::is_active`];
+//! - offer the SKU with a premium button,
+//!   [`Button::premium`](rda_http::builders::component::Button::premium).
+//!
+//! Outside an interaction, [`ApplicationIdExt`] lists the application's
+//! entitlements ([`Entitlements`], a pager with filters) and SKUs, and
+//! creates and deletes test entitlements. Entitlement changes arrive as
+//! the `EntitlementCreate`, `EntitlementUpdate` and `EntitlementDelete`
+//! gateway events (and as webhook events with the `webhook-events`
+//! feature).
+//!
+//! # Consumables
+//!
+//! A consumable SKU (a pack of coins, a potion) can be bought again only
+//! after the app has consumed the entitlement with
+//! [`EntitlementExt::consume`]. Grant what was bought first, then
+//! consume. Consuming twice is harmless, as Discord ignores the second
+//! call, but granting twice is not: a purchase can be seen more than once
+//! (an `EntitlementCreate` event and an interaction payload, a gateway
+//! event and a webhook event, a retried handler). Record which
+//! entitlement IDs you have granted (in your database, keyed by the
+//! entitlement ID) and skip the ones you already did. RDA does not keep
+//! such a ledger yet.
+
+use rda_base::rt::BoxFuture;
+use rda_base::time::Wall;
+use rda_model::id::{ApplicationId, EntitlementId, SkuId};
+use rda_model::timestamp::Timestamp;
+
+use crate::error::Result;
+use crate::ext::AsHttp;
+use crate::interaction::ctx::Ctx;
+
+pub use rda_http::monetization::EntitlementOwner;
+pub use rda_http::paginate::Entitlements;
+pub use rda_model::monetization::{Entitlement, EntitlementType, Sku, SkuFlags, SkuKind};
+
+// discord: developers/resources/entitlement.mdx, "Entitlement Types":
+// TEST_MODE_PURCHASE.
+const TEST_MODE_PURCHASE: i64 = 4;
+
+/// Whether an entitlement with these fields grants its SKU at `now`: not
+/// deleted, not consumed, started (or without a start) and not ended
+/// (or without an end). The one rule behind [`EntitlementExt::is_active`]
+/// and the `requires_sku` gate.
+pub(crate) fn in_force(
+    deleted: bool,
+    consumed: bool,
+    starts_at: Option<Timestamp>,
+    ends_at: Option<Timestamp>,
+    now: Wall,
+) -> bool {
+    // discord: developers/resources/entitlement.mdx, "Entitlement
+    // Structure": `deleted`, `consumed`, `starts_at`, `ends_at` (both
+    // null for test entitlements, which are valid until deleted).
+    let now = now.as_unix_millis();
+    !deleted
+        && !consumed
+        && starts_at.is_none_or(|start| start.as_unix_millis() <= now)
+        && ends_at.is_none_or(|end| now < end.as_unix_millis())
+}
+
+/// Checks and actions on an [`Entitlement`]. The
+/// [prelude](crate::prelude) brings it into scope.
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run(ctx: rda::interaction::ctx::Ctx, coins: rda::model::id::SkuId) -> rda::Result {
+/// use rda::prelude::*;
+///
+/// let now = ctx.http().clock().wall();
+/// for entitlement in ctx.entitlements() {
+///     if entitlement.sku_id == coins && entitlement.is_active(now) {
+///         // Grant the coins first (once per entitlement ID), then:
+///         entitlement.consume(&ctx).await?;
+///     }
+/// }
+/// # Ok(()) }
+/// ```
+pub trait EntitlementExt {
+    /// Whether the entitlement grants its SKU at `now`: it is not
+    /// deleted, not consumed, has started and has not ended. An
+    /// entitlement without a start or end date (a test entitlement, a
+    /// durable purchase) has no limit on that side.
+    ///
+    /// This is the rule the `requires_sku` gate uses. Take `now` from the
+    /// client's clock (`ctx.http().clock().wall()`) so tests with a test
+    /// clock see the same answer.
+    fn is_active(&self, now: Wall) -> bool;
+
+    /// Whether this is a test entitlement: one created with
+    /// [`ApplicationIdExt::create_test_entitlement`] (Discord gives those
+    /// no start date) or bought by a team member in application test
+    /// mode.
+    fn is_test(&self) -> bool;
+
+    /// Whether the entitlement belongs to a guild (a guild subscription:
+    /// every member gets the benefits) rather than to one user.
+    fn is_guild_subscription(&self) -> bool;
+
+    /// Marks a consumable entitlement as consumed, so the user can buy
+    /// the SKU again; it then counts as inactive.
+    ///
+    /// Grant what was bought **before** consuming, and only once per
+    /// entitlement ID: Discord accepts a second consume without effect,
+    /// but the purchase may reach the bot more than once (see the
+    /// [module docs](self)).
+    ///
+    /// # Errors
+    ///
+    /// When Discord refuses, for example for an entitlement that is not
+    /// for a consumable SKU or belongs to another application.
+    fn consume(&self, via: &impl AsHttp) -> BoxFuture<'static, Result>;
+}
+
+impl EntitlementExt for Entitlement {
+    fn is_active(&self, now: Wall) -> bool {
+        in_force(
+            self.deleted,
+            self.consumed == Some(true),
+            self.starts_at,
+            self.ends_at,
+            now,
+        )
+    }
+
+    fn is_test(&self) -> bool {
+        // discord: developers/resources/entitlement.mdx, "Create Test
+        // Entitlement": the result has no `starts_at` or `ends_at`.
+        self.kind.value() == TEST_MODE_PURCHASE || self.starts_at.is_none()
+    }
+
+    fn is_guild_subscription(&self) -> bool {
+        self.guild_id.is_some()
+    }
+
+    fn consume(&self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
+        let (http, application, id) = (via.as_http().clone(), self.application_id, self.id);
+        Box::pin(async move {
+            // discord: developers/resources/entitlement.mdx, "Consume an
+            // Entitlement" (204 No Content).
+            Ok(http.consume_entitlement(application, id.cast()).await?)
+        })
+    }
+}
+
+/// Monetization requests of an application: its entitlements, its SKUs
+/// and test entitlements. The [prelude](crate::prelude) brings it into
+/// scope.
+///
+/// In a handler, the application ID is the interaction's
+/// (`ctx.interaction().core.application_id`); elsewhere it is in
+/// [`Capabilities::application_id`](crate::capabilities::Capabilities::application_id).
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+/// use rda::monetization::{ApplicationIdExt, SkuKind};
+///
+/// let app = ctx.interaction().core.application_id;
+/// let subscriptions: Vec<_> = app
+///     .fetch_skus(&ctx)
+///     .await?
+///     .into_iter()
+///     .filter(|sku| sku.kind == SkuKind::Subscription)
+///     .collect();
+///
+/// let mut owned = app.entitlements(&ctx).user(ctx.user_id()).exclude_ended(true);
+/// while let Some(entitlement) = owned.next().await {
+///     println!("owns SKU {}", entitlement?.sku_id);
+/// }
+/// # let _ = subscriptions;
+/// # Ok(()) }
+/// ```
+pub trait ApplicationIdExt {
+    /// The application's entitlements, oldest first, as a lazy
+    /// [`Entitlements`] pager: narrow it to a user, a guild or some SKUs,
+    /// leave out ended ones, then read it with `next` or `collect`.
+    /// Deleted entitlements are left out unless asked for.
+    fn entitlements(self, via: &impl AsHttp) -> Entitlements;
+
+    /// Every SKU of the application. Each subscription appears twice:
+    /// use the [`SkuKind::Subscription`] one, not the
+    /// [`SkuKind::SubscriptionGroup`] Discord creates next to it.
+    ///
+    /// # Errors
+    ///
+    /// When Discord refuses the request.
+    fn fetch_skus(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Sku>>>;
+
+    /// Creates a test entitlement to `sku` for `owner` (a [`GuildId`] or
+    /// [`UserId`], see [`EntitlementOwner`]): Discord acts as if it was
+    /// bought, without payment, until
+    /// [`delete_test_entitlement`](Self::delete_test_entitlement). The
+    /// owner's Discord client must be reloaded to show it.
+    ///
+    /// [`GuildId`]: rda_model::id::GuildId
+    /// [`UserId`]: rda_model::id::UserId
+    ///
+    /// # Errors
+    ///
+    /// When Discord refuses, for example for an unknown SKU.
+    fn create_test_entitlement(
+        self,
+        via: &impl AsHttp,
+        sku: SkuId,
+        owner: impl Into<EntitlementOwner>,
+    ) -> BoxFuture<'static, Result<Entitlement>>;
+
+    /// Deletes the test entitlement `entitlement`. Only test entitlements
+    /// can be deleted.
+    ///
+    /// # Errors
+    ///
+    /// When Discord refuses, for example for an entitlement that is not a
+    /// test one.
+    fn delete_test_entitlement(
+        self,
+        via: &impl AsHttp,
+        entitlement: EntitlementId,
+    ) -> BoxFuture<'static, Result>;
+}
+
+impl ApplicationIdExt for ApplicationId {
+    fn entitlements(self, via: &impl AsHttp) -> Entitlements {
+        via.as_http().entitlements(self)
+    }
+
+    fn fetch_skus(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Sku>>> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.list_skus(self).await?) })
+    }
+
+    fn create_test_entitlement(
+        self,
+        via: &impl AsHttp,
+        sku: SkuId,
+        owner: impl Into<EntitlementOwner>,
+    ) -> BoxFuture<'static, Result<Entitlement>> {
+        let (http, owner) = (via.as_http().clone(), owner.into());
+        Box::pin(async move { Ok(http.create_test_entitlement(self, sku, owner).await?) })
+    }
+
+    fn delete_test_entitlement(
+        self,
+        via: &impl AsHttp,
+        entitlement: EntitlementId,
+    ) -> BoxFuture<'static, Result> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.delete_test_entitlement(self, entitlement).await?) })
+    }
+}
+
+impl Ctx {
+    /// The entitlements Discord sent with the interaction: the invoking
+    /// user's and, in a server, the server's, including ended or consumed
+    /// ones; check each with [`EntitlementExt::is_active`]. Component
+    /// and modal contexts have it too.
+    ///
+    /// Empty for a prefix command (a message carries no entitlements)
+    /// and for an app that sells nothing. An entry that does not parse is
+    /// skipped with a warning; the `requires_sku` gate reads the payload
+    /// directly and is not affected.
+    pub fn entitlements(&self) -> Vec<Entitlement> {
+        // discord: developers/interactions/receiving-and-responding.mdx,
+        // "Interaction Object": `entitlements`, an array of entitlement
+        // objects.
+        let Some(interaction) = self.origin().interaction() else {
+            return Vec::new();
+        };
+        let Some(rda_model::raw::RawValue::Array(entries)) =
+            interaction.payload.get("entitlements")
+        else {
+            return Vec::new();
+        };
+        entries
+            .iter()
+            .filter_map(|entry| match entry.clone().into_typed::<Entitlement>() {
+                Ok(entitlement) => Some(entitlement),
+                Err(error) => {
+                    tracing::warn!(%error, "skipped an interaction entitlement that does not parse");
+                    None
+                }
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rda_model::json::FromJson as _;
+
+    use super::*;
+
+    fn entitlement(fields: &str) -> Entitlement {
+        let mut json = format!(
+            r#"{{"id": "1", "sku_id": "9", "application_id": "7", "type": 8,
+            "deleted": false{fields}}}"#
+        )
+        .into_bytes();
+        Entitlement::from_json(&mut json).unwrap()
+    }
+
+    #[test]
+    fn activity_follows_dates_deletion_and_consumption() {
+        let now = Wall::from_unix_millis(1_780_000_000_000);
+        let ended = r#","starts_at": "2026-01-01T00:00:00Z", "ends_at": "2026-02-01T00:00:00Z""#;
+        let running = r#","starts_at": "2026-01-01T00:00:00Z", "ends_at": "2027-01-01T00:00:00Z""#;
+        assert!(entitlement(running).is_active(now));
+        assert!(!entitlement(ended).is_active(now));
+        assert!(!entitlement(r#","starts_at": "2027-01-01T00:00:00Z""#).is_active(now));
+        assert!(entitlement("").is_active(now), "no dates: no limit");
+        assert!(!entitlement(r#","consumed": true"#).is_active(now));
+        let mut deleted = entitlement("");
+        deleted.deleted = true;
+        assert!(!deleted.is_active(now));
+    }
+
+    #[test]
+    fn test_and_guild_entitlements_are_told_apart() {
+        let bought = entitlement(r#","user_id": "2", "starts_at": "2026-01-01T00:00:00Z""#);
+        assert!(!bought.is_test() && !bought.is_guild_subscription());
+        let created = entitlement(r#","guild_id": "3""#);
+        assert!(created.is_test() && created.is_guild_subscription());
+        let mut test_mode = bought.clone();
+        test_mode.kind = EntitlementType::from_value(4);
+        assert!(test_mode.is_test());
+    }
+}

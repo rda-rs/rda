@@ -5,6 +5,9 @@
 //!
 //! - [`client`]: [`Http`](client::Http), the bot's REST client.
 //! - [`error`](mod@error): the [`HttpError`](error::HttpError) type.
+//! - [`monetization`]: SKUs and test entitlements
+//!   ([`Http::list_skus`](client::Http::list_skus),
+//!   [`Http::create_test_entitlement`](client::Http::create_test_entitlement)).
 //! - [`oauth`]: OAuth2: [`AuthorizationUrl`](oauth::AuthorizationUrl) for
 //!   bot invite links and the authorization code grant, PKCE, redirect
 //!   checks, the token endpoints ([`OAuth`](oauth::OAuth)), requests made
@@ -43,6 +46,7 @@ mod coalesce;
 pub mod commands;
 pub mod error;
 pub mod interaction;
+pub mod monetization;
 pub mod oauth;
 pub mod paginate;
 pub mod positions;

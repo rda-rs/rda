@@ -1,0 +1,175 @@
+# Premium apps
+
+Discord lets apps sell **SKUs**: subscriptions, durable items (bought
+once, kept for good) and consumable items (coins, a potion). When a user
+or a server buys one, Discord creates an **entitlement**. This chapter
+shows how a bot gates features behind a SKU, offers it with a button,
+checks and consumes entitlements and tests all of it without paying.
+
+Selling SKUs needs a monetization-enabled app; set the SKUs up in the
+Developer Portal first. All examples below assume `use rda::prelude::*;`.
+
+## Gating a command
+
+The simplest gate is one attribute:
+
+```rust
+use rda::model::id::SkuId;
+
+const PRO: SkuId = SkuId::new(1_200_000_000_000_000_000).unwrap();
+
+/// Exports the server's stats
+#[command(requires_sku = PRO)]
+async fn export(ctx: Ctx) -> Result {
+    ctx.reply("Exported").await?;
+    Ok(())
+}
+```
+
+Users without an active entitlement to `PRO` do not reach the handler.
+They get an ephemeral message with a premium button for the SKU instead.
+The check reads the entitlements Discord sends with every interaction,
+so it costs no request. Change the text with the `rda-premium-required`
+translation key (see translating framework texts in the commands
+chapter). The builder API
+has the same gate: `CommandBuilder::requires_sku(sku)`.
+
+## The premium button
+
+To offer a SKU anywhere else, add a premium button to a reply:
+
+```rust
+ctx.reply(
+    Reply::new()
+        .content("Unlock exports with Pro.")
+        .component(Component::row([Button::premium(PRO)])),
+)
+.await?;
+```
+
+Discord draws the button's label and price itself, so `Button::premium`
+takes no label, emoji or custom ID, and clicking it sends the bot no
+interaction. The purchase arrives as an entitlement.
+
+## Checking entitlements in a handler
+
+For finer checks than a whole-command gate, read the interaction's
+entitlements with `ctx.entitlements()`. It returns the invoking user's
+and, in a server, the server's entitlements, ended and consumed ones
+included. Check each with `is_active`:
+
+```rust
+let now = ctx.http().clock().wall();
+let pro = ctx
+    .entitlements()
+    .iter()
+    .any(|entitlement| entitlement.sku_id == PRO && entitlement.is_active(now));
+```
+
+An entitlement is active when it is not deleted, not consumed, has
+started and has not ended. This is the same rule `requires_sku` uses.
+Take `now` from the client's clock, so tests with a test clock give the
+same answer. `is_guild_subscription()` tells whether the entitlement
+belongs to the server rather than to the user, and `is_test()` whether
+it is a test entitlement.
+
+Outside an interaction, list entitlements from Discord. The pager walks
+them oldest first and fetches pages as you read:
+
+```rust
+let app = ctx.interaction().core.application_id;
+let mut owned = app.entitlements(&ctx).user(user).exclude_ended(true);
+while let Some(entitlement) = owned.next().await {
+    let entitlement = entitlement?;
+    println!("{user} owns {}", entitlement.sku_id);
+}
+```
+
+Filter by `.guild(..)`, `.skus([..])`, `.exclude_ended(true)` and
+`.exclude_deleted(false)`; `.limit(n)`, `.page_size(..)` (up to 100)
+and `checkpoint()`/`resume(..)` work like on the other pagers. Outside a
+handler the application ID comes from `client.capabilities()`.
+
+`app.fetch_skus(&ctx)` lists the app's SKUs with their kind
+(`SkuKind::Durable`, `Consumable`, `Subscription`, `SubscriptionGroup`).
+Every subscription shows up twice: use the `Subscription` SKU, not the
+`SubscriptionGroup` Discord creates next to it.
+
+## Consumable items
+
+A consumable can be bought again only after the app has **consumed**
+the entitlement. Grant the item first, then consume:
+
+```rust
+let now = ctx.http().clock().wall();
+for entitlement in ctx.entitlements() {
+    if entitlement.sku_id == COINS && entitlement.is_active(now) {
+        grant_coins(ctx.user_id(), entitlement.id).await?; // your code
+        entitlement.consume(&ctx).await?;
+    }
+}
+```
+
+Consuming twice is harmless: Discord ignores the second call. Granting
+twice is not. The same purchase can reach the bot more than once: as an
+`EntitlementCreate` event and in an interaction, from the gateway and
+from a webhook event, or in a handler that is retried after a crash
+between granting and consuming. Store the IDs of the entitlements you
+have granted (in your database, keyed by entitlement ID) and skip the
+ones you already granted. RDA does not keep such a ledger for you yet.
+
+## Test entitlements
+
+Monetization can be tried without paying. Create a test entitlement for
+a user or a server; Discord then treats the SKU as bought until you
+delete it. The user's Discord client must be reloaded to show it.
+
+```rust
+let test = app.create_test_entitlement(&ctx, PRO, ctx.user_id()).await?;
+// ... try the premium paths ...
+app.delete_test_entitlement(&ctx, test.id).await?;
+```
+
+Pass a `GuildId` instead of a `UserId` for a guild subscription. Team
+members can also buy SKUs in the app's test mode without being charged;
+those entitlements count as tests too (`is_test()`).
+
+In automated tests, `TestBot` from `rda-test` adds an entitlement to a
+simulated interaction:
+
+```rust
+let out = bot.slash("export").entitlement(PRO.get()).send().await;
+assert_eq!(out.reply().unwrap().content(), Some("Exported"));
+```
+
+## Entitlement events
+
+Discord reports entitlement changes as events:
+
+- `EntitlementCreate`: a user or server bought something, or a test
+  entitlement was created.
+- `EntitlementUpdate`: an entitlement changed, for example a
+  subscription was cancelled and now has an end date.
+- `EntitlementDelete`: Discord removed an entitlement (a refund, or a
+  deleted test entitlement). Entitlements are not deleted when they
+  expire; check `ends_at`.
+
+```rust
+.on(async |event: EntitlementCreate| {
+    println!("SKU {} bought (entitlement {})", event.sku_id, event.id);
+    Ok(())
+})
+```
+
+They need no intent. They have no server the bot must be in, so they
+arrive on shard 0. Bots that receive interactions over HTTP get the same
+events as webhook events (feature `webhook-events`, see the HTTP
+interactions chapter).
+
+The cache keeps the entitlements it has seen in these events:
+`cache.entitlement(id)`, `cache.user_entitlements(user)` and
+`cache.guild_entitlements(guild)`. It starts empty and only learns from
+events, so it does not know about purchases made before the bot
+connected; list them from Discord when you need a complete answer. A
+default sweeper removes ended entitlements; turn the resource off with
+`CachePolicy::default().entitlements(false)`.

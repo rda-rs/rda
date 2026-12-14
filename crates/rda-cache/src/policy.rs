@@ -207,7 +207,7 @@ pub(crate) struct MemberFacts {
 /// let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::all()));
 /// # let _ = cache;
 /// ```
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct CachePolicy {
     /// Which guild members to keep.
@@ -216,6 +216,20 @@ pub struct CachePolicy {
     /// always kept (permission checks need it). Off by default; needs the
     /// `GUILD_VOICE_STATES` intent.
     pub voice_states: bool,
+    /// Whether to keep the application's entitlements from their events
+    /// (see [`Cache::entitlement`](crate::Cache::entitlement)). On by
+    /// default; needs no intent.
+    pub entitlements: bool,
+}
+
+impl Default for CachePolicy {
+    fn default() -> Self {
+        Self {
+            members: MemberPolicy::default(),
+            voice_states: false,
+            entitlements: true,
+        }
+    }
 }
 
 impl CachePolicy {
@@ -231,6 +245,14 @@ impl CachePolicy {
     #[must_use]
     pub fn voice_states(mut self, keep: bool) -> Self {
         self.voice_states = keep;
+        self
+    }
+
+    /// Keeps the application's entitlements (`true`, the default) or
+    /// ignores their events (`false`).
+    #[must_use]
+    pub fn entitlements(mut self, keep: bool) -> Self {
+        self.entitlements = keep;
         self
     }
 }

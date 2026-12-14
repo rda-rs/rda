@@ -207,7 +207,7 @@ impl Route {
             return None;
         }
         let mut best: Option<(&'static str, usize)> = None;
-        for &(candidate, template) in crate::api::ROUTES {
+        for &(candidate, template) in crate::api::ROUTES.iter().chain(crate::monetization::ROUTES) {
             if candidate != method {
                 continue;
             }

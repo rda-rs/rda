@@ -1,11 +1,12 @@
-//! Pagers over guild members, bans, channel messages and archived
-//! threads.
+//! Pagers over guild members, bans, channel messages, archived threads
+//! and an application's entitlements.
 
 use rda_model::channel::Thread;
 use rda_model::guild::{GuildBan, GuildMember};
-use rda_model::id::marker::{MessageMarker, UserMarker};
-use rda_model::id::{ChannelId, GuildId, MessageId, UserId};
+use rda_model::id::marker::{EntitlementMarker, MessageMarker, UserMarker};
+use rda_model::id::{ApplicationId, ChannelId, EntitlementId, GuildId, MessageId, SkuId, UserId};
 use rda_model::message::Message;
+use rda_model::monetization::Entitlement;
 use rda_model::timestamp::Timestamp;
 
 use super::{Cursor, CursorError, Key, KeyKind, Order, PageRequest, Paginator};
@@ -28,6 +29,11 @@ pub const MAX_MESSAGES_PAGE: u16 = 100;
 /// The page size archived thread walks ask for. Discord sets no maximum
 /// for these lists; 100 matches its other lists.
 pub const ARCHIVED_THREADS_PAGE: u16 = 100;
+// discord: developers/resources/entitlement.mdx, "List Entitlements":
+// `limit` is 1 to 100 (default 100); `before` and `after` are entitlement
+// IDs.
+/// The most entitlements Discord returns in one page.
+pub const MAX_ENTITLEMENTS_PAGE: u16 = 100;
 
 /// The methods every pager here shares; `$item` names what it walks,
 /// `$kind` the [`KeyKind`] of its cursor.
@@ -411,6 +417,135 @@ impl ArchivedThreads {
     }
 }
 
+/// An application's entitlements, a page at a time, oldest first
+/// (ascending entitlement ID). From [`Http::entitlements`].
+///
+/// Without filters it walks every entitlement of the application, active
+/// and ended; narrow it to one [`user`](Self::user) or
+/// [`guild`](Self::guild), to some [`skus`](Self::skus), or leave out
+/// ended ones with [`exclude_ended`](Self::exclude_ended). Deleted
+/// entitlements are left out unless
+/// [`exclude_deleted(false)`](Self::exclude_deleted) asks for them.
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run(http: rda_http::client::Http, app: rda_model::id::ApplicationId,
+/// # user: rda_model::id::UserId) -> Result<(), rda_http::error::HttpError> {
+/// let mut owned = http.entitlements(app).user(user).exclude_ended(true);
+/// while let Some(entitlement) = owned.next().await {
+///     println!("{} owns SKU {}", user, entitlement?.sku_id);
+/// }
+/// # Ok(())
+/// # }
+/// ```
+#[must_use = "a pager does nothing until `next` or `collect` is awaited"]
+#[derive(Debug)]
+pub struct Entitlements {
+    http: Http,
+    application: ApplicationId,
+    user: Option<UserId>,
+    guild: Option<GuildId>,
+    skus: String,
+    exclude_ended: Option<bool>,
+    exclude_deleted: Option<bool>,
+    pages: Paginator<Entitlement>,
+}
+
+impl Walk for Entitlements {
+    type Item = Entitlement;
+    fn key(entitlement: &Entitlement) -> Key {
+        Key::from(entitlement.id)
+    }
+}
+
+impl Entitlements {
+    /// Only the entitlements of user `user`.
+    pub fn user(mut self, user: UserId) -> Self {
+        self.user = Some(user);
+        self
+    }
+
+    /// Only the entitlements of guild `guild`.
+    pub fn guild(mut self, guild: GuildId) -> Self {
+        self.guild = Some(guild);
+        self
+    }
+
+    /// Only entitlements to one of `skus`. Calling it again adds to the
+    /// list.
+    pub fn skus(mut self, skus: impl IntoIterator<Item = SkuId>) -> Self {
+        for sku in skus {
+            if !self.skus.is_empty() {
+                self.skus.push(',');
+            }
+            self.skus.push_str(&sku.get().to_string());
+        }
+        self
+    }
+
+    /// Whether to leave out entitlements that have ended. Discord's
+    /// default is to include them.
+    pub fn exclude_ended(mut self, exclude: bool) -> Self {
+        self.exclude_ended = Some(exclude);
+        self
+    }
+
+    /// Whether to leave out deleted entitlements. Discord's default is to
+    /// leave them out.
+    pub fn exclude_deleted(mut self, exclude: bool) -> Self {
+        self.exclude_deleted = Some(exclude);
+        self
+    }
+
+    /// Starts after the entitlement `entitlement`: only entitlements with
+    /// a higher ID (created later) are given.
+    pub fn after(mut self, entitlement: EntitlementId) -> Self {
+        self.pages.set_start(Some(entitlement.into()));
+        self
+    }
+
+    pager_methods!("entitlements", 100, KeyKind::Id);
+
+    async fn fetch(
+        &self,
+        page: PageRequest,
+    ) -> Result<(Vec<Entitlement>, Option<bool>), HttpError> {
+        // Always page with `after`, from the lowest possible ID on the
+        // first page: Discord sorts the list by ascending ID, and `after`
+        // makes it start at the oldest entitlement rather than wherever a
+        // request without bounds starts.
+        let after = page
+            .from
+            .and_then(Key::id::<EntitlementMarker>)
+            .unwrap_or(EntitlementId::from_nonzero(std::num::NonZeroU64::MIN));
+        let mut request = self
+            .http
+            .get_entitlements(self.application)
+            .after(after)
+            .limit(page.size.into());
+        if let Some(user) = self.user {
+            request = request.user_id(user);
+        }
+        if let Some(guild) = self.guild {
+            request = request.guild_id(guild);
+        }
+        if !self.skus.is_empty() {
+            request = request.sku_ids(&self.skus);
+        }
+        if let Some(exclude) = self.exclude_ended {
+            request = request.exclude_ended(exclude);
+        }
+        if let Some(exclude) = self.exclude_deleted {
+            request = request.exclude_deleted(exclude);
+        }
+        if let Some(priority) = page.priority {
+            request = request.priority(priority);
+        }
+        Ok((request.await?, None))
+    }
+}
+
 impl Http {
     /// The members of `guild`, as a lazy [`GuildMembers`] pager over
     /// [`list_guild_members`](Self::list_guild_members).
@@ -475,6 +610,27 @@ impl Http {
                 Order::Descending,
                 ARCHIVED_THREADS_PAGE,
                 <ArchivedThreads as Walk>::key,
+            ),
+        }
+    }
+
+    /// The entitlements of application `application`, oldest first, as a
+    /// lazy [`Entitlements`] pager over
+    /// [`get_entitlements`](Self::get_entitlements). Narrow it with its
+    /// filters before reading.
+    pub fn entitlements(&self, application: ApplicationId) -> Entitlements {
+        Entitlements {
+            http: self.clone(),
+            application,
+            user: None,
+            guild: None,
+            skus: String::new(),
+            exclude_ended: None,
+            exclude_deleted: None,
+            pages: Paginator::new(
+                Order::Ascending,
+                MAX_ENTITLEMENTS_PAGE,
+                <Entitlements as Walk>::key,
             ),
         }
     }
