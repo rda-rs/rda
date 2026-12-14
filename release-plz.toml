@@ -48,6 +48,7 @@ changelog_include = [
     "rda-cache",
     "rda-gateway",
     "rda-redis",
+    "rda-postgres",
     "rda-test",
 ]
 git_tag_enable = true
@@ -95,6 +96,10 @@ version_group = "rda"
 
 [[package]]
 name = "rda-redis"
+version_group = "rda"
+
+[[package]]
+name = "rda-postgres"
 version_group = "rda"
 
 [[package]]

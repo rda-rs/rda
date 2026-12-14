@@ -256,6 +256,24 @@ Things to know:
   (`Persistence::max_snapshot_age`). Keep the store file private, like
   your token.
 
+## Choosing a store
+
+The store holds what must outlive a handler call: [jobs](jobs.md), task
+leases, [per-guild settings](settings.md), persistent Views and Flows,
+and the sessions of zero-downtime deploys. Pick it by how many processes
+the bot runs and what you already operate:
+
+| Store | Processes | Survives a restart | Use it when |
+|---|---|---|---|
+| `Store::memory` | one | no | tests, and bots whose jobs and settings may be lost |
+| `rda_store::LocalStore` (feature `local` of `rda-store`) | one, on one machine | yes | a single process with a disk; no server to run |
+| `Store::redis` (feature `redis`) | several | as durable as the Redis server | you run Redis already, or need shared identify pacing for [shard ranges](#shard-ranges) |
+| `Store::postgres` (feature `postgres`) | several | yes | you run PostgreSQL already, or want jobs added in the same transaction as your own data |
+
+All of them pass the same conformance tests, so a bot can move from one
+to another without code changes beyond building the store; the data is
+not migrated between them.
+
 ## Several processes
 
 A bot can run as several processes (for redundancy, so that a deploy
@@ -287,6 +305,39 @@ let redis = RedisStore::builder(&url).prefix("my-bot:").connect().await?;
 let store = Store::from_redis(redis, clock.clone());
 ```
 
+With the `postgres` feature the store lives in a PostgreSQL database
+(13 or later) instead:
+
+```toml
+rda = { version = "0.1", features = ["postgres"] }
+```
+
+```rust
+let store = Store::postgres("postgres://bot:password@db.internal/bot").await?;
+```
+
+The store's tables are created in the schema `rda` when it connects,
+and upgraded by later versions of RDA. Add `?sslmode=require` to the URL
+to connect with TLS; the server's certificate is checked with the
+operating system's verifier. For another schema or connection count,
+connect the `PostgresStore` yourself:
+
+```rust
+use rda::postgres::PostgresStore;
+
+let postgres = PostgresStore::builder(&url)
+    .schema("my_bot")
+    .connections(8)
+    .connect()
+    .await?;
+let store = Store::from_postgres(postgres.clone(), clock.clone());
+```
+
+A job can be added in the same transaction as your own writes, so it
+exists exactly when they do: run
+`postgres.enqueue_statement()` on your own connection inside the
+transaction (see the `rda-postgres` documentation for its parameters).
+
 With a shared store:
 
 - [jobs](jobs.md) enqueued by one process run in whichever process has a
@@ -303,7 +354,7 @@ clock, so processes whose clocks disagree still agree on expiry and on
 who holds a lease. The keys of one queue share a hash tag, so it works
 on Redis Cluster too.
 
-Things to know:
+Things to know about Redis:
 
 - **Use the same prefix** in every process of one bot, and a different
   one for each bot or environment that shares the server.
@@ -315,6 +366,26 @@ Things to know:
   matters. After a failover to a replica that missed the last writes, a
   lease can briefly have two holders; the fence of singleton tasks
   protects writes that check it.
+
+Things to know about Postgres:
+
+- **Use the same schema** in every process of one bot, and a different
+  one for each bot or environment that shares the database.
+- **Rights.** The account needs `CREATE` on the database the first time
+  (to create the schema) and on the schema for upgrades. To run with
+  fewer rights, create the tables once with a privileged account and
+  connect with `PostgresStoreBuilder::migrate(false)`.
+- **Housekeeping.** Expired key-value rows stay until they are
+  overwritten or purged; the jobs worker purges them now and then
+  (`Store::purge_expired`), and completed jobs are deleted at once.
+  Workers wait for the next due job (`next_due`); Postgres does not
+  notify them.
+- **IDENTIFY pacing is per process.** Bots that split their shards over
+  several processes on a Postgres store give each process a shared
+  `ClientBuilder::identify_queue`, or pace through Redis.
+- **Failover.** After a failover to a replica that missed the last
+  commits (asynchronous replication), a lease can briefly have two
+  holders, as with Redis.
 
 ### Shard ranges
 
@@ -610,9 +681,9 @@ Plan around these limits:
   restart. Routed components and `#[modal]` handlers keep working because
   their data is in the custom ID; keep anything else that must last in
   your own database.
-- **Several processes need Redis.** Shards can be split across processes
-  with [shard ranges](#shard-ranges), sharing state and identify pacing
-  through a Redis store, and REST rate limits through the
+- **Several processes need Redis or Postgres.** Shards can be split
+  across processes with [shard ranges](#shard-ranges), sharing state
+  through a Redis or Postgres store and identify pacing through Redis, and REST rate limits through the
   [REST proxy](#several-processes-the-rest-proxy). There is no gateway
   proxy or event broker yet: each process connects its own shards and
   handles their events, and the cache of a process holds only the

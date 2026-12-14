@@ -10,6 +10,20 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Postgres store: the new `rda-postgres` crate implements the key-value,
+  lease and queue capabilities of `rda-store` (with dead jobs, paging
+  and queue statistics) on PostgreSQL 13 or later, and passes the same
+  conformance suites as the other backends. `Store::postgres(url)`
+  (feature `postgres` of `rda`) connects and creates the tables in the
+  schema `rda`; `PostgresStore::builder` changes the schema, the number
+  of connections and whether tables are created, and
+  `Store::from_postgres` uses the result. Times are the server's.
+  Workers claim jobs with `FOR UPDATE SKIP LOCKED`, unique job keys are
+  a partial unique index, and `PostgresStore::enqueue_statement` adds a
+  job inside a transaction of your own on any Postgres client.
+  `sslmode=require` URLs connect with TLS (feature `tls`, enabled by
+  `rda`'s `postgres`), checking the certificate with the operating
+  system's verifier.
 - `rda-voice` supports Discord's end-to-end encryption of voice (the DAVE
   protocol, version 1), which Discord requires in voice channels, behind
   the new default feature `dave`. The bot announces DAVE support, joins

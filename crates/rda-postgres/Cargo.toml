@@ -6,15 +6,33 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-keywords = ["discord", "bot", "discord-api"]
-categories = ["api-bindings"]
-# Not published until the crate has real content (no empty placeholder releases).
-publish = false
+readme.workspace = true
+documentation = "https://docs.rs/rda-postgres"
+keywords = ["discord", "bot", "discord-api", "postgres"]
+categories = ["api-bindings", "database"]
+
+[features]
+# `sslmode=require` URLs: TLS through rustls with the aws-lc-rs provider,
+# checking the server's certificate with the operating system's verifier.
+tls = ["dep:tokio-postgres-rustls", "dep:rustls", "dep:rustls-platform-verifier"]
 
 [dependencies]
 rda-base = { workspace = true }
 rda-rt = { workspace = true }
 rda-store = { workspace = true }
+rustls = { workspace = true, optional = true }
+rustls-platform-verifier = { workspace = true, optional = true }
+# Drives each connection as a task of its own.
+tokio = { workspace = true, features = ["rt", "sync"] }
+tokio-postgres = { workspace = true }
+tokio-postgres-rustls = { workspace = true, optional = true }
+
+[dev-dependencies]
+rda-rt = { path = "../rda-rt", features = ["test-util"] }
+tokio = { workspace = true, features = ["rt", "macros", "time", "net"] }
 
 [lints]
 workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
