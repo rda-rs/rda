@@ -77,10 +77,13 @@ impl Memory {
         &self,
         op: impl FnOnce(&mut dyn Txn, Wall) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        let now = self.0.clock.wall();
         // A panic while holding the lock cannot leave a map half-updated in a
         // way that breaks later operations, so poisoning is ignored.
         let mut data = self.0.data.lock().unwrap_or_else(PoisonError::into_inner);
+        // Read the time under the lock, so operations see it in the order
+        // they apply: an operation never acts at a time earlier than one
+        // that was applied before it.
+        let now = self.0.clock.wall();
         op(&mut MemoryTxn(&mut data), now)
     }
 
@@ -271,3 +274,4 @@ impl QueueStore for Memory {
         self.ready(|txn, _| engine::queue::next_due(txn, queue))
     }
 }
+

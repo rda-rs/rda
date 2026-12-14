@@ -1668,6 +1668,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `LocalStore` reads the store time once an operation holds the write
+  lock, not when it is queued. An operation that waited behind others
+  no longer acts at an earlier time than one applied before it (a claim
+  could see a just-renewed job as lapsed, and a TTL could start before
+  its write). `Memory` reads the time under its lock as well.
+
 - A failed attempt to fill a deferred "thinking..." placeholder no
   longer marks it filled: a retry fills it, instead of sending a
   followup next to an empty placeholder, and a failure note can still

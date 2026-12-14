@@ -154,7 +154,6 @@ impl LocalStore {
         F: FnOnce(&mut dyn Txn, Wall) -> Result<T, StoreError> + Send + 'static,
     {
         let inner = Arc::clone(&self.0);
-        let now = inner.clock.wall();
         let (sender, receiver) = oneshot();
         let work = move || {
             let result = (|| {
@@ -162,6 +161,13 @@ impl LocalStore {
                     .db
                     .begin_write()
                     .map_err(|error| backend(error, &inner.path))?;
+                // Read the time only once this transaction holds the write
+                // lock: an operation queued behind others (or behind a slow
+                // fsync) then acts at the time it applies, never at a time
+                // earlier than an operation applied before it. Otherwise a
+                // claim could see a heartbeat's renewal as already lapsed,
+                // or a TTL would start before the write happened.
+                let now = inner.clock.wall();
                 let mut tables = RedbTxn::new(&txn);
                 let result = op(&mut tables, now);
                 let dirty = tables.dirty;
@@ -527,3 +533,4 @@ impl QueueStore for LocalStore {
         self.run(move |txn, _| engine::queue::next_due(txn, &queue))
     }
 }
+
