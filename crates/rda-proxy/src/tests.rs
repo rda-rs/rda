@@ -278,6 +278,57 @@ async fn shared_counts_from_other_processes_brake_this_one() {
 }
 
 #[tokio::test]
+async fn the_shared_count_is_refreshed_without_own_invalid_requests() {
+    let discord = Discord::new(|_, _| Ok((200, Vec::new(), Duration::ZERO)));
+    let proxy = proxy(&discord, 10_000).with_shared_counters(Arc::new(Shared(Mutex::new(9_500))));
+    let clock = RealClock::new();
+    // Stops after the first read; the next would come five seconds later.
+    proxy
+        .refresh_shared(clock.sleep(Duration::from_millis(200)))
+        .await;
+    let braked = send(&proxy, request("GET", "/api/v10/guilds/1")).await;
+    assert_eq!(refusal(&braked), Some("brake"));
+    assert!(discord.seen().is_empty(), "nothing reached Discord");
+}
+
+/// Two proxies behind one address share their count through a real Redis
+/// server; runs only when `RDA_TEST_REDIS_URL` is set.
+#[tokio::test]
+async fn proxies_share_the_count_through_redis() {
+    use rda_redis::{RedisSharedCounters, RedisStore};
+
+    let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        return;
+    };
+    // Unique per run; the counter expires ten minutes after its last write.
+    let prefix = format!(
+        "rda-test:proxy:{}:{}:",
+        std::process::id(),
+        RealClock::new().wall().as_unix_millis()
+    );
+    let counter = || async {
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        Arc::new(RedisSharedCounters::new(store, "egress"))
+    };
+    let failing = Discord::new(|_, _| Ok((403, Vec::new(), Duration::ZERO)));
+    let one = proxy(&failing, 10).with_shared_counters(counter().await);
+    for _ in 0..10 {
+        let _ = send(&one, request("GET", "/api/v10/guilds/1")).await;
+    }
+    let healthy = Discord::new(|_, _| Ok((200, Vec::new(), Duration::ZERO)));
+    let two = proxy(&healthy, 10).with_shared_counters(counter().await);
+    two.refresh_shared(RealClock::new().sleep(Duration::from_millis(500)))
+        .await;
+    let braked = send(&two, request("GET", "/api/v10/guilds/1")).await;
+    assert_eq!(refusal(&braked), Some("brake"));
+    assert!(healthy.seen().is_empty());
+}
+
+#[tokio::test]
 async fn upstream_failures_are_marked_and_never_retried() {
     let discord = Discord::new(|_, index| {
         Err(if index == 0 {

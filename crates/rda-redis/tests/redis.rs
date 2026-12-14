@@ -208,3 +208,81 @@ async fn identify_permits_are_paced_per_bucket() {
     );
     cleanup(&url, &prefix).await;
 }
+
+#[cfg(feature = "ratelimit")]
+#[tokio::test]
+async fn shared_counters_add_up_over_a_sliding_window() {
+    use rda_http::ratelimit::SharedCounters;
+    use rda_redis::RedisSharedCounters;
+
+    let Some(url) = url() else { return };
+    let prefix = prefix("counters");
+    let clock = Arc::new(Frozen {
+        inner: TestClock::new(Wall::from_unix_millis(0)),
+        // At the start of a ten-second slot.
+        wall: AtomicI64::new(1_700_000_000_000),
+    });
+    let connect = || {
+        RedisStore::builder(&url)
+            .prefix(&prefix)
+            .clock(clock.clone())
+            .connect()
+    };
+    // Two processes behind one address, one behind another.
+    let one = RedisSharedCounters::new(connect().await.unwrap(), "egress-a");
+    let two = RedisSharedCounters::new(connect().await.unwrap(), "egress-a");
+    let other = RedisSharedCounters::new(connect().await.unwrap(), "egress-b");
+    assert_eq!(one.add_invalid(0).await.unwrap(), 0, "an empty window");
+    assert_eq!(one.add_invalid(3).await.unwrap(), 3);
+    clock.advance(Duration::from_secs(300));
+    assert_eq!(two.add_invalid(2).await.unwrap(), 5, "both processes count");
+    assert_eq!(one.add_invalid(0).await.unwrap(), 5, "zero only reads");
+    assert_eq!(other.add_invalid(1).await.unwrap(), 1, "names are separate");
+    clock.advance(Duration::from_secs(289));
+    assert_eq!(one.add_invalid(0).await.unwrap(), 5, "589 s: still counted");
+    clock.advance(Duration::from_secs(11));
+    assert_eq!(
+        one.add_invalid(0).await.unwrap(),
+        2,
+        "600 s: the first left"
+    );
+    clock.advance(Duration::from_secs(300));
+    assert_eq!(two.add_invalid(0).await.unwrap(), 0);
+    cleanup(&url, &prefix).await;
+}
+
+#[cfg(feature = "ratelimit")]
+#[tokio::test]
+async fn shared_counter_errors_do_not_show_the_password() {
+    use rda_http::ratelimit::SharedCounters;
+    use rda_redis::RedisSharedCounters;
+
+    let Some(url) = url() else { return };
+    let prefix = prefix("counter-errors");
+    let store = RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+    // A counter that cannot be read as numbers: the script fails.
+    let counters = RedisSharedCounters::new(store, "broken");
+    let client = redis::Client::open(url.as_str()).unwrap();
+    let mut connection = client.get_multiplexed_async_connection().await.unwrap();
+    let _: () = redis::cmd("SET")
+        .arg(counters.key())
+        .arg("not a hash")
+        .query_async(&mut connection)
+        .await
+        .unwrap();
+    let error = counters.add_invalid(1).await.unwrap_err().to_string();
+    assert!(error.contains("local count"), "{error}");
+    assert!(!error.contains(&url), "{error}");
+    cleanup(&url, &prefix).await;
+
+    // An unreachable server with a password in its URL.
+    let error = RedisStore::connect("redis://user:hunter2@127.0.0.1:1/0")
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(!error.contains("hunter2"), "{error}");
+}

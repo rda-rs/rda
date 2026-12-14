@@ -9,7 +9,8 @@
 //! same [prefix](RedisStoreBuilder::prefix)) shares guild settings,
 //! singleton leases, durable jobs and cluster task occurrences.
 //! [`RedisIdentifyQueue`] paces IDENTIFY for shards spread over several
-//! processes.
+//! processes, and `RedisSharedCounters` (feature `ratelimit`) adds up the
+//! invalid requests of processes that send from one IP address.
 //!
 //! ```no_run
 //! # async fn demo() -> Result<(), rda_store::StoreError> {
@@ -52,8 +53,12 @@ mod identify;
 mod kv;
 mod lease;
 mod queue;
+#[cfg(feature = "ratelimit")]
+mod ratelimit;
 
 pub use identify::RedisIdentifyQueue;
+#[cfg(feature = "ratelimit")]
+pub use ratelimit::RedisSharedCounters;
 
 use std::fmt;
 use std::sync::Arc;
@@ -68,8 +73,6 @@ use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 // from the start; these lines go away as real code uses the crates.
 #[cfg(feature = "broker")]
 use rda_gateway as _;
-#[cfg(feature = "ratelimit")]
-use rda_http as _;
 use rda_rt as _;
 
 /// How long after their logical expiry Redis drops expired records.

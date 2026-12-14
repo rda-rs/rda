@@ -21,7 +21,7 @@ rda-cache = { workspace = true }
 rda-gateway = { workspace = true }
 rda-http = { workspace = true }
 rda-model = { workspace = true }
-rda-redis = { workspace = true }
+rda-redis = { workspace = true, features = ["ratelimit"] }
 rda-rt = { workspace = true, features = ["crypto"] }
 rda-store = { workspace = true }
 bytes = { workspace = true }
