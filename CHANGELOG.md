@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `#[component(defer = update | reply | off)]` (and on `#[modal]`):
+  choose how a slow click is deferred; `Defer::Reply` defers with a new
+  message even for components. `Component::settings` carries it.
+
 - Duration helpers `days(n)` and `ms(n)` (next to `millis`, `secs`,
   `mins`, `hours`), also in the prelude.
 

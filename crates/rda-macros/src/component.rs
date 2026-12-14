@@ -103,15 +103,25 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
     let mut errors = Errors::default();
     let mut template: Option<LitStr> = None;
     let mut unbounded = false;
+    let mut defer: Option<syn::Ident> = None;
     let mut krate: Path = syn::parse_quote!(::rda);
     let parser = syn::meta::parser(|meta| {
         if meta.path.is_ident("unbounded") {
             unbounded = true;
         } else if meta.path.is_ident("crate") {
             krate = meta.value()?.parse()?;
+        } else if meta.path.is_ident("defer") {
+            let mode: syn::Ident = meta.value()?.parse()?;
+            if !["update", "reply", "off"].contains(&mode.to_string().as_str()) {
+                return Err(syn::Error::new(
+                    mode.span(),
+                    "expected `defer = update`, `defer = reply` or `defer = off`",
+                ));
+            }
+            defer = Some(mode);
         } else {
             return Err(meta.error(format!(
-                "unknown `#[{what}]` key; expected unbounded or crate"
+                "unknown `#[{what}]` key; expected unbounded, defer or crate"
             )));
         }
         Ok(())
@@ -249,6 +259,19 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
     let ident = function.sig.ident.clone();
     let literals = &template.literals;
     let prefix = &template.literals[0];
+    let settings_fn = defer.as_ref().map(|mode| {
+        let variant = match mode.to_string().as_str() {
+            "reply" => quote!(Reply),
+            "off" => quote!(Off),
+            // On a component, `Auto` acknowledges the click (`defer_update`).
+            _ => quote!(Auto),
+        };
+        quote! {
+            fn settings(&self) -> #private::ResponseSettings {
+                #private::ResponseSettings::new().defer(#private::Defer::#variant)
+            }
+        }
+    });
     // id(): the placeholders in template order.
     let id_params = slots.iter().map(|(_, ident, ty)| quote!(#ident: #ty));
     let id_body = template
@@ -332,6 +355,8 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
             fn prefix(&self) -> &'static str {
                 #prefix
             }
+
+            #settings_fn
 
             fn call(
                 &self,

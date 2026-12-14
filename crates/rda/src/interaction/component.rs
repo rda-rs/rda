@@ -169,6 +169,13 @@ pub trait Component: Send + Sync + 'static {
 
     /// Handles one click (or select).
     fn call(&self, interaction: Interaction) -> BoxFuture<'static, Result>;
+
+    /// How its interactions are answered by default (the `defer` key of
+    /// `#[component]` and `#[modal]`); unset fields fall back to the
+    /// worker settings.
+    fn settings(&self) -> super::command::ResponseSettings {
+        super::command::ResponseSettings::new()
+    }
 }
 
 /// The placeholder texts of `custom_id` for a template split into its

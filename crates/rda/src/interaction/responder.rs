@@ -700,6 +700,12 @@ impl Responder {
     ///
     /// As for [`reply`](Self::reply).
     pub async fn auto_defer(&self, ephemeral: bool) -> Result<bool, ResponseError> {
+        self.auto_defer_as(ephemeral, false).await
+    }
+
+    /// [`auto_defer`](Self::auto_defer), with a new message instead of a
+    /// silent acknowledgement on a component when `reply` is set.
+    async fn auto_defer_as(&self, ephemeral: bool, reply: bool) -> Result<bool, ResponseError> {
         if self.inner.target.kind == InteractionKind::Autocomplete {
             return Ok(false);
         }
@@ -707,7 +713,7 @@ impl Responder {
         if !state.is_pending() {
             return Ok(false);
         }
-        if self.inner.target.source_message.is_some() {
+        if self.inner.target.source_message.is_some() && !reply {
             drop(state);
             self.defer_update().await?;
         } else {
@@ -721,6 +727,17 @@ impl Responder {
     /// interaction that was already old when it arrived (see
     /// [`auto_defer_after`]).
     pub fn arm_auto_defer(&self, ephemeral: bool) {
+        self.arm(ephemeral, false);
+    }
+
+    /// [`arm_auto_defer`](Self::arm_auto_defer), deferring with a new
+    /// "thinking…" message even for a component click
+    /// ([`Defer::Reply`](super::command::Defer::Reply)).
+    pub fn arm_auto_defer_reply(&self, ephemeral: bool) {
+        self.arm(ephemeral, true);
+    }
+
+    fn arm(&self, ephemeral: bool, reply: bool) {
         let responder = self.clone();
         let target = &self.inner.target;
         let deadline = target
@@ -731,7 +748,7 @@ impl Responder {
             let sleep = responder.inner.clock.sleep_until(deadline);
             if cancel.run_until_cancelled(sleep).await.is_some() {
                 // A failure here shows up again on the handler's next call.
-                match responder.auto_defer(ephemeral).await {
+                match responder.auto_defer_as(ephemeral, reply).await {
                     Ok(true) => tracing::debug!(
                         interaction = responder.inner.target.id.get(),
                         "deferred the interaction: the handler had not answered in time"

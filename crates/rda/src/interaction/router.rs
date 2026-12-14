@@ -420,20 +420,24 @@ impl Router {
     /// Registers a routed `component` (from `#[rda::component]`): clicks
     /// whose custom ID starts with its template's static prefix reach it.
     /// When several prefixes match, the longest wins.
-    pub fn register_component(self, component: impl Component) -> Self {
+    pub fn register_component(mut self, component: impl Component) -> Self {
         let prefix = component.prefix();
-        self.component(prefix, move |interaction: Interaction| {
-            component.call(interaction)
-        })
+        let settings = component.settings();
+        let mut route = self.route(move |interaction: Interaction| component.call(interaction));
+        route.settings = Some(Box::new(move |_: &Interaction| settings));
+        self.components.push((prefix.into(), Arc::new(route)));
+        self
     }
 
     /// Registers a routed modal handler (from `#[rda::modal]`): submissions
     /// whose custom ID starts with its template's static prefix reach it.
-    pub fn register_modal(self, handler: impl Component) -> Self {
+    pub fn register_modal(mut self, handler: impl Component) -> Self {
         let prefix = handler.prefix();
-        self.modal(prefix, move |interaction: Interaction| {
-            handler.call(interaction)
-        })
+        let settings = handler.settings();
+        let mut route = self.route(move |interaction: Interaction| handler.call(interaction));
+        route.settings = Some(Box::new(move |_: &Interaction| settings));
+        self.modals.push((prefix.into(), Arc::new(route)));
+        self
     }
 
     /// Replaces every command definition with `change(definition)`; the

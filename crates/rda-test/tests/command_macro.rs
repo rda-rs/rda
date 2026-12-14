@@ -1081,3 +1081,42 @@ async fn integer_and_number_choices() {
             .contains("Something went wrong")
     );
 }
+
+/// Builds a report after a click; slow, and answered with a new message.
+#[rda::component("report:{week}", defer = reply)]
+async fn weekly_report(ctx: rda::interaction::ctx::Ctx, week: u32) -> rda::Result {
+    let clock = std::sync::Arc::clone(ctx.http().clock());
+    clock.sleep(std::time::Duration::from_secs(3)).await;
+    ctx.reply(format!("Report for week {week}")).await?;
+    Ok(())
+}
+
+/// Refreshes slowly, changing the clicked message.
+#[rda::component("refresh-slow")]
+async fn slow_refresh(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    let clock = std::sync::Arc::clone(ctx.http().clock());
+    clock.sleep(std::time::Duration::from_secs(3)).await;
+    let _ = ctx;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn defer_reply_opens_a_new_message_for_a_slow_click() {
+    let bot = TestBot::new(|router| {
+        router
+            .register_component(weekly_report)
+            .register_component(slow_refresh)
+    });
+    let out = bot.click("report:7", 77).send().await;
+    assert_eq!(
+        out.responses()[0].callback_type(),
+        Some(5),
+        "deferred with a message"
+    );
+    let out = bot.click("refresh-slow", 77).send().await;
+    assert_eq!(
+        out.responses()[0].callback_type(),
+        Some(6),
+        "the default acknowledges"
+    );
+}

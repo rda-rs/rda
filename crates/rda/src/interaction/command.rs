@@ -66,6 +66,11 @@ pub enum Defer {
     /// Deferred after 2.5 seconds with a placeholder only the user sees;
     /// the answer that replaces it is then ephemeral too.
     Ephemeral,
+    /// Deferred after 2.5 seconds with a new "thinking…" message, also
+    /// for a component click (where [`Auto`](Self::Auto) acknowledges the
+    /// click and leaves its message as it is). For a click whose answer is
+    /// a new message rather than a change of the clicked one.
+    Reply,
 }
 
 /// How a command's interactions are answered by default: set with the

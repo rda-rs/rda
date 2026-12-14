@@ -335,9 +335,16 @@ pub use rda_macros::modal;
 /// are separated by fixed text. The first parameter is the context
 /// ([`ComponentCtx`](crate::interaction::component::ComponentCtx), `Ctx` or
 /// `Interaction`); the other parameters are extractors. Keys after the
-/// template: `unbounded` (allows a last `String` placeholder) and
-/// `crate = path`. A template whose longest ID exceeds 100 characters does
-/// not compile.
+/// template: `unbounded` (allows a last `String` placeholder),
+/// `defer = update | reply | off` and `crate = path`. A template whose
+/// longest ID exceeds 100 characters does not compile.
+///
+/// `defer` chooses what happens to a click not answered within 2.5
+/// seconds: `update` (the default) acknowledges it and leaves the clicked
+/// message as it is until the handler changes it; `reply` shows a new
+/// "thinking…" message that the handler's reply fills; `off` does nothing,
+/// for a handler that opens a modal late or answers in time itself.
+/// `#[modal]` takes the same key.
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use rda_macros::component;
 

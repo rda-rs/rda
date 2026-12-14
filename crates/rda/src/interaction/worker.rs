@@ -472,6 +472,7 @@ impl InteractionWorker {
             // counts against the deadline too.
             Some(Defer::Auto) => interaction.responder.arm_auto_defer(ephemeral),
             Some(Defer::Ephemeral) => interaction.responder.arm_auto_defer(true),
+            Some(Defer::Reply) => interaction.responder.arm_auto_defer_reply(ephemeral),
             _ => {}
         }
         // Waiters first: a handler waiting for this click must get it even
