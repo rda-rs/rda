@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `HttpBuilder::rest_proxy` sends a client's requests through a REST
+  proxy (`rda-proxy rest`) with `RestProxy` and an optional
+  `ProxySecret` (sent as `Proxy-Authorization: Bearer`). Proxied requests
+  skip the client's own rate limiter and carry their priority in
+  `X-Rda-Priority`; interaction responses and requests with webhook or
+  OAuth2 tokens still go straight to Discord.
+  Answers the proxy makes itself (marked `X-Rda-Proxy`) become
+  `HttpError::Proxy`, `RateLimited` or `InvalidRequestBrake`, or are
+  retried like network errors when the proxy could not reach Discord; a
+  proxy `407` never starts the bot token check. `Priority::as_str` and
+  `Priority::parse` name priorities for the header.
 - `rda_http::ratelimit::InvalidRequests` (the sliding ten-minute window
   behind the invalid request brakes) and `BrakeLevel::for_count` are
   public, and the new `SharedCounters` trait lets processes that send

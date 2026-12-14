@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 
+use crate::proxy::ProxyRefusal;
 use crate::transport::TransportError;
 
 /// The error body Discord sends with most 4xx responses.
@@ -132,6 +133,23 @@ pub enum HttpError {
         /// The route, as `METHOD /template`.
         route: String,
     },
+    /// The REST proxy the client sends through refused the request itself
+    /// (it never reached Discord). Says nothing about the bot token: the
+    /// token check a `401` from Discord starts does not run.
+    ///
+    /// [`ProxyRefusal::Auth`] means the client's proxy secret or bot token
+    /// is not configured on the proxy; [`ProxyRefusal::Route`] that the
+    /// path is not a Discord API route the proxy knows;
+    /// [`ProxyRefusal::Unavailable`] that the proxy cannot take requests
+    /// now (it is shutting down, or is a standby).
+    Proxy {
+        /// The route, as `METHOD /template`.
+        route: String,
+        /// Why the proxy refused.
+        refusal: ProxyRefusal,
+        /// The HTTP status the proxy answered with.
+        status: u16,
+    },
     /// Discord answered with an error status.
     Status {
         /// The route, as `METHOD /template`.
@@ -209,6 +227,33 @@ impl fmt::Display for HttpError {
                 f,
                 "{route}: Discord rejected the access token (expired or revoked); refresh it \
                  or have the user authorize again"
+            ),
+            Self::Proxy {
+                route,
+                refusal: ProxyRefusal::Auth,
+                ..
+            } => write!(
+                f,
+                "{route}: the REST proxy refused the request: the proxy secret is missing or \
+                 wrong, or the proxy does not forward for this bot token; check both settings"
+            ),
+            Self::Proxy {
+                route,
+                refusal: ProxyRefusal::Route,
+                ..
+            } => write!(
+                f,
+                "{route}: the REST proxy does not know this API route; update the proxy to the \
+                 bot's RDA version"
+            ),
+            Self::Proxy {
+                route,
+                refusal,
+                status,
+            } => write!(
+                f,
+                "{route}: the REST proxy could not take the request (HTTP {status}, {refusal}); \
+                 check that it is running and healthy"
             ),
             Self::Status {
                 route,

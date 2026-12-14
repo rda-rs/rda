@@ -8,7 +8,9 @@ use std::task::Poll;
 use std::time::Duration;
 
 use bytes::Bytes;
-use http::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, USER_AGENT};
+use http::header::{
+    AUTHORIZATION, CONTENT_TYPE, HeaderValue, PROXY_AUTHORIZATION, RETRY_AFTER, USER_AGENT,
+};
 use rda_base::rt::{Runtime, TaskHandle};
 use rda_base::time::Clock;
 use rda_model::json::{FromJson, JsonError};
@@ -17,6 +19,9 @@ use tracing::Instrument;
 
 use crate::coalesce::{FlightKey, Flights};
 use crate::error::{DiscordError, HttpError};
+use crate::proxy::{
+    INVALID_REQUESTS_HEADER, PRIORITY_HEADER, PROXY_HEADER, ProxyRefusal, RestProxy,
+};
 use crate::ratelimit::{
     AcquireError, BrakeLevel, DEFAULT_GLOBAL_PER_SECOND, INVALID_REQUEST_LIMIT, InvalidRequests,
     RateLimitHeaders, RateLimiter, TooManyKind, classify_429,
@@ -116,6 +121,30 @@ impl Priority {
             Self::Realtime => Duration::from_secs(10),
             Self::Background | Self::Bulk => Duration::from_secs(60),
         }
+    }
+
+    /// The priority's name in the REST proxy's priority header
+    /// ([`PRIORITY_HEADER`]): `interaction`,
+    /// `realtime`, `background` or `bulk`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Interaction => "interaction",
+            Self::Realtime => "realtime",
+            Self::Background => "background",
+            Self::Bulk => "bulk",
+        }
+    }
+
+    /// Reads a priority name as written by [`as_str`](Self::as_str);
+    /// `None` for an unknown one.
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name.trim() {
+            "interaction" => Self::Interaction,
+            "realtime" => Self::Realtime,
+            "background" => Self::Background,
+            "bulk" => Self::Bulk,
+            _ => return None,
+        })
     }
 
     /// The default priority of a request on `route`.
@@ -274,9 +303,40 @@ pub struct HttpBuilder {
     invalid_request_limit: u32,
     coalesce_gets: bool,
     strict_accessibility: bool,
+    rest_proxy: Option<RestProxy>,
 }
 
 impl HttpBuilder {
+    /// Sends requests through a REST proxy (`rda-proxy rest`), which owns
+    /// the rate limits of every process using the bot token.
+    ///
+    /// Every request sent with the bot token goes to the proxy and is not
+    /// rate limited by this client. Interaction callbacks and follow-ups go
+    /// straight to the [base URL](Self::base_url) (Discord), so replies
+    /// keep working while the proxy is down; so do requests that carry
+    /// other credentials (webhook tokens, OAuth2 bearer tokens), which do
+    /// not count against the bot's limits and which the proxy does not
+    /// forward. Errors the proxy
+    /// makes itself are [`HttpError::Proxy`],
+    /// [`HttpError::RateLimited`] or [`HttpError::InvalidRequestBrake`];
+    /// when the proxy cannot reach Discord the request fails or is retried
+    /// like after a network error. See [`crate::proxy`].
+    ///
+    /// ```no_run
+    /// # fn run(token: rda_model::secret::Token) -> Result<(), Box<dyn std::error::Error>> {
+    /// use rda_http::client::Http;
+    /// use rda_http::proxy::{ProxySecret, RestProxy};
+    ///
+    /// let secret = ProxySecret::new(std::fs::read_to_string("/run/secrets/rda-proxy")?)?;
+    /// let builder = Http::builder(token)
+    ///     .rest_proxy(RestProxy::new("http://rest-proxy:8080/api/v10").secret(secret));
+    /// # let _ = builder; Ok(()) }
+    /// ```
+    pub fn rest_proxy(mut self, proxy: RestProxy) -> Self {
+        self.rest_proxy = Some(proxy);
+        self
+    }
+
     /// Refuses messages with accessibility problems instead of warning
     /// about them. Off by default.
     ///
@@ -381,9 +441,35 @@ impl HttpBuilder {
             }
             None => None,
         };
+        let proxy = match self.rest_proxy {
+            Some(proxy) => {
+                if proxy.is_plaintext_remote() {
+                    tracing::warn!(
+                        "the REST proxy is reached over plain http on a non-loopback address; \
+                         the bot token crosses that network unencrypted"
+                    );
+                }
+                let authorization = match proxy.proxy_secret() {
+                    Some(secret) => {
+                        let mut value =
+                            HeaderValue::from_str(&format!("Bearer {}", secret.expose_secret()))
+                                .map_err(invalid)?;
+                        value.set_sensitive(true);
+                        Some(value)
+                    }
+                    None => None,
+                };
+                Some(ProxyTarget {
+                    url: proxy.url().to_owned(),
+                    authorization,
+                })
+            }
+            None => None,
+        };
         let (limiter, task) =
             RateLimiter::spawn(runtime, Arc::clone(&clock), self.global_per_second);
         let inner = Inner {
+            proxy,
             base_url: self.base_url,
             authorization,
             user_agent,
@@ -417,7 +503,25 @@ fn default_transport() -> Result<Arc<dyn Transport>, TransportError> {
     ))
 }
 
+/// The REST proxy a client sends through.
+struct ProxyTarget {
+    url: String,
+    /// `Proxy-Authorization`, marked sensitive.
+    authorization: Option<HeaderValue>,
+}
+
+/// What a proxy's own answer means for the request.
+enum ProxyOutcome {
+    /// Fail with this error.
+    Fail(HttpError),
+    /// The proxy could not exchange the request with Discord: handle it
+    /// like a transport failure of this kind.
+    Upstream(TransportErrorKind),
+}
+
 struct Inner {
+    /// The REST proxy, if the client uses one.
+    proxy: Option<ProxyTarget>,
     base_url: String,
     /// The bot authorization header; `None` for a tokenless client.
     authorization: Option<HeaderValue>,
@@ -521,6 +625,7 @@ impl Http {
             invalid_request_limit: INVALID_REQUEST_LIMIT,
             coalesce_gets: true,
             strict_accessibility: false,
+            rest_proxy: None,
         }
     }
 
@@ -656,19 +761,36 @@ impl Http {
         loop {
             attempt += 1;
             inner.admit(route, priority).await?;
-            let permit = inner
-                .limiter
-                .acquire(route, priority, max_wait)
-                .await
-                .map_err(|error| match error {
-                    AcquireError::RateLimited { retry_after } => HttpError::RateLimited {
-                        route: route.to_string(),
-                        retry_after,
-                    },
-                    _ => HttpError::RateLimiterUnavailable,
-                })?;
-            let request = inner.build(route, query, body.as_ref(), &headers)?;
-            let response = match inner.transport.send(request).await {
+            // Behind a proxy, the proxy rate limits the request.
+            let permit = if inner.proxied(route) {
+                None
+            } else {
+                let permit = inner
+                    .limiter
+                    .acquire(route, priority, max_wait)
+                    .await
+                    .map_err(|error| match error {
+                        AcquireError::RateLimited { retry_after } => HttpError::RateLimited {
+                            route: route.to_string(),
+                            retry_after,
+                        },
+                        _ => HttpError::RateLimiterUnavailable,
+                    })?;
+                Some(permit)
+            };
+            let request = inner.build(route, query, body.as_ref(), &headers, priority)?;
+            let sent = match inner.transport.send(request).await {
+                Ok(response) if inner.proxied(route) => match proxy_outcome(route, &response) {
+                    None => Ok(response),
+                    Some(ProxyOutcome::Fail(error)) => return Err(error),
+                    Some(ProxyOutcome::Upstream(kind)) => Err(TransportError::new(
+                        kind,
+                        Some("the REST proxy could not exchange the request with Discord".into()),
+                    )),
+                },
+                other => other,
+            };
+            let response = match sent {
                 Ok(response) => response,
                 Err(source) => {
                     drop(permit);
@@ -697,7 +819,9 @@ impl Http {
                 if too_many.is_invalid_request() {
                     inner.record_invalid();
                 }
-                permit.complete(headers, Some(too_many));
+                if let Some(permit) = permit {
+                    permit.complete(headers, Some(too_many));
+                }
                 match too_many.kind {
                     // A shared limit is not the bot's fault and is expected.
                     TooManyKind::Shared => tracing::debug!(
@@ -728,7 +852,9 @@ impl Http {
                     retry_after: too_many.retry_after,
                 });
             }
-            permit.complete(headers, None);
+            if let Some(permit) = permit {
+                permit.complete(headers, None);
+            }
             if status == 401 || status == 403 {
                 inner.record_invalid();
             }
@@ -880,7 +1006,15 @@ impl Inner {
             .acquire(route, Priority::Interaction, VERIFY_HOLD)
             .await
             .ok()?;
-        let request = self.build(route, "", None, &ExtraHeaders::default()).ok()?;
+        let request = self
+            .build(
+                route,
+                "",
+                None,
+                &ExtraHeaders::default(),
+                Priority::Interaction,
+            )
+            .ok()?;
         let response = self.transport.send(request).await.ok()?;
         let lookup = |name: &str| {
             response
@@ -896,18 +1030,33 @@ impl Inner {
         Some(status)
     }
 
+    /// Whether `route` goes through the REST proxy: requests sent with
+    /// the bot token, when there is one.
+    fn proxied(&self, route: &Route) -> bool {
+        self.proxy.is_some() && route.kind() == RouteKind::Standard
+    }
+
     fn build(
         &self,
         route: &Route,
         query: &str,
         body: Option<&Body>,
         headers: &ExtraHeaders,
+        priority: Priority,
     ) -> Result<http::Request<Bytes>, HttpError> {
-        let url = format!("{}{}{query}", self.base_url, route.path());
+        let proxy = self.proxy.as_ref().filter(|_| self.proxied(route));
+        let base = proxy.map_or(self.base_url.as_str(), |proxy| proxy.url.as_str());
+        let url = format!("{base}{}{query}", route.path());
         let mut request = http::Request::builder()
             .method(route.method().as_str())
             .uri(url)
             .header(USER_AGENT, self.user_agent.clone());
+        if let Some(proxy) = proxy {
+            if let Some(authorization) = &proxy.authorization {
+                request = request.header(PROXY_AUTHORIZATION, authorization.clone());
+            }
+            request = request.header(PRIORITY_HEADER, priority.as_str());
+        }
         // Credentials sent with the request (a bearer token, client
         // credentials) replace the bot token; otherwise only bot routes
         // carry the bot's authorization.
@@ -946,6 +1095,48 @@ impl Inner {
             .sleep(Duration::from_millis(fastrand::u64(..=millis)))
             .await;
     }
+}
+
+/// Reads an answer the REST proxy made itself (marked with
+/// [`PROXY_HEADER`]); `None` for a response forwarded from Discord.
+fn proxy_outcome(route: &Route, response: &http::Response<Bytes>) -> Option<ProxyOutcome> {
+    let header = |name| {
+        response
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+    };
+    let refusal = header(PROXY_HEADER)?;
+    let status = response.status().as_u16();
+    let route = route.to_string();
+    Some(match ProxyRefusal::parse(refusal) {
+        Some(ProxyRefusal::RateLimited) => ProxyOutcome::Fail(HttpError::RateLimited {
+            route,
+            retry_after: header(RETRY_AFTER.as_str())
+                .and_then(crate::ratelimit::seconds)
+                .unwrap_or(Duration::from_secs(1)),
+        }),
+        Some(ProxyRefusal::Brake) => ProxyOutcome::Fail(HttpError::InvalidRequestBrake {
+            count: header(INVALID_REQUESTS_HEADER)
+                .and_then(|count| count.trim().parse().ok())
+                .unwrap_or(0),
+        }),
+        Some(ProxyRefusal::Upstream) if status == 502 => {
+            ProxyOutcome::Upstream(TransportErrorKind::Connect)
+        }
+        Some(ProxyRefusal::Upstream) => ProxyOutcome::Upstream(TransportErrorKind::Timeout),
+        Some(refusal) => ProxyOutcome::Fail(HttpError::Proxy {
+            route,
+            refusal,
+            status,
+        }),
+        // A newer proxy's refusal this client does not know.
+        None => ProxyOutcome::Fail(HttpError::Proxy {
+            route,
+            refusal: ProxyRefusal::Unavailable,
+            status,
+        }),
+    })
 }
 
 impl fmt::Debug for Http {
