@@ -266,3 +266,40 @@ fn ranges_come_from_the_process_ordinal() {
     );
     assert!(!ShardRange::new(8, 24, 64).unwrap().is_aligned(16));
 }
+
+#[test]
+fn a_range_off_the_large_bot_shard_multiple_is_refused() {
+    let error = builder()
+        .shard_multiple(16)
+        .shards(ShardRange::new(0, 8, 120).unwrap())
+        .build()
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("not a multiple of 16"),
+        "{error}"
+    );
+    assert!(
+        error.to_string().contains("128"),
+        "suggests a total: {error}"
+    );
+    assert!(builder().shard_multiple(0).build().is_err());
+    assert!(
+        builder()
+            .shard_multiple(16)
+            .shards(ShardRange::new(0, 16, 128).unwrap())
+            .build()
+            .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn a_recommended_count_off_the_shard_multiple_is_refused() {
+    // Discord recommends 4 shards, but the bot declared 3 as its number.
+    let process = start(builder().shard_multiple(3).build().unwrap(), 4, 1).await;
+    let error = timeout(LIMIT, process.task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert!(error.to_string().contains("4010"), "{error}");
+}

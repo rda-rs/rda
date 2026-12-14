@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ClientBuilder::shard_multiple(n)` for bots on large bot sharding:
+  `build()` refuses a shard range whose total is not a multiple of the
+  shard number Discord assigned, and the client refuses to start when
+  Discord's recommended count is not one either, instead of every shard
+  failing with close code 4010.
 - Leader-only command sync: `ClientBuilder::command_sync(CommandSyncPolicy::leader(store.lease("command-sync")))`
   lets only the process that holds the lease sync the commands at start;
   the others skip the sync with a log line and take the command IDs the
