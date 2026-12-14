@@ -833,11 +833,6 @@ impl Responder {
 
     /// The application and token for a request after the initial response,
     /// failing once the token is too old.
-    /// The current time on the responder's clock.
-    pub(crate) fn now(&self) -> rda_base::time::Mono {
-        self.inner.clock.mono()
-    }
-
     fn credentials(&self) -> Result<(ApplicationId, &str), ResponseError> {
         let target = &self.inner.target;
         let age = self

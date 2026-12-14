@@ -328,7 +328,10 @@ fn criteria(criteria: &Mutex<Criteria>) -> std::sync::MutexGuard<'_, Criteria> {
 /// Registers a wait for clicks on `source`, at once, counted against the
 /// invoking user's cap.
 fn register(ctx: &Ctx, source: ComponentSource) -> Result<Pending> {
-    let interaction = ctx.interaction();
+    // A prefix command has no interaction to answer a click with.
+    let Some(interaction) = ctx.origin().interaction() else {
+        return Err(Error::needs_interaction());
+    };
     let waiters = interaction.waiters.as_ref().ok_or_else(|| {
         Error::internal(
             "waiting for a component needs the gateway client's collectors; handle the click \

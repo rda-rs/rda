@@ -109,6 +109,13 @@ pub enum ErrorKind {
         /// The SKU that is required.
         sku: rda_model::id::SkuId,
     },
+    /// Something only an interaction can do was asked of a prefix command
+    /// (a message): opening a modal, a View, waiting for a component, an
+    /// ephemeral answer under
+    /// [`EphemeralFallback::Error`](crate::interaction::prefix::EphemeralFallback::Error),
+    /// or a check that needs interaction data (`requires_sku`, `nsfw`). A
+    /// user error asking to use the slash command instead.
+    NeedsInteraction,
 }
 
 /// A handler error. See the [module docs](self).
@@ -316,6 +323,17 @@ impl Error {
         .with_text(crate::messages::PREMIUM_REQUIRED, Vec::new())
     }
 
+    /// The user error for something only an interaction can do, asked of
+    /// a prefix command (see [`ErrorKind::NeedsInteraction`]).
+    pub fn needs_interaction() -> Self {
+        Self::new(
+            ErrorKind::NeedsInteraction,
+            Some("This only works with the slash command.".to_owned()),
+            None,
+        )
+        .with_text(crate::messages::NEEDS_INTERACTION, Vec::new())
+    }
+
     /// An internal error described by `message` (for the log only).
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::Internal, Some(message.into()), None)
@@ -367,7 +385,10 @@ impl Error {
     /// [`Error::missing_bot_permissions`] errors.
     pub fn is_user(&self) -> bool {
         match self.inner.kind {
-            ErrorKind::User | ErrorKind::Cooldown { .. } | ErrorKind::MissingSku { .. } => true,
+            ErrorKind::User
+            | ErrorKind::Cooldown { .. }
+            | ErrorKind::MissingSku { .. }
+            | ErrorKind::NeedsInteraction => true,
             // A preflight denial carries its message; Discord's 50013
             // arrives as a source with no message and stays internal.
             ErrorKind::MissingPermissions { .. } => {

@@ -76,8 +76,9 @@ pub mod prelude {
     };
     pub use crate::interaction::autocomplete::AutocompleteCtx;
     pub use crate::interaction::component::ComponentCtx;
-    pub use crate::interaction::ctx::{Ctx, State, Target};
+    pub use crate::interaction::ctx::{Ctx, Origin, State, Target};
     pub use crate::interaction::modal::{Modal, ModalCtx};
+    pub use crate::interaction::prefix::{EphemeralFallback, PrefixConfig};
     pub use crate::interaction::resolved::Member;
     // The derive; the trait of the same name comes from `interaction::modal`.
     pub use crate::Modal;

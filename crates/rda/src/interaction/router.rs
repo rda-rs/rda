@@ -234,7 +234,7 @@ async fn present(responder: &Responder, error: &Error, translator: &Translator) 
 /// conditions (cooldowns, expired interactions) at DEBUG, errors meant for
 /// the user at INFO, everything else at WARN. The reference is the one the
 /// user sees, so a report can be matched to the log line.
-fn log_handler_error(handler: Option<&str>, error: &Error) {
+pub(crate) fn log_handler_error(handler: Option<&str>, error: &Error) {
     let handler = handler.unwrap_or("?");
     let reference = error.reference();
     match error.kind() {
@@ -320,6 +320,8 @@ pub struct Router {
     plugin_scopes: Vec<PluginScope>,
     /// The plugin scope new routes belong to.
     current_scope: Option<usize>,
+    /// The commands that also run from messages.
+    prefix_routes: Vec<Arc<super::prefix::PrefixRoute>>,
 }
 
 impl fmt::Debug for Router {
@@ -347,6 +349,7 @@ impl Router {
             middlewares: Middlewares::default(),
             plugin_scopes: Vec::new(),
             current_scope: None,
+            prefix_routes: Vec::new(),
             states: {
                 let mut states = States::default();
                 states.insert(super::cooldown::CommandCooldowns::default());
@@ -396,6 +399,16 @@ impl Router {
         self.specs.push(spec);
         self.bot_permissions |= command.all_bot_permissions();
         let command = Arc::new(command);
+        if let Some(spec) = command.prefix() {
+            let for_prefix = Arc::clone(&command);
+            self.prefix_routes
+                .push(Arc::new(super::prefix::PrefixRoute {
+                    spec,
+                    permissions: command.permissions(),
+                    ephemeral: command.settings().ephemeral.unwrap_or(false),
+                    call: Box::new(move |ctx| for_prefix.call_prefix(ctx)),
+                }));
+        }
         let for_autocomplete = Arc::clone(&command);
         let for_settings = Arc::clone(&command);
         let for_scopes = Arc::clone(&command);
@@ -455,6 +468,11 @@ impl Router {
             .into_iter()
             .map(&mut change)
             .collect();
+    }
+
+    /// The registered commands that also run from messages.
+    pub(crate) fn prefix_routes(&self) -> &[Arc<super::prefix::PrefixRoute>] {
+        &self.prefix_routes
     }
 
     /// The definitions of the registered [`Command`]s, to pass to
