@@ -36,6 +36,9 @@ can run.
 11. [Premium apps](monetization.md): gate commands behind a SKU, the
     premium button, checking and consuming entitlements, test
     entitlements and entitlement events.
+12. [Music with Lavalink](music.md): run a Lavalink server, join voice
+    channels, play and queue tracks, filters, and failover between
+    several nodes.
 
 Reference:
 
@@ -61,5 +64,6 @@ RDA_TOKEN=... cargo run -p rda-examples --example hello
 | `buttons_poll` | Routed buttons that update a message, a select menu |
 | `modal_feedback` | Forms: routed `#[modal]` handlers and inline `ctx.modal()` |
 | `welcome_events` | Member and message events, collecting reactions |
+| `music` | A Lavalink music bot with a queue per server |
 | `basic` | A bit of everything in one bot |
 | `basic_without_macros` | The same building blocks without procedural macros |

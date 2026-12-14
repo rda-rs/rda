@@ -10,6 +10,27 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-lavalink`: a Lavalink v4 client. `Lavalink` keeps a pool of nodes
+  (websocket with resumable sessions and reconnect backoff, REST for
+  loading tracks and changing players) and one `Player` per guild with
+  play, pause, seek, volume, filters, stop and destroy. New players go to
+  the least loaded node; when a node goes down its players move to
+  another node and continue at their position. `events()` streams track
+  events and node changes, and `queue::Queue` decides what plays next
+  with repeat modes. Unknown fields, load types and events from newer
+  servers or plugins never cause errors.
+- Feature `lavalink` of `rda`: `ClientBuilder::lavalink` connects a
+  `Lavalink` client to the bot's voice events and provides it as
+  `State<Lavalink>`; `rda::lavalink` re-exports the crate. The guide has
+  a new chapter, "Music with Lavalink", and there is a `music` example.
+- `rda::voice` and `ClientBuilder::voice_connector`: any voice backend
+  implementing `rda_model::gateway::voice::VoiceConnector` receives the
+  bot's own voice state and voice server events before the handler
+  queues, plus shard session changes, and gets a `VoiceShardSender` that
+  sends the bot's voice state on the guild's shard.
+- `rda_gateway::shard::command::VoiceStateRequest` (opcode 4) with
+  `ShardHandle::update_voice_state` and `ShardHandle::queue_voice_state`.
+
 - `rda_model::interaction::InteractionDetails` reads the top-level fields
   of an incoming interaction besides its data (`locale`, `guild_locale`,
   `app_permissions`, `context`, `authorizing_integration_owners` as
