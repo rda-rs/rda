@@ -205,3 +205,58 @@ async fn clearing_commands_overwrites_them_with_nothing() {
     );
     assert_eq!(&calls[0].body[..], b"[]");
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_dry_run_reports_changes_and_guards_without_writing() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Get, GUILD, MockResponse::json(200, REMOTE));
+    let http = client(&discord);
+    let application = ApplicationId::new(1).unwrap();
+    let dry_run = CommandSync::guild(GuildId::new(5).unwrap()).dry_run();
+
+    let report = http
+        .sync_commands(application, &dry_run, &[ban()])
+        .await
+        .unwrap();
+    assert!(!report.changed);
+    assert_eq!(report.created, ["ban"]);
+    assert_eq!(report.deleted, ["ping"]);
+    // The commands registered now, entry point included.
+    assert_eq!(report.commands.len(), 2);
+
+    // A guard refuses a dry run the same way.
+    let error = http
+        .sync_commands(application, &dry_run, &[])
+        .await
+        .unwrap_err();
+    assert!(matches!(error, SyncError::EmptyLocal { registered: 1 }));
+    assert!(discord.calls_to(Method::Put, GUILD).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn normalized_commands_sync_like_specs() {
+    use rda_model::command::NormalizedCommand;
+
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Get, GUILD, MockResponse::json(200, REMOTE));
+    let http = client(&discord);
+    let application = ApplicationId::new(1).unwrap();
+    let sync = CommandSync::guild(GuildId::new(5).unwrap());
+
+    // The JSON of a commands.lock file or a command manifest.
+    let ping = NormalizedCommand::from_value(serde_json::json!({
+        "type": 1, "name": "ping", "description": "Check the bot"
+    }));
+    let report = http
+        .sync_normalized_commands(application, &sync, std::slice::from_ref(&ping))
+        .await
+        .unwrap();
+    assert!(!report.changed);
+
+    let error = http
+        .sync_normalized_commands(application, &sync, &[ping.clone(), ping])
+        .await
+        .unwrap_err();
+    assert!(matches!(error, SyncError::Duplicate { name } if name == "ping"));
+    assert!(discord.calls_to(Method::Put, GUILD).is_empty());
+}

@@ -11,6 +11,8 @@
 //! them (and more than three) needs [`CommandSync::allow_mass_delete`].
 //! [`CommandSync::force`] skips both guards and always sends the overwrite,
 //! for when the local list is meant to replace whatever is registered.
+//! [`CommandSync::dry_run`] reports what a sync would change, guards
+//! included, without changing anything.
 //! An Activity's entry-point command that exists remotely but not locally
 //! is carried over unchanged, because Discord rejects an overwrite without
 //! it.
@@ -38,6 +40,7 @@ pub struct CommandSync {
     guild: Option<GuildId>,
     allow_mass_delete: bool,
     force: bool,
+    dry_run: bool,
 }
 
 impl CommandSync {
@@ -48,6 +51,7 @@ impl CommandSync {
             guild: None,
             allow_mass_delete: false,
             force: false,
+            dry_run: false,
         }
     }
 
@@ -58,6 +62,7 @@ impl CommandSync {
             guild: Some(guild),
             allow_mass_delete: false,
             force: false,
+            dry_run: false,
         }
     }
 
@@ -95,6 +100,21 @@ impl CommandSync {
         self.force = true;
         self
     }
+
+    /// Makes the sync a dry run: the registered commands are fetched and
+    /// compared, and the [`SyncReport`] lists what would be created,
+    /// updated and deleted, but the bulk overwrite is never sent. The
+    /// guards still apply, so a sync that would be refused fails the same
+    /// way. The report's [`changed`](SyncReport::changed) is always
+    /// `false` and its [`commands`](SyncReport::commands) are the ones
+    /// registered now.
+    ///
+    /// Use it to preview a sync, for example in a deployment pipeline
+    /// before the real one.
+    pub fn dry_run(mut self) -> Self {
+        self.dry_run = true;
+        self
+    }
 }
 
 /// A command as registered with Discord.
@@ -113,7 +133,8 @@ pub struct RegisteredCommand {
 #[non_exhaustive]
 pub struct SyncReport {
     /// Whether the bulk overwrite was sent: `false` when the commands
-    /// already matched and the sync was not [forced](CommandSync::force).
+    /// already matched and the sync was not [forced](CommandSync::force),
+    /// and for a [dry run](CommandSync::dry_run).
     pub changed: bool,
     /// Names of commands that were new.
     pub created: Vec<String>,
@@ -218,17 +239,41 @@ impl Http {
         sync: &CommandSync,
         commands: &[CommandSpec],
     ) -> Result<SyncReport, SyncError> {
-        let mut seen = HashSet::new();
         let mut local = Vec::with_capacity(commands.len());
         for spec in commands {
             spec.validate().map_err(SyncError::Invalid)?;
-            let command = spec.normalized();
+            local.push(spec.normalized());
+        }
+        self.sync_normalized_commands(application, sync, &local)
+            .await
+    }
+
+    /// [`sync_commands`](Self::sync_commands) for commands that are
+    /// already in normalized form, such as the commands of a
+    /// `commands.lock` file or a bot's exported command manifest, read
+    /// with [`NormalizedCommand::from_value`].
+    ///
+    /// The commands are not checked against Discord's limits here (a
+    /// [`CommandSpec`] is checked when it is normalized); Discord rejects
+    /// an invalid one with an error.
+    ///
+    /// # Errors
+    ///
+    /// [`SyncError`]: a duplicate local command, a refused removal, or a
+    /// failed request.
+    pub async fn sync_normalized_commands(
+        &self,
+        application: ApplicationId,
+        sync: &CommandSync,
+        local: &[NormalizedCommand],
+    ) -> Result<SyncReport, SyncError> {
+        let mut seen = HashSet::new();
+        for command in local {
             if !seen.insert((command.kind(), command.name().to_owned())) {
                 return Err(SyncError::Duplicate {
                     name: command.name().to_owned(),
                 });
             }
-            local.push(command);
         }
 
         let list =
@@ -243,7 +288,7 @@ impl Http {
 
         let mut report = SyncReport::default();
         let mut body = Vec::with_capacity(local.len() + 1);
-        for command in &local {
+        for command in local {
             let mut value = command.as_value().clone();
             match by_key.get(&(command.kind(), command.name())) {
                 Some(existing) => {
@@ -291,6 +336,10 @@ impl Http {
                 removing,
             });
         }
+        if sync.dry_run {
+            report.commands = remote.iter().map(registered_command).collect();
+            return Ok(report);
+        }
 
         let response =
             Request::<RawResponse>::new(self, self.commands_route(application, sync, Method::Put))
@@ -324,6 +373,7 @@ impl Http {
             guild,
             allow_mass_delete: true,
             force: true,
+            dry_run: false,
         };
         Request::<RawResponse>::new(self, self.commands_route(application, &sync, Method::Put))
             .json(&Vec::<Value>::new())
