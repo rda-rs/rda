@@ -16,9 +16,9 @@
 //! use rda_model::secret::Token;
 //!
 //! let client = Client::builder(Token::new("token").unwrap())
-//!     // Runs around every slash and context-menu command.
+//!     // Runs around every command: slash, context menu and prefix.
 //!     .middleware(middleware::command(async |ctx: Ctx, next| {
-//!         let name = ctx.interaction().core.name.clone();
+//!         let name = ctx.command_name().map(str::to_owned);
 //!         let result = next.run(ctx).await;
 //!         if result.is_err() {
 //!             // log `name` here
@@ -43,8 +43,10 @@
 //! | Point | Constructor | Input | Runs around |
 //! |---|---|---|---|
 //! | [`point::Event`] | [`event`] | [`AnyEvent`] and [`EventCtx`] | the handlers of one gateway event |
-//! | [`point::Command`] | [`command`] | [`Ctx`] | a slash or context-menu command |
+//! | [`point::Command`] | [`command`] | [`Ctx`] | a slash, context-menu or prefix command |
 //! | [`point::Component`] | [`component`] | [`ComponentCtx`] | a routed component click |
+//! | [`point::Modal`] | [`modal`] | [`ModalCtx`] | a routed modal submission |
+//! | [`point::Autocomplete`] | [`autocomplete`] | [`AutocompleteCtx`] | a routed autocomplete request |
 //! | [`point::Outgoing`] | [`outgoing`] | [`Reply`] | each message the bot sends or edits, before it is sent |
 //!
 //! # Order
@@ -94,8 +96,10 @@ use rda_http::builders::Reply;
 
 use crate::error::Result;
 use crate::event::{AnyEvent, EventCtx};
+use crate::interaction::autocomplete::AutocompleteCtx;
 use crate::interaction::component::ComponentCtx;
 use crate::interaction::ctx::Ctx;
+use crate::interaction::modal::ModalCtx;
 
 /// The points a middleware can run at, one type each. They are only used
 /// as type parameters: [`Middleware<point::Command>`](Middleware) is a
@@ -121,11 +125,20 @@ pub mod point {
     #[derive(Debug)]
     pub enum Event {}
 
-    /// Around each slash or context-menu command. Input: the command's
+    /// Around each slash or context-menu command, and each use of a
+    /// prefix command from a message. Input: the command's
     /// [`Ctx`](crate::interaction::ctx::Ctx); output: nothing.
     ///
     /// Runs outside the command's checks, cooldown and concurrency limit.
     /// Does not run for autocomplete requests.
+    ///
+    /// A prefix use has no interaction: read the input through methods
+    /// that work for both, such as
+    /// [`Ctx::command_name`](crate::interaction::ctx::Ctx::command_name)
+    /// and [`Ctx::user_id`](crate::interaction::ctx::Ctx::user_id), or
+    /// [`Ctx::origin`](crate::interaction::ctx::Ctx::origin), not
+    /// [`Ctx::interaction`](crate::interaction::ctx::Ctx::interaction),
+    /// which panics for a prefix use.
     #[derive(Debug)]
     pub enum Command {}
 
@@ -139,6 +152,32 @@ pub mod point {
     /// handler waiting for them do not pass through it.
     #[derive(Debug)]
     pub enum Component {}
+
+    /// Around each routed modal submission (a `#[modal]` handler or a
+    /// [`Router::modal`](crate::interaction::router::Router::modal)
+    /// route). Input: the submission's
+    /// [`ModalCtx`](crate::interaction::modal::ModalCtx); output: nothing.
+    ///
+    /// Submissions taken by a handler waiting for them
+    /// ([`Ctx::show_modal`](crate::interaction::ctx::Ctx::show_modal) and
+    /// its result) do not pass through it.
+    #[derive(Debug)]
+    pub enum Modal {}
+
+    /// Around each routed autocomplete request: a command's completers,
+    /// or a [`Router::autocomplete`](crate::interaction::router::Router::autocomplete)
+    /// route. Input: the request's
+    /// [`AutocompleteCtx`](crate::interaction::autocomplete::AutocompleteCtx);
+    /// output: nothing.
+    ///
+    /// A middleware that stops the request leaves it unanswered, so
+    /// Discord shows no suggestions; errors reach the error handlers
+    /// like other errors, but no error message can be shown for an
+    /// autocomplete request. Keep these middleware fast: an autocomplete
+    /// request must be answered within Discord's 3 seconds, and a late
+    /// answer is dropped.
+    #[derive(Debug)]
+    pub enum Autocomplete {}
 
     /// Around each message the bot sends or edits, before it is checked
     /// against Discord's limits and sent. Input and output: the
@@ -192,6 +231,12 @@ mod sealed {
         type Context = ();
     }
     impl Sealed for super::point::Component {
+        type Context = ();
+    }
+    impl Sealed for super::point::Modal {
+        type Context = ();
+    }
+    impl Sealed for super::point::Autocomplete {
         type Context = ();
     }
     impl Sealed for super::point::Outgoing {
@@ -262,6 +307,16 @@ impl Invocation for point::Component {
     type Output = ();
 }
 
+impl Invocation for point::Modal {
+    type Input = ModalCtx;
+    type Output = ();
+}
+
+impl Invocation for point::Autocomplete {
+    type Input = AutocompleteCtx;
+    type Output = ();
+}
+
 impl Invocation for point::Outgoing {
     type Input = Reply;
     type Output = Reply;
@@ -269,12 +324,15 @@ impl Invocation for point::Outgoing {
 
 /// A point whose middleware can be limited to one command, group or
 /// plugin (see [`Scope`](crate::interaction::scope::Scope)):
-/// [`point::Command`], [`point::Component`] and [`point::Outgoing`].
-/// Event middleware always apply to the whole bot.
+/// [`point::Command`], [`point::Component`], [`point::Modal`],
+/// [`point::Autocomplete`] and [`point::Outgoing`]. Event middleware
+/// always apply to the whole bot.
 pub trait ScopedInvocation: Invocation {}
 
 impl ScopedInvocation for point::Command {}
 impl ScopedInvocation for point::Component {}
+impl ScopedInvocation for point::Modal {}
+impl ScopedInvocation for point::Autocomplete {}
 impl ScopedInvocation for point::Outgoing {}
 
 /// Code that runs around the calls of one point `I` (see [`point`]).
@@ -691,6 +749,80 @@ where
         &self,
         ctx: ComponentCtx,
         next: Next<point::Component>,
+    ) -> impl Future<Output = Result> + Send {
+        (self.f)(ctx, next)
+    }
+}
+
+/// A modal middleware from an async closure taking the submission's
+/// [`ModalCtx`] and the [`Next`]; see [`point::Modal`] for when it runs.
+///
+/// ```
+/// use rda::interaction::modal::ModalCtx;
+/// use rda::middleware;
+///
+/// // Forms whose ID starts with `report:` need a server.
+/// let reports = middleware::modal(async |ctx: ModalCtx, next| {
+///     let report = ctx.data().is_some_and(|data| data.custom_id.starts_with("report:"));
+///     if report && ctx.guild_id().is_err() {
+///         return Err(rda::Error::user("Reports work only in servers."));
+///     }
+///     next.run(ctx).await
+/// });
+/// # let _ = reports;
+/// ```
+pub fn modal<F, Fut>(f: F) -> FromFn<point::Modal, F>
+where
+    F: Fn(ModalCtx, Next<point::Modal>) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result> + Send + 'static,
+{
+    from_fn(f)
+}
+
+impl<F, Fut> Middleware<point::Modal> for FromFn<point::Modal, F>
+where
+    F: Fn(ModalCtx, Next<point::Modal>) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result> + Send + 'static,
+{
+    fn call(&self, ctx: ModalCtx, next: Next<point::Modal>) -> impl Future<Output = Result> + Send {
+        (self.f)(ctx, next)
+    }
+}
+
+/// An autocomplete middleware from an async closure taking the request's
+/// [`AutocompleteCtx`] and the [`Next`]; see [`point::Autocomplete`] for
+/// when it runs.
+///
+/// ```
+/// use rda::interaction::autocomplete::AutocompleteCtx;
+/// use rda::middleware;
+///
+/// // No suggestions outside servers.
+/// let servers_only = middleware::autocomplete(async |ctx: AutocompleteCtx, next| {
+///     if ctx.guild_id().is_err() {
+///         return Ok(());
+///     }
+///     next.run(ctx).await
+/// });
+/// # let _ = servers_only;
+/// ```
+pub fn autocomplete<F, Fut>(f: F) -> FromFn<point::Autocomplete, F>
+where
+    F: Fn(AutocompleteCtx, Next<point::Autocomplete>) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result> + Send + 'static,
+{
+    from_fn(f)
+}
+
+impl<F, Fut> Middleware<point::Autocomplete> for FromFn<point::Autocomplete, F>
+where
+    F: Fn(AutocompleteCtx, Next<point::Autocomplete>) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result> + Send + 'static,
+{
+    fn call(
+        &self,
+        ctx: AutocompleteCtx,
+        next: Next<point::Autocomplete>,
     ) -> impl Future<Output = Result> + Send {
         (self.f)(ctx, next)
     }

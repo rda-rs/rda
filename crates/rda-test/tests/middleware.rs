@@ -1,5 +1,5 @@
-//! Middleware at the command, component and outgoing points, driven
-//! through `TestBot`.
+//! Middleware at the command, component, modal, autocomplete and outgoing
+//! points, driven through `TestBot`.
 
 use std::sync::{Arc, Mutex};
 
@@ -273,4 +273,112 @@ async fn the_timeout_middleware_stops_slow_commands() {
     let kinds = kinds.lock().unwrap();
     assert_eq!(kinds.len(), 1);
     assert!(kinds[0].starts_with("Timeout"), "{kinds:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn modal_middleware_see_and_can_stop_submissions() {
+    use rda::interaction::modal::ModalCtx;
+    use rda::interaction::scope::Scope;
+
+    let log = Log::default();
+    let global = Arc::clone(&log);
+    let scoped = Arc::clone(&log);
+    let reports = Scope::new().middleware(middleware::modal(move |ctx: ModalCtx, next| {
+        let log = Arc::clone(&scoped);
+        async move {
+            log.lock().unwrap().push("scoped".to_owned());
+            if ctx
+                .data()
+                .is_some_and(|data| data.custom_id.ends_with(":closed"))
+            {
+                return Err(Error::user("Reports are closed."));
+            }
+            next.run(ctx).await
+        }
+    }));
+    let bot = TestBot::new(|router| {
+        router
+            .middleware(middleware::modal(move |ctx: ModalCtx, next| {
+                let log = Arc::clone(&global);
+                async move {
+                    log.lock().unwrap().push("global".to_owned());
+                    next.run(ctx).await
+                }
+            }))
+            .scoped(reports, |router| {
+                router.modal("report:", answer(&log, "Report sent"))
+            })
+            .modal("feedback:", answer(&log, "Thanks"))
+            .component("vote:", answer(&log, "Vote counted"))
+    });
+
+    let out = bot.submit("report:1", &[("text", "spam")]).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Report sent"));
+    assert_eq!(entries(&log), ["global", "scoped", "handler"]);
+
+    log.lock().unwrap().clear();
+    let out = bot
+        .submit("report:closed", &[("text", "spam")])
+        .send()
+        .await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ Reports are closed.")
+    );
+    assert_eq!(entries(&log), ["global", "scoped"], "no handler");
+
+    log.lock().unwrap().clear();
+    let out = bot.submit("feedback:1", &[("text", "nice")]).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Thanks"));
+    assert_eq!(entries(&log), ["global", "handler"], "outside the scope");
+
+    log.lock().unwrap().clear();
+    let _ = bot.click("vote:yes", 77).send().await;
+    assert_eq!(entries(&log), ["handler"], "clicks are not submissions");
+}
+
+#[tokio::test(start_paused = true)]
+async fn autocomplete_middleware_can_withhold_suggestions() {
+    use rda::interaction::autocomplete::{AutocompleteCtx, suggest};
+
+    let log = Log::default();
+    let record = Arc::clone(&log);
+    let handled = Arc::clone(&log);
+    let bot = TestBot::new(|router| {
+        router
+            .middleware(middleware::autocomplete(
+                move |ctx: AutocompleteCtx, next| {
+                    let log = Arc::clone(&record);
+                    async move {
+                        log.lock().unwrap().push("middleware".to_owned());
+                        if ctx.guild_id().is_err() {
+                            return Ok(());
+                        }
+                        next.run(ctx).await
+                    }
+                },
+            ))
+            .autocomplete("tag", move |interaction: Interaction| {
+                let log = Arc::clone(&handled);
+                async move {
+                    log.lock().unwrap().push("handler".to_owned());
+                    suggest(&interaction.responder, vec!["release"]).await?;
+                    Ok(())
+                }
+            })
+    });
+
+    let out = bot
+        .autocomplete("tag")
+        .guild(5)
+        .focused("name", "re")
+        .send()
+        .await;
+    assert_eq!(out.suggestions().len(), 1);
+    assert_eq!(entries(&log), ["middleware", "handler"]);
+
+    log.lock().unwrap().clear();
+    let out = bot.autocomplete("tag").focused("name", "re").send().await;
+    assert!(out.suggestions().is_empty());
+    assert_eq!(entries(&log), ["middleware"], "no handler outside servers");
 }

@@ -41,8 +41,7 @@ async fn a_timed_out_handler_reaches_the_error_handler() {
                         seen.lock()
                             .unwrap()
                             .push(format!("timeout after {limit:?}"));
-                        ctx.responder()
-                            .reply(Reply::new().content("The export took too long."))
+                        ctx.reply(Reply::new().content("The export took too long."))
                             .await?;
                         return Ok(());
                     }
@@ -126,7 +125,7 @@ fn answering(log: &Log, name: &'static str, text: &'static str) -> impl ErrorHan
         let log = Arc::clone(&log);
         async move {
             log.lock().unwrap().push(name.to_owned());
-            ctx.responder().reply(Reply::new().content(text)).await?;
+            ctx.reply(Reply::new().content(text)).await?;
             Ok(())
         }
     }
@@ -455,4 +454,14 @@ async fn macro_group_middleware_cover_the_group_only() {
     );
     let out = bot.slash("time").user(666).send().await;
     assert_eq!(out.reply().unwrap().content(), Some("It is noon."));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_timed_out_autocomplete_request_gets_no_message() {
+    let bot = TestBot::new(|router| router.autocomplete("tag", stuck));
+    let out = bot.autocomplete("tag").focused("name", "re").send().await;
+    // Only choices can answer an autocomplete request: no error message
+    // and no "something went wrong" note is attempted.
+    assert!(out.responses().is_empty(), "{:?}", out.responses());
+    assert_eq!(bot.stats().timeouts, 1);
 }

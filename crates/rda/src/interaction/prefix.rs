@@ -50,6 +50,14 @@
 //!   [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction).
 //! - Permissions come from the cache, since a message carries none: see
 //!   [`RequiredPermissions`](super::command::RequiredPermissions).
+//! - A server's command permission overwrites (Server Settings >
+//!   Integrations), which Discord applies to slash commands only, refuse
+//!   a prefix use when any of them denies it; allow overwrites grant
+//!   nothing. See [`PrefixConfig::command_permissions`].
+//! - Middleware and error handlers apply as for slash uses: the global
+//!   ones, the plugin's (its per-guild switch included) and the
+//!   command's own. Error handlers see the use through
+//!   [`ErrorCtx::message`](super::router::ErrorCtx::message).
 //! - A prefix command runs like an event handler: in its channel's turn,
 //!   with the event handler time limit (60 s by default). Spawn longer
 //!   work.
@@ -57,6 +65,7 @@
 //!   messages never invoke a command.
 
 mod dispatch;
+mod overwrites;
 #[doc(hidden)]
 pub mod param;
 
@@ -69,7 +78,7 @@ use rda_model::gateway::MessageCreate;
 use rda_model::message::Message;
 use rda_model::permissions::Permissions;
 
-pub(crate) use self::dispatch::{PrefixDispatch, PrefixRoute};
+pub(crate) use self::dispatch::{PrefixDispatch, PrefixRoute, present};
 
 use super::ctx::{Ctx, States};
 use crate::error::{Error, Result};
@@ -160,6 +169,7 @@ impl From<String> for Prefixes {
 /// assert_eq!(spec.name, "roll");
 /// assert_eq!(spec.aliases, ["r", "dice"]);
 /// assert!(spec.guild_only);
+/// assert!(!spec.dm_only);
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -169,8 +179,15 @@ pub struct PrefixSpec {
     /// Other names that invoke the command.
     pub aliases: Vec<String>,
     /// Whether DMs are refused with "This only works in a server."
-    /// (`guild_only`, or `contexts` without a DM context).
+    /// (`guild_only`, or `contexts` without `BotDm`: a DM with the bot is
+    /// the `BotDm` context, not `PrivateChannel`).
     pub guild_only: bool,
+    /// Whether server channels are refused with "This only works in DMs."
+    /// (`contexts` without `Guild`). With [`guild_only`](Self#structfield.guild_only)
+    /// as well, no message can invoke the command and every use is
+    /// refused with
+    /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction).
+    pub dm_only: bool,
     /// Whether the command is age-restricted (`nsfw`). Such a command is
     /// refused from messages with
     /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction):
@@ -191,6 +208,7 @@ impl PrefixSpec {
             name: name.into(),
             aliases: Vec::new(),
             guild_only: false,
+            dm_only: false,
             nsfw: false,
             default_permissions: None,
         }
@@ -214,6 +232,14 @@ impl PrefixSpec {
     #[must_use]
     pub fn guild_only(mut self) -> Self {
         self.guild_only = true;
+        self
+    }
+
+    /// Refuses uses in servers: only DMs with the bot may invoke the
+    /// command.
+    #[must_use]
+    pub fn dm_only(mut self) -> Self {
+        self.dm_only = true;
         self
     }
 
@@ -284,6 +310,7 @@ pub struct PrefixConfig {
     pub(crate) dynamic: Option<DynamicPrefixes>,
     pub(crate) mention: bool,
     pub(crate) case_insensitive: bool,
+    pub(crate) command_permissions: bool,
     pub(crate) ephemeral: EphemeralFallback,
 }
 
@@ -300,6 +327,7 @@ impl fmt::Debug for PrefixConfig {
             .field("dynamic", &self.dynamic.is_some())
             .field("mention", &self.mention)
             .field("case_insensitive", &self.case_insensitive)
+            .field("command_permissions", &self.command_permissions)
             .field("ephemeral", &self.ephemeral)
             .finish()
     }
@@ -315,6 +343,7 @@ impl PrefixConfig {
             dynamic: None,
             mention: true,
             case_insensitive: true,
+            command_permissions: true,
             ephemeral: EphemeralFallback::Error,
         }
     }
@@ -363,6 +392,32 @@ impl PrefixConfig {
     #[must_use]
     pub fn case_insensitive(mut self, on: bool) -> Self {
         self.case_insensitive = on;
+        self
+    }
+
+    /// Whether a server's command permission overwrites (Server Settings
+    /// > Integrations) can refuse prefix uses there. On by default.
+    ///
+    /// Discord applies those overwrites to the slash form only. With this
+    /// on, the framework reads a server's overwrites (one request per
+    /// server and minute, fewer when Discord reports changes) and refuses
+    /// a prefix use, pointing to the slash command, when any overwrite
+    /// of the command or of the whole application denies the user, one
+    /// of their roles, `@everyone`, the channel, a thread's parent channel
+    /// or all channels. Administrators pass. Allow overwrites grant
+    /// nothing from messages, so a setup such as "`@everyone` denied, the
+    /// moderators allowed" leaves even moderators to the slash command.
+    /// When the overwrites cannot be read, uses in that server are refused
+    /// as temporarily unavailable.
+    ///
+    /// Turn it off only for a bot whose servers do not restrict commands
+    /// there, or that restricts its prefix commands by other means
+    /// (`user_permissions`, checks): the overwrites are then ignored for
+    /// messages, so a member a server admin barred from a command can
+    /// still run it as a prefix command.
+    #[must_use]
+    pub fn command_permissions(mut self, on: bool) -> Self {
+        self.command_permissions = on;
         self
     }
 

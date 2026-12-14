@@ -24,8 +24,12 @@
 //! command's built-in guards (permissions, checks, cooldown, concurrency
 //! limit) run inside all of them. A scope's
 //! [command](crate::middleware::point::Command) middleware run around
-//! its commands, its [component](crate::middleware::point::Component)
-//! middleware around its routed component clicks, and its
+//! its commands (prefix uses included), its
+//! [component](crate::middleware::point::Component) middleware around its
+//! routed component clicks, its [modal](crate::middleware::point::Modal)
+//! middleware around its routed modal submissions, its
+//! [autocomplete](crate::middleware::point::Autocomplete) middleware
+//! around its commands' autocomplete requests, and its
 //! [outgoing](crate::middleware::point::Outgoing) middleware around the
 //! messages sent while answering its interactions.
 //!

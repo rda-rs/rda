@@ -5,7 +5,9 @@
 
 mod support;
 
-use rda::client::Client;
+use std::sync::{Arc, Mutex};
+
+use rda::client::{Client, ClientBuilder};
 use rda::interaction::prefix::{EphemeralFallback, PrefixConfig, Prefixes};
 use rda::prelude::*;
 use rda_base::time::Clock as _;
@@ -86,17 +88,27 @@ async fn server(ctx: Ctx) -> Result {
     Ok(())
 }
 
+/// Shows your notes
+#[command(prefix, contexts = [bot_dm])]
+async fn notes(ctx: Ctx) -> Result {
+    ctx.reply("your notes").await?;
+    Ok(())
+}
+
 fn client(config: PrefixConfig) -> Client {
+    builder(config).build().unwrap()
+}
+
+/// The client of [`client`], to add to before building.
+fn builder(config: PrefixConfig) -> ClientBuilder {
     Client::builder(Token::new("test.token").unwrap())
-        .commands((roll, echo, secret, slow, form, purge, shutdown, server))
+        .commands((roll, echo, secret, slow, form, purge, shutdown, server, notes))
         .state(7_u32)
         .prefix(config)
         // The mock application is not approved for MESSAGE_CONTENT; the
         // fake gateway sends message text anyway.
         .intents(Intents::GUILDS)
         .dev_guild(GuildId::new(5).unwrap())
-        .build()
-        .unwrap()
 }
 
 /// A message `id` with `content`, by `author`, in the fixture's text
@@ -158,7 +170,10 @@ async fn posted(running: &Running, count: usize) -> Vec<serde_json::Value> {
 }
 
 async fn start(config: PrefixConfig) -> Running {
-    let client = client(config);
+    start_client(client(config)).await
+}
+
+async fn start_client(client: Client) -> Running {
     let running = connected(&client).await;
     running.discord.respond_always(
         Method::Post,
@@ -365,6 +380,280 @@ async fn permissions_and_owners_are_checked_for_messages() {
     assert_eq!(content(2), "❌ Only the bot's owners can use this.");
     assert_eq!(content(3), "❌ This only works in a server.");
     assert_eq!(content(4), format!("server {GUILD}"));
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn command_middleware_reads_prefix_uses_without_an_interaction() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let record = Arc::clone(&seen);
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .middleware(rda::middleware::command(move |ctx: Ctx, next| {
+            let record = Arc::clone(&record);
+            async move {
+                let name = ctx.command_name().unwrap_or("?").to_owned();
+                let from_interaction = ctx.try_interaction().is_some();
+                record
+                    .lock()
+                    .unwrap()
+                    .push(format!("{name}:{from_interaction}"));
+                next.run(ctx).await
+            }
+        }))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "!r 4", "").await;
+    posted(&running, 1).await;
+    running.interaction(&slash(50, 40, "roll")).await;
+    running.callbacks(1).await;
+    assert_eq!(*seen.lock().unwrap(), ["roll:false", "roll:true"]);
+    running.stop_within(LIMIT).await;
+}
+
+/// Plays a song
+#[command(prefix)]
+async fn play(ctx: Ctx, song: Option<String>) -> Result {
+    if song.as_deref() == Some("broken") {
+        return Err(Error::internal("the player crashed"));
+    }
+    ctx.reply("playing").await?;
+    Ok(())
+}
+
+/// A plugin servers can switch off, with its own middleware and error
+/// handler.
+struct Music {
+    seen: Arc<Mutex<Vec<String>>>,
+}
+
+impl rda::plugin::Plugin for Music {
+    fn name(&self) -> &'static str {
+        "music"
+    }
+
+    fn build(self, app: &mut rda::plugin::App<'_>) -> Result {
+        let seen = self.seen;
+        app.toggleable(rda::plugin::Toggle::On)
+            .middleware(rda::middleware::command(move |ctx: Ctx, next| {
+                let seen = Arc::clone(&seen);
+                async move {
+                    seen.lock()
+                        .unwrap()
+                        .push(format!("music {}", ctx.user_id()));
+                    next.run(ctx).await
+                }
+            }))
+            .on_error(async |ctx: rda::interaction::router::ErrorCtx| {
+                if ctx.message().is_some() && !ctx.error().is_user() {
+                    ctx.reply("The player hit a problem.").await?;
+                    return Ok(());
+                }
+                ctx.propagate()
+            })
+            .commands(play);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn plugin_switches_middleware_and_error_handlers_cover_prefix_uses() {
+    use rda::plugin::PluginToggles;
+    use rda::store::Store;
+
+    let store = Store::memory(Arc::new(RealClock::new()));
+    PluginToggles::new(&store)
+        .set("music", GuildId::new(GUILD).unwrap(), false)
+        .await
+        .unwrap();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .store(store)
+        .plugin(Music {
+            seen: Arc::clone(&seen),
+        })
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "!play", &in_guild(&[])).await;
+    send(&mut running, 101, 41, "!play", "").await;
+    send(&mut running, 102, 42, "!play broken", "").await;
+    let bodies = posted(&running, 3).await;
+    let content = |id: &str| {
+        let body = bodies
+            .iter()
+            .find(|body| body["message_reference"]["message_id"] == id)
+            .unwrap();
+        body["content"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(
+        content("100"),
+        "❌ This feature is turned off in this server."
+    );
+    assert_eq!(content("101"), "playing");
+    assert_eq!(content("102"), "The player hit a problem.");
+    let mut seen = seen.lock().unwrap().clone();
+    seen.sort();
+    assert_eq!(
+        seen,
+        ["music 41", "music 42"],
+        "the switch stops the use first"
+    );
+    running.stop_within(LIMIT).await;
+}
+
+const OVERWRITES: &str = "/applications/{application_id}/guilds/{guild_id}/commands/permissions";
+
+/// The reply to message `id` among `bodies`.
+fn reply_to(bodies: &[serde_json::Value], id: &str) -> String {
+    let body = bodies
+        .iter()
+        .find(|body| body["message_reference"]["message_id"] == id)
+        .unwrap_or_else(|| panic!("no reply to {id}"));
+    body["content"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn command_permission_overwrites_refuse_prefix_uses() {
+    let mut running = start(PrefixConfig::new().prefix("!")).await;
+    // `@everyone` (the guild ID as a role) denied for every command of
+    // the application.
+    running.discord.respond_always(
+        Method::Get,
+        OVERWRITES,
+        MockResponse::json(
+            200,
+            format!(
+                r#"[{{"id": "1", "application_id": "1", "guild_id": "{GUILD}",
+                "permissions": [{{"id": "{GUILD}", "type": 1, "permission": false}}]}}]"#
+            ),
+        ),
+    );
+    send(&mut running, 100, 40, "!roll", &in_guild(&[])).await;
+    send(&mut running, 101, 40, "!roll", "").await;
+    let bodies = posted(&running, 2).await;
+    assert_eq!(
+        reply_to(&bodies, "100"),
+        "❌ This only works with the slash command."
+    );
+    assert_eq!(reply_to(&bodies, "101"), "message 101: d6", "DMs have none");
+
+    // Known for a while: no second request.
+    send(&mut running, 102, 40, "!roll", &in_guild(&[])).await;
+    posted(&running, 3).await;
+    assert_eq!(running.discord.calls_to(Method::Get, OVERWRITES).len(), 1);
+
+    // A change reported by Discord is read again.
+    running
+        .connection
+        .dispatch(
+            "APPLICATION_COMMAND_PERMISSIONS_UPDATE",
+            &format!(
+                r#"{{"id": "1", "application_id": "1", "guild_id": "{GUILD}", "permissions": []}}"#
+            ),
+        )
+        .await
+        .unwrap();
+    let clock = RealClock::new();
+    timeout(LIMIT, async {
+        loop {
+            send(&mut running, 103, 40, "!roll", &in_guild(&[])).await;
+            if running.discord.calls_to(Method::Get, OVERWRITES).len() == 2 {
+                return;
+            }
+            clock.sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the overwrites are read again");
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn channel_overwrites_refuse_where_the_channel_may_be_denied() {
+    let mut running = start(PrefixConfig::new().prefix("!")).await;
+    // Another channel denied; the cache knows the text channel (not a
+    // thread of it) only after GUILD_CREATE.
+    running.discord.respond_always(
+        Method::Get,
+        OVERWRITES,
+        MockResponse::json(
+            200,
+            format!(
+                r#"[{{"id": "1", "application_id": "1", "guild_id": "{GUILD}",
+                "permissions": [{{"id": "999", "type": 3, "permission": false}}]}}]"#
+            ),
+        ),
+    );
+    send(&mut running, 100, 40, "!roll", &in_guild(&[])).await;
+    let bodies = posted(&running, 1).await;
+    assert_eq!(
+        reply_to(&bodies, "100"),
+        "❌ This only works with the slash command.",
+        "unknown channel: it may be a thread of the denied one"
+    );
+    running
+        .connection
+        .dispatch("GUILD_CREATE", FIXTURE)
+        .await
+        .unwrap();
+    let clock = RealClock::new();
+    timeout(LIMIT, async {
+        let mut id = 101;
+        loop {
+            send(&mut running, id, 40, "!roll", &in_guild(&[])).await;
+            let bodies = posted(&running, usize::try_from(id - 99).unwrap()).await;
+            if reply_to(&bodies, &id.to_string()).starts_with("message") {
+                return;
+            }
+            id += 1;
+            clock.sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("a known channel that is not denied runs the command");
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn unreadable_overwrites_refuse_and_the_check_can_be_turned_off() {
+    let mut running = start(PrefixConfig::new().prefix("!")).await;
+    running.discord.respond_always(
+        Method::Get,
+        OVERWRITES,
+        MockResponse::error(403, 50001, "Missing Access"),
+    );
+    send(&mut running, 100, 40, "!roll", &in_guild(&[])).await;
+    let bodies = posted(&running, 1).await;
+    assert_eq!(
+        reply_to(&bodies, "100"),
+        "❌ This is temporarily unavailable. Please try again later."
+    );
+    running.stop_within(LIMIT).await;
+
+    let mut running = start(PrefixConfig::new().prefix("!").command_permissions(false)).await;
+    send(&mut running, 100, 40, "!roll", &in_guild(&[])).await;
+    let bodies = posted(&running, 1).await;
+    assert_eq!(reply_to(&bodies, "100"), "message 100: d6");
+    assert!(running.discord.calls_to(Method::Get, OVERWRITES).is_empty());
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn dm_only_commands_are_refused_in_servers() {
+    let mut running = start(PrefixConfig::new().prefix("!")).await;
+    send(&mut running, 100, 40, "!notes", &in_guild(&[])).await;
+    send(&mut running, 101, 40, "!notes", "").await;
+    let bodies = posted(&running, 2).await;
+    let content = |id: &str| {
+        let body = bodies
+            .iter()
+            .find(|body| body["message_reference"]["message_id"] == id)
+            .unwrap();
+        body["content"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(content("100"), "❌ This only works in DMs.");
+    assert_eq!(content("101"), "your notes");
     running.stop_within(LIMIT).await;
 }
 

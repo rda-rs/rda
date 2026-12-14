@@ -17,6 +17,7 @@
 //! | `rda-something-went-wrong` | `$reference` | Something went wrong (ref `1a2b3c`). |
 //! | `rda-not-available` | | This isn't available right now. |
 //! | `rda-temporarily-unavailable` | | This is temporarily unavailable. Please try again later. |
+//! | `rda-dm-only` | | This only works in DMs. |
 //! | `rda-needs-interaction` | | This only works with the slash command. |
 //! | `rda-owners-only` | | Only the bot's owners can use this. |
 //! | `rda-premium-required` | | This is a premium feature. |
@@ -59,6 +60,9 @@ pub const NOT_AVAILABLE: &str = "rda-not-available";
 pub const TEMPORARILY_UNAVAILABLE: &str = "rda-temporarily-unavailable";
 /// The key of the text for a server-only feature used outside a server.
 pub const GUILD_ONLY: &str = "rda-guild-only";
+/// The key of the text for a command that only works in DMs, used from a
+/// server.
+pub const DM_ONLY: &str = "rda-dm-only";
 /// The key of the text for a command whose concurrency limit is reached.
 pub const ALREADY_RUNNING: &str = "rda-already-running";
 /// The key of the text for an `owners_only` command used by someone else.
@@ -329,6 +333,7 @@ fn german(text: &Text) -> Option<String> {
         ),
         NOT_AVAILABLE => "Das ist gerade nicht verfügbar.".to_owned(),
         GUILD_ONLY => "Das funktioniert nur auf einem Server.".to_owned(),
+        DM_ONLY => "Das funktioniert nur in Direktnachrichten.".to_owned(),
         OWNERS_ONLY => "Nur die Besitzer des Bots können das benutzen.".to_owned(),
         PREMIUM_REQUIRED => "Das ist eine Premium-Funktion.".to_owned(),
         PLUGIN_DISABLED => "Diese Funktion ist auf diesem Server ausgeschaltet.".to_owned(),

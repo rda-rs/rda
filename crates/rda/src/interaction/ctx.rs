@@ -243,12 +243,19 @@ impl Ctx {
 
     /// The interaction this context answers.
     ///
+    /// Use it only where the context certainly answers an interaction:
+    /// a slash-only command, a component or a modal. Command middleware
+    /// ([`point::Command`](crate::middleware::point::Command)) also run
+    /// for prefix uses, so they, and commands with the `prefix` key,
+    /// should use [`try_interaction`](Self::try_interaction),
+    /// [`origin`](Self::origin) or the accessors that work for both
+    /// ([`command_name`](Self::command_name), [`user_id`](Self::user_id),
+    /// [`guild_id`](Self::guild_id), [`channel_id`](Self::channel_id)).
+    ///
     /// # Panics
     ///
     /// When the context answers a prefix command
-    /// ([`Origin::Message`]), which has no interaction. In a command that
-    /// also runs as a prefix command, use [`origin`](Self::origin)
-    /// instead.
+    /// ([`Origin::Message`]), which has no interaction.
     pub fn interaction(&self) -> &Interaction {
         match &self.source {
             Source::Interaction(interaction) => interaction,
@@ -256,6 +263,31 @@ impl Ctx {
                 "`Ctx::interaction` was called for a prefix command, which has no interaction; \
                  use `Ctx::origin` in commands that also run from messages"
             ),
+        }
+    }
+
+    /// The interaction this context answers, or `None` for a prefix
+    /// command ([`Origin::Message`]). The non-panicking form of
+    /// [`interaction`](Self::interaction), for code that runs for both,
+    /// such as command middleware.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::interaction::ctx::Ctx;
+    /// use rda::middleware;
+    ///
+    /// let audit = middleware::command(async |ctx: Ctx, next| {
+    ///     let interaction_id = ctx.try_interaction().map(|interaction| interaction.core.id);
+    ///     let _ = interaction_id; // `None` for a prefix use
+    ///     next.run(ctx).await
+    /// });
+    /// # let _ = audit;
+    /// ```
+    pub fn try_interaction(&self) -> Option<&Interaction> {
+        match &self.source {
+            Source::Interaction(interaction) => Some(interaction),
+            Source::Message(_) => None,
         }
     }
 

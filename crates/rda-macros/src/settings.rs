@@ -342,17 +342,25 @@ impl TopLevel {
 
 impl TopLevel {
     /// The `PrefixSpec` builder calls for the rules the framework enforces
-    /// for prefix uses: DMs refused unless a DM context is allowed, the
-    /// age restriction and the default permissions.
+    /// for prefix uses: the contexts (a message in a server is the `Guild`
+    /// context, one in a DM with the bot the `BotDm` context), the age
+    /// restriction and the default permissions.
     pub(crate) fn prefix_rules(&self, private: &TokenStream) -> TokenStream {
         let mut tokens = TokenStream::new();
-        let dm_allowed = self.contexts.as_ref().is_none_or(|contexts| {
-            contexts
-                .iter()
-                .any(|context| context == "BotDm" || context == "PrivateChannel")
-        });
-        if self.guild_only || !dm_allowed {
+        // discord: developers/interactions/receiving-and-responding.mdx,
+        // "Interaction Context Types": GUILD is a server, BOT_DM the DM
+        // with the app's bot user, PRIVATE_CHANNEL group DMs and DMs other
+        // than the bot's, which a bot never receives messages from.
+        let allows = |wanted: &str| {
+            self.contexts
+                .as_ref()
+                .is_none_or(|contexts| contexts.iter().any(|context| context == wanted))
+        };
+        if self.guild_only || !allows("BotDm") {
             tokens.extend(quote!(.guild_only()));
+        }
+        if !allows("Guild") {
+            tokens.extend(quote!(.dm_only()));
         }
         if self.nsfw {
             tokens.extend(quote!(.nsfw()));

@@ -427,6 +427,15 @@ impl ArchivedThreads {
 /// entitlements are left out unless
 /// [`exclude_deleted(false)`](Self::exclude_deleted) asks for them.
 ///
+/// Discord does not say whether it filters (by SKU, ended or deleted)
+/// before or after it cuts a page to `limit`, so a filtered page may come
+/// back short while later entitlements still match. With any of those
+/// filters in effect, deleted ones being left out by default included,
+/// the pager therefore asks for pages until one comes back empty, which
+/// costs one request more at the end. Only with
+/// `exclude_deleted(false)`, no SKUs and ended ones included does a short
+/// page end the walk.
+///
 /// # Examples
 ///
 /// ```no_run
@@ -542,7 +551,16 @@ impl Entitlements {
         if let Some(priority) = page.priority {
             request = request.priority(priority);
         }
-        Ok((request.await?, None))
+        let entitlements = request.await?;
+        // discord: developers/resources/entitlement.mdx, "List
+        // Entitlements": `exclude_deleted` defaults to true; whether the
+        // filters apply before or after `limit` is not documented, so a
+        // short filtered page is not taken as the last one.
+        let filtered = !self.skus.is_empty()
+            || self.exclude_ended == Some(true)
+            || self.exclude_deleted != Some(false);
+        let has_more = filtered.then_some(!entitlements.is_empty());
+        Ok((entitlements, has_more))
     }
 }
 

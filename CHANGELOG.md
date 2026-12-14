@@ -34,6 +34,10 @@ All crates in the workspace share one version and one changelog.
   checkpoint when it is asked to stop. The job is put back without
   using up an attempt; `Ok(())` always completes it, also during a
   shutdown.
+- `Ctx::try_interaction`: the interaction a context answers, or `None`
+  for a prefix use, for code such as command middleware that runs for
+  both. The middleware docs no longer read `Ctx::interaction` in a
+  command middleware, which panics for prefix uses.
 
 - `rda_test::sim`: a deterministic simulation harness. `Sim::new(seed)`
   bundles a `TestClock`, a seeded `SimRng`, a `MockDiscord` behind a
@@ -1724,6 +1728,26 @@ All crates in the workspace share one version and one changelog.
   `iss=https://discord.com` with every authorization response.
   `Redirect::allow_missing_issuer` accepts a missing one again, for apps
   behind a proxy that strips it.
+- Prefix commands honour a server's command permission overwrites
+  (Server Settings > Integrations), which Discord applies only to the
+  slash form: a prefix use is refused when any overwrite of the command
+  or the application denies the user, one of their roles, `@everyone`,
+  the channel, a thread's parent or all channels (Administrators pass;
+  allow overwrites grant nothing from messages). The overwrites are read
+  with the bot token, kept per server for a minute and refreshed on
+  `APPLICATION_COMMAND_PERMISSIONS_UPDATE`; unreadable overwrites refuse
+  the use. `PrefixConfig::command_permissions(false)` turns this off.
+
+- **Breaking:** `ErrorCtx` also serves prefix command uses:
+  `ErrorCtx::interaction` and `ErrorCtx::responder` return `Option`
+  (`None` for a message). New `ErrorCtx::reply` answers either kind,
+  `ErrorCtx::message` gives the invoking message and
+  `ErrorCtx::command_name` the command.
+
+- **Breaking:** `RequiredPermissions::sku` is replaced by
+  `RequiredPermissions::skus()`, since a command can require several
+  SKUs (its own and its groups').
+
 - **Breaking:** `Entitlement::user_id` is an `Option`: an entitlement
   granted to a guild may come without a user, which failed to parse.
 - Slash command options, resolved objects and context-menu targets are
@@ -1839,6 +1863,39 @@ All crates in the workspace share one version and one changelog.
   no longer acts at an earlier time than one applied before it (a claim
   could see a just-renewed job as lapsed, and a TTL could start before
   its write). `Memory` reads the time under its lock as well.
+- Prefix commands pass their plugin's and their own middleware and
+  error handlers, not only the global middleware: a toggleable plugin
+  switched off in a server no longer runs its prefix commands there,
+  and plugin, command and global `on_error` handlers see prefix
+  errors. Their answers also pass the scoped outgoing middleware.
+
+- The entitlement pager no longer stops at a short page while SKU,
+  ended or deleted filters are in effect (deleted entitlements are
+  filtered by default): Discord does not document whether it filters
+  before or after `limit`, so it pages until an empty page.
+
+- A slow autocomplete handler is cancelled at its 2.5 second deadline
+  instead of 10 seconds later, and a failed or timed-out autocomplete
+  request no longer tries to answer with an error message, which
+  Discord does not accept for it. `Responder::reply` refuses
+  autocomplete interactions with `ResponseError::InvalidResponse`.
+
+- Routed modal submissions and autocomplete requests pass through
+  middleware, so a plugin's per-guild switch (`App::toggleable`) and
+  scoped middleware also cover a plugin's modals (and withhold its
+  suggestions). New middleware points `point::Modal`
+  (`middleware::modal`, input `ModalCtx`) and `point::Autocomplete`
+  (`middleware::autocomplete`, input `AutocompleteCtx`), both scopable.
+
+- Prefix commands respect `contexts` in both directions: a command
+  without the `guild` context is refused in servers ("This only works
+  in DMs.", new message key `rda-dm-only`), and a DM with the bot counts
+  as the `bot_dm` context only, not `private_channel`. New
+  `PrefixSpec::dm_only`.
+
+- A subcommand that requires a SKU no longer replaces the SKU its group
+  requires: every `requires_sku` on the subcommand path must be owned,
+  and the premium button offers the first one the user lacks.
 
 - A failed attempt to fill a deferred "thinking..." placeholder no
   longer marks it filled: a retry fills it, instead of sending a

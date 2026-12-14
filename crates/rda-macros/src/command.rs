@@ -991,6 +991,24 @@ mod tests {
         assert!(output.contains("fn call_prefix"), "{output}");
         assert!(output.contains("check_bounds"), "{output}");
         assert!(output.contains("guild_only ()"), "{output}");
+        let dm_only = expand_with(
+            quote!(prefix, contexts = [bot_dm]),
+            quote! {
+                /// Shows your notes
+                async fn notes(ctx: Ctx) -> R { Ok(()) }
+            },
+        );
+        assert!(dm_only.contains("dm_only ()"), "{dm_only}");
+        assert!(!dm_only.contains("guild_only ()"), "{dm_only}");
+        // A private channel is not the DM with the bot.
+        let private = expand_with(
+            quote!(prefix, contexts = [guild, private_channel]),
+            quote! {
+                /// Shows your notes
+                async fn notes(ctx: Ctx) -> R { Ok(()) }
+            },
+        );
+        assert!(private.contains("guild_only ()"), "{private}");
         let failures = [
             (quote!(aliases = ["r"]), "add `prefix` too"),
             (quote!(prefix, aliases = ["two words"]), "one word"),

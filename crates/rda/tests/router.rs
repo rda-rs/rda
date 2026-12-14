@@ -161,7 +161,7 @@ async fn the_error_handler_can_answer_or_propagate() {
                 if ctx.error().is_user() {
                     return ctx.propagate();
                 }
-                let _ = ctx.responder().reply(Reply::new().content("custom")).await;
+                let _ = ctx.reply(Reply::new().content("custom")).await;
                 Ok(())
             })
     });

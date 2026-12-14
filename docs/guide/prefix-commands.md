@@ -121,9 +121,18 @@ For a message, the answers become channel messages:
 | `.ephemeral()` / `#[command(ephemeral)]` | Follows `PrefixConfig::ephemeral`: `EphemeralFallback::Error` (the default) refuses with "This only works with the slash command.", `Dm` sends it as a DM, `Public` posts it normally |
 | `ctx.show_modal(..)`, Views, `wait_for_component`, Activities | Fail with `ErrorKind::NeedsInteraction` |
 
-Errors are answered as a reply to the invoking message: `❌` and the
-message for user errors, the generic text with a reference for internal
-ones.
+A prefix use passes the same middleware and error handlers as a slash
+use of the command: the global ones, its plugin's (including the
+per-server switch of `App::toggleable`) and the command's own. Command
+middleware therefore also see prefix uses; read them with methods that
+work for both (`ctx.command_name()`, `ctx.user_id()`,
+`ctx.try_interaction()`), since `ctx.interaction()` panics for a
+message. In an error handler, `ErrorCtx::message()` gives the invoking
+message and `ErrorCtx::reply` answers either kind of use.
+
+Errors no handler takes are answered as a reply to the invoking
+message: `❌` and the message for user errors, the generic text with a
+reference for internal ones.
 
 A prefix command runs like an event handler: in its channel's turn and
 with the event handler time limit (60 seconds by default). Spawn work that
@@ -134,7 +143,10 @@ takes longer.
 Discord enforces a slash command's settings itself; for messages RDA
 enforces them:
 
-- `guild_only` (or `contexts` without a DM context) refuses DMs.
+- `guild_only` (or `contexts` without `bot_dm`) refuses DMs, and
+  `contexts` without `guild` refuses server channels ("This only works
+  in DMs."). A message in a DM with the bot is the `bot_dm` context;
+  `private_channel` alone does not allow it.
 - `default_permissions` is required like `user_permissions`
   (`admins_only` means Administrator).
 - `user_permissions` are computed from the roles in the message and the
@@ -151,8 +163,41 @@ enforces them:
   interaction tells reliably whether a channel is age-restricted for the
   user and what they are entitled to.
 
-The global command middleware run for prefix uses too. Error handlers
-(`on_error`) and command-scoped middleware do not run for prefix uses yet.
+Middleware and error handlers run for prefix uses as for slash uses; see
+[Answering](#answering).
+
+### Server command permissions (Integrations)
+
+> **Read this if servers restrict your commands.** Server admins can
+> allow or deny each command for users, roles and channels under
+> *Server Settings > Integrations*. Discord applies these overwrites to
+> the slash command only; a message reaches your bot regardless.
+
+RDA reads a server's overwrites (one request, kept for a minute and
+refreshed when Discord reports a change) and **refuses** a prefix use
+with "This only works with the slash command." when any overwrite of
+the command, or of the whole bot, **denies** the user, one of their
+roles, `@everyone`, the channel, a thread's parent channel or all
+channels. Members with Administrator pass, as on Discord. When the
+overwrites cannot be read, uses in that server are refused as
+temporarily unavailable.
+
+Discord does not document how it weighs overwrites against each other,
+so RDA does not imitate it: **allow overwrites grant nothing from
+messages**. With "`@everyone` denied, Moderators allowed", moderators
+must use the slash command too, where Discord decides exactly. Without
+any deny overwrite nothing changes.
+
+To ignore the overwrites for messages, for a bot whose servers do not
+use them or that guards its prefix commands with `user_permissions` and
+checks, turn the check off:
+
+```rust
+PrefixConfig::new().prefix("!").command_permissions(false)
+```
+
+Then a member an admin barred from a command can still run it from a
+message.
 
 ## Limits
 
