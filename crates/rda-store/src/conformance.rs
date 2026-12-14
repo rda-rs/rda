@@ -37,12 +37,13 @@ use rda_base::time::{Wall, secs};
 use crate::kv::{Expect, Kv};
 use crate::lease::LeaseStore;
 use crate::queue::{
-    Enqueued, JobPriority, JobState, MAX_ERROR_LEN, MAX_ERRORS, NewJob, QueueStore, Retry,
+    Enqueued, JobPriority, JobState, MAX_ERROR_LEN, MAX_ERRORS, NewJob, QueueStats, QueueStore,
+    Retry,
 };
 use crate::{StoreError, StoreErrorKind};
 
-/// Runs [`kv`], [`lease`], [`queue`], [`priorities`] and [`dead_jobs`]
-/// against one store.
+/// Runs [`kv`], [`lease`], [`queue`], [`priorities`], [`dead_jobs`] and
+/// [`inspection`] against one store.
 ///
 /// # Panics
 ///
@@ -58,6 +59,7 @@ where
     queue(store, &advance).await;
     priorities(store, &advance).await;
     dead_jobs(store, &advance).await;
+    inspection(store, &advance).await;
 }
 
 fn ok<T>(result: Result<T, StoreError>, what: &str) -> T {
@@ -765,6 +767,98 @@ where
         ok(store.dead("conformance:none", 10).await, "dead").len(),
         0
     );
+}
+
+/// Tests the management side of [`QueueStore`] for a backend with a dead
+/// set: paging through jobs and dead jobs by ID with
+/// [`list_after`](QueueStore::list_after) and
+/// [`dead_after`](QueueStore::dead_after), and counting them by state with
+/// [`stats`](QueueStore::stats).
+///
+/// # Panics
+///
+/// Panics when the store violates the contract or an operation fails.
+pub async fn inspection<S, A, F>(store: &S, advance: A)
+where
+    S: QueueStore + ?Sized,
+    A: Fn(Duration) -> F,
+    F: Future<Output = ()>,
+{
+    let q = "conformance:inspect";
+    let now = due_now(store, q).await;
+    assert_eq!(
+        ok(store.stats(q, now).await, "stats"),
+        QueueStats::default()
+    );
+    let mut ids = Vec::new();
+    for n in 0..4u8 {
+        ids.push(ok(store.enqueue(q, NewJob::new(vec![n])).await, "enqueue").id());
+    }
+    let later = NewJob::new(b"later".to_vec()).run_at(now.saturating_add(secs(60)));
+    ids.push(ok(store.enqueue(q, later).await, "enqueue").id());
+
+    let page = |after, limit| store.list_after(q, after, limit);
+    let first = ok(page(None, 2).await, "list_after");
+    assert_eq!(first.iter().map(|j| j.id).collect::<Vec<_>>(), ids[..2]);
+    assert_eq!(first[0].payload, [0]);
+    let second = ok(page(Some(ids[1]), 2).await, "list_after");
+    assert_eq!(second.iter().map(|j| j.id).collect::<Vec<_>>(), ids[2..4]);
+    let last = ok(page(Some(ids[3]), 2).await, "list_after");
+    assert_eq!(
+        last.iter().map(|j| j.id).collect::<Vec<_>>(),
+        ids[4..],
+        "a short page is the last"
+    );
+    assert!(ok(page(Some(ids[4]), 2).await, "list_after").is_empty());
+
+    // One dead, one failed and waiting for its retry, one running.
+    let claimed = ok(store.claim(q, "w", 2, secs(10)).await, "claim");
+    ok(store.bury(&claimed[0], "gave_up", None).await, "bury");
+    let retry = Retry::at(now.saturating_add(secs(30)));
+    ok(store.fail(&claimed[1], retry, "e1").await, "fail");
+    let running = ok(store.claim(q, "w", 1, secs(10)).await, "claim");
+    assert_eq!(running[0].id, ids[2]);
+    let failed = ok(page(Some(ids[0]), 1).await, "list_after");
+    assert_eq!(failed[0].id, ids[1]);
+    assert_eq!(
+        failed[0]
+            .errors
+            .iter()
+            .map(|e| &*e.message)
+            .collect::<Vec<_>>(),
+        ["e1"],
+        "a listed job carries its errors"
+    );
+    let stats = ok(store.stats(q, now).await, "stats");
+    assert_eq!(
+        (stats.scheduled, stats.due, stats.running, stats.dead),
+        (2, 1, 1, 1)
+    );
+    assert_eq!(stats.oldest_due, Some(now));
+
+    // A lapsed claim counts as due again, from the time it lapsed.
+    advance(secs(11)).await;
+    let later_now = now.saturating_add(secs(11));
+    let stats = ok(store.stats(q, later_now).await, "stats");
+    assert_eq!((stats.due, stats.running), (2, 0));
+    assert_eq!(
+        stats.oldest_due,
+        Some(now),
+        "the oldest due job sets the lag"
+    );
+
+    for job in ok(store.claim(q, "w", 2, secs(10)).await, "claim") {
+        ok(store.bury(&job, "gave_up", None).await, "bury");
+    }
+    let dead = |after, limit| store.dead_after(q, after, limit);
+    let first = ok(dead(None, 2).await, "dead_after");
+    assert_eq!(
+        first.iter().map(|j| j.id).collect::<Vec<_>>(),
+        [ids[0], ids[2]]
+    );
+    let rest = ok(dead(Some(ids[2]), 2).await, "dead_after");
+    assert_eq!(rest.iter().map(|j| j.id).collect::<Vec<_>>(), [ids[3]]);
+    assert_eq!(ok(store.stats(q, later_now).await, "stats").dead, 3);
 }
 
 /// The store time, read through a job's run time (the queue has no `now`).

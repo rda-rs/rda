@@ -17,7 +17,9 @@ use crate::StoreError;
 use crate::engine::{self, Entries, Table, Txn};
 use crate::kv::{Expect, Kv, KvEntry};
 use crate::lease::{Lease, LeaseStore};
-use crate::queue::{ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, NewJob, QueueStore, Retry};
+use crate::queue::{
+    ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, NewJob, QueueStats, QueueStore, Retry,
+};
 
 /// The persistent store backend for one process on one machine:
 /// [`Kv`], [`LeaseStore`] and [`QueueStore`] in a single database file.
@@ -531,7 +533,7 @@ impl QueueStore for LocalStore {
         limit: usize,
     ) -> BoxFuture<'a, Result<Vec<JobInfo>, StoreError>> {
         let queue = queue.to_owned();
-        self.run(move |txn, _| engine::queue::list(txn, &queue, limit))
+        self.run(move |txn, _| engine::queue::list(txn, &queue, None, limit))
     }
 
     fn next_due<'a>(&'a self, queue: &'a str) -> BoxFuture<'a, Result<Option<Wall>, StoreError>> {
@@ -565,7 +567,36 @@ impl QueueStore for LocalStore {
         limit: usize,
     ) -> BoxFuture<'a, Result<Vec<DeadJob>, StoreError>> {
         let queue = queue.to_owned();
-        self.run(move |txn, _| engine::queue::dead(txn, &queue, limit))
+        self.run(move |txn, _| engine::queue::dead(txn, &queue, None, limit))
+    }
+
+    fn list_after<'a>(
+        &'a self,
+        queue: &'a str,
+        after: Option<JobId>,
+        limit: usize,
+    ) -> BoxFuture<'a, Result<Vec<JobInfo>, StoreError>> {
+        let queue = queue.to_owned();
+        self.run(move |txn, _| engine::queue::list(txn, &queue, after, limit))
+    }
+
+    fn dead_after<'a>(
+        &'a self,
+        queue: &'a str,
+        after: Option<JobId>,
+        limit: usize,
+    ) -> BoxFuture<'a, Result<Vec<DeadJob>, StoreError>> {
+        let queue = queue.to_owned();
+        self.run(move |txn, _| engine::queue::dead(txn, &queue, after, limit))
+    }
+
+    fn stats<'a>(
+        &'a self,
+        queue: &'a str,
+        now: Wall,
+    ) -> BoxFuture<'a, Result<QueueStats, StoreError>> {
+        let queue = queue.to_owned();
+        self.run(move |txn, _| engine::queue::stats(txn, &queue, now))
     }
 
     fn retry_dead<'a>(

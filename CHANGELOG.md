@@ -1794,6 +1794,14 @@ All crates in the workspace share one version and one changelog.
   `Jobs::dead` lists them, `Jobs::retry_dead` puts one back with fresh
   attempts, `Jobs::delete_dead` and `Jobs::purge_dead` remove them, and
   the worker deletes dead jobs after `Worker::dead_retention` (30 days).
+- `rda_store::QueueStore`: `list_after` and `dead_after` page through a
+  queue's jobs and dead jobs by ID (a skipped unreadable record does not
+  shorten a page), and `stats` counts jobs that are scheduled, due,
+  running and dead with the time the oldest due job became due
+  (`QueueStats`). The defaults work from `list` and `dead`; `Memory` and
+  `LocalStore` answer in one pass. `JobInfo` carries the job's `payload`
+  and its newest `errors`. The `conformance::inspection` suite checks
+  them.
 - `rda_store::QueueStore`: `fail` (release after a failed attempt,
   recording the error), `bury` (move to the dead set), `dead`,
   `retry_dead`, `delete_dead` and `purge_dead`, with defaults for
