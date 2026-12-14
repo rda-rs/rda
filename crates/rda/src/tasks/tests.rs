@@ -487,3 +487,44 @@ fn cluster_options_are_checked() {
         assert!(text.contains(message), "{text}");
     }
 }
+
+#[cfg(feature = "cron")]
+#[tokio::test(start_paused = true)]
+async fn cron_tasks_run_at_matching_wall_times() {
+    // Every 20 seconds of the minute, in UTC.
+    let cron = Cron::new("*/20 * * * * *", "UTC").unwrap();
+    let runs = runs_of(TaskOptions::cron(cron.clone()), secs(1), secs(65)).await;
+    assert_eq!(runs, [20, 40, 60]);
+    // A forward wall clock step (25 s to 125 s): the times it stepped
+    // over are skipped, the next one (140 s) runs on time.
+    let clock = clock();
+    let log = Log::default();
+    let tasks = Tasks::new().add(
+        "cron",
+        TaskOptions::cron(cron),
+        probe(&clock, &log, secs(1)),
+    );
+    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone())));
+    clock.sleep(secs(25)).await;
+    clock.jump_wall(rda_base::time::JumpKind::Forward, secs(100));
+    clock.sleep(secs(20)).await;
+    assert_eq!(seconds(&log), [20, 140]);
+}
+
+#[cfg(feature = "cron")]
+#[tokio::test(start_paused = true)]
+async fn cluster_cron_occurrences_run_once() {
+    let clock = clock();
+    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let occurred = Occurred::default();
+    let options =
+        TaskOptions::cron(Cron::new("0 * * * * *", "Europe/Berlin").unwrap()).scope(Scope::Cluster);
+    let a = Process::start(&clock, &store, "a", options.clone(), &occurred);
+    let b = Process::start(&clock, &store, "b", options, &occurred);
+    clock.sleep(secs(185)).await;
+    let mut times: Vec<i64> = occurred.lock().unwrap().iter().map(|run| run.1).collect();
+    times.sort_unstable();
+    assert_eq!(times, [60, 120, 180]);
+    a.stop().await;
+    b.stop().await;
+}

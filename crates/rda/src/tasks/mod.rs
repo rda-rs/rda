@@ -28,6 +28,9 @@
 //!   up. [`start_after`](TaskOptions::start_after) delays the first run.
 //! - [`TaskOptions::fixed_delay`] waits the period *after* each run
 //!   finishes, so runs never overlap.
+//! - [`TaskOptions::cron`] (feature `cron`) runs at the times a cron
+//!   pattern matches in an IANA time zone, with daylight saving time
+//!   handled as people expect (see [`Cron`]).
 //! - When a fixed-rate run is still going at the next tick, the
 //!   [`Overlap`] policy decides: skip the tick (the default), run once
 //!   more when the current run ends, or start a second run alongside.
@@ -76,7 +79,8 @@
 //! tied to the clock, not to the start of a process: `every(hours(1))`
 //! runs at every full hour (multiples of the period since the Unix
 //! epoch, in the store's time), so every process agrees on the
-//! occurrences. A `fixed_delay` schedule cannot be a cluster task.
+//! occurrences; a [cron](TaskOptions::cron) schedule works as well. A
+//! `fixed_delay` schedule cannot be a cluster task.
 //!
 //! Each process watches the schedule; when an occurrence is due, the
 //! first process to record it in the store enqueues it as a job, and any
@@ -123,6 +127,8 @@
 //! default) to finish; runs still going then are dropped.
 
 mod cluster;
+#[cfg(feature = "cron")]
+mod cron;
 mod ctx;
 mod runner;
 mod singleton;
@@ -135,6 +141,8 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 
 pub use self::cluster::TaskOccurrences;
+#[cfg(feature = "cron")]
+pub use self::cron::{Cron, CronError};
 pub use self::ctx::{TaskCtx, TaskStopped};
 pub use self::runner::Runner;
 use crate::error::Result;
@@ -191,6 +199,9 @@ pub enum Trigger {
     Every(Duration),
     /// The period after each run finishes.
     FixedDelay(Duration),
+    /// At the times a cron pattern matches (feature `cron`).
+    #[cfg(feature = "cron")]
+    Cron(Cron),
 }
 
 /// What a fixed-rate task does when a run is still going at its next
@@ -299,6 +310,26 @@ impl TaskOptions {
         Self::with(Trigger::FixedDelay(delay))
     }
 
+    /// Runs at the times `cron` matches (feature `cron`). Missed times
+    /// are skipped like the ticks of [`every`](Self::every), and the
+    /// [`Overlap`] policy applies.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::tasks::{Cron, Scope, TaskOptions};
+    ///
+    /// // Weekdays at 09:00 in Berlin, once across all processes.
+    /// let options = TaskOptions::cron(Cron::new("0 9 * * MON-FRI", "Europe/Berlin")?)
+    ///     .scope(Scope::Cluster);
+    /// # let _ = options;
+    /// # Ok::<(), rda::tasks::CronError>(())
+    /// ```
+    #[cfg(feature = "cron")]
+    pub const fn cron(cron: Cron) -> Self {
+        Self::with(Trigger::Cron(cron))
+    }
+
     const fn with(trigger: Trigger) -> Self {
         Self {
             trigger,
@@ -385,7 +416,7 @@ impl TaskOptions {
                 _ => {}
             }
         }
-        match self.trigger {
+        match &self.trigger {
             Trigger::Every(period) | Trigger::FixedDelay(period) if period.is_zero() => {
                 Some("its period is zero")
             }

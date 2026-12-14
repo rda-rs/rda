@@ -6,7 +6,7 @@ use std::hash::{BuildHasher, RandomState};
 use std::sync::Arc;
 use std::time::Duration;
 
-use rda_base::time::{Clock, Mono};
+use rda_base::time::{Clock, Mono, Wall};
 use rda_http::client::Http;
 use rda_rt::tokio::Cancellation;
 use tokio::task::{JoinError, JoinSet};
@@ -202,13 +202,26 @@ pub(super) async fn schedule(
     make: &MakeCtx<'_>,
 ) {
     let clock = &common.clock;
-    let (period, fixed_delay) = match entry.options.trigger {
-        Trigger::Every(period) => (period, false),
-        Trigger::FixedDelay(delay) => (delay, true),
+    let trigger = &entry.options.trigger;
+    let (period, fixed_delay) = match trigger {
+        Trigger::Every(period) => (*period, false),
+        Trigger::FixedDelay(delay) => (*delay, true),
+        #[cfg(feature = "cron")]
+        Trigger::Cron(_) => (Duration::ZERO, false),
     };
     let period = period.max(Duration::from_millis(1));
     let mut runs: JoinSet<()> = JoinSet::new();
-    let mut next = Some(clock.mono() + entry.options.start_after);
+    // A cron task's next tick is a wall-clock time; its monotonic
+    // deadline is computed again after a clock jump.
+    let mut wall_next = wall_after(trigger, clock.wall());
+    let to_mono =
+        |at: Wall| clock.mono() + at.checked_duration_since(clock.wall()).unwrap_or_default();
+    let mut next = match wall_next {
+        Some(at) => Some(to_mono(at)),
+        None if is_wall(trigger) => None,
+        None => Some(clock.mono() + entry.options.start_after),
+    };
+    let mut jumps = clock.subscribe_jumps();
     // The tick of a run waiting for the current one (`Overlap::Queue1`).
     let mut queued: Option<Mono> = None;
     let start = |runs: &mut JoinSet<()>, tick: Mono| {
@@ -247,7 +260,20 @@ pub(super) async fn schedule(
                     start(&mut runs, tick);
                 }
             }
+            Some(_) = jumps.next(), if wall_next.is_some() => {
+                // Times the jump stepped over are missed: skipped.
+                let now = clock.wall();
+                if wall_next.is_some_and(|at| at < now) {
+                    wall_next = wall_after(trigger, now);
+                }
+                next = wall_next.map(to_mono);
+            }
             () = sleep_until(clock, wake), if wake.is_some() => {
+                if let Some(at) = wall_next.filter(|at| clock.wall() < *at) {
+                    // Woke before the time (the wall clock went back).
+                    next = Some(to_mono(at));
+                    continue;
+                }
                 let tick = wake.unwrap_or_else(|| clock.mono());
                 if fixed_delay {
                     start(&mut runs, tick);
@@ -262,11 +288,40 @@ pub(super) async fn schedule(
                     }
                     _ => tracing::debug!(task = %entry.name, "skipping a tick: the last run is still going"),
                 }
-                next = Some(next_tick(tick, period, clock.mono()));
+                next = match wall_next {
+                    // Times missed meanwhile are skipped, as with `every`.
+                    Some(at) => {
+                        wall_next = wall_after(trigger, at.max(clock.wall()));
+                        wall_next.map(to_mono)
+                    }
+                    None => Some(next_tick(tick, period, clock.mono())),
+                };
             }
         }
     }
     finish(&entry.name, clock, common.grace, runs).await;
+}
+
+/// The next tick after `after` of a schedule given in wall-clock times
+/// (cron), `None` for other schedules.
+fn wall_after(trigger: &Trigger, after: Wall) -> Option<Wall> {
+    match trigger {
+        #[cfg(feature = "cron")]
+        Trigger::Cron(cron) => cron.next_after(after),
+        _ => {
+            let _ = after;
+            None
+        }
+    }
+}
+
+/// Whether the schedule is given in wall-clock times (cron).
+fn is_wall(trigger: &Trigger) -> bool {
+    match trigger {
+        #[cfg(feature = "cron")]
+        Trigger::Cron(_) => true,
+        _ => false,
+    }
 }
 
 /// The first tick after `tick` (a period later) that is not before `now`:

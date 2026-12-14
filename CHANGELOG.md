@@ -36,6 +36,14 @@ All crates in the workspace share one version and one changelog.
   `Tasks::occurrences()` on the bot's `Jobs`). Occurrences missed while
   no process ran follow `Misfire::Coalesce` (default, one run with
   `TaskCtx::missed`), `Skip` or `FireAll { max }`.
+- Cron schedules (feature `cron` of `rda`): `rda::tasks::Cron` (a
+  pattern with optional seconds, `L`, `W`, `#` and `@daily`, in an
+  explicit IANA time zone), `TaskOptions::cron` and
+  `#[task(cron = "0 9 * * MON", tz = "Europe/Berlin")]`, for process,
+  singleton and cluster tasks. A time in a spring-forward gap runs once
+  right after the gap, a repeated fall-back time runs once at its first
+  occurrence, and times a wall clock jump steps over are skipped. New
+  dependencies `croner` and `jiff` (only with the feature).
 - The job worker looks at its queue at once when the clock reports a
   wall clock jump, so delayed jobs (the durable timers) that became due
   during a suspend fire right away.

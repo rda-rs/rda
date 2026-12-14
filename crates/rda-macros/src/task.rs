@@ -11,8 +11,10 @@ use crate::command::Errors;
 /// The parsed `#[task(..)]` keys.
 struct Args {
     name: Option<LitStr>,
-    /// The trigger key (`every`, `fixed_delay`) and its value.
+    /// The trigger key (`every`, `fixed_delay`, `cron`) and its value.
     trigger: Option<(syn::Ident, Expr)>,
+    /// The time zone of a `cron` schedule.
+    tz: Option<LitStr>,
     start_after: Option<Expr>,
     jitter: Option<Expr>,
     overlap: Option<syn::Ident>,
@@ -24,7 +26,7 @@ struct Args {
     krate: Path,
 }
 
-const KEYS: &str = "every, fixed_delay, start_after, jitter, overlap, singleton, lease_ttl, \
+const KEYS: &str = "every, fixed_delay, cron, tz, start_after, jitter, overlap, singleton, lease_ttl, \
                     scope, misfire, name or crate";
 
 const OVERLAPS: [&str; 3] = ["Skip", "Queue1", "Allow"];
@@ -34,6 +36,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut args = Args {
         name: None,
         trigger: None,
+        tz: None,
         start_after: None,
         jitter: None,
         overlap: None,
@@ -48,7 +51,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             return Err(meta.error(format!("unknown `#[task]` key; expected {KEYS}")));
         };
         match key.to_string().as_str() {
-            "every" | "fixed_delay" => {
+            "every" | "fixed_delay" | "cron" => {
                 if let Some((first, _)) = &args.trigger {
                     return Err(meta.error(format!(
                         "a task has one schedule; `{first}` is already given"
@@ -56,6 +59,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                 }
                 args.trigger = Some((key, meta.value()?.parse()?));
             }
+            "tz" => args.tz = Some(meta.value()?.parse()?),
             "name" => args.name = Some(meta.value()?.parse()?),
             "start_after" => args.start_after = Some(meta.value()?.parse()?),
             "jitter" => args.jitter = Some(meta.value()?.parse()?),
@@ -160,12 +164,28 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
 
     let krate = &args.krate;
     let private = quote!(#krate::__private);
-    let mut options = match &args.trigger {
-        Some((key, value)) => quote!(#private::TaskOptions::#key(#value)),
-        None => {
+    let mut options = match (&args.trigger, &args.tz) {
+        (Some((key, pattern)), Some(tz)) if key == "cron" => {
+            quote!(#private::cron_task(#pattern, #tz, #name))
+        }
+        (Some((key, _)), None) if key == "cron" => {
+            errors.at(
+                key.span(),
+                "a cron schedule needs its time zone: `tz = \"Europe/Berlin\"` (or `\"UTC\"`)",
+            );
+            TokenStream::new()
+        }
+        (Some((key, value)), tz) => {
+            if let Some(tz) = tz {
+                errors.at(tz.span(), "`tz` belongs to a `cron` schedule");
+            }
+            quote!(#private::TaskOptions::#key(#value))
+        }
+        (None, _) => {
             errors.at(
                 Span::call_site(),
-                "a `#[task]` needs a schedule: `every = ..` or `fixed_delay = ..`",
+                "a `#[task]` needs a schedule: `every = ..`, `fixed_delay = ..` or \
+                 `cron = \"..\", tz = \"..\"`",
             );
             TokenStream::new()
         }
@@ -368,10 +388,19 @@ mod tests {
         );
         let output = expand(
             quote!(every = hours(1), scope = cluster, misfire = fire_all(3)),
-            item,
+            item.clone(),
         )
         .to_string();
         assert!(output.contains("TaskScope :: Cluster"), "{output}");
+        let cron = expand(
+            quote!(cron = "0 9 * * MON", tz = "Europe/Berlin", scope = cluster),
+            item.clone(),
+        )
+        .to_string();
+        assert!(
+            cron.contains("cron_task (\"0 9 * * MON\" , \"Europe/Berlin\" , \"poll\")"),
+            "{cron}"
+        );
         assert!(
             output.contains("TaskMisfire :: FireAll { max : 3 }"),
             "{output}"
@@ -403,6 +432,8 @@ mod tests {
                 "needs `singleton`",
             ),
             (quote!(every = secs(1), scope = galaxy), "task scope"),
+            (quote!(cron = "0 9 * * *"), "needs its time zone"),
+            (quote!(every = secs(1), tz = "UTC"), "belongs to a `cron`"),
             (
                 quote!(fixed_delay = secs(1), scope = cluster),
                 "fixed schedule",

@@ -45,11 +45,16 @@ persist = ["gateway", "rda-cache?/snapshot"]
 # Music through Lavalink v4 servers (`rda::lavalink`,
 # `ClientBuilder::lavalink`).
 lavalink = ["gateway", "dep:rda-lavalink"]
+# Cron schedules for recurring tasks (`rda::tasks::Cron`,
+# `#[task(cron = .., tz = ..)]`), with IANA time zones.
+cron = ["gateway", "dep:croner", "dep:jiff"]
 test-util = ["rda-rt/test-util", "tokio/rt", "tokio/time", "tokio/test-util"]
 
 [dependencies]
 rda-base = { workspace = true }
+croner = { workspace = true, optional = true }
 fluent-bundle = { workspace = true, optional = true }
+jiff = { workspace = true, optional = true }
 rda-cache = { workspace = true, optional = true }
 rda-gateway = { workspace = true, optional = true }
 rda-http = { workspace = true }

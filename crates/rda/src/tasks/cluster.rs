@@ -144,6 +144,8 @@ pub(super) fn next_after(trigger: &Trigger, after: Wall) -> Option<Wall> {
             Some(Wall::from_unix_millis((at.div_euclid(period) + 1) * period))
         }
         Trigger::FixedDelay(_) => None,
+        #[cfg(feature = "cron")]
+        Trigger::Cron(cron) => cron.next_after(after),
     }
 }
 
