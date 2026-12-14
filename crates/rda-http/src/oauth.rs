@@ -78,11 +78,13 @@ use crate::request::encode;
 
 mod pkce;
 mod redirect;
+mod token;
 
 pub use pkce::{
     CODE_VERIFIER_RANDOM_BYTES, CodeVerifier, InvalidCodeVerifier, state_from_random_bytes,
 };
 pub use redirect::{AuthorizationCode, ISSUER, Redirect, RedirectError};
+pub use token::{AccessToken, ClientSecret, RefreshToken, ScopeSet, TokenGrant};
 
 /// Discord's base authorization URL, the page where users authorize an
 /// application.
