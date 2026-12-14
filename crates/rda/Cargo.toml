@@ -36,6 +36,9 @@ persistent-views = ["gateway", "rda-rt/crypto"]
 # Read `rda.toml` in `rda::config::Config::load`, with typed user sections
 # re-read on `Reload`.
 config-file = ["gateway", "dep:toml"]
+# Zero-downtime deploys: save the gateway sessions on shutdown and resume
+# them at the next start (`rda::persist`).
+persist = ["gateway"]
 test-util = ["rda-rt/test-util", "tokio/rt", "tokio/time", "tokio/test-util"]
 
 [dependencies]

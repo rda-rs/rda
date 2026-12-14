@@ -98,6 +98,23 @@ impl Running {
 /// `with_response`); later ones return nothing.
 pub(crate) async fn connected(client: &Client) -> Running {
     let gateway = FakeGateway::start().await.unwrap();
+    let mut running = start(client, gateway).await;
+    running.connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, running.connection.expect_op(2))
+        .await
+        .expect("the client identifies")
+        .unwrap();
+    running
+        .connection
+        .ready("session-1", running.gateway.url())
+        .await
+        .unwrap();
+    running
+}
+
+/// Starts `client` against a new mock Discord and `gateway`, and accepts
+/// its first connection without any handshake.
+pub(crate) async fn start(client: &Client, gateway: FakeGateway) -> Running {
     let discord = MockDiscord::new();
     discord.respond_always(
         Method::Get,
@@ -150,15 +167,9 @@ pub(crate) async fn connected(client: &Client) -> Running {
                 .await
         }
     });
-    let mut connection = timeout(LIMIT, accept(&gateway))
+    let connection = timeout(LIMIT, accept(&gateway))
         .await
         .expect("the client connects to the fake gateway");
-    connection.hello(45_000).await.unwrap();
-    timeout(LIMIT, connection.expect_op(2))
-        .await
-        .expect("the client identifies")
-        .unwrap();
-    connection.ready("session-1", gateway.url()).await.unwrap();
     Running {
         connection,
         running,

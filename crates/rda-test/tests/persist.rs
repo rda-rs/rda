@@ -1,0 +1,144 @@
+//! Zero-downtime deploys: a client stopped and started again resumes its
+//! gateway session and receives the events it missed exactly once.
+
+mod support;
+
+use std::sync::Arc;
+
+use rda::client::Client;
+use rda::event::MessageCreate;
+use rda::persist::Persistence;
+use rda::store::Store;
+use rda_base::time::Clock;
+use rda_model::secret::Token;
+use rda_rt::tokio::RealClock;
+use rda_test::gateway::FakeGateway;
+use support::{LIMIT, Running, start};
+use tokio::sync::mpsc;
+use tokio::time::timeout;
+
+fn message(id: u64) -> String {
+    format!(
+        r#"{{"id": "{id}", "channel_id": "20", "guild_id": "30", "type": 0, "content": "m{id}",
+            "author": {{"id": "40", "username": "a", "discriminator": "0", "avatar": null, "global_name": null}},
+            "mentions": [], "mention_roles": [], "attachments": [], "embeds": [], "pinned": false,
+            "mention_everyone": false, "tts": false, "timestamp": "2026-01-02T03:04:05.678+00:00",
+            "edited_timestamp": null, "flags": 0, "components": []}}"#
+    )
+}
+
+/// A client that reports the ID of every message it handles, persisting
+/// its sessions in `store`.
+fn client(store: &Store, seen: mpsc::UnboundedSender<u64>) -> Client {
+    let builder = Client::builder(Token::new("test.token").unwrap())
+        .on(move |message: MessageCreate| {
+            let seen = seen.clone();
+            async move {
+                let _ = seen.send(message.id.get());
+                Ok(())
+            }
+        })
+        .store(store.clone())
+        .persist_sessions(Persistence::new());
+    #[cfg(feature = "cache")]
+    let builder = builder.without_cache();
+    builder.build().unwrap()
+}
+
+async fn stop(running: Running) -> (FakeGateway, rda_test::gateway::Connection) {
+    let Running {
+        mut connection,
+        running,
+        stop,
+        gateway,
+        ..
+    } = running;
+    stop.send(()).unwrap();
+    assert_eq!(
+        timeout(LIMIT, connection.expect_close())
+            .await
+            .unwrap()
+            .unwrap(),
+        Some(4000),
+        "the session is kept valid"
+    );
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(result.is_ok(), "{:?}", result.err().map(|e| e.to_string()));
+    (gateway, connection)
+}
+
+#[tokio::test]
+async fn a_restarted_client_resumes_and_gets_the_missed_events_once() {
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let store = Store::memory(clock);
+    let (seen, mut handled) = mpsc::unbounded_channel();
+
+    let first = client(&store, seen.clone());
+    let mut running = start(&first, FakeGateway::start().await.unwrap()).await;
+    running.connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, running.connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    running
+        .connection
+        .ready("session-1", running.gateway.url())
+        .await
+        .unwrap();
+    running
+        .connection
+        .dispatch("MESSAGE_CREATE", &message(2))
+        .await
+        .unwrap();
+    assert_eq!(timeout(LIMIT, handled.recv()).await.unwrap(), Some(2));
+    let (gateway, _) = stop(running).await;
+
+    // The next process: same store, new client.
+    let second = client(&store, seen);
+    let mut running = start(&second, gateway).await;
+    running.connection.hello(45_000).await.unwrap();
+    let resume = timeout(LIMIT, running.connection.expect_op(6))
+        .await
+        .expect("the client resumes instead of identifying")
+        .unwrap();
+    assert!(
+        resume.contains(r#""session_id":"session-1""#) && resume.contains(r#""seq":2"#),
+        "{resume}"
+    );
+    // Discord replays what happened while the bot was down.
+    running.connection.set_seq(2);
+    for id in [3, 4] {
+        running
+            .connection
+            .dispatch("MESSAGE_CREATE", &message(id))
+            .await
+            .unwrap();
+    }
+    running.connection.dispatch("RESUMED", "{}").await.unwrap();
+    assert_eq!(timeout(LIMIT, handled.recv()).await.unwrap(), Some(3));
+    assert_eq!(timeout(LIMIT, handled.recv()).await.unwrap(), Some(4));
+    let (gateway, _) = stop(running).await;
+    assert!(handled.try_recv().is_err(), "nothing twice");
+
+    // The saved session was used once: a third start resumes after the
+    // second run (RESUMED was 5).
+    let third = client(&store, mpsc::unbounded_channel().0);
+    let mut running = start(&third, gateway).await;
+    running.connection.hello(45_000).await.unwrap();
+    let resume = timeout(LIMIT, running.connection.expect_op(6))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(resume.contains(r#""seq":5"#), "{resume}");
+    running.stop.send(()).unwrap();
+    let _ = timeout(LIMIT, running.running).await;
+}
+
+#[test]
+fn persisting_sessions_needs_a_store() {
+    let error = Client::builder(Token::new("test.token").unwrap())
+        .persist_sessions(Persistence::new())
+        .build()
+        .unwrap_err();
+    assert!(error.to_string().contains("needs a store"), "{error}");
+}

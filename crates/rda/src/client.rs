@@ -236,6 +236,9 @@ pub struct ClientBuilder {
     prefix: Option<crate::interaction::prefix::PrefixConfig>,
     /// The process configuration, re-read on reload.
     config: Option<crate::config::Config>,
+    /// Whether and how sessions are saved for the next process.
+    #[cfg(feature = "persist")]
+    persistence: Option<crate::persist::Persistence>,
 }
 
 impl fmt::Debug for ClientBuilder {
@@ -729,6 +732,19 @@ impl ClientBuilder {
         self
     }
 
+    /// Saves the gateway sessions on shutdown and resumes them at the next
+    /// start, for deploys without lost events (feature `persist`). Needs a
+    /// durable [`store`](Self::store); for one machine, a `LocalStore`
+    /// file. See [`persist`](crate::persist) for how it works and
+    /// [`Persistence`](crate::persist::Persistence) for the settings.
+    ///
+    /// [`build`](Self::build) fails if no store was given.
+    #[cfg(feature = "persist")]
+    pub fn persist_sessions(mut self, persistence: crate::persist::Persistence) -> Self {
+        self.persistence = Some(persistence);
+        self
+    }
+
     /// Uses `config` (usually from [`Config::load`]) for the client's
     /// settings, and keeps it live: on every
     /// [`Reload`](crate::event::Reload) the client reads it again before
@@ -823,6 +839,15 @@ impl ClientBuilder {
                 total = range.total()
             ));
         }
+        #[cfg(feature = "persist")]
+        if self.persistence.is_some() && self.router.states().get::<crate::store::Store>().is_err()
+        {
+            problems.push(
+                "`persist_sessions` needs a store to save the sessions in; add one with \
+                 `store(..)`, for example on a `LocalStore` file"
+                    .to_owned(),
+            );
+        }
         if !problems.is_empty() {
             return Err(BuildError { problems });
         }
@@ -911,6 +936,8 @@ impl ClientBuilder {
                 member_requests: crate::members::MemberRequests::default(),
                 shutdown: Cancellation::new(),
                 reloads: tokio::sync::watch::Sender::new(0),
+                #[cfg(feature = "persist")]
+                persistence: self.persistence,
                 #[cfg(feature = "cache")]
                 cache,
             }),
@@ -1186,6 +1213,9 @@ struct Inner {
     presence: Option<BotPresence>,
     /// Nonces and limits of `request_members`.
     member_requests: crate::members::MemberRequests,
+    /// Whether and how sessions are saved for the next process.
+    #[cfg(feature = "persist")]
+    persistence: Option<crate::persist::Persistence>,
     #[cfg(feature = "cache")]
     cache: Option<Arc<rda_cache::Cache>>,
 }
@@ -1275,6 +1305,8 @@ impl Client {
             presence: None,
             prefix: None,
             config: None,
+            #[cfg(feature = "persist")]
+            persistence: None,
         }
     }
 
@@ -1796,6 +1828,29 @@ impl Client {
             .map_err(|error| Error::from(error).context("reading the gateway URL"))?;
 
         let cancel = inner.shutdown.child();
+        // discord: topics/gateway.mdx, "Sharding" and "Session Start
+        // Limit": the recommended shard count, and identifies allowed at
+        // once per 5 s.
+        let total = inner
+            .shard_total
+            .unwrap_or_else(|| u32::try_from(gateway.shards.max(1)).unwrap_or(1));
+        let mut signal = std::pin::pin!(signal);
+        #[cfg(feature = "persist")]
+        let mut persisted = match self.persister() {
+            Some(persister) => {
+                let started = tokio::select! {
+                    started = persister.start(total, cache_on(inner), &cancel) => started,
+                    () = &mut signal => None,
+                };
+                match started {
+                    Some(started) => Some((persister, started)),
+                    // Stopped while waiting for a shard's lease: nothing
+                    // has started yet.
+                    None => return Ok(()),
+                }
+            }
+            None => None,
+        };
         if let Ok(events) = inner
             .router
             .states()
@@ -1879,12 +1934,6 @@ impl Client {
         // Tracked: shutdown waits for it.
         let _ = tracker.spawn(async move { worker.run(frames, worker_cancel).await });
 
-        // discord: topics/gateway.mdx, "Sharding" and "Session Start
-        // Limit": the recommended shard count, and identifies allowed at
-        // once per 5 s.
-        let total = inner
-            .shard_total
-            .unwrap_or_else(|| u32::try_from(gateway.shards.max(1)).unwrap_or(1));
         inner
             .health
             .set_shards(total, inner.intents.contains(Intents::GUILDS));
@@ -1905,6 +1954,11 @@ impl Client {
             session.presence = inner.presence.clone();
             let mut options = ShardOptions::new(session, gateway.url.to_string());
             options.interactions = Some(sender.clone());
+            #[cfg(feature = "persist")]
+            if let Some((_, started)) = &mut persisted {
+                options.resume = started.resume[number as usize].take();
+                options.park = Some(started.parks[number as usize].clone());
+            }
             let (handle, control) = control::channel();
             options.control = Some(control);
             handles.push(handle);
@@ -1946,6 +2000,11 @@ impl Client {
         // keep its REST client, and so the client's own task, alive through
         // shutdown.
         drop((sender, exits, executor));
+        #[cfg(feature = "persist")]
+        if let Some((persister, started)) = &persisted {
+            // Tracked: it stops with the shards.
+            let _ = tracker.spawn(persister.renewal(started, cancel.clone()));
+        }
         *inner
             .shards
             .lock()
@@ -1969,7 +2028,7 @@ impl Client {
             std::future::pending::<()>().await;
         };
         let fatal = tokio::select! {
-            () = signal => None,
+            () = &mut signal => None,
             () = cancel.cancelled() => None,
             exit = exited.recv() => match exit {
                 Some(ShardExit::Fatal(reason)) => Some(reason),
@@ -1998,6 +2057,11 @@ impl Client {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
         let stopped = tracker.shutdown(&*inner.clock, SHUTDOWN_ALLOWANCE).await;
+        // After the drain: the watermarks now cover every finished handler.
+        #[cfg(feature = "persist")]
+        if let Some((persister, started)) = persisted {
+            persister.finish(started, fatal.is_none()).await;
+        }
         inner.events.close_streams();
         if let Some(reason) = fatal {
             return Err(Error::internal(format!(
@@ -2010,6 +2074,43 @@ impl Client {
                 SHUTDOWN_ALLOWANCE.as_secs()
             ))
         })
+    }
+}
+
+/// Whether the client keeps a cache.
+#[cfg(feature = "persist")]
+fn cache_on(inner: &Inner) -> bool {
+    #[cfg(feature = "cache")]
+    return inner.cache.is_some();
+    #[cfg(not(feature = "cache"))]
+    {
+        let _ = inner;
+        false
+    }
+}
+
+impl Client {
+    /// The session persister of this run, if sessions are persisted.
+    #[cfg(feature = "persist")]
+    fn persister(&self) -> Option<Arc<crate::persist::Persister>> {
+        let inner = &self.inner;
+        let persistence = inner.persistence.clone()?;
+        let store = inner.router.states().get::<crate::store::Store>().ok()?;
+        // Unique per run: the process, the start time and this client.
+        let owner = format!(
+            "{}-{}-{:p}",
+            std::process::id(),
+            inner.clock.wall().as_unix_millis(),
+            Arc::as_ptr(inner)
+        );
+        Some(Arc::new(crate::persist::Persister::new(
+            &store,
+            persistence,
+            Arc::clone(&inner.clock),
+            owner,
+            inner.token.clone(),
+            inner.intents,
+        )))
     }
 }
 
