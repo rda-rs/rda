@@ -10,6 +10,27 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The bot exports its own metrics. Each `Client` owns a metrics
+  registry (`Client::metrics`), and the health server serves it in the
+  Prometheus text format on `/metrics` (`Client::metrics_text` returns
+  the same text). Shards, the REST client, event and interaction
+  handlers, the job worker and the task runner record the catalog's
+  metrics: shard states and heartbeat latency, reconnects, events,
+  REST requests, durations, rate limit waits and 429s, handler errors,
+  panics and durations, interaction acknowledgement latency, job and
+  task outcomes, the job queue and the cache, so the Grafana dashboards
+  under `deploy/` show bot-side data. On a non-loopback address
+  `/metrics` is served only with `ClientBuilder::metrics_public`.
+- `rda_base::metrics`: the `MetricsSink` trait, the `Registry` sink
+  (bounded series per metric, Prometheus rendering), fixed-bucket
+  `Histogram`s and the `text` module for the exposition format.
+  `MetricInfo` carries each metric's help text.
+- `HttpBuilder::metrics` and `Http::attach_metrics` report a REST
+  client's metrics to a sink; `Http::invalid_requests` returns the
+  invalid request count of the last ten minutes. `ShardOptions::metrics`
+  does the same for a shard. `TooManyKind::scope` names the `scope`
+  label of 429s.
+
 - `rda-voice` supports Discord's end-to-end encryption of voice (the DAVE
   protocol, version 1), which Discord requires in voice channels, behind
   the new default feature `dave`. The bot announces DAVE support, joins
@@ -2163,6 +2184,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- The health server answers `/metrics` (on loopback, or anywhere with
+  `metrics_public`) instead of `404`. `rda-proxy`'s `/metrics` output
+  has `# HELP` lines and lists the labels of `rda_rest_requests_total`
+  in catalog order (`route`, `method`, `status`), as the bot does.
 - **Breaking:** `Ctx::locale` and `Ctx::guild_locale` return
   `Option<&Locale>` instead of the raw tag; `Locale::value()` gives the
   tag. An unknown tag is kept in `Locale::Unknown`, and a value that is

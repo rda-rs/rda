@@ -548,29 +548,91 @@ and so on. Renaming one is a breaking change, so dashboards and alerts
 built on them keep working across minor versions. Labels are kept to low
 cardinality: shard numbers and route templates, never guild or user IDs.
 
-Where the numbers come from today:
+### The bot's `/metrics` endpoint
 
-- **`rda-proxy`** serves `rda_rest_requests_total`, `rda_rest_429_total`,
-  `rda_rest_invalid_requests_window`, `rda_proxy_refusals_total` and
-  `rda_proxy_upstream_errors_total` on its metrics port
-  (`/metrics`, Prometheus text).
-- **The bot** keeps its numbers in memory and hands them to you:
-  `client.health()` for shard states, `Jobs::stats()` for the job queue
-  (due, running, dead), the executor and worker statistics. Export them
-  with your metrics library under the catalog names, so the dashboards
-  below work unchanged. The health server's `/metrics` does not serve
-  them yet.
+Every client records its metrics as it runs, in a registry it owns
+(`client.metrics()`), and the health server
+(`ClientBuilder::health_server`, which also answers the `/healthz` and
+`/readyz` probes) serves them in the Prometheus text format on
+`/metrics`:
 
-The repository has a starting point under `deploy/`:
+```rust
+let client = Client::builder(token)
+    .health_server(([127, 0, 0, 1], 9100))
+    .build()?;
+```
 
-- `deploy/grafana/`: three Grafana dashboards. **RDA / Fleet** (shards
-  by state, session starts left, reconnects, heartbeat latency, fatal
-  and degraded states, versions), **RDA / REST** (requests by status and
-  route, 429s by scope, the invalid request window, proxy refusals and
-  upstream errors) and **RDA / Interactions and jobs** (acknowledgement
-  latency, expired interactions, handler errors and panics, jobs due,
-  running and dead). Import them in Grafana and pick the Prometheus data
-  source.
+On a loopback address `/metrics` is always served. On any other address
+it is not (the server answers `404` and logs a warning at start-up),
+because the metrics describe the bot's traffic in detail; allow it with
+`.metrics_public()` when Prometheus reaches the bot over a private
+network only, such as a pod IP in Kubernetes:
+
+```rust
+let client = Client::builder(token)
+    .health_server(([0, 0, 0, 0], 9100))
+    .metrics_public()
+    .build()?;
+```
+
+Keep that port unreachable from the internet. `client.metrics_text()`
+returns the same text, for serving it from your own HTTP server instead.
+
+What the bot exports, and where each value comes from:
+
+| Area | Metrics | Recorded |
+|---|---|---|
+| Shards | `rda_gateway_shard_status{shard,state}` | from the client's health on each scrape |
+| | `rda_gateway_latency_seconds{shard}` | on each acknowledged heartbeat |
+| | `rda_gateway_reconnects_total{shard,code,kind}`, `rda_gateway_zombie_total{shard}` | when a connection ends |
+| | `rda_gateway_events_total{event}` | per dispatch Discord sends |
+| | `rda_gateway_session_starts_remaining` | from `GET /gateway/bot` at start-up |
+| Process | `rda_build_info{version,features}`, `rda_fatal_state{reason}`, `rda_degraded_mode{mode}`, `rda_clock_skew_seconds` | at start-up, on a fatal stop, on each scrape |
+| REST | `rda_rest_requests_total{route,method,status}`, `rda_rest_request_duration_seconds{route}`, `rda_rest_ratelimit_wait_seconds{priority}`, `rda_rest_429_total{scope}`, `rda_cloudflare_ban_total`, `rda_rest_retries_total`, `rda_rest_timeouts_total` | per request |
+| | `rda_rest_invalid_requests_window` | on each scrape |
+| Handlers | `rda_handler_duration_seconds{handler}`, `rda_handler_errors_total{handler,kind}`, `rda_handler_panics_total{handler}`, `rda_events_unknown_total`, `rda_events_parse_failed_total{event}` | per handler run or event |
+| Interactions | `rda_interaction_ack_latency_seconds{kind}`, `rda_interactions_expired_total`, `rda_interaction_callback_failures_total`, `rda_interactions_autodeferred_total` | per interaction |
+| Jobs | `rda_jobs_claimed_total{queue}`, `rda_jobs_finished_total{kind,outcome}`, `rda_job_lease_lost_total{kind}` | as workers run jobs |
+| | `rda_jobs_due{queue}`, `rda_jobs_running{queue}`, `rda_jobs_dead{queue}` | from the store on each scrape |
+| Tasks | `rda_task_runs_total{task,outcome}`, `rda_task_overruns_total{task}` | per run or tick |
+| Cache | `rda_cache_entities{resource}` | on each scrape |
+
+The `handler` label is the command name, or the registered custom ID
+prefix of a component or modal handler (never the whole custom ID), or
+the event name for event handlers. Durations are histograms with fixed
+buckets from 5 ms to 5 minutes. A metric keeps at most 1,000 series;
+past that, new label values are counted in one series labelled `other`.
+
+A REST client you pass to `run_with_http` reports to the bot's registry
+too, unless you built it with a sink of its own
+(`HttpBuilder::metrics`).
+
+### The REST proxy
+
+`rda-proxy` serves `rda_rest_requests_total`, `rda_rest_429_total`,
+`rda_rest_invalid_requests_window`, `rda_proxy_refusals_total` and
+`rda_proxy_upstream_errors_total` on its metrics port (`/metrics`).
+Behind a proxy, a request is counted by the bot and by the proxy; give
+the two scrape jobs different `job` names and filter by one of them.
+
+### Dashboards and alerts
+
+The repository has a starting point under `deploy/`, built on the names
+above (a workspace test keeps them to names RDA reports):
+
+- `deploy/grafana/`: three Grafana dashboards. Import them in Grafana and
+  pick the Prometheus data source.
+  - **RDA / Fleet**: shards by state and shards not ready (needs the
+    bot's `/metrics`), session starts left, reconnects by kind, heartbeat
+    latency, fatal and degraded states, versions.
+  - **RDA / REST**: requests by status and route, 429s by scope, the
+    invalid request window and Cloudflare bans (from the bot or the
+    proxy), proxy refusals and upstream errors (proxy only). The circuit
+    state panel stays empty: this version has no REST circuit breakers.
+  - **RDA / Interactions and jobs**: acknowledgement latency, expired
+    interactions, handler errors and panics (needs the bot's `/metrics`),
+    and jobs due, running and dead, finished by outcome and lost claims
+    (needs a bot that runs `Jobs`).
 - `deploy/prometheus/rda-rules.yaml`: basic alerts as a
   `PrometheusRule` (session starts running low, a shard not ready for
   five minutes, half of the invalid request limit used, Cloudflare bans,
