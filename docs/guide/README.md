@@ -21,6 +21,9 @@ can run.
    collecting events.
 5. [Deploying](deploying.md): configuration, command sync, graceful
    shutdown and what v0.1 does not do yet.
+6. [OAuth2 and linked roles](oauth2.md): act on a user's behalf with the
+   authorization code grant and PKCE, keep tokens fresh, and set up
+   linked roles.
 
 Reference:
 
