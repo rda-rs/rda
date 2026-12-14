@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use rda::interaction::Interaction;
 use rda::interaction::component::ComponentCtx;
 use rda::interaction::ctx::Ctx;
+use rda::interaction::router::ErrorCtx;
 use rda::middleware::{self, Middleware, Next, point};
 use rda::{Error, Result};
 use rda_http::builders::Reply;
@@ -234,4 +235,42 @@ async fn an_outgoing_middleware_can_stop_a_reply() {
 
     let out = bot.slash("ping").send().await;
     assert_eq!(out.reply().unwrap().content(), Some("Pong!"));
+}
+
+/// Waits longer than any limit below.
+#[rda::command]
+async fn slow(ctx: Ctx) -> rda::Result {
+    let clock = std::sync::Arc::clone(ctx.http().clock());
+    clock.sleep(std::time::Duration::from_secs(60)).await;
+    ctx.reply("done").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_timeout_middleware_stops_slow_commands() {
+    use rda::middleware::{LogCommands, Timeout};
+
+    let kinds = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = Arc::clone(&kinds);
+    let bot = TestBot::new(move |router| {
+        router
+            .middleware(LogCommands)
+            .middleware(Timeout(std::time::Duration::from_secs(2)))
+            .on_error(move |error: ErrorCtx| {
+                let seen = Arc::clone(&seen);
+                async move {
+                    seen.lock()
+                        .unwrap()
+                        .push(format!("{:?}", error.error().kind()));
+                    error.propagate()
+                }
+            })
+            .register(slow)
+    });
+    let out = bot.slash("slow").send().await;
+    let content = out.reply().unwrap().content().unwrap().to_owned();
+    assert!(content.contains("Something went wrong"), "{content}");
+    let kinds = kinds.lock().unwrap();
+    assert_eq!(kinds.len(), 1);
+    assert!(kinds[0].starts_with("Timeout"), "{kinds:?}");
 }

@@ -826,7 +826,10 @@ async fn run_error_handlers(
 }
 
 /// `work`'s output, or `None` if `deadline` fires first.
-async fn before<T>(mut work: impl Future<Output = T> + Unpin, mut deadline: Sleep) -> Option<T> {
+pub(crate) async fn before<T>(
+    mut work: impl Future<Output = T> + Unpin,
+    mut deadline: Sleep,
+) -> Option<T> {
     std::future::poll_fn(|cx| {
         if let Poll::Ready(output) = Pin::new(&mut work).poll(cx) {
             return Poll::Ready(Some(output));

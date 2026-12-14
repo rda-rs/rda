@@ -1191,6 +1191,45 @@ async fn event_middleware_run_in_order_and_can_stop_an_event() {
 }
 
 #[tokio::test]
+async fn ignore_bots_skips_messages_from_bots() {
+    use rda::event::MessageCreate;
+    use rda::middleware::IgnoreBots;
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .middleware(IgnoreBots)
+        .on(move |message: MessageCreate| {
+            let seen = seen.clone();
+            async move {
+                let _ = seen.send(message.content.to_string());
+                Ok(())
+            }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    let from_bot =
+        message(100, 41, "beep").replace(r#""username": "a","#, r#""username": "a", "bot": true,"#);
+    connection
+        .dispatch("MESSAGE_CREATE", &from_bot)
+        .await
+        .unwrap();
+    connection
+        .dispatch("MESSAGE_CREATE", &message(101, 40, "hello"))
+        .await
+        .unwrap();
+    // Same channel, so in order: the bot's message was skipped.
+    assert_eq!(
+        timeout(LIMIT, received.recv()).await.unwrap().unwrap(),
+        "hello"
+    );
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(result.is_ok());
+}
+
+#[tokio::test]
 async fn removing_most_commands_needs_the_mass_delete_opt_in() {
     let remote: Vec<String> = ["a", "b", "c", "d", "e"]
         .iter()

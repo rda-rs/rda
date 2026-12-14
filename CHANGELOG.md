@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Built-in middleware: `IgnoreBots` (skips events caused by other
+  bots), `LogCommands` (one INFO line per command use with its duration
+  and outcome) and `Timeout(Duration)` (stops slower commands with
+  `ErrorKind::Timeout`).
+
 - Lifecycle events `Shutdown` (once, at the start of a graceful
   shutdown) and `Reload` (`SIGHUP` under `Client::run` on Unix, or
   `Client::reload`).

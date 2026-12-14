@@ -79,6 +79,9 @@
 //!
 //! A middleware that panics is treated like a handler that panics.
 
+mod builtin;
+
+pub use self::builtin::{IgnoreBots, LogCommands, Timeout};
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::fmt;
