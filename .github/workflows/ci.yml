@@ -74,9 +74,9 @@ jobs:
       - name: Test model (json-simd)
         shell: bash
         run: cargo +stable test -p rda-model --features json-simd
-      - name: Test runtime (test-util)
+      - name: Test runtime (test-util, crypto)
         shell: bash
-        run: cargo +stable test -p rda-rt --features test-util
+        run: cargo +stable test -p rda-rt --features test-util,crypto
 
   msrv:
     name: Minimum Rust version

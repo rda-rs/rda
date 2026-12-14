@@ -1,0 +1,133 @@
+//! Cryptography for Discord-facing code: request signatures and signed IDs.
+//!
+//! Every primitive comes from [aws-lc-rs](https://docs.rs/aws-lc-rs), the
+//! same library the default TLS stack uses; nothing here implements
+//! cryptography by hand. Its types never appear in this API, so the backend
+//! can change without breaking callers.
+//!
+//! - [`RequestVerifier`] checks the Ed25519 signature Discord puts on every
+//!   HTTP interaction and every webhook event, together with a replay window
+//!   on the signed timestamp. An HTTP endpoint calls it before it parses the
+//!   body and answers `401 Unauthorized` when it fails.
+//! - [`CustomIdSigner`] signs component custom IDs with HMAC-SHA256 and an
+//!   optional expiry, so a click can prove the ID came from the bot and is
+//!   still valid. It supports key rotation and fits Discord's 100-character
+//!   limit.
+//! - [`hmac_sha256`] and [`constant_time_eq`] are the building blocks for
+//!   message authentication codes (MACs) elsewhere in RDA.
+//!
+//! The module needs the `crypto` feature and is not available on `wasm32`,
+//! where aws-lc-rs does not build.
+
+mod ed25519;
+mod hex;
+mod signed_id;
+
+pub use ed25519::{
+    DEFAULT_TIMESTAMP_WINDOW, PublicKey, PublicKeyError, RequestVerifier, SIGNATURE_HEADER,
+    TIMESTAMP_HEADER, VerifyError,
+};
+
+pub use signed_id::{
+    CustomIdSigner, EXPIRY_LEN, MAX_BODY_LEN, MAX_BODY_LEN_WITH_EXPIRY, MAX_CUSTOM_ID_LEN,
+    MIN_SECRET_LEN, SIGNATURE_LEN, SignError, SignedIdError, SigningKey, SigningKeyError,
+    VerifiedId,
+};
+
+use aws_lc_rs::{constant_time, hmac};
+
+/// The HMAC-SHA256 tag of `data` under `key` (RFC 2104 with SHA-256).
+///
+/// Keys of any length are accepted, as HMAC defines: longer than 64 bytes
+/// are hashed first, shorter are padded. For a new secret use at least 32
+/// random bytes (the output size).
+///
+/// To check a tag, compute the expected one and compare with
+/// [`constant_time_eq`], never with `==`, which returns early at the first
+/// difference and so leaks how much of a forged tag was right.
+///
+/// # Examples
+///
+/// ```
+/// use rda_rt::crypto::{constant_time_eq, hmac_sha256};
+///
+/// let tag = hmac_sha256(b"a key of at least thirty-two bytes", b"message");
+/// assert!(constant_time_eq(&tag, &hmac_sha256(b"a key of at least thirty-two bytes", b"message")));
+/// assert!(!constant_time_eq(&tag, &hmac_sha256(b"another key", b"message")));
+/// ```
+#[must_use]
+pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
+    let key = hmac::Key::new(hmac::HMAC_SHA256, key);
+    let tag = hmac::sign(&key, data);
+    let mut out = [0; 32];
+    out.copy_from_slice(tag.as_ref());
+    out
+}
+
+/// Whether `a` and `b` are equal, in time that does not depend on their
+/// contents.
+///
+/// Use it to compare MACs, tags and other secrets. The time does depend on
+/// the lengths, and slices of different length are unequal at once; lengths
+/// of MACs are public, so this leaks nothing.
+#[must_use]
+pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    constant_time::verify_slices_are_equal(a, b).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bytes(hex: &str) -> Vec<u8> {
+        hex::decode_vec(hex).unwrap()
+    }
+
+    // Known answers from RFC 4231, section 4 (HMAC-SHA-256 lines).
+    #[test]
+    fn hmac_sha256_matches_rfc_4231() {
+        let cases: [(&[u8], &[u8], &str); 3] = [
+            // Test case 1.
+            (
+                &[0x0b; 20],
+                b"Hi There",
+                "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7",
+            ),
+            // Test case 2: a key shorter than the output.
+            (
+                b"Jefe",
+                b"what do ya want for nothing?",
+                "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843",
+            ),
+            // Test case 6: a key longer than the block size.
+            (
+                &[0xaa; 131],
+                b"Test Using Larger Than Block-Size Key - Hash Key First",
+                "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54",
+            ),
+        ];
+        for (key, data, expected) in cases {
+            assert_eq!(hmac_sha256(key, data).to_vec(), bytes(expected));
+        }
+    }
+
+    // RFC 4231 test case 5 publishes the tag truncated to 128 bits; truncation
+    // is a prefix of the full tag.
+    #[test]
+    fn truncated_tag_is_a_prefix_matching_rfc_4231_case_5() {
+        let tag = hmac_sha256(&[0x0c; 20], b"Test With Truncation");
+        assert_eq!(
+            tag[..16].to_vec(),
+            bytes("a3b6167473100ee06e0c796c2955552b")
+        );
+    }
+
+    #[test]
+    fn constant_time_eq_compares_contents_and_lengths() {
+        assert!(constant_time_eq(b"", b""));
+        assert!(constant_time_eq(b"tag", b"tag"));
+        assert!(!constant_time_eq(b"tag", b"taG"));
+        assert!(!constant_time_eq(b"tag", b"ta"));
+        assert!(!constant_time_eq(b"tag", b"tags"));
+    }
+}

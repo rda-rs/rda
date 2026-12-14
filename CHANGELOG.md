@@ -80,6 +80,21 @@ All crates in the workspace share one version and one changelog.
   are a last-writer-wins slot paced to one per 15 s (burst 5) and
   become the presence of later identifies. New `CommandError`
   variants `SessionInactive`, `QueueFull` and `ShardStopped`.
+- `rda-rt` feature `crypto` (native targets): `crypto::RequestVerifier`
+  checks the Ed25519 signature (`X-Signature-Ed25519` over
+  `X-Signature-Timestamp` and the raw body) on HTTP interactions and
+  webhook events against the application's `PublicKey`, and rejects
+  timestamps outside a window around the clock (15 s by default). Also
+  `crypto::hmac_sha256` and `crypto::constant_time_eq`.
+
+- `rda_rt::crypto::CustomIdSigner` (feature `crypto`): signs component
+  custom IDs with HMAC-SHA256 truncated to 64 bits, bound to a
+  caller-supplied context and optionally to an expiry with one-minute
+  resolution. A signature adds 13 characters and an expiry 5 more, so
+  bodies of up to 87 (82 with expiry) characters fit Discord's limit of
+  100. A previous `SigningKey` keeps verifying until its retirement time
+  during key rotation. Verification is constant-time and reports
+  malformed IDs, unknown keys, bad signatures and expiry separately.
 
 - Built-in middleware: `IgnoreBots` (skips events caused by other
   bots), `LogCommands` (one INFO line per command use with its duration
