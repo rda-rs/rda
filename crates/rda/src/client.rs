@@ -684,6 +684,7 @@ impl ClientBuilder {
                 command_ids,
                 shards: std::sync::Mutex::new(Vec::new()),
                 presence: self.presence,
+                member_requests: crate::members::MemberRequests::default(),
                 shutdown: Cancellation::new(),
                 reloads: tokio::sync::watch::Sender::new(0),
                 #[cfg(feature = "cache")]
@@ -851,6 +852,8 @@ struct Inner {
     shards: std::sync::Mutex<Vec<ShardHandle>>,
     /// The presence the shards identify with.
     presence: Option<BotPresence>,
+    /// Nonces and limits of `request_members`.
+    member_requests: crate::members::MemberRequests,
     #[cfg(feature = "cache")]
     cache: Option<Arc<rda_cache::Cache>>,
 }
@@ -1110,6 +1113,42 @@ impl Client {
             .ok_or(CommandError::ShardStopped)?;
         handle.set_presence(presence).await?;
         Ok(())
+    }
+
+    /// Requests guild members over the gateway and waits for the whole
+    /// answer; see the [`members`](crate::members) module.
+    ///
+    /// The request is checked first ([`MemberRequest::validate`]) against
+    /// the client's intents, then sent on the guild's shard with a nonce
+    /// (generated when it has none), and the `GUILD_MEMBERS_CHUNK` events
+    /// with that nonce are collected until the last one. They still reach
+    /// event handlers as usual. A request for every member of a guild runs
+    /// once at a time per guild and at most every 30 seconds, as Discord
+    /// allows.
+    ///
+    /// # Errors
+    ///
+    /// A [`MemberRequestError`](crate::members::MemberRequestError) for a
+    /// request Discord would refuse (such as the whole list without the
+    /// GUILD_MEMBERS intent); a [`ChunkError`](crate::members::ChunkError)
+    /// when the client is not running, the whole list is rate limited or
+    /// already being requested, or the answer stops coming (10 seconds
+    /// without a chunk, 120 in all); a [`CommandError`] when the shard is
+    /// not connected or too many commands wait.
+    ///
+    /// [`MemberRequest::validate`]: crate::members::MemberRequest::validate
+    pub async fn request_members(
+        &self,
+        request: crate::members::MemberRequest,
+    ) -> Result<crate::members::MemberChunks> {
+        let context = crate::members::Context {
+            requests: &self.inner.member_requests,
+            states: self.inner.router.states(),
+            shards: self.shard_handles(),
+            intents: self.inner.intents,
+            clock: &self.inner.clock,
+        };
+        crate::members::request(context, request).await
     }
 
     /// The running shards' handles, by shard number.

@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Client::request_members` sends a `MemberRequest` (opcode 8) on the
+  guild's shard and collects its `GUILD_MEMBERS_CHUNK` answer into
+  `rda::members::MemberChunks` (members, presences, `not_found`). The
+  request is validated against the client's intents, gets a generated
+  nonce when it has none, and times out after 10 s without a chunk or
+  120 s in all. Full member list requests run once at a time per guild
+  and at most every 30 s; a `RATE_LIMITED` answer ends the request with
+  `ChunkError::RateLimited`.
+
 - `ClientBuilder::presence` sets the presence (status and activities)
   every shard identifies with; `Client::set_presence` and
   `Client::set_shard_presence` change it while the client runs.
