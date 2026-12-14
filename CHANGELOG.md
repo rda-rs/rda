@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Duration helpers `days(n)` and `ms(n)` (next to `millis`, `secs`,
+  `mins`, `hours`), also in the prelude.
+
 - `Request::reject_on_ratelimit`: fail at once with
   `HttpError::RateLimited` instead of waiting or retrying a 429.
 

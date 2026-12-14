@@ -257,6 +257,21 @@ pub const fn hours(n: u64) -> Duration {
     }
 }
 
+/// A [`Duration`] of `n` days of 24 hours, saturating at
+/// [`Duration::MAX`]. Calendar days can be longer or shorter (daylight
+/// saving time); this is always 86 400 seconds.
+pub const fn days(n: u64) -> Duration {
+    match n.checked_mul(86_400) {
+        Some(s) => Duration::from_secs(s),
+        None => Duration::MAX,
+    }
+}
+
+/// A [`Duration`] of `n` milliseconds: a short name for [`millis`].
+pub const fn ms(n: u64) -> Duration {
+    millis(n)
+}
+
 /// The timer behind a [`Sleep`], provided by a [`Clock`] implementation.
 ///
 /// Implementations wrap their executor's timer (tokio's `Sleep`, a browser
@@ -478,6 +493,14 @@ impl<C: Clock + ?Sized> Clock for Arc<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duration_helpers_saturate() {
+        assert_eq!(days(2), Duration::from_secs(172_800));
+        assert_eq!(ms(5), Duration::from_millis(5));
+        assert_eq!(days(u64::MAX), Duration::MAX);
+        assert_eq!(hours(u64::MAX), Duration::MAX);
+    }
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::task::Waker;
 

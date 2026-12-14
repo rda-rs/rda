@@ -100,7 +100,7 @@ pub mod prelude {
     pub use rda_model::user::User;
 
     pub use core::time::Duration;
-    pub use rda_base::time::{hours, millis, mins, secs};
+    pub use rda_base::time::{days, hours, millis, mins, ms, secs};
 }
 
 /// The Discord data model: IDs, payload types, permissions, limits and the
