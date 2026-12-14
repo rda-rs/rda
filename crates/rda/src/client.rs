@@ -189,6 +189,9 @@ impl std::error::Error for BuildError {}
 pub struct ClientBuilder {
     token: Token,
     clock: Arc<dyn Clock>,
+    /// The default clock, whose jump detector the client starts; `None`
+    /// after [`clock`](Self::clock) replaced it.
+    real_clock: Option<RealClock>,
     router: Router,
     intents: Intents,
     /// Intents added by `listen` and by plugins, kept apart so
@@ -551,6 +554,7 @@ impl ClientBuilder {
     pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.router = self.router.with_clock(Arc::clone(&clock));
         self.clock = clock;
+        self.real_clock = None;
         self
     }
 
@@ -619,6 +623,8 @@ impl ClientBuilder {
             inner: Arc::new(Inner {
                 token: self.token,
                 clock: self.clock,
+                real_clock: self.real_clock,
+                watching: std::sync::atomic::AtomicBool::new(false),
                 commands: router.specs().to_vec(),
                 events: Arc::new(Dispatcher::new(
                     self.events.clone(),
@@ -767,6 +773,11 @@ fn check_prefixes(what: &str, prefixes: &[&'static str], problems: &mut Vec<Stri
 struct Inner {
     token: Token,
     clock: Arc<dyn Clock>,
+    /// The default clock, when the builder kept it (see `serve`).
+    real_clock: Option<RealClock>,
+    /// Whether the jump detector and the cache sweepers run already: a
+    /// second run must not start them twice.
+    watching: std::sync::atomic::AtomicBool,
     commands: Vec<CommandSpec>,
     router: Arc<Router>,
     /// The event handlers, without the REST client yet.
@@ -849,11 +860,13 @@ impl fmt::Debug for Client {
 impl Client {
     /// Starts a builder for a bot with `token`.
     pub fn builder(token: Token) -> ClientBuilder {
-        let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+        let real_clock = RealClock::new();
+        let clock: Arc<dyn Clock> = Arc::new(real_clock.clone());
         ClientBuilder {
             token,
             router: Router::new(Arc::clone(&clock)),
             clock,
+            real_clock: Some(real_clock),
             intents: Intents::GUILDS,
             listened: Intents::empty(),
             plugins: Vec::new(),
@@ -1120,6 +1133,7 @@ impl Client {
         tracker: TaskTracker,
         signal: impl Future<Output = ()>,
     ) -> Result {
+        self.start_background_tasks(&tracker);
         let health = &self.inner.health;
         health.begin();
         // The health server stops with the other tasks on shutdown, or
@@ -1135,6 +1149,30 @@ impl Client {
     }
 
     /// Binds and starts the health server, if one is configured.
+    /// Starts, once per client, the clock's jump detector (for the default
+    /// clock; a clock passed to the builder is the caller's to watch) and
+    /// the cache's default sweepers. Both stop with `tracker`.
+    fn start_background_tasks(&self, tracker: &TaskTracker) {
+        use std::sync::atomic::Ordering;
+        if self.inner.watching.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        if let Some(clock) = &self.inner.real_clock {
+            clock.watch(tracker);
+        }
+        #[cfg(feature = "cache")]
+        if let Some(cache) = &self.inner.cache {
+            let cache = Arc::clone(cache);
+            let clock = Arc::clone(&self.inner.clock);
+            let cancellation = tracker.cancellation().child();
+            drop(tracker.spawn(async move {
+                cancellation
+                    .run_until_cancelled(run_sweepers(cache, clock))
+                    .await;
+            }));
+        }
+    }
+
     async fn start_health_server(&self, tracker: &TaskTracker, stop: &Cancellation) -> Result {
         let inner = &self.inner;
         let Some(address) = inner.health_address else {
@@ -1427,6 +1465,33 @@ async fn shutdown_signal() {
     tokio::select! {
         () = ctrl_c => {}
         () = terminate => {}
+    }
+}
+
+/// Runs the cache's default sweepers, each at its own interval, forever.
+#[cfg(feature = "cache")]
+async fn run_sweepers(cache: Arc<rda_cache::Cache>, clock: Arc<dyn Clock>) {
+    let sweepers = rda_cache::Sweeper::defaults();
+    let start = clock.mono();
+    let mut next: Vec<_> = sweepers
+        .iter()
+        .map(|(_, interval)| start + *interval)
+        .collect();
+    loop {
+        let Some(&due) = next.iter().min() else {
+            return;
+        };
+        clock.sleep_until(due).await;
+        let now = clock.mono();
+        for ((sweeper, interval), next) in sweepers.iter().zip(&mut next) {
+            if *next <= now {
+                let removed = cache.sweep(*sweeper, clock.wall());
+                if removed > 0 {
+                    tracing::debug!(?sweeper, removed, "cache sweep");
+                }
+                *next = now + *interval;
+            }
+        }
     }
 }
 

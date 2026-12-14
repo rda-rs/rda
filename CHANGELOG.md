@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- A running client detects system clock jumps and suspends with its
+  default clock (shards resume, timers re-arm), and runs the cache's
+  default sweepers every ten minutes; both stop with the client.
+
 - `Error::user_t(msg::X)` and `bail!(msg::X)` / `ensure!(cond, msg::X)`
   with a typed message from `i18n!`: the user sees it in their language,
   falling back to the client's default locale.
