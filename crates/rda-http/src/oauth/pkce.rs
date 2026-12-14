@@ -122,7 +122,7 @@ impl std::error::Error for InvalidCodeVerifier {}
 /// base64url encoding of the 16 bytes (128 bits).
 ///
 /// Store it with the user's session before redirecting and compare it with
-/// the `state` of the redirect (`Redirect::verify`).
+/// the `state` of the redirect ([`Redirect::verify`](super::Redirect::verify)).
 ///
 /// # Examples
 ///

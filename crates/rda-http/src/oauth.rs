@@ -11,6 +11,10 @@
 //! 1. Make a `state` ([`state_from_random_bytes`]) and, for PKCE, a
 //!    [`CodeVerifier`]; store both with the user's session and put them into
 //!    the URL ([`AuthorizationUrl::state`], [`AuthorizationUrl::pkce`]).
+//! 2. When Discord redirects the user back, read the query string with
+//!    [`Redirect::from_query`] and check it with [`Redirect::verify`], which
+//!    compares the `state` and the issuer and returns the
+//!    [`AuthorizationCode`].
 //!
 //! The builder checks the parameters that Discord's documentation makes
 //! checkable before you send anyone to the link, such as bot-only parameters
@@ -73,10 +77,12 @@ use rda_model::permissions::Permissions;
 use crate::request::encode;
 
 mod pkce;
+mod redirect;
 
 pub use pkce::{
     CODE_VERIFIER_RANDOM_BYTES, CodeVerifier, InvalidCodeVerifier, state_from_random_bytes,
 };
+pub use redirect::{AuthorizationCode, ISSUER, Redirect, RedirectError};
 
 /// Discord's base authorization URL, the page where users authorize an
 /// application.
