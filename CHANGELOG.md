@@ -22,6 +22,10 @@ All crates in the workspace share one version and one changelog.
   `String`, `Duration` (`1h30m`, `2 days`), user, channel and role IDs
   from mentions or raw IDs, other raw IDs, `Mention` and `CustomEmoji`
   (`<:name:id>`, `<a:name:id>`).
+- Text command triggers: `find_trigger`, `strip_prefix` (longest
+  matching prefix wins, empty prefixes are ignored) and `strip_mention`
+  (`<@id>`/`<@!id>` of the bot at the start of the message, followed by
+  whitespace), returning a `Trigger` that splits off the command name.
 
 - `#[rda::test]`: an async test on a single-threaded runtime with a
   paused clock (feature `test-util`, enabled by `rda-test`; a clear

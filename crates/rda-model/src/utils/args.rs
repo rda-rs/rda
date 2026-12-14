@@ -22,6 +22,9 @@
 //! [`Args::rest_as`]) turn arguments into numbers, `bool`s, durations, IDs
 //! from mentions and custom emojis through the [`FromArg`] trait.
 //!
+//! Before that, [`find_trigger`] finds the command in a message: one of
+//! the bot's prefixes, or a mention of the bot, at the very start.
+//!
 //! Input is limited to [`MAX_INPUT_LEN`] bytes and [`MAX_ARGUMENTS`]
 //! arguments, and reading is linear in the length of the input, so crafted
 //! messages cannot make parsing slow.
@@ -53,12 +56,14 @@
 
 mod error;
 mod lex;
+mod trigger;
 mod value;
 
 use std::borrow::Cow;
 use std::ops::Range;
 
 pub use error::{ArgError, ArgErrorKind};
+pub use trigger::{Trigger, find_trigger, strip_mention, strip_prefix};
 pub use value::{CustomEmoji, FromArg};
 
 /// The longest input [`Args::new`] accepts, in bytes.
