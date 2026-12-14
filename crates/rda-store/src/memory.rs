@@ -14,6 +14,7 @@ use crate::StoreError;
 use crate::engine::{self, Entries, Table, Txn};
 use crate::kv::{Expect, Kv, KvEntry};
 use crate::lease::{Lease, LeaseStore};
+use crate::queue::{ClaimedJob, Enqueued, JobId, JobInfo, NewJob, QueueStore, Retry};
 
 /// The in-process store backend: [`Kv`], [`LeaseStore`] and [`QueueStore`]
 /// in memory.
@@ -204,5 +205,69 @@ impl LeaseStore for Memory {
 
     fn current<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<Lease>, StoreError>> {
         self.ready(|txn, now| engine::lease::current(txn, key, now))
+    }
+}
+
+impl QueueStore for Memory {
+    fn enqueue<'a>(
+        &'a self,
+        queue: &'a str,
+        job: NewJob,
+    ) -> BoxFuture<'a, Result<Enqueued, StoreError>> {
+        self.ready(|txn, now| engine::queue::enqueue(txn, queue, job, now))
+    }
+
+    fn claim<'a>(
+        &'a self,
+        queue: &'a str,
+        worker: &'a str,
+        max: usize,
+        visibility: Duration,
+    ) -> BoxFuture<'a, Result<Vec<ClaimedJob>, StoreError>> {
+        self.ready(|txn, now| engine::queue::claim(txn, queue, worker, max, visibility, now))
+    }
+
+    fn heartbeat<'a>(
+        &'a self,
+        job: &'a ClaimedJob,
+        visibility: Duration,
+    ) -> BoxFuture<'a, Result<Wall, StoreError>> {
+        self.ready(|txn, now| engine::queue::heartbeat(txn, job, visibility, now))
+    }
+
+    fn checkpoint<'a>(
+        &'a self,
+        job: &'a ClaimedJob,
+        data: Vec<u8>,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.ready(|txn, _| engine::queue::checkpoint(txn, job, data))
+    }
+
+    fn complete<'a>(&'a self, job: &'a ClaimedJob) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.ready(|txn, _| engine::queue::complete(txn, job))
+    }
+
+    fn release<'a>(
+        &'a self,
+        job: &'a ClaimedJob,
+        retry: Retry,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.ready(|txn, _| engine::queue::release(txn, job, retry))
+    }
+
+    fn remove<'a>(&'a self, queue: &'a str, id: JobId) -> BoxFuture<'a, Result<bool, StoreError>> {
+        self.ready(|txn, _| engine::queue::remove(txn, queue, id))
+    }
+
+    fn list<'a>(
+        &'a self,
+        queue: &'a str,
+        limit: usize,
+    ) -> BoxFuture<'a, Result<Vec<JobInfo>, StoreError>> {
+        self.ready(|txn, _| engine::queue::list(txn, queue, limit))
+    }
+
+    fn next_due<'a>(&'a self, queue: &'a str) -> BoxFuture<'a, Result<Option<Wall>, StoreError>> {
+        self.ready(|txn, _| engine::queue::next_due(txn, queue))
     }
 }

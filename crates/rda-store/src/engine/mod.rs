@@ -17,6 +17,7 @@ use crate::StoreError;
 use crate::kv::{Expect, KvEntry};
 
 pub(crate) mod lease;
+pub(crate) mod queue;
 
 /// The logical tables of a store.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -27,6 +28,12 @@ pub(crate) enum Table {
     Kv,
     /// Lease records by key; kept after release so fences never go back.
     Lease,
+    /// Job records by `(queue, id)`.
+    Jobs,
+    /// The due index: `(queue, due time, id)`, empty values.
+    Due,
+    /// Unique keys: `(queue, key)` to job ID.
+    Unique,
 }
 
 /// Key and value pairs returned by [`Txn::scan`].
@@ -88,6 +95,12 @@ impl Writer {
         let mut this = self.u32(len);
         this.0.extend_from_slice(value);
         this
+    }
+    fn opt(self, value: Option<&[u8]>) -> Self {
+        match value {
+            None => self.u32(u32::MAX),
+            Some(bytes) => self.bytes(bytes),
+        }
     }
     fn rest(mut self, value: &[u8]) -> Vec<u8> {
         self.0.extend_from_slice(value);
@@ -154,6 +167,25 @@ fn ordered(wall: Wall) -> u64 {
 
 fn from_ordered(raw: u64) -> Wall {
     Wall::from_unix_millis((raw ^ (1 << 63)) as i64)
+}
+
+/// A length-prefixed key part, so that prefixes of different names never
+/// overlap.
+fn name_prefix(name: &str) -> Vec<u8> {
+    Writer::default().bytes(name.as_bytes()).0
+}
+
+/// The smallest key greater than every key that starts with `prefix`, or
+/// `None` when there is none.
+fn prefix_end(prefix: &[u8]) -> Option<Vec<u8>> {
+    let mut end = prefix.to_vec();
+    while let Some(last) = end.pop() {
+        if last < u8::MAX {
+            end.push(last + 1);
+            return Some(end);
+        }
+    }
+    None
 }
 
 fn deadline(now: Wall, ttl: Duration) -> Wall {
