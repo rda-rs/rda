@@ -948,6 +948,10 @@ impl ClientBuilder {
             self.intents | self.listened,
             &router,
         )?;
+        let intents = self.intents | self.listened | self.events.intents() | cache_intents;
+        if let Ok(waiters) = router.states().get::<crate::event::EventWaiters>() {
+            waiters.set_receives_audit_log(intents.contains(Intents::GUILD_MODERATION));
+        }
         let health = Arc::new(HealthMonitor::new(Arc::clone(&self.clock)));
         let clock_skew = ClockSkewTracker::new(Arc::clone(&self.clock));
         Ok(Client {
@@ -966,7 +970,7 @@ impl ClientBuilder {
                     router.middleware_chain(),
                 )),
                 router: Arc::new(router),
-                intents: self.intents | self.listened | self.events.intents() | cache_intents,
+                intents,
                 dev_guild,
                 shard_total: shards.map(crate::config::ShardRange::total),
                 config,

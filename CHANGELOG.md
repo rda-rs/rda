@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Audit log correlation: `EventCtx::audit_for(&event)` returns the audit
+  log entry behind a kick (`GuildMemberRemove`), ban or unban, member
+  update, or channel or role change: who did it and why. Entries from
+  `GUILD_AUDIT_LOG_ENTRY_CREATE` are kept for 30 seconds and matched by
+  guild, target and action, so the entry may arrive before or after the
+  event; the lookup waits up to five seconds (`.timeout(..)`) and gives
+  `None` when there is no entry. `AuditQuery` looks up other actions;
+  `AuditSubject` lists the supported events. Needs the
+  `GUILD_MODERATION` intent, which the error says when it is missing.
 - `rda-proxy rest`: a REST proxy that owns the rate limits of every
   process using a bot token. It maps each request to its route with the
   same recognizer as the client (unknown paths, `..` segments and
