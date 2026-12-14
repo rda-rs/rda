@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_gateway::shard::command`: `BotPresence` and `BotActivity` (the
+  presence a bot shows, opcode 3) and `MemberRequest` (opcode 8, with
+  `validate` against Discord's limits and intent rules).
+  `SessionConfig::presence` sets the presence IDENTIFY carries.
+
 - Built-in middleware: `IgnoreBots` (skips events caused by other
   bots), `LogCommands` (one INFO line per command use with its duration
   and outcome) and `Timeout(Duration)` (stops slower commands with

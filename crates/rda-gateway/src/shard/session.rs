@@ -13,9 +13,10 @@ use rda_model::gateway::Intents;
 use rda_model::secret::Token;
 use serde::Deserialize;
 
+use super::command::BotPresence;
 use super::governor::Failure;
 use super::heartbeat::{Beat, Heartbeat, SeqCheck, Sequence};
-use super::outbound::{Outbound, Sender};
+use super::outbound::{MAX_PAYLOAD, Outbound, Sender};
 use super::peek::Envelope;
 
 /// The gateway API version RDA speaks.
@@ -50,6 +51,11 @@ pub struct SessionConfig {
     /// Member count above which a guild's offline members are not sent;
     /// clamped to `50..=250`.
     pub large_threshold: u16,
+    /// The presence to identify with; `None` (the default) lets Discord
+    /// show the bot as online without an activity. A presence sent later
+    /// to the running shard replaces it, so a new session keeps the
+    /// latest presence.
+    pub presence: Option<BotPresence>,
 }
 
 impl SessionConfig {
@@ -60,6 +66,7 @@ impl SessionConfig {
             shard,
             intents,
             large_threshold: 50,
+            presence: None,
         }
     }
 }
@@ -186,6 +193,11 @@ impl Session {
             url.push_str(compress);
         }
         url
+    }
+
+    /// Replaces the presence the next IDENTIFY carries.
+    pub fn set_presence(&mut self, presence: Option<BotPresence>) {
+        self.config.presence = presence;
     }
 
     /// Drops the session so the next connection identifies, for when the
@@ -361,7 +373,7 @@ impl Session {
         let ShardId { number, total } = self.config.shard;
         // discord: discord-api-docs developers/events/gateway-events.mdx,
         // "Identify" and "Identify Connection Properties".
-        let payload = serde_json::json!({
+        let mut payload = serde_json::json!({
             "op": 2,
             "d": {
                 "token": self.config.token.expose_secret(),
@@ -372,6 +384,20 @@ impl Session {
                 "intents": self.config.intents.bits(),
             }
         });
+        if let Some(presence) = &self.config.presence {
+            payload["d"]["presence"] = presence.to_json();
+            // An oversized IDENTIFY would be closed with 4002 on every
+            // attempt; identifying without the presence is better.
+            if payload.to_string().len() > MAX_PAYLOAD {
+                tracing::warn!(
+                    shard = number,
+                    "the presence makes IDENTIFY larger than 4096 bytes; identifying without it"
+                );
+                if let Some(d) = payload["d"].as_object_mut() {
+                    d.remove("presence");
+                }
+            }
+        }
         Some(Bytes::from(payload.to_string()))
     }
 
@@ -527,6 +553,44 @@ mod tests {
             at(2020),
         );
         assert_eq!(session.phase(), Phase::Connected);
+    }
+
+    #[test]
+    fn identify_carries_the_latest_presence() {
+        use super::super::command::BotActivity;
+
+        let mut session = session();
+        session.on_open(at(0));
+        feed(&mut session, HELLO, at(0));
+        let plain = String::from_utf8(session.identify(at(0)).unwrap().to_vec()).unwrap();
+        assert!(!plain.contains("presence"), "{plain}");
+
+        session.on_close(Failure::InvalidSession { resumable: false });
+        session.set_presence(Some(
+            BotPresence::online().activity(BotActivity::watching("the logs")),
+        ));
+        session.on_open(at(10));
+        feed(&mut session, HELLO, at(10));
+        let identify: serde_json::Value =
+            serde_json::from_slice(&session.identify(at(10)).unwrap()).unwrap();
+        assert_eq!(
+            identify["d"]["presence"],
+            serde_json::json!({"since": null, "activities": [{"name": "the logs", "type": 3}],
+                "status": "online", "afk": false})
+        );
+
+        session.on_close(Failure::InvalidSession { resumable: false });
+        session.set_presence(Some(
+            BotPresence::online().activity(BotActivity::playing("x".repeat(MAX_PAYLOAD))),
+        ));
+        session.on_open(at(20));
+        feed(&mut session, HELLO, at(20));
+        let identify: serde_json::Value =
+            serde_json::from_slice(&session.identify(at(20)).unwrap()).unwrap();
+        assert!(
+            identify["d"].get("presence").is_none(),
+            "too large: left out"
+        );
     }
 
     #[test]

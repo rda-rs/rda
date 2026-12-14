@@ -1,0 +1,592 @@
+//! Gateway commands a bot sends: its presence (opcode 3, also part of
+//! IDENTIFY) and requests for guild members (opcode 8).
+//!
+//! The types here only describe and serialize a command and check it
+//! against Discord's rules; sending goes through a shard's
+//! [`ShardHandle`](super::control::ShardHandle), which counts it against
+//! the connection's outgoing limit.
+
+use std::fmt;
+
+use bytes::Bytes;
+use rda_model::gateway::{ActivityType, Intents, PresenceStatus};
+use rda_model::id::{GuildId, UserId};
+use serde_json::{Map, Value, json};
+
+use super::outbound::{CommandError, check_size};
+
+/// The name Discord expects on a custom status activity.
+// discord: discord-api-docs developers/events/gateway-events.mdx,
+// "Activity Types": type 4 shows `{emoji} {state}`; the name is not shown.
+const CUSTOM_STATUS_NAME: &str = "Custom Status";
+
+/// The most user IDs one member request may name.
+// discord: discord-api-docs developers/events/gateway-events.mdx,
+// "Request Guild Members": `user_ids` returns at most 100 members.
+pub const MAX_REQUEST_USERS: usize = 100;
+
+/// The highest `limit` a member request with a non-empty query may have.
+// discord: discord-api-docs developers/events/gateway-events.mdx,
+// "Request Guild Members": a prefix query returns at most 100 members.
+pub const MAX_QUERY_LIMIT: u32 = 100;
+
+/// The longest nonce Discord echoes back, in bytes.
+// discord: discord-api-docs developers/events/gateway-events.mdx,
+// "Request Guild Members": a nonce of more than 32 bytes is ignored.
+pub const MAX_NONCE_LEN: usize = 32;
+
+/// One activity shown in the bot's presence, such as "Playing chess".
+///
+/// Bots may only set an activity's type, name, state and stream URL; the
+/// constructors cover each type Discord lets a bot use.
+// discord: discord-api-docs developers/events/gateway-events.mdx,
+// "Activity Structure": bot users are only able to set name, state, type
+// and url.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BotActivity {
+    kind: ActivityType,
+    name: String,
+    state: Option<String>,
+    url: Option<String>,
+}
+
+impl BotActivity {
+    fn new(kind: ActivityType, name: impl Into<String>) -> Self {
+        Self {
+            kind,
+            name: name.into(),
+            state: None,
+            url: None,
+        }
+    }
+
+    /// Shown as "Playing `name`".
+    pub fn playing(name: impl Into<String>) -> Self {
+        Self::new(ActivityType::Playing, name)
+    }
+
+    /// Shown as "Streaming `name`", linking to `url`. Discord only accepts
+    /// Twitch and YouTube URLs (`https://twitch.tv/...`,
+    /// `https://youtube.com/...`); with any other URL the activity shows
+    /// as playing.
+    pub fn streaming(name: impl Into<String>, url: impl Into<String>) -> Self {
+        Self {
+            url: Some(url.into()),
+            ..Self::new(ActivityType::Streaming, name)
+        }
+    }
+
+    /// Shown as "Listening to `name`".
+    pub fn listening(name: impl Into<String>) -> Self {
+        Self::new(ActivityType::Listening, name)
+    }
+
+    /// Shown as "Watching `name`".
+    pub fn watching(name: impl Into<String>) -> Self {
+        Self::new(ActivityType::Watching, name)
+    }
+
+    /// Shown as "Competing in `name`".
+    pub fn competing(name: impl Into<String>) -> Self {
+        Self::new(ActivityType::Competing, name)
+    }
+
+    /// A custom status: `text` is shown on its own, without a verb.
+    pub fn custom(text: impl Into<String>) -> Self {
+        Self {
+            state: Some(text.into()),
+            ..Self::new(ActivityType::Custom, CUSTOM_STATUS_NAME)
+        }
+    }
+
+    /// Sets the activity's state, a second line of text (for a custom
+    /// status, the text itself).
+    #[must_use]
+    pub fn state(mut self, state: impl Into<String>) -> Self {
+        self.state = Some(state.into());
+        self
+    }
+
+    /// The activity's type.
+    pub fn kind(&self) -> ActivityType {
+        self.kind
+    }
+
+    /// The activity's name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn to_json(&self) -> Value {
+        let mut activity = Map::new();
+        activity.insert("name".to_owned(), Value::from(self.name.as_str()));
+        activity.insert("type".to_owned(), Value::from(self.kind.value()));
+        if let Some(state) = &self.state {
+            activity.insert("state".to_owned(), Value::from(state.as_str()));
+        }
+        if let Some(url) = &self.url {
+            activity.insert("url".to_owned(), Value::from(url.as_str()));
+        }
+        Value::Object(activity)
+    }
+}
+
+/// The presence a bot shows: its status and activities.
+///
+/// Give one to the client builder to set the presence every shard
+/// identifies with, or send one to running shards to change it.
+///
+/// # Examples
+///
+/// ```
+/// use rda_gateway::shard::command::{BotActivity, BotPresence};
+/// use rda_model::gateway::PresenceStatus;
+///
+/// let presence = BotPresence::new(PresenceStatus::Idle)
+///     .activity(BotActivity::watching("the logs"));
+/// assert_eq!(presence.activities().len(), 1);
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BotPresence {
+    status: PresenceStatus,
+    activities: Vec<BotActivity>,
+    afk: bool,
+    since: Option<u64>,
+}
+
+impl BotPresence {
+    /// A presence with `status` and no activities.
+    pub fn new(status: PresenceStatus) -> Self {
+        Self {
+            status,
+            activities: Vec::new(),
+            afk: false,
+            since: None,
+        }
+    }
+
+    /// Online, with no activities.
+    pub fn online() -> Self {
+        Self::new(PresenceStatus::Online)
+    }
+
+    /// Adds an activity. Discord shows the first one in the member list.
+    #[must_use]
+    pub fn activity(mut self, activity: BotActivity) -> Self {
+        self.activities.push(activity);
+        self
+    }
+
+    /// Marks the bot as away from keyboard. Default `false`.
+    #[must_use]
+    pub fn afk(mut self, afk: bool) -> Self {
+        self.afk = afk;
+        self
+    }
+
+    /// When the bot went idle, in Unix milliseconds. Default: not idle.
+    #[must_use]
+    pub fn since(mut self, unix_millis: u64) -> Self {
+        self.since = Some(unix_millis);
+        self
+    }
+
+    /// The status.
+    pub fn status(&self) -> &PresenceStatus {
+        &self.status
+    }
+
+    /// The activities, in order.
+    pub fn activities(&self) -> &[BotActivity] {
+        &self.activities
+    }
+
+    /// The presence as the `d` of opcode 3, which is also the `presence`
+    /// field of IDENTIFY.
+    // discord: discord-api-docs developers/events/gateway-events.mdx,
+    // "Gateway Presence Update Structure": since, activities, status, afk.
+    pub(crate) fn to_json(&self) -> Value {
+        json!({
+            "since": self.since,
+            "activities": self.activities.iter().map(BotActivity::to_json).collect::<Vec<_>>(),
+            "status": self.status.value(),
+            "afk": self.afk,
+        })
+    }
+
+    /// The serialized opcode 3 command.
+    ///
+    /// # Errors
+    ///
+    /// [`CommandError::PayloadTooLarge`] when it is larger than Discord
+    /// accepts (for example many long activity names).
+    pub fn payload(&self) -> Result<Bytes, CommandError> {
+        // discord: discord-api-docs developers/topics/opcodes-and-status-codes.mdx,
+        // "Gateway Opcodes": 3 is Presence Update.
+        encode(3, self.to_json())
+    }
+}
+
+impl Default for BotPresence {
+    fn default() -> Self {
+        Self::online()
+    }
+}
+
+/// Which members a [`MemberRequest`] asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Filter {
+    /// Members whose username starts with `query` (all for `""`), at most
+    /// `limit` (`0`: no limit).
+    Query { query: String, limit: u32 },
+    /// The members with these user IDs.
+    Users(Vec<UserId>),
+}
+
+/// A request for a guild's members over the gateway (opcode 8). Discord
+/// answers with `GUILD_MEMBERS_CHUNK` events of up to 1,000 members each.
+///
+/// Make one with [`all`](Self::all), [`query`](Self::query) or
+/// [`users`](Self::users), and check it with [`validate`](Self::validate)
+/// before sending.
+///
+/// # Examples
+///
+/// ```
+/// use rda_gateway::shard::command::MemberRequest;
+/// use rda_model::gateway::Intents;
+/// use rda_model::id::GuildId;
+///
+/// let guild = GuildId::new(1).unwrap();
+/// let request = MemberRequest::query(guild, "ann", 10).nonce("lookup-1");
+/// assert!(request.validate(Intents::GUILDS).is_ok());
+/// assert!(MemberRequest::all(guild).validate(Intents::GUILDS).is_err());
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemberRequest {
+    guild_id: GuildId,
+    filter: Filter,
+    presences: bool,
+    nonce: Option<String>,
+}
+
+impl MemberRequest {
+    /// Every member of the guild. Needs the GUILD_MEMBERS intent, and
+    /// Discord allows it once per guild every 30 seconds.
+    pub fn all(guild_id: GuildId) -> Self {
+        Self::query(guild_id, "", 0)
+    }
+
+    /// Members whose username starts with `prefix`, at most `limit` of
+    /// them (1 to 100). An empty prefix asks for every member, like
+    /// [`all`](Self::all), and `limit` may then be 0 for no limit.
+    pub fn query(guild_id: GuildId, prefix: impl Into<String>, limit: u32) -> Self {
+        Self {
+            guild_id,
+            filter: Filter::Query {
+                query: prefix.into(),
+                limit,
+            },
+            presences: false,
+            nonce: None,
+        }
+    }
+
+    /// The members with these user IDs (1 to 100). IDs that are not
+    /// members come back in the chunks' `not_found`.
+    pub fn users(guild_id: GuildId, users: impl IntoIterator<Item = UserId>) -> Self {
+        Self {
+            guild_id,
+            filter: Filter::Users(users.into_iter().collect()),
+            presences: false,
+            nonce: None,
+        }
+    }
+
+    /// Also sends the members' presences. Needs the GUILD_PRESENCES
+    /// intent. Default `false`.
+    #[must_use]
+    pub fn presences(mut self, presences: bool) -> Self {
+        self.presences = presences;
+        self
+    }
+
+    /// Tags the request; Discord copies `nonce` into every chunk of the
+    /// answer, which tells answers to different requests apart. At most 32
+    /// bytes.
+    #[must_use]
+    pub fn nonce(mut self, nonce: impl Into<String>) -> Self {
+        self.nonce = Some(nonce.into());
+        self
+    }
+
+    /// The guild asked about.
+    pub fn guild_id(&self) -> GuildId {
+        self.guild_id
+    }
+
+    /// The nonce, if one was set.
+    pub fn nonce_value(&self) -> Option<&str> {
+        self.nonce.as_deref()
+    }
+
+    /// Whether presences are asked for.
+    pub fn wants_presences(&self) -> bool {
+        self.presences
+    }
+
+    /// Whether this asks for the whole member list (an empty query without
+    /// a limit), which Discord rate limits per guild.
+    pub fn is_full_list(&self) -> bool {
+        matches!(&self.filter, Filter::Query { query, limit: 0 } if query.is_empty())
+    }
+
+    /// Checks the request against Discord's rules for a bot with
+    /// `intents`.
+    ///
+    /// # Errors
+    ///
+    /// The [`MemberRequestError`] for the first rule it breaks.
+    // discord: discord-api-docs developers/events/gateway-events.mdx,
+    // "Request Guild Members": the intent requirements and limits.
+    pub fn validate(&self, intents: Intents) -> Result<(), MemberRequestError> {
+        match &self.filter {
+            Filter::Users(users) if users.is_empty() => return Err(MemberRequestError::NoUsers),
+            Filter::Users(users) if users.len() > MAX_REQUEST_USERS => {
+                return Err(MemberRequestError::TooManyUsers { count: users.len() });
+            }
+            Filter::Users(_) => {}
+            Filter::Query { query, .. } if query.is_empty() => {
+                if !intents.contains(Intents::GUILD_MEMBERS) {
+                    return Err(MemberRequestError::MissingMembersIntent);
+                }
+            }
+            Filter::Query { limit, .. } => {
+                if *limit == 0 || *limit > MAX_QUERY_LIMIT {
+                    return Err(MemberRequestError::QueryLimit { limit: *limit });
+                }
+            }
+        }
+        if self.presences && !intents.contains(Intents::GUILD_PRESENCES) {
+            return Err(MemberRequestError::MissingPresencesIntent);
+        }
+        if let Some(nonce) = &self.nonce
+            && nonce.len() > MAX_NONCE_LEN
+        {
+            return Err(MemberRequestError::NonceTooLong { len: nonce.len() });
+        }
+        Ok(())
+    }
+
+    /// The serialized opcode 8 command. It is not
+    /// [validated](Self::validate).
+    ///
+    /// # Errors
+    ///
+    /// [`CommandError::PayloadTooLarge`] when it is larger than Discord
+    /// accepts.
+    pub fn payload(&self) -> Result<Bytes, CommandError> {
+        let mut d = Map::new();
+        d.insert(
+            "guild_id".to_owned(),
+            Value::from(self.guild_id.to_string()),
+        );
+        match &self.filter {
+            Filter::Query { query, limit } => {
+                d.insert("query".to_owned(), Value::from(query.as_str()));
+                d.insert("limit".to_owned(), Value::from(*limit));
+            }
+            Filter::Users(users) => {
+                let ids = users.iter().map(|id| Value::from(id.to_string())).collect();
+                d.insert("user_ids".to_owned(), Value::Array(ids));
+            }
+        }
+        if self.presences {
+            d.insert("presences".to_owned(), Value::Bool(true));
+        }
+        if let Some(nonce) = &self.nonce {
+            d.insert("nonce".to_owned(), Value::from(nonce.as_str()));
+        }
+        // discord: discord-api-docs developers/topics/opcodes-and-status-codes.mdx,
+        // "Gateway Opcodes": 8 is Request Guild Members.
+        encode(8, Value::Object(d))
+    }
+}
+
+/// A [`MemberRequest`] breaks one of Discord's rules; it was not sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MemberRequestError {
+    /// [`MemberRequest::users`] was given no user IDs.
+    NoUsers,
+    /// More than [`MAX_REQUEST_USERS`] user IDs.
+    TooManyUsers {
+        /// How many were given.
+        count: usize,
+    },
+    /// A non-empty query needs a limit from 1 to [`MAX_QUERY_LIMIT`].
+    QueryLimit {
+        /// The limit given.
+        limit: u32,
+    },
+    /// Asking for every member (an empty query) needs the GUILD_MEMBERS
+    /// intent.
+    MissingMembersIntent,
+    /// Asking for presences needs the GUILD_PRESENCES intent.
+    MissingPresencesIntent,
+    /// The nonce is longer than [`MAX_NONCE_LEN`] bytes.
+    NonceTooLong {
+        /// Its length in bytes.
+        len: usize,
+    },
+}
+
+impl fmt::Display for MemberRequestError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoUsers => f.write_str("the member request names no users; give at least one user ID"),
+            Self::TooManyUsers { count } => write!(
+                f,
+                "the member request names {count} users, more than Discord's limit of {MAX_REQUEST_USERS}; split it into several requests"
+            ),
+            Self::QueryLimit { limit } => write!(
+                f,
+                "a member query needs a limit from 1 to {MAX_QUERY_LIMIT}, not {limit}; use an empty query to ask for every member"
+            ),
+            Self::MissingMembersIntent => f.write_str(
+                "asking for every member of a guild needs the GUILD_MEMBERS intent; enable it in the Developer Portal and request it",
+            ),
+            Self::MissingPresencesIntent => f.write_str(
+                "asking for presences needs the GUILD_PRESENCES intent; enable it in the Developer Portal and request it",
+            ),
+            Self::NonceTooLong { len } => write!(
+                f,
+                "the member request nonce is {len} bytes, more than Discord's limit of {MAX_NONCE_LEN}; Discord would ignore it"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for MemberRequestError {}
+
+/// Serializes `{"op": op, "d": d}` and checks its size.
+fn encode(op: u8, d: Value) -> Result<Bytes, CommandError> {
+    let payload = json!({ "op": op, "d": d }).to_string();
+    check_size(payload.as_bytes())?;
+    Ok(Bytes::from(payload))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shard::outbound::MAX_PAYLOAD;
+
+    fn guild() -> GuildId {
+        GuildId::new(41).unwrap()
+    }
+
+    fn text(bytes: &Bytes) -> Value {
+        serde_json::from_slice(bytes).unwrap()
+    }
+
+    #[test]
+    fn presences_serialize_as_opcode_3() {
+        let presence = BotPresence::new(PresenceStatus::Dnd)
+            .activity(BotActivity::playing("chess"))
+            .activity(BotActivity::streaming(
+                "a match",
+                "https://twitch.tv/example",
+            ))
+            .activity(BotActivity::custom("Über alles erhaben"))
+            .afk(true)
+            .since(91_879_201);
+        assert_eq!(
+            text(&presence.payload().unwrap()),
+            json!({"op": 3, "d": {
+                "since": 91_879_201,
+                "activities": [
+                    {"name": "chess", "type": 0},
+                    {"name": "a match", "type": 1, "url": "https://twitch.tv/example"},
+                    {"name": "Custom Status", "type": 4, "state": "Über alles erhaben"},
+                ],
+                "status": "dnd",
+                "afk": true,
+            }})
+        );
+        assert_eq!(
+            BotPresence::default().to_json(),
+            json!({"since": null, "activities": [], "status": "online", "afk": false})
+        );
+        let huge = BotPresence::online().activity(BotActivity::playing("x".repeat(MAX_PAYLOAD)));
+        assert!(matches!(
+            huge.payload(),
+            Err(CommandError::PayloadTooLarge { .. })
+        ));
+    }
+
+    #[test]
+    fn member_requests_serialize_as_opcode_8() {
+        let all = MemberRequest::all(guild()).presences(true).nonce("n1");
+        assert!(all.is_full_list());
+        assert_eq!(
+            text(&all.payload().unwrap()),
+            json!({"op": 8, "d": {"guild_id": "41", "query": "", "limit": 0, "presences": true, "nonce": "n1"}})
+        );
+        let users = MemberRequest::users(guild(), [UserId::new(7).unwrap()]);
+        assert!(!users.is_full_list());
+        assert_eq!(
+            text(&users.payload().unwrap()),
+            json!({"op": 8, "d": {"guild_id": "41", "user_ids": ["7"]}})
+        );
+        assert!(!MemberRequest::query(guild(), "", 5).is_full_list());
+    }
+
+    #[test]
+    fn member_requests_follow_discords_rules() {
+        let members = Intents::GUILDS | Intents::GUILD_MEMBERS;
+        assert_eq!(
+            MemberRequest::all(guild()).validate(Intents::GUILDS),
+            Err(MemberRequestError::MissingMembersIntent)
+        );
+        assert_eq!(MemberRequest::all(guild()).validate(members), Ok(()));
+        assert_eq!(
+            MemberRequest::query(guild(), "ann", 0).validate(members),
+            Err(MemberRequestError::QueryLimit { limit: 0 })
+        );
+        assert_eq!(
+            MemberRequest::query(guild(), "ann", 101).validate(members),
+            Err(MemberRequestError::QueryLimit { limit: 101 })
+        );
+        assert_eq!(
+            MemberRequest::query(guild(), "ann", 100).validate(Intents::GUILDS),
+            Ok(())
+        );
+        assert_eq!(
+            MemberRequest::users(guild(), []).validate(members),
+            Err(MemberRequestError::NoUsers)
+        );
+        let many = (1..=101).map(|id| UserId::new(id).unwrap());
+        assert_eq!(
+            MemberRequest::users(guild(), many).validate(members),
+            Err(MemberRequestError::TooManyUsers { count: 101 })
+        );
+        assert_eq!(
+            MemberRequest::query(guild(), "a", 1)
+                .presences(true)
+                .validate(members),
+            Err(MemberRequestError::MissingPresencesIntent)
+        );
+        assert_eq!(
+            MemberRequest::query(guild(), "a", 1)
+                .nonce("x".repeat(33))
+                .validate(members),
+            Err(MemberRequestError::NonceTooLong { len: 33 })
+        );
+        assert!(
+            MemberRequest::query(guild(), "a", 1)
+                .nonce("x".repeat(32))
+                .validate(members)
+                .is_ok()
+        );
+    }
+}
