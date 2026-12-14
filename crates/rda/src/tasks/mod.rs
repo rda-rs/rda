@@ -1,0 +1,575 @@
+//! Recurring tasks: work that runs on a schedule while the bot runs.
+//!
+//! A task is a [`TaskHandler`]: a name, [`TaskOptions`] that say when it
+//! runs, and an async function. The [`task`](crate::task) attribute writes
+//! one from a function; [`Tasks::add`] takes a closure:
+//!
+//! ```
+//! use rda::prelude::*;
+//! use rda::tasks::{TaskCtx, TaskOptions, Tasks};
+//!
+//! let tasks = Tasks::new().add("status", TaskOptions::every(mins(5)), async |ctx: TaskCtx| {
+//!     println!("{} is still running", ctx.name());
+//!     Ok(())
+//! });
+//! # let _ = tasks;
+//! ```
+//!
+//! Give the tasks to the client with
+//! [`ClientBuilder::tasks`](crate::client::ClientBuilder::tasks); they
+//! start with the client and stop at shutdown. Without a client, run them
+//! with [`Tasks::runner`].
+//!
+//! # Timing
+//!
+//! - [`TaskOptions::every`] runs at a **fixed rate**: at the start, then
+//!   every period after it (`start + k · period`), whatever a run takes.
+//!   Ticks missed while the process was stalled are skipped, not caught
+//!   up. [`start_after`](TaskOptions::start_after) delays the first run.
+//! - [`TaskOptions::fixed_delay`] waits the period *after* each run
+//!   finishes, so runs never overlap.
+//! - [`TaskOptions::cron`] (feature `cron`) runs at the times a cron
+//!   pattern matches in an IANA time zone, with daylight saving time
+//!   handled as people expect (see [`Cron`]).
+//! - When a fixed-rate run is still going at the next tick, the
+//!   [`Overlap`] policy decides: skip the tick (the default), run once
+//!   more when the current run ends, or start a second run alongside.
+//! - [`jitter`](TaskOptions::jitter) delays each run by a random time up
+//!   to the given duration, so many bots (or processes) do not all run at
+//!   the same moment.
+//!
+//! All times come from the client's clock, so tests drive tasks with a
+//! test clock.
+//!
+//! # Singletons
+//!
+//! A bot that runs in several processes runs every task in each of them.
+//! For work that must happen in one place only (polling a feed and
+//! posting new items, a long-lived connection to another service), make
+//! the task a [singleton](TaskOptions::singleton): it runs only in the
+//! process that holds its *lease* in the bot's [`Store`](crate::store::Store),
+//! which the runner needs then ([`Runner::store`]; the client gives it
+//! the store of [`ClientBuilder::store`](crate::client::ClientBuilder::store)).
+//!
+//! The holder renews the lease every third of its
+//! [TTL](TaskOptions::lease_ttl); the other processes try to take it every
+//! half TTL, with jitter, and one of them takes over within about a TTL
+//! when the holder stops or crashes. At shutdown the holder gives the
+//! lease up at once. A holder that cannot renew (the store is
+//! unreachable, another process took the lease after a long pause) stops
+//! its runs: [`TaskCtx::stopping`] completes and [`TaskCtx::guard`] fails
+//! with [`TaskStopped::LeaseLost`]. It stops on its own once 60% of the
+//! TTL passed without a renewal, before another process can take over.
+//!
+//! The store guarantees one holder *at a time*, not that two runs never
+//! overlap in real time: a process that was frozen (a suspend, a long
+//! garbage-collection pause of the machine) may still be in the middle
+//! of a run when it wakes up after its lease passed to another process.
+//! Call [`TaskCtx::guard`] before each side effect; it checks the lease
+//! against the store when the clock jumped or the lease is close to
+//! expiring. Writes to your own storage can carry [`TaskCtx::fence`], a
+//! number that grows with every new holder, so a write from an old
+//! holder can be recognised and rejected.
+//!
+//! # Cluster tasks
+//!
+//! A task with [`Scope::Cluster`] runs once per occurrence across all
+//! the processes that share the bot's store, whichever of them is free:
+//! a weekly report, an hourly sync with another service. Its schedule is
+//! tied to the clock, not to the start of a process: `every(hours(1))`
+//! runs at every full hour (multiples of the period since the Unix
+//! epoch, in the store's time), so every process agrees on the
+//! occurrences; a [cron](TaskOptions::cron) schedule works as well. A
+//! `fixed_delay` schedule cannot be a cluster task.
+//!
+//! Each process watches the schedule; when an occurrence is due, the
+//! first process to record it in the store enqueues it as a job, and any
+//! [job worker](crate::jobs::Worker) runs it, so the task needs the bot's
+//! [`Jobs`](crate::jobs::Jobs) with the occurrence job registered:
+//!
+//! ```
+//! use rda::jobs::Jobs;
+//! use rda::prelude::*;
+//! use rda::store::Store;
+//! use rda::tasks::{Scope, TaskCtx, TaskOptions, Tasks};
+//!
+//! # fn demo(store: Store) {
+//! let tasks = Tasks::new().add(
+//!     "hourly-sync",
+//!     TaskOptions::every(hours(1)).scope(Scope::Cluster),
+//!     async |ctx: TaskCtx| Ok(()),
+//! );
+//! let jobs = Jobs::new(store).register(tasks.occurrences());
+//! // client builder: .jobs(jobs).tasks(tasks)
+//! # let _ = (jobs, tasks);
+//! # }
+//! ```
+//!
+//! Each occurrence is scheduled exactly once and runs at least once: as a
+//! job, it is retried (three attempts) when a run fails or its process
+//! dies, so make it safe to repeat. Occurrences missed while no process
+//! ran are handled by the task's [`Misfire`] policy when a process starts
+//! again; [`TaskCtx::scheduled_for`], [`late_by`](TaskCtx::late_by) and
+//! [`missed`](TaskCtx::missed) tell a run which occurrence it is. A run
+//! may take up to an hour. Two occurrences can overlap when a run takes
+//! longer than the period.
+//!
+//! # Errors
+//!
+//! An error returned by a run, or a panic, is logged with the task's name;
+//! the task runs again at its next tick.
+//!
+//! # Shutdown
+//!
+//! When the runner stops, no new runs start, and running ones are told so
+//! through [`TaskCtx::stopping`] (and [`TaskCtx::guard`] returns an
+//! error). They get a [grace period](Runner::shutdown_grace) (5 seconds by
+//! default) to finish; runs still going then are dropped.
+
+mod cluster;
+#[cfg(feature = "cron")]
+mod cron;
+mod ctx;
+mod runner;
+mod singleton;
+
+use std::fmt;
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+
+use rda_base::rt::BoxFuture;
+
+pub use self::cluster::TaskOccurrences;
+#[cfg(feature = "cron")]
+pub use self::cron::{Cron, CronError};
+pub use self::ctx::{TaskCtx, TaskStopped};
+pub use self::runner::Runner;
+use crate::error::Result;
+
+/// A recurring task: its name, when it runs and what it does. Usually
+/// written by the [`task`](crate::task) attribute; see the
+/// [module docs](self).
+///
+/// Implement it by hand on a type that holds data:
+///
+/// ```
+/// use rda::prelude::*;
+/// use rda::tasks::{TaskCtx, TaskHandler, TaskOptions};
+/// use rda_base::rt::BoxFuture;
+///
+/// struct Prune {
+///     days: u32,
+/// }
+///
+/// impl TaskHandler for Prune {
+///     const NAME: &'static str = "prune";
+///
+///     fn options(&self) -> TaskOptions {
+///         TaskOptions::every(hours(6))
+///     }
+///
+///     fn run(&self, _ctx: TaskCtx) -> BoxFuture<'static, rda::Result> {
+///         let days = self.days;
+///         Box::pin(async move {
+///             let _ = days;
+///             Ok(())
+///         })
+///     }
+/// }
+/// ```
+pub trait TaskHandler: Send + Sync + 'static {
+    /// The task's name, unique among the bot's tasks: 1 to 64 ASCII
+    /// letters, digits, `_`, `-`, `.` or `:`. It appears in logs and names
+    /// the task's shared state in the store.
+    const NAME: &'static str;
+
+    /// When the task runs.
+    fn options(&self) -> TaskOptions;
+
+    /// Runs the task once.
+    fn run(&self, ctx: TaskCtx) -> BoxFuture<'static, Result>;
+}
+
+/// When a task runs; see [`TaskOptions`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Trigger {
+    /// At a fixed rate: at the start and then every period after it.
+    Every(Duration),
+    /// The period after each run finishes.
+    FixedDelay(Duration),
+    /// At the times a cron pattern matches (feature `cron`).
+    #[cfg(feature = "cron")]
+    Cron(Cron),
+}
+
+/// What a fixed-rate task does when a run is still going at its next
+/// tick.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Overlap {
+    /// Skips the tick (the default): at most one run at a time, and a run
+    /// that takes longer than the period makes the task miss ticks.
+    #[default]
+    Skip,
+    /// Runs once more as soon as the current run ends, however many ticks
+    /// passed meanwhile: at most one run at a time, none lost entirely.
+    Queue1,
+    /// Starts another run alongside: runs may overlap.
+    Allow,
+}
+
+/// Where a task runs when the bot runs in several processes.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Scope {
+    /// In every process, on its own schedule (the default).
+    #[default]
+    Process,
+    /// Once per occurrence across all processes that share the store; see
+    /// [cluster tasks](self#cluster-tasks).
+    Cluster,
+}
+
+/// What a [cluster](Scope::Cluster) task does with occurrences that were
+/// missed because no process ran (an outage, a deploy at the wrong
+/// moment). An occurrence counts as missed when it is found more than a
+/// minute after its time.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Misfire {
+    /// Runs once for all of them (the default); [`TaskCtx::missed`] says
+    /// how many runs it stands in for. For aggregating work: statistics,
+    /// cleanups.
+    #[default]
+    Coalesce,
+    /// Drops them: the task runs at its next occurrence. For work that
+    /// makes no sense late, like a "good morning" post.
+    Skip,
+    /// Runs each of the newest `max` missed occurrences (at least 1), the
+    /// others are dropped. For work where each occurrence counts.
+    FireAll {
+        /// How many missed occurrences to run at most.
+        max: u32,
+    },
+}
+
+/// How and when a task runs.
+///
+/// # Examples
+///
+/// ```
+/// use rda::prelude::*;
+/// use rda::tasks::{Overlap, TaskOptions};
+///
+/// let options = TaskOptions::every(mins(10))
+///     .start_after(secs(30))
+///     .jitter(secs(5))
+///     .overlap(Overlap::Queue1);
+/// assert_eq!(options.jitter, secs(5));
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TaskOptions {
+    /// When the task runs.
+    pub trigger: Trigger,
+    /// How long after the start the first run of a fixed-rate or
+    /// fixed-delay task comes. Default: at once.
+    pub start_after: Duration,
+    /// What a fixed-rate task does when a run is still going at its next
+    /// tick. Default [`Overlap::Skip`].
+    pub overlap: Overlap,
+    /// The longest random delay added before each run. Default none.
+    pub jitter: Duration,
+    /// Whether the task runs in only one process at a time: the one that
+    /// holds its lease in the store (see [singletons](self#singletons)).
+    /// Default `false`: every process runs the task.
+    pub singleton: bool,
+    /// How long a [singleton](Self::singleton)'s lease lasts without being
+    /// renewed (default 15 seconds, at least 3). It is renewed every third
+    /// of that; it bounds how long a crashed holder blocks the task.
+    pub lease_ttl: Duration,
+    /// Whether the task runs in every process or once across them.
+    /// Default [`Scope::Process`].
+    pub scope: Scope,
+    /// What a [cluster](Scope::Cluster) task does with missed
+    /// occurrences. Default [`Misfire::Coalesce`].
+    pub misfire: Misfire,
+}
+
+impl TaskOptions {
+    /// Runs at a fixed rate: at the start, then every `period` (at least
+    /// 1 millisecond).
+    pub const fn every(period: Duration) -> Self {
+        Self::with(Trigger::Every(period))
+    }
+
+    /// Runs at the start, then `delay` after each run finishes.
+    pub const fn fixed_delay(delay: Duration) -> Self {
+        Self::with(Trigger::FixedDelay(delay))
+    }
+
+    /// Runs at the times `cron` matches (feature `cron`). Missed times
+    /// are skipped like the ticks of [`every`](Self::every), and the
+    /// [`Overlap`] policy applies.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::tasks::{Cron, Scope, TaskOptions};
+    ///
+    /// // Weekdays at 09:00 in Berlin, once across all processes.
+    /// let options = TaskOptions::cron(Cron::new("0 9 * * MON-FRI", "Europe/Berlin")?)
+    ///     .scope(Scope::Cluster);
+    /// # let _ = options;
+    /// # Ok::<(), rda::tasks::CronError>(())
+    /// ```
+    #[cfg(feature = "cron")]
+    pub const fn cron(cron: Cron) -> Self {
+        Self::with(Trigger::Cron(cron))
+    }
+
+    const fn with(trigger: Trigger) -> Self {
+        Self {
+            trigger,
+            start_after: Duration::ZERO,
+            overlap: Overlap::Skip,
+            jitter: Duration::ZERO,
+            singleton: false,
+            lease_ttl: LEASE_TTL,
+            scope: Scope::Process,
+            misfire: Misfire::Coalesce,
+        }
+    }
+
+    /// Sets [`start_after`](Self::start_after).
+    #[must_use]
+    pub const fn start_after(mut self, delay: Duration) -> Self {
+        self.start_after = delay;
+        self
+    }
+
+    /// Sets [`overlap`](Self::overlap).
+    #[must_use]
+    pub const fn overlap(mut self, overlap: Overlap) -> Self {
+        self.overlap = overlap;
+        self
+    }
+
+    /// Sets [`jitter`](Self::jitter).
+    #[must_use]
+    pub const fn jitter(mut self, jitter: Duration) -> Self {
+        self.jitter = jitter;
+        self
+    }
+
+    /// Makes the task a [singleton](Self::singleton): it runs in one
+    /// process at a time.
+    #[must_use]
+    pub const fn singleton(mut self) -> Self {
+        self.singleton = true;
+        self
+    }
+
+    /// Sets [`lease_ttl`](Self::lease_ttl) (at least 3 seconds).
+    #[must_use]
+    pub fn lease_ttl(mut self, ttl: Duration) -> Self {
+        self.lease_ttl = ttl.max(Duration::from_secs(3));
+        self
+    }
+
+    /// Sets [`scope`](Self::scope).
+    #[must_use]
+    pub const fn scope(mut self, scope: Scope) -> Self {
+        self.scope = scope;
+        self
+    }
+
+    /// Sets [`misfire`](Self::misfire).
+    #[must_use]
+    pub const fn misfire(mut self, misfire: Misfire) -> Self {
+        self.misfire = misfire;
+        self
+    }
+
+    /// Why the options cannot work, if they cannot.
+    fn problem(&self) -> Option<&'static str> {
+        if self.scope == Scope::Cluster {
+            match self.trigger {
+                Trigger::FixedDelay(_) => {
+                    return Some(
+                        "a cluster task needs a fixed schedule (`every` or a cron pattern), \
+                         not `fixed_delay`",
+                    );
+                }
+                _ if self.singleton => {
+                    return Some(
+                        "a cluster task runs once per occurrence already; drop `singleton`",
+                    );
+                }
+                _ if self.overlap != Overlap::Skip || !self.start_after.is_zero() => {
+                    return Some(
+                        "a cluster task follows the clock: `overlap` and `start_after` do not apply",
+                    );
+                }
+                _ => {}
+            }
+        }
+        match &self.trigger {
+            Trigger::Every(period) | Trigger::FixedDelay(period) if period.is_zero() => {
+                Some("its period is zero")
+            }
+            Trigger::FixedDelay(_) if self.overlap != Overlap::Skip => {
+                Some("a fixed-delay task never overlaps; remove the overlap policy")
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The default [`TaskOptions::lease_ttl`]: renewed every 5 seconds.
+const LEASE_TTL: Duration = Duration::from_secs(15);
+
+/// A registered task with its handler type erased.
+trait Erased: Send + Sync {
+    fn run(&self, ctx: TaskCtx) -> BoxFuture<'static, Result>;
+}
+
+impl<T: TaskHandler> Erased for T {
+    fn run(&self, ctx: TaskCtx) -> BoxFuture<'static, Result> {
+        TaskHandler::run(self, ctx)
+    }
+}
+
+/// A task given as a closure to [`Tasks::add`].
+struct FnTask<F>(F);
+
+impl<F, Fut> Erased for FnTask<F>
+where
+    F: Fn(TaskCtx) -> Fut + Send + Sync,
+    Fut: Future<Output = Result> + Send + 'static,
+{
+    fn run(&self, ctx: TaskCtx) -> BoxFuture<'static, Result> {
+        Box::pin((self.0)(ctx))
+    }
+}
+
+/// One registered task.
+struct Entry {
+    name: Arc<str>,
+    options: TaskOptions,
+    handler: Arc<dyn Erased>,
+}
+
+/// The bot's recurring tasks. Register them with
+/// [`register`](Self::register) or [`add`](Self::add) and give them to the
+/// client ([`ClientBuilder::tasks`](crate::client::ClientBuilder::tasks)),
+/// or run them with a [`Runner`]. Cheap to clone.
+#[derive(Clone, Default)]
+pub struct Tasks {
+    entries: Arc<Vec<Arc<Entry>>>,
+}
+
+impl Tasks {
+    /// No tasks yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registers `task`, usually a [`task`](crate::task) function.
+    ///
+    /// # Panics
+    ///
+    /// When the name is invalid (see [`TaskHandler::NAME`]) or taken, or
+    /// the options cannot work (a zero period, an overlap policy on a
+    /// fixed-delay task).
+    #[must_use]
+    pub fn register<T: TaskHandler>(self, task: T) -> Self {
+        let options = task.options();
+        self.push(T::NAME.into(), options, Arc::new(task))
+    }
+
+    /// Registers a task named `name` that runs `run` with `options`.
+    ///
+    /// # Panics
+    ///
+    /// Like [`register`](Self::register).
+    #[must_use]
+    pub fn add<F, Fut>(self, name: &str, options: TaskOptions, run: F) -> Self
+    where
+        F: Fn(TaskCtx) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        self.push(name.into(), options, Arc::new(FnTask(run)))
+    }
+
+    fn push(mut self, name: Arc<str>, options: TaskOptions, handler: Arc<dyn Erased>) -> Self {
+        assert!(
+            valid_name(&name),
+            "task name `{name}` is invalid: use 1 to 64 ASCII letters, digits, `_`, `-`, `.` or `:`"
+        );
+        if let Some(problem) = options.problem() {
+            panic!("task `{name}` cannot run: {problem}");
+        }
+        assert!(
+            self.entries.iter().all(|entry| entry.name != name),
+            "two tasks are named `{name}`; give one another name"
+        );
+        Arc::make_mut(&mut self.entries).push(Arc::new(Entry {
+            name,
+            options,
+            handler,
+        }));
+        self
+    }
+
+    /// The job that runs the occurrences of these tasks' cluster tasks.
+    /// Register it on the bot's [`Jobs`](crate::jobs::Jobs) when a task
+    /// has [`Scope::Cluster`]; see [cluster tasks](self#cluster-tasks).
+    pub fn occurrences(&self) -> TaskOccurrences {
+        TaskOccurrences::new(self.clone())
+    }
+
+    /// The task named `name`.
+    fn entry(&self, name: &str) -> Option<Arc<Entry>> {
+        self.entries
+            .iter()
+            .find(|entry| &*entry.name == name)
+            .cloned()
+    }
+
+    /// The names of the registered tasks, in registration order.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.entries.iter().map(|entry| &*entry.name)
+    }
+
+    /// Whether no task is registered.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// A runner for these tasks on `clock`; see [`Runner`].
+    pub fn runner(&self, clock: Arc<dyn rda_base::time::Clock>) -> Runner {
+        Runner::new(self.clone(), clock)
+    }
+}
+
+impl fmt::Debug for Tasks {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tasks")
+            .field("tasks", &self.names().collect::<Vec<_>>())
+            .finish()
+    }
+}
+
+/// Whether `name` is a valid [`TaskHandler::NAME`].
+fn valid_name(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'))
+}
+
+#[cfg(test)]
+mod tests;

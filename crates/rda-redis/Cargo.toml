@@ -21,6 +21,11 @@ rda-gateway = { workspace = true, optional = true }
 rda-http = { workspace = true, optional = true }
 rda-rt = { workspace = true }
 rda-store = { workspace = true }
+redis = { workspace = true }
+
+[dev-dependencies]
+rda-rt = { path = "../rda-rt", features = ["test-util"] }
+tokio = { workspace = true, features = ["rt", "macros", "time"] }
 
 [lints]
 workspace = true

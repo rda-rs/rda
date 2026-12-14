@@ -61,7 +61,10 @@ const UNKNOWN_TRACKED: usize = 65_536;
 /// ([`QueueStore::next_due`]) or until a job is enqueued through the same
 /// [`Jobs`], whichever is first, and at most a
 /// [`poll interval`](Self::poll_interval) (30 seconds by default), which
-/// bounds how late it sees jobs enqueued by other processes. It renews
+/// bounds how late it sees jobs enqueued by other processes. When the
+/// clock reports a jump of the wall clock (a system suspend, an NTP
+/// step), it renews its claims and looks at the store at once, since run
+/// times are wall-clock times and its sleep is not. It renews
 /// the claim of every running job each third of the
 /// [`visibility`](Self::visibility), so a long job keeps it; when a
 /// worker dies, its jobs become due again once their claims lapse and
@@ -220,6 +223,11 @@ impl Worker {
         let mut next_purge = clock.mono() + PURGE_INTERVAL;
         let mut failures = 0u32;
         let mut stop = std::pin::pin!(stop);
+        // A wall clock jump (a suspend, an NTP step) moves the run times of
+        // waiting jobs relative to the monotonic sleep below, and may have
+        // let the claims of running jobs lapse: look at the store again at
+        // once, renewing first.
+        let mut jumps = clock.subscribe_jumps();
         loop {
             // Renew before claiming: a running job whose claim lapsed must
             // get it back now, before `claim` could hand it out again.
@@ -267,6 +275,10 @@ impl Worker {
                 () = &mut stop => break,
                 Some(done) = pool.tasks.join_next() => pool.finish(done).await,
                 () = self.jobs.shared.wake.notified() => {}
+                Some(jump) = jumps.next() => {
+                    tracing::debug!(kind = ?jump.kind, by = ?jump.by, "clock jumped; polling the job queue");
+                    next_beat = clock.mono();
+                }
                 () = clock.sleep_until(wake) => {}
             }
         }

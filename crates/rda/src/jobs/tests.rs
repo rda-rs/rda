@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
-use rda_base::time::{Clock, JumpKind, Wall, secs};
+use rda_base::time::{Clock, JumpKind, Wall, hours, mins, secs};
 use rda_rt::test::TestClock;
 use tokio::sync::oneshot;
 
@@ -169,6 +169,26 @@ async fn delayed_jobs_wait_for_their_time() {
     assert!(s.runs().is_empty());
     s.clock.sleep(secs(90)).await;
     assert_eq!(s.runs(), [(1, 60), (1, 120)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_forward_clock_jump_fires_due_timers_at_once() {
+    let s = setup(Act::Succeed, fast());
+    // A long poll interval: only the jump can wake the worker early.
+    let (_stop, _worker) = spawn(s.jobs.worker().poll_interval(hours(2)));
+    s.jobs
+        .enqueue_as::<Probe>("timer".into())
+        .after(mins(30))
+        .await
+        .unwrap();
+    s.clock.sleep(secs(1)).await;
+    // The machine sleeps for an hour: wall time moves, the worker's
+    // monotonic sleep (29 more minutes) does not.
+    s.clock.suspend(hours(1));
+    s.clock.sleep(secs(1)).await;
+    let log = s.log.lock().unwrap();
+    assert_eq!(log.len(), 1, "the overdue timer fired right after the jump");
+    assert!(log[0].3 > mins(30), "it knows it is late: {:?}", log[0].3);
 }
 
 #[tokio::test(start_paused = true)]

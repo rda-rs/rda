@@ -65,6 +65,8 @@ mod server;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod skew;
 pub mod store;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub mod tasks;
 #[cfg(feature = "telemetry")]
 pub mod telemetry;
 #[cfg(all(
@@ -471,6 +473,50 @@ pub use rda_macros::group;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use rda_macros::job;
 
+/// Makes an `async fn` a recurring task: a unit struct of the same name
+/// that implements [`TaskHandler`](crate::tasks::TaskHandler); see
+/// [`tasks`].
+///
+/// ```
+/// use rda::prelude::*;
+/// use rda::tasks::{TaskCtx, Tasks};
+///
+/// struct Db;
+///
+/// impl Db {
+///     async fn purge_expired(&self) -> Result {
+///         Ok(())
+///     }
+/// }
+///
+/// /// Deletes expired rows every hour.
+/// #[rda::task(every = hours(1), jitter = mins(1))]
+/// async fn cleanup(ctx: TaskCtx, State(db): State<Db>) -> Result {
+///     ctx.guard().await?;
+///     db.purge_expired().await
+/// }
+///
+/// let tasks = Tasks::new().register(cleanup);
+/// # let _ = tasks;
+/// ```
+///
+/// The first parameter is the [`TaskCtx`](crate::tasks::TaskCtx); each
+/// further one is a shared value as `State(value): State<T>`, read on
+/// every run. Keys: the schedule, `every = period` (fixed rate),
+/// `fixed_delay = delay` or `cron = "pattern", tz = "Zone/Name"` (feature
+/// `cron`, see [`Cron`](crate::tasks::Cron); an invalid pattern or zone
+/// panics when the task is registered); `start_after`, `jitter`, `overlap = Skip`,
+/// `Queue1` or `Allow`; `singleton` (one process at a time, see
+/// [singletons](crate::tasks#singletons)) with `lease_ttl`;
+/// `scope = cluster` (once per occurrence across processes, see
+/// [cluster tasks](crate::tasks#cluster-tasks)) with `misfire = coalesce`,
+/// `skip` or `fire_all(max)` (see [`TaskOptions`](crate::tasks::TaskOptions));
+/// `name = "..."` (the function's name by default) and `crate = path`.
+/// Durations use [`secs`](crate::prelude::secs) and the other helpers,
+/// which are in scope inside the keys.
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub use rda_macros::task;
+
 /// Makes an `async fn` a flow: a unit struct of the same name that
 /// implements [`IntoFlow`](crate::flow::IntoFlow); see [`flow`](mod@flow).
 ///
@@ -725,6 +771,37 @@ pub mod __private {
         Backoff, Job, JobCtx, JobHandler, JobOptions, JobPriority, Misfire, unsupported_version,
     };
     pub use crate::middleware::command as command_middleware;
+    pub use crate::tasks::{
+        Misfire as TaskMisfire, Overlap, Scope as TaskScope, TaskCtx, TaskHandler, TaskOptions,
+    };
+
+    /// The options of `#[task(cron = pattern, tz = zone)]` for task
+    /// `name`.
+    ///
+    /// # Panics
+    ///
+    /// When the pattern or the zone is invalid; the task is registered at
+    /// startup, so the mistake shows at once.
+    #[cfg(feature = "cron")]
+    pub fn cron_task(pattern: &str, zone: &str, name: &str) -> TaskOptions {
+        match crate::tasks::Cron::new(pattern, zone) {
+            Ok(cron) => TaskOptions::cron(cron),
+            Err(error) => panic!("task `{name}`: {error}"),
+        }
+    }
+
+    /// Without the `cron` feature, a `#[task(cron = ..)]` fails to compile
+    /// with this type in the message.
+    #[cfg(not(feature = "cron"))]
+    #[derive(Debug)]
+    pub struct EnableTheCronFeatureOfRda;
+
+    /// See [`EnableTheCronFeatureOfRda`].
+    #[cfg(not(feature = "cron"))]
+    pub fn cron_task(pattern: &str, zone: &str, name: &str) -> EnableTheCronFeatureOfRda {
+        let _ = (pattern, zone, name);
+        EnableTheCronFeatureOfRda
+    }
     pub use crate::{Error, Result};
     pub use rda_http::builders::modal::{Label, Modal as ModalForm, TextInput};
     pub use rda_model::json::from_slice as json_from_slice;

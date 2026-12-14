@@ -20,7 +20,7 @@ can run.
 4. [Events](events.md): intents, event handlers, waiting for and
    collecting events.
 5. [Deploying](deploying.md): configuration, command sync, graceful
-   shutdown and what v0.1 does not do yet.
+   shutdown, several processes on Redis and what v0.1 does not do yet.
 6. [OAuth2 and linked roles](oauth2.md): act on a user's behalf with the
    authorization code grant and PKCE, keep tokens fresh, and set up
    linked roles.
@@ -44,6 +44,8 @@ can run.
 14. [The `rda` tool](cli.md): `rda new` for a new project, `rda dev`
     to rebuild and restart the bot on every change, command diffs and
     syncs, permission values and invite links.
+15. [Recurring tasks](tasks.md): work on a schedule (fixed rate, fixed
+    delay, cron with time zones), singletons and cluster-wide tasks.
 
 Reference:
 

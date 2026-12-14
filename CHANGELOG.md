@@ -30,6 +30,54 @@ All crates in the workspace share one version and one changelog.
 - `CommandSync::dry_run` previews a command sync (guards included)
   without changing anything, and `Http::sync_normalized_commands` syncs
   commands already in normalized form, such as a `commands.lock` file.
+- Recurring tasks (`rda::tasks`): `#[task(every = .., fixed_delay = ..)]`
+  turns an `async fn(TaskCtx, State<T>, ..)` into a `TaskHandler`;
+  `Tasks::register` / `Tasks::add` collect them and
+  `ClientBuilder::tasks` runs them with the client (or `Tasks::runner`
+  without one). Fixed-rate tasks skip missed ticks and follow an
+  `Overlap` policy (`Skip`, `Queue1`, `Allow`); `start_after` and
+  `jitter` shift runs. `TaskCtx` gives the run's schedule, the REST
+  client, shared state, `stopping()` and `guard()`; errors and panics
+  are logged and the task goes on; at shutdown runs get a grace period.
+- Singleton tasks (`#[task(singleton)]`, `TaskOptions::singleton`): the
+  task runs only in the process that holds its lease in the store
+  (`ClientBuilder::store`, or `Runner::store`). The holder renews every
+  third of `lease_ttl` (15 s), stops on its own at 60 % of it without a
+  renewal, and gives the lease up at shutdown; the others try every
+  half TTL with jitter. A run that loses the lease is told to stop and
+  `TaskCtx::guard` fails with `TaskStopped::LeaseLost` (checking the
+  store after a clock jump); `TaskCtx::fence` is the lease's fence for
+  fencing your own writes.
+- Cluster tasks (`#[task(scope = cluster)]`, `Scope::Cluster`): each
+  occurrence runs once across all processes sharing the store. `every`
+  is aligned to the clock in store time; the first process to record an
+  occurrence (compare-and-set in the store) enqueues it as a job with a
+  per-occurrence unique key, and any job worker runs it (register
+  `Tasks::occurrences()` on the bot's `Jobs`). Occurrences missed while
+  no process ran follow `Misfire::Coalesce` (default, one run with
+  `TaskCtx::missed`), `Skip` or `FireAll { max }`.
+- Cron schedules (feature `cron` of `rda`): `rda::tasks::Cron` (a
+  pattern with optional seconds, `L`, `W`, `#` and `@daily`, in an
+  explicit IANA time zone), `TaskOptions::cron` and
+  `#[task(cron = "0 9 * * MON", tz = "Europe/Berlin")]`, for process,
+  singleton and cluster tasks. A time in a spring-forward gap runs once
+  right after the gap, a repeated fall-back time runs once at its first
+  occurrence, and times a wall clock jump steps over are skipped. New
+  dependencies `croner` and `jiff` (only with the feature).
+- `rda-redis`: `RedisStore` implements `Kv`, `LeaseStore` and
+  `QueueStore` (with the dead set, paging and stats) on Redis 6.2+ or
+  Valkey, so several processes share settings, leases, jobs and
+  cluster task occurrences. Every operation is one Lua script using the
+  server's `TIME`; leases carry a fence counter that never goes back;
+  the keys of a queue share one hash tag (Redis Cluster). Configurable
+  key prefix; `RedisStoreBuilder::clock` for tests. New dependency
+  `redis` (redis-rs), not exposed in the API.
+- `rda_redis::RedisIdentifyQueue`: an `IdentifyQueue` shared through
+  Redis, one IDENTIFY per bucket every five seconds across processes,
+  first come first served.
+- The job worker looks at its queue at once when the clock reports a
+  wall clock jump, so delayed jobs (the durable timers) that became due
+  during a suspend fire right away.
 - `rda-lavalink`: a Lavalink v4 client. `Lavalink` keeps a pool of nodes
   (websocket with resumable sessions and reconnect backoff, REST for
   loading tracks and changing players) and one `Player` per guild with

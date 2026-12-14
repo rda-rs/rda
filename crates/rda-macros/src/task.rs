@@ -1,0 +1,475 @@
+//! `#[task]`: an `async fn(TaskCtx, State<A>, ..) -> Result` becomes a
+//! unit struct implementing `TaskHandler`, which `Tasks::register` takes.
+
+use proc_macro2::{Span, TokenStream};
+use quote::{format_ident, quote};
+use syn::spanned::Spanned;
+use syn::{Expr, FnArg, GenericArgument, ItemFn, LitStr, Path, PathArguments, Type};
+
+use crate::command::Errors;
+
+/// The parsed `#[task(..)]` keys.
+struct Args {
+    name: Option<LitStr>,
+    /// The trigger key (`every`, `fixed_delay`, `cron`) and its value.
+    trigger: Option<(syn::Ident, Expr)>,
+    /// The time zone of a `cron` schedule.
+    tz: Option<LitStr>,
+    start_after: Option<Expr>,
+    jitter: Option<Expr>,
+    overlap: Option<syn::Ident>,
+    singleton: bool,
+    lease_ttl: Option<Expr>,
+    /// `scope = cluster`.
+    cluster: Option<syn::Ident>,
+    misfire: Option<TokenStream>,
+    krate: Path,
+}
+
+const KEYS: &str = "every, fixed_delay, cron, tz, start_after, jitter, overlap, singleton, lease_ttl, \
+                    scope, misfire, name or crate";
+
+const OVERLAPS: [&str; 3] = ["Skip", "Queue1", "Allow"];
+
+pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
+    let mut errors = Errors::default();
+    let mut args = Args {
+        name: None,
+        trigger: None,
+        tz: None,
+        start_after: None,
+        jitter: None,
+        overlap: None,
+        singleton: false,
+        lease_ttl: None,
+        cluster: None,
+        misfire: None,
+        krate: syn::parse_quote!(::rda),
+    };
+    let parser = syn::meta::parser(|meta| {
+        let Some(key) = meta.path.get_ident().cloned() else {
+            return Err(meta.error(format!("unknown `#[task]` key; expected {KEYS}")));
+        };
+        match key.to_string().as_str() {
+            "every" | "fixed_delay" | "cron" => {
+                if let Some((first, _)) = &args.trigger {
+                    return Err(meta.error(format!(
+                        "a task has one schedule; `{first}` is already given"
+                    )));
+                }
+                args.trigger = Some((key, meta.value()?.parse()?));
+            }
+            "tz" => args.tz = Some(meta.value()?.parse()?),
+            "name" => args.name = Some(meta.value()?.parse()?),
+            "start_after" => args.start_after = Some(meta.value()?.parse()?),
+            "jitter" => args.jitter = Some(meta.value()?.parse()?),
+            "overlap" => {
+                let overlap: syn::Ident = meta.value()?.parse()?;
+                if !OVERLAPS.contains(&overlap.to_string().as_str()) {
+                    return Err(syn::Error::new(
+                        overlap.span(),
+                        "an overlap policy is `Skip`, `Queue1` or `Allow`",
+                    ));
+                }
+                args.overlap = Some(overlap);
+            }
+            "singleton" => args.singleton = true,
+            "lease_ttl" => args.lease_ttl = Some(meta.value()?.parse()?),
+            "scope" => {
+                let scope: syn::Ident = meta.value()?.parse()?;
+                match scope.to_string().as_str() {
+                    "cluster" => args.cluster = Some(scope),
+                    "process" => args.cluster = None,
+                    _ => {
+                        return Err(syn::Error::new(
+                            scope.span(),
+                            "a task scope is `process` (the default) or `cluster`",
+                        ));
+                    }
+                }
+            }
+            "misfire" => args.misfire = Some(misfire(&meta.value()?.parse()?)?),
+            "crate" => args.krate = meta.value()?.parse()?,
+            _ => return Err(meta.error(format!("unknown `#[task]` key; expected {KEYS}"))),
+        }
+        Ok(())
+    });
+    if let Err(error) = syn::parse::Parser::parse2(parser, attr) {
+        errors.push(error);
+    }
+    let function = match syn::parse2::<ItemFn>(item) {
+        Ok(function) => function,
+        Err(error) => return error.to_compile_error(),
+    };
+    let output = generate(&args, function, &mut errors);
+    match errors.0 {
+        Some(error) => error.to_compile_error(),
+        None => output,
+    }
+}
+
+fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStream {
+    let ident = function.sig.ident.clone();
+    if function.sig.asyncness.is_none() {
+        errors.at(function.sig.span(), "a `#[task]` must be an `async fn`");
+    }
+    if !function.sig.generics.params.is_empty() {
+        errors.at(
+            function.sig.generics.span(),
+            "a `#[task]` cannot be generic",
+        );
+    }
+    let mut inputs = function.sig.inputs.iter();
+    if inputs.next().is_none() {
+        errors.at(
+            function.sig.inputs.span(),
+            "a `#[task]` takes the context first: `ctx: TaskCtx`",
+        );
+    }
+    let states: Vec<Type> = inputs
+        .filter_map(|input| {
+            let state = match input {
+                FnArg::Typed(typed) => state_type(&typed.ty),
+                FnArg::Receiver(_) => None,
+            };
+            if state.is_none() {
+                errors.at(
+                    input.span(),
+                    "the parameters after the context are shared values: `State(value): State<T>`",
+                );
+            }
+            state
+        })
+        .collect();
+    let name = match &args.name {
+        Some(name) => {
+            let text = name.value();
+            let valid = (1..=64).contains(&text.len())
+                && text
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'));
+            if !valid {
+                errors.at(
+                    name.span(),
+                    "a task name is 1 to 64 ASCII letters, digits, `_`, `-`, `.` or `:`",
+                );
+            }
+            name.clone()
+        }
+        None => LitStr::new(
+            ident.to_string().trim_start_matches("r#"),
+            Span::call_site(),
+        ),
+    };
+
+    let krate = &args.krate;
+    let private = quote!(#krate::__private);
+    let mut options = match (&args.trigger, &args.tz) {
+        (Some((key, pattern)), Some(tz)) if key == "cron" => {
+            quote!(#private::cron_task(#pattern, #tz, #name))
+        }
+        (Some((key, _)), None) if key == "cron" => {
+            errors.at(
+                key.span(),
+                "a cron schedule needs its time zone: `tz = \"Europe/Berlin\"` (or `\"UTC\"`)",
+            );
+            TokenStream::new()
+        }
+        (Some((key, value)), tz) => {
+            if let Some(tz) = tz {
+                errors.at(tz.span(), "`tz` belongs to a `cron` schedule");
+            }
+            quote!(#private::TaskOptions::#key(#value))
+        }
+        (None, _) => {
+            errors.at(
+                Span::call_site(),
+                "a `#[task]` needs a schedule: `every = ..`, `fixed_delay = ..` or \
+                 `cron = \"..\", tz = \"..\"`",
+            );
+            TokenStream::new()
+        }
+    };
+    if let Some(delay) = &args.start_after {
+        options = quote!(#options.start_after(#delay));
+    }
+    if let Some(jitter) = &args.jitter {
+        options = quote!(#options.jitter(#jitter));
+    }
+    if let Some(overlap) = &args.overlap {
+        let fixed_delay = args
+            .trigger
+            .as_ref()
+            .is_some_and(|(key, _)| key == "fixed_delay");
+        if fixed_delay && overlap != "Skip" {
+            errors.at(
+                overlap.span(),
+                "a `fixed_delay` task never overlaps: each run starts after the last one ends",
+            );
+        }
+        options = quote!(#options.overlap(#private::Overlap::#overlap));
+    }
+    if args.singleton {
+        options = quote!(#options.singleton());
+    }
+    if let Some(ttl) = &args.lease_ttl {
+        if !args.singleton {
+            errors.at(ttl.span(), "`lease_ttl` needs `singleton`");
+        }
+        options = quote!(#options.lease_ttl(#ttl));
+    }
+    if let Some(cluster) = &args.cluster {
+        let fixed_delay = args
+            .trigger
+            .as_ref()
+            .is_some_and(|(key, _)| key == "fixed_delay");
+        if fixed_delay {
+            errors.at(
+                cluster.span(),
+                "a cluster task needs a fixed schedule: `every`, not `fixed_delay` \
+                 (each process would compute other times)",
+            );
+        }
+        if args.singleton {
+            errors.at(
+                cluster.span(),
+                "a cluster task runs once per occurrence already; drop `singleton`",
+            );
+        }
+        if args.overlap.is_some() || args.start_after.is_some() {
+            errors.at(
+                cluster.span(),
+                "a cluster task follows the clock: `overlap` and `start_after` do not apply",
+            );
+        }
+        options = quote!(#options.scope(#private::TaskScope::Cluster));
+    }
+    if let Some(misfire) = &args.misfire {
+        if args.cluster.is_none() {
+            errors.at(
+                Span::call_site(),
+                "`misfire` applies to `scope = cluster` tasks only",
+            );
+        }
+        options = quote!(#options.misfire(#private::TaskMisfire::#misfire));
+    }
+
+    let vis = function.vis.clone();
+    let docs: Vec<_> = function
+        .attrs
+        .iter()
+        .filter(|attr| attr.path().is_ident("doc"))
+        .cloned()
+        .collect();
+    function.sig.ident = format_ident!("run", span = ident.span());
+    function.vis = syn::parse_quote!(pub);
+    let state_values = (0..states.len()).map(|index| format_ident!("__state{index}"));
+    let state_bindings = states.iter().enumerate().map(|(index, ty)| {
+        let value = format_ident!("__state{index}");
+        quote!(let #value = ctx.state::<#ty>()?;)
+    });
+
+    quote! {
+        #(#docs)*
+        #[allow(non_camel_case_types)]
+        #[derive(Clone, Copy, Debug)]
+        #vis struct #ident;
+
+        impl #ident {
+            #function
+        }
+
+        impl #private::TaskHandler for #ident {
+            const NAME: &'static str = #name;
+
+            fn options(&self) -> #private::TaskOptions {
+                #[allow(unused_imports)]
+                use #private::{hours, millis, mins, secs};
+                #options
+            }
+
+            fn run(
+                &self,
+                ctx: #private::TaskCtx,
+            ) -> #private::BoxFuture<'static, #private::Result> {
+                ::std::boxed::Box::pin(async move {
+                    #(#state_bindings)*
+                    #ident::run(ctx, #(#state_values),*)
+                        .await
+                        .map_err(::core::convert::Into::<#private::Error>::into)
+                })
+            }
+        }
+    }
+}
+
+/// The `Misfire` variant of a `misfire = ..` value: `coalesce`, `skip`
+/// or `fire_all(max)`.
+fn misfire(value: &Expr) -> syn::Result<TokenStream> {
+    let message = "a task misfire policy is `coalesce`, `skip` or `fire_all(max)`";
+    match value {
+        Expr::Path(path) if path.path.is_ident("coalesce") => Ok(quote!(Coalesce)),
+        Expr::Path(path) if path.path.is_ident("skip") => Ok(quote!(Skip)),
+        Expr::Call(call) if call.args.len() == 1 => match &*call.func {
+            Expr::Path(path) if path.path.is_ident("fire_all") => {
+                let max = &call.args[0];
+                Ok(quote!(FireAll { max: #max }))
+            }
+            _ => Err(syn::Error::new(value.span(), message)),
+        },
+        _ => Err(syn::Error::new(value.span(), message)),
+    }
+}
+
+/// `T` of a `State<T>` parameter type.
+fn state_type(ty: &Type) -> Option<Type> {
+    let Type::Path(path) = ty else { return None };
+    let last = path.path.segments.last()?;
+    if last.ident != "State" {
+        return None;
+    }
+    let PathArguments::AngleBracketed(arguments) = &last.arguments else {
+        return None;
+    };
+    match arguments.args.first()? {
+        GenericArgument::Type(ty) if arguments.args.len() == 1 => Some(ty.clone()),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{expand, state_type};
+    use quote::quote;
+
+    #[test]
+    fn state_types_come_from_state_parameters() {
+        let ty = state_type(&syn::parse_quote!(rda::State<Db>)).unwrap();
+        assert_eq!(quote!(#ty).to_string(), quote!(Db).to_string());
+        assert!(state_type(&syn::parse_quote!(Db)).is_none());
+    }
+
+    #[test]
+    fn tasks_expand_to_handlers() {
+        let item = quote!(
+            async fn cleanup(ctx: TaskCtx, State(db): State<Db>) -> Result {
+                Ok(())
+            }
+        );
+        let output = expand(
+            quote!(every = hours(1), jitter = secs(5), overlap = Queue1),
+            item,
+        )
+        .to_string();
+        assert!(
+            output.contains("TaskOptions :: every (hours (1))"),
+            "{output}"
+        );
+        assert!(output.contains(". jitter (secs (5))"), "{output}");
+        assert!(output.contains("Overlap :: Queue1"), "{output}");
+        assert!(output.contains("ctx . state :: < Db > ()"), "{output}");
+        assert!(
+            output.contains("const NAME : & 'static str = \"cleanup\""),
+            "{output}"
+        );
+        let item = quote!(
+            async fn poll(ctx: TaskCtx) -> Result {
+                Ok(())
+            }
+        );
+        let output = expand(
+            quote!(every = secs(30), singleton, lease_ttl = secs(20)),
+            item.clone(),
+        )
+        .to_string();
+        assert!(
+            output.contains(". singleton () . lease_ttl (secs (20))"),
+            "{output}"
+        );
+        let output = expand(
+            quote!(every = hours(1), scope = cluster, misfire = fire_all(3)),
+            item.clone(),
+        )
+        .to_string();
+        assert!(output.contains("TaskScope :: Cluster"), "{output}");
+        let cron = expand(
+            quote!(cron = "0 9 * * MON", tz = "Europe/Berlin", scope = cluster),
+            item.clone(),
+        )
+        .to_string();
+        assert!(
+            cron.contains("cron_task (\"0 9 * * MON\" , \"Europe/Berlin\" , \"poll\")"),
+            "{cron}"
+        );
+        assert!(
+            output.contains("TaskMisfire :: FireAll { max : 3 }"),
+            "{output}"
+        );
+    }
+
+    #[test]
+    fn bad_tasks_are_reported() {
+        let item = quote!(
+            async fn poll(ctx: TaskCtx) -> Result {
+                Ok(())
+            }
+        );
+        for (attr, message) in [
+            (quote!(), "needs a schedule"),
+            (
+                quote!(every = secs(1), fixed_delay = secs(1)),
+                "one schedule",
+            ),
+            (quote!(every = secs(1), overlap = Never), "overlap policy"),
+            (
+                quote!(fixed_delay = secs(1), overlap = Allow),
+                "never overlaps",
+            ),
+            (quote!(every = secs(1), name = "no spaces"), "task name"),
+            (quote!(every = secs(1), retries = 3), "unknown"),
+            (
+                quote!(every = secs(1), lease_ttl = secs(30)),
+                "needs `singleton`",
+            ),
+            (quote!(every = secs(1), scope = galaxy), "task scope"),
+            (quote!(cron = "0 9 * * *"), "needs its time zone"),
+            (quote!(every = secs(1), tz = "UTC"), "belongs to a `cron`"),
+            (
+                quote!(fixed_delay = secs(1), scope = cluster),
+                "fixed schedule",
+            ),
+            (
+                quote!(every = secs(1), scope = cluster, singleton),
+                "drop `singleton`",
+            ),
+            (
+                quote!(every = secs(1), misfire = skip),
+                "cluster` tasks only",
+            ),
+            (
+                quote!(every = secs(1), scope = cluster, misfire = later),
+                "misfire policy",
+            ),
+        ] {
+            let output = expand(attr, item.clone()).to_string();
+            assert!(output.contains(message), "{output}");
+        }
+        let sync = quote!(
+            fn poll(ctx: TaskCtx) -> Result {
+                Ok(())
+            }
+        );
+        assert!(
+            expand(quote!(every = secs(1)), sync)
+                .to_string()
+                .contains("async fn")
+        );
+        let extra = quote!(
+            async fn poll(ctx: TaskCtx, count: u32) -> Result {
+                Ok(())
+            }
+        );
+        let output = expand(quote!(every = secs(1)), extra).to_string();
+        assert!(output.contains("shared values"), "{output}");
+    }
+}

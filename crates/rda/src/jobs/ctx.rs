@@ -253,6 +253,14 @@ impl JobCtx {
     }
 }
 
+impl JobCtx {
+    /// The run's stop signal and the shared values, for work that runs as
+    /// a job but presents another context (a cluster task's occurrence).
+    pub(crate) fn parts(&self) -> (Cancellation, States) {
+        (self.inner.stop.clone(), self.inner.states.clone())
+    }
+}
+
 impl fmt::Debug for JobCtx {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("JobCtx")
