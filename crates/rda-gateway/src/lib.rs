@@ -7,7 +7,8 @@
 //! ([`shard::task`]); the processing task ([`pipeline::process`]) with the
 //! byte budget, the watermark and the parse pool for large payloads
 //! ([`pipeline::parse_pool`]); and the boundary traits [`dispatch`] and
-//! [`rest`].
+//! [`rest`]; and [`persist`], which carries a session across a process
+//! restart.
 
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.
@@ -19,6 +20,7 @@ use rda_store as _;
 use rustls as _;
 
 pub mod dispatch;
+pub mod persist;
 pub mod pipeline;
 pub mod rest;
 pub mod shard;

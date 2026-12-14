@@ -62,6 +62,8 @@ mod message;
 mod policy;
 mod preflight;
 mod resource;
+#[cfg(feature = "snapshot")]
+pub mod snapshot;
 mod subscription;
 mod sweep;
 mod user;

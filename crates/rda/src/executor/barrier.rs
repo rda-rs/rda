@@ -148,6 +148,19 @@ impl<G: Hash + Eq + Clone, E> Gates<G, E> {
         released
     }
 
+    /// Removes every gate and returns the events they held (barriers
+    /// waiting to run and parked events), for a shutdown.
+    pub(crate) fn take_all(&self) -> Vec<E> {
+        let mut events = Vec::new();
+        for (_, gate) in self.lock().drain() {
+            if let State::Draining(barrier) = gate.state {
+                events.push(barrier);
+            }
+            events.extend(gate.parked.into_iter().map(|(event, _)| event));
+        }
+        events
+    }
+
     /// How many guilds have a gate (events in flight or parked).
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {

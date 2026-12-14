@@ -1,0 +1,232 @@
+use rda_model::gateway::{DispatchEvent, EventKind};
+use rda_model::id::{ChannelId, GuildId, UserId};
+
+use super::*;
+use crate::{CachePolicy, MemberPolicy};
+
+const GUILD: u64 = 197_038_439_483_310_086;
+const TEXT: u64 = 41_771_983_423_143_937;
+const THREAD: u64 = 41_771_983_423_143_939;
+const MEMBER: u64 = 80_351_110_224_678_912;
+const FIXTURE: &str = include_str!("../../../rda-model/tests/fixtures/guild_create.json");
+
+fn event(kind: EventKind, json: &str) -> DispatchEvent {
+    DispatchEvent::from_json(kind, &mut json.as_bytes().to_vec()).unwrap()
+}
+
+fn policy() -> CachePolicy {
+    CachePolicy::default()
+        .members(MemberPolicy::all())
+        .voice_states(true)
+}
+
+fn role(id: u64) -> String {
+    format!(
+        r#"{{"id":"{id}","name":"r{id}","color":0,"colors":{{"primary_color":0,"secondary_color":null,"tertiary_color":null}},"hoist":false,"position":0,"permissions":"3072","managed":false,"mentionable":false,"flags":0}}"#
+    )
+}
+
+/// The fixture guild under `id`, with a role.
+fn guild_create(id: u64) -> DispatchEvent {
+    let json = FIXTURE
+        .replacen(
+            "\n  \"roles\": [],",
+            &format!("\n  \"roles\": [{}],", role(id)),
+            1,
+        )
+        .replace(&GUILD.to_string(), &id.to_string());
+    event(EventKind::GuildCreate, &json)
+}
+
+fn filled() -> Cache {
+    let cache = Cache::with_policy(policy());
+    cache.apply_at(&guild_create(GUILD), EventPosition::new(1, 5));
+    cache
+}
+
+#[test]
+fn a_restored_cache_has_the_guild_as_it_was() {
+    let cache = filled();
+    let bytes = cache.snapshot(0, 1).encode();
+    assert_eq!(&bytes[..8], b"RDACACHE");
+
+    let restored = Cache::with_policy(policy());
+    let report = restored.restore(&bytes, 0, 1).unwrap();
+    assert_eq!((report.guilds, report.members), (1, 1));
+    assert_eq!(report.applied, Some(EventPosition::new(1, 5)));
+    let guild = restored.guild(GuildId::new(GUILD).unwrap()).unwrap();
+    assert_eq!(guild.state(), GuildCacheState::Ready);
+    assert_eq!(guild.applied(), Some(EventPosition::new(1, 5)));
+    let (before, after) = (
+        cache
+            .guild(GuildId::new(GUILD).unwrap())
+            .unwrap()
+            .structure(),
+        guild.structure(),
+    );
+    assert_eq!(after.guild(), before.guild(), "metadata");
+    assert_eq!(after.roles().count(), 1);
+    assert_eq!(after.channels().count(), 2);
+    assert_eq!(
+        after
+            .channel(ChannelId::new(TEXT).unwrap())
+            .and_then(CachedChannel::visible),
+        before
+            .channel(ChannelId::new(TEXT).unwrap())
+            .and_then(CachedChannel::visible)
+    );
+    assert!(guild.thread(ChannelId::new(THREAD).unwrap()).is_some());
+    let member = guild.member(UserId::new(MEMBER).unwrap()).unwrap();
+    assert_eq!(&*member.user().username, "nelly");
+    assert_eq!(restored.user_count(), 1, "the user is shared and counted");
+    assert!(guild.voice_state(UserId::new(MEMBER).unwrap()).is_some());
+    assert!(
+        guild.presence(UserId::new(MEMBER).unwrap()).is_none(),
+        "never saved"
+    );
+
+    // A replayed event the snapshot already contains is a repeat.
+    let delete = format!(
+        r#"{{"id":"{TEXT}","guild_id":"{GUILD}","name":"c","type":0,"position":0,"permission_overwrites":[],"flags":0}}"#
+    );
+    assert!(
+        restored
+            .apply_at(
+                &event(EventKind::ChannelDelete, &delete),
+                EventPosition::new(1, 5)
+            )
+            .is_none()
+    );
+    assert!(
+        guild
+            .structure()
+            .channel(ChannelId::new(TEXT).unwrap())
+            .is_some()
+    );
+    restored.apply_at(
+        &event(EventKind::ChannelDelete, &delete),
+        EventPosition::new(1, 6),
+    );
+    assert!(
+        guild
+            .structure()
+            .channel(ChannelId::new(TEXT).unwrap())
+            .is_none()
+    );
+}
+
+#[test]
+fn obfuscated_channels_and_other_shards_round_trip() {
+    let cache = filled();
+    let hidden = format!(
+        r#"{{"id":"{TEXT}","guild_id":"{GUILD}","name":"c","type":0,"position":3,"permission_overwrites":[],"flags":131072}}"#
+    );
+    cache.apply_at(
+        &event(EventKind::ChannelUpdate, &hidden),
+        EventPosition::new(1, 6),
+    );
+    // A guild of shard 1 of 2 stays out of shard 0's snapshot.
+    let other = (1u64 << 22) | 7;
+    cache.apply_at(&guild_create(other), EventPosition::new(1, 7));
+    let shard = |id: u64| u32::try_from((id >> 22) % 2).unwrap();
+    let ours = shard(GUILD);
+    assert_ne!(ours, shard(other));
+    let snapshot = cache.snapshot(ours, 2);
+    assert_eq!(snapshot.guild_count(), 1);
+
+    let restored = Cache::with_policy(policy());
+    restored.restore(&snapshot.encode(), ours, 2).unwrap();
+    let structure = restored
+        .guild(GuildId::new(GUILD).unwrap())
+        .unwrap()
+        .structure();
+    let Some(CachedChannel::Obfuscated(channel)) = structure.channel(ChannelId::new(TEXT).unwrap())
+    else {
+        panic!("expected an obfuscated channel");
+    };
+    assert_eq!(channel.position, 3);
+    assert!(restored.guild(GuildId::new(other).unwrap()).is_none());
+}
+
+#[test]
+fn damaged_or_foreign_snapshots_are_refused_whole() {
+    let bytes = filled().snapshot(0, 1).encode();
+    let restored = Cache::with_policy(policy());
+    let mut damaged = bytes.clone();
+    let last = damaged.len() - 1;
+    damaged[last] ^= 0x55;
+    assert_eq!(
+        restored.restore(&damaged, 0, 1),
+        Err(SnapshotError::Checksum)
+    );
+    assert_eq!(
+        restored.restore(&bytes, 0, 2),
+        Err(SnapshotError::WrongShard { shard: 0, total: 1 })
+    );
+    let mut newer = bytes.clone();
+    newer[8] = 99;
+    assert!(matches!(
+        restored.restore(&newer, 0, 1),
+        Err(SnapshotError::UnknownFormat(_))
+    ));
+    assert!(matches!(
+        restored.restore(&bytes[..bytes.len() / 2], 0, 1),
+        Err(SnapshotError::Checksum)
+    ));
+    assert_eq!(restored.guild_count(), 0, "nothing loaded");
+}
+
+/// Prints the size and timing of a snapshot of 2,000 guilds with 50 members
+/// each. Run with `--ignored --nocapture`, ideally with `--release`.
+#[test]
+#[ignore = "measurement"]
+// Measures real elapsed time; nothing in the cache depends on it.
+#[allow(clippy::disallowed_methods, clippy::print_stdout)]
+fn measure_a_large_snapshot() {
+    use std::time::Instant;
+
+    let cache = Cache::with_policy(policy());
+    for guild in 0..2_000u64 {
+        let id = (guild + 1) << 22;
+        let members: Vec<String> = (0..50u64)
+            .map(|member| {
+                format!(
+                    r#"{{"user": {{"id": "{}", "username": "user{member}", "discriminator": "0", "avatar": null, "global_name": null}},
+                    "roles": ["{id}"], "joined_at": "2026-01-02T03:04:05.678+00:00", "deaf": false, "mute": false, "flags": 0}}"#,
+                    guild * 100 + member + 1
+                )
+            })
+            .collect();
+        let json = FIXTURE
+            .replacen(
+                "\n  \"roles\": [],",
+                &format!("\n  \"roles\": [{}],", role(GUILD)),
+                1,
+            )
+            .replace(&GUILD.to_string(), &id.to_string())
+            .replacen(
+                "\"members\": [",
+                &format!("\"members\": [{},", members.join(",")),
+                1,
+            );
+        cache.apply_at(
+            &event(EventKind::GuildCreate, &json),
+            EventPosition::new(1, guild + 1),
+        );
+    }
+    let start = Instant::now();
+    let snapshot = cache.snapshot(0, 1);
+    let cut = start.elapsed();
+    let bytes = snapshot.encode();
+    let encoded = start.elapsed();
+    let restored = Cache::with_policy(policy());
+    let start = Instant::now();
+    let report = restored.restore(&bytes, 0, 1).unwrap();
+    let loaded = start.elapsed();
+    println!(
+        "{} guilds, {} members: {} bytes; cut {cut:?}, cut+encode {encoded:?}, restore {loaded:?}",
+        report.guilds,
+        report.members,
+        bytes.len()
+    );
+}

@@ -1,0 +1,455 @@
+//! Zero-downtime deploys: a restarted bot resumes its gateway sessions
+//! instead of identifying, so no event is lost while it was down.
+//!
+//! Turn it on with
+//! [`ClientBuilder::persist_sessions`](crate::client::ClientBuilder::persist_sessions)
+//! and a durable [`Store`] (for one machine, a
+//! `LocalStore` file). Then:
+//!
+//! - **At shutdown** (ctrl-c, SIGTERM or [`Client::shutdown`](crate::client::Client::shutdown)),
+//!   each shard closes its connection with code 4000, which keeps the
+//!   session valid on Discord's side. Once the running handlers have
+//!   finished, the client stores per shard the session ID, its resume URL
+//!   and the *watermark*: the sequence number up to which every event was
+//!   fully handled.
+//! - **At startup**, each shard takes its lease in the store (waiting while
+//!   another process still holds it, so two processes never use one
+//!   session), reads the saved session, and resumes it if it is recent
+//!   enough ([`Persistence::max_session_age`]) and the token, intents and
+//!   shard count did not change. Discord then replays every event after the
+//!   watermark, including the ones that were received but not finished
+//!   before the shutdown.
+//!
+//! # The cache
+//!
+//! A resumed session does not send `GUILD_CREATE` again, so with a cache
+//! the client also saves, per shard, a snapshot of the cached guilds
+//! ([`rda_cache::snapshot`]) before the session record, and restores it at
+//! the next start before any replayed event is applied. Each guild keeps
+//! the position of the last event it applied, so a replayed event the
+//! snapshot already contains is not applied twice (handlers still receive
+//! it). Presences and messages are never written. A shard whose snapshot is
+//! missing or damaged identifies instead of resuming with an incomplete
+//! cache; snapshots expire after [`Persistence::max_snapshot_age`] and are
+//! deleted once used.
+//!
+//! A shard whose session is too old, or that Discord no longer knows,
+//! identifies as before. A process that crashes saves nothing: the next
+//! start identifies.
+
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use rda_base::time::Clock;
+use rda_gateway::persist::{self, SessionPark, StoredSession};
+use rda_gateway::shard::session::ShardId;
+use rda_model::gateway::Intents;
+use rda_model::secret::Token;
+use rda_rt::tokio::Cancellation;
+use rda_store::Lease;
+use rda_store::session::SessionStore;
+
+use crate::store::Store;
+
+/// The settings of session persistence; see the [module docs](self).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Persistence {
+    /// How old a saved session may be and still be resumed. Default 2
+    /// minutes ([`persist::DEFAULT_MAX_SESSION_AGE`]): Discord does not
+    /// document how long it keeps a closed session, and trying a session it
+    /// dropped only costs one extra round trip before identifying.
+    pub max_session_age: Duration,
+    /// How long a saved cache snapshot is kept. Default 10 minutes. A
+    /// snapshot is only used together with a resumable session, so this
+    /// mostly bounds how long cached data stays on disk.
+    pub max_snapshot_age: Duration,
+    /// How long a shard's lease lasts without renewal. Default 15 s; it is
+    /// renewed every third of that. When a process stops without releasing
+    /// its leases (a crash), the next one waits this long before it starts
+    /// the affected shards.
+    pub lease_ttl: Duration,
+}
+
+impl Default for Persistence {
+    fn default() -> Self {
+        Self {
+            max_session_age: persist::DEFAULT_MAX_SESSION_AGE,
+            max_snapshot_age: Duration::from_secs(600),
+            lease_ttl: Duration::from_secs(15),
+        }
+    }
+}
+
+impl Persistence {
+    /// The default settings.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets [`max_session_age`](Self::max_session_age).
+    #[must_use]
+    pub fn max_session_age(mut self, age: Duration) -> Self {
+        self.max_session_age = age;
+        self
+    }
+
+    /// Sets [`max_snapshot_age`](Self::max_snapshot_age).
+    #[must_use]
+    pub fn max_snapshot_age(mut self, age: Duration) -> Self {
+        self.max_snapshot_age = age;
+        self
+    }
+
+    /// Sets [`lease_ttl`](Self::lease_ttl); at least one second.
+    #[must_use]
+    pub fn lease_ttl(mut self, ttl: Duration) -> Self {
+        self.lease_ttl = ttl.max(Duration::from_secs(1));
+        self
+    }
+}
+
+/// How often a shard whose lease another process holds tries again.
+const LEASE_RETRY: Duration = Duration::from_secs(1);
+
+/// What one run of the client needs to save its sessions.
+pub(crate) struct Persister {
+    sessions: SessionStore,
+    #[cfg(feature = "cache")]
+    snapshots: rda_store::session::SnapshotStore,
+    /// The client's cache, saved and restored with the sessions.
+    #[cfg(feature = "cache")]
+    cache: Option<Arc<rda_cache::Cache>>,
+    options: Persistence,
+    owner: String,
+    clock: Arc<dyn Clock>,
+    token: Token,
+    intents: Intents,
+}
+
+/// The shards of one run: their leases (`None` once lost), the sessions
+/// to resume and where the shards leave theirs.
+pub(crate) struct Started {
+    total: u32,
+    leases: Leases,
+    pub(crate) resume: Vec<Option<StoredSession>>,
+    pub(crate) parks: Vec<SessionPark>,
+}
+
+impl Persister {
+    pub(crate) fn new(
+        store: &Store,
+        options: Persistence,
+        clock: Arc<dyn Clock>,
+        owner: String,
+        token: Token,
+        intents: Intents,
+        #[cfg(feature = "cache")] cache: Option<Arc<rda_cache::Cache>>,
+    ) -> Self {
+        Self {
+            sessions: SessionStore::new(Arc::clone(store.kv()), Arc::clone(store.leases())),
+            #[cfg(feature = "cache")]
+            snapshots: rda_store::session::SnapshotStore::new(Arc::clone(store.kv())),
+            #[cfg(feature = "cache")]
+            cache,
+            options,
+            owner,
+            clock,
+            token,
+            intents,
+        }
+    }
+
+    /// Takes the lease of every shard of `total` (waiting for leases held by
+    /// another process) and reads their saved sessions. `None` if `cancel`
+    /// fired first; the leases taken so far are released.
+    pub(crate) async fn start(&self, total: u32, cancel: &Cancellation) -> Option<Started> {
+        let mut leases = Vec::new();
+        let mut resume = Vec::new();
+        for number in 0..total {
+            let Some(lease) = self.acquire(number, cancel).await else {
+                for lease in &leases {
+                    let _ = self.sessions.release(lease).await;
+                }
+                return None;
+            };
+            resume.push(self.take_session(number, total, &lease).await);
+            leases.push(lease);
+        }
+        Some(Started {
+            total,
+            leases: Arc::new(Mutex::new(leases.into_iter().map(Some).collect())),
+            resume,
+            parks: (0..total).map(|_| SessionPark::new()).collect(),
+        })
+    }
+
+    async fn acquire(&self, shard: u32, cancel: &Cancellation) -> Option<Lease> {
+        let mut waiting = false;
+        loop {
+            match self
+                .sessions
+                .acquire(shard, &self.owner, self.options.lease_ttl)
+                .await
+            {
+                Ok(Some(lease)) => return Some(lease),
+                Ok(None) if !waiting => {
+                    waiting = true;
+                    tracing::info!(
+                        shard,
+                        "another process holds this shard's session; waiting for it to stop"
+                    );
+                }
+                Ok(None) => {}
+                Err(error) => tracing::warn!(
+                    shard,
+                    %error,
+                    "could not take this shard's session lease; retrying"
+                ),
+            }
+            cancel
+                .run_until_cancelled(self.clock.sleep(LEASE_RETRY))
+                .await?;
+        }
+    }
+
+    /// Reads and removes the saved session of shard `number`, and returns it
+    /// if this run may resume it.
+    async fn take_session(&self, number: u32, total: u32, lease: &Lease) -> Option<StoredSession> {
+        let record = match self.sessions.load(number).await {
+            Ok(Some(record)) => record,
+            Ok(None) => return None,
+            Err(error) => {
+                tracing::warn!(shard = number, %error, "the saved session is unreadable; identifying");
+                return None;
+            }
+        };
+        // A record is used at most once: a crash later in this run must not
+        // resume from this old watermark.
+        if let Err(error) = self.sessions.delete(number, lease).await {
+            tracing::warn!(shard = number, %error, "could not remove the saved session; identifying");
+            return None;
+        }
+        let shard = ShardId { number, total };
+        let eligible = persist::resume_from(
+            &record,
+            shard,
+            self.intents,
+            &self.token,
+            self.clock.wall(),
+            self.options.max_session_age,
+        );
+        // The snapshot is loaded only for a session that is resumed, and
+        // used once either way.
+        #[cfg(feature = "cache")]
+        let restored = self
+            .restore_cache(shard, record.snapshot, eligible.is_ok())
+            .await;
+        #[cfg(not(feature = "cache"))]
+        let restored: Result<(), String> = Ok(());
+        let stored = match (eligible, restored) {
+            (Ok(stored), Ok(())) => stored,
+            (Err(reason), _) => {
+                tracing::info!(shard = number, %reason, "not resuming the saved session; identifying");
+                return None;
+            }
+            (Ok(_), Err(reason)) => {
+                // Without the cache's contents a resume would leave it
+                // incomplete: GUILD_CREATE is not sent again.
+                tracing::info!(shard = number, %reason, "not resuming the saved session; identifying");
+                return None;
+            }
+        };
+        tracing::info!(
+            shard = number,
+            seq = stored.seq,
+            "resuming the gateway session saved by the previous process"
+        );
+        Some(stored)
+    }
+
+    /// Loads cache snapshot `id` of `shard` into the cache when `wanted`,
+    /// and deletes it. Without a cache there is nothing to load.
+    #[cfg(feature = "cache")]
+    async fn restore_cache(
+        &self,
+        shard: ShardId,
+        id: Option<u64>,
+        wanted: bool,
+    ) -> Result<(), String> {
+        let Some(cache) = &self.cache else {
+            return Ok(());
+        };
+        let Some(id) = id else {
+            return Err("the session has no cache snapshot".to_owned());
+        };
+        let loaded = if wanted {
+            self.snapshots.get(shard.number, id).await
+        } else {
+            Ok(None)
+        };
+        if let Err(error) = self.snapshots.delete(shard.number, id).await {
+            tracing::warn!(shard = shard.number, %error, "could not delete the used cache snapshot");
+        }
+        let bytes = match loaded {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Err("the cache snapshot is gone".to_owned()),
+            Err(error) => return Err(format!("the cache snapshot is unreadable: {error}")),
+        };
+        let cache = Arc::clone(cache);
+        let (number, total) = (shard.number, shard.total);
+        let report = tokio::task::spawn_blocking(move || cache.restore(&bytes, number, total))
+            .await
+            .map_err(|error| format!("restoring the cache snapshot failed: {error}"))?
+            .map_err(|error| error.to_string())?;
+        tracing::info!(
+            shard = number,
+            guilds = report.guilds,
+            members = report.members,
+            "restored the cache from the snapshot"
+        );
+        Ok(())
+    }
+
+    /// Writes a snapshot of `shard`'s part of the cache; returns its ID,
+    /// `None` without a cache, or an error saying why it failed.
+    #[cfg(feature = "cache")]
+    async fn save_cache(&self, shard: ShardId) -> Result<Option<u64>, String> {
+        let Some(cache) = &self.cache else {
+            return Ok(None);
+        };
+        // The processing tasks have stopped: no event is half applied.
+        let snapshot = cache.snapshot(shard.number, shard.total);
+        let bytes = tokio::task::spawn_blocking(move || snapshot.encode())
+            .await
+            .map_err(|error| format!("encoding the cache snapshot failed: {error}"))?;
+        self.snapshots
+            .put(shard.number, &bytes, self.options.max_snapshot_age)
+            .await
+            .map(Some)
+            .map_err(|error| format!("writing the cache snapshot failed: {error}"))
+    }
+
+    /// Renews the leases of `started` every third of their TTL until `stop`
+    /// fires. A lease that cannot be renewed is dropped: that shard's
+    /// session is not saved at shutdown.
+    pub(crate) fn renewal(
+        self: &Arc<Self>,
+        started: &Started,
+        stop: Cancellation,
+    ) -> impl std::future::Future<Output = ()> + Send + 'static {
+        let this = Arc::clone(self);
+        let (leases, total) = (Arc::clone(&started.leases), started.total);
+        async move {
+            let every = this.options.lease_ttl / 3;
+            while stop
+                .run_until_cancelled(this.clock.sleep(every))
+                .await
+                .is_some()
+            {
+                for shard in 0..total {
+                    let Some(lease) = lease_of(&leases, shard) else {
+                        continue;
+                    };
+                    let renewed = this
+                        .sessions
+                        .renew(&lease, this.options.lease_ttl)
+                        .await
+                        .inspect_err(|error| {
+                            tracing::error!(
+                                shard,
+                                %error,
+                                "lost this shard's session lease; its session will not be saved"
+                            );
+                        })
+                        .ok();
+                    set_lease(&leases, shard, renewed);
+                }
+            }
+        }
+    }
+
+    /// After the drain: saves the parked session of every shard that still
+    /// holds its lease (unless `save` is false), then releases the leases.
+    pub(crate) async fn finish(&self, started: Started, save: bool) {
+        let mut saved = 0;
+        for shard in 0..started.total {
+            let Some(lease) = lease_of(&started.leases, shard) else {
+                continue;
+            };
+            // The drain may have taken a while; the lease must still be ours.
+            let lease = match self.sessions.renew(&lease, self.options.lease_ttl).await {
+                Ok(lease) => lease,
+                Err(error) => {
+                    tracing::error!(shard, %error, "lost this shard's session lease; not saving it");
+                    continue;
+                }
+            };
+            let parked = started.parks[shard as usize].take();
+            if let (true, Some(mut parked)) = (save, parked) {
+                let id = ShardId {
+                    number: shard,
+                    total: started.total,
+                };
+                let mut record = parked.record(
+                    id,
+                    self.intents,
+                    &self.token,
+                    self.clock.wall(),
+                    self.clock.mono(),
+                );
+                // The snapshot first: the record must only ever point at a
+                // complete one.
+                #[cfg(feature = "cache")]
+                match self.save_cache(id).await {
+                    Ok(snapshot) => record.snapshot = snapshot,
+                    Err(reason) => {
+                        tracing::warn!(shard, %reason, "not saving the session");
+                        let _ = self.sessions.release(&lease).await;
+                        continue;
+                    }
+                }
+                match self
+                    .sessions
+                    .save(&mut record, &lease, self.options.max_session_age)
+                    .await
+                {
+                    Ok(()) => saved += 1,
+                    Err(error) => tracing::warn!(shard, %error, "could not save the session"),
+                }
+            }
+            if let Err(error) = self.sessions.release(&lease).await {
+                tracing::warn!(shard, %error, "could not release the session lease");
+            }
+        }
+        if saved > 0 {
+            tracing::info!(
+                shards = saved,
+                "saved the gateway sessions; a restart within {} s resumes them",
+                self.options.max_session_age.as_secs()
+            );
+        }
+    }
+}
+
+/// The leases of a run's shards, by shard number; `None` once lost.
+type Leases = Arc<Mutex<Vec<Option<Lease>>>>;
+
+fn lease_of(leases: &Leases, shard: u32) -> Option<Lease> {
+    leases
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(shard as usize)
+        .cloned()
+        .flatten()
+}
+
+fn set_lease(leases: &Leases, shard: u32, lease: Option<Lease>) {
+    if let Some(slot) = leases
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_mut(shard as usize)
+    {
+        *slot = lease;
+    }
+}

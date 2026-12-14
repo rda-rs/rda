@@ -47,7 +47,7 @@ tokio-websockets = { workspace = true, optional = true, features = ["server"] }
 tracing = { workspace = true, optional = true }
 
 [dev-dependencies]
-rda = { workspace = true, features = ["test-util", "i18n", "persistent-views", "config-file"] }
+rda = { workspace = true, features = ["test-util", "i18n", "persistent-views", "config-file", "persist"] }
 rda-rt = { path = "../rda-rt", features = ["test-util", "crypto"] }
 tokio = { workspace = true, features = ["rt", "time", "macros", "test-util", "sync", "net"] }
 rda-gateway = { path = "../rda-gateway", default-features = false, features = ["compress-zlib"] }

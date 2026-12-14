@@ -197,6 +197,11 @@ type Old = ();
 
 /// Runs the processing task of shard `shard` until `events` closes or
 /// `cancel` fires.
+///
+/// Cancelling means the process shuts down: the events not yet handed to
+/// the dispatcher (buffered here or still in `events`) are dropped
+/// [unfinished](SeqToken::leave_unfinished), so the watermark stays
+/// before them and a session resumed after a restart replays them.
 pub async fn run(
     shard: u32,
     mut events: mpsc::Receiver<ShardEvent>,
@@ -207,11 +212,47 @@ pub async fn run(
 ) {
     let mut pending: Option<Envelope> = None;
     let mut buffer = Reorder::new(stages.parse_pool.clone(), Arc::clone(&clock));
+    drive(
+        shard,
+        &mut events,
+        &*dispatch,
+        &stages,
+        &clock,
+        &cancel,
+        &mut pending,
+        &mut buffer,
+    )
+    .await;
+    if cancel.is_cancelled() {
+        if let Some(envelope) = pending {
+            envelope.leave_unfinished();
+        }
+        buffer.leave_unfinished();
+        events.close();
+        while let Ok(event) = events.try_recv() {
+            event.leave_unfinished();
+        }
+    }
+}
+
+/// The body of [`run`]; returns when `events` closed and everything was
+/// dispatched, or when `cancel` fired (leaving the rest where it is).
+#[allow(clippy::too_many_arguments)]
+async fn drive(
+    shard: u32,
+    events: &mut mpsc::Receiver<ShardEvent>,
+    dispatch: &dyn Dispatch,
+    stages: &Stages,
+    clock: &Arc<dyn Clock>,
+    cancel: &Cancellation,
+    pending: &mut Option<Envelope>,
+    buffer: &mut Reorder,
+) {
     let mut closed = false;
     loop {
         if let Some(envelope) = pending.take() {
-            if let Err(Overflow(envelope)) = offer(&*dispatch, envelope) {
-                pending = Some(envelope);
+            if let Err(Overflow(envelope)) = offer(dispatch, envelope) {
+                *pending = Some(envelope);
                 tokio::select! {
                     biased;
                     () = cancel.cancelled() => return,
@@ -222,7 +263,7 @@ pub async fn run(
         }
         // The stages and the dispatcher take events strictly in order.
         if let Some((event, parsed)) = buffer.pop_ready() {
-            pending = Some(envelope(shard, &stages, &*clock, event, parsed));
+            *pending = Some(envelope(shard, stages, &**clock, event, parsed));
             continue;
         }
         if closed && buffer.is_idle() {
@@ -310,6 +351,20 @@ impl Reorder {
             clock,
             slots: VecDeque::new(),
             admitting: None,
+        }
+    }
+
+    /// Drops every buffered event unfinished (see [`run`]).
+    fn leave_unfinished(&mut self) {
+        if let Some((event, ..)) = self.admitting.take() {
+            event.leave_unfinished();
+        }
+        for slot in self.slots.drain(..) {
+            match slot {
+                Slot::Queued(event) | Slot::Parsing { event, .. } | Slot::Parsed { event, .. } => {
+                    event.leave_unfinished();
+                }
+            }
         }
     }
 

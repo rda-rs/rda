@@ -17,12 +17,15 @@ hashbrown = { workspace = true }
 papaya = { workspace = true }
 parking_lot = { workspace = true }
 quick_cache = { workspace = true }
+lz4_flex = { workspace = true, optional = true }
 rda-base = { workspace = true }
 rda-model = { workspace = true }
 
 [features]
 # Estimated memory per cache resource: `CacheStats::bytes_by_resource`.
 memstats = []
+# Cache snapshots (`Cache::snapshot`, `Cache::restore`), LZ4-compressed.
+snapshot = ["dep:lz4_flex"]
 
 [lints]
 workspace = true

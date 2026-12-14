@@ -34,6 +34,10 @@ fn spawn(gateway: &FakeGateway) -> Shard {
 }
 
 fn spawn_with(gateway: &FakeGateway, control: Option<ShardControl>) -> Shard {
+    spawn_options(gateway, |options| options.control = control)
+}
+
+fn spawn_options(gateway: &FakeGateway, change: impl FnOnce(&mut ShardOptions)) -> Shard {
     let token = Token::new("test-token").unwrap();
     let session = SessionConfig::new(
         token,
@@ -45,7 +49,7 @@ fn spawn_with(gateway: &FakeGateway, control: Option<ShardControl>) -> Shard {
     );
     // Default options: zlib-stream compression.
     let mut options = ShardOptions::new(session, gateway.url());
-    options.control = control;
+    change(&mut options);
     let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
     let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(Arc::clone(&clock), 1));
     let (sender, events) = mpsc::channel(16);
@@ -388,4 +392,122 @@ async fn repeated_bad_handshakes_return_the_last_error() {
     }
     let error = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::TimedOut, "{error}");
+}
+
+/// The next dispatch with its sequence token, which completes the event
+/// when dropped.
+async fn next_with_token(
+    events: &mut mpsc::Receiver<ShardEvent>,
+) -> (String, Option<rda_gateway::pipeline::watermark::SeqToken>) {
+    loop {
+        match timeout(LIMIT, events.recv()).await.unwrap().unwrap() {
+            ShardEvent::Dispatch { frame, seq, .. } => {
+                return (String::from_utf8(frame.to_vec()).unwrap(), seq);
+            }
+            _ => continue,
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_parked_session_resumes_in_a_new_shard_from_its_watermark() {
+    use rda_base::time::Wall;
+    use rda_gateway::persist::{self, SessionPark};
+
+    let gateway = FakeGateway::start().await.unwrap();
+    let park = SessionPark::new();
+    let mut shard = spawn_options(&gateway, |options| options.park = Some(park.clone()));
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    connection.ready("session-1", gateway.url()).await.unwrap();
+    connection
+        .dispatch("MESSAGE_CREATE", r#"{"id":"2"}"#)
+        .await
+        .unwrap();
+    connection
+        .dispatch("MESSAGE_CREATE", r#"{"id":"3"}"#)
+        .await
+        .unwrap();
+    let (_, ready) = next_with_token(&mut shard.events).await;
+    let (_, two) = next_with_token(&mut shard.events).await;
+    // Event 3 is still being handled when the shutdown begins.
+    let (_, three) = next_with_token(&mut shard.events).await;
+    drop((ready, two));
+
+    shard.cancel.cancel();
+    assert_eq!(
+        timeout(LIMIT, connection.expect_close())
+            .await
+            .unwrap()
+            .unwrap(),
+        Some(4000),
+        "closed so that the session stays valid"
+    );
+    assert_eq!(
+        timeout(LIMIT, shard.task).await.unwrap().unwrap(),
+        ShardExit::Cancelled
+    );
+    let mut parked = park.take().expect("a resumable session is parked");
+    assert_eq!(
+        (parked.session_id(), parked.received_seq()),
+        ("session-1", 3)
+    );
+    let token = Token::new("test-token").unwrap();
+    let shard_id = ShardId {
+        number: 0,
+        total: 1,
+    };
+    let now = Wall::from_unix_millis(1_700_000_000_000);
+    let record = parked.record(
+        shard_id,
+        Intents::GUILDS,
+        &token,
+        now,
+        RealClock::new().mono(),
+    );
+    assert_eq!(record.watermark_seq, 2, "event 3 is unfinished");
+    drop(three);
+
+    let stored = persist::resume_from(
+        &record,
+        shard_id,
+        Intents::GUILDS,
+        &token,
+        now,
+        persist::DEFAULT_MAX_SESSION_AGE,
+    )
+    .unwrap();
+    let mut shard = spawn_options(&gateway, |options| options.resume = Some(stored));
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    let resume = timeout(LIMIT, connection.expect_op(6))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        resume.contains(r#""session_id":"session-1""#) && resume.contains(r#""seq":2"#),
+        "{resume}"
+    );
+    // Discord replays everything after 2.
+    connection.set_seq(2);
+    connection
+        .dispatch("MESSAGE_CREATE", r#"{"id":"3"}"#)
+        .await
+        .unwrap();
+    connection.dispatch("RESUMED", "{}").await.unwrap();
+    let (replayed, token) = next_with_token(&mut shard.events).await;
+    assert!(replayed.contains(r#""id":"3""#), "{replayed}");
+    let token = token.unwrap();
+    assert_eq!(
+        (token.epoch(), token.seq()),
+        (1, 3),
+        "the old session epoch"
+    );
+    assert!(next_dispatch(&mut shard.events).await.contains("RESUMED"));
+    shard.cancel.cancel();
+    timeout(LIMIT, shard.task).await.unwrap().unwrap();
 }
