@@ -412,7 +412,10 @@ impl Responder {
             } => {
                 let http = &self.inner.http;
                 let (application, token) = self.credentials()?;
-                *state = ResponseState::Deferred {
+                // Marked filled only once the placeholder is gone or filled:
+                // after a failed request it still waits, so a retry fills it
+                // and a failure note can still be shown.
+                let filled = ResponseState::Deferred {
                     ephemeral,
                     filled: true,
                 };
@@ -423,6 +426,7 @@ impl Responder {
                         .files(&files)
                         .await
                         .map_err(ResponseError::Http)?;
+                    *state = filled;
                     return Ok(Some(message));
                 }
                 // The placeholder's visibility cannot change: remove it and
@@ -430,6 +434,7 @@ impl Responder {
                 http.delete_original_interaction_response(application, token)
                     .await
                     .map_err(ResponseError::Http)?;
+                *state = filled;
                 self.send_followup(reply, &files).await.map(Some)
             }
             _ => self.send_followup(reply, &files).await.map(Some),
@@ -460,11 +465,13 @@ impl Responder {
                 "an autocomplete interaction can only be answered with choices",
             )),
             ResponseState::Deferred { ephemeral, .. } => {
+                let message = self.send_followup(reply, &files).await?;
+                // Only a sent followup fills the placeholder.
                 *state = ResponseState::Deferred {
                     ephemeral,
                     filled: true,
                 };
-                self.send_followup(reply, &files).await.map(Some)
+                Ok(Some(message))
             }
             _ => self.send_followup(reply, &files).await.map(Some),
         }

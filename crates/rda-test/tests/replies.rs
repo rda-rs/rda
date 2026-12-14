@@ -158,3 +158,46 @@ async fn an_initial_response_retried_after_a_server_error_resends_the_files() {
     let raw = bot.discord().calls_to(Method::Post, CALLBACK);
     assert_eq!(raw[0].body, raw[1].body, "the same bytes both times");
 }
+
+const ORIGINAL: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/@original";
+
+async fn retried_fill(interaction: Interaction) -> Result {
+    interaction.responder.defer(false).await?;
+    let first = interaction
+        .responder
+        .reply(Reply::new().content("first try"))
+        .await;
+    assert!(first.is_err(), "the mock refuses the first fill");
+    interaction
+        .responder
+        .reply(Reply::new().content("second try"))
+        .await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_fill_leaves_the_placeholder_waiting() {
+    let bot = TestBot::new(|router| router.command("retry", retried_fill));
+    bot.discord().respond(
+        Method::Patch,
+        ORIGINAL,
+        MockResponse::json(400, r#"{"code": 50035, "message": "Invalid Form Body"}"#),
+    );
+    let out = bot.slash("retry").send().await;
+    let patches: Vec<_> = out
+        .responses()
+        .iter()
+        .filter(|response| response.method == Method::Patch)
+        .collect();
+    assert_eq!(
+        patches.len(),
+        2,
+        "the second reply fills the placeholder again"
+    );
+    assert!(
+        !out.responses()
+            .iter()
+            .any(|r| r.method == Method::Post && r.callback_type().is_none()),
+        "no followup was sent instead"
+    );
+}

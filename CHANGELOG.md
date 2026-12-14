@@ -1354,6 +1354,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A failed attempt to fill a deferred "thinking..." placeholder no
+  longer marks it filled: a retry fills it, instead of sending a
+  followup next to an empty placeholder, and a failure note can still
+  be shown.
+
 - `#[option(min = ..)]` or `max` alone (and `min_length` / `max_length`
   alone) no longer clears the other bound, such as an integer type's
   own range. New `CommandOption::{min_value, max_value, min_length,
