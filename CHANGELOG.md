@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ClientBuilder::allowed_mentions` sets a bot-wide ping policy for
+  messages that choose none themselves (`Reply::default_mentions`).
+
 - `#[derive(Choice)]` makes integer or number options with
   `#[choice(integer)]` / `#[choice(number)]`; values come from
   discriminants or `#[choice(value = ..)]` and are checked at compile

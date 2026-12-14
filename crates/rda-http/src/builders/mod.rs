@@ -577,6 +577,17 @@ impl Reply {
         self
     }
 
+    /// Sets who the message may ping when it chose nothing itself: no
+    /// [`mentions`](Self::mentions) and no [`ping`](Self::ping). For a
+    /// bot-wide policy (RDA's client applies its `allowed_mentions` this
+    /// way); a reply that chose its own keeps it.
+    pub fn default_mentions(mut self, mentions: MessageAllowedMentionsRequest) -> Self {
+        if self.mentions.is_none() && self.pings.is_empty() {
+            self.mentions = Some(mentions);
+        }
+        self
+    }
+
     /// Sends the message as text-to-speech.
     pub fn tts(mut self) -> Self {
         self.tts = true;
@@ -775,6 +786,25 @@ impl From<Reply> for IncomingWebhookUpdateForInteractionCallbackRequestPartial {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_mentions_apply_only_to_replies_that_chose_none() {
+        use rda_model::id::UserId;
+        use rda_model::message::AllowedMentionType;
+        let users = MessageAllowedMentionsRequest::new().parse([Some(AllowedMentionType::Users)]);
+        let plain = Reply::new().default_mentions(users.clone());
+        assert_eq!(
+            serde_json::to_value(plain.allowed_mentions()).unwrap(),
+            serde_json::json!({"parse": ["users"]})
+        );
+        let pinging = Reply::new()
+            .ping(UserId::new(7).unwrap().mention())
+            .default_mentions(users);
+        assert_eq!(
+            serde_json::to_value(pinging.allowed_mentions()).unwrap(),
+            serde_json::json!({"parse": [], "users": ["7"]})
+        );
+    }
 
     #[test]
     fn pings_allow_only_the_typed_targets() {

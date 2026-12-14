@@ -382,6 +382,38 @@ impl ClientBuilder {
         self
     }
 
+    /// Sets who the bot's messages may ping when a message chose nothing
+    /// itself, replacing the default of nobody. A message that sets
+    /// [`Reply::mentions`](rda_http::builders::Reply::mentions) or pings
+    /// someone with [`Reply::ping`](rda_http::builders::Reply::ping) keeps
+    /// its own choice.
+    ///
+    /// It applies to the messages the outgoing middleware see (see
+    /// [`point::Outgoing`](crate::middleware::point::Outgoing)); calls on
+    /// the [`Http`] client directly keep the per-message default.
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    /// use rda_http::api::MessageAllowedMentionsRequest;
+    ///
+    /// // Lets messages ping users written in their text, never roles or
+    /// // @everyone.
+    /// let users = MessageAllowedMentionsRequest::new()
+    ///     .parse([Some(rda_model::message::AllowedMentionType::Users)]);
+    /// let client = Client::builder(Token::new("token").unwrap())
+    ///     .allowed_mentions(users)
+    ///     .build()
+    ///     .unwrap();
+    /// # let _ = client;
+    /// ```
+    pub fn allowed_mentions(self, mentions: rda_http::api::MessageAllowedMentionsRequest) -> Self {
+        self.middleware(crate::middleware::outgoing(
+            move |reply: rda_http::builders::Reply, next| {
+                next.run(reply.default_mentions(mentions.clone()))
+            },
+        ))
+    }
+
     /// Adds a middleware: code that runs around every event, command,
     /// component click or outgoing reply, depending on its point. Make one
     /// with [`middleware::event`](crate::middleware::event),
