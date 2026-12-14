@@ -88,8 +88,7 @@
 //! runs nothing and gets an ephemeral "This menu expired." (key
 //! `rda-view-expired`); a custom ID that does not verify, because it was
 //! altered or its key was retired, gets "This button is no longer valid."
-//! (`rda-component-invalid`). See [`messages`] to
-//! translate both.
+//! (`rda-component-invalid`). See [`messages`] to translate both.
 //!
 //! # Concurrency
 //!

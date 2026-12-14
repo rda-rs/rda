@@ -43,8 +43,8 @@ tokio = { workspace = true, optional = true, features = ["net", "sync"] }
 tokio-websockets = { workspace = true, optional = true, features = ["server"] }
 
 [dev-dependencies]
-rda = { workspace = true, features = ["test-util", "i18n"] }
-rda-rt = { path = "../rda-rt", features = ["test-util"] }
+rda = { workspace = true, features = ["test-util", "i18n", "persistent-views"] }
+rda-rt = { path = "../rda-rt", features = ["test-util", "crypto"] }
 tokio = { workspace = true, features = ["rt", "time", "macros", "test-util", "sync", "net"] }
 rda-gateway = { path = "../rda-gateway", default-features = false, features = ["compress-zlib"] }
 rda-store = { path = "../rda-store" }
