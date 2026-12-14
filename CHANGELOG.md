@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Feature `webhook-events`: typed webhook events in
+  `rda::webhook_events` (`ApplicationAuthorized`,
+  `ApplicationDeauthorized`, `EntitlementCreate`/`Update`/`Delete`), read
+  from the raw `WebhookEvent` with `FromWebhookEvent`.
+
 - `#[command(requires_sku = ..)]` and `.requires_sku(..)` on command
   builders: users without an entitlement get a localized note with a
   premium button. `has_entitlement` checks a payload's entitlements,

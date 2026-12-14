@@ -44,6 +44,8 @@ pub mod skew;
 pub mod telemetry;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 mod unwind;
+#[cfg(all(feature = "webhook-events", not(target_arch = "wasm32")))]
+pub mod webhook_events;
 
 pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
 
