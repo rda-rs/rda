@@ -59,6 +59,13 @@ pub enum ErrorKind {
     MissingAccess,
     /// The interaction expired; nothing can be sent for it.
     InteractionExpired,
+    /// An interaction handler ran longer than its time limit and was
+    /// cancelled. An internal error: the user sees the generic message
+    /// unless an error handler answers differently.
+    Timeout {
+        /// The time limit it ran past.
+        limit: Duration,
+    },
     /// A modal was requested after the interaction was already answered.
     ModalTooLate {
         /// How long after receipt.
@@ -197,6 +204,13 @@ impl Error {
     /// (for the log only).
     pub(crate) fn timed_out(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::TimedOut, Some(message.into()), None)
+    }
+
+    /// The [`Timeout`](ErrorKind::Timeout) error for a handler cancelled
+    /// after `limit`.
+    pub(crate) fn timeout(limit: Duration) -> Self {
+        let message = format!("the handler ran longer than {limit:?} and was cancelled");
+        Self::new(ErrorKind::Timeout { limit }, Some(message), None)
     }
 
     /// A [`CapacityExceeded`](ErrorKind::CapacityExceeded) error described

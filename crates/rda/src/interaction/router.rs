@@ -9,6 +9,11 @@
 //! that returns `Ok` without answering gets a short ephemeral note, or its
 //! unfilled "thinking..." placeholder removed.
 //!
+//! A handler that runs past its time limit (see
+//! [`WorkerConfig::timeout`](super::WorkerConfig::timeout)) is cancelled
+//! and treated like one that returned an
+//! [`ErrorKind::Timeout`] error.
+//!
 //! A handler that panics 20 times within a minute is switched off for a
 //! while (30 seconds, doubling on each trip, at most 15 minutes); its
 //! interactions are answered with "temporarily unavailable" meanwhile, so a
@@ -18,11 +23,13 @@ use super::messages::{self, Text, Translator, Value};
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::Poll;
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
-use rda_base::time::{Clock, Mono};
+use rda_base::time::{Clock, Mono, Sleep};
 use rda_http::builders::Reply;
 use rda_model::command::CommandSpec;
 use rda_model::interaction::InteractionType;
@@ -521,10 +528,29 @@ impl InteractionHandler for Router {
                 return;
             }
             let core = interaction.core.clone();
-            let call = invoke(Arc::clone(&route), interaction, &commands, &components);
-            let result = match CatchUnwind(call).await {
-                Ok(result) => result,
-                Err(()) => {
+            let deadline = interaction.deadline.clone();
+            let call = CatchUnwind(invoke(
+                Arc::clone(&route),
+                interaction,
+                &commands,
+                &components,
+            ));
+            let outcome = match &deadline {
+                Some(deadline) => before(call, clock.sleep_until(deadline.at)).await,
+                None => Some(call.await),
+            };
+            let result = match outcome {
+                Some(Ok(result)) => result,
+                // The handler's future is dropped here; the error handlers
+                // still get to answer before the worker's final cutoff.
+                None => Err(deadline.map_or_else(
+                    || Error::internal("the handler timed out"),
+                    |deadline| {
+                        deadline.expire();
+                        Error::timeout(deadline.limit)
+                    },
+                )),
+                Some(Err(())) => {
                     breaker().record_panic(clock.mono());
                     Err(Error::internal(format!(
                         "the handler for `{}` panicked",
@@ -558,6 +584,17 @@ impl InteractionHandler for Router {
             }
         })
     }
+}
+
+/// `work`'s output, or `None` if `deadline` fires first.
+async fn before<T>(mut work: impl Future<Output = T> + Unpin, mut deadline: Sleep) -> Option<T> {
+    std::future::poll_fn(|cx| {
+        if let Poll::Ready(output) = Pin::new(&mut work).poll(cx) {
+            return Poll::Ready(Some(output));
+        }
+        Pin::new(&mut deadline).poll(cx).map(|()| None)
+    })
+    .await
 }
 
 /// Calls `route` for `interaction`, through the command or component

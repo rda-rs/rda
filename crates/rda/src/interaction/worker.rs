@@ -5,11 +5,11 @@
 use std::fmt;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
-use rda_base::time::Clock;
+use rda_base::time::{Clock, Mono};
 use rda_gateway::shard::interaction::InteractionFrame;
 use rda_gateway::shard::peek::peek;
 use rda_gateway::waiter::{Registry, WaitKey};
@@ -40,6 +40,36 @@ pub const DEFAULT_INTERACTION_TIMEOUT: Duration = Duration::from_secs(14 * 60);
 /// The time an autocomplete handler may run: its answer cannot be
 /// deferred, so it is due within Discord's three seconds.
 pub const AUTOCOMPLETE_TIMEOUT: Duration = Duration::from_millis(2500);
+
+/// How long past its deadline a handler may still run its error handlers.
+/// The router stops the handler itself at the deadline and hands a
+/// timeout error to its error handlers; the worker cancels whatever still
+/// runs after this extra time.
+const ERROR_GRACE: Duration = Duration::from_secs(10);
+
+/// When an interaction's handler must be done, for handlers that stop
+/// their own work in time and report it (the router does).
+#[derive(Debug)]
+pub(crate) struct HandlerDeadline {
+    /// The deadline: the receive time plus the timeout.
+    pub(crate) at: Mono,
+    /// The timeout the deadline was computed from.
+    pub(crate) limit: Duration,
+    /// Set by the handler when it stopped its work at the deadline, so
+    /// the worker counts the timeout.
+    expired: AtomicBool,
+}
+
+impl HandlerDeadline {
+    /// Records that the handler's work was cancelled at the deadline.
+    pub(crate) fn expire(&self) {
+        self.expired.store(true, Ordering::Relaxed);
+    }
+
+    fn is_expired(&self) -> bool {
+        self.expired.load(Ordering::Relaxed)
+    }
+}
 
 /// The fields every interaction has, read strictly before anything else so
 /// that a field RDA cannot parse elsewhere in the payload never costs the
@@ -125,6 +155,8 @@ pub struct Interaction {
     pub(crate) waiters: Option<Registry<Interaction>>,
     /// The open in-memory Views, for opening one from the handler.
     pub(crate) views: Option<Views>,
+    /// When the handler must be done; `None` outside a worker.
+    pub(crate) deadline: Option<Arc<HandlerDeadline>>,
 }
 
 impl Interaction {
@@ -182,6 +214,14 @@ pub struct WorkerConfig {
     pub max_concurrent: NonZeroUsize,
     /// How long a handler may run. Default 14 minutes; autocomplete
     /// handlers always get [`AUTOCOMPLETE_TIMEOUT`].
+    ///
+    /// A [`Router`](super::router::Router) cancels a handler that runs
+    /// longer and passes an
+    /// [`ErrorKind::Timeout`](crate::error::ErrorKind::Timeout) error to
+    /// its error handlers, which get ten more seconds to answer. Other
+    /// handlers, and error handlers that are still running then, are
+    /// cancelled after those ten seconds and the user gets a short
+    /// generic note.
     pub timeout: Duration,
     /// Whether to defer interactions that have no answer after 2.5 s.
     /// Default on. A command's `defer` setting overrides it.
@@ -240,7 +280,8 @@ pub struct WorkerStats {
     pub unknown_kind: u64,
     /// Handlers that panicked.
     pub panics: u64,
-    /// Handlers cancelled after their timeout.
+    /// Handlers cancelled after their timeout, by the router or by the
+    /// worker.
     pub timeouts: u64,
 }
 
@@ -408,6 +449,11 @@ impl InteractionWorker {
             states: States::default(),
             waiters: inner.config.waiters.clone(),
             views: inner.config.views.clone(),
+            deadline: Some(Arc::new(HandlerDeadline {
+                at: deadline,
+                limit: timeout,
+                expired: AtomicBool::new(false),
+            })),
         };
         let fallback = ResponseSettings::new()
             .defer(
@@ -461,6 +507,7 @@ impl InteractionWorker {
                 return;
             };
             let responder = interaction.responder.clone();
+            let handler_deadline = interaction.deadline.clone();
             // The command name, never the custom ID: custom IDs can carry
             // data the bot put there.
             let span = tracing::info_span!(
@@ -484,19 +531,19 @@ impl InteractionWorker {
                 _ => inner.handler.handle(interaction),
             };
             let handler = CatchUnwind(Box::pin(work.instrument(span)));
-            let failed = tokio::select! {
+            let (failed, timed_out) = tokio::select! {
                 result = handler => {
                     let panicked = result.is_err();
                     if panicked {
                         inner.panics.fetch_add(1, Ordering::Relaxed);
                     }
-                    panicked
+                    (panicked, false)
                 }
-                () = inner.clock.sleep_until(deadline) => {
-                    inner.timeouts.fetch_add(1, Ordering::Relaxed);
-                    true
-                }
+                () = inner.clock.sleep_until(deadline.saturating_add(ERROR_GRACE)) => (true, true),
             };
+            if timed_out || handler_deadline.is_some_and(|deadline| deadline.is_expired()) {
+                inner.timeouts.fetch_add(1, Ordering::Relaxed);
+            }
             if failed {
                 responder.answer_failure().await;
             }

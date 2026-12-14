@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Handler timeouts reach the error handler: a router handler that runs
+  past its time limit is cancelled and its error, of the new kind
+  `ErrorKind::Timeout { limit }`, goes to `on_error` like any other, so
+  a bot can answer "this took too long" its own way. Error handlers get
+  ten more seconds before the worker's final cutoff.
+
 - RDA's own texts (cooldown, missing permissions, the generic error, an
   unknown or switched-off command) can be translated: with
   `ClientBuilder::locales`, a locale that defines the text's `rda-` key
