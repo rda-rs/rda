@@ -18,6 +18,7 @@ struct Args {
     backoff: Option<Expr>,
     misfire: Option<Expr>,
     priority: Option<syn::Ident>,
+    queue: Option<LitStr>,
     version: Option<LitInt>,
     /// The payload types of the versions before `version`, oldest first.
     migrate_from: Vec<Type>,
@@ -25,8 +26,8 @@ struct Args {
     krate: Path,
 }
 
-const KEYS: &str = "name, max_attempts, timeout, backoff, misfire, priority, version, \
-                    migrate_from, unique or crate";
+const KEYS: &str = "name, max_attempts, timeout, backoff, misfire, priority, queue, \
+                    version, migrate_from, unique or crate";
 
 const PRIORITIES: [&str; 4] = ["High", "Normal", "Low", "Bulk"];
 
@@ -39,6 +40,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         backoff: None,
         misfire: None,
         priority: None,
+        queue: None,
         version: None,
         migrate_from: Vec::new(),
         unique_args: false,
@@ -62,6 +64,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                 }
                 args.priority = Some(priority);
             }
+            Some("queue") => args.queue = Some(meta.value()?.parse()?),
             Some("version") => args.version = Some(meta.value()?.parse()?),
             Some("migrate_from") => {
                 let input = meta.value()?;
@@ -171,6 +174,9 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
     }
     if args.unique_args {
         options = quote!(#options.unique_args(true));
+    }
+    if let Some(queue) = &args.queue {
+        options = quote!(#options.queue(#queue));
     }
     let versions = versions(args, &payload, &private, errors);
 
@@ -353,7 +359,12 @@ mod tests {
         );
         let output = expand(quote!(priority = Urgent), item.clone()).to_string();
         assert!(output.contains("job priority"), "{output}");
-        let output = expand(quote!(priority = Low, misfire = skip()), item).to_string();
+        let output = expand(
+            quote!(priority = Low, misfire = skip(), queue = "mail"),
+            item,
+        )
+        .to_string();
+        assert!(output.contains(r#"queue ("mail")"#), "{output}");
         assert!(output.contains("JobPriority :: Low"), "{output}");
         assert!(output.contains("Misfire :: skip ()"), "{output}");
     }

@@ -48,6 +48,15 @@ All crates in the workspace share one version and one changelog.
   command or by `Cooldown::named`. Without a store, or when it fails,
   the use is counted in the process and a warning is logged.
   `Cooldown::check_shared` checks a cooldown against any `Kv` by hand.
+- Job queues: `JobOptions::queue` (`#[job(queue = "mail")]`) puts a job
+  type in a named queue with workers of its own; the client starts one
+  worker per queue (`Jobs::queue_names`, `Worker::queue`). Listing,
+  stats, cancelling and dead jobs cover every queue;
+  `JobFilter::queue` and `Jobs::queue_stats` look at one.
+- Shard-affine jobs: with `Jobs::shard_affine`, `Schedule::guild` and
+  `Schedule::shard` save a job in its queue's part for that shard, and
+  only the client running the shard runs it (one worker per queue and
+  owned shard, `Worker::shard`).
 - Postgres store: the new `rda-postgres` crate implements the key-value,
   lease and queue capabilities of `rda-store` (with dead jobs, paging
   and queue statistics) on PostgreSQL 13 or later, and passes the same
@@ -2236,6 +2245,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- The `queue` label of the job metrics is the job queue's name
+  (`default`) instead of the store queue (`rda:jobs`); the gauges are
+  reported per queue.
 - **Breaking:** `Ctx::check_cooldown` is `async`, so it can count
   shared cooldowns in the store: add `.await`.
 - The health server answers `/metrics` (on loopback, or anywhere with

@@ -799,3 +799,120 @@ async fn dead_jobs_page_and_are_retried_together() {
             .all(|job| job.attempt == 0 && job.errors.len() == 1)
     );
 }
+
+/// Probes in two queues: `probe` in the default queue, `mail` in "mail".
+fn two_queues(s: &Setup) -> Jobs {
+    struct Mail(Log, TestClock);
+    impl JobHandler for Mail {
+        type Payload = String;
+        const NAME: &'static str = "mail";
+        fn options(&self) -> JobOptions {
+            JobOptions::new().queue("mail")
+        }
+        fn run(&self, ctx: JobCtx, payload: String) -> BoxFuture<'static, Result> {
+            let (log, clock) = (Arc::clone(&self.0), self.1.clone());
+            Box::pin(async move {
+                let entry = (payload, ctx.attempt(), clock.wall(), ctx.late_by());
+                log.lock().unwrap().push(entry);
+                Ok(())
+            })
+        }
+    }
+    s.jobs
+        .clone()
+        .register(Mail(Arc::clone(&s.log), s.clock.clone()))
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_queue_has_its_own_workers() {
+    let s = setup(Act::Succeed, fast());
+    let jobs = two_queues(&s);
+    assert_eq!(jobs.queue_names(), ["default", "mail"]);
+    let (_stop, _worker) = spawn(jobs.worker());
+    jobs.enqueue_as::<Probe>("probe".into()).await.unwrap();
+    let mail = jobs.enqueue_by_name("mail", "letter").await;
+    s.clock.sleep(secs(1)).await;
+    let names = || -> Vec<String> { s.log.lock().unwrap().iter().map(|e| e.0.clone()).collect() };
+    assert_eq!(
+        names(),
+        ["probe"],
+        "the default queue's worker leaves mail alone"
+    );
+    // Management sees every queue.
+    let page = jobs.list(&JobFilter::new()).await.unwrap();
+    assert_eq!(page.items.iter().map(|j| j.id).collect::<Vec<_>>(), [mail]);
+    assert!(
+        jobs.list(&JobFilter::new().queue("default"))
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    assert_eq!(jobs.stats().await.unwrap().due, 1);
+    assert_eq!(jobs.queue_stats("mail").await.unwrap().due, 1);
+    assert_eq!(jobs.queue_stats("default").await.unwrap().due, 0);
+    // A worker of the mail queue runs it.
+    let (_stop, _mail_worker) = spawn(jobs.worker().queue("mail"));
+    s.clock.sleep(secs(1)).await;
+    assert_eq!(names(), ["probe", "letter"]);
+    // Cancelling finds a job in any queue.
+    let later = jobs.enqueue_by_name("mail", "later").await;
+    assert!(jobs.cancel(later).await.unwrap());
+    assert!(!jobs.cancel(later).await.unwrap());
+}
+
+#[tokio::test(start_paused = true)]
+async fn shard_affine_jobs_run_where_their_shard_runs() {
+    let s = setup(Act::Succeed, fast());
+    let guild = rda_model::id::GuildId::new(7 << 22).unwrap(); // shard 1 of 2
+    // Without shard affinity, a guild changes nothing.
+    s.jobs
+        .enqueue_as::<Probe>("anywhere".into())
+        .guild(guild)
+        .await
+        .unwrap();
+    assert_eq!(s.queued().await.len(), 1);
+
+    let jobs = s.jobs.clone().shard_affine();
+    jobs.set_shard_total(2);
+    assert_eq!(jobs.workers(0..1).len(), 2, "the queue and shard 0's part");
+    let (_stop, _worker) = spawn(jobs.worker());
+    let (_stop, _shard_0) = spawn(jobs.worker().shard(0));
+    jobs.enqueue_as::<Probe>("shard 1".into())
+        .guild(guild)
+        .await
+        .unwrap();
+    s.clock.sleep(secs(1)).await;
+    let names = || -> Vec<String> { s.log.lock().unwrap().iter().map(|e| e.0.clone()).collect() };
+    assert_eq!(names(), ["anywhere"], "shard 1 runs elsewhere");
+    assert_eq!(
+        jobs.stats().await.unwrap().due,
+        1,
+        "listed with the shard parts"
+    );
+    let (_stop, _shard_1) = spawn(jobs.worker().shard(1));
+    s.clock.sleep(secs(1)).await;
+    assert_eq!(names(), ["anywhere", "shard 1"]);
+}
+
+impl Jobs {
+    /// Enqueues a `mail` job (registered by [`two_queues`]).
+    async fn enqueue_by_name(&self, name: &str, payload: &str) -> JobId {
+        assert_eq!(name, "mail");
+        let job = NewJob::new(envelope::encode(
+            name,
+            1,
+            format!("\"{payload}\"").as_bytes(),
+        ));
+        let queue = queues::store_queue("mail", None);
+        let id = self
+            .store()
+            .queues()
+            .enqueue(&queue, job)
+            .await
+            .unwrap()
+            .id();
+        self.shared.wake(&queue).notify_one();
+        id
+    }
+}

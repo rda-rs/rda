@@ -195,17 +195,19 @@ async fn collect(inner: &Inner) {
     if let Some(cache) = &inner.cache {
         collect_cache(registry, &cache.stats());
     }
-    if let Ok(jobs) = inner.router.states().get::<crate::jobs::Jobs>()
-        && let Ok(stats) = jobs.stats().await
-    {
-        let queue = crate::jobs::QUEUE;
-        #[allow(clippy::cast_precision_loss)]
-        for (name, value) in [
-            (metrics::JOBS_DUE, stats.due),
-            (metrics::JOBS_RUNNING, stats.running),
-            (metrics::JOBS_DEAD, stats.dead),
-        ] {
-            registry.set(name, &[queue], value as f64);
+    if let Ok(jobs) = inner.router.states().get::<crate::jobs::Jobs>() {
+        for queue in jobs.queue_names() {
+            let Ok(stats) = jobs.queue_stats(queue).await else {
+                continue;
+            };
+            #[allow(clippy::cast_precision_loss)]
+            for (name, value) in [
+                (metrics::JOBS_DUE, stats.due),
+                (metrics::JOBS_RUNNING, stats.running),
+                (metrics::JOBS_DEAD, stats.dead),
+            ] {
+                registry.set(name, &[queue], value as f64);
+            }
         }
     }
 }

@@ -16,8 +16,8 @@ use rda_store::{QueueStore, StoreError};
 use tokio::task::{AbortHandle, JoinError, JoinSet};
 
 use super::{
-    DeadReason, GiveUp, Interrupted, JobCtx, JobId, JobOptions, Jobs, Misfire, QUEUE, envelope,
-    random,
+    DEFAULT_QUEUE, DeadReason, GiveUp, Interrupted, JobCtx, JobId, JobOptions, Jobs, Misfire,
+    envelope, queues, random,
 };
 use crate::error::Error;
 use crate::interaction::ctx::States;
@@ -93,6 +93,8 @@ const UNKNOWN_TRACKED: usize = 65_536;
 /// ```
 pub struct Worker {
     jobs: Jobs,
+    queue: String,
+    shard: Option<u32>,
     concurrency: usize,
     visibility: Duration,
     poll_interval: Duration,
@@ -135,6 +137,8 @@ impl Worker {
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
         Self {
             jobs,
+            queue: DEFAULT_QUEUE.to_owned(),
+            shard: None,
             concurrency: cores.max(4),
             visibility: Duration::from_secs(30),
             poll_interval: Duration::from_secs(30),
@@ -143,6 +147,24 @@ impl Worker {
             http: None,
             states: States::default(),
         }
+    }
+
+    /// Runs the jobs of the queue `queue` (see
+    /// [`JobOptions::queue`]) instead of the [default one](DEFAULT_QUEUE).
+    /// A worker runs one queue; the client starts one per queue.
+    #[must_use]
+    pub fn queue(mut self, queue: impl Into<String>) -> Self {
+        self.queue = queue.into();
+        self
+    }
+
+    /// Runs only the jobs routed to `shard` (see
+    /// [`Jobs::shard_affine`]) in its queue. The client starts one such
+    /// worker per queue for each shard it runs.
+    #[must_use]
+    pub fn shard(mut self, shard: u32) -> Self {
+        self.shard = Some(shard);
+        self
     }
 
     /// How many jobs run at the same time (at least 1). Default: the
@@ -210,9 +232,15 @@ impl Worker {
     pub async fn run(self, stop: impl Future<Output = ()>) {
         let clock = Arc::clone(self.jobs.store().clock());
         let name = format!("rda-{:016x}", random(clock.mono()));
+        let store_queue = queues::store_queue(&self.queue, self.shard);
+        let enqueued = self.jobs.shared.wake(&store_queue);
+        // The store-wide housekeeping runs in the default queue's worker
+        // only, so several workers of a process do not repeat it.
+        let housekeeper = self.queue == DEFAULT_QUEUE && self.shard.is_none();
         let mut pool = Pool {
             worker: &self,
             name,
+            store_queue,
             clock: Arc::clone(&clock),
             queues: Arc::clone(self.jobs.store().queues()),
             tasks: JoinSet::new(),
@@ -233,7 +261,7 @@ impl Worker {
         let mut jumps = clock.subscribe_jumps();
         // Jobs enqueued by other processes wake the worker at once when the
         // store signals them; otherwise it sees them at its next poll.
-        let mut signals = pool.queues.listen(QUEUE);
+        let mut signals = pool.queues.listen(&pool.store_queue);
         loop {
             // Renew before claiming: a running job whose claim lapsed must
             // get it back now, before `claim` could hand it out again.
@@ -242,11 +270,15 @@ impl Worker {
                 next_beat = clock.mono() + beat;
             }
             if clock.mono() >= next_purge {
-                match self.jobs.store().purge_expired().await {
-                    Ok(purged) => tracing::debug!(purged, "purged expired store entries"),
-                    Err(error) => tracing::warn!(%error, "could not purge expired store entries"),
+                if housekeeper {
+                    match self.jobs.store().purge_expired().await {
+                        Ok(purged) => tracing::debug!(purged, "purged expired store entries"),
+                        Err(error) => {
+                            tracing::warn!(%error, "could not purge expired store entries");
+                        }
+                    }
                 }
-                match self.jobs.purge_dead(self.dead_retention).await {
+                match pool.purge_dead().await {
                     Ok(purged) => tracing::debug!(purged, "purged old dead jobs"),
                     Err(error) => tracing::warn!(%error, "could not purge old dead jobs"),
                 }
@@ -280,7 +312,7 @@ impl Worker {
                 biased;
                 () = &mut stop => break,
                 Some(done) = pool.tasks.join_next() => pool.finish(done).await,
-                () = self.jobs.shared.wake.notified() => {}
+                () = enqueued.notified() => {}
                 () = signalled(signals.as_mut()) => {}
                 Some(jump) = jumps.next() => {
                     tracing::debug!(kind = ?jump.kind, by = ?jump.by, "clock jumped; polling the job queue");
@@ -304,6 +336,8 @@ async fn signalled(listener: Option<&mut QueueListener>) {
 impl fmt::Debug for Worker {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Worker")
+            .field("queue", &self.queue)
+            .field("shard", &self.shard)
             .field("concurrency", &self.concurrency)
             .field("visibility", &self.visibility)
             .field("poll_interval", &self.poll_interval)
@@ -317,6 +351,8 @@ impl fmt::Debug for Worker {
 struct Pool<'a> {
     worker: &'a Worker,
     name: String,
+    /// The store queue the worker claims from.
+    store_queue: String,
     clock: Arc<dyn Clock>,
     queues: Arc<dyn QueueStore>,
     /// Each task ends with its job, its run number and how it went.
@@ -357,14 +393,18 @@ impl Pool<'_> {
         let free = self.worker.concurrency - self.running.len();
         let claimed = self
             .queues
-            .claim(QUEUE, &self.name, free, self.worker.visibility)
+            .claim(&self.store_queue, &self.name, free, self.worker.visibility)
             .await?;
         let counters = &self.worker.jobs.shared.counters;
         super::counters::bump(&counters.claimed, claimed.len() as u64);
         if let Some(sink) = self.sink()
             && !claimed.is_empty()
         {
-            sink.add(metrics::JOBS_CLAIMED_TOTAL, &[QUEUE], claimed.len() as u64);
+            sink.add(
+                metrics::JOBS_CLAIMED_TOTAL,
+                &[&self.worker.queue],
+                claimed.len() as u64,
+            );
         }
         for claim in claimed {
             self.start(claim).await;
@@ -372,13 +412,20 @@ impl Pool<'_> {
         if self.running.len() >= self.worker.concurrency {
             return Ok(None);
         }
-        let Some(due) = self.queues.next_due(QUEUE).await? else {
+        let Some(due) = self.queues.next_due(&self.store_queue).await? else {
             return Ok(None);
         };
         let wait = due
             .checked_duration_since(self.clock.wall())
             .unwrap_or_default();
         Ok(Some(self.clock.mono() + wait))
+    }
+
+    /// Deletes the dead jobs of the worker's queue older than the
+    /// retention.
+    async fn purge_dead(&self) -> Result<u64, StoreError> {
+        let before = self.clock.wall().saturating_sub(self.worker.dead_retention);
+        self.queues.purge_dead(&self.store_queue, before).await
     }
 
     /// Starts a claimed job in its own task, or settles it at once when it

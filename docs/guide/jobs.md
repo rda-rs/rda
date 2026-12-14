@@ -126,6 +126,40 @@ urgent work goes first without starving the rest. Set the priority of a
 job type with `#[rda::job(priority = Low)]`, or of one job with
 `.priority(JobPriority::High)` when you enqueue it.
 
+## Queues
+
+Every job type belongs to a queue, `default` unless it names another:
+
+```rust
+#[rda::job(queue = "mail")]
+async fn send_digest(ctx: JobCtx, Job(user): Job<UserId>) -> Result { /* .. */ }
+```
+
+Each queue gets its own worker (the client starts one per queue), so a
+pile of slow digests does not hold up reminders. `jobs.list(..)`,
+`jobs.stats()` and `jobs.cancel(id)` cover every queue;
+`JobFilter::new().queue("mail")` and `jobs.queue_stats("mail")` look at
+one. The `/metrics` gauges are labelled with the queue's name.
+
+## Running a job where its shard runs
+
+A bot split over several processes runs each guild's shard in one of
+them. A job that needs the guild's cache or its shard's gateway
+connection can be sent there: make the jobs shard-affine and enqueue
+with the guild.
+
+```rust
+let jobs = Jobs::new(store).register(refresh_roles).shard_affine();
+// in a handler:
+jobs.enqueue(refresh_roles, guild).guild(guild).await?;
+```
+
+The job is saved in its queue's part for the guild's shard, and only
+the process running that shard picks it up (each client starts a worker
+per queue and shard it runs). Jobs enqueued without a guild go to the
+queue itself, which every process runs. Every process must use
+`shard_affine` alike; a shard's jobs wait while no process runs it.
+
 ## Late jobs
 
 A job can be picked up long after its time, for example when the bot
@@ -223,8 +257,9 @@ asked to stop is put back the same way.
 
 Jobs live in the store: with `Store::memory` they are gone when the bot
 restarts. Build the store on `rda_store::LocalStore` to keep them on
-disk, or on `rda_redis::RedisStore` to share them between
-[several processes](deploying.md#several-processes). A job's claim is renewed while it runs, so a long job is not
+disk, or use `Store::redis` or `Store::postgres` to share them between
+[several processes](deploying.md#several-processes); with those, a job
+enqueued in one process wakes the workers of the others at once. A job's claim is renewed while it runs, so a long job is not
 taken over; if the bot dies, its jobs run again once their claims lapse
 (30 seconds by default).
 
@@ -238,7 +273,9 @@ let worker = jobs.worker().concurrency(8).http(http);
 tokio::spawn(worker.run(async move { stop.await.ok(); }));
 ```
 
-Its settings: `concurrency` (jobs at the same time), `visibility` (how
-long a claim lasts without renewal), `poll_interval` (how often it looks
-for jobs enqueued by other processes; jobs enqueued through the same
-`Jobs` wake it at once), `shutdown_grace` and `dead_retention`.
+Its settings: `queue` and `shard` (which jobs it runs; the default
+queue by default), `concurrency` (jobs at the same time), `visibility`
+(how long a claim lasts without renewal), `poll_interval` (the longest
+it sleeps before looking at the store again; new jobs wake it at once
+when the store sends wake-up signals, as Memory, LocalStore, Redis and
+Postgres do), `shutdown_grace` and `dead_retention`.

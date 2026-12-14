@@ -9,7 +9,7 @@ use rda_model::json::DeserializeOwned;
 use rda_store::StoreError;
 use rda_store::queue::{AttemptError, JobId, JobPriority, JobState as SavedState};
 
-use super::{DeadJob, Enqueued, Jobs, QUEUE, envelope};
+use super::{DeadJob, Enqueued, Jobs, envelope, queues};
 use crate::error::Result;
 
 /// The most jobs one page of [`Jobs::list`] or [`Jobs::list_dead`] holds.
@@ -49,6 +49,7 @@ pub enum JobState {
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JobFilter {
+    queue: Option<String>,
     name: Option<String>,
     state: Option<JobState>,
     after: Option<JobId>,
@@ -59,11 +60,20 @@ impl JobFilter {
     /// Every job, the first page of 50.
     pub fn new() -> Self {
         Self {
+            queue: None,
             name: None,
             state: None,
             after: None,
             limit: 50,
         }
+    }
+
+    /// Only jobs of the queue `queue` ([`JobOptions::queue`](super::JobOptions::queue)),
+    /// with its shard parts.
+    #[must_use]
+    pub fn queue(mut self, queue: impl Into<String>) -> Self {
+        self.queue = Some(queue.into());
+        self
     }
 
     /// Only jobs of the job type named `name` ([`JobHandler::NAME`](super::JobHandler::NAME)).
@@ -163,11 +173,13 @@ impl QueuedJob {
     }
 }
 
-/// How many jobs are in each state, from [`Jobs::stats`]. Its
-/// [`due`](Self::due), [`running`](Self::running) and [`dead`](Self::dead)
-/// are the gauges [`JOBS_DUE`](crate::metrics::JOBS_DUE),
+/// How many jobs are in each state, from [`Jobs::stats`] and
+/// [`Jobs::queue_stats`]. The [`due`](Self::due),
+/// [`running`](Self::running) and [`dead`](Self::dead) of each queue are
+/// the gauges [`JOBS_DUE`](crate::metrics::JOBS_DUE),
 /// [`JOBS_RUNNING`](crate::metrics::JOBS_RUNNING) and
-/// [`JOBS_DEAD`](crate::metrics::JOBS_DEAD) for the queue `rda:jobs`.
+/// [`JOBS_DEAD`](crate::metrics::JOBS_DEAD), labelled with the queue's
+/// name.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct JobStats {
@@ -259,8 +271,17 @@ impl Jobs {
     /// ```
     pub async fn list(&self, filter: &JobFilter) -> Result<JobPage<QueuedJob>> {
         let now = self.shared.store.clock().wall();
-        let queues = self.shared.store.queues();
-        let fetch = |after, limit| queues.list_after(QUEUE, after, limit);
+        let store = self.shared.store.queues();
+        let names = self.store_queues(filter.queue.as_deref());
+        let fetch = |after, limit| {
+            queues::merged(
+                &names,
+                after,
+                limit,
+                |queue, after, limit| store.list_after(queue, after, limit),
+                |job| job.id,
+            )
+        };
         page(
             filter,
             fetch,
@@ -302,8 +323,17 @@ impl Jobs {
     ///
     /// The store's error.
     pub async fn list_dead(&self, filter: &JobFilter) -> Result<JobPage<DeadJob>> {
-        let queues = self.shared.store.queues();
-        let fetch = |after, limit| queues.dead_after(QUEUE, after, limit);
+        let store = self.shared.store.queues();
+        let names = self.store_queues(filter.queue.as_deref());
+        let fetch = |after, limit| {
+            queues::merged(
+                &names,
+                after,
+                limit,
+                |queue, after, limit| store.dead_after(queue, after, limit),
+                |job| job.id,
+            )
+        };
         page(
             filter,
             fetch,
@@ -316,24 +346,44 @@ impl Jobs {
         .await
     }
 
-    /// How many jobs are scheduled, due, running and dead, and how long
-    /// the oldest due job has waited.
+    /// How many jobs of all queues are scheduled, due, running and dead,
+    /// and how long the oldest due job has waited.
     ///
     /// # Errors
     ///
     /// The store's error.
     pub async fn stats(&self) -> Result<JobStats> {
+        self.count(None).await
+    }
+
+    /// [`stats`](Self::stats) of the queue `queue` alone
+    /// ([`JobOptions::queue`](super::JobOptions::queue)), with its shard
+    /// parts.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn queue_stats(&self, queue: &str) -> Result<JobStats> {
+        self.count(Some(queue)).await
+    }
+
+    async fn count(&self, queue: Option<&str>) -> Result<JobStats> {
         let now = self.shared.store.clock().wall();
-        let stats = self.shared.store.queues().stats(QUEUE, now).await?;
-        Ok(JobStats {
-            scheduled: stats.scheduled,
-            due: stats.due,
-            running: stats.running,
-            dead: stats.dead,
-            oldest_due_lag: stats
-                .oldest_due
-                .map(|due| now.checked_duration_since(due).unwrap_or_default()),
-        })
+        let mut total = JobStats::default();
+        let mut oldest: Option<Wall> = None;
+        for name in self.store_queues(queue) {
+            let stats = self.shared.store.queues().stats(&name, now).await?;
+            total.scheduled += stats.scheduled;
+            total.due += stats.due;
+            total.running += stats.running;
+            total.dead += stats.dead;
+            if let Some(due) = stats.oldest_due {
+                oldest = Some(oldest.map_or(due, |oldest| oldest.min(due)));
+            }
+        }
+        total.oldest_due_lag =
+            oldest.map(|due| now.checked_duration_since(due).unwrap_or_default());
+        Ok(total)
     }
 
     /// Puts every dead job named `name` (every dead job for `None`) back
