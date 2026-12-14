@@ -2,6 +2,7 @@
 //! at-least-once delivery.
 
 use std::fmt;
+use std::future::ready;
 use std::time::Duration;
 
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
@@ -171,6 +172,55 @@ impl Retry {
     }
 }
 
+/// How many [`AttemptError`]s a job keeps: the newest ten. Older ones are
+/// dropped as new ones are recorded.
+pub const MAX_ERRORS: usize = 10;
+
+/// The longest [`AttemptError::message`] a backend keeps, in bytes. Longer
+/// messages are cut at a character boundary.
+pub const MAX_ERROR_LEN: usize = 1024;
+
+/// One failed attempt of a job, recorded by [`QueueStore::fail`] and
+/// [`QueueStore::bury`] for management views. A job keeps the newest
+/// [`MAX_ERRORS`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AttemptError {
+    /// The attempt that failed, as counted in [`ClaimedJob::attempt`].
+    pub attempt: u32,
+    /// When the failure was recorded (store time).
+    pub at: Wall,
+    /// What went wrong, at most [`MAX_ERROR_LEN`] bytes.
+    pub message: Box<str>,
+}
+
+/// A job in the dead set of a queue (the dead-letter queue), as reported by
+/// [`QueueStore::dead`].
+///
+/// A job lands there through [`QueueStore::bury`] when it cannot succeed:
+/// its attempts are used up, it gave up, or its payload cannot be read. It
+/// keeps everything needed to look into it and to run it again with
+/// [`QueueStore::retry_dead`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeadJob {
+    /// The job's ID, the same it had on the queue.
+    pub id: JobId,
+    /// The job's data.
+    pub payload: Vec<u8>,
+    /// The last checkpoint the job saved, if any. A retried job continues
+    /// from it.
+    pub checkpoint: Option<Vec<u8>>,
+    /// How many attempts the job had used.
+    pub attempt: u32,
+    /// The unique key the job had; it was freed when the job died.
+    pub unique_key: Option<Box<str>>,
+    /// Why the job died, as given to [`QueueStore::bury`].
+    pub reason: Box<str>,
+    /// The newest failed attempts, oldest first.
+    pub errors: Vec<AttemptError>,
+    /// When the job died (store time).
+    pub died_at: Wall,
+}
+
 /// Named work queues: timed jobs, claims with a visibility timeout, and
 /// at-least-once delivery. The capability behind durable jobs, cluster cron
 /// and the durable outbox.
@@ -190,9 +240,23 @@ impl Retry {
 /// [`Conflict`](crate::StoreErrorKind::Conflict) its next heartbeat, checkpoint,
 /// completion or release returns.
 ///
+/// # Dead jobs
+///
+/// A job that cannot succeed is moved to the queue's dead set with
+/// [`bury`](Self::bury) instead of being dropped, keeping its payload,
+/// checkpoint and newest errors. [`dead`](Self::dead) lists the set,
+/// [`retry_dead`](Self::retry_dead) puts a job back on the queue,
+/// [`delete_dead`](Self::delete_dead) and [`purge_dead`](Self::purge_dead)
+/// remove dead jobs. These methods have default implementations for
+/// backends without a dead set: `fail` is `release`, `bury` is `complete`
+/// (the job is dropped), and the dead set is always empty. `Memory` and
+/// `LocalStore` keep a dead set.
+///
 /// # Contract
 ///
-/// Every backend passes [`conformance::queue`](crate::conformance::queue).
+/// Every backend passes [`conformance::queue`](crate::conformance::queue);
+/// a backend with a dead set also passes
+/// [`conformance::dead_jobs`](crate::conformance::dead_jobs).
 pub trait QueueStore: MaybeSend + MaybeSync + 'static {
     /// Adds `job` to `queue`, or returns the existing job with the same
     /// [`unique_key`](NewJob::unique_key).
@@ -309,4 +373,121 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
     ///
     /// [`StoreError`] when the backend fails.
     fn next_due<'a>(&'a self, queue: &'a str) -> BoxFuture<'a, Result<Option<Wall>, StoreError>>;
+
+    /// [`release`](Self::release)s the claimed job after a failed attempt
+    /// and records `error` in its newest errors (see [`AttemptError`]),
+    /// which [`bury`](Self::bury) keeps when the job dies later.
+    ///
+    /// The default implementation calls `release` and keeps no errors.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] with [`Conflict`](crate::StoreErrorKind::Conflict) when
+    /// the claim was lost (see [`heartbeat`](Self::heartbeat)).
+    fn fail<'a>(
+        &'a self,
+        job: &'a ClaimedJob,
+        retry: Retry,
+        error: &'a str,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        let _ = error;
+        self.release(job, retry)
+    }
+
+    /// Moves the claimed job from its queue to the queue's dead set, with
+    /// `reason` and, if given, `error` recorded as its last failed attempt.
+    /// Its unique key is freed, as by [`complete`](Self::complete).
+    ///
+    /// The default implementation calls `complete`: the job is dropped.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] with [`Conflict`](crate::StoreErrorKind::Conflict) when
+    /// the claim was lost (see [`heartbeat`](Self::heartbeat)).
+    fn bury<'a>(
+        &'a self,
+        job: &'a ClaimedJob,
+        reason: &'a str,
+        error: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        let _ = (reason, error);
+        self.complete(job)
+    }
+
+    /// Up to `limit` jobs of the dead set of `queue`, in ID order.
+    /// Records that cannot be read are left out.
+    ///
+    /// The default implementation returns an empty list.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the backend fails.
+    fn dead<'a>(
+        &'a self,
+        queue: &'a str,
+        limit: usize,
+    ) -> BoxFuture<'a, Result<Vec<DeadJob>, StoreError>> {
+        let _ = (queue, limit);
+        Box::pin(ready(Ok(Vec::new())))
+    }
+
+    /// Puts dead job `id` back on `queue`, waiting until `at` with no
+    /// attempts used, its checkpoint and errors kept.
+    ///
+    /// Returns `None` when the dead set has no job `id`, and otherwise
+    /// [`Enqueued::Created`] with the job's own ID. When the job had a
+    /// unique key that another job on the queue holds now, the dead job
+    /// stays where it is and [`Enqueued::Existing`] gives that other job.
+    ///
+    /// The default implementation returns `None`.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the backend fails or the dead record cannot be
+    /// read ([`Corrupt`](crate::StoreErrorKind::Corrupt); delete it with
+    /// [`delete_dead`](Self::delete_dead)).
+    fn retry_dead<'a>(
+        &'a self,
+        queue: &'a str,
+        id: JobId,
+        at: Wall,
+    ) -> BoxFuture<'a, Result<Option<Enqueued>, StoreError>> {
+        let _ = (queue, id, at);
+        Box::pin(ready(Ok(None)))
+    }
+
+    /// Deletes dead job `id` of `queue` and returns whether it was there.
+    ///
+    /// The default implementation returns `false`.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the backend fails.
+    fn delete_dead<'a>(
+        &'a self,
+        queue: &'a str,
+        id: JobId,
+    ) -> BoxFuture<'a, Result<bool, StoreError>> {
+        let _ = (queue, id);
+        Box::pin(ready(Ok(false)))
+    }
+
+    /// Deletes every dead job of `queue` that died before `before`, and
+    /// dead records that cannot be read, and returns how many there were.
+    /// Call it periodically to bound the dead set (the jobs worker of RDA
+    /// does).
+    ///
+    /// The default implementation returns 0.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the backend fails.
+    fn purge_dead<'a>(
+        &'a self,
+        queue: &'a str,
+        before: Wall,
+    ) -> BoxFuture<'a, Result<u64, StoreError>> {
+        let _ = (queue, before);
+        Box::pin(ready(Ok(0)))
+    }
 }

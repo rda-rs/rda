@@ -17,7 +17,7 @@ use crate::StoreError;
 use crate::engine::{self, Entries, Table, Txn};
 use crate::kv::{Expect, Kv, KvEntry};
 use crate::lease::{Lease, LeaseStore};
-use crate::queue::{ClaimedJob, Enqueued, JobId, JobInfo, NewJob, QueueStore, Retry};
+use crate::queue::{ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, NewJob, QueueStore, Retry};
 
 /// The persistent store backend for one process on one machine:
 /// [`Kv`], [`LeaseStore`] and [`QueueStore`] in a single database file.
@@ -535,6 +535,63 @@ impl QueueStore for LocalStore {
     fn next_due<'a>(&'a self, queue: &'a str) -> BoxFuture<'a, Result<Option<Wall>, StoreError>> {
         let queue = queue.to_owned();
         self.run(move |txn, _| engine::queue::next_due(txn, &queue))
+    }
+
+    fn fail<'a>(
+        &'a self,
+        job: &'a ClaimedJob,
+        retry: Retry,
+        error: &'a str,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        let (job, error) = (job.clone(), error.to_owned());
+        self.run(move |txn, now| engine::queue::fail(txn, &job, retry, &error, now))
+    }
+
+    fn bury<'a>(
+        &'a self,
+        job: &'a ClaimedJob,
+        reason: &'a str,
+        error: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        let (job, reason, error) = (job.clone(), reason.to_owned(), error.map(str::to_owned));
+        self.run(move |txn, now| engine::queue::bury(txn, &job, &reason, error.as_deref(), now))
+    }
+
+    fn dead<'a>(
+        &'a self,
+        queue: &'a str,
+        limit: usize,
+    ) -> BoxFuture<'a, Result<Vec<DeadJob>, StoreError>> {
+        let queue = queue.to_owned();
+        self.run(move |txn, _| engine::queue::dead(txn, &queue, limit))
+    }
+
+    fn retry_dead<'a>(
+        &'a self,
+        queue: &'a str,
+        id: JobId,
+        at: Wall,
+    ) -> BoxFuture<'a, Result<Option<Enqueued>, StoreError>> {
+        let queue = queue.to_owned();
+        self.run(move |txn, _| engine::queue::retry_dead(txn, &queue, id, at))
+    }
+
+    fn delete_dead<'a>(
+        &'a self,
+        queue: &'a str,
+        id: JobId,
+    ) -> BoxFuture<'a, Result<bool, StoreError>> {
+        let queue = queue.to_owned();
+        self.run(move |txn, _| engine::queue::delete_dead(txn, &queue, id))
+    }
+
+    fn purge_dead<'a>(
+        &'a self,
+        queue: &'a str,
+        before: Wall,
+    ) -> BoxFuture<'a, Result<u64, StoreError>> {
+        let queue = queue.to_owned();
+        self.run(move |txn, _| engine::queue::purge_dead(txn, &queue, before))
     }
 }
 

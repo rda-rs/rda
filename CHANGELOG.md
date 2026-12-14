@@ -1720,6 +1720,19 @@ All crates in the workspace share one version and one changelog.
 - `rda-model`: `RawValue`, an owned JSON value for data the model does not
   type (it can be deserialized into any model type), and ID kinds for attachments, commands, entitlements, lobbies, SKUs,
   subscriptions, tags and more.
+- `rda::jobs`: dead jobs. A job whose attempts are used up, that returned
+  `GiveUp`, or whose saved payload cannot be read moves to a dead set
+  instead of being dropped, keeping its payload, checkpoint, the reason
+  (`DeadReason`) and its newest ten errors (attempt, time, message).
+  `Jobs::dead` lists them, `Jobs::retry_dead` puts one back with fresh
+  attempts, `Jobs::delete_dead` and `Jobs::purge_dead` remove them, and
+  the worker deletes dead jobs after `Worker::dead_retention` (30 days).
+- `rda_store::QueueStore`: `fail` (release after a failed attempt,
+  recording the error), `bury` (move to the dead set), `dead`,
+  `retry_dead`, `delete_dead` and `purge_dead`, with defaults for
+  backends without a dead set, and the `conformance::dead_jobs` suite.
+  `Memory` and `LocalStore` implement them; `LocalStore` files now use
+  format version 2.
 
 ### Changed
 

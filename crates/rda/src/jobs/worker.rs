@@ -14,7 +14,9 @@ use rda_store::queue::{ClaimedJob, Retry};
 use rda_store::{QueueStore, StoreError};
 use tokio::task::{AbortHandle, JoinError, JoinSet};
 
-use super::{GiveUp, Interrupted, JobCtx, JobId, JobOptions, Jobs, QUEUE, envelope, random};
+use super::{
+    DeadReason, GiveUp, Interrupted, JobCtx, JobId, JobOptions, Jobs, QUEUE, envelope, random,
+};
 use crate::error::Error;
 use crate::interaction::ctx::States;
 use crate::unwind::CatchUnwind;
@@ -26,6 +28,9 @@ const MIN_WAIT: Duration = Duration::from_millis(250);
 /// How often the worker purges expired key-value entries from the store
 /// ([`Store::purge_expired`](crate::store::Store::purge_expired)).
 const PURGE_INTERVAL: Duration = Duration::from_secs(3600);
+
+/// How long dead jobs are kept by default ([`Worker::dead_retention`]).
+const DEAD_RETENTION: Duration = Duration::from_secs(30 * 24 * 3600);
 
 /// How long a job of an unregistered type waits before it is looked at
 /// again (another process, or a later build, may know it).
@@ -52,8 +57,9 @@ const UNKNOWN_DELAY: Duration = Duration::from_secs(60);
 /// another worker runs them.
 ///
 /// It also purges the store's expired key-value entries every hour
-/// ([`Store::purge_expired`](crate::store::Store::purge_expired)), so a
-/// bot with a worker needs no timer of its own for that.
+/// ([`Store::purge_expired`](crate::store::Store::purge_expired)), and
+/// dead jobs older than the [`dead_retention`](Self::dead_retention), so
+/// a bot with a worker needs no timer of its own for that.
 ///
 /// # Examples
 ///
@@ -74,6 +80,7 @@ pub struct Worker {
     visibility: Duration,
     poll_interval: Duration,
     grace: Duration,
+    dead_retention: Duration,
     http: Option<Http>,
     states: States,
 }
@@ -115,6 +122,7 @@ impl Worker {
             visibility: Duration::from_secs(30),
             poll_interval: Duration::from_secs(30),
             grace: Duration::from_secs(5),
+            dead_retention: DEAD_RETENTION,
             http: None,
             states: States::default(),
         }
@@ -152,6 +160,15 @@ impl Worker {
     #[must_use]
     pub fn shutdown_grace(mut self, grace: Duration) -> Self {
         self.grace = grace;
+        self
+    }
+
+    /// How long dead jobs are kept before the worker deletes them
+    /// (default 30 days). The worker checks every hour; see
+    /// [`Jobs::purge_dead`].
+    #[must_use]
+    pub fn dead_retention(mut self, retention: Duration) -> Self {
+        self.dead_retention = retention;
         self
     }
 
@@ -203,6 +220,10 @@ impl Worker {
                     Ok(purged) => tracing::debug!(purged, "purged expired store entries"),
                     Err(error) => tracing::warn!(%error, "could not purge expired store entries"),
                 }
+                match self.jobs.purge_dead(self.dead_retention).await {
+                    Ok(purged) => tracing::debug!(purged, "purged old dead jobs"),
+                    Err(error) => tracing::warn!(%error, "could not purge old dead jobs"),
+                }
                 next_purge = clock.mono() + PURGE_INTERVAL;
             }
             let now = clock.mono();
@@ -248,6 +269,7 @@ impl fmt::Debug for Worker {
             .field("visibility", &self.visibility)
             .field("poll_interval", &self.poll_interval)
             .field("shutdown_grace", &self.grace)
+            .field("dead_retention", &self.dead_retention)
             .finish_non_exhaustive()
     }
 }
@@ -307,8 +329,10 @@ impl Pool<'_> {
         let jobs = &self.worker.jobs;
         let mut payload = claim.payload.clone();
         let Some((name, body)) = envelope::decode(&mut payload) else {
-            tracing::error!(job = %claim.id, "dropping a job that is not in a known format");
-            self.write(&claim, Write::Complete).await;
+            tracing::error!(job = %claim.id, "a job is not in a known format; it moves to the dead jobs");
+            let error = "the saved job is not in a known format".to_owned();
+            self.write(&claim, Write::Bury(DeadReason::Undecodable, error))
+                .await;
             return;
         };
         let Some((&name, handler)) = jobs.registry.get_key_value(name.as_str()) else {
@@ -329,9 +353,11 @@ impl Pool<'_> {
                 attempt = claim.attempt,
                 max_attempts = options.max_attempts,
                 "job failed for good: its attempts were used up by runs that never finished \
-                 (the process stopped while they ran)"
+                 (the process stopped while they ran); it moves to the dead jobs"
             );
-            self.write(&claim, Write::Complete).await;
+            let error = "the run never finished (the process stopped while it ran)".to_owned();
+            self.write(&claim, Write::Bury(DeadReason::AttemptsExhausted, error))
+                .await;
             return;
         }
         let stop = Cancellation::new();
@@ -349,8 +375,10 @@ impl Pool<'_> {
         let run = match handler.start(ctx, body) {
             Ok(run) => run,
             Err(error) => {
-                tracing::error!(job = %claim.id, name, %error, "dropping a job whose payload does not parse");
-                self.write(&claim, Write::Complete).await;
+                tracing::error!(job = %claim.id, name, %error, "a job's payload does not parse; it moves to the dead jobs");
+                let error = format!("the payload does not parse: {error}");
+                self.write(&claim, Write::Bury(DeadReason::Undecodable, error))
+                    .await;
                 return;
             }
         };
@@ -428,9 +456,15 @@ impl Pool<'_> {
                 .write(claim, Write::Release(Retry::at(at).refund()))
                 .await;
         }
-        if error.downcast_ref::<GiveUp>().is_some() || attempt >= run.options.max_attempts {
-            tracing::error!(job = %id, name, attempt, %error, "job failed for good");
-            return self.write(claim, Write::Complete).await;
+        let reason = if error.downcast_ref::<GiveUp>().is_some() {
+            Some(DeadReason::GaveUp)
+        } else {
+            (attempt >= run.options.max_attempts).then_some(DeadReason::AttemptsExhausted)
+        };
+        if let Some(reason) = reason {
+            tracing::error!(job = %id, name, attempt, %error, "job failed for good; it moves to the dead jobs");
+            let error = error.to_string();
+            return self.write(claim, Write::Bury(reason, error)).await;
         }
         tracing::warn!(job = %id, name, attempt, %error, retry_in = ?delay, "job failed; retrying");
         // A claim adopted during the run counted a second attempt for one
@@ -440,7 +474,8 @@ impl Pool<'_> {
         } else {
             Retry::at(at)
         };
-        self.write(claim, Write::Release(retry)).await;
+        self.write(claim, Write::Fail(retry, error.to_string()))
+            .await;
     }
 
     /// Renews the claims of the running jobs; stops a job whose claim was
@@ -500,6 +535,10 @@ impl Pool<'_> {
         let result = match write {
             Write::Complete => self.queues.complete(claim).await,
             Write::Release(retry) => self.queues.release(claim, retry).await,
+            Write::Fail(retry, error) => self.queues.fail(claim, retry, &error).await,
+            Write::Bury(reason, error) => {
+                self.queues.bury(claim, reason.as_str(), Some(&error)).await
+            }
         };
         match result {
             Ok(()) => {}
@@ -517,4 +556,8 @@ impl Pool<'_> {
 enum Write {
     Complete,
     Release(Retry),
+    /// Release after a failed attempt, recording the error.
+    Fail(Retry, String),
+    /// Move to the dead set, recording the last error.
+    Bury(DeadReason, String),
 }

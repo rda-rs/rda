@@ -34,6 +34,8 @@ pub(crate) enum Table {
     Due,
     /// Unique keys: `(queue, key)` to job ID.
     Unique,
+    /// Dead jobs by `(queue, id)`.
+    Dead,
 }
 
 // Table names and the format check are only used by the persistent backend.
@@ -43,13 +45,14 @@ pub(crate) enum Table {
 )]
 impl Table {
     /// Every table, for backends that create them up front.
-    pub(crate) const ALL: [Table; 6] = [
+    pub(crate) const ALL: [Table; 7] = [
         Table::Meta,
         Table::Kv,
         Table::Lease,
         Table::Jobs,
         Table::Due,
         Table::Unique,
+        Table::Dead,
     ];
 
     /// The table's name in a persistent backend. Part of the file format.
@@ -61,6 +64,7 @@ impl Table {
             Table::Jobs => "jobs",
             Table::Due => "due",
             Table::Unique => "unique",
+            Table::Dead => "dead",
         }
     }
 }
@@ -89,7 +93,7 @@ pub(crate) trait Txn {
     not(all(feature = "local", not(target_arch = "wasm32"))),
     allow(dead_code)
 )]
-pub(crate) const FORMAT_VERSION: u64 = 1;
+pub(crate) const FORMAT_VERSION: u64 = 2;
 #[cfg_attr(
     not(all(feature = "local", not(target_arch = "wasm32"))),
     allow(dead_code)

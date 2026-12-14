@@ -84,15 +84,36 @@ A job that returns an error, panics or runs past its `timeout` is
 retried after a wait that doubles each time (`backoff`, by default from
 5 seconds up to an hour), with a random part so jobs that failed
 together do not all retry at once. After `max_attempts` failed runs
-(8 by default) the job is dropped and the error is logged. Return
-`Err(GiveUp::new("reason").into())` to drop a job at once, when another
-attempt cannot help.
+(8 by default) the job moves to the dead jobs and the error is logged.
+Return `Err(GiveUp::new("reason").into())` to end a job at once, when
+another attempt cannot help.
 
 Jobs run **at least once**, not exactly once: if the bot stops in the
 middle of a job, the job runs again. Make a job's effects safe to repeat,
 for example by checking whether the work is already done. A long job can
 save its progress with `ctx.checkpoint(&progress)` and read it back on
 the next attempt with `ctx.saved()`.
+
+## Dead jobs
+
+A job that cannot succeed is not thrown away. When its attempts are used
+up, when it gives up, or when its saved payload cannot be read (for
+example after an incompatible change to the payload type), it moves to
+the dead jobs with its payload, the reason and its last ten errors:
+
+```rust
+for job in jobs.dead(50).await? {
+    println!("{} {:?}: {}", job.id, job.name, job.reason);
+    for error in &job.errors {
+        println!("  attempt {}: {}", error.attempt, error.message);
+    }
+}
+```
+
+Once the cause is fixed, `jobs.retry_dead(id)` puts a job back on the
+queue with all its attempts available again; `jobs.delete_dead(id)`
+removes it. Dead jobs are deleted after 30 days; change that with the
+worker's `dead_retention`.
 
 ## Shutting down
 
@@ -123,4 +144,4 @@ tokio::spawn(worker.run(async move { stop.await.ok(); }));
 Its settings: `concurrency` (jobs at the same time), `visibility` (how
 long a claim lasts without renewal), `poll_interval` (how often it looks
 for jobs enqueued by other processes; jobs enqueued through the same
-`Jobs` wake it at once) and `shutdown_grace`.
+`Jobs` wake it at once), `shutdown_grace` and `dead_retention`.

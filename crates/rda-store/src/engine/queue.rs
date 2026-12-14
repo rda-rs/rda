@@ -5,7 +5,9 @@
 //! `(queue, due time, id)`, and optionally its unique key in
 //! [`Table::Unique`]. The due time is the run time of a waiting job and the
 //! claim lapse of a claimed one, so lapsed claims show up in the same scan as
-//! due jobs and recovery needs no sweep.
+//! due jobs and recovery needs no sweep. A dead job lives only in
+//! [`Table::Dead`] under `(queue, id)`: its death time and reason followed by
+//! its job record.
 
 use std::time::Duration;
 
@@ -13,7 +15,10 @@ use rda_base::time::Wall;
 
 use super::{Reader, Table, Txn, Writer, deadline, name_prefix, next_id, ordered, prefix_end};
 use crate::StoreError;
-use crate::queue::{ClaimedJob, Enqueued, JobId, JobInfo, JobState, NewJob, Retry};
+use crate::queue::{
+    AttemptError, ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, JobState, MAX_ERROR_LEN,
+    MAX_ERRORS, NewJob, Retry,
+};
 
 struct Record {
     attempt: u32,
@@ -24,6 +29,8 @@ struct Record {
     locked_until: Wall,
     unique_key: Option<Box<str>>,
     checkpoint: Option<Vec<u8>>,
+    /// The newest failed attempts, oldest first, at most [`MAX_ERRORS`].
+    errors: Vec<AttemptError>,
     payload: Vec<u8>,
 }
 
@@ -34,6 +41,22 @@ impl Record {
         } else {
             self.locked_until
         }
+    }
+
+    /// Records a failure of the current attempt, dropping the oldest
+    /// errors beyond [`MAX_ERRORS`].
+    fn push_error(&mut self, message: &str, now: Wall) {
+        let mut end = message.len().min(MAX_ERROR_LEN);
+        while !message.is_char_boundary(end) {
+            end -= 1;
+        }
+        self.errors.push(AttemptError {
+            attempt: self.attempt,
+            at: now,
+            message: message[..end].into(),
+        });
+        let excess = self.errors.len().saturating_sub(MAX_ERRORS);
+        self.errors.drain(..excess);
     }
 }
 
@@ -66,21 +89,46 @@ fn trailing_u64(key: &[u8]) -> Result<u64, StoreError> {
 }
 
 fn decode(raw: &[u8]) -> Result<Record, StoreError> {
-    let mut reader = Reader::new(raw);
+    decode_from(Reader::new(raw))
+}
+
+fn decode_from(mut reader: Reader<'_>) -> Result<Record, StoreError> {
+    let attempt = reader.u32()?;
+    let run_at = reader.wall()?;
+    let claim = reader.u64()?;
+    let worker = reader.text()?;
+    let locked_until = reader.wall()?;
+    let unique_key = reader.opt()?.map(super::to_text).transpose()?;
+    let checkpoint = reader.opt()?.map(<[u8]>::to_vec);
+    let count = reader.u32()?;
+    let mut errors = Vec::with_capacity((count as usize).min(MAX_ERRORS));
+    for _ in 0..count {
+        errors.push(AttemptError {
+            attempt: reader.u32()?,
+            at: reader.wall()?,
+            message: reader.text()?,
+        });
+    }
     Ok(Record {
-        attempt: reader.u32()?,
-        run_at: reader.wall()?,
-        claim: reader.u64()?,
-        worker: reader.text()?,
-        locked_until: reader.wall()?,
-        unique_key: reader.opt()?.map(super::to_text).transpose()?,
-        checkpoint: reader.opt()?.map(<[u8]>::to_vec),
+        attempt,
+        run_at,
+        claim,
+        worker,
+        locked_until,
+        unique_key,
+        checkpoint,
+        errors,
         payload: reader.rest().to_vec(),
     })
 }
 
 fn encode(record: &Record) -> Vec<u8> {
-    Writer::default()
+    encode_into(Writer::default(), record)
+}
+
+fn encode_into(writer: Writer, record: &Record) -> Vec<u8> {
+    let count = u32::try_from(record.errors.len()).unwrap_or(u32::MAX);
+    let mut writer = writer
         .u32(record.attempt)
         .wall(record.run_at)
         .u64(record.claim)
@@ -88,7 +136,27 @@ fn encode(record: &Record) -> Vec<u8> {
         .wall(record.locked_until)
         .opt(record.unique_key.as_deref().map(str::as_bytes))
         .opt(record.checkpoint.as_deref())
-        .rest(&record.payload)
+        .u32(count);
+    for error in &record.errors {
+        writer = writer
+            .u32(error.attempt)
+            .wall(error.at)
+            .bytes(error.message.as_bytes());
+    }
+    writer.rest(&record.payload)
+}
+
+/// A dead job: when and why it died, then its record.
+fn encode_dead(record: &Record, reason: &str, died_at: Wall) -> Vec<u8> {
+    let writer = Writer::default().wall(died_at).bytes(reason.as_bytes());
+    encode_into(writer, record)
+}
+
+fn decode_dead(raw: &[u8]) -> Result<(Wall, Box<str>, Record), StoreError> {
+    let mut reader = Reader::new(raw);
+    let died_at = reader.wall()?;
+    let reason = reader.text()?;
+    Ok((died_at, reason, decode_from(reader)?))
 }
 
 fn read(txn: &mut dyn Txn, queue: &str, id: JobId) -> Result<Option<Record>, StoreError> {
@@ -127,6 +195,24 @@ fn delete(txn: &mut dyn Txn, queue: &str, id: JobId, record: &Record) -> Result<
     Ok(())
 }
 
+/// The live job holding `unique` on `queue`, if any.
+fn unique_holder(
+    txn: &mut dyn Txn,
+    queue: &str,
+    unique: &str,
+) -> Result<Option<JobId>, StoreError> {
+    let Some(raw) = txn.get(Table::Unique, &unique_key(queue, unique))? else {
+        return Ok(None);
+    };
+    let holder = JobId(Reader::new(&raw).u64()?);
+    // A quarantined (undecodable) job never runs, so it does not hold its
+    // key: a new job takes it over.
+    let live = txn
+        .get(Table::Jobs, &job_key(queue, holder))?
+        .is_some_and(|raw| decode(&raw).is_ok());
+    Ok(live.then_some(holder))
+}
+
 pub(crate) fn enqueue(
     txn: &mut dyn Txn,
     queue: &str,
@@ -134,17 +220,9 @@ pub(crate) fn enqueue(
     now: Wall,
 ) -> Result<Enqueued, StoreError> {
     if let Some(unique) = &job.unique_key
-        && let Some(raw) = txn.get(Table::Unique, &unique_key(queue, unique))?
+        && let Some(holder) = unique_holder(txn, queue, unique)?
     {
-        let existing = JobId(Reader::new(&raw).u64()?);
-        // A quarantined (undecodable) job never runs, so it does not hold
-        // its key: the new job takes it over.
-        let live = txn
-            .get(Table::Jobs, &job_key(queue, existing))?
-            .is_some_and(|raw| decode(&raw).is_ok());
-        if live {
-            return Ok(Enqueued::Existing(existing));
-        }
+        return Ok(Enqueued::Existing(holder));
     }
     let id = JobId(next_id(txn)?);
     let record = Record {
@@ -155,6 +233,7 @@ pub(crate) fn enqueue(
         locked_until: Wall::from_unix_millis(i64::MIN),
         unique_key: job.unique_key,
         checkpoint: None,
+        errors: Vec::new(),
         payload: job.payload,
     };
     if let Some(unique) = &record.unique_key {
@@ -289,7 +368,29 @@ pub(crate) fn complete(txn: &mut dyn Txn, job: &ClaimedJob) -> Result<(), StoreE
 }
 
 pub(crate) fn release(txn: &mut dyn Txn, job: &ClaimedJob, retry: Retry) -> Result<(), StoreError> {
+    let record = claimed(txn, job)?;
+    put_back(txn, job, record, retry)
+}
+
+pub(crate) fn fail(
+    txn: &mut dyn Txn,
+    job: &ClaimedJob,
+    retry: Retry,
+    error: &str,
+    now: Wall,
+) -> Result<(), StoreError> {
     let mut record = claimed(txn, job)?;
+    record.push_error(error, now);
+    put_back(txn, job, record, retry)
+}
+
+/// Makes the claimed `record` of `job` wait again until `retry.at`.
+fn put_back(
+    txn: &mut dyn Txn,
+    job: &ClaimedJob,
+    mut record: Record,
+    retry: Retry,
+) -> Result<(), StoreError> {
     let old_due = record.due();
     record.claim = 0;
     record.worker = "".into();
@@ -348,6 +449,112 @@ pub(crate) fn list(
         });
     }
     Ok(jobs)
+}
+
+pub(crate) fn bury(
+    txn: &mut dyn Txn,
+    job: &ClaimedJob,
+    reason: &str,
+    error: Option<&str>,
+    now: Wall,
+) -> Result<(), StoreError> {
+    let mut record = claimed(txn, job)?;
+    if let Some(error) = error {
+        record.push_error(error, now);
+    }
+    delete(txn, &job.queue, job.id, &record)?;
+    record.claim = 0;
+    record.worker = "".into();
+    record.locked_until = Wall::from_unix_millis(i64::MIN);
+    txn.put(
+        Table::Dead,
+        &job_key(&job.queue, job.id),
+        &encode_dead(&record, reason, now),
+    )
+}
+
+pub(crate) fn dead(
+    txn: &mut dyn Txn,
+    queue: &str,
+    limit: usize,
+) -> Result<Vec<DeadJob>, StoreError> {
+    let start = name_prefix(queue);
+    let end = prefix_end(&start);
+    let mut jobs = Vec::new();
+    for (key, raw) in txn.scan(Table::Dead, &start, end.as_deref(), limit)? {
+        let (Ok((died_at, reason, record)), Ok(id)) = (decode_dead(&raw), trailing_u64(&key))
+        else {
+            continue;
+        };
+        jobs.push(DeadJob {
+            id: JobId(id),
+            payload: record.payload,
+            checkpoint: record.checkpoint,
+            attempt: record.attempt,
+            unique_key: record.unique_key,
+            reason,
+            errors: record.errors,
+            died_at,
+        });
+    }
+    Ok(jobs)
+}
+
+pub(crate) fn retry_dead(
+    txn: &mut dyn Txn,
+    queue: &str,
+    id: JobId,
+    at: Wall,
+) -> Result<Option<Enqueued>, StoreError> {
+    let key = job_key(queue, id);
+    let Some(raw) = txn.get(Table::Dead, &key)? else {
+        return Ok(None);
+    };
+    let (_, _, mut record) = decode_dead(&raw)?;
+    if let Some(unique) = &record.unique_key
+        && let Some(holder) = unique_holder(txn, queue, unique)?
+    {
+        return Ok(Some(Enqueued::Existing(holder)));
+    }
+    record.attempt = 0;
+    record.run_at = at;
+    if let Some(unique) = &record.unique_key {
+        txn.put(
+            Table::Unique,
+            &unique_key(queue, unique),
+            &id.0.to_be_bytes(),
+        )?;
+    }
+    txn.remove(Table::Dead, &key)?;
+    write(txn, queue, id, &record, None)?;
+    Ok(Some(Enqueued::Created(id)))
+}
+
+pub(crate) fn delete_dead(txn: &mut dyn Txn, queue: &str, id: JobId) -> Result<bool, StoreError> {
+    let key = job_key(queue, id);
+    let found = txn.get(Table::Dead, &key)?.is_some();
+    if found {
+        txn.remove(Table::Dead, &key)?;
+    }
+    Ok(found)
+}
+
+pub(crate) fn purge_dead(txn: &mut dyn Txn, queue: &str, before: Wall) -> Result<u64, StoreError> {
+    let start = name_prefix(queue);
+    let end = prefix_end(&start);
+    let mut removed = 0;
+    for (key, raw) in txn.scan(Table::Dead, &start, end.as_deref(), usize::MAX)? {
+        // The death time leads the record; one that cannot be read goes too.
+        if Reader::new(&raw)
+            .wall()
+            .ok()
+            .is_none_or(|died_at| died_at < before)
+        {
+            txn.remove(Table::Dead, &key)?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
 }
 
 pub(crate) fn next_due(txn: &mut dyn Txn, queue: &str) -> Result<Option<Wall>, StoreError> {

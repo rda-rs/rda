@@ -51,11 +51,12 @@
 //! job (a crash, a lost lease) leaves it to run again. Make the effects
 //! of a job safe to repeat. A failed run is retried with exponential
 //! backoff ([`Backoff`]) until [`max_attempts`](JobOptions::max_attempts)
-//! runs have failed; then the job is dropped and the error logged. The
-//! attempt is counted when a run starts, so a job that crashes the process
-//! (an abort, a stack overflow, the process being killed) still uses up
-//! its attempts: once a job is claimed with more attempts counted than it
-//! has, it is dropped without running. A panic counts as a failed run.
+//! runs have failed; then the job moves to the dead set and the error is
+//! logged. The attempt is counted when a run starts, so a job that crashes
+//! the process (an abort, a stack overflow, the process being killed) still
+//! uses up its attempts: once a job is claimed with more attempts counted
+//! than it has, it moves to the dead set without running. A panic counts as
+//! a failed run.
 //!
 //! A worker runs a job at most once at a time: if it claims a job it is
 //! still running (its claim lapsed while the run went on, for example
@@ -73,6 +74,16 @@
 //! continues from the checkpoint. Runs still going after the
 //! [grace period](Worker::shutdown_grace) are dropped and put back the
 //! same way.
+//!
+//! # Dead jobs
+//!
+//! A job that cannot succeed (its attempts are used up, it returned
+//! [`GiveUp`], or its saved payload cannot be read) is not dropped: it
+//! moves to the dead set (a dead-letter queue) with its payload, the
+//! reason ([`DeadReason`]) and its newest errors. [`Jobs::dead`] lists the
+//! dead jobs, [`Jobs::retry_dead`] runs one again once the cause is fixed,
+//! and [`Jobs::delete_dead`] removes one. The worker deletes dead jobs
+//! after a [retention](Worker::dead_retention) of 30 days.
 //!
 //! Jobs are kept by the store: with [`Store::memory`] they are lost when
 //! the process ends; a durable backend keeps them across restarts.
@@ -92,7 +103,7 @@ use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;
 use rda_model::json::{DeserializeOwned, Serialize};
 use rda_store::queue::NewJob;
-pub use rda_store::queue::{Enqueued, JobId};
+pub use rda_store::queue::{AttemptError, Enqueued, JobId};
 
 pub use self::ctx::JobCtx;
 pub use self::worker::Worker;
@@ -195,6 +206,112 @@ impl fmt::Display for Interrupted {
 }
 
 impl std::error::Error for Interrupted {}
+
+/// Why a job moved to the dead set; see [`DeadJob`].
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum DeadReason {
+    /// Every attempt failed ([`JobOptions::max_attempts`]), or the runs
+    /// that used them up never finished (the process stopped while they
+    /// ran).
+    AttemptsExhausted,
+    /// A run returned [`GiveUp`].
+    GaveUp,
+    /// The saved job could not be read: it is not in a known format, or
+    /// its payload does not parse as the job's payload type.
+    Undecodable,
+    /// A reason this version of RDA does not know, as saved by another
+    /// one.
+    Other(Box<str>),
+}
+
+impl DeadReason {
+    /// The reason as it is saved in the store.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::AttemptsExhausted => "attempts_exhausted",
+            Self::GaveUp => "gave_up",
+            Self::Undecodable => "undecodable",
+            Self::Other(reason) => reason,
+        }
+    }
+
+    /// The reason saved as `text`.
+    fn parse(text: &str) -> Self {
+        match text {
+            "attempts_exhausted" => Self::AttemptsExhausted,
+            "gave_up" => Self::GaveUp,
+            "undecodable" => Self::Undecodable,
+            other => Self::Other(other.into()),
+        }
+    }
+}
+
+impl fmt::Display for DeadReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::AttemptsExhausted => "its attempts are used up",
+            Self::GaveUp => "it gave up",
+            Self::Undecodable => "its saved form cannot be read",
+            Self::Other(reason) => reason,
+        })
+    }
+}
+
+/// A job in the dead set, from [`Jobs::dead`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DeadJob {
+    /// The job's ID; give it to [`Jobs::retry_dead`] or
+    /// [`Jobs::delete_dead`].
+    pub id: JobId,
+    /// The job's [name](JobHandler::NAME), or `None` when the saved job is
+    /// not in a known format.
+    pub name: Option<String>,
+    /// The payload as JSON, or the saved bytes as they are when
+    /// [`name`](Self::name) is `None`. Read it with
+    /// [`payload_as`](Self::payload_as).
+    pub payload: Vec<u8>,
+    /// How many attempts the job used.
+    pub attempt: u32,
+    /// Why the job is dead.
+    pub reason: DeadReason,
+    /// The newest failed attempts, oldest first, at most
+    /// [`MAX_ERRORS`](rda_store::queue::MAX_ERRORS).
+    pub errors: Vec<AttemptError>,
+    /// When the job died (store time).
+    pub died_at: Wall,
+}
+
+impl DeadJob {
+    fn from_store(dead: rda_store::queue::DeadJob) -> Self {
+        let mut saved = dead.payload;
+        let (name, payload) = match envelope::decode(&mut saved) {
+            Some((name, payload)) => (Some(name), payload.to_vec()),
+            None => (None, saved),
+        };
+        Self {
+            id: dead.id,
+            name,
+            payload,
+            attempt: dead.attempt,
+            reason: DeadReason::parse(&dead.reason),
+            errors: dead.errors,
+            died_at: dead.died_at,
+        }
+    }
+
+    /// The payload parsed as `T`, usually the job's
+    /// [`Payload`](JobHandler::Payload) type.
+    ///
+    /// # Errors
+    ///
+    /// An error when the payload does not parse as `T`.
+    pub fn payload_as<T: DeserializeOwned>(&self) -> Result<T> {
+        let mut bytes = self.payload.clone();
+        Ok(rda_model::json::from_slice(&mut bytes)?)
+    }
+}
 
 /// How long to wait before retrying a failed job.
 ///
@@ -416,6 +533,77 @@ impl Jobs {
     /// The store's error.
     pub async fn cancel(&self, id: JobId) -> Result<bool> {
         Ok(self.shared.store.queues().remove(QUEUE, id).await?)
+    }
+
+    /// Up to `limit` jobs of the dead set, oldest ID first: jobs that ran
+    /// out of attempts, gave up or could not be read. See the
+    /// [module docs](self#dead-jobs).
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # async fn demo(jobs: rda::jobs::Jobs) -> rda::Result {
+    /// for job in jobs.dead(50).await? {
+    ///     let last = job.errors.last().map_or("", |error| &*error.message);
+    ///     println!("{} ({:?}): {} after {} attempts: {last}", job.id, job.name, job.reason, job.attempt);
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub async fn dead(&self, limit: usize) -> Result<Vec<DeadJob>> {
+        let dead = self.shared.store.queues().dead(QUEUE, limit).await?;
+        Ok(dead.into_iter().map(DeadJob::from_store).collect())
+    }
+
+    /// Puts dead job `id` back on the queue to run at once, with all its
+    /// attempts available again and its last checkpoint kept.
+    ///
+    /// Gives `None` when there is no dead job `id`, and
+    /// [`Enqueued::Created`] with the job's own ID when it was put back.
+    /// When the job had a [unique](Schedule::unique) key that another job
+    /// holds now, the job stays dead and [`Enqueued::Existing`] names the
+    /// other job.
+    ///
+    /// # Errors
+    ///
+    /// The store's error, also when the dead job's record is damaged
+    /// (delete it with [`delete_dead`](Self::delete_dead)).
+    pub async fn retry_dead(&self, id: JobId) -> Result<Option<Enqueued>> {
+        let now = self.shared.store.clock().wall();
+        let retried = self
+            .shared
+            .store
+            .queues()
+            .retry_dead(QUEUE, id, now)
+            .await?;
+        if matches!(retried, Some(Enqueued::Created(_))) {
+            self.shared.wake.notify_one();
+        }
+        Ok(retried)
+    }
+
+    /// Deletes dead job `id` and returns whether it was there.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn delete_dead(&self, id: JobId) -> Result<bool> {
+        Ok(self.shared.store.queues().delete_dead(QUEUE, id).await?)
+    }
+
+    /// Deletes the dead jobs that died more than `age` ago (and damaged
+    /// dead records) and returns how many there were. The worker does
+    /// this hourly with its [retention](Worker::dead_retention).
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn purge_dead(&self, age: Duration) -> Result<u64> {
+        let before = self.shared.store.clock().wall().saturating_sub(age);
+        Ok(self.shared.store.queues().purge_dead(QUEUE, before).await?)
     }
 
     /// A worker that runs these jobs; see [`Worker`].
