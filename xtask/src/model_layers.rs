@@ -65,6 +65,7 @@ pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
     ("webhook", Layer::Domain),
     ("audit_log", Layer::Glue),
     ("command_lock", Layer::Glue),
+    ("sku_lock", Layer::Glue),
     // Gateway events use every area, glue included (audit log entries,
     // invites, ...).
     ("gateway", Layer::Events),

@@ -34,6 +34,36 @@ translation key (see translating framework texts in the commands
 chapter). The builder API
 has the same gate: `CommandBuilder::requires_sku(sku)`.
 
+### Naming SKUs with a lock file
+
+Bare IDs are easy to mix up. Pin the app's SKUs by name in a
+`skus.lock` file next to `Cargo.toml`, one per line:
+
+```text
+PRO = 1200000000000000000 subscription
+COINS_100 = 1200000000000000001 consumable
+```
+
+Write it from Discord's list once (and after adding SKUs) with
+`rda_model::sku_lock::render(&app.fetch_skus(&http).await?)`, and keep it
+in the repository. `include_skus!` turns it into constants at compile
+time; a missing or malformed file is a compile error:
+
+```rust
+rda::include_skus!("skus.lock");
+
+#[command(requires_sku = skus::PRO)]
+async fn export(ctx: Ctx) -> Result { /* .. */ Ok(()) }
+```
+
+Whether the SKUs still exist cannot be known while compiling. Check it
+at start-up, so a SKU deleted or changed in the Developer Portal stops
+the bot with a clear message instead of failing for customers:
+
+```rust
+rda::monetization::verify_skus(&http, application_id, skus::LOCK).await?;
+```
+
 ## The premium button
 
 To offer a SKU anywhere else, add a premium button to a reply:
@@ -93,7 +123,8 @@ handler the application ID comes from `client.capabilities()`.
 `app.fetch_skus(&ctx)` lists the app's SKUs with their kind
 (`SkuKind::Durable`, `Consumable`, `Subscription`, `SubscriptionGroup`).
 Every subscription shows up twice: use the `Subscription` SKU, not the
-`SubscriptionGroup` Discord creates next to it.
+`SubscriptionGroup` Discord creates next to it (lock files leave the
+group out).
 
 ## Consumable items
 

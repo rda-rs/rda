@@ -179,6 +179,11 @@ All crates in the workspace share one version and one changelog.
   hourly; processes sharing a store take turns. Webhook and reconciled
   changes also update the cache. New metric name
   `rda_entitlement_reconciled_total`.
+- SKU lock files: `rda_model::sku_lock` (`render` from Discord's SKU
+  list, `parse`, `check`, `constant_name`), `rda::include_skus!` (a
+  `SkuId` constant per locked SKU at compile time, compile errors for a
+  missing or malformed file) and `rda::monetization::verify_skus`, which
+  checks the lock against Discord's SKUs at start-up.
 - `rda_model::monetization::{Sku, SkuKind, SkuFlags}` and
   `Http::list_skus`, the application's SKUs (an endpoint missing from
   Discord's OpenAPI description).

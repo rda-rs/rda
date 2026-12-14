@@ -51,7 +51,7 @@ use rda_base::time::Wall;
 use rda_model::id::{ApplicationId, EntitlementId, SkuId};
 use rda_model::timestamp::Timestamp;
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::ext::AsHttp;
 use crate::interaction::ctx::Ctx;
 
@@ -275,6 +275,41 @@ impl ApplicationIdExt for ApplicationId {
         let http = via.as_http().clone();
         Box::pin(async move { Ok(http.delete_test_entitlement(self, entitlement).await?) })
     }
+}
+
+/// Checks a SKU lock file (such as `skus::LOCK` from
+/// [`include_skus!`](crate::include_skus)) against the SKUs Discord lists
+/// for `application` now. Call it at start-up, so a SKU deleted or
+/// changed in the Developer Portal stops the bot with a clear message
+/// instead of failing for customers. SKUs Discord lists that the lock does
+/// not name are fine.
+///
+/// # Errors
+///
+/// A lock file that does not parse, Discord's error when listing, or an
+/// error naming every locked SKU that no longer exists or changed kind.
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run(http: rda::prelude::Http, app: rda::model::id::ApplicationId) -> rda::Result {
+/// let lock = "PRO = 1200000000000000001 subscription\n"; // usually skus::LOCK
+/// rda::monetization::verify_skus(&http, app, lock).await?;
+/// # Ok(()) }
+/// ```
+pub async fn verify_skus(via: &impl AsHttp, application: ApplicationId, lock: &str) -> Result {
+    let lock =
+        rda_model::sku_lock::parse(lock).map_err(|error| Error::internal(error.to_string()))?;
+    let current = via.as_http().list_skus(application).await?;
+    let problems = rda_model::sku_lock::check(&lock, &current);
+    if problems.is_empty() {
+        return Ok(());
+    }
+    Err(Error::internal(format!(
+        "skus.lock does not match the application's SKUs: {}; update the file from Discord's SKU \
+         list",
+        problems.join("; ")
+    )))
 }
 
 impl Ctx {
