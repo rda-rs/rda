@@ -129,6 +129,34 @@ pub const MODAL_TITLE: usize = 45;
 ///
 /// Source: OpenAPI `MessageCreateRequest.nonce` `maxLength`.
 pub const NONCE: usize = 25;
+/// Characters in a role connection metadata description or one of its translations (at least 1).
+///
+/// Source: OpenAPI `ApplicationRoleConnectionsMetadataItemRequest.description` `maxLength`.
+pub const ROLE_CONNECTION_METADATA_DESCRIPTION: usize = 200;
+/// Characters in a role connection metadata key (at least 1; only `a-z`, `0-9` and `_`).
+///
+/// Source: OpenAPI `ApplicationRoleConnectionsMetadataItemRequest.key` `maxLength`.
+pub const ROLE_CONNECTION_METADATA_KEY: usize = 50;
+/// Characters in a role connection metadata name or one of its translations (at least 1).
+///
+/// Source: OpenAPI `ApplicationRoleConnectionsMetadataItemRequest.name` `maxLength`.
+pub const ROLE_CONNECTION_METADATA_NAME: usize = 100;
+/// Role connection metadata records of one application.
+///
+/// Source: discord-api-docs resources/application-role-connection-metadata.mdx (Update Application Role Connection Metadata Records); the spec's maxItems agrees.
+pub const ROLE_CONNECTION_METADATA_RECORDS: usize = 5;
+/// Characters in one metadata value of a user's role connection (at least 1).
+///
+/// Source: discord-api-docs resources/user.mdx (Application Role Connection Structure: metadata values, max 100 characters); the spec agrees.
+pub const ROLE_CONNECTION_METADATA_VALUE: usize = 100;
+/// Characters in the platform name of a user's role connection.
+///
+/// Source: OpenAPI `UpdateApplicationUserRoleConnectionRequest.platform_name` `maxLength`.
+pub const ROLE_CONNECTION_PLATFORM_NAME: usize = 50;
+/// Characters in the platform username of a user's role connection.
+///
+/// Source: OpenAPI `UpdateApplicationUserRoleConnectionRequest.platform_username` `maxLength`.
+pub const ROLE_CONNECTION_PLATFORM_USERNAME: usize = 100;
 /// Text displays in one section.
 ///
 /// Source: OpenAPI `SectionComponentForMessageRequest.components` `maxItems`.

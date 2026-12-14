@@ -5,8 +5,11 @@
 //!
 //! - [`client`]: [`Http`](client::Http), the bot's REST client.
 //! - [`error`](mod@error): the [`HttpError`](error::HttpError) type.
-//! - [`oauth`]: [`AuthorizationUrl`](oauth::AuthorizationUrl), the builder for
-//!   OAuth2 authorization URLs such as bot invite links.
+//! - [`oauth`]: OAuth2: [`AuthorizationUrl`](oauth::AuthorizationUrl) for
+//!   bot invite links and the authorization code grant, PKCE, redirect
+//!   checks, the token endpoints ([`OAuth`](oauth::OAuth)), requests made
+//!   with a user's access token ([`OAuthHttp`](oauth::OAuthHttp)) and linked
+//!   roles.
 //! - [`paginate`]: lazy pagers over lists Discord returns a page at a time,
 //!   such as [`AnswerVoters`](paginate::AnswerVoters) for poll voters.
 //! - [`route`]: [`Route`](route::Route), the method, template, major parameter

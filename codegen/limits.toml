@@ -201,3 +201,35 @@ doc = "Global user or message context menu commands of one application, per type
 [WEBHOOK_USERNAME]
 spec = "IncomingWebhookRequestPartial.username.maxLength"
 doc = "Characters in a webhook message's username override."
+
+# --- Linked roles -------------------------------------------------------------
+
+[ROLE_CONNECTION_METADATA_RECORDS]
+value = 5
+source = "discord-api-docs resources/application-role-connection-metadata.mdx (Update Application Role Connection Metadata Records); the spec's maxItems agrees"
+doc = "Role connection metadata records of one application."
+
+[ROLE_CONNECTION_METADATA_KEY]
+spec = "ApplicationRoleConnectionsMetadataItemRequest.key.maxLength"
+doc = "Characters in a role connection metadata key (at least 1; only `a-z`, `0-9` and `_`)."
+
+[ROLE_CONNECTION_METADATA_NAME]
+spec = "ApplicationRoleConnectionsMetadataItemRequest.name.maxLength"
+doc = "Characters in a role connection metadata name or one of its translations (at least 1)."
+
+[ROLE_CONNECTION_METADATA_DESCRIPTION]
+spec = "ApplicationRoleConnectionsMetadataItemRequest.description.maxLength"
+doc = "Characters in a role connection metadata description or one of its translations (at least 1)."
+
+[ROLE_CONNECTION_PLATFORM_NAME]
+spec = "UpdateApplicationUserRoleConnectionRequest.platform_name.maxLength"
+doc = "Characters in the platform name of a user's role connection."
+
+[ROLE_CONNECTION_PLATFORM_USERNAME]
+spec = "UpdateApplicationUserRoleConnectionRequest.platform_username.maxLength"
+doc = "Characters in the platform username of a user's role connection."
+
+[ROLE_CONNECTION_METADATA_VALUE]
+value = 100
+source = "discord-api-docs resources/user.mdx (Application Role Connection Structure: metadata values, max 100 characters); the spec agrees"
+doc = "Characters in one metadata value of a user's role connection (at least 1)."

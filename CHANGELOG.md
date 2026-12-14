@@ -80,6 +80,38 @@ All crates in the workspace share one version and one changelog.
   matching prefix wins, empty prefixes are ignored) and `strip_mention`
   (`<@id>`/`<@!id>` of the bot at the start of the message, followed by
   whitespace), returning a `Trigger` that splits off the command name.
+- `rda_http::oauth::OAuthHttp`: requests with a user's access token:
+  `get_my_user`, `list_my_guilds`, `list_my_connections`,
+  `get_my_oauth2_authorization` and the user's application role connection
+  (get, update, delete). A missing scope fails locally with
+  `HttpError::MissingScope`; a rejected token stops that client with
+  `HttpError::Reauthorize` and leaves the bot token alone. Each token is
+  rate limited on its own (`Major::Bearer`, `RouteKind::OAuth`) and does
+  not count against the bot's global limit.
+
+- Linked roles: `Http::update_application_role_connections_metadata`
+  registers `RoleConnectionMetadata` records, and `RoleConnection` builds a
+  user's values (`integer`, `boolean`, `datetime`); both are checked
+  against Discord's limits (new `rda_model::limits::ROLE_CONNECTION_*`)
+  before sending.
+
+- `rda_http::oauth::OAuth`: the OAuth2 token endpoints: `exchange(&code)`
+  (with `code_verifier`), `refresh`, `client_credentials`,
+  `revoke_access_token` and `revoke_refresh_token`, for confidential
+  clients (`client_secret`, sent with HTTP Basic authentication) and public
+  clients (client ID plus PKCE). Each returns a `TokenGrant` with the
+  `AccessToken` and `RefreshToken` secrets, the granted `ScopeSet` and the
+  expiry; `TokenError` reads the OAuth2 error of a failed request.
+  `rda_model::oauth::TokenResponse` models the endpoint's response.
+
+- `rda_http::oauth::Redirect`: reads the query string Discord redirects to;
+  `verify(state)` checks the `state` (in constant time), the RFC 9207
+  issuer and Discord's error before returning the `AuthorizationCode`.
+
+- `rda_http::oauth::CodeVerifier`: PKCE code verifiers made from random
+  bytes the caller supplies (no built-in RNG), with their S256
+  `challenge()`, and `AuthorizationUrl::pkce(&verifier)`.
+  `state_from_random_bytes` makes a 128-bit `state`.
 
 - `#[rda::test]`: an async test on a single-threaded runtime with a
   paused clock (feature `test-util`, enabled by `rda-test`; a clear

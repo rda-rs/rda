@@ -128,6 +128,22 @@ impl Priority {
     }
 }
 
+/// Headers one request sends besides the client's own.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ExtraHeaders {
+    /// `X-Audit-Log-Reason`, already encoded.
+    pub(crate) reason: Option<HeaderValue>,
+    /// An `Authorization` value that replaces the bot token, such as a
+    /// user's bearer token. Marked sensitive.
+    pub(crate) authorization: Option<HeaderValue>,
+}
+
+impl ExtraHeaders {
+    fn is_empty(&self) -> bool {
+        self.reason.is_none() && self.authorization.is_none()
+    }
+}
+
 impl Body {
     /// A JSON body.
     pub fn json(bytes: impl Into<Bytes>) -> Self {
@@ -522,8 +538,15 @@ impl Http {
         body: Option<Body>,
         max_wait: Duration,
     ) -> Result<RawResponse, HttpError> {
-        self.execute(route, "", body, None, Priority::of(route), max_wait)
-            .await
+        self.execute(
+            route,
+            "",
+            body,
+            ExtraHeaders::default(),
+            Priority::of(route),
+            max_wait,
+        )
+        .await
     }
 
     /// [`request`](Self::request) with a query string (`?a=1&b=2`, already
@@ -535,7 +558,7 @@ impl Http {
         route: &Route,
         query: &str,
         body: Option<Body>,
-        reason: Option<HeaderValue>,
+        headers: ExtraHeaders,
         priority: Priority,
         max_wait: Duration,
     ) -> Result<RawResponse, HttpError> {
@@ -544,10 +567,10 @@ impl Http {
         if !self.0.coalesce_gets
             || route.method() != Method::Get
             || body.is_some()
-            || reason.is_some()
+            || !headers.is_empty()
         {
             return self
-                .send(route, query, body, reason, priority, max_wait)
+                .send(route, query, body, headers, priority, max_wait)
                 .await;
         }
         let key = FlightKey {
@@ -568,16 +591,30 @@ impl Http {
             );
             let query = query.to_owned();
             Box::pin(async move {
-                http.send(&route, &query, None, None, priority, max_wait)
-                    .await
+                http.send(
+                    &route,
+                    &query,
+                    None,
+                    ExtraHeaders::default(),
+                    priority,
+                    max_wait,
+                )
+                .await
             })
         });
         match waiter.await {
             Some(outcome) => outcome,
             // The shared request panicked in another caller; send our own.
             None => {
-                self.send(route, query, None, None, priority, max_wait)
-                    .await
+                self.send(
+                    route,
+                    query,
+                    None,
+                    ExtraHeaders::default(),
+                    priority,
+                    max_wait,
+                )
+                .await
             }
         }
     }
@@ -589,7 +626,7 @@ impl Http {
         route: &Route,
         query: &str,
         body: Option<Body>,
-        reason: Option<HeaderValue>,
+        headers: ExtraHeaders,
         priority: Priority,
         max_wait: Duration,
     ) -> Result<RawResponse, HttpError> {
@@ -600,7 +637,7 @@ impl Http {
             method = %route.method(),
             route = route.template(),
         );
-        self.send_once(route, query, body, reason, priority, max_wait)
+        self.send_once(route, query, body, headers, priority, max_wait)
             .instrument(span)
             .await
     }
@@ -610,7 +647,7 @@ impl Http {
         route: &Route,
         query: &str,
         body: Option<Body>,
-        reason: Option<HeaderValue>,
+        headers: ExtraHeaders,
         priority: Priority,
         max_wait: Duration,
     ) -> Result<RawResponse, HttpError> {
@@ -630,7 +667,7 @@ impl Http {
                     },
                     _ => HttpError::RateLimiterUnavailable,
                 })?;
-            let request = inner.build(route, query, body.as_ref(), reason.as_ref())?;
+            let request = inner.build(route, query, body.as_ref(), &headers)?;
             let response = match inner.transport.send(request).await {
                 Ok(response) => response,
                 Err(source) => {
@@ -843,7 +880,7 @@ impl Inner {
             .acquire(route, Priority::Interaction, VERIFY_HOLD)
             .await
             .ok()?;
-        let request = self.build(route, "", None, None).ok()?;
+        let request = self.build(route, "", None, &ExtraHeaders::default()).ok()?;
         let response = self.transport.send(request).await.ok()?;
         let lookup = |name: &str| {
             response
@@ -864,19 +901,24 @@ impl Inner {
         route: &Route,
         query: &str,
         body: Option<&Body>,
-        reason: Option<&HeaderValue>,
+        headers: &ExtraHeaders,
     ) -> Result<http::Request<Bytes>, HttpError> {
         let url = format!("{}{}{query}", self.base_url, route.path());
         let mut request = http::Request::builder()
             .method(route.method().as_str())
             .uri(url)
             .header(USER_AGENT, self.user_agent.clone());
-        if route.kind() == RouteKind::Standard
+        // Credentials sent with the request (a bearer token, client
+        // credentials) replace the bot token; otherwise only bot routes
+        // carry the bot's authorization.
+        if let Some(authorization) = &headers.authorization {
+            request = request.header(AUTHORIZATION, authorization.clone());
+        } else if route.kind() == RouteKind::Standard
             && let Some(authorization) = &self.authorization
         {
             request = request.header(AUTHORIZATION, authorization.clone());
         }
-        if let Some(reason) = reason {
+        if let Some(reason) = &headers.reason {
             request = request.header(AUDIT_LOG_REASON, reason.clone());
         }
         let bytes = match body {

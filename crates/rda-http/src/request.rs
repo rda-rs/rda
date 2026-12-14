@@ -8,7 +8,7 @@ use std::time::Duration;
 use http::HeaderValue;
 use rda_base::rt::{BoxFuture, MaybeSend};
 
-use crate::client::{Body, Http, Priority, RawResponse, Response};
+use crate::client::{Body, ExtraHeaders, Http, Priority, RawResponse, Response};
 use crate::error::HttpError;
 use crate::route::Route;
 
@@ -95,7 +95,7 @@ pub struct Request<'a, T> {
     route: Route,
     query: String,
     body: Option<Body>,
-    reason: Option<HeaderValue>,
+    headers: ExtraHeaders,
     invalid: Option<String>,
     priority: Option<Priority>,
     max_wait: Option<Duration>,
@@ -111,7 +111,7 @@ impl<'a, T> Request<'a, T> {
             route,
             query: String::new(),
             body: None,
-            reason: None,
+            headers: ExtraHeaders::default(),
             invalid: None,
             priority: None,
             max_wait: None,
@@ -142,14 +142,14 @@ impl<'a, T> Request<'a, T> {
             return self;
         }
         if reason.is_empty() {
-            self.reason = None;
+            self.headers.reason = None;
             return self;
         }
         let mut encoded = String::with_capacity(reason.len());
         encode(&mut encoded, reason);
         // Percent-encoding leaves only visible ASCII, which is always a
         // valid header value.
-        self.reason = HeaderValue::from_str(&encoded).ok();
+        self.headers.reason = HeaderValue::from_str(&encoded).ok();
         self
     }
 
@@ -161,6 +161,23 @@ impl<'a, T> Request<'a, T> {
         encode(&mut self.query, name);
         self.query.push('=');
         encode(&mut self.query, &value.to_string());
+        self
+    }
+
+    /// Sends `authorization` as the `Authorization` header instead of the
+    /// bot token, for requests made with OAuth2 credentials. The value is
+    /// marked sensitive so that it never appears in debug output.
+    pub(crate) fn authorization(mut self, mut authorization: HeaderValue) -> Self {
+        authorization.set_sensitive(true);
+        self.headers.authorization = Some(authorization);
+        self
+    }
+
+    /// Makes the request fail with [`HttpError::InvalidBody`] carrying
+    /// `message` when awaited, without sending it. An earlier failure is
+    /// kept.
+    pub(crate) fn fail(mut self, message: impl Into<String>) -> Self {
+        self.invalid.get_or_insert_with(|| message.into());
         self
     }
 
@@ -287,7 +304,7 @@ impl<'a, T> Request<'a, T> {
             route: self.route,
             query: self.query,
             body: self.body,
-            reason: self.reason,
+            headers: self.headers,
             invalid: self.invalid,
             priority: self.priority,
             max_wait: self.max_wait,
@@ -316,7 +333,7 @@ impl<'a, T: FromResponse + MaybeSend + 'a> IntoFuture for Request<'a, T> {
                     &self.route,
                     &self.query,
                     self.body,
-                    self.reason,
+                    self.headers,
                     priority,
                     max_wait,
                 )
