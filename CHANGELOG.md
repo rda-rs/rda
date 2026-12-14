@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_model::interaction::ResolvedData`: the resolved objects of an
+  incoming interaction (users, members, roles, channels, messages,
+  attachments), read entry by entry. An entry RDA cannot read is kept as
+  `Parsed::Unparsed` with the JSON Discord sent instead of failing the
+  whole payload. `ResolvedMember` and `ResolvedChannel` describe the
+  partial member and channel shapes Discord sends there.
 - `App::toggleable(Toggle)` and `PluginToggles`: switch a plugin's
   commands and component clicks off (or on) per guild at run time, kept
   in the bot's store. New translatable text `rda-plugin-disabled`.
