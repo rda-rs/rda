@@ -60,10 +60,12 @@ use crate::middleware::{Chain, OutgoingKind, point};
 
 mod audit_log;
 mod members;
+mod overwrites;
 mod positions;
 
 pub use audit_log::AuditLog;
 pub use members::{Prune, PruneDryRun, SearchMembers};
+pub use overwrites::EditOverwrite;
 pub use positions::{SetChannelPosition, SetRolePosition};
 
 /// A least-privilege bot invite: [`Permissions::from_commands`] collects
@@ -501,6 +503,48 @@ pub trait ChannelIdExt {
         via: &impl AsHttp,
         placement: crate::helpers::positions::Placement<rda_model::id::marker::ChannelMarker>,
     ) -> SetChannelPosition;
+
+    /// Edits `target`'s permission overwrite in the channel, keeping what
+    /// the edit does not mention: `edit` gets an empty
+    /// [`OverwriteEdit`](crate::helpers::overwrites::OverwriteEdit) and
+    /// returns it with the permissions to allow, deny and reset to
+    /// inherited. Needs the Manage Roles permission, and the bot can only
+    /// allow or deny permissions it has itself. Set an audit log reason on
+    /// the returned [`EditOverwrite`], then await it.
+    ///
+    /// The current overwrite is read over REST (the channel), or from the
+    /// cache with [`EditOverwrite::cached`]. Discord replaces the whole
+    /// overwrite, so an edit made by someone else between the read and
+    /// the write is lost; only edits to the same target race. When the
+    /// merged overwrite allows and denies nothing it is removed, and when
+    /// it does not change nothing is sent.
+    ///
+    /// Low-level equivalent: [`Http::set_channel_permission_overwrite`]
+    /// and [`Http::delete_channel_permission_overwrite`].
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, channel: rda::model::id::ChannelId, muted: rda::model::id::RoleId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// channel
+    ///     .edit_overwrite(&ctx, muted, |p| {
+    ///         p.deny(Permissions::SEND_MESSAGES | Permissions::ADD_REACTIONS)
+    ///             .inherit(Permissions::ATTACH_FILES)
+    ///     })
+    ///     .reason("Muted role")
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    fn edit_overwrite(
+        self,
+        via: &impl AsHttp,
+        target: impl Into<crate::helpers::overwrites::OverwriteTarget>,
+        edit: impl FnOnce(
+            crate::helpers::overwrites::OverwriteEdit,
+        ) -> crate::helpers::overwrites::OverwriteEdit,
+    ) -> EditOverwrite;
 }
 
 // discord: developers/resources/message.mdx, "Bulk Delete Messages": 2 to
@@ -569,6 +613,24 @@ impl ChannelIdExt for ChannelId {
         placement: crate::helpers::positions::Placement<rda_model::id::marker::ChannelMarker>,
     ) -> SetChannelPosition {
         SetChannelPosition::new(via.as_http().clone(), self, placement)
+    }
+
+    fn edit_overwrite(
+        self,
+        via: &impl AsHttp,
+        target: impl Into<crate::helpers::overwrites::OverwriteTarget>,
+        edit: impl FnOnce(
+            crate::helpers::overwrites::OverwriteEdit,
+        ) -> crate::helpers::overwrites::OverwriteEdit,
+    ) -> EditOverwrite {
+        let edit = edit(crate::helpers::overwrites::OverwriteEdit::new());
+        EditOverwrite::new(
+            via.as_http().clone(),
+            Gate::of(via),
+            self,
+            target.into(),
+            edit,
+        )
     }
 }
 

@@ -1,8 +1,10 @@
 //! Helpers on top of the lower-level crates: planning
-//! [role and channel moves](positions) and, with the `cache` feature,
+//! [role and channel moves](positions), merging
+//! [permission overwrite edits](overwrites) and, with the `cache` feature,
 //! refreshing a cached guild over REST and the
 //! [permission preflight](preflight).
 
+pub mod overwrites;
 pub mod positions;
 #[cfg(feature = "cache")]
 pub mod preflight;

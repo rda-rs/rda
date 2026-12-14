@@ -23,6 +23,12 @@ All crates in the workspace share one version and one changelog.
   planners are `rda::helpers::positions::{plan_role_move,
   plan_channel_move}`.
 
+- `ChannelIdExt::edit_overwrite(&via, target, |p| p.allow(..).deny(..)
+  .inherit(..))` merges an edit into a role's or member's permission
+  overwrite instead of replacing it, removes the overwrite when it ends
+  up empty and sends nothing when it does not change. The merge itself
+  is `rda::helpers::overwrites::OverwriteEdit`.
+
 - Duration helpers `days(n)` and `ms(n)` (next to `millis`, `secs`,
   `mins`, `hours`), also in the prelude.
 
