@@ -178,10 +178,51 @@ pub use rda_base::metrics;
 /// group one count covers all its subcommands), `concurrency =
 /// per_guild(1)` (how many uses run at once; `.queue()` makes extra uses
 /// wait instead of being rejected; see
-/// [`Concurrency`](crate::interaction::concurrency::Concurrency)), `crate =
-/// path`. The same keys work on `#[group]`, where
-/// checks run before every subcommand's own and `defer`/`ephemeral` are
-/// inherited by subcommands that do not set them.
+/// [`Concurrency`](crate::interaction::concurrency::Concurrency)),
+/// `on_error = path` (an `async fn(ErrorCtx) -> rda::Result` that gets the
+/// command's errors before its groups', its plugin's and the global error
+/// handler; return
+/// [`ctx.propagate()`](crate::interaction::router::ErrorCtx::propagate) to
+/// hand an error on), `middleware = path` (repeatable: an `async fn(Ctx,
+/// Next<point::Command>) -> rda::Result` that runs around the command's
+/// uses only, inside the global, plugin and group middleware; see
+/// [`scope`](crate::interaction::scope) for the order), `crate = path`.
+/// The same keys work on `#[group]`, where checks run before every
+/// subcommand's own, `defer`/`ephemeral` are inherited by subcommands that
+/// do not set them, `on_error` gets every subcommand's errors after the
+/// subcommand's own error handler, and `middleware` runs around every
+/// subcommand.
+///
+/// ```
+/// use rda::interaction::ctx::Ctx;
+/// use rda::interaction::router::ErrorCtx;
+/// use rda::middleware::{Next, point};
+///
+/// async fn explain(ctx: ErrorCtx) -> rda::Result {
+///     if ctx.error().is_user() {
+///         return ctx.propagate();
+///     }
+///     ctx.responder()
+///         .reply(rda::builders::Reply::new().content("The archive is offline."))
+///         .await?;
+///     Ok(())
+/// }
+///
+/// async fn audit(ctx: Ctx, next: Next<point::Command>) -> rda::Result {
+///     let user = ctx.user_id();
+///     let result = next.run(ctx).await;
+///     let _ = user; // record the use here
+///     result
+/// }
+///
+/// /// Searches the archive
+/// #[rda::command(on_error = explain, middleware = audit)]
+/// async fn search(ctx: Ctx, query: String) -> rda::Result {
+///     ctx.reply(format!("Nothing found for {query}.")).await?;
+///     Ok(())
+/// }
+/// # let _ = search;
+/// ```
 ///
 /// The command becomes a unit struct of the function's name, so in the
 /// same module no variable or parameter can share that name: Rust reads
@@ -415,6 +456,8 @@ pub mod __private {
     };
     pub use crate::interaction::ctx::{Ctx, Entry, Extract};
     pub use crate::interaction::modal::{Modal, optional_text, required_text};
+    pub use crate::interaction::scope::Scope;
+    pub use crate::middleware::command as command_middleware;
     pub use crate::{Error, Result};
     pub use rda_http::builders::modal::{Label, Modal as ModalForm, TextInput};
 }

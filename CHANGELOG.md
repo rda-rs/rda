@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `#[command]` and `#[group]` take `on_error = path` (an
+  `async fn(ErrorCtx) -> Result` for the command's or every subcommand's
+  errors) and `middleware = path` (repeatable; an
+  `async fn(Ctx, Next<point::Command>) -> Result` around its uses only).
+
 - `CommandBuilder::on_error`, `CommandBuilder::middleware`,
   `GroupBuilder::on_error` and `GroupBuilder::middleware`: an error
   handler and command middleware for one built command or group.

@@ -31,11 +31,17 @@ pub(crate) struct TopLevel {
     user_permissions: Option<Expr>,
     /// `bot_permissions = BAN_MEMBERS`: what the bot needs.
     bot_permissions: Option<Expr>,
+    /// `on_error = path`: an `async fn(ErrorCtx) -> Result` that gets the
+    /// command's (or every subcommand's) errors first.
+    on_error: Option<syn::Path>,
+    /// `middleware = path` (repeatable): `async fn(Ctx, Next) -> Result`s
+    /// that run around the command's (or every subcommand's) uses.
+    middleware: Vec<syn::Path>,
 }
 
 /// The keys [`TopLevel::parse`] accepts, for error messages.
 pub(crate) const KEYS: &str = "guild_only, nsfw, default_permissions, user_permissions, bot_permissions, contexts, \
-     install, check, cooldown, concurrency, defer, ephemeral";
+     install, check, cooldown, concurrency, defer, ephemeral, on_error, middleware";
 
 // discord: developers/interactions/application-commands.mdx, "Interaction
 // Context Types" (GUILD 0, BOT_DM 1, PRIVATE_CHANNEL 2) and resources/
@@ -154,6 +160,15 @@ impl TopLevel {
                 self.defer = Some(mode);
             }
             "ephemeral" => self.ephemeral = true,
+            "on_error" => {
+                if self.on_error.is_some() {
+                    return Err(
+                        meta.error("`on_error` is given twice; a command has one error handler")
+                    );
+                }
+                self.on_error = Some(meta.value()?.parse()?);
+            }
+            "middleware" => self.middleware.push(meta.value()?.parse()?),
             "cooldown" => {
                 let expr: Expr = meta.value()?.parse()?;
                 if !starts_with_call(&expr) {
@@ -261,6 +276,27 @@ impl TopLevel {
             tokens.extend(quote!(.bot(#flags)));
         }
         Some(tokens)
+    }
+
+    /// A `fn scope` for the `Command` impl, built from `on_error` and
+    /// `middleware`; `None` when neither is set (the trait's default, an
+    /// empty scope, then applies).
+    pub(crate) fn scope(&self, private: &TokenStream) -> Option<TokenStream> {
+        if self.on_error.is_none() && self.middleware.is_empty() {
+            return None;
+        }
+        let on_error = self
+            .on_error
+            .as_ref()
+            .map(|handler| quote!(.on_error(#handler)));
+        let middleware = &self.middleware;
+        Some(quote! {
+            fn scope(&self) -> #private::Scope {
+                #private::Scope::new()
+                    #on_error
+                    #( .middleware(#private::command_middleware(#middleware)) )*
+            }
+        })
     }
 
     /// The builder calls that apply the keys to a `CommandSpec`.

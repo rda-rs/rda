@@ -438,6 +438,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
                 }
             }
         });
+    let scope = args.top.scope(&quote!(#krate::__private));
     let bindings: Vec<_> = options.iter().map(|option| &option.binding).collect();
     let reads = options.iter().map(|option| {
         let OptionParam {
@@ -501,6 +502,8 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             }
 
             #permissions
+
+            #scope
 
             #autocomplete
         }
@@ -678,6 +681,40 @@ mod tests {
         .to_string();
         assert!(output.contains("fn permissions"), "{output}");
         assert!(!output.contains("compile_error"), "{output}");
+    }
+
+    #[test]
+    fn on_error_and_middleware_fill_the_scope() {
+        let output = expand(
+            quote!(on_error = explain, middleware = audit, middleware = timing),
+            quote! {
+                /// Searches the archive
+                async fn search(interaction: I) -> R { Ok(()) }
+            },
+        )
+        .to_string();
+        assert!(output.contains("fn scope"), "{output}");
+        assert!(output.contains(". on_error (explain)"), "{output}");
+        assert!(output.contains("command_middleware (audit)"), "{output}");
+        assert!(output.contains("command_middleware (timing)"), "{output}");
+        let output = expand(
+            quote!(on_error = explain, on_error = report),
+            quote! {
+                /// Searches the archive
+                async fn search(interaction: I) -> R { Ok(()) }
+            },
+        )
+        .to_string();
+        assert!(output.contains("`on_error` is given twice"), "{output}");
+        let plain = expand(
+            quote!(),
+            quote! {
+                /// Searches the archive
+                async fn search(interaction: I) -> R { Ok(()) }
+            },
+        )
+        .to_string();
+        assert!(!plain.contains("fn scope"), "{plain}");
     }
 
     #[test]

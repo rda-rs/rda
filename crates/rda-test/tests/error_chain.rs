@@ -390,3 +390,69 @@ async fn group_middleware_do_not_run_for_other_commands() {
     bot.subcommand("tag", &["add"]).send().await;
     assert_eq!(entries(&log), ["group before", "group after"]);
 }
+
+/// Prefixes the error with `prefix` and hands it on.
+fn prefixed(ctx: ErrorCtx, prefix: &str) -> Result {
+    let error = ctx.into_error();
+    Err(Error::user(format!(
+        "{prefix}: {}",
+        error.user_message().unwrap_or("?")
+    )))
+}
+
+async fn note_command(ctx: ErrorCtx) -> Result {
+    prefixed(ctx, "command")
+}
+
+async fn note_group(ctx: ErrorCtx) -> Result {
+    prefixed(ctx, "group")
+}
+
+async fn members_only(ctx: Ctx, next: Next<point::Command>) -> Result {
+    if ctx.user_id().get() == 666 {
+        return Err(Error::user("Members only."));
+    }
+    next.run(ctx).await
+}
+
+/// Removes a note
+#[rda::command(name = "remove", on_error = note_command)]
+async fn note_remove(_ctx: Ctx) -> Result {
+    Err(Error::user("No such note."))
+}
+
+/// Manages notes
+#[rda::group(subcommands(note_remove), on_error = note_group, middleware = members_only)]
+pub struct note;
+
+/// Shows the time
+#[rda::command]
+async fn time(ctx: Ctx) -> Result {
+    ctx.reply("It is noon.").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn macro_error_handlers_run_from_the_command_to_the_group() {
+    let bot = TestBot::new(|router| router.register(note).register(time));
+
+    let out = bot.subcommand("note", &["remove"]).send().await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ group: command: No such note.")
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn macro_group_middleware_cover_the_group_only() {
+    let bot = TestBot::new(|router| router.register(note).register(time));
+
+    let out = bot.subcommand("note", &["remove"]).user(666).send().await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ group: command: Members only."),
+        "the group middleware refused the use; the error went through the whole chain"
+    );
+    let out = bot.slash("time").user(666).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("It is noon."));
+}
