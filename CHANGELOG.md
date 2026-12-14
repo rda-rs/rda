@@ -24,6 +24,10 @@ All crates in the workspace share one version and one changelog.
   automatically, and answers from other users, older prompts, forged IDs
   and late clicks are refused. `ClientBuilder::custom_id_signer` is now
   available with either `persistent-views` or `flows`.
+  Registering the `FlowTimeouts` job ends unanswered flows at their
+  deadline, also after a restart, and removes the prompt's components.
+- `rda_test::bot::TestBot::http` (the bot's REST client, for job workers
+  in tests) and `Invocation::channel`.
 - `rda_model::interaction::InteractionDetails` reads the top-level fields
   of an incoming interaction besides its data (`locale`, `guild_locale`,
   `app_permissions`, `context`, `authorizing_integration_owners` as

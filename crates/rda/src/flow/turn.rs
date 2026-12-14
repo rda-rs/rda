@@ -311,7 +311,7 @@ impl Turn {
     }
 
     /// Marks the next prompt `key` of `kind` as pending and returns its
-    /// number and the expiry of its custom IDs.
+    /// number and deadline.
     fn begin_prompt(&self, key: &str, kind: StepKind) -> Result<(u32, Wall)> {
         let now = self.now();
         let mut state = self.lock();
@@ -326,13 +326,14 @@ impl Turn {
             key: key.to_owned(),
             kind,
         });
-        Ok((record.turn, record.deadline.saturating_add(LATE_CLICKS)))
+        Ok((record.turn, record.deadline))
     }
 
     /// Shows the prompt `render` builds as the live step `key`, saves the
     /// record and suspends the body.
     pub(super) async fn prompt(&self, key: &str, render: impl FnOnce(&mut Ui)) -> Result<Answer> {
-        let (turn, until) = self.begin_prompt(key, StepKind::Ask)?;
+        let (turn, deadline) = self.begin_prompt(key, StepKind::Ask)?;
+        let until = deadline.saturating_add(LATE_CLICKS);
         let failure = Arc::new(Mutex::new(None));
         let failed = Arc::clone(&failure);
         // The signing needs only owned data, so the closure is 'static.
@@ -364,6 +365,7 @@ impl Turn {
             return Err(error);
         }
         self.save().await?;
+        self.schedule_timeout(turn, deadline).await;
         let reply = ui.into_reply();
         // discord: developers/interactions/receiving-and-responding.mdx,
         // "Interaction Callback Type": UPDATE_MESSAGE answers components
@@ -403,14 +405,28 @@ impl Turn {
                 self.def.name()
             )));
         }
-        let (turn, until) = self.begin_prompt(key, StepKind::Modal)?;
-        let custom_id = self.custom_id(turn, "m", until)?;
+        let (turn, deadline) = self.begin_prompt(key, StepKind::Modal)?;
+        let custom_id = self.custom_id(turn, "m", deadline.saturating_add(LATE_CLICKS))?;
         self.save().await?;
+        self.schedule_timeout(turn, deadline).await;
         self.interaction
             .responder
             .modal(M::form(ComponentId::new(custom_id)))
             .await?;
         self.suspend().await
+    }
+
+    /// Schedules the durable timeout of prompt `turn`, if the bot runs
+    /// [`FlowTimeouts`](super::FlowTimeouts).
+    async fn schedule_timeout(&self, turn: u32, deadline: Wall) {
+        let jobs = self.interaction.states.get::<crate::jobs::Jobs>().ok();
+        super::timeout::schedule(
+            jobs.as_ref().map(|jobs| jobs.0.as_ref()),
+            &self.id,
+            turn,
+            deadline,
+        )
+        .await;
     }
 
     async fn suspend<T>(&self) -> Result<T> {

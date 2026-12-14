@@ -87,8 +87,11 @@
 //! Every prompt must be answered within the flow's
 //! [`idle`](FlowBuilder::idle) time, and the whole flow ends at its
 //! [`ttl`](FlowBuilder::ttl). A late answer ends the flow: its
-//! components are removed and the user gets "This menu expired." A click
-//! on an older prompt of the same flow is acknowledged and ignored.
+//! components are removed and the user gets "This menu expired." To end
+//! flows on time even when nobody clicks, also after a restart, register
+//! the [`FlowTimeouts`] job with the bot's [`Jobs`](crate::jobs::Jobs).
+//! A click on an older prompt of the same flow is acknowledged and
+//! ignored.
 //!
 //! Components of flows carry custom IDs starting with `f:`, signed so they
 //! cannot be forged. A flow may record at most 32 steps and 64 KiB of
@@ -96,6 +99,7 @@
 
 mod record;
 mod route;
+mod timeout;
 mod turn;
 
 use std::fmt;
@@ -112,6 +116,7 @@ use rda_model::raw::RawValue;
 use rda_model::str::Str;
 
 use self::record::StepKind;
+pub use self::timeout::FlowTimeouts;
 use self::turn::Turn;
 pub(crate) use self::turn::check;
 use crate::error::{Error, Result};

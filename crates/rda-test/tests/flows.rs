@@ -7,17 +7,25 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use rda::flow::{Flow, FlowBuilder, FlowDef};
+use rda::flow::{Flow, FlowBuilder, FlowDef, FlowTimeouts};
 use rda::interaction::ctx::Ctx;
 use rda::interaction::router::Router;
+use rda::jobs::Jobs;
 use rda::store::Store;
-use rda_base::time::{JumpKind, Wall, mins};
+use rda_base::time::{Clock, JumpKind, Wall, mins};
+use rda_http::route::Method;
 use rda_rt::crypto::{CustomIdSigner, SigningKey};
 use rda_rt::test::TestClock;
 use rda_test::bot::{TestBot, TestOutcome};
+use rda_test::mock::MockResponse;
 use serde::{Deserialize, Serialize};
 
 const MESSAGE: u64 = 900;
+const EDIT: &str = "/channels/{channel_id}/messages/{message_id}";
+const EDITED: &str = r#"{"id": "900", "channel_id": "10", "author": {"id": "3", "username": "bot",
+    "discriminator": "0"}, "content": "", "timestamp": "2026-01-01T00:00:00Z", "edited_timestamp": null,
+    "tts": false, "mention_everyone": false, "mentions": [], "mention_roles": [], "attachments": [],
+    "embeds": [], "pinned": false, "type": 0}"#;
 
 #[derive(rda::Modal, Serialize, Deserialize)]
 #[modal(title = "Details")]
@@ -93,9 +101,14 @@ impl Setup {
 
     /// A bot process: a fresh router on the shared store and key.
     fn bot(&self) -> TestBot {
+        self.bot_with(|router| router)
+    }
+
+    /// A bot process whose router `more` adds to.
+    fn bot_with(&self, more: impl FnOnce(Router) -> Router) -> TestBot {
         let (signer, store, effects) = (self.signer(), self.store.clone(), self.effects.clone());
         TestBot::new(move |router: Router| {
-            router
+            more(router)
                 .state(signer)
                 .state(store)
                 .state(effects)
@@ -246,4 +259,40 @@ async fn forged_and_foreign_answers_are_refused() {
     assert!(second.modal().is_none());
     assert_eq!(second.responses().len(), 1);
     assert_eq!(second.responses()[0].callback_type(), Some(6));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_timeout_job_ends_a_flow_nobody_answers() {
+    let setup = Setup::new();
+    let jobs = Jobs::new(setup.store.clone()).register(FlowTimeouts);
+    let bot = setup.bot_with(|router| router.state(jobs.clone()));
+    bot.discord()
+        .respond_always(Method::Patch, EDIT, MockResponse::json(200, EDITED));
+    let started = bot.slash("open_ticket").send().await;
+    let clicked = bot
+        .click(&button(&started, 0), MESSAGE)
+        .channel(10)
+        .send()
+        .await;
+    let modal = modal_id(&clicked);
+
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let worker = tokio::spawn(jobs.worker().http(bot.http().clone()).run(async move {
+        let _ = stopped.await;
+    }));
+    setup.clock.sleep(Duration::from_secs(4 * 60)).await;
+    assert!(bot.discord().calls_to(Method::Patch, EDIT).is_empty());
+    setup.clock.sleep(Duration::from_secs(2 * 60)).await;
+    // The prompt's message loses its components without any click.
+    let edits = bot.discord().calls_to(Method::Patch, EDIT);
+    assert_eq!(edits.len(), 1);
+    let body: serde_json::Value = serde_json::from_slice(&edits[0].body).unwrap();
+    assert_eq!(body["components"], serde_json::json!([]));
+
+    // The modal, still open on the user's screen, is refused.
+    let late = bot.submit(&modal, &[("text", "Too late")]).send().await;
+    assert_eq!(late.reply().unwrap().content(), Some("This menu expired."));
+    assert_eq!(setup.effects.created.load(Ordering::SeqCst), 0);
+    let _ = stop.send(());
+    worker.await.unwrap();
 }

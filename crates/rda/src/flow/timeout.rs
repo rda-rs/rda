@@ -1,0 +1,121 @@
+//! Durable timeouts: a job per prompt that ends the flow when nobody
+//! answered in time, also after a restart.
+
+use rda_base::rt::BoxFuture;
+use rda_http::builders::Reply;
+use rda_http::client::Http;
+use rda_store::{Expect, StoreErrorKind};
+
+use super::record::{Record, Status};
+use super::turn::{LATE_CLICKS, record_key};
+use crate::error::{Error, Result};
+use crate::jobs::{JobCtx, JobHandler, JobOptions, Jobs};
+use crate::store::Store;
+
+/// The job that ends flows whose prompt was not answered in time.
+///
+/// Without it a flow still ends when its prompt is answered late (the
+/// answer is refused and the prompt's components are removed then), but
+/// nothing happens while nobody clicks. Register it to end every flow on
+/// time, also after a restart: each prompt then enqueues one job for its
+/// deadline, which marks the flow as timed out and removes the prompt's
+/// components with the bot token (not possible for ephemeral messages).
+///
+/// ```no_run
+/// use rda::flow::FlowTimeouts;
+/// use rda::jobs::Jobs;
+/// use rda::store::Store;
+///
+/// fn jobs(store: Store) -> Jobs {
+///     Jobs::new(store).register(FlowTimeouts)
+/// }
+/// ```
+///
+/// Give the [`Jobs`] to the client with
+/// [`ClientBuilder::jobs`](crate::client::ClientBuilder::jobs), on the
+/// same store as the flows.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FlowTimeouts;
+
+impl JobHandler for FlowTimeouts {
+    /// The instance's ID and the number of the prompt that waits.
+    type Payload = (String, u32);
+
+    const NAME: &'static str = "rda:flow-timeout";
+
+    fn options(&self) -> JobOptions {
+        // A missed timeout is still enforced at the next answer, so a few
+        // attempts are enough.
+        JobOptions::new().max_attempts(3)
+    }
+
+    fn run(&self, ctx: JobCtx, (id, turn): (String, u32)) -> BoxFuture<'static, Result> {
+        let store = ctx.jobs().store().clone();
+        let http = ctx.http().ok().cloned();
+        Box::pin(async move { expire(&store, http.as_ref(), &id, turn).await })
+    }
+}
+
+/// Enqueues the timeout of prompt `turn` of instance `id` for `at`, if the
+/// bot's [`Jobs`] run [`FlowTimeouts`]. A failure is only logged: the
+/// next answer enforces the deadline anyway.
+pub(super) async fn schedule(jobs: Option<&Jobs>, id: &str, turn: u32, at: rda_base::time::Wall) {
+    let Some(jobs) = jobs.filter(|jobs| jobs.is_registered(FlowTimeouts::NAME)) else {
+        return;
+    };
+    let enqueued = jobs
+        .enqueue_as::<FlowTimeouts>((id.to_owned(), turn))
+        .at(at)
+        .await;
+    if let Err(error) = enqueued {
+        tracing::warn!(flow = id, %error, "the flow's timeout could not be scheduled");
+    }
+}
+
+/// Ends instance `id` if it still waits for prompt `turn` past its
+/// deadline, and removes the prompt's components.
+async fn expire(store: &Store, http: Option<&Http>, id: &str, turn: u32) -> Result {
+    let key = record_key(id);
+    let Some(entry) = store.kv().get(&key).await? else {
+        return Ok(());
+    };
+    let Some(mut record) = Record::decode(&entry.value) else {
+        return Ok(());
+    };
+    if record.status != Status::Running || record.turn != turn {
+        // Answered, or ended otherwise, in the meantime.
+        return Ok(());
+    }
+    if store.clock().wall() < record.deadline {
+        return Err(Error::internal(
+            "the flow's timeout ran before its deadline",
+        ));
+    }
+    record.status = Status::TimedOut;
+    record.pending = None;
+    let saved = store
+        .kv()
+        .put(
+            &key,
+            record.encode(),
+            Some(LATE_CLICKS),
+            Expect::Version(entry.version),
+        )
+        .await;
+    match saved {
+        Ok(_) => {}
+        // An answer came in at the last moment.
+        Err(error) if error.kind() == StoreErrorKind::Conflict => return Ok(()),
+        Err(error) => return Err(error.into()),
+    }
+    if let (Some(http), Some(channel), Some(message)) = (http, record.channel, record.message) {
+        let edit = http
+            .update_message(channel, message, Reply::new().clear_components().into())
+            .await;
+        if let Err(error) = edit {
+            // An ephemeral or deleted message: nothing left to disable.
+            tracing::debug!(flow = id, %error, "the timed-out prompt could not be edited");
+        }
+    }
+    Ok(())
+}
