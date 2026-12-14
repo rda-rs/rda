@@ -71,6 +71,9 @@ pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
     ("gateway", Layer::Events),
     // The generated part of `gateway`: events, intents and keys.
     ("gateway_events", Layer::Events),
+    // `gateway::voice`, the voice backend traits (they carry voice states
+    // and `VOICE_SERVER_UPDATE`).
+    ("gateway_voice", Layer::Events),
     ("invite", Layer::Glue),
 ];
 

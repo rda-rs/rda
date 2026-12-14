@@ -8,9 +8,13 @@
 //! - [`GuildCreate`] (available or unavailable), the payload structs
 //!   (`MessageCreate`, `AvailableGuild`, ...) and the
 //!   connection information of `GET /gateway/bot` ([`GatewayBot`]).
+//! - [`voice`]: the traits that connect the main gateway to a voice backend.
 //!
 //! Most of this module is generated from Discord's OpenAPI schema and the
 //! gateway event table of RDA.
+
+#[path = "gateway_voice.rs"]
+pub mod voice;
 
 pub use crate::generated::gateway::*;
 pub use crate::generated::gateway_events::*;
