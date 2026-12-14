@@ -1839,7 +1839,7 @@ impl Client {
         let mut persisted = match self.persister() {
             Some(persister) => {
                 let started = tokio::select! {
-                    started = persister.start(total, cache_on(inner), &cancel) => started,
+                    started = persister.start(total, &cancel) => started,
                     () = &mut signal => None,
                 };
                 match started {
@@ -2077,18 +2077,6 @@ impl Client {
     }
 }
 
-/// Whether the client keeps a cache.
-#[cfg(feature = "persist")]
-fn cache_on(inner: &Inner) -> bool {
-    #[cfg(feature = "cache")]
-    return inner.cache.is_some();
-    #[cfg(not(feature = "cache"))]
-    {
-        let _ = inner;
-        false
-    }
-}
-
 impl Client {
     /// The session persister of this run, if sessions are persisted.
     #[cfg(feature = "persist")]
@@ -2110,6 +2098,8 @@ impl Client {
             owner,
             inner.token.clone(),
             inner.intents,
+            #[cfg(feature = "cache")]
+            inner.cache.clone(),
         )))
     }
 }

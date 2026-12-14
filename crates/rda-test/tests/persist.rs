@@ -234,3 +234,90 @@ async fn events_unfinished_at_shutdown_are_replayed_after_the_restart() {
     stop(running).await;
     assert!(handled.try_recv().is_err(), "nothing twice");
 }
+
+#[cfg(feature = "cache")]
+#[tokio::test]
+async fn a_resumed_client_starts_with_the_cache_it_had() {
+    use rda::event::ChannelCreate;
+    use rda_model::id::{ChannelId, GuildId};
+
+    const GUILD: u64 = 197_038_439_483_310_086;
+    const FIXTURE: &str = include_str!("../../rda-model/tests/fixtures/guild_create.json");
+    let channel = |id: u64| {
+        format!(
+            r#"{{"id":"{id}","guild_id":"{GUILD}","name":"new","type":0,"position":5,"permission_overwrites":[],"flags":0}}"#
+        )
+    };
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let store = Store::memory(clock);
+    let build = |seen: mpsc::UnboundedSender<u64>| {
+        Client::builder(Token::new("test.token").unwrap())
+            .on(move |event: ChannelCreate| {
+                let seen = seen.clone();
+                async move {
+                    if let rda_model::channel::Channel::Guild(channel) = &*event {
+                        let _ = seen.send(channel.id.get());
+                    }
+                    Ok(())
+                }
+            })
+            .store(store.clone())
+            .persist_sessions(Persistence::new())
+            .build()
+            .unwrap()
+    };
+    let (seen, mut handled) = mpsc::unbounded_channel();
+    let first = build(seen.clone());
+    let mut running = start(&first, FakeGateway::start().await.unwrap()).await;
+    running.connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, running.connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    running
+        .connection
+        .ready("session-1", running.gateway.url())
+        .await
+        .unwrap();
+    running
+        .connection
+        .dispatch("GUILD_CREATE", FIXTURE)
+        .await
+        .unwrap();
+    running
+        .connection
+        .dispatch("CHANNEL_CREATE", &channel(99))
+        .await
+        .unwrap();
+    assert_eq!(timeout(LIMIT, handled.recv()).await.unwrap(), Some(99));
+    let (gateway, _) = stop(running).await;
+
+    let second = build(seen);
+    let cache = Arc::clone(second.cache().unwrap());
+    let guild = GuildId::new(GUILD).unwrap();
+    assert!(cache.guild(guild).is_none(), "empty before the start");
+    let mut running = start(&second, gateway).await;
+    running.connection.hello(45_000).await.unwrap();
+    let resume = timeout(LIMIT, running.connection.expect_op(6))
+        .await
+        .expect("a client with a cache resumes when it has a snapshot")
+        .unwrap();
+    assert!(resume.contains(r#""seq":3"#), "{resume}");
+    let structure = cache.guild(guild).expect("restored").structure();
+    assert_eq!(structure.name(), "Discord Testers");
+    assert!(structure.channel(ChannelId::new(99).unwrap()).is_some());
+
+    // A replayed event applies on top of the restored cache.
+    running.connection.set_seq(3);
+    running
+        .connection
+        .dispatch("CHANNEL_CREATE", &channel(100))
+        .await
+        .unwrap();
+    running.connection.dispatch("RESUMED", "{}").await.unwrap();
+    assert_eq!(timeout(LIMIT, handled.recv()).await.unwrap(), Some(100));
+    let structure = cache.guild(guild).unwrap().structure();
+    assert!(structure.channel(ChannelId::new(100).unwrap()).is_some());
+    stop(running).await;
+    assert!(handled.try_recv().is_err(), "nothing twice");
+}

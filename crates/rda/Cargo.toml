@@ -38,7 +38,7 @@ persistent-views = ["gateway", "rda-rt/crypto"]
 config-file = ["gateway", "dep:toml"]
 # Zero-downtime deploys: save the gateway sessions on shutdown and resume
 # them at the next start (`rda::persist`).
-persist = ["gateway"]
+persist = ["gateway", "rda-cache?/snapshot"]
 test-util = ["rda-rt/test-util", "tokio/rt", "tokio/time", "tokio/test-util"]
 
 [dependencies]
