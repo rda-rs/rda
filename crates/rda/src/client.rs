@@ -323,8 +323,30 @@ impl ClientBuilder {
 
     /// Sets what the in-memory cache keeps. The cache is on by default
     /// with [`CachePolicy::default`](rda_cache::CachePolicy::default); it
-    /// is filled from gateway events, so the matching intents must be on
-    /// (`GUILDS` for guilds and channels, `GUILD_MEMBERS` for members).
+    /// is filled from gateway events, so the client adds the intents the
+    /// policy's [`required_intents`](rda_cache::CachePolicy::required_intents)
+    /// names. Privileged ones (`GUILD_MEMBERS` for members besides the bot,
+    /// `GUILD_PRESENCES` for presences) are not added: ask for them with
+    /// [`intents`](Self::intents); `build` logs a warning for each one the
+    /// policy needs that is missing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::cache::{CachePolicy, CacheResource};
+    /// use rda::prelude::*;
+    ///
+    /// let policy = CachePolicy::default()
+    ///     .resource(CacheResource::Bans, true)
+    ///     .resource(CacheResource::Presences, true);
+    /// let client = Client::builder(Token::new("token").unwrap())
+    ///     .cache(policy)
+    ///     .build()
+    ///     .expect("a valid setup");
+    /// assert!(client.intents().contains(Intents::GUILD_MODERATION));
+    /// // Privileged: only a warning until it is asked for.
+    /// assert!(!client.intents().contains(Intents::GUILD_PRESENCES));
+    /// ```
     #[cfg(feature = "cache")]
     pub fn cache(mut self, policy: rda_cache::CachePolicy) -> Self {
         self.cache = Some(policy);
@@ -819,6 +841,13 @@ impl ClientBuilder {
             None => self.dev_guild.or_else(dev_guild_from_env),
         };
         #[cfg(feature = "cache")]
+        let cache_intents = cache_intents(
+            self.cache.as_ref(),
+            self.intents | self.listened | self.events.intents(),
+        );
+        #[cfg(not(feature = "cache"))]
+        let cache_intents = Intents::empty();
+        #[cfg(feature = "cache")]
         let cache = self
             .cache
             .map(|policy| Arc::new(rda_cache::Cache::with_policy(policy)));
@@ -861,7 +890,7 @@ impl ClientBuilder {
                     router.middleware_chain(),
                 )),
                 router: Arc::new(router),
-                intents: self.intents | self.listened | self.events.intents(),
+                intents: self.intents | self.listened | self.events.intents() | cache_intents,
                 dev_guild,
                 shard_total: shards.map(crate::config::ShardRange::total),
                 config,
@@ -886,6 +915,27 @@ impl ClientBuilder {
             }),
         })
     }
+}
+
+/// The intents the cache `policy` needs that the client adds: all but the
+/// privileged ones, which must be asked for explicitly. Warns about each
+/// privileged one the policy needs that `requested` lacks.
+#[cfg(feature = "cache")]
+fn cache_intents(policy: Option<&rda_cache::CachePolicy>, requested: Intents) -> Intents {
+    let Some(policy) = policy else {
+        return Intents::empty();
+    };
+    let required = policy.required_intents();
+    let missing = required & Intents::PRIVILEGED & !requested;
+    if !missing.is_empty() {
+        tracing::warn!(
+            intents = ?missing,
+            "the cache policy keeps data that needs privileged intents the client does not ask \
+             for, so that data stays empty; add them with `intents(..)` (and enable them in the \
+             Developer Portal) or turn the resources off in the cache policy"
+        );
+    }
+    required - Intents::PRIVILEGED
 }
 
 /// Routes messages to the prefix commands of `router`, if it has any: a

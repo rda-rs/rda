@@ -158,3 +158,52 @@ fn every_sweeper_maps_back_to_its_resource() {
         assert_eq!(sweeper.resource().sweeper(), Some(sweeper));
     }
 }
+
+#[test]
+fn required_intents_follow_the_enabled_resources() {
+    use rda_model::gateway::Intents;
+
+    // Resources on by default add nothing beyond GUILDS.
+    assert_eq!(CachePolicy::default().required_intents(), Intents::GUILDS);
+    let policy = CachePolicy::default()
+        .resource(CacheResource::Invites, true)
+        .resource(CacheResource::AutoModerationRules, true)
+        .resource(CacheResource::SoundboardSounds, true)
+        .resource(CacheResource::Integrations, true)
+        .dm_channels(true)
+        .messages(crate::Lru(10));
+    assert_eq!(
+        policy.required_intents(),
+        Intents::GUILDS
+            | Intents::GUILD_INVITES
+            | Intents::AUTO_MODERATION_CONFIGURATION
+            | Intents::GUILD_EXPRESSIONS
+            | Intents::GUILD_INTEGRATIONS
+            | Intents::GUILD_MESSAGES
+            | Intents::DIRECT_MESSAGES
+    );
+    assert!(!policy.required_intents().intersects(Intents::PRIVILEGED));
+
+    // Members in voice come with voice states; others need GUILD_MEMBERS.
+    let voice = CachePolicy::default().members(MemberPolicy::voice());
+    assert_eq!(
+        voice.required_intents(),
+        Intents::GUILDS | Intents::GUILD_VOICE_STATES
+    );
+    for members in [
+        MemberPolicy::all(),
+        MemberPolicy::owner(),
+        MemberPolicy::voice().and(MemberPolicy::filter(|_| true)),
+    ] {
+        let policy = CachePolicy::default().members(members);
+        assert!(policy.required_intents().contains(Intents::GUILD_MEMBERS));
+    }
+    let privileged = CachePolicy::default()
+        .presences(true)
+        .thread_members(true)
+        .required_intents();
+    assert_eq!(
+        privileged,
+        Intents::GUILDS | Intents::GUILD_PRESENCES | Intents::GUILD_MEMBERS
+    );
+}

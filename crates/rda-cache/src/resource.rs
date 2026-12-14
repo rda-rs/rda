@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use rda_base::time::{hours, secs};
+use rda_model::gateway::Intents;
 
 use crate::Sweeper;
 
@@ -178,6 +179,38 @@ impl CacheResource {
                 | Self::StageInstances
                 | Self::ScheduledEvents
         )
+    }
+
+    /// The gateway intents whose events keep the resource current.
+    /// Entitlements and subscriptions need none, and users follow the
+    /// members that use them. [`Members`](Self::Members) and
+    /// [`ThreadMembers`](Self::ThreadMembers) need the privileged
+    /// `GUILD_MEMBERS` intent and [`Presences`](Self::Presences) the
+    /// privileged `GUILD_PRESENCES` intent.
+    ///
+    /// Message text also needs the privileged `MESSAGE_CONTENT` intent,
+    /// and reaction and poll counts the reaction and poll intents; those
+    /// are left out, because a message cache is useful without them.
+    pub const fn intents(self) -> Intents {
+        // discord: developers/events/gateway.mdx, "List of Intents"
+        match self {
+            Self::Guilds | Self::Channels | Self::Roles | Self::Threads | Self::StageInstances => {
+                Intents::GUILDS
+            }
+            Self::ThreadMembers => Intents::GUILDS.union(Intents::GUILD_MEMBERS),
+            Self::Members => Intents::GUILD_MEMBERS,
+            Self::Users | Self::Entitlements | Self::Subscriptions => Intents::empty(),
+            Self::Emojis | Self::Stickers | Self::SoundboardSounds => Intents::GUILD_EXPRESSIONS,
+            Self::ScheduledEvents => Intents::GUILD_SCHEDULED_EVENTS,
+            Self::AutoModerationRules => Intents::AUTO_MODERATION_CONFIGURATION,
+            Self::Integrations => Intents::GUILD_INTEGRATIONS,
+            Self::Presences => Intents::GUILD_PRESENCES,
+            Self::VoiceStates => Intents::GUILD_VOICE_STATES,
+            Self::Bans => Intents::GUILD_MODERATION,
+            Self::Invites => Intents::GUILD_INVITES,
+            Self::DmChannels => Intents::DIRECT_MESSAGES,
+            Self::Messages => Intents::GUILD_MESSAGES.union(Intents::DIRECT_MESSAGES),
+        }
     }
 
     /// The sweeper that maintains the resource, with its default lifetime,

@@ -101,12 +101,18 @@ handlers need by itself: registering a `GuildMemberAdd` handler adds the
 Server Members intent. Without any handler the bot asks only for
 `GUILDS`; slash commands, components and modals need no intents at all.
 
+The cache policy adds intents the same way: keeping bans adds
+`GUILD_MODERATION`, keeping messages adds the message intents. Resources
+the cache keeps by default add none.
+
 Two cases need you:
 
 - **Privileged intents** (Server Members, Presence, Message Content) must
   also be switched on for the bot in the Developer Portal, under **Bot ›
   Privileged Gateway Intents**. If one is missing there, the bot stops at
-  start-up with an error that names it.
+  start-up with an error that names it. A cache policy that needs one
+  (members besides the bot, presences) does not add it: the client logs
+  a warning until you ask for it with `.intents(..)`.
 - **Message Content** does not belong to any event, so RDA cannot infer
   it. Ask for it when you read the text of messages:
 

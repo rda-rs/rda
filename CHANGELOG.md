@@ -17,6 +17,12 @@ All crates in the workspace share one version and one changelog.
   sets how often its sweeper runs and, for archived threads and idle DM
   channels, after how long entries go; `Sweep::off()` stops a sweeper.
   `Sweeper::resource` and `CacheResource::sweeper` map between the two.
+- `CachePolicy::required_intents` lists the gateway intents a cache
+  policy needs (`CacheResource::intents` per resource): `GUILDS` plus
+  those of the resources turned on that are off by default. The client
+  adds the non-privileged ones by itself and logs a warning for each
+  privileged one (`GUILD_MEMBERS`, `GUILD_PRESENCES`) it does not ask
+  for.
 - `rda_cache`: a message cache, off by default. Turn it on with
   `CachePolicy::messages(Lru(n))` for the newest `n` messages per channel,
   or a `MessagePolicy` with a byte budget for all channels together

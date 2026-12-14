@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use rda_model::gateway::Intents;
 use rda_model::guild::{Emoji, GuildSticker};
 use rda_model::id::UserId;
 use rda_model::user::User;
@@ -139,6 +140,20 @@ impl MemberPolicy {
                 Rule::Filter(_) => true,
                 Rule::Or(a, b) | Rule::And(a, b) => needs(a) || needs(b),
                 _ => false,
+            }
+        }
+        needs(&self.0)
+    }
+
+    /// Whether the policy keeps members that only member events
+    /// (`GUILD_MEMBERS`) bring: anything besides the bot's own and those
+    /// in voice, which `GUILD_CREATE` and voice states carry.
+    pub(crate) fn needs_member_events(&self) -> bool {
+        fn needs(rule: &Rule) -> bool {
+            match rule {
+                Rule::Owner | Rule::All | Rule::Filter(_) => true,
+                Rule::Own | Rule::Voice | Rule::None => false,
+                Rule::Or(a, b) | Rule::And(a, b) => needs(a) || needs(b),
             }
         }
         needs(&self.0)
@@ -450,6 +465,56 @@ impl CachePolicy {
         self.sweeps.retain(|(resource, _)| *resource != key);
         self.sweeps.push((key, sweep));
         self
+    }
+
+    /// The gateway intents this policy needs: `GUILDS`, plus the
+    /// [intents](CacheResource::intents) of each resource it turned on
+    /// that is off by default. Resources on by default are filled from
+    /// `GUILD_CREATE` and kept current only if their intent is on for
+    /// other reasons, so they add none: a bot that never reads emojis
+    /// should not receive their updates.
+    ///
+    /// The result may contain privileged intents (`GUILD_MEMBERS` for
+    /// [members](Self::members) besides the bot's own and those in voice,
+    /// or for [thread members](Self::thread_members); `GUILD_PRESENCES`
+    /// for [presences](Self::presences)). The client adds the others to
+    /// its intents by itself and warns about missing privileged ones,
+    /// which must be asked for explicitly and enabled in the Developer
+    /// Portal.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::{CachePolicy, MemberPolicy};
+    /// use rda_model::gateway::Intents;
+    ///
+    /// assert_eq!(CachePolicy::default().required_intents(), Intents::GUILDS);
+    /// let policy = CachePolicy::default().bans(true).members(MemberPolicy::voice());
+    /// assert_eq!(
+    ///     policy.required_intents(),
+    ///     Intents::GUILDS | Intents::GUILD_MODERATION | Intents::GUILD_VOICE_STATES
+    /// );
+    /// ```
+    pub fn required_intents(&self) -> Intents {
+        let enabled = [
+            (CacheResource::ThreadMembers, self.thread_members),
+            (CacheResource::Members, self.members.needs_member_events()),
+            (CacheResource::SoundboardSounds, self.soundboard_sounds),
+            (CacheResource::AutoModerationRules, self.automod_rules),
+            (CacheResource::Integrations, self.integrations),
+            (CacheResource::Presences, self.presences),
+            (CacheResource::VoiceStates, self.voice_states),
+            (CacheResource::Bans, self.bans),
+            (CacheResource::Invites, self.invites),
+            (CacheResource::DmChannels, self.dm_channels),
+            (CacheResource::Messages, self.messages.is_some()),
+        ];
+        enabled
+            .into_iter()
+            .filter(|(_, on)| *on)
+            .fold(Intents::GUILDS, |intents, (resource, _)| {
+                intents | resource.intents()
+            })
     }
 
     /// The sweeper setting [`sweep`](Self::sweep) gave `resource`, if any.
