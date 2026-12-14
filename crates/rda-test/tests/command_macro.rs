@@ -1120,3 +1120,53 @@ async fn defer_reply_opens_a_new_message_for_a_slow_click() {
         "the default acknowledges"
     );
 }
+
+/// Spins once per minute, counted across processes
+#[rda::command(cooldown = per_user(mins(1)).shared())]
+async fn spin(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    ctx.reply("Spun").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn shared_cooldowns_hold_across_processes() {
+    use std::sync::Arc;
+
+    use rda::store::Store;
+    use rda_base::time::{Wall, mins};
+    use rda_rt::test::TestClock;
+
+    let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
+    let store = Store::memory(Arc::new(clock.clone()));
+    // Two processes of one bot, sharing the store.
+    let one = TestBot::new(|router| router.register(spin).state(store.clone()));
+    let two = TestBot::new(|router| router.register(spin).state(store.clone()));
+    let content = |out: &rda_test::bot::TestOutcome| {
+        out.reply()
+            .and_then(|reply| reply.content().map(str::to_owned))
+            .unwrap_or_default()
+    };
+    assert_eq!(content(&one.slash("spin").user(1).send().await), "Spun");
+    let out = two.slash("spin").user(1).send().await;
+    assert!(content(&out).contains("Slow down"), "{}", content(&out));
+    assert_eq!(content(&two.slash("spin").user(2).send().await), "Spun");
+    // The entry is named after the command and expires with the cooldown.
+    let entry = store.kv().get("rda:cooldown:spin:u:1").await.unwrap();
+    assert!(entry.is_some());
+    clock.advance(mins(1)).await;
+    assert!(
+        store
+            .kv()
+            .get("rda:cooldown:spin:u:1")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(content(&two.slash("spin").user(1).send().await), "Spun");
+
+    // Without a store the cooldown still holds in the process.
+    let alone = TestBot::new(|router| router.register(spin));
+    assert_eq!(content(&alone.slash("spin").user(1).send().await), "Spun");
+    let out = alone.slash("spin").user(1).send().await;
+    assert!(content(&out).contains("Slow down"), "{}", content(&out));
+}

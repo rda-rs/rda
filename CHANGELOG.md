@@ -39,6 +39,15 @@ All crates in the workspace share one version and one changelog.
   silence. `Store::postgres` and `Store::from_postgres` now bring it, so
   shard ranges on a Postgres store keep to Discord's identify limit
   without Redis.
+- Shared cooldowns: `Cooldown::shared()` (or
+  `.store(CooldownStore::Shared)`) counts uses in the client's store, so
+  every process of the bot shares them:
+  `#[command(cooldown = per_user(hours(24)).shared())]`. Each key is one
+  key-value entry whose expiry is its GCRA arrival time, written by
+  compare-and-set and timed by the store's clock; it is named after the
+  command or by `Cooldown::named`. Without a store, or when it fails,
+  the use is counted in the process and a warning is logged.
+  `Cooldown::check_shared` checks a cooldown against any `Kv` by hand.
 - Postgres store: the new `rda-postgres` crate implements the key-value,
   lease and queue capabilities of `rda-store` (with dead jobs, paging
   and queue statistics) on PostgreSQL 13 or later, and passes the same
@@ -2227,6 +2236,8 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `Ctx::check_cooldown` is `async`, so it can count
+  shared cooldowns in the store: add `.await`.
 - The health server answers `/metrics` (on loopback, or anywhere with
   `metrics_public`) instead of `404`. `rda-proxy`'s `/metrics` output
   has `# HELP` lines and lists the labels of `rda_rest_requests_total`

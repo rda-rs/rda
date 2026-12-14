@@ -749,7 +749,8 @@ Plan around these limits:
   crash, or a bot without it, starts new sessions, and events sent while
   it was down are not replayed.
 - **State is in memory.** `State<T>` values, the cache (unless restored
-  by a zero-downtime deploy), cooldowns and
+  by a zero-downtime deploy), cooldowns (unless
+  [shared](commands.md#checks-and-cooldowns)) and
   inline waits (`ctx.modal()`, `wait_for`, `collect`) are lost on a
   restart. Routed components and `#[modal]` handlers keep working because
   their data is in the custom ID; keep anything else that must last in

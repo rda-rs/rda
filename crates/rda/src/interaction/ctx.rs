@@ -678,13 +678,36 @@ impl Ctx {
     /// Records a use against `cooldown`, keyed by this interaction's user,
     /// server and channel as the cooldown's scope says.
     ///
+    /// A [shared](super::cooldown::Cooldown::shared) cooldown is counted
+    /// in the client's [`Store`](crate::store::Store) under its
+    /// [name](super::cooldown::Cooldown::named), or the command's name
+    /// when it has none. Without a store, or when the store fails, the use
+    /// is counted in this process and a warning is logged.
+    ///
     /// # Errors
     ///
     /// A user error of kind
     /// [`ErrorKind::Cooldown`](crate::error::ErrorKind::Cooldown) when the
     /// allowance is used up.
-    pub fn check_cooldown(&self, cooldown: &super::cooldown::Cooldown) -> Result {
+    pub async fn check_cooldown(&self, cooldown: &super::cooldown::Cooldown) -> Result {
+        use super::cooldown::CooldownStore;
+
         let key = cooldown.key(self.user_id(), self.guild(), self.channel_id());
+        if cooldown.cooldown_store() == CooldownStore::Shared {
+            match self.states().get::<crate::store::Store>() {
+                Ok(store) => {
+                    let name = cooldown
+                        .name()
+                        .or_else(|| self.command_name())
+                        .unwrap_or("unnamed");
+                    match cooldown.check_shared(&**store.kv(), name, key).await {
+                        Ok(checked) => return checked.map_err(Error::cooldown),
+                        Err(error) => cooldown.fell_back(&error),
+                    }
+                }
+                Err(_) => cooldown.fell_back(&"the client has no store"),
+            }
+        }
         cooldown
             .check(key, self.http().clock().mono())
             .map_err(Error::cooldown)
@@ -729,13 +752,14 @@ impl Ctx {
     /// [`check_cooldown`](Self::check_cooldown) for the cooldown a command
     /// declared with the `cooldown` key; `id` names the command.
     #[doc(hidden)]
-    pub fn command_cooldown(
+    pub async fn command_cooldown(
         &self,
         id: std::any::TypeId,
         make: impl FnOnce() -> super::cooldown::Cooldown,
     ) -> Result {
         let cooldowns = self.states().get::<super::cooldown::CommandCooldowns>()?;
-        self.check_cooldown(&cooldowns.get(id, make))
+        let cooldown = cooldowns.get(id, make);
+        self.check_cooldown(&cooldown).await
     }
 
     /// The shared value of type `T`, provided with

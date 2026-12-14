@@ -244,7 +244,8 @@ impl TopLevel {
                     #[allow(unused_imports)]
                     use #private::{hours, millis, mins, secs};
                     #private::Cooldown::#expr
-                })?;
+                })
+                .await?;
             }
         });
         let concurrency = self.concurrency.as_ref().map(|expr| {
