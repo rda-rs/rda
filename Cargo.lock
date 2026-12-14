@@ -1169,6 +1169,7 @@ dependencies = [
  "rda-cache",
  "rda-gateway",
  "rda-http",
+ "rda-lavalink",
  "rda-macros",
  "rda-model",
  "rda-rt",

@@ -65,6 +65,8 @@ pub mod telemetry;
     not(target_arch = "wasm32")
 ))]
 mod unwind;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub mod voice;
 #[cfg(all(feature = "webhook-events", not(target_arch = "wasm32")))]
 pub mod webhook_events;
 
@@ -140,6 +142,11 @@ pub use rda_model as model;
 /// `Arc<Cache>` parameter.
 #[cfg(feature = "cache")]
 pub use rda_cache as cache;
+/// The Lavalink v4 client (feature `lavalink`): play music on a Lavalink
+/// server. Add it with
+/// [`ClientBuilder::lavalink`](crate::client::ClientBuilder::lavalink).
+#[cfg(all(feature = "lavalink", not(target_arch = "wasm32")))]
+pub use rda_lavalink as lavalink;
 
 /// Message, component, embed and modal builders (from `rda-http`).
 pub use rda_http::builders;

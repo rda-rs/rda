@@ -239,6 +239,8 @@ pub struct ClientBuilder {
     /// Whether and how sessions are saved for the next process.
     #[cfg(feature = "persist")]
     persistence: Option<crate::persist::Persistence>,
+    /// The voice backend the bot's voice events go to.
+    voice: Option<Arc<dyn crate::voice::VoiceConnector>>,
 }
 
 impl fmt::Debug for ClientBuilder {
@@ -745,6 +747,29 @@ impl ClientBuilder {
         self
     }
 
+    /// Connects a voice backend: while the client runs, it can send the
+    /// bot's voice state on the right shard, and receives the bot's voice
+    /// events before any handler queue; see [`voice`](crate::voice). Adds
+    /// the `GUILD_VOICE_STATES` intent, which delivers the bot's voice
+    /// states. A later call replaces the backend.
+    pub fn voice_connector(mut self, connector: Arc<dyn crate::voice::VoiceConnector>) -> Self {
+        self.voice = Some(connector);
+        self.add_intents(Intents::GUILD_VOICE_STATES);
+        self
+    }
+
+    /// Plays music through Lavalink (feature `lavalink`): connects
+    /// `lavalink` as the [voice backend](Self::voice_connector) and
+    /// provides it to handlers as `State<Lavalink>`. Its nodes connect
+    /// once the first shard is ready. See the
+    /// [`lavalink`](crate::lavalink) crate for joining channels and
+    /// playing tracks.
+    #[cfg(feature = "lavalink")]
+    pub fn lavalink(self, lavalink: crate::lavalink::Lavalink) -> Self {
+        let connector = Arc::new(lavalink.clone());
+        self.state(lavalink).voice_connector(connector)
+    }
+
     /// Uses `config` (usually from [`Config::load`]) for the client's
     /// settings, and keeps it live: on every
     /// [`Reload`](crate::event::Reload) the client reads it again before
@@ -938,6 +963,7 @@ impl ClientBuilder {
                 reloads: tokio::sync::watch::Sender::new(0),
                 #[cfg(feature = "persist")]
                 persistence: self.persistence,
+                voice: self.voice,
                 #[cfg(feature = "cache")]
                 cache,
             }),
@@ -1216,6 +1242,8 @@ struct Inner {
     /// Whether and how sessions are saved for the next process.
     #[cfg(feature = "persist")]
     persistence: Option<crate::persist::Persistence>,
+    /// The voice backend the bot's voice events go to.
+    voice: Option<Arc<dyn crate::voice::VoiceConnector>>,
     #[cfg(feature = "cache")]
     cache: Option<Arc<rda_cache::Cache>>,
 }
@@ -1307,6 +1335,7 @@ impl Client {
             config: None,
             #[cfg(feature = "persist")]
             persistence: None,
+            voice: None,
         }
     }
 
@@ -1906,6 +1935,34 @@ impl Client {
                 })
             },
         );
+        // The voice backend gets the bot's voice events before the lanes,
+        // so a join does not wait behind a busy guild's queue.
+        let executor = match &inner.voice {
+            Some(connector) => {
+                let shards = Arc::downgrade(inner);
+                connector.attach(Arc::new(crate::voice::ShardVoiceSender {
+                    shards: Arc::new(move || {
+                        shards.upgrade().map_or_else(Vec::new, |inner| {
+                            inner
+                                .shards
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .clone()
+                        })
+                    }),
+                }));
+                executor.map(
+                    |inner_dispatch| -> Arc<dyn rda_gateway::dispatch::Dispatch> {
+                        Arc::new(crate::voice::Observed {
+                            connector: Arc::clone(connector),
+                            user: std::sync::Mutex::new(None),
+                            inner: inner_dispatch,
+                        })
+                    },
+                )
+            }
+            None => executor,
+        };
         // The health monitor sees each event first: READY, guilds and
         // disconnects move the shards through their readiness.
         let executor: Option<Arc<dyn rda_gateway::dispatch::Dispatch>> = executor.map(

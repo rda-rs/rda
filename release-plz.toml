@@ -89,5 +89,9 @@ name = "rda-gateway"
 version_group = "rda"
 
 [[package]]
+name = "rda-lavalink"
+version_group = "rda"
+
+[[package]]
 name = "rda-test"
 version_group = "rda"

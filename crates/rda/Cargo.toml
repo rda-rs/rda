@@ -39,6 +39,9 @@ config-file = ["gateway", "dep:toml"]
 # Zero-downtime deploys: save the gateway sessions on shutdown and resume
 # them at the next start (`rda::persist`).
 persist = ["gateway", "rda-cache?/snapshot"]
+# Music through Lavalink v4 servers (`rda::lavalink`,
+# `ClientBuilder::lavalink`).
+lavalink = ["gateway", "dep:rda-lavalink"]
 test-util = ["rda-rt/test-util", "tokio/rt", "tokio/time", "tokio/test-util"]
 
 [dependencies]
@@ -47,6 +50,7 @@ fluent-bundle = { workspace = true, optional = true }
 rda-cache = { workspace = true, optional = true }
 rda-gateway = { workspace = true, optional = true }
 rda-http = { workspace = true }
+rda-lavalink = { workspace = true, optional = true }
 rda-macros = { workspace = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }

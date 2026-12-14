@@ -10,8 +10,6 @@ readme.workspace = true
 documentation = "https://docs.rs/rda-lavalink"
 keywords = ["discord", "bot", "discord-api", "lavalink", "music"]
 categories = ["api-bindings", "asynchronous", "multimedia::audio"]
-# Not published until the first release with voice support.
-publish = false
 
 [dependencies]
 bytes = { workspace = true }
