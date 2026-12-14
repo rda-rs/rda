@@ -2681,6 +2681,7 @@ dependencies = [
  "rda-lavalink",
  "rda-macros",
  "rda-model",
+ "rda-postgres",
  "rda-redis",
  "rda-rt",
  "rda-store",

@@ -52,6 +52,10 @@ cron = ["gateway", "dep:croner", "dep:jiff"]
 # state, leases, queues and identify pacing shared by several processes;
 # `rediss://` URLs use TLS.
 redis = ["dep:rda-redis", "rda-redis/tls"]
+# Postgres as the bot's store (`Store::postgres`, `rda::postgres`):
+# key-value state, leases and queues shared by several processes;
+# `sslmode=require` URLs use TLS.
+postgres = ["dep:rda-postgres", "rda-postgres/tls"]
 test-util = ["rda-rt/test-util", "tokio/rt", "tokio/time", "tokio/test-util"]
 
 [dependencies]
@@ -64,6 +68,7 @@ rda-gateway = { workspace = true, optional = true }
 rda-http = { workspace = true }
 rda-lavalink = { workspace = true, optional = true }
 rda-macros = { workspace = true }
+rda-postgres = { workspace = true, optional = true }
 rda-redis = { workspace = true, optional = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }

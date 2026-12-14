@@ -4,8 +4,9 @@
 //! A [`Store`] wraps a backend from [`rda_store`]: [`Memory`] for tests
 //! and single-process bots that can lose their state on restart,
 //! `rda_store::LocalStore` (feature `local` of `rda-store`)
-//! for a file on disk, or Redis (`Store::redis`, feature `redis`) for a
-//! bot whose processes share their state. Give it to the client with
+//! for a file on disk, or Redis (`Store::redis`, feature `redis`) or
+//! Postgres (`Store::postgres`, feature `postgres`) for a bot whose
+//! processes share their state. Give it to the client with
 //! [`ClientBuilder::store`](crate::client::ClientBuilder::store); the
 //! features that need one (such as [`GuildConfig`](crate::config::GuildConfig))
 //! find it there.
@@ -196,6 +197,55 @@ impl Store {
             ))
         });
         Self::with_identify(store, clock, Some(identify))
+    }
+
+    /// Connects to the Postgres database at `url` and uses it as the store
+    /// (feature `postgres`): every process of the bot that connects to the
+    /// same database shares its key-value state, leases and job queues.
+    /// The store's tables are created (or upgraded) in the schema `rda`
+    /// at connect; use [`from_postgres`](Self::from_postgres) for another
+    /// schema or other settings. Times (expiry, lease ownership) are the
+    /// server's.
+    ///
+    /// `url` is `postgres://user:password@host:port/database`; add
+    /// `?sslmode=require` to connect with TLS, checking the server's
+    /// certificate. IDENTIFY is paced per process: bots that split their
+    /// shards over several processes give each one a shared
+    /// [`identify_queue`](crate::client::ClientBuilder::identify_queue).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`](rda_store::StoreError) (`Unavailable`) when the URL
+    /// is invalid, the server cannot be reached or the tables cannot be
+    /// created. The message never contains the password.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    /// use rda::store::Store;
+    ///
+    /// # async fn run(token: rda::model::secret::Token) -> rda::Result {
+    /// let store = Store::postgres(&std::env::var("DATABASE_URL")?).await?;
+    /// Client::builder(token).store(store).run().await
+    /// # }
+    /// ```
+    #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+    pub async fn postgres(url: &str) -> Result<Self, rda_store::StoreError> {
+        let store = rda_postgres::PostgresStore::connect(url).await?;
+        Ok(Self::from_postgres(
+            store,
+            Arc::new(rda_rt::tokio::RealClock::new()),
+        ))
+    }
+
+    /// A store on a connected
+    /// [`PostgresStore`](rda_postgres::PostgresStore) (feature `postgres`),
+    /// for settings [`postgres`](Self::postgres) does not take, such as the
+    /// schema or the number of connections; `clock` times the cache.
+    #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+    pub fn from_postgres(store: rda_postgres::PostgresStore, clock: Arc<dyn Clock>) -> Self {
+        Self::new(store, clock)
     }
 
     /// The identify queue the backend shares between processes, for a bot
@@ -468,6 +518,47 @@ mod tests {
     fn a_memory_store_shares_no_identify_queue() {
         let clock = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
         assert!(store().identify_queue(clock, 1).is_none());
+    }
+
+    /// Runs only when `RDA_TEST_POSTGRES_URL` names a Postgres database.
+    #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+    #[tokio::test]
+    async fn a_postgres_store_shares_state() {
+        use rda_store::Expect;
+
+        let Ok(url) = std::env::var("RDA_TEST_POSTGRES_URL") else {
+            return;
+        };
+        let clock = Arc::new(rda_rt::tokio::RealClock::new());
+        let key = format!(
+            "test:{}:{}",
+            std::process::id(),
+            rda_base::time::Clock::wall(&clock).as_unix_millis()
+        );
+        let connect = || async {
+            rda_postgres::PostgresStore::builder(&url)
+                .schema("rda_test_store")
+                .connect()
+                .await
+                .unwrap()
+        };
+        let (one, two) = (
+            Store::from_postgres(connect().await, clock.clone()),
+            Store::from_postgres(connect().await, clock.clone()),
+        );
+        one.kv()
+            .put(&key, b"shared".to_vec(), None, Expect::Any)
+            .await
+            .unwrap();
+        let entry = two.kv().get(&key).await.unwrap().unwrap();
+        assert_eq!(entry.value, b"shared");
+        assert!(one.identify_queue(clock.clone(), 1).is_none());
+        two.kv().delete(&key, Expect::Any).await.unwrap();
+        // Connecting fails without showing the password.
+        let error = Store::postgres("postgres://user:hunter2@127.0.0.1:1/db")
+            .await
+            .unwrap_err();
+        assert!(!error.to_string().contains("hunter2"), "{error}");
     }
 
     /// Runs only when `RDA_TEST_REDIS_URL` names a Redis server.

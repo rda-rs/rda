@@ -164,6 +164,12 @@ pub use rda_lavalink as lavalink;
 #[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
 pub use rda_redis as redis;
 
+/// Postgres backends (feature `postgres`): the store of bots that keep
+/// their state in a PostgreSQL database (the `rda-postgres` crate). Most
+/// bots only need [`Store::postgres`](crate::store::Store::postgres).
+#[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+pub use rda_postgres as postgres;
+
 /// Message, component, embed and modal builders (from `rda-http`).
 pub use rda_http::builders;
 
