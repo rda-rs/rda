@@ -44,6 +44,8 @@ pub struct Redirect {
     error_description: Option<String>,
     guild_id: Option<GuildId>,
     permissions: Option<Permissions>,
+    /// Whether a redirect without `iss` passes [`verify`](Self::verify).
+    issuer_optional: bool,
 }
 
 impl Redirect {
@@ -93,6 +95,23 @@ impl Redirect {
         self.issuer.as_deref()
     }
 
+    /// Lets [`verify`](Self::verify) accept a redirect without an `iss`
+    /// parameter. An `iss` that is present must still be [`ISSUER`].
+    ///
+    /// Discord names itself as the issuer in every authorization response,
+    /// so by default a redirect without one is refused with
+    /// [`RedirectError::MissingIssuer`]: the check is what protects an app
+    /// that signs users in with several OAuth2 providers from a mix-up
+    /// attack (RFC 9207). Use this only when something between Discord and
+    /// your redirect handler, such as a proxy or a framework that rewrites
+    /// the query string, drops the parameter, and only if Discord is the
+    /// only provider the redirect URI serves.
+    #[must_use]
+    pub fn allow_missing_issuer(mut self) -> Self {
+        self.issuer_optional = true;
+        self
+    }
+
     /// The server the bot was added to, when the authorization included the
     /// `bot` scope. Only a hint: the user could have edited the URL. The
     /// token response of the code exchange is authoritative.
@@ -108,9 +127,16 @@ impl Redirect {
 
     /// Checks the redirect and returns its authorization code.
     ///
-    /// In order: the `state` must equal `expected_state` (compared in
-    /// constant time), the issuer, if present, must be [`ISSUER`], Discord
-    /// must not report an error, and a code must be present.
+    /// In order: the `state` must be present, not empty, and equal to
+    /// `expected_state` (compared in constant time); the issuer must be
+    /// [`ISSUER`] (a missing one is refused unless
+    /// [`allow_missing_issuer`](Self::allow_missing_issuer) was called);
+    /// Discord must not report an error; and a code must be present.
+    ///
+    /// An empty `expected_state` never verifies: make a fresh, random
+    /// `state` for every authorization (see
+    /// [`state_from_random_bytes`](super::state_from_random_bytes)) and
+    /// pass the one stored for this user.
     ///
     /// # Errors
     ///
@@ -118,19 +144,26 @@ impl Redirect {
     /// not exchange anything after an error; send the user back to the
     /// start.
     pub fn verify(self, expected_state: &str) -> Result<AuthorizationCode, RedirectError> {
-        match &self.state {
-            None => return Err(RedirectError::MissingState),
+        match self.state.as_deref() {
+            // An empty state is no state: it binds the redirect to nothing.
+            None | Some("") => return Err(RedirectError::MissingState),
+            // A non-empty state never equals an empty expected one, so the
+            // comparison also refuses a caller that stored no state.
             Some(state) if !constant_time_eq(state.as_bytes(), expected_state.as_bytes()) => {
                 return Err(RedirectError::StateMismatch);
             }
             Some(_) => {}
         }
-        if let Some(issuer) = &self.issuer
-            && issuer != ISSUER
-        {
-            return Err(RedirectError::IssuerMismatch {
-                issuer: issuer.clone(),
-            });
+        // discord: developers/topics/oauth2.mdx, "Issuer Identification":
+        // every authorization response carries `iss=https://discord.com`.
+        match &self.issuer {
+            Some(issuer) if issuer != ISSUER => {
+                return Err(RedirectError::IssuerMismatch {
+                    issuer: issuer.clone(),
+                });
+            }
+            None if !self.issuer_optional => return Err(RedirectError::MissingIssuer),
+            _ => {}
         }
         if let Some(error) = self.error {
             return Err(RedirectError::Denied {
@@ -188,12 +221,19 @@ impl fmt::Debug for AuthorizationCode {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RedirectError {
-    /// The redirect has no `state`, although one was expected: the request
-    /// did not come from an authorization this application started.
+    /// The redirect has no `state`, or an empty one: the request did not
+    /// come from an authorization this application started.
     MissingState,
-    /// The `state` is not the one stored for this user: possibly a forged
-    /// request (cross-site request forgery) or an old link.
+    /// The `state` is not the one stored for this user (or no state was
+    /// stored, and the expected one is empty): possibly a forged request
+    /// (cross-site request forgery) or an old link.
     StateMismatch,
+    /// The redirect has no `iss` parameter, although Discord names itself
+    /// in every authorization response: the response may come from
+    /// another authorization server (a mix-up attack, RFC 9207), or
+    /// something on the way removed the parameter (see
+    /// [`Redirect::allow_missing_issuer`]).
+    MissingIssuer,
     /// The issuer is not Discord: the response comes from another
     /// authorization server (a mix-up attack, RFC 9207).
     IssuerMismatch {
@@ -221,6 +261,12 @@ impl fmt::Display for RedirectError {
             Self::StateMismatch => f.write_str(
                 "the OAuth2 redirect's `state` does not match the stored one; the request may be \
                  forged or old, so start the authorization again",
+            ),
+            Self::MissingIssuer => write!(
+                f,
+                "the OAuth2 redirect has no `iss` parameter, though Discord always sends \
+                 {ISSUER:?}; if a proxy strips it and Discord is your only provider, call \
+                 `Redirect::allow_missing_issuer`"
             ),
             Self::IssuerMismatch { issuer } => write!(
                 f,
@@ -291,7 +337,7 @@ mod tests {
     #[test]
     fn whole_urls_and_fragments_are_accepted() {
         let redirect = Redirect::from_query(
-            "https://example.com/callback?state=s&code=c&state=other#code=ignored",
+            "https://example.com/callback?state=s&code=c&state=other&iss=https://discord.com#code=ignored",
         );
         assert_eq!(redirect.state(), Some("s"));
         assert_eq!(redirect.verify("s").unwrap().expose_secret(), "c");
@@ -303,6 +349,7 @@ mod tests {
         assert_eq!(verify("code=c"), Err(RedirectError::MissingState));
         assert_eq!(verify("code=c&state=x"), Err(RedirectError::StateMismatch));
         assert_eq!(verify("code=c&state=ss"), Err(RedirectError::StateMismatch));
+        assert_eq!(verify("code=c&state=s"), Err(RedirectError::MissingIssuer));
         assert_eq!(
             verify("code=c&state=s&iss=https%3A%2F%2Fevil.example"),
             Err(RedirectError::IssuerMismatch {
@@ -310,23 +357,74 @@ mod tests {
             })
         );
         assert_eq!(
-            verify("error=access_denied&error_description=The+user+cancelled&state=s"),
+            verify(
+                "error=access_denied&error_description=The+user+cancelled&state=s&iss=https://discord.com"
+            ),
             Err(RedirectError::Denied {
                 error: "access_denied".to_owned(),
                 description: Some("The user cancelled".to_owned()),
             })
         );
-        assert_eq!(verify("state=s"), Err(RedirectError::MissingCode));
-        assert_eq!(verify("state=s&code="), Err(RedirectError::MissingCode));
-        // A missing issuer is accepted; a matching one too.
-        assert!(verify("code=c&state=s").is_ok());
+        let discord = "&iss=https%3A%2F%2Fdiscord.com";
+        assert_eq!(
+            verify(&format!("state=s{discord}")),
+            Err(RedirectError::MissingCode)
+        );
+        assert_eq!(
+            verify(&format!("state=s&code={discord}")),
+            Err(RedirectError::MissingCode)
+        );
         assert!(verify("code=c&state=s&iss=https://discord.com").is_ok());
+    }
+
+    #[test]
+    fn empty_states_never_verify() {
+        let iss = "&iss=https://discord.com";
+        let verify = |query: &str, expected: &str| Redirect::from_query(query).verify(expected);
+        // Nothing stored, nothing returned: no binding at all.
+        assert_eq!(
+            verify(&format!("code=c&state={iss}"), ""),
+            Err(RedirectError::MissingState)
+        );
+        assert_eq!(
+            verify(&format!("code=c{iss}"), ""),
+            Err(RedirectError::MissingState)
+        );
+        assert_eq!(
+            verify(&format!("code=c&state={iss}"), "s"),
+            Err(RedirectError::MissingState)
+        );
+        assert_eq!(
+            verify(&format!("code=c&state=s{iss}"), ""),
+            Err(RedirectError::StateMismatch)
+        );
+    }
+
+    #[test]
+    fn a_missing_issuer_passes_only_when_allowed() {
+        let redirect = || Redirect::from_query("code=c&state=s");
+        assert_eq!(
+            redirect().verify("s").unwrap_err(),
+            RedirectError::MissingIssuer
+        );
+        let code = redirect().allow_missing_issuer().verify("s").unwrap();
+        assert_eq!(code.expose_secret(), "c");
+        // A wrong issuer is refused all the same.
+        assert_eq!(
+            Redirect::from_query("code=c&state=s&iss=https://evil.example")
+                .allow_missing_issuer()
+                .verify("s"),
+            Err(RedirectError::IssuerMismatch {
+                issuer: "https://evil.example".to_owned()
+            })
+        );
     }
 
     #[test]
     fn bot_redirects_carry_hints_and_debug_hides_the_code() {
         let redirect = Redirect::from_query(
-            "?code=secret-code&state=s&guild_id=290926798626357250&permissions=2048",
+            "?code=secret-code&state=s&guild_id=290926798626357250&permissions=2048\
+             &iss=https%3A%2F%2Fdiscord.com",
         );
         assert_eq!(
             redirect.guild_id().map(GuildId::get),

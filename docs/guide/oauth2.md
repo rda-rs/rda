@@ -95,9 +95,13 @@ let grant = oauth.exchange(&code).code_verifier(&verifier).await?;
 
 `verify` fails with a `RedirectError` when:
 
-- the `state` is missing or not the stored one (a forged or old request),
-- the `iss` is not `https://discord.com` (the response came from another
-  authorization server),
+- the `state` is missing, empty or not the stored one (a forged or old
+  request); an empty stored `state` never matches,
+- the `iss` is missing or not `https://discord.com` (the response came
+  from another authorization server). Discord sends `iss` with every
+  redirect; if a proxy in front of your handler strips it and Discord is
+  the only provider behind that redirect URI, call
+  `Redirect::allow_missing_issuer()` before `verify`,
 - Discord reports an error, such as `access_denied` when the user pressed
   Cancel,
 - there is no code.
