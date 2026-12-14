@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_http::ratelimit::InvalidRequests` (the sliding ten-minute window
+  behind the invalid request brakes) and `BrakeLevel::for_count` are
+  public, and the new `SharedCounters` trait lets processes that send
+  from one IP address add up their invalid requests in a shared store.
 - The `rda` command-line tool (crate `rda-cli`) gains `rda new` (a bot
   project from the `standard` or `minimal` template, never overwriting
   files), `rda dev` (rebuilds on every change, keeps the running bot when
