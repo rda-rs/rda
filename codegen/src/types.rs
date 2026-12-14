@@ -227,6 +227,15 @@ pub fn resolve(schema: &Schema, ctx: &Context<'_>) -> Result<(RustType, bool), S
                 .collect();
             let ty = match non_null.as_slice() {
                 ["string"] if format.as_deref() == Some("date-time") => RustType::Timestamp,
+                ["string"]
+                    if ctx
+                        .overrides
+                        .plain_string
+                        .iter()
+                        .any(|entry| entry.split_once('.') == Some((ctx.owner, ctx.field))) =>
+                {
+                    RustType::Str
+                }
                 ["string"] => match ctx.overrides.field_type.get(ctx.field) {
                     Some(FieldType::ImageHash) => RustType::ImageHash,
                     Some(FieldType::Permissions) => RustType::Permissions,

@@ -47,6 +47,10 @@ pub struct Overrides {
     /// Special types for string fields, by field name.
     #[serde(default)]
     pub field_type: BTreeMap<String, FieldType>,
+    /// Fields (`Schema.field`) that stay plain strings although their name
+    /// is in `field_type`.
+    #[serde(default)]
+    pub plain_string: Vec<String>,
     /// Marker types for snowflake fields.
     #[serde(default)]
     pub id_marker: IdMarkers,

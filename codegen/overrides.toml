@@ -14,6 +14,10 @@ zero_is_none = ["ForumTagResponse.emoji_id"]
 # Audit log entries with a null action type are seen in the wild (discord.py
 # skips them in Guild.audit_logs).
 nullable = ["AuditLogEntryResponse.action_type"]
+# Fields whose name is in [field_type] but that hold something else: a team
+# member's `permissions` are permission names such as "*", not a bit set.
+# discord: developers/topics/teams.mdx, "Team Member Object".
+plain_string = ["TeamMemberResponse.permissions"]
 
 # Frequently received types where a missing required field falls back to its
 # default (empty string, 0, false, empty list) instead of failing the whole

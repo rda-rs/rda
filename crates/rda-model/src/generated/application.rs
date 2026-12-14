@@ -2992,7 +2992,7 @@ pub struct TeamMember {
     /// The `membership_state` field.
     pub membership_state: crate::application::TeamMembershipState,
     /// The `permissions` field.
-    pub permissions: Vec<crate::permissions::Permissions>,
+    pub permissions: Vec<crate::str::Str>,
     /// The `role` field.
     pub role: crate::application::TeamMemberRole,
     /// The `team_id` field.
@@ -3050,7 +3050,7 @@ impl<'de> serde_core::Deserialize<'de> for TeamMember {
                 mut map: A,
             ) -> Result<TeamMember, A::Error> {
                 let mut field_0: Option<crate::application::TeamMembershipState> = None;
-                let mut field_1: Option<Vec<crate::permissions::Permissions>> = None;
+                let mut field_1: Option<Vec<crate::str::Str>> = None;
                 let mut field_2: Option<crate::application::TeamMemberRole> = None;
                 let mut field_3: Option<crate::id::Id<crate::id::marker::TeamMarker>> = None;
                 let mut field_4: Option<crate::user::User> = None;
