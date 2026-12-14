@@ -60,9 +60,11 @@ use crate::middleware::{Chain, OutgoingKind, point};
 
 mod audit_log;
 mod members;
+mod positions;
 
 pub use audit_log::AuditLog;
 pub use members::{Prune, PruneDryRun, SearchMembers};
+pub use positions::{SetChannelPosition, SetRolePosition};
 
 /// A least-privilege bot invite: [`Permissions::from_commands`] collects
 /// the `bot_permissions` of a set of commands.
@@ -466,6 +468,39 @@ pub trait ChannelIdExt {
     /// # }
     /// ```
     fn pinned_messages(self, via: &impl AsHttp) -> rda_http::paginate::Pins;
+
+    /// Moves the channel within its group: above or below another channel
+    /// of the same category and kind, to an index, or by an offset (see
+    /// [`Placement`](crate::helpers::positions::Placement)). Needs the
+    /// Manage Channels permission. Set an audit log reason on the returned
+    /// [`SetChannelPosition`], then await it.
+    ///
+    /// The current order is fetched over REST (two requests: the channel,
+    /// then the guild's channels), or read from the cache with
+    /// [`SetChannelPosition::cached`], which also knows the channels the
+    /// bot cannot view. Only the channels whose position has to change
+    /// are sent, in one bulk update; nothing is sent when the channel is
+    /// already in place. To move a channel to another category, use
+    /// [`Http::bulk_update_guild_channels`] with
+    /// [`ChannelPosition::parent`](rda_http::positions::ChannelPosition::parent).
+    ///
+    /// Low-level equivalent: [`Http::bulk_update_guild_channels`].
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, rules: rda::model::id::ChannelId, news: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::helpers::positions::Placement;
+    /// use rda::prelude::*;
+    ///
+    /// news.set_position(&ctx, Placement::Below(rules)).reason("Reorder").await?;
+    /// # Ok(()) }
+    /// ```
+    fn set_position(
+        self,
+        via: &impl AsHttp,
+        placement: crate::helpers::positions::Placement<rda_model::id::marker::ChannelMarker>,
+    ) -> SetChannelPosition;
 }
 
 // discord: developers/resources/message.mdx, "Bulk Delete Messages": 2 to
@@ -526,6 +561,14 @@ impl ChannelIdExt for ChannelId {
 
     fn pinned_messages(self, via: &impl AsHttp) -> rda_http::paginate::Pins {
         via.as_http().pinned_messages(self)
+    }
+
+    fn set_position(
+        self,
+        via: &impl AsHttp,
+        placement: crate::helpers::positions::Placement<rda_model::id::marker::ChannelMarker>,
+    ) -> SetChannelPosition {
+        SetChannelPosition::new(via.as_http().clone(), self, placement)
     }
 }
 
@@ -1220,6 +1263,43 @@ pub trait GuildIdExt {
     /// [`before`](AuditLog::before), [`after`](AuditLog::after) and
     /// [`limit`](AuditLog::limit). Needs the View Audit Log permission.
     fn audit_log(self, via: &impl AsHttp) -> AuditLog;
+
+    /// Moves `role` above or below another role, to an index or by an
+    /// offset, counted top first as the Discord client lists roles (see
+    /// [`Placement`](crate::helpers::positions::Placement)). Needs the
+    /// Manage Roles permission, and the bot can only sort roles below its
+    /// own highest role. Set an audit log reason on the returned
+    /// [`SetRolePosition`], then await it.
+    ///
+    /// The roles, the owner and the bot's roles are fetched over REST
+    /// (three requests), or read from the cache with
+    /// [`SetRolePosition::cached`]. Only the roles whose position has to
+    /// change are sent, in one bulk update; nothing is sent when the role
+    /// is already in place. A move that would change a role at or above
+    /// the bot's highest role is refused before anything is sent (unless
+    /// the bot owns the guild).
+    ///
+    /// Low-level equivalent: [`Http::bulk_update_guild_roles`].
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, moderator: rda::model::id::RoleId, helper: rda::model::id::RoleId) -> rda::Result {
+    /// use rda::helpers::positions::Placement;
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?
+    ///     .set_role_position(&ctx, moderator, Placement::Above(helper))
+    ///     .reason("Moderators rank above helpers")
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    fn set_role_position(
+        self,
+        via: &impl AsHttp,
+        role: rda_model::id::RoleId,
+        placement: crate::helpers::positions::Placement<rda_model::id::marker::RoleMarker>,
+    ) -> SetRolePosition;
 }
 
 impl GuildIdExt for GuildId {
@@ -1298,6 +1378,15 @@ impl GuildIdExt for GuildId {
 
     fn audit_log(self, via: &impl AsHttp) -> AuditLog {
         AuditLog::new(via.as_http().clone(), Gate::of(via), self)
+    }
+
+    fn set_role_position(
+        self,
+        via: &impl AsHttp,
+        role: rda_model::id::RoleId,
+        placement: crate::helpers::positions::Placement<rda_model::id::marker::RoleMarker>,
+    ) -> SetRolePosition {
+        SetRolePosition::new(via.as_http().clone(), Gate::of(via), self, role, placement)
     }
 }
 

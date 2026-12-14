@@ -14,6 +14,15 @@ All crates in the workspace share one version and one changelog.
   reorder roles and channels in one request, with the entry types
   `RolePosition` and `ChannelPosition` in `rda_http::positions`.
 
+- `GuildIdExt::set_role_position` and `ChannelIdExt::set_position` move
+  a role or channel above or below another, to an index or by an
+  offset. They send only the entries whose position changes, keep
+  channels within their category and group (obfuscated channels
+  included when read from the cache), and refuse locally a role move
+  that would touch a role at or above the bot's highest role. The pure
+  planners are `rda::helpers::positions::{plan_role_move,
+  plan_channel_move}`.
+
 - Duration helpers `days(n)` and `ms(n)` (next to `millis`, `secs`,
   `mins`, `hours`), also in the prelude.
 

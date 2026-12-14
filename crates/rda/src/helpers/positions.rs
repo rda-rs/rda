@@ -12,11 +12,14 @@
 //! [`Http::bulk_update_guild_channels`].
 //!
 //! Both planners are pure functions: they send nothing and read no cache.
-//! The `GuildIdExt::set_role_position` and `ChannelIdExt::set_position`
-//! helpers of `rda::ext` fetch the list, plan and send in one call.
+//! The helpers [`GuildIdExt::set_role_position`] and
+//! [`ChannelIdExt::set_position`] fetch the list, plan and send in one
+//! call.
 //!
 //! [`Http::bulk_update_guild_roles`]: rda_http::client::Http::bulk_update_guild_roles
 //! [`Http::bulk_update_guild_channels`]: rda_http::client::Http::bulk_update_guild_channels
+//! [`GuildIdExt::set_role_position`]: crate::ext::GuildIdExt::set_role_position
+//! [`ChannelIdExt::set_position`]: crate::ext::ChannelIdExt::set_position
 //!
 //! # Order
 //!
