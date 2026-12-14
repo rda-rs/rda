@@ -1,8 +1,8 @@
 # Deploying
 
 This chapter covers running a bot outside your editor: configuration,
-how commands reach Discord, stopping cleanly, and what this version of RDA
-does not do yet.
+how commands reach Discord, stopping cleanly, running several processes,
+and what this version of RDA does not do yet.
 
 ## Configuration
 
@@ -255,6 +255,57 @@ Things to know:
   (`Persistence::max_snapshot_age`). Keep the store file private, like
   your token.
 
+## Several processes
+
+A bot can run as several processes (for redundancy, or so that a deploy
+never stops it) when they share one store. The `rda-redis` crate stores
+everything on a Redis server (6.2 or later) or Valkey:
+
+```rust
+use rda::store::Store;
+use rda_redis::RedisStore;
+
+let redis = RedisStore::builder("redis://redis.internal:6379")
+    .prefix("my-bot:")
+    .connect()
+    .await?;
+let store = Store::new(redis, clock.clone());
+let client = Client::builder(token).store(store.clone()) /* ... */;
+```
+
+With a shared store:
+
+- [jobs](jobs.md) enqueued by one process run in whichever process has a
+  free worker; a job whose process dies runs again elsewhere once its
+  claim lapses;
+- [singleton tasks](tasks.md#one-process-only-singletons) run in one
+  process, and another takes over when it stops;
+- [cluster tasks](tasks.md#once-per-occurrence-cluster-tasks) run once
+  per occurrence across all processes;
+- [per-guild settings](settings.md) are the same everywhere.
+
+Every operation runs as one script on the server, with the server's
+clock, so processes whose clocks disagree still agree on expiry and on
+who holds a lease. The keys of one queue share a hash tag, so it works
+on Redis Cluster too.
+
+Things to know:
+
+- **Use the same prefix** in every process of one bot, and a different
+  one for each bot or environment that shares the server.
+- **Restrict the account.** The store needs `EVALSHA`, `EVAL`, `TIME`
+  and the string, hash, list and sorted set commands on its prefix; an
+  ACL user limited to `~my-bot:*` and those commands is enough.
+- **Persistence and failover.** Jobs are only as durable as the server:
+  turn on AOF (`appendonly yes`) if losing the last second of jobs
+  matters. After a failover to a replica that missed the last writes, a
+  lease can briefly have two holders; the fence of singleton tasks
+  protects writes that check it.
+- **Each process still runs its own shards.** Splitting the shards of
+  one bot across processes is not supported by the client yet.
+  `rda_redis::RedisIdentifyQueue` already paces IDENTIFY across
+  processes for code that starts shards itself.
+
 ## Errors at start-up
 
 `run` returns an error, instead of retrying forever, when:
@@ -332,8 +383,8 @@ these limits:
   [HTTP interactions and webhook events](http-interactions.md)), but
   replay protection is per process and there is no serverless adapter
   yet.
-- **No voice**, no scheduled or durable background jobs, and no
-  storage backends besides memory.
+- **No voice** in the core client (music goes through
+  [Lavalink](music.md)).
 
 These are planned for later versions; the API is designed so they can be
 added without breaking your code.

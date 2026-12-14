@@ -223,7 +223,8 @@ asked to stop is put back the same way.
 
 Jobs live in the store: with `Store::memory` they are gone when the bot
 restarts. Build the store on `rda_store::LocalStore` to keep them on
-disk. A job's claim is renewed while it runs, so a long job is not
+disk, or on `rda_redis::RedisStore` to share them between
+[several processes](deploying.md#several-processes). A job's claim is renewed while it runs, so a long job is not
 taken over; if the bot dies, its jobs run again once their claims lapse
 (30 seconds by default).
 

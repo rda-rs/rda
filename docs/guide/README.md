@@ -20,7 +20,7 @@ can run.
 4. [Events](events.md): intents, event handlers, waiting for and
    collecting events.
 5. [Deploying](deploying.md): configuration, command sync, graceful
-   shutdown and what v0.1 does not do yet.
+   shutdown, several processes on Redis and what v0.1 does not do yet.
 6. [OAuth2 and linked roles](oauth2.md): act on a user's behalf with the
    authorization code grant and PKCE, keep tokens fresh, and set up
    linked roles.
@@ -41,6 +41,8 @@ can run.
     several nodes.
 13. [Flows](flows.md): one `async fn` that asks several questions in a
     row (buttons, selects, modals) and survives restarts.
+14. [Recurring tasks](tasks.md): work on a schedule (fixed rate, fixed
+    delay, cron with time zones), singletons and cluster-wide tasks.
 
 Reference:
 
