@@ -288,14 +288,8 @@ impl Connection {
         let head_deadline = clock.mono().saturating_add(HEADER_TIMEOUT);
         let mut received_at = (!self.buffer.is_empty()).then(|| clock.mono());
         let head_end = loop {
-            if let Some(end) = head_end(&self.buffer) {
+            if let Some(end) = complete_head(&self.buffer).map_err(ReadError::Refused)? {
                 break end;
-            }
-            if self.buffer.len() >= MAX_HEAD {
-                return Err(ReadError::Refused(Response::text(
-                    "431 Request Header Fields Too Large",
-                    "request head too large",
-                )));
             }
             self.fill(head_deadline, clock).await?;
             received_at.get_or_insert_with(|| clock.mono());
@@ -403,12 +397,36 @@ fn head_end(buffer: &[u8]) -> Option<usize> {
         .map(|at| at + 4)
 }
 
+/// Where the head in `buffer` ends, once it is complete; `None` while more
+/// bytes are needed, and `431` once it cannot fit in [`MAX_HEAD`].
+///
+/// The size is checked on the head found, not only on the buffer before a
+/// read: one read can add several kilobytes, and the buffer may also hold
+/// a body after the head.
+fn complete_head(buffer: &[u8]) -> Result<Option<usize>, Response> {
+    let too_large = || {
+        Response::text(
+            "431 Request Header Fields Too Large",
+            "request head too large",
+        )
+    };
+    match head_end(buffer) {
+        Some(end) if end > MAX_HEAD => Err(too_large()),
+        Some(end) => Ok(Some(end)),
+        None if buffer.len() >= MAX_HEAD => Err(too_large()),
+        None => Ok(None),
+    }
+}
+
 fn bad_request() -> Response {
     Response::text("400 Bad Request", "bad request")
 }
 
 /// Parses a complete request head.
 fn parse_head(head: &[u8]) -> Result<Head, Response> {
+    if !clean_line_breaks(head) {
+        return Err(bad_request());
+    }
     let head = std::str::from_utf8(head).map_err(|_| bad_request())?;
     let mut lines = head.split("\r\n");
     let line = lines.next().unwrap_or_default();
@@ -462,6 +480,23 @@ fn parse_head(head: &[u8]) -> Result<Head, Response> {
         path: target.split('?').next().unwrap_or(target).to_owned(),
         headers,
         keep_alive,
+    })
+}
+
+/// Whether every line of `head` ends in CRLF and no other control byte
+/// appears in it but horizontal tab (allowed in header values).
+///
+/// Lines are split on CRLF only, so a bare CR or LF would stay inside a
+/// header value, where a proxy in front that splits on LF alone sees
+/// another header: the same request would mean two things (request
+/// smuggling). RFC 9112 lets a server refuse such a request, and RFC 9110
+/// forbids CR, LF and NUL in field values.
+fn clean_line_breaks(head: &[u8]) -> bool {
+    head.iter().enumerate().all(|(at, &byte)| match byte {
+        b'\r' => head.get(at + 1) == Some(&b'\n'),
+        b'\n' => at > 0 && head[at - 1] == b'\r',
+        b'\t' => true,
+        byte => !byte.is_ascii_control(),
     })
 }
 
@@ -550,13 +585,53 @@ mod tests {
             "POST / HTTP/1.1\r\nno colon\r\n\r\n",
             "POST / HTTP/1.1\r\n folded: x\r\n\r\n",
             "POST / HTTP/1.1\r\nBad Name: x\r\n\r\n",
+            // Bare line breaks and control bytes, which a proxy may read
+            // differently.
+            "POST / HTTP/1.1\r\nX-A: a\nTransfer-Encoding: chunked\r\n\r\n",
+            "POST / HTTP/1.1\r\nX-A: a\rContent-Length: 5\r\n\r\n",
+            "POST / HTTP/1.1\nHost: x\r\n\r\n",
+            "POST / HTTP/1.1\r\nHost: x\n\r\n",
+            "POST / HTTP/1.1\r\nX-A: a\0b\r\n\r\n",
+            "POST / HTTP/1.1\r\nX-A: a\x7fb\r\n\r\n",
+            "POST /\x01 HTTP/1.1\r\n\r\n",
         ] {
             let response = head(bad).unwrap_err();
             assert_eq!(response.status, "400 Bad Request", "{bad:?}");
         }
+        assert_eq!(
+            head("POST / HTTP/1.1\r\nX-A: a\tb\r\n\r\n")
+                .unwrap()
+                .headers[0]
+                .1,
+            "a\tb"
+        );
         let many: String = (0..=MAX_HEADERS).map(|i| format!("h{i}: v\r\n")).collect();
         let response = head(&format!("POST / HTTP/1.1\r\n{many}\r\n")).unwrap_err();
         assert!(response.status.starts_with("431"));
+    }
+
+    #[test]
+    fn the_head_size_is_checked_on_the_complete_head() {
+        let request = |size: usize| {
+            let start = "POST / HTTP/1.1\r\nX-Pad: ";
+            let padding = "a".repeat(size - start.len() - 4);
+            format!("{start}{padding}\r\n\r\n").into_bytes()
+        };
+        assert_eq!(complete_head(&request(MAX_HEAD)).unwrap(), Some(MAX_HEAD));
+        // A head that arrived complete in one read, past the limit.
+        let status = complete_head(&request(MAX_HEAD + 1)).unwrap_err().status;
+        assert!(status.starts_with("431"), "{status}");
+        let status = complete_head(&request(24 * 1024)).unwrap_err().status;
+        assert!(status.starts_with("431"), "{status}");
+        // An incomplete head waits for more bytes until it reaches the limit.
+        let partial = &request(MAX_HEAD + 100)[..MAX_HEAD - 1];
+        assert_eq!(complete_head(partial).unwrap(), None);
+        let partial = &request(MAX_HEAD + 100)[..MAX_HEAD];
+        assert!(complete_head(partial).is_err());
+        // A small head followed by a large body is fine.
+        let mut pipelined = request(100);
+        pipelined.extend(std::iter::repeat_n(b'x', 2 * MAX_HEAD));
+        assert_eq!(complete_head(&pipelined).unwrap(), Some(100));
     }
 
     fn headers(pairs: &[(&str, &str)]) -> Vec<(String, String)> {

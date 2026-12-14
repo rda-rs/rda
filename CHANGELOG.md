@@ -1675,6 +1675,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `Redirect::verify` refuses a redirect without an `iss`
+  parameter with the new `RedirectError::MissingIssuer`: Discord sends
+  `iss=https://discord.com` with every authorization response.
+  `Redirect::allow_missing_issuer` accepts a missing one again, for apps
+  behind a proxy that strips it.
 - **Breaking:** `Entitlement::user_id` is an `Option`: an entitlement
   granted to a guild may come without a user, which failed to parse.
 - Slash command options, resolved objects and context-menu targets are
@@ -1711,6 +1716,24 @@ All crates in the workspace share one version and one changelog.
   name the permissions; it reports an empty set.
 
 ### Fixed
+
+- The `Debug` output of `TokenGrant` and `TokenResponse` printed the
+  token and URL of the incoming webhook created by the
+  `webhook.incoming` scope. They now show only its ID and channel.
+
+- `Redirect::verify` accepted an empty `state`, and an empty expected
+  `state` matched a redirect with an empty one. An empty `state` is now
+  refused as missing.
+
+- The HTTP interactions and webhook events server accepted a bare CR or
+  LF, NUL and other control bytes inside a request head, and a head of
+  up to about 24 KiB. Such requests now get `400`, and a head larger
+  than 16 KiB gets `431` however it arrives.
+
+- `HttpBot` with a `timestamp_window` wider than 15 seconds ran a
+  replayed interaction request again once 30 seconds had passed, though
+  its signature still verified. Interaction IDs are now remembered for
+  twice the signature window (at least 30 seconds).
 
 - A failed attempt to fill a deferred "thinking..." placeholder no
   longer marks it filled: a retry fills it, instead of sending a

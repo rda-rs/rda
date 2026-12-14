@@ -39,14 +39,15 @@
 //!    the head and 10 for the body, a bounded number of connections.
 //! 2. The Ed25519 signature over `X-Signature-Timestamp` and the raw body
 //!    is checked with the app's public key, and the timestamp must be
-//!    within 15 seconds of the local clock. Any failure is answered `401`
+//!    within 15 seconds of the local clock (see
+//!    [`HttpBotBuilder::timestamp_window`]). Any failure is answered `401`
 //!    without parsing the body: Discord checks this with deliberately
 //!    invalid signatures.
 //! 3. A body that is not JSON gets `400`. A `PING` (type 1, sent when the
 //!    URL is saved in the Developer Portal) gets a `PONG`.
-//! 4. An interaction ID seen in the last 30 seconds (a replay inside the
-//!    signature window) gets an empty `200` and runs nothing. This check
-//!    lives in this process only.
+//! 4. An interaction ID seen before within twice the timestamp window (30
+//!    seconds by default; a replay its signature would still pass) gets an
+//!    empty `200` and runs nothing. This check lives in this process only.
 //! 5. Everything else goes to the same [`Router`] and interaction worker a
 //!    gateway client uses: middleware, checks, cooldowns, error handlers
 //!    and the automatic defer all work unchanged.
@@ -76,6 +77,23 @@
 //! Because the response is the HTTP body, Discord returns no message for
 //! it: the first `reply` returns `Ok(None)`.
 //!
+//! # Run it behind a reverse proxy
+//!
+//! The built-in server is made to sit behind an HTTPS reverse proxy or load
+//! balancer, not to face the internet on its own: Discord only calls
+//! `https://` URLs, and the server speaks plain HTTP. It also serves at
+//! most 256 connections at once and closes any further one at once. A
+//! client that opens many connections and sends nothing holds those slots
+//! for up to 5 seconds each, and by reopening them can hold them for as
+//! long as it likes. Discord's own requests are then refused: interactions
+//! fail for their users, and Discord stops sending webhook events to an
+//! endpoint that fails to respond too often.
+// discord: developers/events/webhook-events.mdx, "Responding to Events"
+//! Configure the proxy to limit
+//! connections and requests per client address, to time out slow clients,
+//! and to keep a few connections to RDA open for reuse, and do not expose
+//! RDA's port to anyone but the proxy.
+//!
 //! # Limits
 //!
 //! There is no gateway: no cache, no gateway events and no collectors.
@@ -99,7 +117,9 @@ use rda_model::id::InteractionId;
 use rda_model::json::FromJson;
 use rda_model::raw::RawValue;
 use rda_model::secret::Token;
-use rda_rt::crypto::{PublicKey, RequestVerifier, SIGNATURE_HEADER, TIMESTAMP_HEADER};
+use rda_rt::crypto::{
+    DEFAULT_TIMESTAMP_WINDOW, PublicKey, RequestVerifier, SIGNATURE_HEADER, TIMESTAMP_HEADER,
+};
 use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
 
 use crate::client::{BuildError, IntoCommands, IntoComponents, check_commands, check_prefixes};
@@ -116,10 +136,19 @@ use rda_model::interaction::InteractionType;
 /// than Discord's three seconds, which also cover the way back.
 pub const RESPONSE_BUDGET: Duration = Duration::from_millis(2800);
 
+/// The shortest time an interaction ID is remembered to refuse a replay
+/// of its request: twice the default signature window.
+const MIN_REPLAY_WINDOW: Duration = Duration::from_secs(30);
+
 /// How long an interaction ID is remembered to refuse a replay of its
-/// request: twice the signature window, so a replay inside the window is
-/// always caught.
-const REPLAY_WINDOW: Duration = Duration::from_secs(30);
+/// request when signatures are accepted within `window` of the local
+/// clock: at least twice `window`, because a signed timestamp verifies for
+/// `window` before and after it, so a captured request stays valid for
+/// `2 * window` in all. Remembering it that long catches every replay the
+/// verifier would let through.
+fn replay_window(window: Duration) -> Duration {
+    MIN_REPLAY_WINDOW.max(window.saturating_mul(2))
+}
 
 /// The default path interactions are served on.
 pub const DEFAULT_PATH: &str = "/interactions";
@@ -221,6 +250,11 @@ impl HttpBotBuilder {
 
     /// Sets how far the signed timestamp may be from the local clock, in
     /// either direction. Default 15 seconds.
+    ///
+    /// A wider window tolerates a badly synchronised clock but keeps a
+    /// captured request valid for longer. Replays stay refused either way:
+    /// the bot remembers every interaction ID for twice the window (at
+    /// least 30 seconds), so the remembered IDs grow with the window.
     pub fn timestamp_window(mut self, window: Duration) -> Self {
         self.window = Some(window);
         self
@@ -399,10 +433,9 @@ impl HttpBot {
         shutdown: impl Future<Output = ()>,
     ) -> Result {
         let tracker = TaskTracker::new();
-        let mut verifier = RequestVerifier::new(self.key, Arc::clone(&self.clock));
-        if let Some(window) = self.window {
-            verifier = verifier.timestamp_window(window);
-        }
+        let window = self.window.unwrap_or(DEFAULT_TIMESTAMP_WINDOW);
+        let verifier =
+            RequestVerifier::new(self.key, Arc::clone(&self.clock)).timestamp_window(window);
         let worker = InteractionWorker::new(
             http,
             self.router,
@@ -414,7 +447,7 @@ impl HttpBot {
             verifier,
             worker,
             clock: Arc::clone(&self.clock),
-            seen: Mutex::new(HashMap::new()),
+            seen: Mutex::new(Seen::new(replay_window(window))),
         });
         #[cfg_attr(not(feature = "webhook-events"), allow(unused_mut))]
         let mut routes: Routes = vec![(self.path, endpoint)];
@@ -439,8 +472,41 @@ struct Interactions {
     verifier: RequestVerifier,
     worker: InteractionWorker,
     clock: Arc<dyn Clock>,
-    /// Interaction IDs of the last [`REPLAY_WINDOW`], with their expiry.
-    seen: Mutex<HashMap<InteractionId, Mono>>,
+    /// Interaction IDs of the replay window.
+    seen: Mutex<Seen>,
+}
+
+/// The interaction IDs received within the replay window, with their
+/// expiry.
+struct Seen {
+    window: Duration,
+    expiry: HashMap<InteractionId, Mono>,
+}
+
+impl Seen {
+    fn new(window: Duration) -> Self {
+        Self {
+            window,
+            expiry: HashMap::new(),
+        }
+    }
+
+    /// Whether `id` was not seen within the window before `now`; records
+    /// it.
+    fn first_time(&mut self, id: InteractionId, now: Mono) -> bool {
+        // Pruned when the map has grown: cheap, and bounded by the
+        // interactions of one window.
+        if self.expiry.len() >= 1024 && self.expiry.len().is_power_of_two() {
+            self.expiry.retain(|_, expiry| *expiry > now);
+        }
+        match self.expiry.get(&id) {
+            Some(expiry) if *expiry > now => false,
+            _ => {
+                self.expiry.insert(id, now.saturating_add(self.window));
+                true
+            }
+        }
+    }
 }
 
 // discord: developers/interactions/receiving-and-responding.mdx,
@@ -451,17 +517,10 @@ const NO_CHOICES: &[u8] = br#"{"type":8,"data":{"choices":[]}}"#;
 impl Interactions {
     /// Whether `id` was not seen within the replay window; records it.
     fn first_time(&self, id: InteractionId, now: Mono) -> bool {
-        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
-        if seen.len() >= 1024 && seen.len().is_power_of_two() {
-            seen.retain(|_, expiry| *expiry > now);
-        }
-        match seen.get(&id) {
-            Some(expiry) if *expiry > now => false,
-            _ => {
-                seen.insert(id, now.saturating_add(REPLAY_WINDOW));
-                true
-            }
-        }
+        self.seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .first_time(id, now)
     }
 
     fn receive(&self, request: Request) -> BoxFuture<'static, Response> {
@@ -558,5 +617,42 @@ async fn initial_response(
 impl Endpoint for Interactions {
     fn handle(&self, request: Request) -> BoxFuture<'static, Response> {
         self.receive(request)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_replay_window_covers_the_whole_signature_window() {
+        assert_eq!(replay_window(DEFAULT_TIMESTAMP_WINDOW), MIN_REPLAY_WINDOW);
+        assert_eq!(
+            replay_window(Duration::from_secs(1)),
+            MIN_REPLAY_WINDOW,
+            "never shorter than the default"
+        );
+        assert_eq!(
+            replay_window(Duration::from_secs(120)),
+            Duration::from_secs(240)
+        );
+        assert_eq!(replay_window(Duration::MAX), Duration::MAX);
+    }
+
+    #[test]
+    fn a_replay_within_a_wide_signature_window_is_refused() {
+        // A 2-minute signature window: a request captured at its start
+        // still verifies 4 minutes later.
+        let mut seen = Seen::new(replay_window(Duration::from_secs(120)));
+        let id = InteractionId::new(7).unwrap();
+        let start = Mono::from_nanos(1);
+        assert!(seen.first_time(id, start));
+        for later in [31, 120, 239] {
+            assert!(
+                !seen.first_time(id, start.saturating_add(Duration::from_secs(later))),
+                "replayed after {later} s"
+            );
+        }
+        assert!(seen.first_time(id, start.saturating_add(Duration::from_secs(240))));
     }
 }

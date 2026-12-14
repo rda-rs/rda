@@ -18,11 +18,12 @@ pub use crate::generated::oauth::*;
 /// Every grant answers with this shape: the authorization code grant, a
 /// refresh and the client credentials grant (which has no refresh token).
 /// The tokens are [`Secret`]s: `Debug` hides them and they are wiped from
-/// memory on drop.
+/// memory on drop. `Debug` also shows only the ID and channel of
+/// [`webhook`](Self::webhook): its token and URL let anyone post with it.
 // discord: developers/topics/oauth2.mdx, "Access Token Response",
 // "Client Credentials Access Token Response", "Extended Bot Authorization
 // Access Token Example" and "Webhook Token Response Example"
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 #[non_exhaustive]
 pub struct TokenResponse {
     /// The access token, sent as `Authorization: Bearer <token>`.
@@ -44,6 +45,34 @@ pub struct TokenResponse {
     /// The server the bot was added to, when the authorization included the
     /// `bot` scope, kept as raw JSON.
     pub guild: Option<RawValue>,
+}
+
+impl fmt::Debug for TokenResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TokenResponse")
+            .field("access_token", &self.access_token)
+            .field("token_type", &self.token_type)
+            .field("expires_in", &self.expires_in)
+            .field("refresh_token", &self.refresh_token)
+            .field("scope", &self.scope)
+            .field("webhook", &self.webhook.as_ref().map(RedactedWebhook))
+            .field("guild", &self.guild)
+            .finish()
+    }
+}
+
+/// Prints the `id` and `channel_id` of a raw webhook object, never its
+/// `token` or `url`.
+struct RedactedWebhook<'a>(&'a RawValue);
+
+impl fmt::Debug for RedactedWebhook<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let field = |key| self.0.get(key).and_then(RawValue::as_str);
+        f.debug_struct("Webhook")
+            .field("id", &field("id"))
+            .field("channel_id", &field("channel_id"))
+            .finish_non_exhaustive()
+    }
 }
 
 impl crate::json::FromJson for TokenResponse {
@@ -150,6 +179,30 @@ mod tests {
                 .and_then(RawValue::as_str),
             Some("290926798626357250")
         );
+    }
+
+    #[test]
+    fn debug_hides_the_incoming_webhook_credentials() {
+        // discord: developers/topics/oauth2.mdx, "Webhook Token Response Example"
+        let mut body =
+            br#"{"token_type": "Bearer", "access_token": "GNaVzEtATqdh173tNHEXY9ZYAuhiYxvy",
+            "scope": "webhook.incoming", "expires_in": 604800,
+            "refresh_token": "PvPL7ELyMDc1836457XCDh1Y8jPbRm",
+            "webhook": {"application_id": "310954232226357250", "name": "testwebhook",
+                "url": "https://discord.com/api/webhooks/347114750880120863/kKDdjXa1g9tKNs0",
+                "channel_id": "345626669224982402", "token": "kKDdjXa1g9tKNs0", "type": 1,
+                "avatar": null, "guild_id": "290926792226357250", "id": "347114750880120863"}}"#
+                .to_vec();
+        let token = TokenResponse::from_json(&mut body).unwrap();
+        let debug = format!("{token:?}");
+        assert!(!debug.contains("kKDdjXa1g9tKNs0"), "{debug}");
+        assert!(!debug.contains("discord.com/api/webhooks"), "{debug}");
+        assert!(
+            !debug.contains("GNaVz") && !debug.contains("PvPL7"),
+            "{debug}"
+        );
+        assert!(debug.contains("347114750880120863"), "{debug}");
+        assert!(debug.contains("345626669224982402"), "{debug}");
     }
 
     #[test]
