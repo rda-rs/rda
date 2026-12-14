@@ -6,10 +6,10 @@
 //! IDs, tokens or client addresses.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
+use rda_base::metrics::{self, MetricKind, text};
 use rda_http::proxy::ProxyRefusal;
 use rda_http::ratelimit::TooManyKind;
 
@@ -76,37 +76,86 @@ impl Metrics {
     /// The Prometheus text exposition of every counter.
     pub(crate) fn render(&self) -> String {
         let mut out = String::new();
-
-        out.push_str("# TYPE rda_rest_requests_total counter\n");
-        for ((method, route, status), count) in snapshot(&self.requests) {
-            let _ = writeln!(
-                out,
-                "rda_rest_requests_total{{method=\"{method}\",route=\"{route}\",status=\"{status}\"}} {count}"
-            );
-        }
-        out.push_str("# TYPE rda_rest_429_total counter\n");
-        for (scope, count) in snapshot(&self.too_many) {
-            let _ = writeln!(out, "rda_rest_429_total{{scope=\"{scope}\"}} {count}");
-        }
-        out.push_str("# TYPE rda_proxy_refusals_total counter\n");
-        for (reason, count) in snapshot(&self.refusals) {
-            let _ = writeln!(
-                out,
-                "rda_proxy_refusals_total{{reason=\"{reason}\"}} {count}"
-            );
-        }
-        let _ = writeln!(
-            out,
-            "# TYPE rda_proxy_upstream_errors_total counter\nrda_proxy_upstream_errors_total {}",
-            self.upstream_errors.load(Ordering::Relaxed)
+        let counter = |out: &mut String, name: &str, help: &str| {
+            text::header(out, name, MetricKind::Counter, help);
+        };
+        counter(
+            &mut out,
+            metrics::REST_REQUESTS_TOTAL,
+            help(metrics::REST_REQUESTS_TOTAL),
         );
-        let _ = writeln!(
-            out,
-            "# TYPE rda_rest_invalid_requests_window gauge\nrda_rest_invalid_requests_window {}",
-            self.invalid_window.load(Ordering::Relaxed)
+        for ((method, route, status), count) in snapshot(&self.requests) {
+            let status = status.to_string();
+            let labels = [("route", route), ("method", method), ("status", &status)];
+            text::sample(
+                &mut out,
+                metrics::REST_REQUESTS_TOTAL,
+                &labels,
+                value(count),
+            );
+        }
+        counter(
+            &mut out,
+            metrics::REST_429_TOTAL,
+            help(metrics::REST_429_TOTAL),
+        );
+        for (scope, count) in snapshot(&self.too_many) {
+            text::sample(
+                &mut out,
+                metrics::REST_429_TOTAL,
+                &[("scope", scope)],
+                value(count),
+            );
+        }
+        counter(
+            &mut out,
+            "rda_proxy_refusals_total",
+            "Requests the proxy answered itself instead of forwarding them, by reason.",
+        );
+        for (reason, count) in snapshot(&self.refusals) {
+            text::sample(
+                &mut out,
+                "rda_proxy_refusals_total",
+                &[("reason", reason)],
+                value(count),
+            );
+        }
+        counter(
+            &mut out,
+            "rda_proxy_upstream_errors_total",
+            "Requests the proxy could not exchange with Discord.",
+        );
+        text::sample(
+            &mut out,
+            "rda_proxy_upstream_errors_total",
+            &[],
+            value(self.upstream_errors.load(Ordering::Relaxed)),
+        );
+        text::header(
+            &mut out,
+            metrics::REST_INVALID_REQUESTS_WINDOW,
+            MetricKind::Gauge,
+            help(metrics::REST_INVALID_REQUESTS_WINDOW),
+        );
+        text::sample(
+            &mut out,
+            metrics::REST_INVALID_REQUESTS_WINDOW,
+            &[],
+            f64::from(self.invalid_window.load(Ordering::Relaxed)),
         );
         out
     }
+}
+
+/// The catalog's help text of `name`.
+fn help(name: &str) -> &'static str {
+    metrics::find(name).map_or("", |metric| metric.help)
+}
+
+/// A counter as a sample value.
+#[allow(clippy::cast_precision_loss)]
+fn value(count: u64) -> f64 {
+    count as f64
 }
 
 #[cfg(test)]
@@ -123,10 +172,12 @@ mod tests {
         metrics.invalid_window(3);
         let text = metrics.render();
         assert!(text.contains(
-            "rda_rest_requests_total{method=\"GET\",route=\"/channels/{channel_id}\",status=\"200\"} 2"
+            "rda_rest_requests_total{route=\"/channels/{channel_id}\",method=\"GET\",status=\"200\"} 2"
         ));
         assert!(text.contains("rda_proxy_refusals_total{reason=\"auth\"} 1"));
         assert!(text.contains("rda_rest_429_total{scope=\"shared\"} 1"));
         assert!(text.contains("rda_rest_invalid_requests_window 3"));
+        assert!(text.contains("# HELP rda_rest_429_total "), "{text}");
+        assert!(text.contains("# TYPE rda_proxy_refusals_total counter\n"));
     }
 }
