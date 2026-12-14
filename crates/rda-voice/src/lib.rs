@@ -11,6 +11,7 @@ mod crypto;
 pub mod error;
 #[allow(dead_code)]
 mod gateway;
+pub mod input;
 #[allow(dead_code)]
 mod pacer;
 #[allow(dead_code)]
