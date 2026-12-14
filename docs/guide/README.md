@@ -46,6 +46,8 @@ can run.
     syncs, permission values and invite links.
 15. [Recurring tasks](tasks.md): work on a schedule (fixed rate, fixed
     delay, cron with time zones), singletons and cluster-wide tasks.
+16. [Voice without Lavalink](voice.md): join voice channels and play
+    Opus audio with `rda-voice`, and what it does not support yet.
 
 Reference:
 

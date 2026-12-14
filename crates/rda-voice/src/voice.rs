@@ -1,0 +1,335 @@
+//! The voice manager: joins and leaves channels and keeps one call per
+//! guild.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Duration;
+
+use rda_base::time::Clock;
+use rda_model::gateway::VoiceServerUpdate;
+use rda_model::gateway::voice::{ShardSessionChange, VoiceConnector, VoiceShardSender};
+use rda_model::id::{ChannelId, GuildId, UserId};
+use rda_model::voice::VoiceState;
+use tokio::sync::oneshot;
+
+use crate::call::{self, Call, CallState, Control, Settings};
+use crate::error::VoiceError;
+
+#[derive(Default)]
+struct State {
+    sender: Option<Arc<dyn VoiceShardSender>>,
+    user: Option<UserId>,
+    calls: HashMap<GuildId, Call>,
+}
+
+struct Inner {
+    clock: Arc<dyn Clock>,
+    join_timeout: Duration,
+    plain: bool,
+    state: Mutex<State>,
+}
+
+impl Inner {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The voice manager: joins voice channels and plays Opus audio in them,
+/// one [`Call`] per guild.
+///
+/// It is a [`VoiceConnector`]: give it to the `rda` client with
+/// `ClientBuilder::voice_connector(Arc::new(voice.clone()))`, which hands
+/// it the bot's voice events and a way to send voice states. Used without
+/// `rda`, call the [`VoiceConnector`] methods yourself. Cheap to clone.
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn example(
+/// #     voice: rda_voice::Voice,
+/// #     guild: rda_model::id::GuildId,
+/// #     channel: rda_model::id::ChannelId,
+/// # ) -> Result<(), Box<dyn std::error::Error>> {
+/// use rda_voice::input::OggOpus;
+///
+/// let call = voice.join(guild, channel).await?;
+/// call.play_opus(OggOpus::new(std::fs::read("music.opus")?)?);
+/// # Ok(()) }
+/// ```
+#[derive(Clone)]
+pub struct Voice {
+    inner: Arc<Inner>,
+}
+
+impl fmt::Debug for Voice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Voice")
+            .field("calls", &self.inner.state().calls.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for Voice {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Settings of a [`Voice`] manager.
+#[derive(Clone)]
+pub struct VoiceBuilder {
+    clock: Option<Arc<dyn Clock>>,
+    join_timeout: Duration,
+    plain: bool,
+}
+
+impl fmt::Debug for VoiceBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("VoiceBuilder")
+            .field("join_timeout", &self.join_timeout)
+            .finish_non_exhaustive()
+    }
+}
+
+impl VoiceBuilder {
+    /// The clock that times heartbeats, frames and timeouts. Default: the
+    /// real clock.
+    #[must_use]
+    pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = Some(clock);
+        self
+    }
+
+    /// How long [`Voice::join`] waits for Discord's answer and the voice
+    /// connection, and how long a call waits for a new voice server after
+    /// a disconnect. Default 10 seconds.
+    #[must_use]
+    pub fn join_timeout(mut self, timeout: Duration) -> Self {
+        self.join_timeout = timeout;
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn plain(mut self) -> Self {
+        self.plain = true;
+        self
+    }
+
+    /// Builds the manager.
+    pub fn build(self) -> Voice {
+        Voice {
+            inner: Arc::new(Inner {
+                clock: self
+                    .clock
+                    .unwrap_or_else(|| Arc::new(rda_rt::tokio::RealClock::new())),
+                join_timeout: self.join_timeout,
+                plain: self.plain,
+                state: Mutex::new(State::default()),
+            }),
+        }
+    }
+}
+
+impl Voice {
+    /// A manager with the default settings.
+    pub fn new() -> Self {
+        Self::builder().build()
+    }
+
+    /// Starts a builder.
+    pub fn builder() -> VoiceBuilder {
+        VoiceBuilder {
+            clock: None,
+            join_timeout: Duration::from_secs(10),
+            plain: false,
+        }
+    }
+
+    /// The call in `guild`, if the bot joined voice there through this
+    /// manager and the call has not ended.
+    pub fn call(&self, guild: GuildId) -> Option<Call> {
+        self.inner.state().calls.get(&guild).cloned()
+    }
+
+    /// Joins `channel` of `guild` (or moves the guild's call there) and
+    /// returns the call once its voice connection is ready. The bot joins
+    /// deafened: this crate does not receive audio.
+    ///
+    /// # Errors
+    ///
+    /// - [`VoiceError::NotAttached`] before the client runs (no voice state
+    ///   sender, or the bot's user ID is not known yet).
+    /// - [`VoiceError::Send`] when the voice state cannot be sent.
+    /// - [`VoiceError::Timeout`] when Discord does not answer or the
+    ///   connection is not ready within the join timeout; the bot leaves.
+    /// - [`VoiceError::Disconnected`] when the connection ends while
+    ///   joining, for example with [`DisconnectReason::DaveRequired`](crate::DisconnectReason::DaveRequired).
+    pub async fn join(&self, guild: GuildId, channel: ChannelId) -> Result<Call, VoiceError> {
+        let (sender, call) = {
+            let mut state = self.inner.state();
+            let sender = state.sender.clone().ok_or(VoiceError::NotAttached)?;
+            let user = state.user.ok_or(VoiceError::NotAttached)?;
+            let call = match state.calls.get(&guild) {
+                Some(call) => call.clone(),
+                None => {
+                    let call = self.spawn(guild, user);
+                    state.calls.insert(guild, call.clone());
+                    call
+                }
+            };
+            (sender, call)
+        };
+        let (ack, acked) = oneshot::channel();
+        call.send(Control::Join { channel, ack });
+        let _ = acked.await;
+        if let Err(error) = sender.update_voice_state(guild, Some(channel), false, true) {
+            call.leave().await;
+            return Err(error.into());
+        }
+        let settled = tokio::select! {
+            settled = call.settled() => Some(settled),
+            () = self.inner.clock.sleep(self.inner.join_timeout) => None,
+        };
+        match settled {
+            Some(CallState::Disconnected(reason)) => {
+                Err(VoiceError::Disconnected { guild, reason })
+            }
+            Some(_) => Ok(call),
+            None => {
+                call.leave().await;
+                Err(VoiceError::Timeout { guild })
+            }
+        }
+    }
+
+    /// Leaves voice in `guild` and ends its call. Without a call it only
+    /// sends the leave, so it also takes the bot out of a channel it joined
+    /// another way.
+    ///
+    /// # Errors
+    ///
+    /// [`VoiceError::NotAttached`] or [`VoiceError::Send`] when there is
+    /// no call and the leave cannot be sent.
+    pub async fn leave(&self, guild: GuildId) -> Result<(), VoiceError> {
+        let (call, sender) = {
+            let state = self.inner.state();
+            (state.calls.get(&guild).cloned(), state.sender.clone())
+        };
+        match call {
+            Some(call) => {
+                call.leave().await;
+                Ok(())
+            }
+            None => {
+                let sender = sender.ok_or(VoiceError::NotAttached)?;
+                Ok(sender.update_voice_state(guild, None, false, false)?)
+            }
+        }
+    }
+
+    fn spawn(&self, guild: GuildId, user: UserId) -> Call {
+        let weak: Weak<Inner> = Arc::downgrade(&self.inner);
+        let ended = weak.clone();
+        call::spawn(Settings {
+            guild,
+            user,
+            clock: Arc::clone(&self.inner.clock),
+            join_timeout: self.inner.join_timeout,
+            plain: self.inner.plain,
+            sender: Arc::new(move || weak.upgrade()?.state().sender.clone()),
+            on_end: Box::new(move || {
+                if let Some(inner) = ended.upgrade() {
+                    let mut state = inner.state();
+                    // A later call of the guild may have taken the slot.
+                    if state
+                        .calls
+                        .get(&guild)
+                        .is_some_and(|call| matches!(call.state(), CallState::Disconnected(_)))
+                    {
+                        state.calls.remove(&guild);
+                    }
+                }
+            }),
+        })
+    }
+
+    /// Hands `control` to the call of `guild`, if any.
+    fn forward(&self, guild: GuildId, control: Control) {
+        if let Some(call) = self.inner.state().calls.get(&guild) {
+            call.send(control);
+        }
+    }
+}
+
+impl VoiceConnector for Voice {
+    fn attach(&self, sender: Arc<dyn VoiceShardSender>) {
+        self.inner.state().sender = Some(sender);
+    }
+
+    fn on_voice_state(&self, state: &VoiceState) {
+        let Some(guild) = state.guild_id else {
+            return;
+        };
+        if self
+            .inner
+            .state()
+            .user
+            .is_some_and(|user| user != state.user_id)
+        {
+            return;
+        }
+        self.forward(
+            guild,
+            Control::VoiceState {
+                channel: state.channel_id,
+                session_id: state.session_id.to_string(),
+            },
+        );
+    }
+
+    fn on_voice_server(&self, server: &VoiceServerUpdate) {
+        self.forward(
+            server.guild_id,
+            Control::Server {
+                token: server.token.to_string(),
+                endpoint: server.endpoint.as_ref().map(ToString::to_string),
+            },
+        );
+    }
+
+    fn on_shard_session(&self, shard: u32, change: ShardSessionChange) {
+        let mut state = self.inner.state();
+        if let ShardSessionChange::Reidentified { user_id } = change {
+            state.user = Some(user_id);
+        }
+        let rejoin = match change {
+            // A new main gateway session ends the old one's voice
+            // connections: join again for new ones.
+            ShardSessionChange::Reidentified { .. } => true,
+            ShardSessionChange::Closed => false,
+            _ => return,
+        };
+        let sender = state.sender.clone();
+        let on_shard: Vec<Call> = state
+            .calls
+            .iter()
+            .filter(|(guild, _)| {
+                sender
+                    .as_ref()
+                    .and_then(|sender| sender.shard_of(**guild))
+                    .is_none_or(|of| of == shard)
+            })
+            .map(|(_, call)| call.clone())
+            .collect();
+        drop(state);
+        for call in on_shard {
+            call.send(if rejoin {
+                Control::Rejoin
+            } else {
+                Control::ShardClosed
+            });
+        }
+    }
+}
