@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `JobCtx::interrupted`: the error a long job returns after saving a
+  checkpoint when it is asked to stop. The job is put back without
+  using up an attempt; `Ok(())` always completes it, also during a
+  shutdown.
+
 - `rda_test::sim`: a deterministic simulation harness. `Sim::new(seed)`
   bundles a `TestClock`, a seeded `SimRng`, a `MockDiscord` behind a
   transport that injects seeded latency, `429`s with `retry_after`, `5xx`
@@ -1667,6 +1672,17 @@ All crates in the workspace share one version and one changelog.
   name the permissions; it reports an empty set.
 
 ### Fixed
+
+- The jobs worker no longer runs a job twice at the same time when it
+  claims a job it is still running (its claim lapsed after a wall clock
+  jump or failed heartbeats). It keeps the running attempt under the
+  new claim, renews claims before claiming new jobs, and records the
+  run's result under the claim it holds.
+- A job whose runs keep taking the process down (abort, stack overflow,
+  kill) now stops after `max_attempts`, as documented: once it is
+  claimed with more attempts counted than it has, it is dropped without
+  running.
+- `JobCtx::checkpoint` refuses progress larger than `MAX_PAYLOAD`.
 
 - A slow read of a guild setting (`GuildConfig::load`) or a plugin
   toggle (`PluginToggles::is_enabled`) no longer overwrites a newer

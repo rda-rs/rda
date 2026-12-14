@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use rda_base::time::{Clock, Mono};
@@ -13,7 +14,7 @@ use rda_store::queue::{ClaimedJob, Retry};
 use rda_store::{QueueStore, StoreError};
 use tokio::task::{AbortHandle, JoinError, JoinSet};
 
-use super::{GiveUp, JobCtx, JobId, JobOptions, Jobs, QUEUE, envelope, random};
+use super::{GiveUp, Interrupted, JobCtx, JobId, JobOptions, Jobs, QUEUE, envelope, random};
 use crate::error::Error;
 use crate::interaction::ctx::States;
 use crate::unwind::CatchUnwind;
@@ -71,7 +72,18 @@ pub struct Worker {
 
 /// A job this worker is running.
 struct Running {
+    /// The claim the worker holds now: the one the run started with, or a
+    /// later one adopted while it ran.
     claim: ClaimedJob,
+    /// [`claim`](Self::claim)'s token, shared with the run's [`JobCtx`].
+    token: Arc<AtomicU64>,
+    /// Which run of this worker it is, to match the task's result.
+    run: u64,
+    /// The attempt the run started as.
+    attempt: u32,
+    /// Whether the job was claimed again while it ran, which counted one
+    /// attempt too many.
+    adopted: bool,
     name: &'static str,
     options: JobOptions,
     stop: Cancellation,
@@ -163,6 +175,7 @@ impl Worker {
             queues: Arc::clone(self.jobs.store().queues()),
             tasks: JoinSet::new(),
             running: HashMap::new(),
+            runs: 0,
             stopping: false,
         };
         let beat = self.visibility / 3;
@@ -170,6 +183,12 @@ impl Worker {
         let mut failures = 0u32;
         let mut stop = std::pin::pin!(stop);
         loop {
+            // Renew before claiming: a running job whose claim lapsed must
+            // get it back now, before `claim` could hand it out again.
+            if clock.mono() >= next_beat {
+                pool.renew().await;
+                next_beat = clock.mono() + beat;
+            }
             let now = clock.mono();
             let mut wake = now + self.poll_interval;
             if pool.running.len() < self.concurrency {
@@ -200,10 +219,6 @@ impl Worker {
                 () = self.jobs.shared.wake.notified() => {}
                 () = clock.sleep_until(wake) => {}
             }
-            if clock.mono() >= next_beat {
-                pool.renew().await;
-                next_beat = clock.mono() + beat;
-            }
         }
         pool.drain(beat).await;
     }
@@ -226,8 +241,11 @@ struct Pool<'a> {
     name: String,
     clock: Arc<dyn Clock>,
     queues: Arc<dyn QueueStore>,
-    tasks: JoinSet<(JobId, Outcome)>,
+    /// Each task ends with its job, its run number and how it went.
+    tasks: JoinSet<(JobId, u64, Outcome)>,
     running: HashMap<JobId, Running>,
+    /// How many runs were started, for [`Running::run`].
+    runs: u64,
     stopping: bool,
 }
 
@@ -258,6 +276,17 @@ impl Pool<'_> {
     /// Starts a claimed job in its own task, or settles it at once when it
     /// cannot run here.
     async fn start(&mut self, claim: ClaimedJob) {
+        if let Some(run) = self.running.get_mut(&claim.id) {
+            // The claim of a job still running here lapsed (renewals failed,
+            // or the wall clock jumped) and the store handed the job out
+            // again, to this worker. Keep the running attempt under the new
+            // claim rather than starting a second run of the same job.
+            tracing::warn!(job = %claim.id, name = run.name, "claimed a job that is still running here; its claim had lapsed, the running attempt continues");
+            run.token.store(claim.claim, Ordering::Release);
+            run.claim = claim;
+            run.adopted = true;
+            return;
+        }
         let jobs = &self.worker.jobs;
         let mut payload = claim.payload.clone();
         let Some((name, body)) = envelope::decode(&mut payload) else {
@@ -273,9 +302,26 @@ impl Pool<'_> {
             return;
         };
         let options = handler.options();
+        if claim.attempt > options.max_attempts {
+            // Every attempt was counted when it started, so the earlier
+            // runs ended without a result: they took the process down (an
+            // abort, a stack overflow, a kill) or were lost with it.
+            tracing::error!(
+                job = %claim.id,
+                name,
+                attempt = claim.attempt,
+                max_attempts = options.max_attempts,
+                "job failed for good: its attempts were used up by runs that never finished \
+                 (the process stopped while they ran)"
+            );
+            self.write(&claim, Write::Complete).await;
+            return;
+        }
         let stop = Cancellation::new();
+        let token = Arc::new(AtomicU64::new(claim.claim));
         let ctx = JobCtx::new(
             claim.clone(),
+            Arc::clone(&token),
             name,
             options.max_attempts,
             jobs.clone(),
@@ -292,6 +338,8 @@ impl Pool<'_> {
             }
         };
         let id = claim.id;
+        self.runs += 1;
+        let number = self.runs;
         let mut timeout = self.clock.sleep(options.timeout);
         let abort = self.tasks.spawn(async move {
             let outcome = tokio::select! {
@@ -302,12 +350,16 @@ impl Pool<'_> {
                 },
                 () = &mut timeout => Outcome::TimedOut,
             };
-            (id, outcome)
+            (id, number, outcome)
         });
         self.running.insert(
             id,
             Running {
+                attempt: claim.attempt,
                 claim,
+                token,
+                run: number,
+                adopted: false,
                 name,
                 options,
                 stop,
@@ -317,15 +369,22 @@ impl Pool<'_> {
     }
 
     /// Records the end of a run.
-    async fn finish(&mut self, done: Result<(JobId, Outcome), JoinError>) {
+    async fn finish(&mut self, done: Result<(JobId, u64, Outcome), JoinError>) {
         // Only aborted runs fail to join (panics are caught inside), and
         // those were settled when they were aborted.
-        let Ok((id, outcome)) = done else { return };
+        let Ok((id, number, outcome)) = done else {
+            return;
+        };
+        // A run whose entry is gone (its claim was lost) or belongs to
+        // another run of the job no longer counts.
+        if self.running.get(&id).is_none_or(|run| run.run != number) {
+            return;
+        }
         let Some(run) = self.running.remove(&id) else {
             return;
         };
         let claim = &run.claim;
-        let (name, attempt) = (run.name, claim.attempt);
+        let (name, attempt) = (run.name, run.attempt);
         let error = match outcome {
             Outcome::Done => {
                 tracing::debug!(job = %id, name, attempt, "job done");
@@ -338,19 +397,33 @@ impl Pool<'_> {
                 run.options.timeout
             )),
         };
-        if self.stopping {
+        let interrupted = error.downcast_ref::<Interrupted>().is_some();
+        if self.stopping || (interrupted && run.stop.is_cancelled()) {
             tracing::info!(job = %id, name, attempt, %error, "job stopped for shutdown; it runs again later");
             let retry = Retry::at(self.clock.wall()).refund();
             return self.write(claim, Write::Release(retry)).await;
+        }
+        let delay = run.options.backoff.delay(attempt, random((id, attempt)));
+        let at = self.clock.wall().saturating_add(delay);
+        if interrupted {
+            tracing::debug!(job = %id, name, attempt, retry_in = ?delay, "job interrupted itself; it continues later");
+            return self
+                .write(claim, Write::Release(Retry::at(at).refund()))
+                .await;
         }
         if error.downcast_ref::<GiveUp>().is_some() || attempt >= run.options.max_attempts {
             tracing::error!(job = %id, name, attempt, %error, "job failed for good");
             return self.write(claim, Write::Complete).await;
         }
-        let delay = run.options.backoff.delay(attempt, random((id, attempt)));
         tracing::warn!(job = %id, name, attempt, %error, retry_in = ?delay, "job failed; retrying");
-        let at = self.clock.wall().saturating_add(delay);
-        self.write(claim, Write::Release(Retry::at(at))).await;
+        // A claim adopted during the run counted a second attempt for one
+        // run; give that one back.
+        let retry = if run.adopted {
+            Retry::at(at).refund()
+        } else {
+            Retry::at(at)
+        };
+        self.write(claim, Write::Release(retry)).await;
     }
 
     /// Renews the claims of the running jobs; stops a job whose claim was

@@ -2,13 +2,14 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rda_http::client::Http;
 use rda_model::json::{DeserializeOwned, Serialize};
 use rda_rt::tokio::Cancellation;
 use rda_store::queue::ClaimedJob;
 
-use super::{JobId, Jobs};
+use super::{Interrupted, JobId, Jobs, MAX_PAYLOAD};
 use crate::error::{Error, Result};
 use crate::interaction::ctx::{State, States};
 
@@ -21,7 +22,12 @@ pub struct JobCtx {
 }
 
 struct Inner {
+    /// The claim the run started with: its ID, attempt and checkpoint.
     claim: ClaimedJob,
+    /// The token of the claim the worker holds now. It changes when the
+    /// worker claims the job again while this run is still going (after
+    /// its claim lapsed), and checkpoints must use the current one.
+    token: Arc<AtomicU64>,
     name: &'static str,
     max_attempts: u32,
     jobs: Jobs,
@@ -31,8 +37,13 @@ struct Inner {
 }
 
 impl JobCtx {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one private constructor, called once by the worker"
+    )]
     pub(super) fn new(
         claim: ClaimedJob,
+        token: Arc<AtomicU64>,
         name: &'static str,
         max_attempts: u32,
         jobs: Jobs,
@@ -43,6 +54,7 @@ impl JobCtx {
         Self {
             inner: Arc::new(Inner {
                 claim,
+                token,
                 name,
                 max_attempts,
                 jobs,
@@ -80,13 +92,46 @@ impl JobCtx {
         self.attempt() >= self.max_attempts()
     }
 
-    /// Completes when the run should stop: the worker is shutting down,
-    /// or another worker took the job over. A job that runs for long
-    /// should wait on it (in a `select!`) or check
-    /// [`is_stopping`](Self::is_stopping) between steps, save a
-    /// [`checkpoint`](Self::checkpoint) and return. A run still going
-    /// after the worker's grace period is dropped and retried later
-    /// without losing an attempt.
+    /// Completes when the run should stop because the worker is shutting
+    /// down. A job that runs for long should wait on it (in a `select!`)
+    /// or check [`is_stopping`](Self::is_stopping) between steps, save a
+    /// [`checkpoint`](Self::checkpoint) and return
+    /// `Err(ctx.interrupted())` ([`interrupted`](Self::interrupted)): the
+    /// job is then put back on the queue without using up an attempt,
+    /// and its next run continues from the checkpoint.
+    ///
+    /// Return `Ok(())` only when the job's work is done: `Ok` completes
+    /// the job and removes it from the queue, checkpoint and all, even
+    /// during a shutdown. Any other error during a shutdown also puts the
+    /// job back without using up an attempt. A run still going after the
+    /// worker's [grace period](super::Worker::shutdown_grace) is dropped
+    /// and put back the same way.
+    ///
+    /// When the worker loses the job's claim (it was cancelled, or another
+    /// worker took it over after this worker stopped renewing it), the run
+    /// is signalled and then dropped at once: its result no longer counts.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::jobs::{Job, JobCtx};
+    /// use rda::prelude::*;
+    ///
+    /// /// Processes items one by one, saving the position after each.
+    /// #[rda::job]
+    /// async fn process(ctx: JobCtx, Job(items): Job<Vec<u64>>) -> Result {
+    ///     let start: usize = ctx.saved()?.unwrap_or(0);
+    ///     for (index, item) in items.iter().enumerate().skip(start) {
+    ///         if ctx.is_stopping() {
+    ///             ctx.checkpoint(&index).await?;
+    ///             return Err(ctx.interrupted());
+    ///         }
+    ///         let _ = item; // ... work on the item ...
+    ///     }
+    ///     Ok(())
+    /// }
+    /// # let _ = process;
+    /// ```
     pub async fn stopping(&self) {
         self.inner.stop.cancelled().await;
     }
@@ -94,6 +139,20 @@ impl JobCtx {
     /// Whether the run should stop; see [`stopping`](Self::stopping).
     pub fn is_stopping(&self) -> bool {
         self.inner.stop.is_cancelled()
+    }
+
+    /// The error to return from a run that stopped before its work was
+    /// done and should continue later, usually after
+    /// [`stopping`](Self::stopping) completed and a
+    /// [`checkpoint`](Self::checkpoint) was saved.
+    ///
+    /// The job is put back on the queue without using up an attempt: at
+    /// once when the worker is shutting down (another worker, or the next
+    /// start, picks it up), otherwise after the job's
+    /// [backoff](super::JobOptions::backoff), so a job that keeps
+    /// interrupting itself does not spin. It is not logged as a failure.
+    pub fn interrupted(&self) -> Error {
+        Error::from(Interrupted)
     }
 
     /// The jobs, to enqueue follow-up work.
@@ -128,20 +187,33 @@ impl JobCtx {
     }
 
     /// Saves `progress`, so a later attempt of this job can continue
-    /// from it with [`saved`](Self::saved) instead of starting over.
+    /// from it with [`saved`](Self::saved) instead of starting over. Its
+    /// JSON form may be at most [`MAX_PAYLOAD`](super::MAX_PAYLOAD)
+    /// bytes: save a position or a reference, not the data itself.
     ///
     /// # Errors
     ///
-    /// An error when `progress` cannot be serialized, the store's error,
-    /// or a conflict when another worker has taken the job over (then
-    /// stop: this run's results no longer count).
+    /// An error when `progress` cannot be serialized or is larger than
+    /// [`MAX_PAYLOAD`](super::MAX_PAYLOAD) (nothing is saved then),
+    /// the store's error, or a conflict when another worker has taken
+    /// the job over (then stop: this run's results no longer count).
     pub async fn checkpoint<T: Serialize>(&self, progress: &T) -> Result<()> {
         let bytes = rda_model::json::to_vec(progress)?;
+        if bytes.len() > MAX_PAYLOAD {
+            return Err(Error::internal(format!(
+                "the checkpoint of job `{}` is {} bytes, more than the {MAX_PAYLOAD} allowed; \
+                 save a position or a reference to data kept elsewhere",
+                self.inner.name,
+                bytes.len()
+            )));
+        }
+        let mut claim = self.inner.claim.clone();
+        claim.claim = self.inner.token.load(Ordering::Acquire);
         self.inner
             .jobs
             .store()
             .queues()
-            .checkpoint(&self.inner.claim, bytes)
+            .checkpoint(&claim, bytes)
             .await?;
         Ok(())
     }
