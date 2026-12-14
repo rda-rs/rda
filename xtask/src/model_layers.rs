@@ -47,6 +47,7 @@ pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
     ("str", Layer::Core),
     ("timestamp", Layer::Core),
     ("unknown", Layer::Core),
+    ("utils", Layer::Core),
     ("application", Layer::Base),
     ("channel", Layer::Base),
     ("component", Layer::Base),
