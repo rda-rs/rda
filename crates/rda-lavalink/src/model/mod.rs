@@ -8,10 +8,12 @@
 
 pub mod filters;
 pub mod message;
+pub mod player;
 pub mod track;
 
 pub use filters::Filters;
 pub use message::{Event, Incoming, PlayerState, Ready, Stats, TrackEndReason};
+pub use player::{PlayerInfo, PlayerUpdate, TrackUpdate, VoiceServer};
 pub use track::{Exception, LoadResult, Playlist, Severity, Track, TrackInfo};
 
 /// Serializes a [`Duration`](std::time::Duration) as Lavalink's

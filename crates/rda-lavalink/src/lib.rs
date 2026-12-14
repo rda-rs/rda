@@ -11,4 +11,11 @@
 // Linked for their features only: the TLS crypto provider of the websocket.
 use rustls as _;
 
+pub mod error;
 pub mod model;
+pub mod rest;
+
+#[cfg(test)]
+mod fake;
+
+pub use error::Error;
