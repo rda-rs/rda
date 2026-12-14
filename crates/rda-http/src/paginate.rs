@@ -14,6 +14,10 @@ use rda_model::user::User;
 use crate::client::{Http, Priority};
 use crate::error::HttpError;
 
+mod cursor;
+
+pub use cursor::{Bound, Cursor, CursorError, Key};
+
 // discord: developers/resources/poll.mdx, "Get Answer Voters": `limit` is
 // 1 to 100 (default 25) and `after` is a user ID.
 /// The most voters Discord returns in one page.
