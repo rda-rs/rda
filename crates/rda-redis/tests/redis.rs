@@ -14,6 +14,7 @@ use std::time::Duration;
 use rda_base::time::{Boot, Clock, ClockEpoch, ClockJumps, Mono, Sleep, Wall, secs};
 use rda_redis::RedisStore;
 use rda_rt::test::TestClock;
+use rda_store::queue::{NewJob, QueueStore};
 use rda_store::{Expect, Kv, LeaseStore, conformance};
 
 /// A clock whose wall time stands still unless moved, so store times in
@@ -96,12 +97,11 @@ async fn passes_the_conformance_suite() {
         .connect()
         .await
         .unwrap();
-    let advance = |by| {
+    conformance::all(&store, |by| {
         clock.advance(by);
         std::future::ready(())
-    };
-    conformance::kv(&store, advance).await;
-    conformance::lease(&store, advance).await;
+    })
+    .await;
     cleanup(&url, &prefix).await;
 }
 
@@ -143,6 +143,11 @@ async fn uses_the_server_time() {
         .unwrap();
     assert!(lease.expires_at > now);
     LeaseStore::release(&store, &lease).await.unwrap();
+
+    let id = store.enqueue("q", NewJob::new(vec![1])).await.unwrap().id();
+    let jobs = store.claim("q", "w", 10, secs(10)).await.unwrap();
+    assert_eq!(jobs.iter().map(|j| j.id).collect::<Vec<_>>(), [id]);
+    store.complete(&jobs[0]).await.unwrap();
     cleanup(&url, &prefix).await;
 }
 

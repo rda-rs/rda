@@ -44,6 +44,14 @@ All crates in the workspace share one version and one changelog.
   right after the gap, a repeated fall-back time runs once at its first
   occurrence, and times a wall clock jump steps over are skipped. New
   dependencies `croner` and `jiff` (only with the feature).
+- `rda-redis`: `RedisStore` implements `Kv`, `LeaseStore` and
+  `QueueStore` (with the dead set, paging and stats) on Redis 6.2+ or
+  Valkey, so several processes share settings, leases, jobs and
+  cluster task occurrences. Every operation is one Lua script using the
+  server's `TIME`; leases carry a fence counter that never goes back;
+  the keys of a queue share one hash tag (Redis Cluster). Configurable
+  key prefix; `RedisStoreBuilder::clock` for tests. New dependency
+  `redis` (redis-rs), not exposed in the API.
 - The job worker looks at its queue at once when the clock reports a
   wall clock jump, so delayed jobs (the durable timers) that became due
   during a suspend fire right away.

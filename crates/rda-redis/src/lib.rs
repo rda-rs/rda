@@ -2,8 +2,9 @@
 //! Valkey) server, so several processes of a bot share key-value state,
 //! leases and job queues.
 //!
-//! [`RedisStore`] implements [`Kv`](rda_store::Kv) and
-//! [`LeaseStore`](rda_store::LeaseStore): give it to the bot as its
+//! [`RedisStore`] implements [`Kv`](rda_store::Kv),
+//! [`LeaseStore`](rda_store::LeaseStore) and
+//! [`QueueStore`](rda_store::queue::QueueStore): give it to the bot as its
 //! store, and every process that connects to the same server (with the
 //! same [prefix](RedisStoreBuilder::prefix)) shares guild settings,
 //! singleton leases, durable jobs and cluster task occurrences.
@@ -47,6 +48,7 @@
 
 mod kv;
 mod lease;
+mod queue;
 
 use std::fmt;
 use std::sync::Arc;
@@ -256,6 +258,13 @@ mod reply {
             Value::BulkString(bytes) => Ok(bytes),
             Value::SimpleString(text) => Ok(text.into_bytes()),
             _ => Err(corrupt(what)),
+        }
+    }
+
+    pub(crate) fn optional_bytes(value: Value, what: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        match value {
+            Value::Nil => Ok(None),
+            value => bytes(value, what).map(Some),
         }
     }
 
