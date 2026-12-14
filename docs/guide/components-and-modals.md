@@ -27,8 +27,10 @@ ctx.reply(
 ```
 
 Styles: `Button::primary`, `secondary`, `success`, `danger`, and
-`Button::link(label, url)` for a link (which sends no click). Add
-`.emoji("👍")` or `.disabled()` as needed.
+`Button::link(label, url)` for a link (which sends no click), and
+`Button::premium(sku_id)` for a purchase button (Discord draws its label
+and price). Add `.emoji("👍")`, `.custom_emoji(emoji_id, "party", false)`
+for a server's own emoji, or `.disabled()` as needed.
 
 ## Handling clicks
 
@@ -131,6 +133,10 @@ async fn pick_colors(ctx: ComponentCtx, Selected(picked): Selected<String>) -> R
 
 For user, role, channel and mentionable selects (`Select::new(id,
 SelectKind::..)`), use `Selected<UserId>`, `Selected<RoleId>` and so on.
+`.default_values([role_a, role_b])` shows items as already selected (for
+example the roles a member has), and `.channel_types([ChannelType::GuildText])`
+limits a channel select. RDA checks that the defaults fit the menu's kind
+and its `values` range.
 
 ## Modals
 
@@ -215,7 +221,10 @@ example for both styles.
 ## Components V2
 
 The prelude also has `Container` and `Section`, the layout components of
-Discord's Components V2 (`Component::text(..)` is a text block). A message
+Discord's Components V2 (`Component::text(..)` is a text block).
+`MediaGallery::new([MediaItem::new(url).description("alt text")])` shows
+up to ten images or videos, and `FileDisplay::new("report.pdf")` shows a
+file uploaded with the same message. A message
 that uses them cannot have plain content or embeds; RDA checks this before
 sending. The rustdoc of `rda::builders::component` lists the builders.
 

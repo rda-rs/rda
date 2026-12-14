@@ -60,6 +60,9 @@ pub struct ValidationError {
     /// For a message refused by the strict accessibility check, what is
     /// wrong (the numbers are then 0).
     pub accessibility: Option<accessibility::AccessibilityProblem>,
+    /// Whether `what` is a rule broken rather than a count over a limit
+    /// (the numbers are then 0).
+    rule: bool,
 }
 
 impl ValidationError {
@@ -76,6 +79,16 @@ impl ValidationError {
             actual,
             duplicate: None,
             accessibility: None,
+            rule: false,
+        }
+    }
+
+    /// A broken rule that is not a count, described by `what` (a sentence
+    /// that says what to do).
+    pub(crate) fn invalid(path: impl Into<String>, what: &'static str) -> Self {
+        Self {
+            rule: true,
+            ..Self::new(path, what, 0, 0)
         }
     }
 
@@ -103,6 +116,9 @@ impl fmt::Display for ValidationError {
                 self.path,
                 problem.advice()
             );
+        }
+        if self.rule {
+            return write!(f, "{}: {}", self.path, self.what);
         }
         match &self.duplicate {
             Some(id) => write!(

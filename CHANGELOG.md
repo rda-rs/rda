@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Components: `MediaGallery` / `MediaItem` (with the alt-text check) and
+  `FileDisplay`; `Button::premium(sku)`; `custom_emoji(id, name,
+  animated)` on buttons and select options, and `SelectOption::emoji`;
+  `Select::default_values` (checked against the menu's kind and range)
+  and `Select::channel_types`. Buttons check label and URL lengths.
+
 - A running client detects system clock jumps and suspends with its
   default clock (shards resume, timers re-arm), and runs the cache's
   default sweepers every ten minutes; both stop with the client.

@@ -1,15 +1,17 @@
 //! Message components: buttons, select menus and action rows, and the
 //! layout components of Components V2 (text displays, sections,
-//! containers, separators and thumbnails).
+//! containers, separators, thumbnails, media galleries and files).
 //!
 //! A [`Component`] serializes to the JSON Discord expects, with the right
 //! `type`. Whether a message uses Components V2 follows from its components:
 //! the builder sets the flag (see [`Reply`](super::Reply)).
 
 use super::accessibility::{AccessibilityIssue, AccessibilityProblem, emoji_only};
+use rda_model::channel::ChannelType;
 use rda_model::component::{
     ButtonStyleType, MessageComponentSeparatorSpacingSize, MessageComponentType,
 };
+use rda_model::id::{ChannelId, EmojiId, RoleId, SkuId, UserId};
 use rda_model::raw::RawValue;
 use rda_model::str::Str;
 use serde_core::ser::{SerializeMap, Serializer};
@@ -36,6 +38,10 @@ pub enum Component {
     Separator(Separator),
     /// A small image, used as a section's accessory (Components V2).
     Thumbnail(Thumbnail),
+    /// A grid of one to ten images or videos (Components V2).
+    MediaGallery(MediaGallery),
+    /// A file attached to the message, shown in place (Components V2).
+    File(FileDisplay),
     /// Any component, as raw JSON; RDA does not look inside it.
     Raw(RawValue),
 }
@@ -58,7 +64,9 @@ impl Component {
             | Self::Section(_)
             | Self::Container(_)
             | Self::Separator(_)
-            | Self::Thumbnail(_) => true,
+            | Self::Thumbnail(_)
+            | Self::MediaGallery(_)
+            | Self::File(_) => true,
             Self::ActionRow(_) | Self::Button(_) | Self::Select(_) | Self::Raw(_) => false,
         }
     }
@@ -84,6 +92,8 @@ pub const MAX_COMPONENTS: usize = 40;
 pub const MAX_TEXT_DISPLAY_CHARS: usize = 4000;
 /// The longest custom ID.
 pub const MAX_CUSTOM_ID_CHARS: usize = 100;
+/// The most items in a media gallery.
+pub const MAX_GALLERY_ITEMS: usize = 10;
 
 /// Checks `components` against Discord's limits for one message.
 ///
@@ -161,7 +171,20 @@ pub(crate) fn accessibility(components: &[Component], issues: &mut Vec<Accessibi
                     ));
                 }
             }
-            Component::TextDisplay(_) | Component::Separator(_) | Component::Raw(_) => {}
+            Component::MediaGallery(gallery) => {
+                for (index, item) in gallery.items.iter().enumerate() {
+                    if item.description.is_none() {
+                        issues.push(AccessibilityIssue::new(
+                            format!("{path}.items[{index}]"),
+                            AccessibilityProblem::MissingAltText,
+                        ));
+                    }
+                }
+            }
+            Component::TextDisplay(_)
+            | Component::Separator(_)
+            | Component::File(_)
+            | Component::Raw(_) => {}
         }
     }
     for (index, component) in components.iter().enumerate() {
@@ -231,6 +254,24 @@ impl Check {
                         options.len(),
                     ));
                 }
+                select.check_defaults(path)?;
+            }
+            Component::Button(button) => button.check(path)?,
+            Component::MediaGallery(gallery)
+                if !(1..=MAX_GALLERY_ITEMS).contains(&gallery.items.len()) =>
+            {
+                return Err(ValidationError::new(
+                    path,
+                    "media gallery items (1 to 10)",
+                    MAX_GALLERY_ITEMS,
+                    gallery.items.len(),
+                ));
+            }
+            Component::File(file) if !file.url.starts_with("attachment://") => {
+                return Err(ValidationError::invalid(
+                    path,
+                    "a file component shows an attachment of the message; use an `attachment://<filename>` URL",
+                ));
             }
             Component::TextDisplay(text) => self.text_chars += text.chars().count(),
             Component::Section(section) => {
@@ -275,7 +316,9 @@ into_component!(
     Section(Section),
     Container(Container),
     Separator(Separator),
-    Thumbnail(Thumbnail)
+    Thumbnail(Thumbnail),
+    MediaGallery(MediaGallery),
+    File(FileDisplay)
 );
 
 /// A button: it sends an interaction with its custom ID when clicked, or
@@ -287,8 +330,20 @@ pub struct Button {
     label: Option<Str>,
     custom_id: Option<Str>,
     url: Option<Str>,
-    emoji: Option<Str>,
+    sku_id: Option<SkuId>,
+    emoji: Option<Emoji>,
     disabled: bool,
+}
+
+/// The emoji of a button or select option.
+#[derive(Clone, Debug, PartialEq)]
+enum Emoji {
+    Unicode(Str),
+    Custom {
+        id: EmojiId,
+        name: Str,
+        animated: bool,
+    },
 }
 
 impl Button {
@@ -298,6 +353,7 @@ impl Button {
             label: Some(label.into()),
             custom_id: Some(custom_id.into()),
             url: None,
+            sku_id: None,
             emoji: None,
             disabled: false,
         }
@@ -331,15 +387,80 @@ impl Button {
             label: Some(label.into()),
             custom_id: None,
             url: Some(url.into()),
+            sku_id: None,
             emoji: None,
             disabled: false,
         }
     }
 
-    /// Shows a Unicode emoji before the label.
+    /// A button that opens the purchase page of the SKU `sku`; it sends no
+    /// interaction. Discord draws its label, price and icon, so it takes
+    /// no label or emoji (setting one fails validation).
+    pub fn premium(sku: SkuId) -> Self {
+        Self {
+            style: ButtonStyleType::Premium,
+            label: None,
+            custom_id: None,
+            url: None,
+            sku_id: Some(sku),
+            emoji: None,
+            disabled: false,
+        }
+    }
+
+    /// Shows a Unicode emoji, such as `"👍"`, before the label.
     pub fn emoji(mut self, emoji: impl Into<Str>) -> Self {
-        self.emoji = Some(emoji.into());
+        self.emoji = Some(Emoji::Unicode(emoji.into()));
         self
+    }
+
+    /// Shows a custom emoji of a server before the label. `name` is the
+    /// emoji's name; `animated` must match the emoji, or Discord shows it
+    /// still.
+    pub fn custom_emoji(mut self, id: EmojiId, name: impl Into<Str>, animated: bool) -> Self {
+        self.emoji = Some(Emoji::Custom {
+            id,
+            name: name.into(),
+            animated,
+        });
+        self
+    }
+
+    /// Checks the fields Discord allows for the button's style.
+    // discord: developers/components/reference.mdx, "Button Structure":
+    // labels of up to 80 characters, URLs of up to 512; premium buttons
+    // have no custom_id, label, url or emoji.
+    fn check(&self, path: &str) -> Result<(), ValidationError> {
+        if self.style == ButtonStyleType::Premium && (self.label.is_some() || self.emoji.is_some())
+        {
+            return Err(ValidationError::invalid(
+                path,
+                "a premium button shows the SKU's own label; remove its label and emoji",
+            ));
+        }
+        if let Some(label) = &self.label {
+            let chars = label.chars().count();
+            if chars > 80 {
+                return Err(ValidationError::new(
+                    path,
+                    "button label characters",
+                    80,
+                    chars,
+                ));
+            }
+        }
+        if let Some(url) = &self.url {
+            let chars = url.chars().count();
+            if chars > 512 {
+                return Err(ValidationError::new(
+                    path,
+                    "button URL characters",
+                    512,
+                    chars,
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Greys the button out.
@@ -372,6 +493,7 @@ pub struct SelectOption {
     label: Str,
     value: Str,
     description: Option<Str>,
+    emoji: Option<Emoji>,
     default: bool,
 }
 
@@ -382,8 +504,25 @@ impl SelectOption {
             label: label.into(),
             value: value.into(),
             description: None,
+            emoji: None,
             default: false,
         }
+    }
+
+    /// Shows a Unicode emoji, such as `"🍕"`, before the label.
+    pub fn emoji(mut self, emoji: impl Into<Str>) -> Self {
+        self.emoji = Some(Emoji::Unicode(emoji.into()));
+        self
+    }
+
+    /// Shows a custom emoji of a server before the label.
+    pub fn custom_emoji(mut self, id: EmojiId, name: impl Into<Str>, animated: bool) -> Self {
+        self.emoji = Some(Emoji::Custom {
+            id,
+            name: name.into(),
+            animated,
+        });
+        self
     }
 
     /// Adds a description under the label.
@@ -408,7 +547,40 @@ pub struct Select {
     placeholder: Option<Str>,
     min_values: Option<u8>,
     max_values: Option<u8>,
+    defaults: Vec<DefaultValue>,
+    channel_types: Vec<ChannelType>,
     disabled: bool,
+}
+
+/// An item a user, role, mentionable or channel select menu shows as
+/// selected when it appears.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum DefaultValue {
+    /// A user (user and mentionable menus).
+    User(UserId),
+    /// A role (role and mentionable menus).
+    Role(RoleId),
+    /// A channel (channel menus).
+    Channel(ChannelId),
+}
+
+impl From<UserId> for DefaultValue {
+    fn from(id: UserId) -> Self {
+        Self::User(id)
+    }
+}
+
+impl From<RoleId> for DefaultValue {
+    fn from(id: RoleId) -> Self {
+        Self::Role(id)
+    }
+}
+
+impl From<ChannelId> for DefaultValue {
+    fn from(id: ChannelId) -> Self {
+        Self::Channel(id)
+    }
 }
 
 impl Select {
@@ -420,8 +592,69 @@ impl Select {
             placeholder: None,
             min_values: None,
             max_values: None,
+            defaults: Vec::new(),
+            channel_types: Vec::new(),
             disabled: false,
         }
+    }
+
+    /// Items shown as selected when the menu appears, such as the roles a
+    /// member has already: `UserId`, `RoleId` and `ChannelId` values, or
+    /// [`DefaultValue`]s. They must fit the menu's kind (users and roles
+    /// in a mentionable menu) and its [`values`](Self::values) range; a
+    /// string menu marks its choices with
+    /// [`SelectOption::selected`] instead.
+    pub fn default_values<V: Into<DefaultValue>>(
+        mut self,
+        values: impl IntoIterator<Item = V>,
+    ) -> Self {
+        self.defaults = values.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Limits a channel menu to channels of these types, such as
+    /// [`ChannelType::GuildText`]; other kinds ignore it.
+    pub fn channel_types(mut self, types: impl IntoIterator<Item = ChannelType>) -> Self {
+        self.channel_types = types.into_iter().collect();
+        self
+    }
+
+    /// Checks the default values against the kind and the values range.
+    // discord: developers/components/reference.mdx, "Select Default Value
+    // Structure": the count must be within min_values and max_values
+    // (both default to 1).
+    fn check_defaults(&self, path: &str) -> Result<(), ValidationError> {
+        if self.defaults.is_empty() {
+            return Ok(());
+        }
+        let fits = |value: &DefaultValue| {
+            matches!(
+                (&self.kind, value),
+                (SelectKind::User, DefaultValue::User(_))
+                    | (SelectKind::Role, DefaultValue::Role(_))
+                    | (
+                        SelectKind::Mentionable,
+                        DefaultValue::User(_) | DefaultValue::Role(_)
+                    )
+                    | (SelectKind::Channel, DefaultValue::Channel(_))
+            )
+        };
+        if let Some(index) = self.defaults.iter().position(|value| !fits(value)) {
+            return Err(ValidationError::invalid(
+                format!("{path}.default_values[{index}]"),
+                "a default value must fit the select menu's kind (users or roles in a mentionable menu; none in a string menu)",
+            ));
+        }
+        let max = usize::from(self.max_values.unwrap_or(1));
+        if self.defaults.len() > max {
+            return Err(ValidationError::new(
+                path,
+                "default values (at most max_values)",
+                max,
+                self.defaults.len(),
+            ));
+        }
+        Ok(())
     }
 
     /// A string select menu with `options`.
@@ -588,6 +821,88 @@ impl Thumbnail {
     }
 }
 
+/// A grid of one to ten images or videos (Components V2).
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub struct MediaGallery {
+    items: Vec<MediaItem>,
+}
+
+impl MediaGallery {
+    /// A gallery of `items` (one to ten).
+    pub fn new(items: impl IntoIterator<Item = MediaItem>) -> Self {
+        Self {
+            items: items.into_iter().collect(),
+        }
+    }
+}
+
+/// One image or video of a [`MediaGallery`].
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub struct MediaItem {
+    url: Str,
+    description: Option<Str>,
+    spoiler: bool,
+}
+
+impl MediaItem {
+    /// The media at `url` (an `https://` or `attachment://` URL).
+    pub fn new(url: impl Into<Str>) -> Self {
+        Self {
+            url: url.into(),
+            description: None,
+            spoiler: false,
+        }
+    }
+
+    /// Alt text for the media, read by screen readers (up to 1024
+    /// characters). Without it the accessibility check reports the item.
+    pub fn description(mut self, description: impl Into<Str>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Blurs the media until clicked.
+    pub fn spoiler(mut self) -> Self {
+        self.spoiler = true;
+        self
+    }
+}
+
+/// A file attached to the same message, shown in place among the
+/// components (Components V2). Upload the file with the message and point
+/// to it as `attachment://<filename>`; other URLs fail validation.
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub struct FileDisplay {
+    url: Str,
+    spoiler: bool,
+}
+
+impl FileDisplay {
+    /// The attachment `filename` of the message: `FileDisplay::new("log.txt")`
+    /// and `FileDisplay::new("attachment://log.txt")` mean the same.
+    pub fn new(filename: impl Into<Str>) -> Self {
+        let filename = filename.into();
+        let url = if filename.starts_with("attachment://") {
+            filename
+        } else {
+            format!("attachment://{filename}").into()
+        };
+        Self {
+            url,
+            spoiler: false,
+        }
+    }
+
+    /// Hides the file until clicked.
+    pub fn spoiler(mut self) -> Self {
+        self.spoiler = true;
+        self
+    }
+}
+
 // discord: developers/components/reference.mdx: the structures of each
 // component type.
 impl serde_core::Serialize for Component {
@@ -613,8 +928,11 @@ impl serde_core::Serialize for Component {
                 if let Some(url) = &button.url {
                     map.serialize_entry("url", url)?;
                 }
+                if let Some(sku) = button.sku_id {
+                    map.serialize_entry("sku_id", &sku)?;
+                }
                 if let Some(emoji) = &button.emoji {
-                    map.serialize_entry("emoji", &Emoji(emoji))?;
+                    map.serialize_entry("emoji", emoji)?;
                 }
                 if button.disabled {
                     map.serialize_entry("disabled", &true)?;
@@ -641,6 +959,12 @@ impl serde_core::Serialize for Component {
                 }
                 if let Some(max) = select.max_values {
                     map.serialize_entry("max_values", &max)?;
+                }
+                if !select.defaults.is_empty() {
+                    map.serialize_entry("default_values", &select.defaults)?;
+                }
+                if matches!(select.kind, SelectKind::Channel) && !select.channel_types.is_empty() {
+                    map.serialize_entry("channel_types", &select.channel_types)?;
                 }
                 if select.disabled {
                     map.serialize_entry("disabled", &true)?;
@@ -691,6 +1015,17 @@ impl serde_core::Serialize for Component {
                     map.serialize_entry("spoiler", &true)?;
                 }
             }
+            Self::MediaGallery(gallery) => {
+                map.serialize_entry("type", &MessageComponentType::MediaGallery)?;
+                map.serialize_entry("items", &gallery.items)?;
+            }
+            Self::File(file) => {
+                map.serialize_entry("type", &MessageComponentType::File)?;
+                map.serialize_entry("file", &Media(&file.url))?;
+                if file.spoiler {
+                    map.serialize_entry("spoiler", &true)?;
+                }
+            }
             Self::Raw(_) => unreachable!("handled above"),
         }
         map.end()
@@ -705,6 +1040,9 @@ impl serde_core::Serialize for SelectOption {
         if let Some(description) = &self.description {
             map.serialize_entry("description", description)?;
         }
+        if let Some(emoji) = &self.emoji {
+            map.serialize_entry("emoji", emoji)?;
+        }
         if self.default {
             map.serialize_entry("default", &true)?;
         }
@@ -712,13 +1050,49 @@ impl serde_core::Serialize for SelectOption {
     }
 }
 
-/// `{"name": emoji}`: a Unicode emoji.
-struct Emoji<'a>(&'a Str);
-
-impl serde_core::Serialize for Emoji<'_> {
+/// A partial emoji: `{"name"}` for a Unicode emoji, `{"id", "name",
+/// "animated"}` for a custom one.
+impl serde_core::Serialize for Emoji {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(1))?;
-        map.serialize_entry("name", self.0)?;
+        let mut map = serializer.serialize_map(None)?;
+        match self {
+            Self::Unicode(name) => map.serialize_entry("name", name)?,
+            Self::Custom { id, name, animated } => {
+                map.serialize_entry("id", id)?;
+                map.serialize_entry("name", name)?;
+                if *animated {
+                    map.serialize_entry("animated", &true)?;
+                }
+            }
+        }
+        map.end()
+    }
+}
+
+impl serde_core::Serialize for DefaultValue {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let (id, kind) = match self {
+            Self::User(id) => (id.get(), "user"),
+            Self::Role(id) => (id.get(), "role"),
+            Self::Channel(id) => (id.get(), "channel"),
+        };
+        let mut map = serializer.serialize_map(Some(2))?;
+        map.serialize_entry("id", &id.to_string())?;
+        map.serialize_entry("type", kind)?;
+        map.end()
+    }
+}
+
+impl serde_core::Serialize for MediaItem {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("media", &Media(&self.url))?;
+        if let Some(description) = &self.description {
+            map.serialize_entry("description", description)?;
+        }
+        if self.spoiler {
+            map.serialize_entry("spoiler", &true)?;
+        }
         map.end()
     }
 }
@@ -767,6 +1141,69 @@ mod tests {
             json(&Component::from(card)),
             r#"{"type":17,"components":[{"type":9,"components":[{"type":10,"content":"**Title**"}],"accessory":{"type":11,"media":{"url":"https://x.y/a.png"}}},{"type":14,"divider":true,"spacing":1},{"type":10,"content":"body"}],"accent_color":5793266}"#
         );
+    }
+
+    #[test]
+    fn newer_components_serialize_and_validate() {
+        let sku = SkuId::new(7).unwrap();
+        let emoji = EmojiId::new(9).unwrap();
+        assert_eq!(
+            json(&Component::from(Button::premium(sku))),
+            r#"{"type":2,"style":6,"sku_id":"7"}"#
+        );
+        assert_eq!(
+            json(&Component::from(
+                Button::primary("Party", "p").custom_emoji(emoji, "party", true)
+            )),
+            r#"{"type":2,"style":1,"label":"Party","custom_id":"p","emoji":{"id":"9","name":"party","animated":true}}"#
+        );
+        assert!(validate(&[Component::row([Button::premium(sku).emoji("x")])]).is_err());
+
+        let gallery = MediaGallery::new([
+            MediaItem::new("https://x.y/a.png").description("A cat"),
+            MediaItem::new("attachment://b.png").spoiler(),
+        ]);
+        assert_eq!(
+            json(&Component::from(gallery.clone())),
+            r#"{"type":12,"items":[{"media":{"url":"https://x.y/a.png"},"description":"A cat"},{"media":{"url":"attachment://b.png"},"spoiler":true}]}"#
+        );
+        let mut issues = Vec::new();
+        accessibility(&[gallery.into()], &mut issues);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].path, "components[0].items[1]");
+        assert!(validate(&[MediaGallery::new([]).into()]).is_err());
+
+        assert_eq!(
+            json(&Component::from(FileDisplay::new("log.txt").spoiler())),
+            r#"{"type":13,"file":{"url":"attachment://log.txt"},"spoiler":true}"#
+        );
+        assert!(Component::from(FileDisplay::new("x")).is_v2());
+    }
+
+    #[test]
+    fn select_defaults_fit_the_kind_and_range() {
+        let user = UserId::new(1).unwrap();
+        let role = RoleId::new(2).unwrap();
+        let menu = Select::new("who", SelectKind::Mentionable)
+            .values(1, 2)
+            .default_values([DefaultValue::User(user), DefaultValue::Role(role)]);
+        assert_eq!(
+            json(&Component::from(menu.clone())),
+            r#"{"type":7,"custom_id":"who","min_values":1,"max_values":2,"default_values":[{"id":"1","type":"user"},{"id":"2","type":"role"}]}"#
+        );
+        assert!(validate(&[Component::row([menu])]).is_ok());
+
+        let wrong = Select::new("r", SelectKind::Role).default_values([user]);
+        assert_eq!(
+            validate(&[Component::row([wrong])]).unwrap_err().path,
+            "components[0].components[0].default_values[0]"
+        );
+        let too_many = Select::new("u", SelectKind::User).default_values([user, user]);
+        assert!(validate(&[Component::row([too_many])]).is_err());
+
+        let channels =
+            Select::new("c", SelectKind::Channel).channel_types([ChannelType::GuildText]);
+        assert!(json(&Component::from(channels)).contains(r#""channel_types":[0]"#));
     }
 
     #[test]
