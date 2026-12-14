@@ -229,7 +229,7 @@ async fn publish(
     let mut backoff = BACKOFF;
     loop {
         match broker.publish(envelopes).await {
-            Ok(()) => {
+            Ok(_) => {
                 let count = u64::try_from(envelopes.len()).unwrap_or(u64::MAX);
                 stats.published.fetch_add(count, Ordering::Relaxed);
                 return true;

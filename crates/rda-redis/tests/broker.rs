@@ -404,3 +404,94 @@ async fn a_member_request_names_a_partition_its_worker_holds() {
     }
     cleanup(&url, &prefix).await;
 }
+
+/// Records the hooks' calls; `acquired` takes a while, like a snapshot
+/// download.
+#[derive(Default)]
+struct Recorder {
+    calls: std::sync::Mutex<Vec<(&'static str, u32)>>,
+}
+
+impl rda_gateway::source::PartitionHooks for Recorder {
+    fn acquired(&self, partition: u32, _: u32) -> rda_base::rt::BoxFuture<'static, ()> {
+        self.calls.lock().unwrap().push(("acquired", partition));
+        Box::pin(tokio::time::sleep(Duration::from_millis(100)))
+    }
+
+    fn released(&self, partition: u32, _: u32) {
+        self.calls.lock().unwrap().push(("released", partition));
+    }
+}
+
+#[tokio::test]
+async fn hooks_run_before_a_partition_is_read_and_tokens_carry_the_entry_id() {
+    let Some(url) = url() else { return };
+    let prefix = prefix("broker-hooks");
+    let broker = broker(&url, &prefix).await;
+    let event = envelope(&broker, 1, 5);
+    let partition = event.partition;
+    let ids = broker.publish(&[event]).await.unwrap();
+    assert_eq!(ids.len(), 1);
+    let first_hooks = Arc::new(Recorder::default());
+    let mut first = start(broker.consumer("bot").name("a").hooks(first_hooks.clone()));
+    let delivery = timeout(LIMIT, first.deliveries.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    {
+        let calls = first_hooks.calls.lock().unwrap();
+        assert!(
+            calls.contains(&("acquired", partition)),
+            "warmed before the event: {calls:?}"
+        );
+    }
+    assert_eq!(
+        delivery.token.cache_position(),
+        Some((ids[0].millis, ids[0].seq)),
+        "ordered by the stream entry ID"
+    );
+    drop(delivery);
+    eventually(|| first.stats.acknowledged() == 1).await;
+
+    // A second consumer takes half the partitions: the first gives them up.
+    let second_hooks = Arc::new(Recorder::default());
+    let second = start(broker.consumer("bot").name("b").hooks(second_hooks.clone()));
+    eventually(|| second.stats.partitions() == 2 && first.stats.partitions() == 2).await;
+    eventually(|| {
+        first_hooks
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(call, _)| *call == "released")
+            .count()
+            == 2
+    })
+    .await;
+    let released: Vec<u32> = first_hooks
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(call, _)| *call == "released")
+        .map(|(_, partition)| *partition)
+        .collect();
+    eventually(|| second_hooks.calls.lock().unwrap().len() == 2).await;
+    let mut acquired: Vec<u32> = second_hooks
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(_, partition)| *partition)
+        .collect();
+    acquired.sort_unstable();
+    let mut released = released;
+    released.sort_unstable();
+    assert_eq!(acquired, released, "the partitions moved");
+
+    first.cancel.cancel();
+    second.cancel.cancel();
+    first.task.await.unwrap();
+    second.task.await.unwrap();
+    cleanup(&url, &prefix).await;
+}
