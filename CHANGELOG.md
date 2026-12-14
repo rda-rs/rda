@@ -1722,6 +1722,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `rda_cache`: consumed entitlements no longer stay cached forever. They
+  have no `ends_at`, so `Sweeper::ExpiredEntitlements` never removed
+  them; it now removes consumed and deleted ones too, and an
+  `ENTITLEMENT_UPDATE` marking one consumed drops it. `Cache::entitlement`
+  documents that a `consume()` shows in the cache only once an event
+  about the entitlement arrives.
+
 - `rda_cache`: a member who leaves the guild, is kicked or is banned no
   longer keeps a cached presence (showing them online) or entries in
   thread member lists until the next `GUILD_CREATE`. A ban also removes

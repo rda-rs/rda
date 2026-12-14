@@ -36,9 +36,10 @@ pub enum Sweeper {
     /// Members the [`MemberPolicy`](crate::MemberPolicy) no longer keeps,
     /// for example after the guild changed owner.
     Members,
-    /// Entitlements whose `ends_at` has passed, and inactive
-    /// subscriptions whose last period is over. Discord deletes neither
-    /// when it ends, so without this they would stay cached.
+    /// Entitlements whose `ends_at` has passed or that were consumed or
+    /// deleted, and inactive subscriptions whose last period is over.
+    /// Discord deletes neither when it ends, so without this they would
+    /// stay cached.
     ExpiredEntitlements,
     /// Presences of members that went offline. Discord sends an offline
     /// presence when a member goes offline and nothing after it, so

@@ -1695,3 +1695,31 @@ fn leaving_or_banned_members_lose_their_presence_and_thread_memberships() {
     assert!(guild.member(banned).is_none());
     assert_eq!(guild.ban(banned), None, "bans are off");
 }
+
+#[test]
+fn consumed_entitlements_do_not_stay_cached() {
+    let cache = Cache::new();
+    let user = r#""user_id":"2""#;
+    let consumed =
+        entitlement_json(1, user, "null", false).replacen('{', r#"{"consumed":true,"#, 1);
+    cache.apply(&event(
+        EventKind::EntitlementCreate,
+        &entitlement_json(1, user, "null", false),
+    ));
+    cache.apply(&event(EventKind::EntitlementUpdate, &consumed));
+    assert_eq!(cache.entitlement_count(), 0, "consumed by event");
+
+    // One that got in anyway (it has no `ends_at`) is swept at any time.
+    let DispatchEvent::EntitlementCreate(entitlement) =
+        event(EventKind::EntitlementCreate, &consumed)
+    else {
+        unreachable!()
+    };
+    cache
+        .entitlements
+        .pin()
+        .insert(entitlement.id, Arc::new(*entitlement));
+    let now = Wall::from_unix_millis(1_767_225_600_000);
+    assert_eq!(cache.sweep(Sweeper::ExpiredEntitlements, now), 1);
+    assert_eq!(cache.entitlement_count(), 0);
+}
