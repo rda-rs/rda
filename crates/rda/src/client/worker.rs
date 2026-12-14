@@ -6,7 +6,9 @@ use std::sync::Arc;
 use rda_base::time::Clock;
 use rda_gateway::dispatch::Dispatch;
 use rda_gateway::pipeline::process::{self, Stages};
+use rda_gateway::shard::control::ShardHandle;
 use rda_gateway::shard::interaction::InteractionSender;
+use rda_gateway::source::command::{CommandSink, remote_shards};
 use rda_gateway::source::router::{self, Router};
 use rda_gateway::source::{EventSource, SourceError};
 use rda_rt::tokio::{Cancellation, TaskTracker};
@@ -16,6 +18,13 @@ use super::ClientBuilder;
 
 /// Makes the event source of one run.
 pub(crate) type SourceFactory = Arc<dyn Fn() -> Box<dyn EventSource> + Send + Sync>;
+
+/// Installs the handles of the gateway processes' shards in the client.
+pub(crate) type InstallShards = Box<dyn FnOnce(Vec<ShardHandle>) + Send>;
+
+/// How often a worker asks the broker for the shard count until a gateway
+/// process announced it.
+const SHARD_COUNT_POLL: std::time::Duration = std::time::Duration::from_secs(1);
 
 impl ClientBuilder {
     /// Takes the client's events from `source` instead of connecting
@@ -30,9 +39,19 @@ impl ClientBuilder {
     /// done with it, so an event a crashed worker was handling is delivered
     /// again, to it or another worker.
     ///
-    /// What a worker cannot do without shards: gateway commands such as
-    /// presence updates, `request_members` and voice joins fail with a
-    /// "shard not running" error. [`shards`](Self::shards) cannot be
+    /// Gateway commands work as well when the source carries them back to
+    /// the gateway processes ([`EventSource::commands`]; the Redis broker
+    /// does): [`Client::set_presence`](crate::client::Client::set_presence),
+    /// [`Client::request_members`](crate::client::Client::request_members) and
+    /// voice joins are published to the shard's command stream, and the
+    /// gateway process sends them within the shard's outgoing limit. They
+    /// complete once the broker stored them, not when the shard sent them,
+    /// and they fail as "shard not running" until the worker learned the
+    /// shard count from the broker (moments after it starts). The answers
+    /// arrive as events: the chunks of a member request come to the worker
+    /// that asked, voice events to the worker that holds the guild. A
+    /// presence set with [`presence`](Self::presence) is not used, as the
+    /// gateway processes identify. [`shards`](Self::shards) cannot be
     /// combined with a source. Each run takes a fresh clone of `source`.
     ///
     /// With the feature `broker`, [`Broker::redis`](crate::broker::Broker::redis)
@@ -57,18 +76,30 @@ impl ClientBuilder {
 
 /// Starts routing the events of `make`'s source into processing tasks, one
 /// per shard the events come from, each handing its events to `executor`
-/// (or dropping them when there is none) and running `stages`. Returns
-/// the source's result once it stops.
+/// (or dropping them when there is none) and running `stages`. When the
+/// source carries gateway commands, `install` gets the shard handles once
+/// the shard count is known. Returns the source's result once it stops.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn start(
     make: &SourceFactory,
     executor: Option<Arc<dyn Dispatch>>,
     stages: impl Fn() -> Stages + Send + 'static,
     interactions: InteractionSender,
+    install: InstallShards,
     clock: &Arc<dyn Clock>,
     tracker: &TaskTracker,
     cancel: &Cancellation,
 ) -> oneshot::Receiver<Result<(), SourceError>> {
+    let source = make();
+    if let Some(sink) = source.commands() {
+        // Tracked: shutdown waits for it.
+        let _ = tracker.spawn(forward_commands(
+            sink,
+            install,
+            Arc::clone(clock),
+            cancel.clone(),
+        ));
+    }
     let start = {
         let (clock, tracker, cancel) = (Arc::clone(clock), tracker.clone(), cancel.clone());
         move |shard: u32| {
@@ -94,7 +125,7 @@ pub(crate) fn start(
         }
     };
     let routing = router::run(
-        make(),
+        source,
         Router::new(Box::new(start)).interactions(interactions),
         Arc::clone(clock),
         cancel.clone(),
@@ -106,4 +137,32 @@ pub(crate) fn start(
         let _ = done.send(routing.await);
     });
     result
+}
+
+/// Waits until the broker knows the shard count, installs a handle per
+/// shard whose commands go to `sink`, and forwards them until `cancel`
+/// fires.
+async fn forward_commands(
+    sink: Arc<dyn CommandSink>,
+    install: InstallShards,
+    clock: Arc<dyn Clock>,
+    cancel: Cancellation,
+) {
+    let total = loop {
+        let count = tokio::select! {
+            () = cancel.cancelled() => return,
+            count = sink.shard_count() => count,
+        };
+        if let Some(total) = count {
+            break total;
+        }
+        tokio::select! {
+            () = cancel.cancelled() => return,
+            () = clock.sleep(SHARD_COUNT_POLL) => {}
+        }
+    };
+    tracing::debug!(shards = total, "gateway commands go to the broker");
+    let (handles, forwarding) = remote_shards(total, sink, clock, cancel);
+    install(handles);
+    forwarding.await;
 }

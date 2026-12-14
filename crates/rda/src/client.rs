@@ -2463,11 +2463,21 @@ impl Client {
         #[cfg(feature = "unstable-event-source")]
         let mut source_stopped = source.map(|make| {
             let stages = Arc::clone(inner);
+            let target = Arc::downgrade(inner);
+            let install: worker::InstallShards = Box::new(move |handles| {
+                if let Some(inner) = target.upgrade() {
+                    *inner
+                        .shards
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = handles;
+                }
+            });
             worker::start(
                 make,
                 executor.clone(),
                 move || stages.stages(),
                 sender.clone(),
+                install,
                 &inner.clock,
                 &tracker,
                 &cancel,
@@ -2481,10 +2491,14 @@ impl Client {
             // Tracked: it stops with the shards.
             let _ = tracker.spawn(persister.renewal(started, cancel.clone()));
         }
-        *inner
-            .shards
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = handles;
+        // A worker's handles come from its source once the shard count is
+        // known; this must not overwrite them.
+        if source.is_none() {
+            *inner
+                .shards
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = handles;
+        }
 
         // Subscribed now: reloads asked for before this run are not seen.
         let mut requested = inner.reloads.subscribe();

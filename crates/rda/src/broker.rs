@@ -19,6 +19,8 @@
 //!
 //! Workers of one bot share a consumer group and split the partitions
 //! between them; each guild's events go to one worker at a time, in order.
+//! Gateway commands (presence updates, member requests, voice joins) go the
+//! other way, through each shard's command stream to the gateway proxy.
 //! Every worker and the gateway proxy must use the same Redis prefix,
 //! partition count and envelope keys. See
 //! [`rda_redis::broker`](crate::redis::broker) for how delivery, failover
@@ -28,11 +30,15 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use std::sync::{Mutex, PoisonError};
+
 use rda_base::rt::BoxFuture;
 use rda_base::time::Clock;
+use rda_gateway::shard::outbound::CommandError;
+use rda_gateway::source::command::{CommandSink, ShardCommand};
 use rda_gateway::source::{Deliveries, EventSource, SourceError};
 use rda_redis::RedisStore;
-use rda_redis::broker::{DEFAULT_PARTITIONS, EnvelopeKeys, RedisBroker};
+use rda_redis::broker::{DEFAULT_PARTITIONS, EnvelopeKeys, RedisBroker, RedisCommands};
 use rda_rt::tokio::{Cancellation, RealClock};
 
 /// How long to wait before connecting to Redis again.
@@ -60,6 +66,7 @@ impl Broker {
             keys: None,
             lease_ttl: None,
             clock: None,
+            commands: Arc::default(),
         }
     }
 }
@@ -75,6 +82,8 @@ pub struct RedisSource {
     keys: Option<EnvelopeKeys>,
     lease_ttl: Option<Duration>,
     clock: Option<Arc<dyn Clock>>,
+    /// The command sink of the running consumer, once connected.
+    commands: Arc<Mutex<Option<RedisCommands>>>,
 }
 
 impl RedisSource {
@@ -194,7 +203,53 @@ impl EventSource for RedisSource {
             if let Some(ttl) = self.lease_ttl {
                 consumer = consumer.lease_ttl(ttl);
             }
-            Box::new(consumer).run(deliveries, cancel).await
+            *self.commands.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some(consumer.commands());
+            let result = Box::new(consumer).run(deliveries, cancel).await;
+            self.commands
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            result
+        })
+    }
+
+    fn commands(&self) -> Option<Arc<dyn CommandSink>> {
+        // The consumer exists only once `run` connected; until then, and
+        // after it stopped, commands fail as "shard not running".
+        Some(Arc::new(LazyCommands(Arc::clone(&self.commands))))
+    }
+}
+
+/// The command sink of a [`RedisSource`]: the running consumer's, once it
+/// connected.
+struct LazyCommands(Arc<Mutex<Option<RedisCommands>>>);
+
+impl LazyCommands {
+    fn current(&self) -> Option<RedisCommands> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl CommandSink for LazyCommands {
+    fn shard_count(&self) -> BoxFuture<'_, Option<u32>> {
+        Box::pin(async move {
+            match self.current() {
+                Some(commands) => commands.shard_count().await,
+                None => None,
+            }
+        })
+    }
+
+    fn send(&self, command: ShardCommand) -> BoxFuture<'_, Result<(), CommandError>> {
+        Box::pin(async move {
+            match self.current() {
+                Some(commands) => commands.send(command).await,
+                None => Err(CommandError::ShardStopped),
+            }
         })
     }
 }
