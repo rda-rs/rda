@@ -137,7 +137,12 @@ pub(crate) fn enqueue(
         && let Some(raw) = txn.get(Table::Unique, &unique_key(queue, unique))?
     {
         let existing = JobId(Reader::new(&raw).u64()?);
-        if read(txn, queue, existing)?.is_some() {
+        // A quarantined (undecodable) job never runs, so it does not hold
+        // its key: the new job takes it over.
+        let live = txn
+            .get(Table::Jobs, &job_key(queue, existing))?
+            .is_some_and(|raw| decode(&raw).is_ok());
+        if live {
             return Ok(Enqueued::Existing(existing));
         }
     }
@@ -178,33 +183,68 @@ pub(crate) fn claim(
     // Everything due at or before `now`: keys below `(queue, now + 1 ms)`.
     let mut end = start.clone();
     end.extend_from_slice(&ordered(now.saturating_add(Duration::from_millis(1))).to_be_bytes());
-    let due = txn.scan(Table::Due, &start, Some(&end), max)?;
 
-    let mut claimed = Vec::with_capacity(due.len());
-    for (key, _) in due {
-        let id = JobId(trailing_u64(&key)?);
-        let Some(mut record) = read(txn, queue, id)? else {
-            // A dangling index entry; drop it.
-            txn.remove(Table::Due, &key)?;
-            continue;
+    let mut claimed = Vec::with_capacity(max.min(64));
+    let mut from = start;
+    while claimed.len() < max {
+        let due = txn.scan(Table::Due, &from, Some(&end), max - claimed.len())?;
+        let Some((last, _)) = due.last() else {
+            break;
         };
-        let old_due = record.due();
-        record.claim = next_id(txn)?;
-        record.attempt = record.attempt.saturating_add(1);
-        record.worker = worker.into();
-        record.locked_until = deadline(now, visibility);
-        write(txn, queue, id, &record, Some(old_due))?;
-        claimed.push(ClaimedJob {
-            id,
-            queue: queue.into(),
-            attempt: record.attempt,
-            claim: record.claim,
-            locked_until: record.locked_until,
-            checkpoint: record.checkpoint,
-            payload: record.payload,
-        });
+        // The next scan starts after this batch, so an entry is never
+        // looked at twice (a claim with a zero visibility stays due).
+        from = last.clone();
+        from.push(0);
+        let mut skipped = false;
+        for (key, _) in due {
+            let Some(mut record) = due_record(txn, queue, &key)? else {
+                skipped = true;
+                continue;
+            };
+            let id = JobId(trailing_u64(&key)?);
+            let old_due = record.due();
+            record.claim = next_id(txn)?;
+            record.attempt = record.attempt.saturating_add(1);
+            record.worker = worker.into();
+            record.locked_until = deadline(now, visibility);
+            write(txn, queue, id, &record, Some(old_due))?;
+            claimed.push(ClaimedJob {
+                id,
+                queue: queue.into(),
+                attempt: record.attempt,
+                claim: record.claim,
+                locked_until: record.locked_until,
+                checkpoint: record.checkpoint,
+                payload: record.payload,
+            });
+        }
+        if !skipped {
+            // A full batch without skips: either `max` is reached or the
+            // scan returned everything that is due.
+            break;
+        }
     }
     Ok(claimed)
+}
+
+/// The record behind the due index entry `key`, or `None` after dropping
+/// an entry that cannot be used: one whose job is gone (a dangling entry)
+/// or whose record does not decode. A record that does not decode is
+/// quarantined: it stays in [`Table::Jobs`] for inspection, but without a
+/// due entry it is never claimed again, so it cannot block the queue.
+/// [`remove`] deletes it.
+fn due_record(txn: &mut dyn Txn, queue: &str, key: &[u8]) -> Result<Option<Record>, StoreError> {
+    let record = match trailing_u64(key) {
+        Ok(id) => match txn.get(Table::Jobs, &job_key(queue, JobId(id)))? {
+            Some(raw) => decode(&raw).ok(),
+            None => None,
+        },
+        Err(_) => None,
+    };
+    if record.is_none() {
+        txn.remove(Table::Due, key)?;
+    }
+    Ok(record)
 }
 
 /// The record of `job` if its claim is still the current one.
@@ -262,10 +302,17 @@ pub(crate) fn release(txn: &mut dyn Txn, job: &ClaimedJob, retry: Retry) -> Resu
 }
 
 pub(crate) fn remove(txn: &mut dyn Txn, queue: &str, id: JobId) -> Result<bool, StoreError> {
-    let Some(record) = read(txn, queue, id)? else {
+    let key = job_key(queue, id);
+    let Some(raw) = txn.get(Table::Jobs, &key)? else {
         return Ok(false);
     };
-    delete(txn, queue, id, &record)?;
+    match decode(&raw) {
+        Ok(record) => delete(txn, queue, id, &record)?,
+        // A quarantined record: its due entry, if one is left, is dropped
+        // by the next `claim` that reaches it; its unique key (unknown
+        // now) is freed by the next `enqueue` that uses it.
+        Err(_) => txn.remove(Table::Jobs, &key)?,
+    }
     Ok(true)
 }
 
@@ -278,7 +325,11 @@ pub(crate) fn list(
     let end = prefix_end(&start);
     let mut jobs = Vec::new();
     for (key, raw) in txn.scan(Table::Jobs, &start, end.as_deref(), limit)? {
-        let record = decode(&raw)?;
+        // Records that do not decode are skipped, so one damaged job does
+        // not hide the others.
+        let (Ok(record), Ok(id)) = (decode(&raw), trailing_u64(&key)) else {
+            continue;
+        };
         let state = if record.claim == 0 {
             JobState::Waiting {
                 run_at: record.run_at,
@@ -290,7 +341,7 @@ pub(crate) fn list(
             }
         };
         jobs.push(JobInfo {
-            id: JobId(trailing_u64(&key)?),
+            id: JobId(id),
             attempt: record.attempt,
             unique_key: record.unique_key,
             state,
@@ -317,4 +368,62 @@ pub(crate) fn next_due(txn: &mut dyn Txn, queue: &str) -> Result<Option<Wall>, S
         .ok_or_else(|| StoreError::corrupt("a queue index key is truncated"))?;
     let raw = Reader::new(&key[due_end - 8..due_end]).u64()?;
     Ok(Some(super::from_ordered(raw)))
+}
+
+/// Overwrites the record of job `id` with bytes that do not decode, as a
+/// damaged file or a bug in an older version could leave it.
+#[cfg(test)]
+pub(crate) fn corrupt(txn: &mut dyn Txn, queue: &str, id: JobId) -> Result<(), StoreError> {
+    txn.put(Table::Jobs, &job_key(queue, id), &[0xff, 0x01])
+}
+
+/// The behaviour every backend shares around an undecodable job record:
+/// `claim` and `list` skip it and keep serving the other jobs, the record
+/// is no longer due, its unique key can be reused, and `remove` deletes
+/// it. `corrupt` damages the record of the given job.
+#[cfg(test)]
+pub(crate) async fn check_corrupt_records<S, C, F>(store: &S, corrupt: C)
+where
+    S: crate::QueueStore,
+    C: Fn(JobId) -> F,
+    F: std::future::Future<Output = ()>,
+{
+    const QUEUE: &str = "corrupt";
+    let job = |payload: &[u8]| {
+        NewJob::new(payload.to_vec()).unique(payload.to_vec().escape_ascii().to_string())
+    };
+    let bad = store.enqueue(QUEUE, job(b"bad")).await.unwrap().id();
+    let good = store.enqueue(QUEUE, job(b"good")).await.unwrap().id();
+    corrupt(bad).await;
+
+    let listed: Vec<_> = store
+        .list(QUEUE, 10)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|info| info.id)
+        .collect();
+    assert_eq!(listed, [good], "list skips the damaged record");
+
+    // The damaged job is first in line; `claim` still hands out one job.
+    let claimed = store
+        .claim(QUEUE, "w", 1, Duration::from_secs(30))
+        .await
+        .unwrap();
+    assert_eq!(claimed.len(), 1);
+    assert_eq!(claimed[0].id, good);
+    assert!(
+        store
+            .claim(QUEUE, "w", 10, Duration::from_secs(30))
+            .await
+            .unwrap()
+            .is_empty(),
+        "the damaged record is no longer due"
+    );
+
+    // Its unique key is free again, and `remove` deletes the record.
+    let again = store.enqueue(QUEUE, job(b"bad")).await.unwrap();
+    assert!(matches!(again, Enqueued::Created(id) if id != bad));
+    assert!(store.remove(QUEUE, bad).await.unwrap());
+    assert!(!store.remove(QUEUE, bad).await.unwrap());
 }

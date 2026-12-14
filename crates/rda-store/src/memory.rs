@@ -275,3 +275,28 @@ impl QueueStore for Memory {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use rda_base::time::Wall;
+    use rda_rt::test::TestClock;
+
+    use super::Memory;
+    use crate::engine::queue;
+
+    #[tokio::test(start_paused = true)]
+    async fn corrupt_job_records_are_quarantined() {
+        let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
+        let store = Memory::new(Arc::new(clock));
+        queue::check_corrupt_records(&store, |id| {
+            let store = store.clone();
+            async move {
+                store
+                    .run(|txn, _| queue::corrupt(txn, "corrupt", id))
+                    .unwrap();
+            }
+        })
+        .await;
+    }
+}

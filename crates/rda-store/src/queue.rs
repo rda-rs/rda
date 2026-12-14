@@ -213,9 +213,15 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
     /// they became due, ties broken by ID. Returns an empty list when nothing
     /// is due.
     ///
+    /// A job whose stored record cannot be read (a damaged file, or data
+    /// written by an incompatible version) is skipped and quarantined: it
+    /// stays in the store but is never due again, so it cannot block the
+    /// queue, and its unique key can be used by a new job. It no longer
+    /// appears in [`list`](Self::list); [`remove`](Self::remove) deletes it.
+    ///
     /// # Errors
     ///
-    /// [`StoreError`] when the backend fails or a job record is corrupt.
+    /// [`StoreError`] when the backend fails.
     fn claim<'a>(
         &'a self,
         queue: &'a str,
@@ -282,10 +288,13 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
     fn remove<'a>(&'a self, queue: &'a str, id: JobId) -> BoxFuture<'a, Result<bool, StoreError>>;
 
     /// Up to `limit` jobs of `queue`, in ID order, for management views.
+    /// Jobs whose stored record cannot be read are left out (see
+    /// [`claim`](Self::claim)), so the list may be shorter than `limit`
+    /// even when more jobs exist.
     ///
     /// # Errors
     ///
-    /// [`StoreError`] when the backend fails or a job record is corrupt.
+    /// [`StoreError`] when the backend fails.
     fn list<'a>(
         &'a self,
         queue: &'a str,

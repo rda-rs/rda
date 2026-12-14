@@ -1668,6 +1668,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A job record that cannot be decoded no longer makes every
+  `QueueStore::claim` and `list` of its queue fail. Both backends skip
+  it: `claim` quarantines it (it stays stored but is never due again,
+  and its unique key can be reused), `list` leaves it out, and `remove`
+  deletes it.
+
 - `LocalStore` reads the store time once an operation holds the write
   lock, not when it is queued. An operation that waited behind others
   no longer acts at an earlier time than one applied before it (a claim

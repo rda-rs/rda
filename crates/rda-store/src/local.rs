@@ -534,3 +534,41 @@ impl QueueStore for LocalStore {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use rda_base::time::Wall;
+    use rda_rt::test::TestClock;
+    use rda_rt::tokio::{TaskTracker, TokioRuntime};
+
+    use super::LocalStore;
+    use crate::engine::queue;
+
+    #[tokio::test(start_paused = true)]
+    async fn corrupt_job_records_are_quarantined() {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "rda-store-local-unit-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
+        let runtime = Arc::new(TokioRuntime::new(TaskTracker::new()));
+        let store = LocalStore::open(dir.join("store.redb"), Arc::new(clock), runtime).unwrap();
+        queue::check_corrupt_records(&store, |id| {
+            let store = store.clone();
+            async move {
+                store
+                    .run(move |txn, _| queue::corrupt(txn, "corrupt", id))
+                    .await
+                    .unwrap();
+            }
+        })
+        .await;
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
