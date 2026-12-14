@@ -16,6 +16,10 @@
 //! ID and `KIND` one of `durable`, `consumable`, `subscription`. Blank
 //! lines and lines starting with `#` are ignored.
 //!
+//! Two names are reserved: `_`, which is not a constant name in Rust,
+//! and [`LOCK`](RESERVED_NAMES), which `include_skus!` uses for the lock
+//! file's text in the same module.
+//!
 //! ```text
 //! # The SKUs of application 1200000000000000000.
 //! PRO = 1200000000000000001 subscription
@@ -67,6 +71,22 @@ impl fmt::Display for SkuLockError {
 
 impl std::error::Error for SkuLockError {}
 
+/// Names a SKU cannot have in a lock file: `_` is not a Rust constant
+/// name, and `include_skus!` defines `skus::LOCK` itself (the file's
+/// text), next to the SKU constants.
+pub const RESERVED_NAMES: [&str; 2] = ["_", "LOCK"];
+
+/// Whether `name` may name a SKU: upper-case letters, digits and `_`,
+/// not starting with a digit, and not [reserved](RESERVED_NAMES).
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        && !RESERVED_NAMES.contains(&name)
+}
+
 /// The lock file word for `kind`; `None` for kinds a lock does not hold
 /// (subscription groups, unknown kinds).
 fn kind_word(kind: SkuKind) -> Option<&'static str> {
@@ -79,8 +99,9 @@ fn kind_word(kind: SkuKind) -> Option<&'static str> {
 }
 
 /// The constant name for a SKU called `name`: letters and digits upper
-/// case, everything else an underscore, never empty or starting with a
-/// digit. `"Pro Monthly"` becomes `PRO_MONTHLY`.
+/// case, everything else an underscore, never empty, starting with a
+/// digit or [reserved](RESERVED_NAMES): those get the prefix `SKU_`.
+/// `"Pro Monthly"` becomes `PRO_MONTHLY`, `"Lock"` becomes `SKU_LOCK`.
 pub fn constant_name(name: &str) -> String {
     let mut constant = String::new();
     for character in name.chars() {
@@ -91,7 +112,9 @@ pub fn constant_name(name: &str) -> String {
         }
     }
     let constant = constant.trim_end_matches('_').to_owned();
-    if constant.is_empty() || constant.starts_with(|c: char| c.is_ascii_digit()) {
+    if !valid_name(&constant) {
+        // `SKU_` plus letters, digits and single underscores is always
+        // valid: it starts with a letter and is neither `_` nor `LOCK`.
         format!("SKU_{constant}")
     } else {
         constant
@@ -147,12 +170,12 @@ pub fn parse(text: &str) -> Result<Vec<LockedSku>, SkuLockError> {
             return Err(error("expected `NAME = ID KIND`".to_owned()));
         };
         let name = name.trim();
-        let valid = !name.is_empty()
-            && !name.starts_with(|c: char| c.is_ascii_digit())
-            && name
-                .chars()
-                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
-        if !valid {
+        if RESERVED_NAMES.contains(&name) {
+            return Err(error(format!(
+                "`{name}` is reserved; choose another name for this SKU"
+            )));
+        }
+        if !valid_name(name) {
             return Err(error(format!(
                 "`{name}` is not an upper-case constant name"
             )));
@@ -247,10 +270,31 @@ mod tests {
     }
 
     #[test]
+    fn rendered_names_avoid_reserved_ones() {
+        let mut list = skus();
+        list.truncate(1);
+        list[0].name = "Lock".into();
+        let mut second = list[0].clone();
+        second.id = SkuId::new(1_088_510_058_284_990_999).unwrap();
+        second.name = "Sku Lock".into();
+        list.push(second);
+        let text = render(&list);
+        let lock = parse(&text).unwrap();
+        let names: Vec<&str> = lock.iter().map(|sku| sku.name.as_str()).collect();
+        assert_eq!(names, ["SKU_LOCK", "SKU_LOCK_2"], "{text}");
+    }
+
+    #[test]
     fn names_and_problems_are_reported() {
         assert_eq!(constant_name("Pro (monthly)!"), "PRO_MONTHLY");
         assert_eq!(constant_name("100 Coins"), "SKU_100_COINS");
         assert_eq!(constant_name("Über"), "BER");
+        assert_eq!(constant_name("Lock"), "SKU_LOCK");
+        assert_eq!(constant_name("!!"), "SKU_");
+        for reserved in RESERVED_NAMES {
+            let error = parse(&format!("{reserved} = 1 durable")).unwrap_err();
+            assert!(error.message.contains("reserved"), "{error}");
+        }
         let error = parse("\n# ok\npro = 1 durable\n").unwrap_err();
         assert_eq!(
             error.to_string(),

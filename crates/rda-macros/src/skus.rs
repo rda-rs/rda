@@ -120,6 +120,12 @@ fn parse(text: &str) -> Result<Vec<Line>, String> {
         let shape = || error("expected `NAME = ID KIND`".to_owned());
         let (name, rest) = line.split_once('=').ok_or_else(shape)?;
         let name = name.trim();
+        // `_` is no constant name, and `LOCK` is the lock text below.
+        if name == "_" || name == "LOCK" {
+            return Err(error(format!(
+                "`{name}` is reserved; choose another name for this SKU"
+            )));
+        }
         let valid = !name.is_empty()
             && !name.starts_with(|c: char| c.is_ascii_digit())
             && name
@@ -183,6 +189,8 @@ mod tests {
             ("PRO = 1", "expected `NAME = ID KIND`"),
             ("PRO = 0 durable", "not a SKU ID"),
             ("PRO = 1 group", "unknown kind `group`"),
+            ("LOCK = 1 durable", "`LOCK` is reserved"),
+            ("_ = 1 durable", "`_` is reserved"),
             (
                 "PRO = 1 durable\nPRO = 2 durable",
                 "line 2: `PRO` is used twice",

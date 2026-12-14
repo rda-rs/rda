@@ -2044,3 +2044,9 @@ All crates in the workspace share one version and one changelog.
   with a webhook token in the path) no longer send the bot token and no
   longer count against the bot's global rate limit; the token in the path
   authorizes them.
+
+- `include_skus!` failed to compile for a SKU named "Lock": its constant
+  `LOCK` clashed with `skus::LOCK`, the lock file's text. `LOCK` and `_`
+  are now reserved names that `sku_lock::parse` and `include_skus!`
+  refuse with a clear message, and `sku_lock::render` writes such SKUs
+  as `SKU_LOCK`.
