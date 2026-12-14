@@ -52,6 +52,9 @@ All crates in the workspace share one version and one changelog.
   the keys of a queue share one hash tag (Redis Cluster). Configurable
   key prefix; `RedisStoreBuilder::clock` for tests. New dependency
   `redis` (redis-rs), not exposed in the API.
+- `rda_redis::RedisIdentifyQueue`: an `IdentifyQueue` shared through
+  Redis, one IDENTIFY per bucket every five seconds across processes,
+  first come first served.
 - The job worker looks at its queue at once when the clock reports a
   wall clock jump, so delayed jobs (the durable timers) that became due
   during a suspend fire right away.

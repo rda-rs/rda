@@ -8,6 +8,8 @@
 //! store, and every process that connects to the same server (with the
 //! same [prefix](RedisStoreBuilder::prefix)) shares guild settings,
 //! singleton leases, durable jobs and cluster task occurrences.
+//! [`RedisIdentifyQueue`] paces IDENTIFY for shards spread over several
+//! processes.
 //!
 //! ```no_run
 //! # async fn demo() -> Result<(), rda_store::StoreError> {
@@ -46,9 +48,12 @@
 //! `TIME` and the hash, sorted set, list and string commands on the
 //! prefix), so an ACL user can be limited to them and to `~rda:*`.
 
+mod identify;
 mod kv;
 mod lease;
 mod queue;
+
+pub use identify::RedisIdentifyQueue;
 
 use std::fmt;
 use std::sync::Arc;
