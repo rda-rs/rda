@@ -218,6 +218,26 @@ earlier values. An inline wait does not survive a restart.
 See the [`modal_feedback`](../../examples/examples/modal_feedback.rs)
 example for both styles.
 
+### Other modal inputs
+
+Besides text inputs and selects, a modal label can hold a file picker
+(`FileUpload::new("shots").files(0, 3).file_types(["image"])`), a radio
+group (`RadioGroup::new("severity", [ChoiceOption::new("Low", "low"), ..])`),
+a checkbox group (`CheckboxGroup::new(..)`) or a single `Checkbox`. The
+handler reads them from `ModalCtx`:
+
+```rust
+#[modal("report")]
+async fn report_sent(ctx: ModalCtx) -> Result {
+    let severity = ctx.choice("severity"); // Option<&str>
+    let areas = ctx.values("areas");       // Vec<&str>
+    let contact = ctx.checked("contact");  // bool
+    let shots = ctx.files("shots")?;       // Vec<Attachment>
+    ctx.reply(format!("Thanks! {} file(s) received.", shots.len())).await?;
+    Ok(())
+}
+```
+
 ## Components V2
 
 The prelude also has `Container` and `Section`, the layout components of

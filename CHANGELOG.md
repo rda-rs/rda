@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Modal inputs `FileUpload`, `RadioGroup`, `CheckboxGroup` and
+  `Checkbox` (with `ChoiceOption`), validated against Discord's limits,
+  and `ModalCtx::{text, values, choice, checked, files}` to read any
+  submitted input. `TestBot::submit_data` submits a modal with raw data.
+
 - Components: `MediaGallery` / `MediaItem` (with the alt-text check) and
   `FileDisplay`; `Button::premium(sku)`; `custom_emoji(id, name,
   animated)` on buttons and select options, and `SelectOption::emoji`;

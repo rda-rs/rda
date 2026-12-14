@@ -261,6 +261,14 @@ impl TestBot {
         )
     }
 
+    /// Submits a modal with the whole `data` object given as JSON: its
+    /// `custom_id`, its `components` (labels holding any input, such as a
+    /// checkbox or a file upload) and, for uploads, `resolved`. Use it for
+    /// inputs [`submit`](Self::submit) cannot express.
+    pub fn submit_data(&self, data: Value) -> Invocation<'_> {
+        Invocation::new(self, 5, data)
+    }
+
     fn accept(&self, payload: &Value) {
         let frame = json!({"op": 0, "s": 1, "t": "INTERACTION_CREATE", "d": payload});
         let frame =

@@ -78,23 +78,41 @@ pub trait Modal: Sized {
 // Response Structure": each top-level component is a Label (18) holding
 // one `component`, or an Action Row (1) holding `components` (the older
 // layout); a Text Input (4) answers with its `custom_id` and `value`.
-/// The text submitted for the input `custom_id`, if the submission has it.
-#[doc(hidden)]
-pub fn submitted_text<'a>(submission: &'a Interaction, custom_id: &str) -> Option<&'a str> {
+/// The submitted component with `custom_id`, if the submission has it.
+fn submitted<'a>(submission: &'a Interaction, custom_id: &str) -> Option<&'a RawValue> {
     let components = match submission.payload.get("data")?.get("components")? {
         RawValue::Array(components) => components,
         _ => return None,
     };
-    let children = components.iter().flat_map(|top| {
+    let mut children = components.iter().flat_map(|top| {
         let nested = match top.get("components") {
             Some(RawValue::Array(children)) => children.iter().collect(),
             _ => Vec::new(),
         };
         top.get("component").into_iter().chain(nested)
     });
-    children
-        .filter(|child| child.get("custom_id").and_then(RawValue::as_str) == Some(custom_id))
-        .find_map(|child| child.get("value").and_then(RawValue::as_str))
+    children.find(|child| child.get("custom_id").and_then(RawValue::as_str) == Some(custom_id))
+}
+
+/// The text submitted for the input `custom_id`, if the submission has it.
+#[doc(hidden)]
+pub fn submitted_text<'a>(submission: &'a Interaction, custom_id: &str) -> Option<&'a str> {
+    submitted(submission, custom_id)?
+        .get("value")
+        .and_then(RawValue::as_str)
+}
+
+// discord: developers/components/reference.mdx, the "Interaction Response
+// Structure" of each modal component: selects, checkbox groups and file
+// uploads send `values` (strings; file uploads send attachment IDs found
+// in `data.resolved.attachments`), a radio group sends `value` (a string
+// or null), a checkbox sends `value` (a boolean).
+/// The `values` strings submitted for `custom_id`; empty when missing.
+fn submitted_values<'a>(submission: &'a Interaction, custom_id: &str) -> Vec<&'a str> {
+    match submitted(submission, custom_id).and_then(|child| child.get("values")) {
+        Some(RawValue::Array(values)) => values.iter().filter_map(RawValue::as_str).collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// Reads a required text field.
@@ -144,6 +162,62 @@ impl ModalCtx {
     /// As for [`Modal::read`].
     pub fn form<M: Modal>(&self) -> Result<M> {
         M::read(self.0.interaction())
+    }
+
+    /// The text typed into the text input `custom_id`: `None` when the
+    /// form has no such input or it was left empty.
+    pub fn text(&self, custom_id: &str) -> Option<&str> {
+        submitted_text(self.0.interaction(), custom_id).filter(|text| !text.is_empty())
+    }
+
+    /// The values chosen in the select menu or checkbox group `custom_id`
+    /// (option values, or the IDs of users, roles and channels); empty
+    /// when nothing was chosen or the form has no such input.
+    pub fn values(&self, custom_id: &str) -> Vec<&str> {
+        submitted_values(self.0.interaction(), custom_id)
+    }
+
+    /// The option chosen in the radio group `custom_id`: `None` when none
+    /// was chosen or the form has no such group.
+    pub fn choice(&self, custom_id: &str) -> Option<&str> {
+        submitted_text(self.0.interaction(), custom_id)
+    }
+
+    /// Whether the checkbox `custom_id` was checked (`false` when the form
+    /// has no such checkbox).
+    pub fn checked(&self, custom_id: &str) -> bool {
+        submitted(self.0.interaction(), custom_id)
+            .and_then(|child| child.get("value"))
+            .is_some_and(|value| matches!(value, RawValue::Bool(true)))
+    }
+
+    /// The files uploaded with the file upload `custom_id`, in the order
+    /// the user chose them; empty when none were uploaded.
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when a submitted file is missing from the
+    /// interaction's resolved data or cannot be read.
+    pub fn files(&self, custom_id: &str) -> Result<Vec<rda_model::message::Attachment>> {
+        let interaction = self.0.interaction();
+        let resolved = interaction
+            .payload
+            .get("data")
+            .and_then(|data| data.get("resolved"))
+            .and_then(|resolved| resolved.get("attachments"));
+        submitted_values(interaction, custom_id)
+            .into_iter()
+            .map(|id| {
+                let raw = resolved.and_then(|attachments| attachments.get(id)).ok_or_else(|| {
+                    Error::internal(format!(
+                        "the uploaded file {id} of `{custom_id}` is missing from the resolved data"
+                    ))
+                })?;
+                raw.clone().into_typed().map_err(|error| {
+                    Error::internal(format!("the uploaded file {id} could not be read: {error}"))
+                })
+            })
+            .collect()
     }
 
     /// Edits the message of the component that opened the modal, as the

@@ -89,6 +89,256 @@ pub enum ModalInput {
     TextInput(TextInput),
     /// A select menu.
     Select(Select),
+    /// A file picker.
+    FileUpload(FileUpload),
+    /// A single choice among two to ten options.
+    RadioGroup(RadioGroup),
+    /// Several choices among one to ten options.
+    CheckboxGroup(CheckboxGroup),
+    /// One yes/no box.
+    Checkbox(Checkbox),
+}
+
+impl ModalInput {
+    fn custom_id(&self) -> &str {
+        match self {
+            Self::TextInput(input) => &input.custom_id,
+            Self::Select(select) => select.custom_id(),
+            Self::FileUpload(input) => &input.custom_id,
+            Self::RadioGroup(input) => &input.custom_id,
+            Self::CheckboxGroup(input) => &input.custom_id,
+            Self::Checkbox(input) => &input.custom_id,
+        }
+    }
+}
+
+macro_rules! into_input {
+    ($($variant:ident),*) => {$(
+        impl From<$variant> for ModalInput {
+            fn from(input: $variant) -> Self {
+                Self::$variant(input)
+            }
+        }
+    )*};
+}
+
+into_input!(FileUpload, RadioGroup, CheckboxGroup, Checkbox);
+
+// discord: developers/components/reference.mdx, "File Upload", "Radio
+// Group", "Checkbox Group" and "Checkbox": up to 10 files and 10 file
+// types; radio groups have 2 to 10 options, checkbox groups 1 to 10;
+// option values, labels and descriptions up to 100 characters. All of
+// them sit inside a label.
+const MAX_FILES: u8 = 10;
+const MAX_CHOICE_OPTIONS: usize = 10;
+const MAX_OPTION_CHARS: usize = 100;
+
+/// A file picker in a modal. The submitted files arrive as attachments of
+/// the modal interaction. Required unless made [`optional`](Self::optional).
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub struct FileUpload {
+    custom_id: Str,
+    min_values: Option<u8>,
+    max_values: Option<u8>,
+    required: bool,
+    file_types: Vec<Str>,
+}
+
+impl FileUpload {
+    /// A picker for one file, sending `custom_id`.
+    pub fn new(custom_id: impl Into<Str>) -> Self {
+        Self {
+            custom_id: custom_id.into(),
+            min_values: None,
+            max_values: None,
+            required: true,
+            file_types: Vec::new(),
+        }
+    }
+
+    /// How many files may be uploaded (0 to 10; Discord's default is one).
+    pub fn files(mut self, min: u8, max: u8) -> Self {
+        self.min_values = Some(min);
+        self.max_values = Some(max);
+        self
+    }
+
+    /// Lets the modal be submitted without a file.
+    pub fn optional(mut self) -> Self {
+        self.required = false;
+        self
+    }
+
+    /// Offers only files of these types: `"image"`, `"video"`, `"audio"`
+    /// or an extension such as `".pdf"` (up to ten). Discord filters the
+    /// picker; check the files you receive all the same.
+    pub fn file_types(mut self, types: impl IntoIterator<Item = impl Into<Str>>) -> Self {
+        self.file_types = types.into_iter().map(Into::into).collect();
+        self
+    }
+}
+
+/// An option of a [`RadioGroup`] or a [`CheckboxGroup`].
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub struct ChoiceOption {
+    label: Str,
+    value: Str,
+    description: Option<Str>,
+    default: bool,
+}
+
+impl ChoiceOption {
+    /// An option shown as `label`, sent as `value` (each up to 100
+    /// characters).
+    pub fn new(label: impl Into<Str>, value: impl Into<Str>) -> Self {
+        Self {
+            label: label.into(),
+            value: value.into(),
+            description: None,
+            default: false,
+        }
+    }
+
+    /// Adds a description under the label (up to 100 characters).
+    pub fn description(mut self, description: impl Into<Str>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Selects the option initially.
+    pub fn selected(mut self) -> Self {
+        self.default = true;
+        self
+    }
+}
+
+/// A single choice among two to ten options. Required unless made
+/// [`optional`](Self::optional); the submitted value is the chosen
+/// option's value, or none.
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub struct RadioGroup {
+    custom_id: Str,
+    options: Vec<ChoiceOption>,
+    required: bool,
+}
+
+impl RadioGroup {
+    /// A group of `options` sending `custom_id`.
+    pub fn new(custom_id: impl Into<Str>, options: impl IntoIterator<Item = ChoiceOption>) -> Self {
+        Self {
+            custom_id: custom_id.into(),
+            options: options.into_iter().collect(),
+            required: true,
+        }
+    }
+
+    /// Lets the modal be submitted with no option chosen.
+    pub fn optional(mut self) -> Self {
+        self.required = false;
+        self
+    }
+}
+
+/// Checkboxes for one to ten options; the submitted values are those of
+/// the checked options. Required unless made [`optional`](Self::optional).
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub struct CheckboxGroup {
+    custom_id: Str,
+    options: Vec<ChoiceOption>,
+    min_values: Option<u8>,
+    max_values: Option<u8>,
+    required: bool,
+}
+
+impl CheckboxGroup {
+    /// A group of `options` sending `custom_id`.
+    pub fn new(custom_id: impl Into<Str>, options: impl IntoIterator<Item = ChoiceOption>) -> Self {
+        Self {
+            custom_id: custom_id.into(),
+            options: options.into_iter().collect(),
+            min_values: None,
+            max_values: None,
+            required: true,
+        }
+    }
+
+    /// How many options may be checked (Discord's default is one up to
+    /// all of them).
+    pub fn values(mut self, min: u8, max: u8) -> Self {
+        self.min_values = Some(min);
+        self.max_values = Some(max);
+        self
+    }
+
+    /// Lets the modal be submitted with nothing checked.
+    pub fn optional(mut self) -> Self {
+        self.required = false;
+        self
+    }
+}
+
+/// One yes/no box; the submitted value is whether it is checked.
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub struct Checkbox {
+    custom_id: Str,
+    default: bool,
+}
+
+impl Checkbox {
+    /// An unchecked box sending `custom_id`.
+    pub fn new(custom_id: impl Into<Str>) -> Self {
+        Self {
+            custom_id: custom_id.into(),
+            default: false,
+        }
+    }
+
+    /// Checks the box initially.
+    pub fn checked(mut self) -> Self {
+        self.default = true;
+        self
+    }
+}
+
+/// Checks the options of a radio or checkbox group.
+fn check_options(
+    path: &str,
+    options: &[ChoiceOption],
+    min: usize,
+    what: &'static str,
+) -> Result<(), ValidationError> {
+    if !(min..=MAX_CHOICE_OPTIONS).contains(&options.len()) {
+        return Err(ValidationError::new(
+            path,
+            what,
+            MAX_CHOICE_OPTIONS,
+            options.len(),
+        ));
+    }
+    for (index, option) in options.iter().enumerate() {
+        let texts = [
+            Some(&option.label),
+            Some(&option.value),
+            option.description.as_ref(),
+        ];
+        for text in texts.into_iter().flatten() {
+            let chars = text.chars().count();
+            if chars > MAX_OPTION_CHARS {
+                return Err(ValidationError::new(
+                    format!("{path}.options[{index}]"),
+                    "option characters",
+                    MAX_OPTION_CHARS,
+                    chars,
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 impl From<TextInput> for ModalInput {
@@ -247,7 +497,7 @@ impl Modal {
             {
                 return Err(error);
             }
-            let input_id = match &label.input {
+            match &label.input {
                 ModalInput::TextInput(input) => {
                     let length = input
                         .max_length
@@ -273,15 +523,50 @@ impl Modal {
                     }) {
                         return Err(error);
                     }
-                    &*input.custom_id
                 }
                 ModalInput::Select(select) => {
                     super::component::validate(std::slice::from_ref(&Component::Select(
                         select.clone(),
                     )))?;
-                    select.custom_id()
                 }
-            };
+                ModalInput::FileUpload(upload) => {
+                    let max = upload.max_values.max(upload.min_values).unwrap_or(1);
+                    if max > MAX_FILES {
+                        return Err(ValidationError::new(
+                            path,
+                            "files",
+                            usize::from(MAX_FILES),
+                            usize::from(max),
+                        ));
+                    }
+                    if upload.file_types.len() > usize::from(MAX_FILES) {
+                        return Err(ValidationError::new(
+                            path,
+                            "file types",
+                            usize::from(MAX_FILES),
+                            upload.file_types.len(),
+                        ));
+                    }
+                }
+                ModalInput::RadioGroup(group) => {
+                    check_options(&path, &group.options, 2, "radio options (2 to 10)")?;
+                }
+                ModalInput::CheckboxGroup(group) => {
+                    check_options(&path, &group.options, 1, "checkbox options (1 to 10)")?;
+                    if let Some(max) = group.max_values
+                        && usize::from(max) > group.options.len()
+                    {
+                        return Err(ValidationError::new(
+                            path,
+                            "max_values (at most the number of options)",
+                            group.options.len(),
+                            usize::from(max),
+                        ));
+                    }
+                }
+                ModalInput::Checkbox(_) => {}
+            }
+            let input_id = label.input.custom_id();
             if ids.contains(&input_id) {
                 return Err(ValidationError::duplicate(path, input_id));
             }
@@ -321,6 +606,12 @@ impl serde_core::Serialize for ModalComponent {
                     ModalInput::Select(select) => {
                         map.serialize_entry("component", &Component::Select(select.clone()))?;
                     }
+                    ModalInput::FileUpload(input) => map.serialize_entry("component", input)?,
+                    ModalInput::RadioGroup(input) => map.serialize_entry("component", input)?,
+                    ModalInput::CheckboxGroup(input) => {
+                        map.serialize_entry("component", input)?;
+                    }
+                    ModalInput::Checkbox(input) => map.serialize_entry("component", input)?,
                 }
                 map.end()
             }
@@ -353,6 +644,86 @@ impl serde_core::Serialize for TextInput {
     }
 }
 
+impl serde_core::Serialize for FileUpload {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("type", &MessageComponentType::FileUpload)?;
+        map.serialize_entry("custom_id", &self.custom_id)?;
+        if let Some(min) = self.min_values {
+            map.serialize_entry("min_values", &min)?;
+        }
+        if let Some(max) = self.max_values {
+            map.serialize_entry("max_values", &max)?;
+        }
+        if !self.required {
+            map.serialize_entry("required", &false)?;
+        }
+        if !self.file_types.is_empty() {
+            map.serialize_entry("file_types", &self.file_types)?;
+        }
+        map.end()
+    }
+}
+
+impl serde_core::Serialize for ChoiceOption {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("value", &self.value)?;
+        map.serialize_entry("label", &self.label)?;
+        if let Some(description) = &self.description {
+            map.serialize_entry("description", description)?;
+        }
+        if self.default {
+            map.serialize_entry("default", &true)?;
+        }
+        map.end()
+    }
+}
+
+impl serde_core::Serialize for RadioGroup {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("type", &MessageComponentType::RadioGroup)?;
+        map.serialize_entry("custom_id", &self.custom_id)?;
+        map.serialize_entry("options", &self.options)?;
+        if !self.required {
+            map.serialize_entry("required", &false)?;
+        }
+        map.end()
+    }
+}
+
+impl serde_core::Serialize for CheckboxGroup {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("type", &MessageComponentType::CheckboxGroup)?;
+        map.serialize_entry("custom_id", &self.custom_id)?;
+        map.serialize_entry("options", &self.options)?;
+        if let Some(min) = self.min_values {
+            map.serialize_entry("min_values", &min)?;
+        }
+        if let Some(max) = self.max_values {
+            map.serialize_entry("max_values", &max)?;
+        }
+        if !self.required {
+            map.serialize_entry("required", &false)?;
+        }
+        map.end()
+    }
+}
+
+impl serde_core::Serialize for Checkbox {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("type", &MessageComponentType::Checkbox)?;
+        map.serialize_entry("custom_id", &self.custom_id)?;
+        if self.default {
+            map.serialize_entry("default", &true)?;
+        }
+        map.end()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -366,6 +737,66 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&body).unwrap(),
             r#"{"data":{"components":[{"type":10,"content":"Tell us"},{"type":18,"label":"Name","component":{"type":4,"custom_id":"name","style":1,"min_length":1,"max_length":32,"required":false}}],"custom_id":"feedback","title":"Feedback"},"type":9}"#
+        );
+    }
+
+    #[test]
+    fn newer_inputs_serialize_inside_labels() {
+        let modal = Modal::new("report", "Report")
+            .label(
+                "Screenshots",
+                FileUpload::new("shots")
+                    .files(0, 3)
+                    .file_types(["image"])
+                    .optional(),
+            )
+            .label(
+                "Severity",
+                RadioGroup::new(
+                    "severity",
+                    [
+                        ChoiceOption::new("Low", "low"),
+                        ChoiceOption::new("High", "high").selected(),
+                    ],
+                ),
+            )
+            .label(
+                "Areas",
+                CheckboxGroup::new("areas", [ChoiceOption::new("Chat", "chat")]).values(0, 1),
+            )
+            .label("Contact me", Checkbox::new("contact").checked());
+        assert!(modal.validate().is_ok());
+        let json = serde_json::to_string(&ModalInteractionCallbackRequest::from(modal)).unwrap();
+        assert!(json.contains(r#"{"type":19,"custom_id":"shots","min_values":0,"max_values":3,"required":false,"file_types":["image"]}"#), "{json}");
+        assert!(json.contains(r#"{"type":21,"custom_id":"severity","options":[{"value":"low","label":"Low"},{"value":"high","label":"High","default":true}]}"#), "{json}");
+        assert!(json.contains(r#"{"type":22,"custom_id":"areas","options":[{"value":"chat","label":"Chat"}],"min_values":0,"max_values":1}"#), "{json}");
+        assert!(
+            json.contains(r#"{"type":23,"custom_id":"contact","default":true}"#),
+            "{json}"
+        );
+    }
+
+    #[test]
+    fn newer_input_limits_are_checked() {
+        let lonely =
+            Modal::new("m", "t").label("a", RadioGroup::new("r", [ChoiceOption::new("One", "1")]));
+        assert_eq!(
+            lonely.validate().unwrap_err().what,
+            "radio options (2 to 10)"
+        );
+        let files = Modal::new("m", "t").label("a", FileUpload::new("f").files(1, 11));
+        assert_eq!(files.validate().unwrap_err().what, "files");
+        let wide = Modal::new("m", "t").label(
+            "a",
+            CheckboxGroup::new("c", [ChoiceOption::new("One", "1")]).values(1, 2),
+        );
+        assert!(wide.validate().is_err());
+        let twice = Modal::new("m", "t")
+            .label("a", Checkbox::new("x"))
+            .label("b", TextInput::short("x"));
+        assert_eq!(
+            twice.validate().unwrap_err().duplicate.as_deref(),
+            Some("x")
         );
     }
 
