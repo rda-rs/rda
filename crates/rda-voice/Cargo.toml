@@ -17,6 +17,8 @@ aws-lc-rs = { workspace = true, features = ["aws-lc-sys", "prebuilt-nasm"] }
 # DAVE end-to-end encryption (MLS group, frame cryptor), behind `dave`.
 davey = { workspace = true, optional = true }
 futures-core = { workspace = true }
+# Opus encoder and decoder (libopus), behind `mixer` and `receive`.
+opus2 = { workspace = true, optional = true }
 futures-sink = { workspace = true }
 rda-base = { workspace = true }
 rda-model = { workspace = true }
@@ -31,13 +33,19 @@ rustls = { workspace = true }
 tracing = { workspace = true }
 
 [features]
-default = ["dave"]
+default = ["dave", "mixer"]
 # DAVE end-to-end encryption, which Discord requires in voice channels.
 # Without it the bot announces no DAVE support and can only join calls
 # that do not use end-to-end encryption.
 dave = ["dep:davey"]
+# PCM input, mixing of several tracks, per-track volume and Opus encoding.
+# Without it, a call plays Opus input only, one track at a time, as it is.
+# Builds libopus from source: needs CMake and a C compiler.
+mixer = ["dep:opus2"]
 
 [dev-dependencies]
+# Counts the allocations of the audio hot path in tests.
+allocation-counter = { workspace = true }
 # The fake voice server's MLS external sender (DAVE tests).
 openmls = { workspace = true }
 openmls_basic_credential = { workspace = true }

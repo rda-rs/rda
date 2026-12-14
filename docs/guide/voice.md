@@ -1,11 +1,11 @@
 # Voice without Lavalink
 
 The `rda-voice` crate connects the bot to voice channels itself, without a
-Lavalink server. It is at an early stage: it plays audio that is already
-encoded as Opus. It speaks Discord's end-to-end encryption (DAVE), which
-Discord requires in voice channels. Read
+Lavalink server. It plays Opus, Ogg Opus, WAV and raw PCM audio, mixes
+several tracks with their own volume, and speaks Discord's end-to-end
+encryption (DAVE), which Discord requires in voice channels. Read
 [What works and what does not](#what-works-and-what-does-not) before you
-build on it. For music bots that need decoding, mixing or search,
+build on it. For music bots that need MP3/AAC decoding or search,
 [Lavalink](music.md) is the way to go today.
 
 `rda-voice` is not released on crates.io yet; depend on it from the
@@ -37,7 +37,7 @@ let client = Client::builder(token)
 ## Joining and playing
 
 ```rust
-use rda_voice::input::OggOpus;
+use rda_voice::input::Input;
 use rda_voice::Voice;
 
 /// Plays the intro in a voice channel
@@ -50,7 +50,7 @@ async fn intro(
     let guild = ctx.guild_id()?;
     ctx.defer().await?;
     let call = voice.join(guild, channel).await?;
-    call.play_opus(OggOpus::new(std::fs::read("intro.opus")?)?);
+    call.play(Input::bytes(std::fs::read("intro.opus")?)?);
     ctx.reply("Playing the intro.").await?;
     Ok(())
 }
@@ -65,29 +65,72 @@ async fn intro(
 - Calling `join` again in the same guild moves the call to the new
   channel.
 - The bot joins deafened: `rda-voice` does not receive audio.
-- `call.play_opus(source)` replaces what plays now. `pause`, `resume` and
-  `stop` control it; `leave` (or `voice.leave(guild)`) ends the call.
+- `call.play(input)` starts a track and returns its `TrackHandle`; see
+  [Tracks and mixing](#tracks-and-mixing). `leave` (or
+  `voice.leave(guild)`) ends the call.
 - `call.events()` reports `Connected`, `Reconnecting`, `Disconnected`
-  with a reason, and `TrackEnd`. `call.stats()` counts the frames sent,
+  with a reason, and `TrackEnd` with the track's ID. `call.stats()` counts the frames sent,
   dropped because the sender ran late, and dropped by the socket or
   because they could not be end-to-end encrypted yet.
 
-## Audio sources
+## Tracks and mixing
 
-A source implements `OpusSource`: it hands out one Opus packet of 20 ms
-(48 kHz, stereo) at a time. Two come with the crate:
+A call plays any number of tracks at once:
 
-- `input::frames(iter)` plays packets you already have in memory.
-- `OggOpus` plays an Ogg Opus file (`.opus`) from memory without decoding
-  it. Encode files with 20 ms frames, the default of `opusenc` and of
+```rust
+use rda_voice::input::Input;
+
+let music = call.play(Input::bytes(std::fs::read("music.opus")?)?);
+music.set_volume(0.3);
+let chime = call.play(Input::bytes(std::fs::read("chime.wav")?)?);
+chime.ended().await;
+music.set_volume(1.0);
+```
+
+- `call.play(input)` adds a track next to the ones playing;
+  `call.play_only(input)` ends the others first (`TrackEnd::Replaced`).
+- The `TrackHandle` pauses, resumes and stops its track, sets its volume
+  (1.0 is unchanged, 0.5 half the amplitude), seeks (`seek(position)`,
+  for inputs that can) and reports its `position()` and why it ended
+  (`end()`, or wait with `ended().await`).
+- `call.pause()`, `call.resume()` and `call.stop()` act on all tracks.
+- A single Opus track at volume 1.0 is sent as it is, without decoding:
+  the cheapest way to play. Anything else is decoded, mixed, clipped and
+  encoded again with libopus. Mixing needs the `mixer` feature (on by
+  default), which builds libopus from source: the build needs CMake and
+  a C compiler (on Windows, Visual Studio's C++ tools). Without the
+  feature, only Opus input plays, one track at a time, and the volume is
+  ignored.
+
+## Audio inputs
+
+`Input::bytes(data)` reads a file from memory and picks the reader by its
+first bytes. The readers, also usable on their own:
+
+- `OggOpus` plays an Ogg Opus file (`.opus`) without decoding it.
+  Encode files with 20 ms frames, the default of `opusenc` and of
   `ffmpeg -c:a libopus`:
 
   ```sh
   ffmpeg -i song.mp3 -c:a libopus -b:a 96k -ar 48000 -ac 2 song.opus
   ```
 
-`next_frame` runs on the call's sender every 20 ms, so it must not block:
-load or buffer data elsewhere and hand out frames from memory.
+- `Wav` plays an uncompressed WAV file (8/16/24/32-bit integer or 32-bit
+  float, mono or stereo) sampled at 48 kHz. Other rates are refused;
+  convert them with `ffmpeg -i in.wav -ar 48000 out.wav`.
+- `input::frames(iter)` plays Opus packets you already have in memory.
+- `Pcm` plays interleaved stereo `f32` samples at 48 kHz.
+
+For anything else implement `OpusSource` (one 20 ms Opus packet at a
+time) or `PcmSource` (interleaved 48 kHz stereo `f32` samples), and wrap
+it with `Input::opus` or `Input::pcm`. Sources run on the call's mixer
+every 20 ms, so they must not block: load or buffer data elsewhere and
+hand out audio from memory. Implement `seek` to make a source seekable;
+the default refuses with `SeekError::Unsupported` (a source is never
+restarted instead).
+
+Only pass trusted files: the readers check their input, but they are not
+meant for files uploaded by users.
 
 ## Connection behaviour
 
@@ -148,9 +191,9 @@ leaves the channel.
 | | Status |
 |---|---|
 | Joining, moving, leaving; resume and reconnect | Works |
-| Playing Opus frames and Ogg Opus files | Works |
+| Playing Opus frames, Ogg Opus, WAV and PCM | Works |
+| Several tracks at once, volume, pause, seek | Works (`mixer` feature) |
 | End-to-end encryption (DAVE), sending | Works (protocol version 1) |
 | Voice privacy codes and member verification | Not yet |
-| Encoding (MP3, WAV, PCM to Opus) and decoding | Not yet: sources must be Opus |
+| Decoding MP3, AAC, FLAC; resampling | Not yet: inputs must be Opus or 48 kHz PCM |
 | Receiving and recording audio | Not yet |
-| Mixing several sources, volume | Not yet |

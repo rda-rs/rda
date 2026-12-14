@@ -1,7 +1,11 @@
-//! Discord voice for RDA bots: join voice channels and play Opus audio.
+//! Discord voice for RDA bots: join voice channels and play audio.
 //!
-//! [`Voice`] joins channels and keeps one [`Call`] per guild; a call
-//! plays an [`OpusSource`](input::OpusSource), one 20 ms frame at a time.
+//! [`Voice`] joins channels and keeps one [`Call`] per guild. A call plays
+//! tracks ([`Call::play`]), each with a [`TrackHandle`] to pause, seek,
+//! change its volume or stop it. Several tracks play at once, mixed; a
+//! single Opus track at volume 1.0 is sent as it is, without re-encoding.
+//! The [`input`] module has the sources: Opus frames, Ogg Opus and WAV
+//! files, raw PCM, and traits for your own.
 //! [`Voice`] is a
 //! [`VoiceConnector`](rda_model::gateway::voice::VoiceConnector): the
 //! `rda` client hands it the bot's voice events and a way to send voice
@@ -30,29 +34,39 @@
 //! # Features
 //!
 //! - `dave` (default): DAVE end-to-end encryption.
+//! - `mixer` (default): PCM input, mixing of several tracks, per-track
+//!   volume, and Opus encoding (a pure-Rust Opus codec; no C toolchain
+//!   needed). Without it a call sends Opus input as it is, one track at a
+//!   time.
 //!
 //! # Not supported yet
 //!
-//! - Encoding and decoding: sources must deliver Opus frames.
-//! - Receiving audio and mixing several sources.
+//! - Receiving audio.
+//! - Decoding compressed formats other than Opus (MP3, AAC, FLAC) and
+//!   resampling: inputs must be Opus or 48 kHz PCM.
 
 // Linked for its features only: the TLS crypto provider of the websocket.
 use rustls as _;
 
 mod call;
+#[cfg(feature = "mixer")]
+mod codec;
 mod crypto;
 #[cfg(feature = "dave")]
 mod dave;
 pub mod error;
 mod gateway;
 pub mod input;
+mod mixer;
 mod pacer;
 mod rtp;
+pub mod track;
 mod udp;
 mod voice;
 
-pub use call::{Call, CallEvent, CallEvents, CallState, CallStats, TrackEnd};
+pub use call::{Call, CallEvent, CallEvents, CallState, CallStats};
 pub use error::{DisconnectReason, VoiceError};
+pub use track::{TrackEnd, TrackHandle, TrackId};
 pub use voice::{Voice, VoiceBuilder};
 
 #[cfg(test)]

@@ -140,10 +140,13 @@ async fn plays_encrypted_frames_then_silence() {
 
     let mut events = call.events();
     let frames: Vec<Vec<u8>> = (0..5u8).map(|n| vec![n; 10 + usize::from(n)]).collect();
-    call.play_opus(input::frames(frames.clone()));
+    let track = call.play(input::frames(frames.clone()));
     assert_eq!(
         next(&mut events).await,
-        CallEvent::TrackEnd(TrackEnd::Finished)
+        CallEvent::TrackEnd {
+            track: track.id(),
+            reason: TrackEnd::Finished
+        }
     );
     until("audio and silence", || fake.state().packets.len() == 10).await;
     until("speaking off", || fake.sent(5).len() == 2).await;
@@ -264,7 +267,7 @@ async fn a_resume_keeps_playing() {
     let Setup { fake, voice, .. } = setup(Duration::from_secs(5)).await;
     let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
     let mut events = call.events();
-    call.play_opus(input::frames(std::iter::repeat_n(vec![1, 2, 3], 1000)));
+    let track = call.play(input::frames(std::iter::repeat_n(vec![1, 2, 3], 1000)));
     until("audio", || fake.state().packets.len() >= 3).await;
     fake.close(4015);
     assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
@@ -297,8 +300,12 @@ async fn a_resume_keeps_playing() {
     call.stop();
     assert_eq!(
         next(&mut events).await,
-        CallEvent::TrackEnd(TrackEnd::Stopped)
+        CallEvent::TrackEnd {
+            track: track.id(),
+            reason: TrackEnd::Stopped
+        }
     );
+    assert_eq!(track.ended().await, TrackEnd::Stopped);
 }
 
 #[tokio::test]
@@ -399,10 +406,13 @@ async fn plays_end_to_end_encrypted_frames_in_a_dave_call() {
 
     let mut events = call.events();
     let frames: Vec<Vec<u8>> = (0..3u8).map(|n| vec![n + 1; 20]).collect();
-    call.play_opus(input::frames(frames.clone()));
+    let track = call.play(input::frames(frames.clone()));
     assert_eq!(
         next(&mut events).await,
-        CallEvent::TrackEnd(TrackEnd::Finished)
+        CallEvent::TrackEnd {
+            track: track.id(),
+            reason: TrackEnd::Finished
+        }
     );
     until("audio and silence", || fake.state().packets.len() == 8).await;
     let cipher = Cipher::new(Mode::Aes256Gcm, &KEY).unwrap();

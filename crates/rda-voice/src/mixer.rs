@@ -1,0 +1,439 @@
+//! The mixer: turns a call's tracks into one Opus frame every 20 ms.
+//!
+//! A single playing Opus track at volume 1.0 is passed through: its frames
+//! are sent as they are, without decoding or encoding. Anything else (PCM
+//! tracks, several tracks at once, another volume) is decoded, scaled,
+//! summed, clipped and encoded again (feature `mixer`). Without the
+//! feature only Opus tracks exist and the newest playing one is sent.
+//!
+//! [`Mixer::frame`] is the hot path. It allocates nothing once warmed up:
+//! buffers are allocated with the mixer and with each track, and a track's
+//! controls are atomics (see [`track`](crate::track)).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::oneshot;
+
+#[cfg(feature = "mixer")]
+use crate::codec::{Decoder, Encoder, FRAME_LEN, MAX_PACKET_BYTES, MAX_PACKET_LEN};
+#[cfg(feature = "mixer")]
+use crate::input::PcmSource;
+use crate::input::{Input, InputError, InputKind, OpusSource, SeekError};
+use crate::track::{Shared, TrackEnd, TrackId};
+
+/// What a call's handles ask of its mixer.
+pub(crate) enum Command {
+    /// Plays `track`; with `only`, every other track ends
+    /// ([`TrackEnd::Replaced`]).
+    Play { track: Track, only: bool },
+    /// Ends every track ([`TrackEnd::Stopped`]).
+    StopAll,
+    /// Pauses or resumes the whole call.
+    Pause(bool),
+    Seek {
+        track: TrackId,
+        position: Duration,
+        reply: oneshot::Sender<Result<(), SeekError>>,
+    },
+    /// A track's controls changed.
+    Changed,
+}
+
+/// The room reserved for frames of Opus input.
+const FRAME_CAPACITY: usize = 1500;
+/// Tracks a mixer has room for before it allocates.
+const TRACK_CAPACITY: usize = 8;
+
+/// Decoded audio of an Opus track not mixed yet.
+#[cfg(feature = "mixer")]
+struct Decoded {
+    decoder: Decoder,
+    pcm: Vec<f32>,
+    start: usize,
+    end: usize,
+}
+
+enum Source {
+    Opus {
+        source: Box<dyn OpusSource>,
+        /// Holds the next frame while decoding.
+        #[cfg(feature = "mixer")]
+        frame: Vec<u8>,
+        #[cfg(feature = "mixer")]
+        decoded: Option<Decoded>,
+    },
+    #[cfg(feature = "mixer")]
+    Pcm(Box<dyn PcmSource>),
+}
+
+/// A track as the mixer owns it.
+pub(crate) struct Track {
+    id: TrackId,
+    shared: Arc<Shared>,
+    source: Source,
+}
+
+impl Drop for Track {
+    fn drop(&mut self) {
+        // A track dropped without a recorded end (the call ended) was
+        // stopped; handles waiting for the end learn it.
+        self.shared.finish(TrackEnd::Stopped);
+    }
+}
+
+impl Track {
+    /// A track playing `input`, with everything it needs allocated now
+    /// (not on the mixer's hot path).
+    pub(crate) fn new(id: TrackId, shared: Arc<Shared>, input: Input) -> Self {
+        let source = match input.kind {
+            InputKind::Opus(source) => Source::Opus {
+                source,
+                #[cfg(feature = "mixer")]
+                frame: Vec::with_capacity(FRAME_CAPACITY),
+                #[cfg(feature = "mixer")]
+                decoded: Decoder::new()
+                    .inspect_err(|error| tracing::warn!(%error, "no decoder for a track"))
+                    .ok()
+                    .map(|decoder| Decoded {
+                        decoder,
+                        pcm: vec![0.0; MAX_PACKET_LEN],
+                        start: 0,
+                        end: 0,
+                    }),
+            },
+            #[cfg(feature = "mixer")]
+            InputKind::Pcm(source) => Source::Pcm(source),
+        };
+        Self { id, shared, source }
+    }
+
+    /// Whether the track takes part in the next frame.
+    fn is_live(&self) -> bool {
+        !self.shared.is_paused()
+    }
+
+    /// Sends the next frame of an Opus track as it is. `Ok(false)` at the
+    /// end.
+    fn pass_through(&mut self, packet: &mut Vec<u8>) -> Result<bool, InputError> {
+        match &mut self.source {
+            Source::Opus {
+                source,
+                #[cfg(feature = "mixer")]
+                decoded,
+                ..
+            } => {
+                // Audio decoded for mixing is dropped: passing through
+                // continues with the next frame.
+                #[cfg(feature = "mixer")]
+                if let Some(decoded) = decoded {
+                    decoded.start = decoded.end;
+                }
+                packet.clear();
+                source.next_frame(packet)
+            }
+            #[cfg(feature = "mixer")]
+            Source::Pcm(_) => Ok(false),
+        }
+    }
+
+    /// Fills `pcm` with the track's next frame of samples and returns how
+    /// many it wrote: fewer than a frame at the end.
+    #[cfg(feature = "mixer")]
+    fn fill(&mut self, pcm: &mut [f32; FRAME_LEN]) -> Result<usize, InputError> {
+        let mut filled = 0;
+        while filled < FRAME_LEN {
+            let written = match &mut self.source {
+                Source::Pcm(source) => source.read(&mut pcm[filled..])?,
+                Source::Opus {
+                    source,
+                    frame,
+                    decoded,
+                } => {
+                    let Some(decoded) = decoded else {
+                        return Err(InputError::new("the track has no Opus decoder"));
+                    };
+                    if decoded.start == decoded.end {
+                        frame.clear();
+                        if !source.next_frame(frame)? {
+                            return Ok(filled);
+                        }
+                        decoded.start = 0;
+                        decoded.end = match decoded.decoder.decode(frame, &mut decoded.pcm) {
+                            Ok(samples) => samples,
+                            Err(error) => {
+                                // A broken frame is concealed, not fatal.
+                                tracing::debug!(%error, "concealing an undecodable frame");
+                                let mut concealed = [0.0; FRAME_LEN];
+                                let _ = decoded.decoder.conceal(&mut concealed);
+                                decoded.pcm[..FRAME_LEN].copy_from_slice(&concealed);
+                                FRAME_LEN
+                            }
+                        };
+                    }
+                    let count = (decoded.end - decoded.start).min(FRAME_LEN - filled);
+                    pcm[filled..filled + count]
+                        .copy_from_slice(&decoded.pcm[decoded.start..decoded.start + count]);
+                    decoded.start += count;
+                    count
+                }
+            };
+            if written == 0 {
+                break;
+            }
+            filled += written;
+        }
+        Ok(filled)
+    }
+
+    fn seek(&mut self, position: Duration) -> Result<(), SeekError> {
+        match &mut self.source {
+            Source::Opus {
+                source,
+                #[cfg(feature = "mixer")]
+                decoded,
+                ..
+            } => {
+                source.seek(position)?;
+                #[cfg(feature = "mixer")]
+                if let Some(decoded) = decoded {
+                    decoded.decoder.reset();
+                    decoded.start = decoded.end;
+                }
+            }
+            #[cfg(feature = "mixer")]
+            Source::Pcm(source) => source.seek(position)?,
+        }
+        self.shared.set_position(position);
+        Ok(())
+    }
+
+    #[cfg(feature = "mixer")]
+    fn is_opus(&self) -> bool {
+        matches!(self.source, Source::Opus { .. })
+    }
+}
+
+/// The tracks of one call and the buffers to mix them.
+pub(crate) struct Mixer {
+    tracks: Vec<Track>,
+    paused: bool,
+    /// The frame to send, after [`frame`](Self::frame) returned `true`.
+    pub(crate) packet: Vec<u8>,
+    /// Tracks that ended, for the call's events.
+    ended: Vec<(TrackId, TrackEnd)>,
+    #[cfg(feature = "mixer")]
+    mixing: Option<Mixing>,
+}
+
+/// What mixing and encoding need.
+#[cfg(feature = "mixer")]
+struct Mixing {
+    encoder: Encoder,
+    mix: Box<[f32; FRAME_LEN]>,
+    track: Box<[f32; FRAME_LEN]>,
+}
+
+impl Mixer {
+    pub(crate) fn new() -> Self {
+        Self {
+            tracks: Vec::with_capacity(TRACK_CAPACITY),
+            paused: false,
+            packet: Vec::with_capacity(FRAME_CAPACITY.max(Self::max_packet())),
+            ended: Vec::with_capacity(TRACK_CAPACITY),
+            #[cfg(feature = "mixer")]
+            mixing: Encoder::new()
+                .inspect_err(|error| tracing::warn!(%error, "no Opus encoder; mixing is off"))
+                .ok()
+                .map(|encoder| Mixing {
+                    encoder,
+                    mix: Box::new([0.0; FRAME_LEN]),
+                    track: Box::new([0.0; FRAME_LEN]),
+                }),
+        }
+    }
+
+    fn max_packet() -> usize {
+        #[cfg(feature = "mixer")]
+        return MAX_PACKET_BYTES;
+        #[cfg(not(feature = "mixer"))]
+        return 0;
+    }
+
+    /// Applies a command from the call's handles.
+    pub(crate) fn command(&mut self, command: Command) {
+        match command {
+            Command::Play { track, only } => {
+                if only {
+                    self.end_all(TrackEnd::Replaced);
+                }
+                self.tracks.push(track);
+            }
+            Command::StopAll => self.end_all(TrackEnd::Stopped),
+            Command::Pause(paused) => self.paused = paused,
+            Command::Seek {
+                track,
+                position,
+                reply,
+            } => {
+                let result = match self.tracks.iter_mut().find(|t| t.id == track) {
+                    Some(track) => track.seek(position),
+                    None => Err(SeekError::Ended),
+                };
+                let _ = reply.send(result);
+            }
+            Command::Changed => {}
+        }
+    }
+
+    /// Whether a frame would carry audio: the call is not paused and a
+    /// track plays.
+    pub(crate) fn has_audio(&self) -> bool {
+        !self.paused
+            && self
+                .tracks
+                .iter()
+                .any(|track| track.is_live() && !track.shared.stop_requested())
+    }
+
+    /// Takes the tracks that ended since the last call.
+    pub(crate) fn drain_ended(&mut self) -> std::vec::Drain<'_, (TrackId, TrackEnd)> {
+        self.ended.drain(..)
+    }
+
+    /// Ends every track with `reason`.
+    pub(crate) fn end_all(&mut self, reason: TrackEnd) {
+        for track in self.tracks.drain(..) {
+            track.shared.finish(reason.clone());
+            self.ended.push((track.id, reason.clone()));
+        }
+    }
+
+    fn end(&mut self, index: usize, reason: TrackEnd) {
+        let track = self.tracks.remove(index);
+        track.shared.finish(reason.clone());
+        self.ended.push((track.id, reason));
+    }
+
+    /// Produces the next frame into `packet`; `false` when
+    /// there is no audio this frame (nothing plays, or everything is
+    /// paused or just ended).
+    pub(crate) fn frame(&mut self) -> bool {
+        // Tracks stopped through their handles end first.
+        let mut index = 0;
+        while index < self.tracks.len() {
+            if self.tracks[index].shared.stop_requested() {
+                self.end(index, TrackEnd::Stopped);
+            } else {
+                index += 1;
+            }
+        }
+        if self.paused {
+            return false;
+        }
+        let mut live = self.tracks.iter().enumerate().filter(|(_, t)| t.is_live());
+        let Some((first, _)) = live.next() else {
+            return false;
+        };
+        let several = live.next().is_some();
+        #[cfg(feature = "mixer")]
+        {
+            let track = &self.tracks[first];
+            let pass = !several && track.is_opus() && track.shared.volume() == 1.0;
+            if pass || self.mixing.is_none() {
+                return self.pass_through(first);
+            }
+            self.mix()
+        }
+        #[cfg(not(feature = "mixer"))]
+        {
+            // Without mixing only one track can be heard: the newest.
+            let newest = if several {
+                self.tracks
+                    .iter()
+                    .rposition(Track::is_live)
+                    .unwrap_or(first)
+            } else {
+                first
+            };
+            self.pass_through(newest)
+        }
+    }
+
+    fn pass_through(&mut self, index: usize) -> bool {
+        let track = &mut self.tracks[index];
+        match track.pass_through(&mut self.packet) {
+            Ok(true) => {
+                track.shared.played();
+                true
+            }
+            Ok(false) => {
+                self.end(index, TrackEnd::Finished);
+                false
+            }
+            Err(error) => {
+                self.end(index, TrackEnd::Failed(error));
+                false
+            }
+        }
+    }
+
+    /// Mixes every live track into one encoded frame.
+    #[cfg(feature = "mixer")]
+    fn mix(&mut self) -> bool {
+        let Some(mixing) = &mut self.mixing else {
+            return false;
+        };
+        mixing.mix.fill(0.0);
+        let mut contributed = false;
+        let mut index = 0;
+        while index < self.tracks.len() {
+            let track = &mut self.tracks[index];
+            if !track.is_live() {
+                index += 1;
+                continue;
+            }
+            let volume = track.shared.volume();
+            let filled = track.fill(&mut mixing.track);
+            if let Ok(count) = &filled
+                && *count > 0
+            {
+                for (mixed, sample) in mixing.mix.iter_mut().zip(&mixing.track[..*count]) {
+                    *mixed += sample * volume;
+                }
+                track.shared.played();
+                contributed = true;
+            }
+            match filled {
+                Ok(count) if count == FRAME_LEN => index += 1,
+                Ok(_) => {
+                    let track = self.tracks.remove(index);
+                    track.shared.finish(TrackEnd::Finished);
+                    self.ended.push((track.id, TrackEnd::Finished));
+                }
+                Err(error) => {
+                    let track = self.tracks.remove(index);
+                    track.shared.finish(TrackEnd::Failed(error.clone()));
+                    self.ended.push((track.id, TrackEnd::Failed(error)));
+                }
+            }
+        }
+        if !contributed {
+            // Every live track ended exactly at the end of its audio.
+            return false;
+        }
+        for sample in mixing.mix.iter_mut() {
+            *sample = sample.clamp(-1.0, 1.0);
+        }
+        match mixing.encoder.encode(&mixing.mix, &mut self.packet) {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::debug!(%error, "could not encode a mixed frame");
+                false
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -36,7 +36,7 @@ impl Inner {
     }
 }
 
-/// The voice manager: joins voice channels and plays Opus audio in them,
+/// The voice manager: joins voice channels and plays audio in them,
 /// one [`Call`] per guild.
 ///
 /// It is a [`VoiceConnector`]: give it to the `rda` client with
@@ -55,7 +55,7 @@ impl Inner {
 /// use rda_voice::input::OggOpus;
 ///
 /// let call = voice.join(guild, channel).await?;
-/// call.play_opus(OggOpus::new(std::fs::read("music.opus")?)?);
+/// call.play(OggOpus::new(std::fs::read("music.opus")?)?);
 /// # Ok(()) }
 /// ```
 #[derive(Clone)]

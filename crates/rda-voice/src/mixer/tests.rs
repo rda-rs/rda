@@ -1,0 +1,256 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::{mpsc, oneshot};
+
+use super::*;
+use crate::input::{self, Input, InputError, OpusSource};
+use crate::track::{Shared, TrackEnd, TrackHandle, TrackId};
+
+/// A mixer and the channel its track handles send to.
+struct Setup {
+    mixer: Mixer,
+    commands: mpsc::UnboundedSender<Command>,
+    next: u64,
+}
+
+impl Setup {
+    fn new() -> Self {
+        let (commands, _) = mpsc::unbounded_channel();
+        Self {
+            mixer: Mixer::new(),
+            commands,
+            next: 1,
+        }
+    }
+
+    fn play(&mut self, input: impl Into<Input>, only: bool) -> TrackHandle {
+        let id = TrackId(self.next);
+        self.next += 1;
+        let shared = Arc::new(Shared::new());
+        let track = Track::new(id, Arc::clone(&shared), input.into());
+        self.mixer.command(Command::Play { track, only });
+        TrackHandle::new(id, shared, self.commands.clone())
+    }
+
+    fn ended(&mut self) -> Vec<(TrackId, TrackEnd)> {
+        self.mixer.drain_ended().collect()
+    }
+}
+
+/// A source that fails after `ok` frames.
+struct Failing {
+    ok: u32,
+}
+
+impl OpusSource for Failing {
+    fn next_frame(&mut self, frame: &mut Vec<u8>) -> Result<bool, InputError> {
+        if self.ok == 0 {
+            return Err(InputError::new("broken"));
+        }
+        self.ok -= 1;
+        frame.push(1);
+        Ok(true)
+    }
+}
+
+#[test]
+fn passes_a_single_opus_track_through() {
+    let mut setup = Setup::new();
+    assert!(!setup.mixer.frame(), "nothing plays");
+    let track = setup.play(input::frames(vec![vec![1, 2], vec![3]]), false);
+    assert!(setup.mixer.has_audio());
+    assert!(setup.mixer.frame());
+    assert_eq!(setup.mixer.packet, [1, 2]);
+    assert!(setup.mixer.frame());
+    assert_eq!(setup.mixer.packet, [3]);
+    assert_eq!(track.position(), Duration::from_millis(40));
+    assert!(!setup.mixer.frame());
+    assert_eq!(setup.ended(), [(track.id(), TrackEnd::Finished)]);
+    assert_eq!(track.end(), Some(TrackEnd::Finished));
+    assert!(!setup.mixer.has_audio());
+}
+
+#[test]
+fn reports_failed_tracks_and_replaced_ones() {
+    let mut setup = Setup::new();
+    let failing = setup.play(input::Input::opus(Failing { ok: 1 }), false);
+    assert!(setup.mixer.frame());
+    assert!(!setup.mixer.frame());
+    let error = TrackEnd::Failed(InputError::new("broken"));
+    assert_eq!(setup.ended(), [(failing.id(), error)]);
+
+    let first = setup.play(input::frames(vec![vec![1]; 10]), false);
+    let second = setup.play(input::frames(vec![vec![2]; 10]), true);
+    assert_eq!(setup.ended(), [(first.id(), TrackEnd::Replaced)]);
+    assert!(setup.mixer.frame());
+    assert_eq!(setup.mixer.packet, [2]);
+    setup.mixer.command(Command::StopAll);
+    assert_eq!(setup.ended(), [(second.id(), TrackEnd::Stopped)]);
+}
+
+#[test]
+fn pauses_stops_and_seeks_tracks() {
+    let mut setup = Setup::new();
+    let frames: Vec<Vec<u8>> = (1..=5).map(|n| vec![n]).collect();
+    let mut file = crate::input::tests::ogg(&frames);
+    let track = setup.play(
+        input::OggOpus::new(std::mem::take(&mut file)).unwrap(),
+        false,
+    );
+    track.pause();
+    assert!(!setup.mixer.has_audio());
+    assert!(!setup.mixer.frame());
+    track.resume();
+    setup.mixer.command(Command::Pause(true));
+    assert!(!setup.mixer.frame(), "the call is paused");
+    setup.mixer.command(Command::Pause(false));
+    assert!(setup.mixer.frame());
+    assert_eq!(setup.mixer.packet, [1]);
+
+    let (reply, answer) = oneshot::channel();
+    setup.mixer.command(Command::Seek {
+        track: track.id(),
+        position: Duration::from_millis(60),
+        reply,
+    });
+    assert_eq!(answer.blocking_recv().unwrap(), Ok(()));
+    assert_eq!(track.position(), Duration::from_millis(60));
+    assert!(setup.mixer.frame());
+    assert_eq!(setup.mixer.packet, [4]);
+
+    track.stop();
+    assert!(!setup.mixer.frame());
+    assert_eq!(setup.ended(), [(track.id(), TrackEnd::Stopped)]);
+    let (reply, answer) = oneshot::channel();
+    setup.mixer.command(Command::Seek {
+        track: track.id(),
+        position: Duration::ZERO,
+        reply,
+    });
+    assert_eq!(answer.blocking_recv().unwrap(), Err(SeekError::Ended));
+}
+
+#[test]
+fn dropping_the_mixer_ends_its_tracks() {
+    let mut setup = Setup::new();
+    let track = setup.play(input::frames(vec![vec![1]]), false);
+    drop(setup.mixer);
+    assert_eq!(track.end(), Some(TrackEnd::Stopped));
+}
+
+#[cfg(feature = "mixer")]
+mod mixing {
+    use super::*;
+    use crate::codec::tests::sine;
+    use crate::codec::{Decoder, Encoder, FRAME_LEN, FRAME_SAMPLES, MAX_PACKET_LEN};
+    use crate::input::Pcm;
+
+    /// `frames` frames of a sine at `amplitude`.
+    fn tone(amplitude: f32, frames: usize) -> Vec<f32> {
+        (0..frames)
+            .flat_map(|n| sine(amplitude, n * FRAME_SAMPLES))
+            .collect()
+    }
+
+    /// `frames` Opus frames of a sine at `amplitude`.
+    fn opus_tone(amplitude: f32, frames: usize) -> Vec<Vec<u8>> {
+        let mut encoder = Encoder::new().unwrap();
+        (0..frames)
+            .map(|n| {
+                let mut packet = Vec::new();
+                encoder
+                    .encode(&sine(amplitude, n * FRAME_SAMPLES), &mut packet)
+                    .unwrap();
+                packet
+            })
+            .collect()
+    }
+
+    fn mixed(setup: &Setup) -> &[f32; FRAME_LEN] {
+        &setup.mixer.mixing.as_ref().unwrap().mix
+    }
+
+    #[test]
+    fn sums_two_tracks_sample_by_sample() {
+        let mut setup = Setup::new();
+        let quiet = setup.play(Pcm::new(tone(0.2, 3)), false);
+        let loud = setup.play(Pcm::new(tone(0.3, 3)), false);
+        assert!(setup.mixer.frame());
+        let expected = sine(0.5, 0);
+        for (mixed, expected) in mixed(&setup).iter().zip(expected) {
+            assert!((mixed - expected).abs() < 1e-6);
+        }
+        // The encoded frame decodes to the sum.
+        let mut decoder = Decoder::new().unwrap();
+        let mut pcm = vec![0.0; MAX_PACKET_LEN];
+        assert_eq!(
+            decoder.decode(&setup.mixer.packet, &mut pcm).unwrap(),
+            FRAME_LEN
+        );
+
+        // Volume scales a track; the sum is clipped.
+        quiet.set_volume(0.0);
+        loud.set_volume(10.0);
+        assert!(setup.mixer.frame());
+        let peak = mixed(&setup)
+            .iter()
+            .fold(0.0f32, |peak, s| peak.max(s.abs()));
+        assert_eq!(peak, 1.0);
+        assert!(setup.mixer.frame());
+        assert!(!setup.mixer.frame());
+        assert_eq!(setup.ended().len(), 2);
+    }
+
+    #[test]
+    fn decodes_opus_tracks_that_cannot_pass_through() {
+        let mut setup = Setup::new();
+        let frames = opus_tone(0.5, 6);
+        let track = setup.play(input::frames(frames.clone()), false);
+        assert!(setup.mixer.frame());
+        assert_eq!(setup.mixer.packet, frames[0], "passed through");
+        track.set_volume(0.5);
+        for frame in &frames[1..4] {
+            assert!(setup.mixer.frame());
+            assert_ne!(&setup.mixer.packet, frame, "re-encoded");
+        }
+        // Half the amplitude: a quarter of the energy of the 0.5 sine
+        // (once the decoder, which started at frame 1, has settled).
+        let energy = mixed(&setup).iter().map(|s| s * s).sum::<f32>() / FRAME_LEN as f32;
+        assert!((0.02..0.04).contains(&energy), "{energy}");
+        // A PCM track joins: both are mixed.
+        setup.play(Pcm::new(tone(0.1, 1)), false);
+        track.set_volume(1.0);
+        assert!(setup.mixer.frame());
+        assert_eq!(track.position(), Duration::from_millis(100));
+    }
+
+    #[test]
+    fn mixing_and_passing_through_do_not_allocate() {
+        let mut setup = Setup::new();
+        let opus = setup.play(input::frames(opus_tone(0.5, 400)), false);
+        let pcm = setup.play(Pcm::new(tone(0.2, 400)), false);
+        pcm.pause();
+        // Warm up: the first frames may size internal state.
+        for _ in 0..5 {
+            assert!(setup.mixer.frame());
+        }
+        let passing = allocation_counter::measure(|| {
+            for _ in 0..50 {
+                assert!(setup.mixer.frame());
+            }
+        });
+        assert_eq!(passing.count_total, 0, "passing through allocated");
+        pcm.resume();
+        for _ in 0..5 {
+            assert!(setup.mixer.frame());
+        }
+        let mixing = allocation_counter::measure(|| {
+            for _ in 0..50 {
+                assert!(setup.mixer.frame());
+            }
+        });
+        assert_eq!(mixing.count_total, 0, "mixing allocated");
+        drop(opus);
+    }
+}

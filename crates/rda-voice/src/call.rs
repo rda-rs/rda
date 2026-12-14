@@ -3,8 +3,8 @@
 //! Each call has a driver task. It collects the bot's voice session ID and
 //! the voice server (token and endpoint), connects once it has both,
 //! follows moves and server changes with a fresh session, and sends the
-//! current [`OpusSource`] one frame every 20 ms, timed by the
-//! [`Clock`]. [`Call`] is the handle to it.
+//! [`Mixer`]'s frames, one every 20 ms, timed by the [`Clock`]. [`Call`]
+//! is the handle to it.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,9 +21,11 @@ use crate::error::DisconnectReason;
 use crate::gateway::close::CloseAction;
 use crate::gateway::connection::{self, Command, Connection, Event, Session, Target};
 use crate::gateway::payload::{Credentials, SPEAKING_MICROPHONE};
-use crate::input::{InputError, OpusSource};
+use crate::input::Input;
+use crate::mixer::{self, Mixer, Track};
 use crate::pacer::{FRAME, Pacer, Tick};
 use crate::rtp::{RtpState, SILENCE_FRAME, SILENCE_FRAMES};
+use crate::track::{Shared, TrackEnd, TrackHandle, TrackId};
 
 /// Where a call stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,22 +53,13 @@ pub enum CallEvent {
     Reconnecting,
     /// The call ended for good.
     Disconnected(DisconnectReason),
-    /// The playing source ended.
-    TrackEnd(TrackEnd),
-}
-
-/// Why a source stopped playing.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum TrackEnd {
-    /// It had no more frames.
-    Finished,
-    /// [`Call::stop`] was called.
-    Stopped,
-    /// [`Call::play_opus`] started another source.
-    Replaced,
-    /// The source failed.
-    Failed(InputError),
+    /// A track ended.
+    TrackEnd {
+        /// The track, as [`TrackHandle::id`] tells it.
+        track: TrackId,
+        /// Why it ended.
+        reason: TrackEnd,
+    },
 }
 
 /// Counters of a call's outgoing audio.
@@ -111,9 +104,6 @@ pub(crate) enum Control {
     /// The shard started a new session: voice connections are gone.
     Rejoin,
     ShardClosed,
-    Play(Box<dyn OpusSource>),
-    Stop,
-    Pause(bool),
     Leave,
 }
 
@@ -137,12 +127,16 @@ pub(crate) struct Settings {
 /// One guild's voice connection; cheap to clone.
 ///
 /// Get one from [`Voice::join`](crate::Voice::join) or
-/// [`Voice::call`](crate::Voice::call). Calls that only send commands
-/// (play, stop, pause) do nothing once the call has ended.
+/// [`Voice::call`](crate::Voice::call). A call plays any number of tracks
+/// at once, mixed together; [`play`](Self::play) starts one and returns
+/// its [`TrackHandle`]. Commands do nothing once the call has ended.
 #[derive(Clone, Debug)]
 pub struct Call {
     guild: GuildId,
     control: mpsc::UnboundedSender<Control>,
+    mixer: mpsc::UnboundedSender<mixer::Command>,
+    /// The number of the last track started.
+    tracks: Arc<AtomicU64>,
     state: watch::Receiver<CallState>,
     events: broadcast::Sender<CallEvent>,
     counters: Arc<Counters>,
@@ -176,28 +170,67 @@ impl Call {
         }
     }
 
-    /// Plays `source`, replacing what plays now (which ends with
-    /// [`TrackEnd::Replaced`]), and resumes a paused call. While the call
-    /// is reconnecting the source waits.
-    pub fn play_opus(&self, source: impl OpusSource) {
-        let _ = self.control.send(Control::Play(Box::new(source)));
+    /// Starts a track playing `input`, mixed with the tracks already
+    /// playing, and returns its handle. While the call is reconnecting,
+    /// tracks wait.
+    ///
+    /// A single Opus track at volume 1.0 is sent as it is; with several
+    /// tracks, PCM input or another volume, the call decodes, mixes and
+    /// encodes (feature `mixer`, on by default). Without the feature only
+    /// the newest playing track is heard.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn example(call: rda_voice::Call) -> Result<(), Box<dyn std::error::Error>> {
+    /// use rda_voice::input::Input;
+    ///
+    /// let music = call.play(Input::bytes(std::fs::read("music.opus")?)?);
+    /// music.set_volume(0.3);
+    /// let chime = call.play(Input::bytes(std::fs::read("chime.wav")?)?);
+    /// chime.ended().await;
+    /// music.set_volume(1.0);
+    /// # Ok(()) }
+    /// ```
+    pub fn play(&self, input: impl Into<Input>) -> TrackHandle {
+        self.start(input.into(), false)
     }
 
-    /// Stops the playing source ([`TrackEnd::Stopped`]); five frames of
-    /// silence end the audio cleanly.
+    /// Starts a track playing `input` and ends every other track
+    /// ([`TrackEnd::Replaced`]). Resumes a paused call.
+    pub fn play_only(&self, input: impl Into<Input>) -> TrackHandle {
+        let _ = self.mixer.send(mixer::Command::Pause(false));
+        self.start(input.into(), true)
+    }
+
+    fn start(&self, input: Input, only: bool) -> TrackHandle {
+        let id = TrackId(self.tracks.fetch_add(1, Ordering::Relaxed) + 1);
+        let shared = Arc::new(Shared::new());
+        let track = Track::new(id, Arc::clone(&shared), input);
+        let handle = TrackHandle::new(id, shared, self.mixer.clone());
+        if let Err(error) = self.mixer.send(mixer::Command::Play { track, only }) {
+            // The call has ended: the track ends at once.
+            drop(error);
+        }
+        handle
+    }
+
+    /// Stops every track ([`TrackEnd::Stopped`]); five frames of silence
+    /// end the audio cleanly.
     pub fn stop(&self) {
-        let _ = self.control.send(Control::Stop);
+        let _ = self.mixer.send(mixer::Command::StopAll);
     }
 
-    /// Pauses the source; it continues where it stopped on
-    /// [`resume`](Self::resume).
+    /// Pauses the whole call: no track advances until
+    /// [`resume`](Self::resume). Tracks paused on their own stay paused
+    /// after it.
     pub fn pause(&self) {
-        let _ = self.control.send(Control::Pause(true));
+        let _ = self.mixer.send(mixer::Command::Pause(true));
     }
 
-    /// Resumes a paused source.
+    /// Resumes a paused call.
     pub fn resume(&self) {
-        let _ = self.control.send(Control::Pause(false));
+        let _ = self.mixer.send(mixer::Command::Pause(false));
     }
 
     /// Leaves the voice channel and ends the call
@@ -251,12 +284,15 @@ impl CallEvents {
 /// Starts the driver of a new call.
 pub(crate) fn spawn(settings: Settings) -> Call {
     let (control, receiver) = mpsc::unbounded_channel();
+    let (mixer, commands) = mpsc::unbounded_channel();
     let (state, state_receiver) = watch::channel(CallState::Connecting);
     let (events, _) = broadcast::channel(64);
     let counters = Arc::new(Counters::default());
     let call = Call {
         guild: settings.guild,
         control,
+        mixer,
+        tracks: Arc::default(),
         state: state_receiver,
         events: events.clone(),
         counters: Arc::clone(&counters),
@@ -264,6 +300,7 @@ pub(crate) fn spawn(settings: Settings) -> Call {
     let driver = Driver {
         settings,
         control: receiver,
+        commands,
         state,
         events,
         counters,
@@ -274,11 +311,9 @@ pub(crate) fn spawn(settings: Settings) -> Call {
         connection: None,
         transport: None,
         waiting: None,
-        source: None,
-        paused: false,
+        mixer: Mixer::new(),
         pacer: None,
         silence_left: 0,
-        frame: Vec::with_capacity(1500),
         #[cfg(feature = "dave")]
         encrypted: Vec::with_capacity(1500),
         packet: Vec::with_capacity(1500),
@@ -290,6 +325,7 @@ pub(crate) fn spawn(settings: Settings) -> Call {
 struct Driver {
     settings: Settings,
     control: mpsc::UnboundedReceiver<Control>,
+    commands: mpsc::UnboundedReceiver<mixer::Command>,
     state: watch::Sender<CallState>,
     events: broadcast::Sender<CallEvent>,
     counters: Arc<Counters>,
@@ -304,12 +340,11 @@ struct Driver {
     /// Waiting for a new voice server until then; the call ends with the
     /// reason if none comes.
     waiting: Option<(Mono, DisconnectReason)>,
-    source: Option<Box<dyn OpusSource>>,
-    paused: bool,
+    mixer: Mixer,
     /// Runs while audio or closing silence is sent.
     pacer: Option<Pacer>,
+    /// Silence frames to send when the audio stops.
     silence_left: u8,
-    frame: Vec<u8>,
     /// The end-to-end encrypted frame.
     #[cfg(feature = "dave")]
     encrypted: Vec<u8>,
@@ -333,6 +368,12 @@ impl Driver {
                     Some(control) => self.on_control(control),
                     None => self.finish(DisconnectReason::Left, true),
                 },
+                Some(command) = self.commands.recv() => {
+                    self.mixer.command(command);
+                    self.report_ended();
+                    self.start_audio();
+                    false
+                }
                 event = next_event(self.connection.as_mut()) => self.on_connection(event),
                 () = self.settings.clock.sleep_until(wake) => self.on_wake(),
             };
@@ -422,27 +463,6 @@ impl Driver {
                 self.send_voice_state(self.channel);
             }
             Control::ShardClosed => return self.finish(DisconnectReason::ShardClosed, false),
-            Control::Play(source) => {
-                if self.source.replace(source).is_some() {
-                    self.emit(CallEvent::TrackEnd(TrackEnd::Replaced));
-                }
-                self.paused = false;
-                self.start_audio();
-            }
-            Control::Stop => {
-                if self.source.take().is_some() {
-                    self.emit(CallEvent::TrackEnd(TrackEnd::Stopped));
-                }
-                self.silence_left = SILENCE_FRAMES;
-            }
-            Control::Pause(paused) => {
-                self.paused = paused;
-                if paused {
-                    self.silence_left = SILENCE_FRAMES;
-                } else {
-                    self.start_audio();
-                }
-            }
             Control::Leave => return self.finish(DisconnectReason::Left, true),
         }
         false
@@ -546,13 +566,20 @@ impl Driver {
         }
     }
 
+    /// Emits the ends of the tracks that ended.
+    fn report_ended(&mut self) {
+        for (track, reason) in self.mixer.drain_ended() {
+            let _ = self.events.send(CallEvent::TrackEnd { track, reason });
+        }
+    }
+
     /// Starts sending when there is something to play and a session.
     fn start_audio(&mut self) {
-        if self.source.is_none() || self.paused || self.transport.is_none() {
+        if !self.mixer.has_audio() || self.transport.is_none() {
             return;
         }
-        self.silence_left = 0;
         if self.pacer.is_none() {
+            self.silence_left = SILENCE_FRAMES;
             // Speaking goes out before the first packet, which follows a
             // frame later.
             // discord: voice-connections.mdx, "Speaking": send at least
@@ -563,32 +590,22 @@ impl Driver {
     }
 
     fn tick(&mut self, tick: Tick) {
-        if let Some(source) = self.source.as_mut().filter(|_| !self.paused) {
-            self.frame.clear();
-            match source.next_frame(&mut self.frame) {
-                Ok(true) => {
-                    if tick == Tick::Late {
-                        if let Some((_, rtp)) = &mut self.transport {
-                            rtp.skip();
-                        }
-                        self.counters.late.fetch_add(1, Ordering::Relaxed);
-                    } else {
-                        let frame = std::mem::take(&mut self.frame);
-                        self.send_packet(&frame);
-                        self.frame = frame;
-                    }
-                    return;
-                }
-                Ok(false) => {
-                    self.source = None;
-                    self.emit(CallEvent::TrackEnd(TrackEnd::Finished));
-                }
-                Err(error) => {
-                    self.source = None;
-                    self.emit(CallEvent::TrackEnd(TrackEnd::Failed(error)));
-                }
-            }
+        let audio = self.mixer.frame();
+        self.report_ended();
+        if audio {
+            // Five silence frames follow the audio when it stops.
             self.silence_left = SILENCE_FRAMES;
+            if tick == Tick::Late {
+                if let Some((_, rtp)) = &mut self.transport {
+                    rtp.skip();
+                }
+                self.counters.late.fetch_add(1, Ordering::Relaxed);
+            } else {
+                let packet = std::mem::take(&mut self.mixer.packet);
+                self.send_packet(&packet);
+                self.mixer.packet = packet;
+            }
+            return;
         }
         if self.silence_left > 0 {
             self.silence_left -= 1;
@@ -648,9 +665,8 @@ impl Driver {
         if leave {
             self.send_voice_state(None);
         }
-        if self.source.take().is_some() {
-            self.emit(CallEvent::TrackEnd(TrackEnd::Stopped));
-        }
+        self.mixer.end_all(TrackEnd::Stopped);
+        self.report_ended();
         self.set_state(CallState::Disconnected(reason.clone()));
         self.emit(CallEvent::Disconnected(reason));
         let on_end = std::mem::replace(&mut self.settings.on_end, Box::new(|| {}));

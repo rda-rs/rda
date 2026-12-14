@@ -1,25 +1,181 @@
-//! Sources of already-encoded Opus audio.
+//! What a call plays: [`Input`] and the sources behind it.
 //!
-//! A call plays an [`OpusSource`]: anything that hands out 20 ms Opus
-//! frames (48 kHz, stereo), one per tick. This crate does not encode or
-//! decode audio yet, so a source must deliver Opus packets as Discord
-//! expects them; the two sources here cover the common cases:
+//! A call plays tracks; each track plays one [`Input`]. There are two
+//! kinds of source:
 //!
-//! - [`frames`]: frames you already have in memory, from any iterator.
+//! - [`OpusSource`]: already-encoded Opus frames (20 ms, 48 kHz, stereo),
+//!   one per tick. A single Opus track at volume 1.0 is sent as it is,
+//!   without decoding or encoding.
+//! - [`PcmSource`] (feature `mixer`): raw samples, which the call mixes
+//!   with its other tracks and encodes.
+//!
+//! Ready-made sources:
+//!
+//! - [`frames`]: Opus frames you already have in memory, from any
+//!   iterator.
 //! - [`OggOpus`]: an Ogg Opus file (`.opus`, as written by `opusenc` or
 //!   `ffmpeg -c:a libopus`), read from memory.
+//! - [`Pcm`] (feature `mixer`): interleaved stereo samples in memory.
+//! - [`Wav`] (feature `mixer`): a WAV file in memory.
 //!
-//! Implement [`OpusSource`] for anything else, such as a stream of frames
-//! from another process.
+//! [`Input::bytes`] picks the reader for a file's bytes. Implement
+//! [`OpusSource`] or [`PcmSource`] for anything else, such as audio your
+//! application generates.
 
 use std::fmt;
+use std::time::Duration;
+
+#[cfg(feature = "mixer")]
+mod pcm;
+#[cfg(feature = "mixer")]
+pub use pcm::{Pcm, PcmSource, Wav};
+
+/// Audio for a track: an Opus or a PCM source.
+///
+/// Make one with [`Input::opus`], [`Input::pcm`] or [`Input::bytes`], or
+/// convert a ready-made source with `into()`.
+///
+/// # Examples
+///
+/// ```
+/// use rda_voice::input::{self, Input};
+///
+/// let input: Input = input::frames(vec![[0xF8, 0xFF, 0xFE]; 3]).into();
+/// assert!(input.is_opus());
+/// ```
+pub struct Input {
+    pub(crate) kind: InputKind,
+}
+
+pub(crate) enum InputKind {
+    Opus(Box<dyn OpusSource>),
+    #[cfg(feature = "mixer")]
+    Pcm(Box<dyn PcmSource>),
+}
+
+impl fmt::Debug for Input {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let kind = match self.kind {
+            InputKind::Opus(_) => "opus",
+            #[cfg(feature = "mixer")]
+            InputKind::Pcm(_) => "pcm",
+        };
+        f.debug_struct("Input").field("kind", &kind).finish()
+    }
+}
+
+impl Input {
+    /// An input of Opus frames.
+    pub fn opus(source: impl OpusSource) -> Self {
+        Self {
+            kind: InputKind::Opus(Box::new(source)),
+        }
+    }
+
+    /// An input of PCM samples.
+    #[cfg(feature = "mixer")]
+    pub fn pcm(source: impl PcmSource) -> Self {
+        Self {
+            kind: InputKind::Pcm(Box::new(source)),
+        }
+    }
+
+    /// An input that reads the audio file `data` from memory, picking the
+    /// reader by the file's first bytes: Ogg Opus (`OggS`) or, with the
+    /// `mixer` feature, WAV (`RIFF`).
+    ///
+    /// Only trusted files belong here, such as files shipped with the
+    /// bot; the readers check their input, but they are not meant for
+    /// files uploaded by users.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError`] when the format is not one of these, or the file is
+    /// malformed.
+    pub fn bytes(data: impl Into<Vec<u8>>) -> Result<Self, InputError> {
+        let data = data.into();
+        if data.starts_with(b"OggS") {
+            return OggOpus::new(data).map(Self::opus);
+        }
+        #[cfg(feature = "mixer")]
+        if data.starts_with(b"RIFF") {
+            return Wav::new(data).map(Self::pcm);
+        }
+        Err(InputError::new(if cfg!(feature = "mixer") {
+            "the audio is neither Ogg Opus nor WAV"
+        } else {
+            "the audio is not Ogg Opus (WAV needs the `mixer` feature of rda-voice)"
+        }))
+    }
+
+    /// Whether this input delivers Opus frames (and can be sent without
+    /// re-encoding).
+    pub fn is_opus(&self) -> bool {
+        matches!(self.kind, InputKind::Opus(_))
+    }
+}
+
+impl<I> From<Frames<I>> for Input
+where
+    I: Iterator + Send + 'static,
+    I::Item: AsRef<[u8]>,
+{
+    fn from(source: Frames<I>) -> Self {
+        Self::opus(source)
+    }
+}
+
+impl From<OggOpus> for Input {
+    fn from(source: OggOpus) -> Self {
+        Self::opus(source)
+    }
+}
+
+#[cfg(feature = "mixer")]
+impl From<Pcm> for Input {
+    fn from(source: Pcm) -> Self {
+        Self::pcm(source)
+    }
+}
+
+#[cfg(feature = "mixer")]
+impl From<Wav> for Input {
+    fn from(source: Wav) -> Self {
+        Self::pcm(source)
+    }
+}
+
+/// Why a track could not seek.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SeekError {
+    /// The source cannot seek, for example a live stream. It is never
+    /// restarted instead.
+    Unsupported,
+    /// The track has already ended.
+    Ended,
+    /// The source failed while seeking; the track goes on where it was.
+    Failed(InputError),
+}
+
+impl fmt::Display for SeekError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unsupported => f.write_str("this source cannot seek"),
+            Self::Ended => f.write_str("the track has already ended"),
+            Self::Failed(error) => write!(f, "seeking failed: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for SeekError {}
 
 /// A source of 20 ms Opus frames.
 ///
-/// The call's sender asks for one frame every 20 ms, on its own task, so
-/// [`next_frame`](Self::next_frame) must return quickly: no blocking I/O,
-/// no waiting. Fetch and buffer data elsewhere and hand out frames from
-/// memory.
+/// The call's mixer asks for one frame every 20 ms, on its own thread,
+/// so [`next_frame`](Self::next_frame) must return quickly: no blocking
+/// I/O, no waiting. Fetch and buffer data elsewhere and hand out frames
+/// from memory.
 ///
 /// Frames must be Opus packets of 20 ms each, encoded at 48 kHz with two
 /// channels: Discord plays each packet as one 20 ms step, so longer or
@@ -35,6 +191,21 @@ pub trait OpusSource: Send + 'static {
     /// [`InputError`] when the source cannot go on (for example, a file
     /// is malformed); the track ends with that error.
     fn next_frame(&mut self, frame: &mut Vec<u8>) -> Result<bool, InputError>;
+
+    /// Moves to `position` from the start, so that the next frame plays
+    /// from there. A position past the end ends the source at its next
+    /// frame.
+    ///
+    /// The default cannot seek.
+    ///
+    /// # Errors
+    ///
+    /// [`SeekError::Unsupported`] when the source cannot seek, or
+    /// [`SeekError::Failed`] when seeking failed.
+    fn seek(&mut self, position: Duration) -> Result<(), SeekError> {
+        let _ = position;
+        Err(SeekError::Unsupported)
+    }
 }
 
 /// A source failed; the text says why.
@@ -63,6 +234,10 @@ impl std::error::Error for InputError {}
 impl OpusSource for Box<dyn OpusSource> {
     fn next_frame(&mut self, frame: &mut Vec<u8>) -> Result<bool, InputError> {
         (**self).next_frame(frame)
+    }
+
+    fn seek(&mut self, position: Duration) -> Result<(), SeekError> {
+        (**self).seek(position)
     }
 }
 
@@ -119,6 +294,9 @@ where
 /// the audio packets. Page checksums are not verified. The file must be
 /// encoded with 20 ms frames (the default of `opusenc` and of `ffmpeg`'s
 /// libopus encoder).
+///
+/// Seeking reads the file again from the start and skips one packet per
+/// 20 ms.
 ///
 /// # Examples
 ///
@@ -249,6 +427,25 @@ impl OggOpus {
 }
 
 impl OpusSource for OggOpus {
+    fn seek(&mut self, position: Duration) -> Result<(), SeekError> {
+        // discord: voice-connections.mdx, "Transport Encryption and
+        // Sending Voice": one packet is 20 ms of audio.
+        let skip = position.as_millis() / 20;
+        self.next_page = 0;
+        self.segments.clear();
+        self.segment = 0;
+        self.position = 0;
+        self.headers_left = 2;
+        let mut frame = Vec::new();
+        for _ in 0..skip {
+            frame.clear();
+            if !self.next_frame(&mut frame).map_err(SeekError::Failed)? {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     fn next_frame(&mut self, frame: &mut Vec<u8>) -> Result<bool, InputError> {
         loop {
             if !self.packet(frame)? {
@@ -267,8 +464,16 @@ impl OpusSource for OggOpus {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// An Ogg Opus file whose audio packets are `frames`.
+    pub(crate) fn ogg(frames: &[Vec<u8>]) -> Vec<u8> {
+        let packets: Vec<&[u8]> = frames.iter().map(Vec::as_slice).collect();
+        let mut file = page(1, &[b"OpusHead\x01\x02", b"OpusTags"], false);
+        file.extend(page(1, &packets, false));
+        file
+    }
 
     /// An Ogg page of stream `serial` holding `packets`; the last packet
     /// continues on the next page when `open` is set.
@@ -326,6 +531,34 @@ mod tests {
 
         let frames = collect(OggOpus::new(file).unwrap()).unwrap();
         assert_eq!(frames, [vec![1, 2, 3], long, vec![4]]);
+    }
+
+    #[test]
+    fn seeks_ogg_opus_by_packets_and_refuses_for_iterators() {
+        let mut file = page(1, &[b"OpusHead\x01\x02", b"OpusTags"], false);
+        file.extend(page(1, &[&[1], &[2], &[3]], false));
+        let mut source = OggOpus::new(file).unwrap();
+        let mut frame = Vec::new();
+        assert!(source.next_frame(&mut frame).unwrap());
+        source.seek(Duration::from_millis(40)).unwrap();
+        frame.clear();
+        assert!(source.next_frame(&mut frame).unwrap());
+        assert_eq!(frame, [3]);
+        source.seek(Duration::from_secs(10)).unwrap();
+        assert!(!source.next_frame(&mut Vec::new()).unwrap());
+        source.seek(Duration::ZERO).unwrap();
+        assert_eq!(collect(source).unwrap(), [vec![1], vec![2], vec![3]]);
+
+        let mut iterator = frames(vec![vec![1]]);
+        assert_eq!(iterator.seek(Duration::ZERO), Err(SeekError::Unsupported));
+    }
+
+    #[test]
+    fn picks_the_reader_from_the_first_bytes() {
+        let file = page(1, &[b"OpusHead\x01\x02", b"OpusTags"], false);
+        assert!(Input::bytes(file).unwrap().is_opus());
+        let error = Input::bytes(b"ID3\x04 an mp3 file".to_vec()).unwrap_err();
+        assert!(error.to_string().contains("Ogg Opus"));
     }
 
     #[test]

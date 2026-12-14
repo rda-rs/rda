@@ -1,0 +1,238 @@
+//! Tracks: the inputs a call plays, and the handles that control them.
+
+use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::time::Duration;
+
+use tokio::sync::{mpsc, oneshot, watch};
+
+use crate::input::{InputError, SeekError};
+use crate::mixer::Command;
+use crate::pacer::FRAME;
+
+/// Identifies a track within its call, in the order tracks were started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TrackId(pub(crate) u64);
+
+impl TrackId {
+    /// The number of the track: 1 for the call's first track, counting up.
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
+
+impl fmt::Display for TrackId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "track {}", self.0)
+    }
+}
+
+/// Why a track stopped playing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TrackEnd {
+    /// Its input had no more audio.
+    Finished,
+    /// [`TrackHandle::stop`] or [`Call::stop`](crate::Call::stop) was
+    /// called, or the call ended.
+    Stopped,
+    /// [`Call::play_only`](crate::Call::play_only) started another track.
+    Replaced,
+    /// The input failed.
+    Failed(InputError),
+}
+
+/// A track's state shared between its handles and the mixer, which reads
+/// it every frame without locking.
+#[derive(Debug)]
+pub(crate) struct Shared {
+    /// The volume as `f32` bits.
+    volume: AtomicU32,
+    paused: AtomicBool,
+    stop: AtomicBool,
+    /// Frames played, for the position.
+    frames: AtomicU64,
+    end: watch::Sender<Option<TrackEnd>>,
+}
+
+impl Shared {
+    pub(crate) fn new() -> Self {
+        Self {
+            volume: AtomicU32::new(1.0f32.to_bits()),
+            paused: AtomicBool::new(false),
+            stop: AtomicBool::new(false),
+            frames: AtomicU64::new(0),
+            end: watch::Sender::new(None),
+        }
+    }
+
+    pub(crate) fn volume(&self) -> f32 {
+        f32::from_bits(self.volume.load(Ordering::Relaxed))
+    }
+
+    pub(crate) fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn stop_requested(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+
+    /// Counts one played frame.
+    pub(crate) fn played(&self) {
+        self.frames.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn set_position(&self, position: Duration) {
+        let frames = position.as_nanos() / FRAME.as_nanos();
+        self.frames
+            .store(u64::try_from(frames).unwrap_or(u64::MAX), Ordering::Relaxed);
+    }
+
+    /// Records the end; the first end counts.
+    pub(crate) fn finish(&self, reason: TrackEnd) {
+        self.end.send_if_modified(|end| {
+            if end.is_some() {
+                return false;
+            }
+            *end = Some(reason);
+            true
+        });
+    }
+}
+
+/// Controls one playing track; cheap to clone.
+///
+/// Returned by [`Call::play`](crate::Call::play) and
+/// [`Call::play_only`](crate::Call::play_only). Changes take effect at the
+/// track's next 20 ms frame. Controlling a track that has ended does
+/// nothing (seeking reports [`SeekError::Ended`]).
+#[derive(Clone)]
+pub struct TrackHandle {
+    id: TrackId,
+    shared: Arc<Shared>,
+    mixer: mpsc::UnboundedSender<Command>,
+}
+
+impl fmt::Debug for TrackHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TrackHandle")
+            .field("id", &self.id)
+            .field("paused", &self.is_paused())
+            .field("volume", &self.volume())
+            .field("end", &self.end())
+            .finish()
+    }
+}
+
+impl TrackHandle {
+    pub(crate) fn new(
+        id: TrackId,
+        shared: Arc<Shared>,
+        mixer: mpsc::UnboundedSender<Command>,
+    ) -> Self {
+        Self { id, shared, mixer }
+    }
+
+    /// The track's ID; [`CallEvent::TrackEnd`](crate::CallEvent::TrackEnd)
+    /// carries it too.
+    pub fn id(&self) -> TrackId {
+        self.id
+    }
+
+    /// Pauses the track; the call's other tracks go on.
+    pub fn pause(&self) {
+        self.shared.paused.store(true, Ordering::Relaxed);
+        self.changed();
+    }
+
+    /// Resumes a paused track where it stopped.
+    pub fn resume(&self) {
+        self.shared.paused.store(false, Ordering::Relaxed);
+        self.changed();
+    }
+
+    /// Whether the track is paused.
+    pub fn is_paused(&self) -> bool {
+        self.shared.is_paused()
+    }
+
+    /// Stops the track for good ([`TrackEnd::Stopped`]).
+    pub fn stop(&self) {
+        self.shared.stop.store(true, Ordering::Relaxed);
+        self.changed();
+    }
+
+    /// Sets the volume: 1.0 plays the input as it is (the default), 0.5
+    /// at half the amplitude, 2.0 at double. Negative and non-finite
+    /// values count as 0.0. The mix is clipped, so loud volumes distort.
+    ///
+    /// Without the `mixer` feature the volume has no effect: Opus input
+    /// is sent as it is.
+    pub fn set_volume(&self, volume: f32) {
+        let volume = if volume.is_finite() {
+            volume.max(0.0)
+        } else {
+            0.0
+        };
+        self.shared
+            .volume
+            .store(volume.to_bits(), Ordering::Relaxed);
+        self.changed();
+    }
+
+    /// The volume set last.
+    pub fn volume(&self) -> f32 {
+        self.shared.volume()
+    }
+
+    /// How far the track has played (time spent paused does not count),
+    /// in steps of 20 ms.
+    pub fn position(&self) -> Duration {
+        let frames = self.shared.frames.load(Ordering::Relaxed);
+        FRAME.saturating_mul(u32::try_from(frames).unwrap_or(u32::MAX))
+    }
+
+    /// Moves the track to `position` from the start of its input.
+    ///
+    /// # Errors
+    ///
+    /// - [`SeekError::Unsupported`] when the input cannot seek; the track
+    ///   plays on unchanged.
+    /// - [`SeekError::Failed`] when the input failed while seeking.
+    /// - [`SeekError::Ended`] when the track has ended (or the call has).
+    pub async fn seek(&self, position: Duration) -> Result<(), SeekError> {
+        let (reply, answer) = oneshot::channel();
+        let command = Command::Seek {
+            track: self.id,
+            position,
+            reply,
+        };
+        if self.mixer.send(command).is_err() {
+            return Err(SeekError::Ended);
+        }
+        answer.await.unwrap_or(Err(SeekError::Ended))
+    }
+
+    /// Why the track ended, or `None` while it plays.
+    pub fn end(&self) -> Option<TrackEnd> {
+        self.shared.end.borrow().clone()
+    }
+
+    /// Waits until the track ends and returns why.
+    pub async fn ended(&self) -> TrackEnd {
+        let mut end = self.shared.end.subscribe();
+        match end.wait_for(Option::is_some).await {
+            Ok(end) => end.clone().unwrap_or(TrackEnd::Stopped),
+            // The mixer is gone without recording an end.
+            Err(_) => TrackEnd::Stopped,
+        }
+    }
+
+    /// Tells the mixer to look at the track again (it may need to start
+    /// sending).
+    fn changed(&self) {
+        let _ = self.mixer.send(Command::Changed);
+    }
+}

@@ -153,6 +153,17 @@ All crates in the workspace share one version and one changelog.
   dropped (counted in `CallStats::frames_dropped`), never sent in the
   clear.
 
+- `rda-voice` mixes tracks: `Call::play(input)` starts a track next to
+  the ones playing and returns a `TrackHandle` (pause, resume, stop,
+  `set_volume`, `seek`, `position`, `ended`); `Call::play_only` replaces
+  the others. A single Opus track at volume 1.0 is sent as it is; PCM
+  input, several tracks or another volume are decoded, mixed, clipped
+  and encoded with libopus (new default feature `mixer`, built from
+  source with CMake), allocation-free once warmed up. New inputs:
+  `PcmSource` and `Pcm` for raw 48 kHz samples, `Wav` for WAV files,
+  `Input::bytes` to pick the reader by the file's first bytes, and
+  seeking for `OggOpus`. `CallEvent::TrackEnd` carries the track's ID.
+
 - `deploy/`: basic Grafana dashboards (`deploy/grafana/`: fleet, REST,
   interactions and jobs) and alert rules as a `PrometheusRule`
   (`deploy/prometheus/rda-rules.yaml`), built on the stable metric names
