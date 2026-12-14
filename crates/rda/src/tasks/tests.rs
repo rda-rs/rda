@@ -223,3 +223,129 @@ fn unusable_options_are_refused() {
         assert!(text.contains(message), "{text}");
     }
 }
+
+/// What a singleton probe saw: (process, seconds since start, fence).
+type Seen = Arc<Mutex<Vec<(&'static str, i64, Option<u64>)>>>;
+
+/// A singleton task that records each run with its fence, then works in
+/// a guarded loop until told to stop; the reason it stopped goes to
+/// `ended`.
+fn singleton_probe(
+    clock: &TestClock,
+    process: &'static str,
+    seen: &Seen,
+    ended: &Arc<Mutex<Vec<String>>>,
+) -> impl Fn(TaskCtx) -> BoxFuture<'static, Result> + Send + Sync + 'static {
+    let (clock, seen, ended) = (clock.clone(), Arc::clone(seen), Arc::clone(ended));
+    move |ctx: TaskCtx| {
+        let (clock, seen, ended) = (clock.clone(), Arc::clone(&seen), Arc::clone(&ended));
+        Box::pin(async move {
+            let at = (clock.wall().as_unix_millis() - START) / 1000;
+            seen.lock().unwrap().push((process, at, ctx.fence()));
+            loop {
+                if let Err(error) = ctx.guard().await {
+                    ended.lock().unwrap().push(error.to_string());
+                    return Ok(());
+                }
+                tokio::select! {
+                    () = clock.sleep(secs(1)) => {}
+                    () = ctx.stopping() => {}
+                }
+            }
+        })
+    }
+}
+
+fn singleton_runner(
+    clock: &TestClock,
+    store: &crate::store::Store,
+    process: &'static str,
+    seen: &Seen,
+    ended: &Arc<Mutex<Vec<String>>>,
+) -> Runner {
+    Tasks::new()
+        .add(
+            "poller",
+            TaskOptions::every(secs(60)).singleton(),
+            singleton_probe(clock, process, seen, ended),
+        )
+        .runner(Arc::new(clock.clone()))
+        .store(store.clone())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_singleton_runs_in_one_process_and_moves_on_shutdown() {
+    let clock = clock();
+    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let (seen, ended) = (Seen::default(), Arc::default());
+    let (stop_a, a) = spawn(singleton_runner(&clock, &store, "a", &seen, &ended));
+    clock.sleep(secs(1)).await;
+    let (_stop_b, _b) = spawn(singleton_runner(&clock, &store, "b", &seen, &ended));
+    clock.sleep(secs(60)).await;
+    assert_eq!(*seen.lock().unwrap(), [("a", 0, Some(1))], "b waits");
+    stop_a.send(()).unwrap();
+    a.await.unwrap();
+    // The lease was given up: b takes it at its next try (within half a
+    // TTL) and runs with a higher fence.
+    clock.sleep(secs(10)).await;
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert_eq!((seen[1].0, seen[1].2), ("b", Some(2)));
+    assert!((61..=70).contains(&seen[1].1), "{seen:?}");
+    let lease = store.leases().current("rda:task:poller").await.unwrap();
+    assert_eq!(lease.map(|lease| lease.fence), Some(2));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_singleton_that_loses_its_lease_stops_its_run() {
+    let clock = clock();
+    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let (seen, ended) = (Seen::default(), Arc::<Mutex<Vec<String>>>::default());
+    let (_stop, _a) = spawn(singleton_runner(&clock, &store, "a", &seen, &ended));
+    clock.sleep(secs(1)).await;
+    // Someone else takes the lease over (as after a store failover).
+    let leases = store.leases();
+    let held = leases.current("rda:task:poller").await.unwrap().unwrap();
+    leases.release(&held).await.unwrap();
+    let thief = leases
+        .acquire("rda:task:poller", "thief", secs(600))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(thief.fence, 2);
+    // The holder's next renewal (a third of the TTL) fails.
+    clock.sleep(secs(6)).await;
+    let ended = ended.lock().unwrap().clone();
+    assert_eq!(ended.len(), 1);
+    assert!(ended[0].contains("lost the singleton"), "{ended:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_suspended_singleton_finds_out_before_acting() {
+    let clock = clock();
+    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let (seen, ended) = (Seen::default(), Arc::<Mutex<Vec<String>>>::default());
+    let (_stop, _a) = spawn(singleton_runner(&clock, &store, "a", &seen, &ended));
+    clock.sleep(secs(2)).await;
+    // The machine sleeps past the lease: the guard of the next loop step
+    // fails without waiting for the renewal loop.
+    clock.suspend(secs(20));
+    clock.sleep(secs(1)).await;
+    let ended = ended.lock().unwrap().clone();
+    assert_eq!(ended.len(), 1, "{ended:?}");
+    assert!(ended[0].contains("lost the singleton"), "{ended:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn singletons_without_a_store_do_not_run() {
+    let clock = clock();
+    let log = Log::default();
+    let tasks = Tasks::new().add(
+        "lonely",
+        TaskOptions::every(secs(10)).singleton(),
+        probe(&clock, &log, secs(1)),
+    );
+    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone())));
+    clock.sleep(secs(30)).await;
+    assert!(seconds(&log).is_empty());
+}

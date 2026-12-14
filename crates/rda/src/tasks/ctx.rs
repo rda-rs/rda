@@ -8,6 +8,7 @@ use rda_base::time::Wall;
 use rda_http::client::Http;
 use rda_rt::tokio::Cancellation;
 
+use super::singleton::Held;
 use crate::error::{Error, Result};
 use crate::interaction::ctx::{State, States};
 
@@ -28,6 +29,7 @@ struct Inner {
     stop: Cancellation,
     http: Option<Http>,
     states: States,
+    lease: Option<Arc<Held>>,
 }
 
 /// Where a run of a task comes from, for [`TaskCtx::new`].
@@ -44,6 +46,7 @@ impl TaskCtx {
         stop: Cancellation,
         http: Option<Http>,
         states: States,
+        lease: Option<Arc<Held>>,
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -54,6 +57,7 @@ impl TaskCtx {
                 stop,
                 http,
                 states,
+                lease,
             }),
         }
     }
@@ -84,8 +88,20 @@ impl TaskCtx {
         self.inner.missed
     }
 
+    /// The fence of a [singleton](super::TaskOptions::singleton)'s lease:
+    /// a number that grows every time another process takes the lease
+    /// over, and `None` for a task that is not a singleton.
+    ///
+    /// Save it with writes to your own storage and reject a write whose
+    /// fence is lower than the last one saved: it comes from a process
+    /// that lost the lease (see [singletons](super#singletons)).
+    pub fn fence(&self) -> Option<u64> {
+        self.inner.lease.as_ref().map(|held| held.fence())
+    }
+
     /// Completes when the run should stop early: the runner is shutting
-    /// down. Select on it in a long run, then return.
+    /// down, or a singleton lost its lease. Select on it in a long run,
+    /// then return.
     pub async fn stopping(&self) {
         self.inner.stop.cancelled().await;
     }
@@ -109,12 +125,28 @@ impl TaskCtx {
     /// # Ok(()) }
     /// ```
     ///
+    /// For a [singleton](super::TaskOptions::singleton) it also checks
+    /// the lease against the store when the clock jumped since the last
+    /// renewal or the lease is in its last third, so a process that was
+    /// frozen finds out it lost the lease before it acts.
+    ///
     /// # Errors
     ///
-    /// [`TaskStopped`] when the runner is shutting down.
+    /// [`TaskStopped`] when the runner is shutting down or the singleton
+    /// lost its lease.
     pub async fn guard(&self) -> Result<()> {
-        if self.inner.stop.is_cancelled() {
-            return Err(Error::from(TaskStopped::Stopping));
+        let lease = self.inner.lease.as_deref();
+        let held = match lease {
+            Some(held) => held.check().await,
+            None => true,
+        };
+        if !held || self.inner.stop.is_cancelled() {
+            let lost = lease.is_some_and(Held::is_lost);
+            return Err(Error::from(if lost {
+                TaskStopped::LeaseLost
+            } else {
+                TaskStopped::Stopping
+            }));
         }
         Ok(())
     }
@@ -162,12 +194,18 @@ impl fmt::Debug for TaskCtx {
 pub enum TaskStopped {
     /// The runner is shutting down.
     Stopping,
+    /// The task is a singleton and its process lost the lease: another
+    /// process may run it now.
+    LeaseLost,
 }
 
 impl fmt::Display for TaskStopped {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Stopping => f.write_str("the task runner is stopping"),
+            Self::LeaseLost => f.write_str(
+                "this process lost the singleton task's lease; another process may run it now",
+            ),
         }
     }
 }

@@ -38,6 +38,36 @@
 //! All times come from the client's clock, so tests drive tasks with a
 //! test clock.
 //!
+//! # Singletons
+//!
+//! A bot that runs in several processes runs every task in each of them.
+//! For work that must happen in one place only (polling a feed and
+//! posting new items, a long-lived connection to another service), make
+//! the task a [singleton](TaskOptions::singleton): it runs only in the
+//! process that holds its *lease* in the bot's [`Store`](crate::store::Store),
+//! which the runner needs then ([`Runner::store`]; the client gives it
+//! the store of [`ClientBuilder::store`](crate::client::ClientBuilder::store)).
+//!
+//! The holder renews the lease every third of its
+//! [TTL](TaskOptions::lease_ttl); the other processes try to take it every
+//! half TTL, with jitter, and one of them takes over within about a TTL
+//! when the holder stops or crashes. At shutdown the holder gives the
+//! lease up at once. A holder that cannot renew (the store is
+//! unreachable, another process took the lease after a long pause) stops
+//! its runs: [`TaskCtx::stopping`] completes and [`TaskCtx::guard`] fails
+//! with [`TaskStopped::LeaseLost`]. It stops on its own once 60% of the
+//! TTL passed without a renewal, before another process can take over.
+//!
+//! The store guarantees one holder *at a time*, not that two runs never
+//! overlap in real time: a process that was frozen (a suspend, a long
+//! garbage-collection pause of the machine) may still be in the middle
+//! of a run when it wakes up after its lease passed to another process.
+//! Call [`TaskCtx::guard`] before each side effect; it checks the lease
+//! against the store when the clock jumped or the lease is close to
+//! expiring. Writes to your own storage can carry [`TaskCtx::fence`], a
+//! number that grows with every new holder, so a write from an old
+//! holder can be recognised and rejected.
+//!
 //! # Errors
 //!
 //! An error returned by a run, or a panic, is logged with the task's name;
@@ -52,6 +82,7 @@
 
 mod ctx;
 mod runner;
+mod singleton;
 
 use std::fmt;
 use std::future::Future;
@@ -161,6 +192,14 @@ pub struct TaskOptions {
     pub overlap: Overlap,
     /// The longest random delay added before each run. Default none.
     pub jitter: Duration,
+    /// Whether the task runs in only one process at a time: the one that
+    /// holds its lease in the store (see [singletons](self#singletons)).
+    /// Default `false`: every process runs the task.
+    pub singleton: bool,
+    /// How long a [singleton](Self::singleton)'s lease lasts without being
+    /// renewed (default 15 seconds, at least 3). It is renewed every third
+    /// of that; it bounds how long a crashed holder blocks the task.
+    pub lease_ttl: Duration,
 }
 
 impl TaskOptions {
@@ -181,6 +220,8 @@ impl TaskOptions {
             start_after: Duration::ZERO,
             overlap: Overlap::Skip,
             jitter: Duration::ZERO,
+            singleton: false,
+            lease_ttl: LEASE_TTL,
         }
     }
 
@@ -205,6 +246,21 @@ impl TaskOptions {
         self
     }
 
+    /// Makes the task a [singleton](Self::singleton): it runs in one
+    /// process at a time.
+    #[must_use]
+    pub const fn singleton(mut self) -> Self {
+        self.singleton = true;
+        self
+    }
+
+    /// Sets [`lease_ttl`](Self::lease_ttl) (at least 3 seconds).
+    #[must_use]
+    pub fn lease_ttl(mut self, ttl: Duration) -> Self {
+        self.lease_ttl = ttl.max(Duration::from_secs(3));
+        self
+    }
+
     /// Why the options cannot work, if they cannot.
     fn problem(&self) -> Option<&'static str> {
         match self.trigger {
@@ -218,6 +274,9 @@ impl TaskOptions {
         }
     }
 }
+
+/// The default [`TaskOptions::lease_ttl`]: renewed every 5 seconds.
+const LEASE_TTL: Duration = Duration::from_secs(15);
 
 /// A registered task with its handler type erased.
 trait Erased: Send + Sync {

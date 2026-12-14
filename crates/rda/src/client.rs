@@ -1943,10 +1943,13 @@ impl Client {
             let _ = tracker.spawn(async move { worker.run(stop.cancelled()).await });
         }
         if let Ok(tasks) = inner.router.states().get::<crate::tasks::Tasks>() {
-            let runner = tasks
+            let mut runner = tasks
                 .runner(Arc::clone(&inner.clock))
                 .http(http.clone())
                 .states(inner.router.states());
+            if let Ok(store) = inner.router.states().get::<crate::store::Store>() {
+                runner = runner.store(crate::store::Store::clone(&store));
+            }
             let stop = cancel.clone();
             // Tracked: shutdown waits for the running tasks.
             let _ = tracker.spawn(async move { runner.run(stop.cancelled()).await });

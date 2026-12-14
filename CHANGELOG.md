@@ -19,6 +19,15 @@ All crates in the workspace share one version and one changelog.
   `jitter` shift runs. `TaskCtx` gives the run's schedule, the REST
   client, shared state, `stopping()` and `guard()`; errors and panics
   are logged and the task goes on; at shutdown runs get a grace period.
+- Singleton tasks (`#[task(singleton)]`, `TaskOptions::singleton`): the
+  task runs only in the process that holds its lease in the store
+  (`ClientBuilder::store`, or `Runner::store`). The holder renews every
+  third of `lease_ttl` (15 s), stops on its own at 60 % of it without a
+  renewal, and gives the lease up at shutdown; the others try every
+  half TTL with jitter. A run that loses the lease is told to stop and
+  `TaskCtx::guard` fails with `TaskStopped::LeaseLost` (checking the
+  store after a clock jump); `TaskCtx::fence` is the lease's fence for
+  fencing your own writes.
 - The job worker looks at its queue at once when the clock reports a
   wall clock jump, so delayed jobs (the durable timers) that became due
   during a suspend fire right away.

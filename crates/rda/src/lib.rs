@@ -504,7 +504,9 @@ pub use rda_macros::job;
 /// further one is a shared value as `State(value): State<T>`, read on
 /// every run. Keys: the schedule, `every = period` (fixed rate) or
 /// `fixed_delay = delay`; `start_after`, `jitter`, `overlap = Skip`,
-/// `Queue1` or `Allow` (see [`TaskOptions`](crate::tasks::TaskOptions));
+/// `Queue1` or `Allow`; `singleton` (one process at a time, see
+/// [singletons](crate::tasks#singletons)) with `lease_ttl` (see
+/// [`TaskOptions`](crate::tasks::TaskOptions));
 /// `name = "..."` (the function's name by default) and `crate = path`.
 /// Durations use [`secs`](crate::prelude::secs) and the other helpers,
 /// which are in scope inside the keys.

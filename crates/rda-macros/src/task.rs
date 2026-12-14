@@ -16,10 +16,13 @@ struct Args {
     start_after: Option<Expr>,
     jitter: Option<Expr>,
     overlap: Option<syn::Ident>,
+    singleton: bool,
+    lease_ttl: Option<Expr>,
     krate: Path,
 }
 
-const KEYS: &str = "every, fixed_delay, start_after, jitter, overlap, name or crate";
+const KEYS: &str =
+    "every, fixed_delay, start_after, jitter, overlap, singleton, lease_ttl, name or crate";
 
 const OVERLAPS: [&str; 3] = ["Skip", "Queue1", "Allow"];
 
@@ -31,6 +34,8 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         start_after: None,
         jitter: None,
         overlap: None,
+        singleton: false,
+        lease_ttl: None,
         krate: syn::parse_quote!(::rda),
     };
     let parser = syn::meta::parser(|meta| {
@@ -59,6 +64,8 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                 }
                 args.overlap = Some(overlap);
             }
+            "singleton" => args.singleton = true,
+            "lease_ttl" => args.lease_ttl = Some(meta.value()?.parse()?),
             "crate" => args.krate = meta.value()?.parse()?,
             _ => return Err(meta.error(format!("unknown `#[task]` key; expected {KEYS}"))),
         }
@@ -163,6 +170,15 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
         }
         options = quote!(#options.overlap(#private::Overlap::#overlap));
     }
+    if args.singleton {
+        options = quote!(#options.singleton());
+    }
+    if let Some(ttl) = &args.lease_ttl {
+        if !args.singleton {
+            errors.at(ttl.span(), "`lease_ttl` needs `singleton`");
+        }
+        options = quote!(#options.lease_ttl(#ttl));
+    }
 
     let vis = function.vis.clone();
     let docs: Vec<_> = function
@@ -264,6 +280,20 @@ mod tests {
             output.contains("const NAME : & 'static str = \"cleanup\""),
             "{output}"
         );
+        let item = quote!(
+            async fn poll(ctx: TaskCtx) -> Result {
+                Ok(())
+            }
+        );
+        let output = expand(
+            quote!(every = secs(30), singleton, lease_ttl = secs(20)),
+            item,
+        )
+        .to_string();
+        assert!(
+            output.contains(". singleton () . lease_ttl (secs (20))"),
+            "{output}"
+        );
     }
 
     #[test]
@@ -286,6 +316,10 @@ mod tests {
             ),
             (quote!(every = secs(1), name = "no spaces"), "task name"),
             (quote!(every = secs(1), retries = 3), "unknown"),
+            (
+                quote!(every = secs(1), lease_ttl = secs(30)),
+                "needs `singleton`",
+            ),
         ] {
             let output = expand(attr, item.clone()).to_string();
             assert!(output.contains(message), "{output}");

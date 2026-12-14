@@ -14,6 +14,7 @@ use tokio::task::{JoinError, JoinSet};
 use super::ctx::Run;
 use super::{Entry, Overlap, TaskCtx, Tasks, Trigger};
 use crate::interaction::ctx::States;
+use crate::store::Store;
 
 /// Runs the tasks of a [`Tasks`] on their schedules until it is stopped.
 ///
@@ -38,6 +39,7 @@ use crate::interaction::ctx::States;
 pub struct Runner {
     tasks: Tasks,
     common: Common,
+    store: Option<Store>,
 }
 
 /// What every task loop of a runner shares.
@@ -59,7 +61,18 @@ impl Runner {
                 states: States::default(),
                 grace: Duration::from_secs(5),
             },
+            store: None,
         }
+    }
+
+    /// The store that holds the leases of
+    /// [singleton](super::TaskOptions::singleton) tasks; without one they
+    /// do not run (an error is logged). Processes that share a task's
+    /// singleton must share the store.
+    #[must_use]
+    pub fn store(mut self, store: Store) -> Self {
+        self.store = Some(store);
+        self
     }
 
     /// The REST client tasks reach with [`TaskCtx::http`].
@@ -91,8 +104,27 @@ impl Runner {
     pub async fn run(self, stop: impl Future<Output = ()>) {
         let root = Cancellation::new();
         let mut loops = JoinSet::new();
+        // Identifies this runner as a lease holder.
+        let owner: Arc<str> = format!(
+            "rda-{:016x}",
+            RandomState::new().hash_one(self.common.clock.mono())
+        )
+        .into();
         for entry in self.tasks.entries.iter() {
             let (entry, common, stop) = (Arc::clone(entry), self.common.clone(), root.child());
+            if entry.options.singleton {
+                let Some(store) = &self.store else {
+                    tracing::error!(
+                        task = %entry.name,
+                        "a singleton task needs a store for its lease; give the client one \
+                         with `ClientBuilder::store` (or the runner with `Runner::store`)"
+                    );
+                    continue;
+                };
+                let (leases, owner) = (Arc::clone(store.leases()), Arc::clone(&owner));
+                loops.spawn(super::singleton::run(entry, common, stop, leases, owner));
+                continue;
+            }
             loops.spawn(async move {
                 let make = |run, stop| plain_ctx(&entry, &common, run, stop);
                 schedule(&entry, &common, &stop, &make).await;
@@ -121,6 +153,7 @@ fn plain_ctx(entry: &Entry, common: &Common, run: Run, stop: Cancellation) -> Ta
         stop,
         common.http.clone(),
         common.states.clone(),
+        None,
     )
 }
 
