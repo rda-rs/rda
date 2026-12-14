@@ -14,6 +14,10 @@
 //!   presences, thread member lists, soundboard sounds, auto moderation
 //!   rules, integrations, bans, invites and DM channels.
 //!
+//! Each kind of data is a [`CacheResource`]: turn one on or off with
+//! [`CachePolicy::resource`] and tune its sweeper with
+//! [`CachePolicy::sweep`].
+//!
 //! It computes permissions from that data. [`Sweeper`]s remove what no
 //! event ever will (archived threads, offline presences, expired invites,
 //! ...); [`Cache::sweepers`] lists the ones a policy needs, and
@@ -54,6 +58,7 @@ mod member;
 mod message;
 mod policy;
 mod preflight;
+mod resource;
 mod subscription;
 mod sweep;
 mod user;
@@ -79,6 +84,7 @@ pub use self::message::{
     PollAnswerCount,
 };
 pub use self::policy::{CachePolicy, MemberPolicy};
+pub use self::resource::{CacheResource, Sweep};
 pub use self::sweep::{CacheStats, Sweeper};
 
 /// The in-memory cache. See the [crate docs](crate).

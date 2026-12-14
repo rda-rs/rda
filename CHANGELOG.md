@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_cache`: `CacheResource` names each kind of cached data.
+  `CachePolicy::resource(resource, keep)` turns one on or off (the
+  boolean switches such as `bans(true)` are now shorthands for it), and
+  `CachePolicy::sweep(resource, Sweep::every(interval).older_than(age))`
+  sets how often its sweeper runs and, for archived threads and idle DM
+  channels, after how long entries go; `Sweep::off()` stops a sweeper.
+  `Sweeper::resource` and `CacheResource::sweeper` map between the two.
 - `rda_cache`: a message cache, off by default. Turn it on with
   `CachePolicy::messages(Lru(n))` for the newest `n` messages per channel,
   or a `MessagePolicy` with a byte budget for all channels together

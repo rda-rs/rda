@@ -10,7 +10,11 @@ use rda_model::scheduled_event::{AnyScheduledEvent, GuildScheduledEventStatus};
 
 use crate::guild::GuildCache;
 use crate::policy::MemberFacts;
-use crate::{Cache, CacheCommand};
+use crate::{Cache, CacheCommand, CacheResource};
+
+/// How often a sweeper runs unless
+/// [`CachePolicy::sweep`](crate::CachePolicy::sweep) says otherwise.
+const DEFAULT_INTERVAL: Duration = mins(10);
 
 /// One kind of cache maintenance. Run it with [`Cache::sweep`].
 ///
@@ -107,14 +111,14 @@ impl Sweeper {
                 Self::ArchivedThreads {
                     older_than: Duration::from_secs(24 * 60 * 60),
                 },
-                mins(10),
+                DEFAULT_INTERVAL,
             ),
-            (Self::FinishedScheduledEvents, mins(10)),
-            (Self::OrphanStageInstances, mins(10)),
-            (Self::OrphanVoiceStates, mins(10)),
-            (Self::Members, mins(10)),
-            (Self::ExpiredEntitlements, mins(10)),
-            (Self::UnusedUsers, mins(10)),
+            (Self::FinishedScheduledEvents, DEFAULT_INTERVAL),
+            (Self::OrphanStageInstances, DEFAULT_INTERVAL),
+            (Self::OrphanVoiceStates, DEFAULT_INTERVAL),
+            (Self::Members, DEFAULT_INTERVAL),
+            (Self::ExpiredEntitlements, DEFAULT_INTERVAL),
+            (Self::UnusedUsers, DEFAULT_INTERVAL),
         ]
     }
 
@@ -436,40 +440,43 @@ pub struct CacheStats {
 impl Cache {
     /// The sweepers this cache needs, each with how often to run it:
     /// [`Sweeper::defaults`] plus the sweepers of the resources its
-    /// [`CachePolicy`](crate::CachePolicy) turned on. The framework runs
+    /// [`CachePolicy`](crate::CachePolicy) turned on, as changed by
+    /// [`CachePolicy::sweep`](crate::CachePolicy::sweep) (a sweeper set to
+    /// [`Sweep::off`](crate::Sweep::off) is left out). The framework runs
     /// these on a timer.
     pub fn sweepers(&self) -> Vec<(Sweeper, Duration)> {
-        let mut sweepers = Sweeper::defaults().to_vec();
-        if self.policy.presences {
-            sweepers.push((Sweeper::OfflinePresences, mins(10)));
-        }
-        if self.policy.invites {
-            sweepers.push((Sweeper::ExpiredInvites, mins(10)));
-        }
-        if self.policy.thread_members {
-            sweepers.push((Sweeper::ArchivedThreadMembers, mins(10)));
-        }
-        if self.policy.dm_channels {
-            sweepers.push((
-                Sweeper::IdleDmChannels {
-                    idle_for: Duration::from_secs(60 * 60),
-                },
-                mins(10),
-            ));
-        }
-        if self.policy.messages.is_some() {
-            sweepers.push((Sweeper::Messages, mins(10)));
-        }
-        if self.policy.emoji_sweep.is_some() {
-            sweepers.push((Sweeper::Emojis, mins(10)));
-        }
-        if self.policy.sticker_sweep.is_some() {
-            sweepers.push((Sweeper::Stickers, mins(10)));
-        }
-        if self.policy.bans && self.policy.ban_sweep.is_some() {
-            sweepers.push((Sweeper::Bans, mins(10)));
-        }
-        sweepers
+        let policy = &self.policy;
+        let optional = [
+            (CacheResource::Presences, policy.presences),
+            (CacheResource::Invites, policy.invites),
+            (CacheResource::ThreadMembers, policy.thread_members),
+            (CacheResource::DmChannels, policy.dm_channels),
+            (CacheResource::Messages, policy.messages.is_some()),
+            (CacheResource::Emojis, policy.emoji_sweep.is_some()),
+            (CacheResource::Stickers, policy.sticker_sweep.is_some()),
+            (
+                CacheResource::Bans,
+                policy.bans && policy.ban_sweep.is_some(),
+            ),
+        ];
+        let optional = optional
+            .into_iter()
+            .filter(|(_, on)| *on)
+            .filter_map(|(resource, _)| Some((resource.sweeper()?, DEFAULT_INTERVAL)));
+        Sweeper::defaults()
+            .into_iter()
+            .chain(optional)
+            .filter_map(|(sweeper, interval)| {
+                let Some(sweep) = policy.sweep_of(sweeper.resource()) else {
+                    return Some((sweeper, interval));
+                };
+                let sweeper = sweep
+                    .lifetime()
+                    .and_then(|lifetime| sweeper.with_lifetime(lifetime))
+                    .unwrap_or(sweeper);
+                Some((sweeper, sweep.interval()?))
+            })
+            .collect()
     }
 
     /// Counts what the cache holds. It visits every guild, so call it for

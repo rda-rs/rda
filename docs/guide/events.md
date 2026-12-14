@@ -224,5 +224,25 @@ need the Server Members intent. It is empty until the bot is ready.
 `.cache(policy)` changes what it keeps and `.without_cache()` turns it
 off.
 
+Each kind of data is a `CacheResource`. Servers, channels, roles,
+threads, emojis, stickers, stage instances and scheduled events are
+always kept; members besides the bot, presences, voice states, bans,
+invites, messages and a few others are off until you turn them on.
+Sweepers remove what no event ever removes (archived threads, expired
+invites, ...); `.sweep(..)` changes how often they run:
+
+```rust
+use rda::cache::{CachePolicy, CacheResource, Lru, MemberPolicy, Sweep};
+use rda::prelude::*; // `hours`, `mins`
+
+let policy = CachePolicy::default()
+    .members(MemberPolicy::voice().or(MemberPolicy::owner()))
+    .messages(Lru(200))
+    .resource(CacheResource::Bans, true)
+    .sweep(CacheResource::Threads, Sweep::every(mins(10)).older_than(hours(2)));
+
+Client::builder(Token::from_env()?).cache(policy)
+```
+
 See the [`welcome_events`](../../examples/examples/welcome_events.rs)
 example for a complete bot.

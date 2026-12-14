@@ -8,6 +8,7 @@ use rda_model::user::User;
 
 use crate::member::CachedMember;
 use crate::message::MessagePolicy;
+use crate::resource::{CacheResource, Sweep};
 
 /// Which guild members the cache keeps. The default is [`own`](Self::own).
 ///
@@ -222,12 +223,25 @@ impl<T> std::fmt::Debug for SweepFilter<T> {
 /// What the cache keeps. Start from [`CachePolicy::default`] and change
 /// what you need.
 ///
+/// Each kind of data is a [`CacheResource`]. [`resource`](Self::resource)
+/// turns one on or off and [`sweep`](Self::sweep) sets how its sweeper
+/// runs; the boolean switches ([`bans`](Self::bans),
+/// [`presences`](Self::presences), ...) are shorthands for `resource`.
+/// [`members`](Self::members) and [`messages`](Self::messages) take a
+/// policy that says which members and messages to keep.
+///
 /// # Examples
 ///
 /// ```
-/// use rda_cache::{Cache, CachePolicy, MemberPolicy};
+/// use rda_base::time::{hours, mins};
+/// use rda_cache::{Cache, CachePolicy, CacheResource, Lru, MemberPolicy, Sweep};
 ///
-/// let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::all()));
+/// let policy = CachePolicy::default()
+///     .messages(Lru(200).keep(|message| message.pinned))
+///     .members(MemberPolicy::voice().or(MemberPolicy::owner()))
+///     .resource(CacheResource::Bans, true)
+///     .sweep(CacheResource::Threads, Sweep::every(mins(10)).older_than(hours(24)));
+/// let cache = Cache::with_policy(policy);
 /// # let _ = cache;
 /// ```
 #[derive(Clone, Debug)]
@@ -298,6 +312,9 @@ pub struct CachePolicy {
     pub(crate) emoji_sweep: Option<SweepFilter<Emoji>>,
     pub(crate) sticker_sweep: Option<SweepFilter<GuildSticker>>,
     pub(crate) ban_sweep: Option<SweepFilter<User>>,
+    /// The sweeper settings [`sweep`](Self::sweep) changed, last one per
+    /// resource wins.
+    pub(crate) sweeps: Vec<(CacheResource, Sweep)>,
 }
 
 impl Default for CachePolicy {
@@ -319,11 +336,130 @@ impl Default for CachePolicy {
             emoji_sweep: None,
             sticker_sweep: None,
             ban_sweep: None,
+            sweeps: Vec::new(),
         }
     }
 }
 
 impl CachePolicy {
+    /// Keeps `resource` (`keep` is `true`) or ignores its events
+    /// (`false`). This is the general form of the per-resource switches
+    /// such as [`bans`](Self::bans), which are shorthands for it.
+    ///
+    /// [`Members`](CacheResource::Members) on keeps
+    /// [every member](MemberPolicy::all) and off only the bot's
+    /// [own](MemberPolicy::own); [`Messages`](CacheResource::Messages) on
+    /// keeps the newest
+    /// [`DEFAULT_MESSAGES`](CacheResource::DEFAULT_MESSAGES) of each
+    /// channel unless a message policy is already set, and off keeps none.
+    /// Turning on a resource the cache always keeps does nothing.
+    ///
+    /// # Panics
+    ///
+    /// If `keep` is `false` for a resource the cache always keeps (see
+    /// [`CacheResource::is_optional`]): it needs that data to compute
+    /// permissions and follow guilds.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::{CachePolicy, CacheResource};
+    ///
+    /// let policy = CachePolicy::default()
+    ///     .resource(CacheResource::Bans, true)
+    ///     .resource(CacheResource::Entitlements, false);
+    /// assert!(policy.bans);
+    /// assert!(!policy.entitlements);
+    /// ```
+    #[must_use]
+    pub fn resource(mut self, resource: CacheResource, keep: bool) -> Self {
+        match resource {
+            CacheResource::ThreadMembers => self.thread_members = keep,
+            CacheResource::Members if keep => self.members = MemberPolicy::all(),
+            CacheResource::Members => self.members = MemberPolicy::own(),
+            CacheResource::Entitlements => self.entitlements = keep,
+            CacheResource::Subscriptions => self.subscriptions = keep,
+            CacheResource::SoundboardSounds => self.soundboard_sounds = keep,
+            CacheResource::AutoModerationRules => self.automod_rules = keep,
+            CacheResource::Integrations => self.integrations = keep,
+            CacheResource::Presences => self.presences = keep,
+            CacheResource::VoiceStates => self.voice_states = keep,
+            CacheResource::Bans => self.bans = keep,
+            CacheResource::Invites => self.invites = keep,
+            CacheResource::DmChannels => self.dm_channels = keep,
+            CacheResource::Messages if keep => {
+                if self.messages.is_none() {
+                    self.messages = Some(MessagePolicy::lru(CacheResource::DEFAULT_MESSAGES));
+                }
+            }
+            CacheResource::Messages => self.messages = None,
+            always => assert!(
+                keep,
+                "the cache always keeps {always}: permissions and guild tracking need them"
+            ),
+        }
+        self
+    }
+
+    /// Changes how the sweeper of `resource` runs: how often, and for
+    /// [threads](CacheResource::Threads) and
+    /// [DM channels](CacheResource::DmChannels), after how long an entry
+    /// is removed. [`Sweep::off`] stops it. A later call for the same
+    /// resource replaces an earlier one; entitlements and subscriptions
+    /// share one sweeper, so a call for either sets both.
+    ///
+    /// The change applies to sweepers [`Cache::sweepers`](crate::Cache::sweepers)
+    /// lists: a sweeper still runs only while its resource is kept, and
+    /// the [emoji](Self::sweep_emojis), [sticker](Self::sweep_stickers)
+    /// and [ban](Self::sweep_bans) sweepers only with a filter. Without a
+    /// call, every sweeper runs every 10 minutes, archived threads go after
+    /// 24 hours and idle DM channels after one hour.
+    ///
+    /// # Panics
+    ///
+    /// If `resource` has no sweeper (see [`CacheResource::sweeper`]), or
+    /// `sweep` has a [lifetime](Sweep::older_than) and the resource's
+    /// sweeper does not remove by age.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_base::time::{hours, mins};
+    /// use rda_cache::{Cache, CachePolicy, CacheResource, Sweep, Sweeper};
+    ///
+    /// let policy = CachePolicy::default()
+    ///     .sweep(CacheResource::Threads, Sweep::every(mins(5)).older_than(hours(2)))
+    ///     .sweep(CacheResource::ScheduledEvents, Sweep::off());
+    /// let sweepers = Cache::with_policy(policy).sweepers();
+    /// assert!(sweepers.contains(&(Sweeper::ArchivedThreads { older_than: hours(2) }, mins(5))));
+    /// assert!(!sweepers.iter().any(|(sweeper, _)| *sweeper == Sweeper::FinishedScheduledEvents));
+    /// ```
+    #[must_use]
+    pub fn sweep(mut self, resource: CacheResource, sweep: Sweep) -> Self {
+        let Some(sweeper) = resource.sweeper() else {
+            panic!("{resource} have no sweeper; nothing removes them but their events");
+        };
+        if let Some(lifetime) = sweep.lifetime() {
+            assert!(
+                sweeper.with_lifetime(lifetime).is_some(),
+                "the sweeper of {resource} does not remove by age; drop `older_than`"
+            );
+        }
+        // Keyed by sweeper: entitlements and subscriptions share one.
+        let key = sweeper.resource();
+        self.sweeps.retain(|(resource, _)| *resource != key);
+        self.sweeps.push((key, sweep));
+        self
+    }
+
+    /// The sweeper setting [`sweep`](Self::sweep) gave `resource`, if any.
+    pub(crate) fn sweep_of(&self, resource: CacheResource) -> Option<Sweep> {
+        self.sweeps
+            .iter()
+            .find(|(each, _)| *each == resource)
+            .map(|(_, sweep)| *sweep)
+    }
+
     /// Keeps the guild members `policy` selects.
     #[must_use]
     pub fn members(mut self, policy: MemberPolicy) -> Self {
@@ -333,94 +469,116 @@ impl CachePolicy {
     }
 
     /// Keeps every voice state (`true`) or only the bot's own (`false`).
+    ///
+    /// Shorthand for
+    /// [`resource`](Self::resource)`(CacheResource::VoiceStates, keep)`.
     #[must_use]
-    pub fn voice_states(mut self, keep: bool) -> Self {
-        self.voice_states = keep;
-        self
+    pub fn voice_states(self, keep: bool) -> Self {
+        self.resource(CacheResource::VoiceStates, keep)
     }
 
     /// Keeps the application's entitlements (`true`, the default) or
     /// ignores their events (`false`).
+    ///
+    /// Shorthand for
+    /// [`resource`](Self::resource)`(CacheResource::Entitlements, keep)`.
     #[must_use]
-    pub fn entitlements(mut self, keep: bool) -> Self {
-        self.entitlements = keep;
-        self
+    pub fn entitlements(self, keep: bool) -> Self {
+        self.resource(CacheResource::Entitlements, keep)
     }
 
     /// Keeps the subscriptions to the application's SKUs (`true`, the
     /// default) or ignores their events (`false`).
+    ///
+    /// Shorthand for
+    /// [`resource`](Self::resource)`(CacheResource::Subscriptions, keep)`.
     #[must_use]
-    pub fn subscriptions(mut self, keep: bool) -> Self {
-        self.subscriptions = keep;
-        self
+    pub fn subscriptions(self, keep: bool) -> Self {
+        self.resource(CacheResource::Subscriptions, keep)
     }
 
     /// Keeps the guilds' soundboard sounds (`true`) or ignores them
     /// (`false`, the default).
+    ///
+    /// Shorthand for
+    /// [`resource`](Self::resource)`(CacheResource::SoundboardSounds, keep)`.
     #[must_use]
-    pub fn soundboard_sounds(mut self, keep: bool) -> Self {
-        self.soundboard_sounds = keep;
-        self
+    pub fn soundboard_sounds(self, keep: bool) -> Self {
+        self.resource(CacheResource::SoundboardSounds, keep)
     }
 
     /// Keeps the guilds' auto moderation rules (`true`) or ignores them
     /// (`false`, the default).
+    ///
+    /// Shorthand for
+    /// [`resource`](Self::resource)`(CacheResource::AutoModerationRules, keep)`.
     #[must_use]
-    pub fn automod_rules(mut self, keep: bool) -> Self {
-        self.automod_rules = keep;
-        self
+    pub fn automod_rules(self, keep: bool) -> Self {
+        self.resource(CacheResource::AutoModerationRules, keep)
     }
 
     /// Keeps the guilds' integrations (`true`) or ignores them (`false`,
     /// the default).
+    ///
+    /// Shorthand for
+    /// [`resource`](Self::resource)`(CacheResource::Integrations, keep)`.
     #[must_use]
-    pub fn integrations(mut self, keep: bool) -> Self {
-        self.integrations = keep;
-        self
+    pub fn integrations(self, keep: bool) -> Self {
+        self.resource(CacheResource::Integrations, keep)
     }
 
     /// Keeps the guild members' presences (`true`) or ignores them
     /// (`false`, the default). Turning it on adds
     /// [`Sweeper::OfflinePresences`](crate::Sweeper::OfflinePresences) to
     /// [`Cache::sweepers`](crate::Cache::sweepers).
+    ///
+    /// Shorthand for
+    /// [`resource`](Self::resource)`(CacheResource::Presences, keep)`.
     #[must_use]
-    pub fn presences(mut self, keep: bool) -> Self {
-        self.presences = keep;
-        self
+    pub fn presences(self, keep: bool) -> Self {
+        self.resource(CacheResource::Presences, keep)
     }
 
     /// Keeps the guilds' bans (`true`) or ignores them (`false`, the
     /// default).
+    ///
+    /// Shorthand for
+    /// [`resource`](Self::resource)`(CacheResource::Bans, keep)`.
     #[must_use]
-    pub fn bans(mut self, keep: bool) -> Self {
-        self.bans = keep;
-        self
+    pub fn bans(self, keep: bool) -> Self {
+        self.resource(CacheResource::Bans, keep)
     }
 
     /// Keeps the guilds' invites (`true`) or ignores them (`false`, the
     /// default). Turning it on adds
     /// [`Sweeper::ExpiredInvites`](crate::Sweeper::ExpiredInvites) to
     /// [`Cache::sweepers`](crate::Cache::sweepers).
+    ///
+    /// Shorthand for
+    /// [`resource`](Self::resource)`(CacheResource::Invites, keep)`.
     #[must_use]
-    pub fn invites(mut self, keep: bool) -> Self {
-        self.invites = keep;
-        self
+    pub fn invites(self, keep: bool) -> Self {
+        self.resource(CacheResource::Invites, keep)
     }
 
     /// Keeps the members of threads (`true`) or only the bot's own thread
     /// memberships (`false`, the default).
+    ///
+    /// Shorthand for
+    /// [`resource`](Self::resource)`(CacheResource::ThreadMembers, keep)`.
     #[must_use]
-    pub fn thread_members(mut self, keep: bool) -> Self {
-        self.thread_members = keep;
-        self
+    pub fn thread_members(self, keep: bool) -> Self {
+        self.resource(CacheResource::ThreadMembers, keep)
     }
 
     /// Keeps the DM channels the bot receives messages in (`true`) or not
     /// (`false`, the default).
+    ///
+    /// Shorthand for
+    /// [`resource`](Self::resource)`(CacheResource::DmChannels, keep)`.
     #[must_use]
-    pub fn dm_channels(mut self, keep: bool) -> Self {
-        self.dm_channels = keep;
-        self
+    pub fn dm_channels(self, keep: bool) -> Self {
+        self.resource(CacheResource::DmChannels, keep)
     }
 
     /// Keeps messages as `policy` says: the newest of each channel up to a
