@@ -1354,6 +1354,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `#[option(min = ..)]` or `max` alone (and `min_length` / `max_length`
+  alone) no longer clears the other bound, such as an integer type's
+  own range. New `CommandOption::{min_value, max_value, min_length,
+  max_length}` set one bound each.
+
 - Applications owned by a team failed to parse: team members'
   `permissions` are permission names, not a bit set.
 

@@ -130,21 +130,19 @@ impl OptionParam {
 pub(crate) fn option_spec(option: &OptionParam, krate: &Path) -> TokenStream {
     let OptionParam { ty, name, desc, .. } = option;
     let mut spec = quote!(<#ty as #krate::__private::SlashOption>::option(#name, #desc));
-    let float = |value: &Option<Expr>| match value {
-        Some(value) => quote!(::core::option::Option::Some((#value) as f64)),
-        None => quote!(::core::option::Option::None),
-    };
-    if option.min.is_some() || option.max.is_some() {
-        let (min, max) = (float(&option.min), float(&option.max));
-        spec = quote!(#spec.value_range(#min, #max));
+    // Each bound is set on its own, so one bound keeps the other one the
+    // type already set (an integer type's range, for example).
+    if let Some(min) = &option.min {
+        spec = quote!(#spec.min_value((#min) as f64));
     }
-    if option.min_length.is_some() || option.max_length.is_some() {
-        let length = |value: &Option<Expr>| match value {
-            Some(value) => quote!(::core::option::Option::Some(#value)),
-            None => quote!(::core::option::Option::None),
-        };
-        let (min, max) = (length(&option.min_length), length(&option.max_length));
-        spec = quote!(#spec.length_range(#min, #max));
+    if let Some(max) = &option.max {
+        spec = quote!(#spec.max_value((#max) as f64));
+    }
+    if let Some(min) = &option.min_length {
+        spec = quote!(#spec.min_length(#min));
+    }
+    if let Some(max) = &option.max_length {
+        spec = quote!(#spec.max_length(#max));
     }
     if let Some(types) = &option.channel_types {
         spec = quote!(#spec.channel_types([#(#types),*]));

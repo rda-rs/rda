@@ -235,6 +235,35 @@ impl CommandOption {
         self
     }
 
+    /// Sets the smallest value a number parameter accepts, keeping the
+    /// largest as it is (unlike [`value_range`](Self::value_range), which
+    /// sets both).
+    pub fn min_value(mut self, min: f64) -> Self {
+        self.min_value = Some(min);
+        self
+    }
+
+    /// Sets the largest value a number parameter accepts, keeping the
+    /// smallest as it is.
+    pub fn max_value(mut self, max: f64) -> Self {
+        self.max_value = Some(max);
+        self
+    }
+
+    /// Sets the shortest text a string parameter accepts, keeping the
+    /// longest as it is.
+    pub fn min_length(mut self, min: u16) -> Self {
+        self.min_length = Some(min);
+        self
+    }
+
+    /// Sets the longest text a string parameter accepts, keeping the
+    /// shortest as it is.
+    pub fn max_length(mut self, max: u16) -> Self {
+        self.max_length = Some(max);
+        self
+    }
+
     /// The shortest and longest text a string parameter accepts (0–6000).
     pub fn length_range(mut self, min: Option<u16>, max: Option<u16>) -> Self {
         self.min_length = min;

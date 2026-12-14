@@ -993,3 +993,22 @@ async fn a_target_outside_its_menu_is_an_internal_error() {
     assert!(reply.ephemeral(), "the default error answer is ephemeral");
     assert_ne!(reply.content(), Some(""));
 }
+
+/// Buys items
+#[rda::command]
+async fn buy(
+    _interaction: Interaction,
+    #[option(desc = "How many", min = 1)] amount: u8,
+    #[option(desc = "A comment", min_length = 3)] comment: String,
+) -> rda::Result {
+    let _ = (amount, comment);
+    Ok(())
+}
+
+#[test]
+fn one_bound_keeps_the_other() {
+    let json = buy.spec().normalized().to_json();
+    assert!(json.contains(r#""max_value":255,"min_value":1"#), "{json}");
+    assert!(json.contains(r#""min_length":3"#), "{json}");
+    assert!(!json.contains(r#""max_length""#), "{json}");
+}
