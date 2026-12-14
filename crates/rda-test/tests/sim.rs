@@ -200,6 +200,140 @@ async fn the_scenario_can_draw_from_the_seed() {
     assert_ne!(draw(11), draw(12));
 }
 
+#[tokio::test(start_paused = true)]
+async fn the_client_keeps_the_oracles_under_chaos() {
+    for seed in 0..20 {
+        let trace = Sim::new(seed)
+            .with_faults(
+                Faults::chaos()
+                    .rate_limits(250)
+                    .retry_after(Duration::from_millis(50), Duration::from_millis(900)),
+            )
+            .run(fetch_channels)
+            .await;
+        assert!(
+            trace
+                .of_kind(TraceKind::Request)
+                .any(|entry| entry.text().contains("429 injected")),
+            "seed {seed} injected no rate limit"
+        );
+        if let Err(failures) = trace.check_all() {
+            panic!("{failures}\n{trace}");
+        }
+    }
+}
+
+/// A trace written by hand, one `<millis>ms <kind> <text>` line each.
+fn trace(lines: &[&str]) -> Trace {
+    Trace::parse(&format!("seed 5\n{}\n", lines.join("\n"))).unwrap()
+}
+
+const CALLBACK: &str = "POST /api/v10/interactions/77/secret/callback";
+
+#[test]
+fn an_interaction_answered_twice_or_never_is_reported() {
+    let twice = trace(&[
+        &format!("0ms http {CALLBACK} -> 429 injected, retry after 5ms after 0ms"),
+        &format!("10ms http {CALLBACK}?with_response=true -> 204 after 0ms"),
+        &format!("20ms http {CALLBACK} -> 204 after 0ms"),
+    ]);
+    let failure = twice.check_interactions_answered_once().unwrap_err();
+    assert_eq!(failure.oracle(), "interactions answered once");
+    assert!(failure.message().contains("interaction 77"), "{failure}");
+    assert_eq!(failure.entry().unwrap().at(), Duration::from_millis(20));
+    assert!(
+        twice
+            .check_all()
+            .unwrap_err()
+            .to_string()
+            .contains("Sim::new(5)")
+    );
+
+    let once = trace(&[
+        "0ms gateway dispatch INTERACTION_CREATE seq 1 interaction 77",
+        &format!("3ms http {CALLBACK} -> 500 injected after 0ms"),
+        &format!("9ms http {CALLBACK} -> 204 after 0ms"),
+    ]);
+    assert_eq!(once.check_interactions_answered_once(), Ok(()));
+
+    let never = trace(&["0ms gateway dispatch INTERACTION_CREATE seq 1 interaction 78"]);
+    let failure = never.check_interactions_answered_once().unwrap_err();
+    assert!(
+        failure.message().contains("78 was never answered"),
+        "{failure}"
+    );
+}
+
+#[test]
+fn a_request_after_shutdown_is_reported() {
+    let late = trace(&[
+        "0ms http GET /api/v10/gateway -> 200 after 0ms",
+        "5ms shutdown complete",
+        "6ms http GET /api/v10/users/@me -> 200 after 0ms",
+    ]);
+    let failure = late.check_no_requests_after_shutdown().unwrap_err();
+    assert!(failure.entry().unwrap().text().contains("/users/@me"));
+    assert_eq!(trace(&["5ms shutdown complete"]).check_all(), Ok(()));
+}
+
+#[test]
+fn a_request_inside_retry_after_is_reported() {
+    let route = "GET /api/v10/channels/10";
+    let early = trace(&[
+        &format!("0ms http {route} -> 429 injected, retry after 500ms after 20ms"),
+        // Another route is not limited.
+        "100ms http GET /api/v10/channels/11 -> 200 after 0ms",
+        &format!("400ms http {route} -> 200 after 0ms"),
+    ]);
+    let failure = early.check_rate_limits_respected().unwrap_err();
+    assert!(failure.message().contains("120ms before"), "{failure}");
+
+    let patient = trace(&[
+        &format!("0ms http {route} -> 429 injected, retry after 500ms after 20ms"),
+        // Sent before the 429 arrived: the client could not know yet.
+        &format!("10ms http {route} -> 200 after 0ms"),
+        &format!("520ms http {route} -> 200 after 0ms"),
+    ]);
+    assert_eq!(patient.check_rate_limits_respected(), Ok(()));
+}
+
+#[test]
+fn events_out_of_order_or_lost_are_reported() {
+    let sim = Sim::new(5);
+    sim.handled(1, "channel:10");
+    sim.handled(3, "channel:10");
+    sim.handled(2, "channel:11");
+    sim.handled(3, "channel:10");
+    assert_eq!(sim.trace().check_per_key_ordering(), Ok(()));
+    sim.handled(2, "channel:10");
+    let failure = sim.check_all().unwrap_err();
+    assert_eq!(failure.failures().len(), 1);
+    assert!(
+        failure.failures()[0]
+            .message()
+            .contains("seq 2 of key channel:10"),
+        "{failure}"
+    );
+
+    let lost = trace(&[
+        "0ms gateway dispatch MESSAGE_CREATE seq 1",
+        "0ms gateway dispatch TYPING_START seq 2",
+        "1ms gateway dispatch MESSAGE_CREATE seq 3",
+        "2ms handled seq 1 key channel:10",
+        "2ms handled seq 2 filtered",
+    ]);
+    let failure = lost.check_no_lost_events().unwrap_err();
+    assert!(failure.message().contains("seq 3"), "{failure}");
+    // A new session numbers its dispatches from 1 again.
+    let resumed = trace(&[
+        "0ms gateway dispatch MESSAGE_CREATE seq 1",
+        "1ms handled seq 1 key channel:10",
+        "2ms gateway dispatch MESSAGE_CREATE seq 1",
+        "3ms handled seq 1 key channel:10",
+    ]);
+    assert_eq!(resumed.check_no_lost_events(), Ok(()));
+}
+
 #[cfg(feature = "gateway")]
 mod gateway {
     use std::future::poll_fn;
@@ -261,6 +395,35 @@ mod gateway {
                 "dispatch MESSAGE_CREATE seq 1",
                 "drop instead of MESSAGE_CREATE (close 4000)"
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_dispatched_interaction_must_be_answered() {
+        let gateway = FakeGateway::start().await.unwrap();
+        let sim = Sim::new(9);
+        let uri = http::Uri::try_from(gateway.url()).unwrap();
+        let builder = ClientBuilder::from_uri(uri);
+        let (client, server) = tokio::join!(builder.connect(), gateway.accept());
+        let (mut client, _) = client.unwrap();
+        let mut connection = server.unwrap();
+        sim.dispatch(
+            &mut connection,
+            "INTERACTION_CREATE",
+            r#"{"id":"501","type":2}"#,
+        )
+        .await
+        .unwrap();
+        assert!(
+            next(&mut client)
+                .await
+                .unwrap()
+                .contains("INTERACTION_CREATE")
+        );
+        let failure = sim.trace().check_interactions_answered_once().unwrap_err();
+        assert!(
+            failure.message().contains("501 was never answered"),
+            "{failure}"
         );
     }
 }

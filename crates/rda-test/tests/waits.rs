@@ -9,13 +9,17 @@ use std::time::Duration;
 
 use rda::client::Client;
 use rda::interaction::ctx::{Ctx, State};
-use rda_base::time::{millis, mins, secs};
+use rda_base::time::{Clock as _, millis, mins, secs};
 use rda_gateway::waiter::EndReason;
 use rda_model::id::GuildId;
 use rda_model::secret::Token;
 use support::{LIMIT, click, connected, slash};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
+
+/// The client's shutdown allowance: how long it waits for handlers before
+/// cancelling them.
+const SHUTDOWN_ALLOWANCE: Duration = Duration::from_secs(10);
 
 /// Where handlers report what they saw.
 struct Report(mpsc::UnboundedSender<String>);
@@ -174,10 +178,41 @@ async fn waiting_handlers_stop_waiting_when_the_client_shuts_down() {
     let mut bot = connected(&client).await;
     bot.interaction(&slash(50, 7, "patient")).await;
     assert_eq!(next(&mut received).await, "waiting");
-    // Well under the shutdown allowance: the wait does not hold it up.
-    bot.stop_within(Duration::from_secs(5)).await;
+    let clock = rda_rt::tokio::RealClock::new();
+    let stopping = clock.mono();
+    bot.stop_within(LIMIT).await;
+    // The wait ended because of the shutdown: a handler still waiting when
+    // the shutdown allowance runs out is cancelled and reports nothing.
     assert_eq!(
         next(&mut received).await,
         format!("false {:?}", Some(EndReason::Shutdown))
     );
+    // Nor did it hold the shutdown up until that allowance: a healthy run
+    // stops in milliseconds, so only the allowance itself is a fair bound
+    // on a busy machine.
+    let took = clock.mono().saturating_duration_since(stopping);
+    assert!(
+        took < SHUTDOWN_ALLOWANCE,
+        "the client took {took:?} to stop"
+    );
+}
+
+#[tokio::test]
+async fn a_connection_the_shard_gave_up_on_is_skipped() {
+    use rda_test::gateway::FakeGateway;
+    use tokio::io::AsyncWriteExt;
+
+    let gateway = FakeGateway::start().await.unwrap();
+    let address = gateway.url().trim_start_matches("ws://").to_owned();
+    // An attempt abandoned mid-handshake, as when a stalled shard's
+    // connect timeout runs out, queues ahead of the retry.
+    let mut abandoned = tokio::net::TcpStream::connect(&address).await.unwrap();
+    abandoned.write_all(b"GET / HTTP/1.1\r\n").await.unwrap();
+    drop(abandoned);
+    let uri = http::Uri::try_from(gateway.url()).unwrap();
+    let builder = tokio_websockets::ClientBuilder::from_uri(uri);
+    let (client, connection) =
+        tokio::join!(builder.connect(), timeout(LIMIT, support::accept(&gateway)));
+    client.unwrap();
+    connection.expect("the retry is accepted");
 }

@@ -35,10 +35,9 @@ async fn a_running_client_reconnects_a_shard_on_request() {
             .unwrap(),
         Some(4000)
     );
-    let mut connection = timeout(LIMIT, running.gateway.accept())
+    let mut connection = timeout(LIMIT, support::accept(&running.gateway))
         .await
-        .unwrap()
-        .unwrap();
+        .expect("the shard reconnects");
     connection.hello(45_000).await.unwrap();
     let resume = timeout(LIMIT, connection.expect_op(6))
         .await

@@ -15,6 +15,13 @@ pub enum TraceKind {
     Gateway,
     /// A line the test added with [`Sim::note`](super::Sim::note).
     Note,
+    /// A dispatch that reached a handler, or was filtered on purpose,
+    /// recorded with [`Sim::handled`](super::Sim::handled) or
+    /// [`Sim::filtered`](super::Sim::filtered).
+    Handled,
+    /// The bot finished shutting down, recorded with
+    /// [`Sim::shutdown_complete`](super::Sim::shutdown_complete).
+    Shutdown,
 }
 
 impl TraceKind {
@@ -24,6 +31,8 @@ impl TraceKind {
             Self::Request => "http",
             Self::Gateway => "gateway",
             Self::Note => "note",
+            Self::Handled => "handled",
+            Self::Shutdown => "shutdown",
         }
     }
 
@@ -32,6 +41,8 @@ impl TraceKind {
             "http" => Some(Self::Request),
             "gateway" => Some(Self::Gateway),
             "note" => Some(Self::Note),
+            "handled" => Some(Self::Handled),
+            "shutdown" => Some(Self::Shutdown),
             _ => None,
         }
     }

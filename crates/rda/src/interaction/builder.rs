@@ -35,9 +35,12 @@ use rda_model::command::{CommandOption, CommandSpec};
 use rda_model::permissions::Permissions;
 
 use super::Interaction;
-use super::autocomplete::{AutocompleteCtx, IntoSuggestions, Suggestion, suggest};
+use super::autocomplete::{
+    AutocompleteCtx, IntoSuggestions, Suggestion, suggest, withhold_suggestions,
+};
 use super::command::{
-    Command, Defer, RequiredPermissions, ResponseSettings, subcommand_at, unknown_subcommand,
+    Command, Defer, Options, RequiredPermissions, ResponseSettings, subcommand_at,
+    unknown_subcommand,
 };
 use super::component::Component;
 use super::concurrency::{Concurrency, ConcurrencyPermit};
@@ -57,7 +60,7 @@ pub struct CommandBuilder {
     settings: ResponseSettings,
     permissions: RequiredPermissions,
     guards: Guards,
-    completers: Vec<(String, Completer)>,
+    completers: Vec<Completion>,
     scope: Scope,
 }
 
@@ -74,6 +77,14 @@ impl fmt::Debug for CommandBuilder {
 type CheckFn = Arc<dyn Fn(Ctx) -> BoxFuture<'static, Result> + Send + Sync>;
 type Completer =
     Arc<dyn Fn(AutocompleteCtx, String) -> BoxFuture<'static, Vec<Suggestion>> + Send + Sync>;
+
+/// An option's completer, and whether the built-in checks run first.
+#[derive(Clone)]
+struct Completion {
+    option: String,
+    completer: Completer,
+    checked: bool,
+}
 
 /// What runs before a built handler, in the built-in order: checks, then
 /// the cooldown, then the concurrency limit.
@@ -95,6 +106,15 @@ impl fmt::Debug for Guards {
 }
 
 impl Guards {
+    /// Runs only the checks, for an autocomplete request: cooldowns and
+    /// concurrency limits do not apply to suggestions.
+    async fn run_checks(&self, ctx: &Ctx) -> Result {
+        for check in &self.checks {
+            check(ctx.clone()).await?;
+        }
+        Ok(())
+    }
+
     /// Runs the guards on `ctx`; the permit, if any, must be kept while
     /// the handler runs.
     async fn run(&self, ctx: &Ctx) -> Result<Option<ConcurrencyPermit>> {
@@ -237,7 +257,34 @@ impl CommandBuilder {
     /// `completer` gets an [`AutocompleteCtx`] and the typed text and
     /// returns [`IntoSuggestions`]. The option itself must be added with
     /// [`CommandOption::autocomplete`] set.
-    pub fn autocomplete<F, Fut>(mut self, option: impl Into<String>, completer: F) -> Self
+    ///
+    /// The command's permissions and checks (and its groups') run first,
+    /// as on a use; a request that fails them gets no suggestions. See
+    /// [`autocomplete_unchecked`](Self::autocomplete_unchecked) to skip
+    /// them.
+    pub fn autocomplete<F, Fut>(self, option: impl Into<String>, completer: F) -> Self
+    where
+        F: Fn(AutocompleteCtx, String) -> Fut + Send + Sync + 'static,
+        Fut: Future + Send + 'static,
+        Fut::Output: IntoSuggestions,
+    {
+        self.completion(option.into(), completer, true)
+    }
+
+    /// [`autocomplete`](Self::autocomplete) without the built-in checks
+    /// (the `checks = false` key of `#[option]`): everyone who can see the
+    /// command gets the suggestions. For suggestions that reveal nothing
+    /// and should stay as fast as possible.
+    pub fn autocomplete_unchecked<F, Fut>(self, option: impl Into<String>, completer: F) -> Self
+    where
+        F: Fn(AutocompleteCtx, String) -> Fut + Send + Sync + 'static,
+        Fut: Future + Send + 'static,
+        Fut::Output: IntoSuggestions,
+    {
+        self.completion(option.into(), completer, false)
+    }
+
+    fn completion<F, Fut>(mut self, option: String, completer: F, checked: bool) -> Self
     where
         F: Fn(AutocompleteCtx, String) -> Fut + Send + Sync + 'static,
         Fut: Future + Send + 'static,
@@ -247,7 +294,11 @@ impl CommandBuilder {
             let suggestions = completer(ctx, typed);
             Box::pin(async move { suggestions.await.into_suggestions() })
         });
-        self.completers.push((option.into(), completer));
+        self.completers.push(Completion {
+            option,
+            completer,
+            checked,
+        });
         self
     }
 
@@ -296,7 +347,7 @@ pub struct BuiltCommand {
     settings: ResponseSettings,
     permissions: RequiredPermissions,
     guards: Guards,
-    completers: Arc<Vec<(String, Completer)>>,
+    completers: Arc<Vec<Completion>>,
     handler: Arc<dyn Run>,
     scope: Scope,
 }
@@ -327,13 +378,20 @@ impl Command for BuiltCommand {
 
     fn autocomplete(&self, interaction: Interaction) -> BoxFuture<'static, Result> {
         let completers = Arc::clone(&self.completers);
+        let checked = self.autocomplete_checks_at(&interaction, 0);
+        let guards = self.guards.clone();
         Box::pin(async move {
-            let ctx = AutocompleteCtx::new(interaction)?;
+            let ctx = Ctx::new(interaction)?;
+            if checked && let Err(error) = guards.run_checks(&ctx).await {
+                withhold_suggestions(ctx.interaction(), error).await?;
+                return Ok(());
+            }
+            let ctx = AutocompleteCtx::new(ctx.into_interaction())?;
             let focused = ctx.focused();
             let completer = completers
                 .iter()
-                .find(|(name, _)| *name == focused.name)
-                .map(|(_, completer)| Arc::clone(completer));
+                .find(|completion| completion.option == focused.name)
+                .map(|completion| Arc::clone(&completion.completer));
             let suggestions = match completer {
                 Some(completer) => completer(ctx.clone(), focused.raw).await,
                 None => Vec::new(),
@@ -341,6 +399,16 @@ impl Command for BuiltCommand {
             suggest(&ctx.interaction().responder, suggestions).await?;
             Ok(())
         })
+    }
+
+    fn autocomplete_checks_at(&self, interaction: &Interaction, _depth: usize) -> bool {
+        let Some(focused) = Options::of(interaction).focused() else {
+            return true;
+        };
+        self.completers
+            .iter()
+            .find(|completion| completion.option == focused.name)
+            .is_none_or(|completion| completion.checked)
     }
 
     fn settings(&self) -> ResponseSettings {
@@ -707,10 +775,29 @@ impl Command for BuiltGroup {
         interaction: Interaction,
         depth: usize,
     ) -> BoxFuture<'static, Result> {
-        match self.child(&interaction, depth) {
-            Ok(child) => child.autocomplete_at(interaction, depth + 1),
-            Err(error) => Box::pin(async move { Err(error) }),
-        }
+        let child = self.child(&interaction, depth);
+        let checked = self.autocomplete_checks_at(&interaction, depth);
+        let guards = self.guards.clone();
+        Box::pin(async move {
+            let child = child?;
+            if !checked || guards.checks.is_empty() {
+                return child.autocomplete_at(interaction, depth + 1).await;
+            }
+            let ctx = Ctx::new(interaction)?;
+            if let Err(error) = guards.run_checks(&ctx).await {
+                withhold_suggestions(ctx.interaction(), error).await?;
+                return Ok(());
+            }
+            child
+                .autocomplete_at(ctx.into_interaction(), depth + 1)
+                .await
+        })
+    }
+
+    fn autocomplete_checks_at(&self, interaction: &Interaction, depth: usize) -> bool {
+        self.child(interaction, depth).map_or(true, |child| {
+            child.autocomplete_checks_at(interaction, depth + 1)
+        })
     }
 
     fn settings(&self) -> ResponseSettings {

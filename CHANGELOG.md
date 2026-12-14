@@ -40,6 +40,19 @@ All crates in the workspace share one version and one changelog.
   adds the non-privileged ones by itself and logs a warning for each
   privileged one (`GUILD_MEMBERS`, `GUILD_PRESENCES`) it does not ask
   for.
+- `rda_test::sim` oracles: `Trace::check_all` and `Sim::check_all` check
+  that every interaction is answered exactly once, that no request is
+  sent after `Sim::shutdown_complete`, that injected `429`s are waited
+  out per route, and (with handlers reporting through `Sim::handled` and
+  `Sim::filtered`) that no dispatch is lost and events of one key arrive
+  in order. Each check is also available alone and returns an
+  `OracleFailure` naming the trace entry; `OracleFailures` names the seed.
+  `Sim::dispatch` records the ID of a dispatched interaction.
+- `#[option(autocomplete = f, checks = false)]` and
+  `CommandBuilder::autocomplete_unchecked`: let one option's completer
+  skip the built-in checks (see the change below).
+  `Command::autocomplete_checks_at` reports the choice for hand-written
+  commands, `Args::autocomplete_unchecked` for option groups.
 - `rda_cache`: a message cache, off by default. Turn it on with
   `CachePolicy::messages(Lru(n))` for the newest `n` messages per channel,
   or a `MessagePolicy` with a byte budget for all channels together
@@ -1756,6 +1769,13 @@ All crates in the workspace share one version and one changelog.
 - **Breaking:** `PresenceUpdate` is an update event like `GuildUpdate`: it has `old`
   (the cached presence, with presence caching on) and `new` instead of
   `payload()` and `into_payload()`; fields still read through `Deref`.
+- Autocomplete requests of a registered command now run its cheap
+  built-in checks before the completer: required user and bot
+  permissions, `owners_only`, `requires_sku` and the `check` functions of
+  the command and its groups. A user who may not run the command gets an
+  empty list (never an error message), so an owner-only command's
+  suggestions no longer leak. Cooldowns and concurrency limits still do
+  not apply to autocomplete.
 - **Breaking:** `Redirect::verify` refuses a redirect without an `iss`
   parameter with the new `RedirectError::MissingIssuer`: Discord sends
   `iss=https://discord.com` with every authorization response.

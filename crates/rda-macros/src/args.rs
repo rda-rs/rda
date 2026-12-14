@@ -117,6 +117,18 @@ fn generate(input: &DeriveInput, errors: &mut Errors) -> TokenStream {
         .filter(|option| option.autocomplete.is_some())
         .map(|option| &option.name)
         .collect();
+    let unchecked: Vec<_> = options
+        .iter()
+        .filter(|option| option.unchecked())
+        .map(|option| &option.name)
+        .collect();
+    let unchecked = (!unchecked.is_empty()).then(|| {
+        quote! {
+            fn autocomplete_unchecked(option: &str) -> bool {
+                [#(#unchecked),*].contains(&option)
+            }
+        }
+    });
     let complete = (!arms.is_empty()).then(|| {
         quote! {
             fn complete<'a>(
@@ -154,6 +166,8 @@ fn generate(input: &DeriveInput, errors: &mut Errors) -> TokenStream {
             }
 
             #complete
+
+            #unchecked
         }
     }
 }

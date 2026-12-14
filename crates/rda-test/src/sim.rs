@@ -15,6 +15,14 @@
 //!   the connection instead, decided by the seed,
 //! - a [`Trace`] of every request, fault and gateway step in order.
 //!
+//! After a run, [`Sim::check_all`] (or [`Trace::check_all`]) checks the
+//! oracles, properties every run must keep whatever the faults: each
+//! interaction answered exactly once, no request after shutdown, injected
+//! rate limits respected, per-key event order and no lost events. The last
+//! two need the scenario's handlers to report events with
+//! [`Sim::handled`] (and [`Sim::filtered`]); see the [`Trace`] checks for
+//! each one's exact rule.
+//!
 //! [`Sim::run`] runs a scenario and returns its trace; if the scenario
 //! panics, the panic message and standard error carry the seed, so the
 //! failure reproduces with `Sim::new(seed)`. [`Sim::replay`] runs a
@@ -67,6 +75,7 @@
 //! # }
 //! ```
 
+mod oracle;
 mod rng;
 mod trace;
 
@@ -86,6 +95,7 @@ use rda_rt::test::TestClock;
 
 use crate::mock::{MockDiscord, MockResponse};
 
+pub use oracle::{OracleFailure, OracleFailures};
 pub use rng::SimRng;
 pub use trace::{ParseTraceError, Trace, TraceDifference, TraceEntry, TraceKind};
 
@@ -330,6 +340,40 @@ impl Sim {
         self.state().trace.clone()
     }
 
+    /// Records that the dispatch with sequence number `seq` reached a
+    /// handler, for the event key `key` (a channel ID, a guild and user
+    /// pair, or whatever orders the events in the bot under test). Call
+    /// it at the start of each handler; [`check_all`](Self::check_all)
+    /// then checks that no dispatch was lost and that each key's events
+    /// arrived in order.
+    ///
+    /// `key` must not contain spaces.
+    pub fn handled(&self, seq: u64, key: impl fmt::Display) {
+        self.record(TraceKind::Handled, format!("seq {seq} key {key}"));
+    }
+
+    /// Records that the dispatch with sequence number `seq` was dropped on
+    /// purpose (filtered out by the bot), so the lost-events oracle does
+    /// not count it as lost.
+    pub fn filtered(&self, seq: u64) {
+        self.record(TraceKind::Handled, format!("seq {seq} filtered"));
+    }
+
+    /// Records that the bot finished shutting down: from here on no REST
+    /// request may be sent.
+    pub fn shutdown_complete(&self) {
+        self.record(TraceKind::Shutdown, "complete".to_owned());
+    }
+
+    /// Checks the oracles on the trace so far; see [`Trace::check_all`].
+    ///
+    /// # Errors
+    ///
+    /// Every broken oracle, with the seed to reproduce the run.
+    pub fn check_all(&self) -> Result<(), OracleFailures> {
+        self.trace().check_all()
+    }
+
     /// Sends the dispatch `event` with JSON `data` on `connection`, or, with
     /// the [`gateway_drops`](Faults::gateway_drops) probability, closes the
     /// connection with code `4000` instead, as if it dropped. Both are
@@ -365,7 +409,16 @@ impl Sim {
             return Ok(None);
         }
         let seq = connection.dispatch(event, data).await?;
-        self.record(TraceKind::Gateway, format!("dispatch {event} seq {seq}"));
+        // An interaction's ID lets the oracle check that it was answered.
+        let interaction = (event == "INTERACTION_CREATE")
+            .then(|| serde_json::from_str::<serde_json::Value>(data).ok())
+            .flatten()
+            .and_then(|data| data.get("id")?.as_str().map(str::to_owned));
+        let text = match interaction {
+            Some(id) => format!("dispatch {event} seq {seq} interaction {id}"),
+            None => format!("dispatch {event} seq {seq}"),
+        };
+        self.record(TraceKind::Gateway, text);
         Ok(Some(seq))
     }
 

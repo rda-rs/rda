@@ -69,10 +69,9 @@ async fn presences_go_out_with_identify_and_on_request() {
         .await
         .unwrap()
         .unwrap();
-    let mut connection = timeout(LIMIT, running.gateway.accept())
+    let mut connection = timeout(LIMIT, support::accept(&running.gateway))
         .await
-        .unwrap()
-        .unwrap();
+        .expect("the shard reconnects");
     connection.hello(45_000).await.unwrap();
     let identify = timeout(LIMIT, connection.expect_op(2))
         .await

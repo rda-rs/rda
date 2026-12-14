@@ -224,6 +224,31 @@ pub async fn suggest(
     responder.autocomplete(body(suggestions)).await
 }
 
+/// Answers an autocomplete request that failed a built-in check (see
+/// [`Command::autocomplete_checks_at`](super::command::Command::autocomplete_checks_at))
+/// with no suggestions. The user sees an empty list, never the error:
+/// only choices can answer autocomplete, and an error would tell a user
+/// who may not run the command why. A user error (missing permissions,
+/// not an owner, a failed check) is logged at debug level, anything else
+/// (a check that broke) as a warning.
+///
+/// # Errors
+///
+/// As for [`Responder::autocomplete`].
+#[doc(hidden)]
+pub async fn withhold_suggestions(
+    interaction: &Interaction,
+    error: crate::Error,
+) -> Result<(), ResponseError> {
+    let command = interaction.core.name.as_deref().unwrap_or("?");
+    if error.is_user() {
+        tracing::debug!(command, %error, "autocomplete refused by a check");
+    } else {
+        tracing::warn!(command, %error, "an autocomplete check failed");
+    }
+    suggest(&interaction.responder, Vec::<Suggestion>::new()).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

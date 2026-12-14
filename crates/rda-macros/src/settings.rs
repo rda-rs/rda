@@ -210,6 +210,28 @@ impl TopLevel {
         !self.checks.is_empty() || self.cooldown.is_some() || self.concurrency.is_some()
     }
 
+    /// For an autocomplete request: statements answering with no
+    /// suggestions and returning when one of the `check` functions on
+    /// `__ctx` fails, or `None` without checks. Cooldowns and concurrency
+    /// limits do not apply to autocomplete.
+    pub(crate) fn autocomplete_checks(&self, private: &TokenStream) -> Option<TokenStream> {
+        if self.checks.is_empty() {
+            return None;
+        }
+        let checks = self.checks.iter().map(Check::tokens);
+        Some(quote! {
+            let __checks: #private::Result = async {
+                #( #checks?; )*
+                ::core::result::Result::Ok(())
+            }
+            .await;
+            if let ::core::result::Result::Err(error) = __checks {
+                #private::withhold_suggestions(__ctx.interaction(), error).await?;
+                return ::core::result::Result::Ok(());
+            }
+        })
+    }
+
     /// Statements running the checks on `__ctx`, stopping at the first
     /// failure, then recording a use against the cooldown (after the
     /// checks, so a rejected use costs nothing). Used inside an `impl` of

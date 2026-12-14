@@ -617,6 +617,30 @@ async fn fruit(
 - Discord does not force the user to pick a suggestion. Validate the final
   value in the command.
 
+### Who gets suggestions
+
+The command's cheap checks run on autocomplete too, before the completer:
+its required permissions (`user_permissions`, `bot_permissions`),
+`owners_only`, `requires_sku` and its `check` functions, and those of its
+groups. A user who may not run the command gets an empty list, so the
+suggestions of an owner-only command do not leak. The user never sees an
+error message while typing; the reason is logged at debug level (a check
+that fails with an internal error, at warning level). Cooldowns and
+concurrency limits do not apply to autocomplete, so typing does not use up
+a cooldown.
+
+Since checks run while the user types, keep them fast and do not answer
+from them. To skip them for one option, for suggestions that reveal
+nothing, add `checks = false`:
+
+```rust
+#[option(desc = "Region", autocomplete = complete_region, checks = false)]
+region: String,
+```
+
+The same key works on `#[derive(Args)]` fields. With the builders, use
+`CommandBuilder::autocomplete_unchecked` instead of `autocomplete`.
+
 See the [`autocomplete`](../../examples/examples/autocomplete.rs) example.
 
 ## Checks and cooldowns
@@ -897,6 +921,35 @@ Runs repeat only on a current-thread runtime with paused time (the
 default of `#[tokio::test(start_paused = true)]`) and when the scenario
 takes its other random inputs from the simulation (`sim.random()`,
 `sim.chance(..)`).
+
+#### Oracles
+
+After a run, `trace.check_all()` (or `sim.check_all()`) checks the
+properties that must hold whatever the faults, and names the seed of a
+failing run:
+
+| Oracle | Rule |
+|---|---|
+| `check_interactions_answered_once` | No interaction gets two successful initial responses, and every `INTERACTION_CREATE` sent with `Sim::dispatch` gets one. Failed attempts that were retried do not count. |
+| `check_no_requests_after_shutdown` | No REST request after `sim.shutdown_complete()`. |
+| `check_rate_limits_respected` | After an injected `429` arrives, nothing is sent to the same route until its `retry_after` has passed. |
+| `check_per_key_ordering` | Events reported with `sim.handled(seq, key)` arrive in order per key (repeats allowed: delivery is at least once). |
+| `check_no_lost_events` | Every dispatch sent with `Sim::dispatch` is later reported with `sim.handled` or `sim.filtered`. |
+
+```rust
+let trace = Sim::new(seed)
+    .with_faults(Faults::chaos())
+    .run(scenario)
+    .await;
+if let Err(failures) = trace.check_all() {
+    panic!("{failures}");
+}
+```
+
+The event oracles need the handlers to report what they got: call
+`sim.handled(seq, key)` at the start of each handler (with the channel or
+guild the event belongs to as the key) and `sim.filtered(seq)` for events
+the bot drops on purpose. A trace without such reports passes them.
 
 ## Commands without macros
 

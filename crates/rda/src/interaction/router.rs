@@ -469,6 +469,12 @@ impl Router {
     /// after the middleware and before the command's own checks,
     /// cooldown and concurrency limit, so a refused use costs nothing.
     ///
+    /// Its autocomplete requests go through the same permissions (and the
+    /// command's `check` functions) first, unless the focused option
+    /// opted out (see [`Command::autocomplete_checks_at`]); a refused
+    /// request gets no suggestions. Cooldowns and concurrency limits do
+    /// not apply to autocomplete.
+    ///
     /// The command's [scopes](Command::scopes_at) (its own error handler
     /// and middleware, and its groups') apply to its uses; its error
     /// handlers also get the errors of its autocomplete requests.
@@ -495,8 +501,22 @@ impl Router {
         let for_scopes = Arc::clone(&command);
         let scopes: ScopesFn =
             Arc::new(move |interaction: &Interaction| for_scopes.scopes_at(interaction, 0));
-        let mut autocomplete =
-            self.route(move |interaction: Interaction| for_autocomplete.autocomplete(interaction));
+        // The permission built-ins run on autocomplete too (innermost,
+        // like on a use), unless the focused option opted out; a refusal
+        // is an empty list.
+        let mut autocomplete = self.route(move |interaction: Interaction| {
+            if for_autocomplete.autocomplete_checks_at(&interaction, 0)
+                && let Err(error) = for_autocomplete
+                    .permissions_at(&interaction, 0)
+                    .check(&interaction)
+            {
+                return Box::pin(async move {
+                    super::autocomplete::withhold_suggestions(&interaction, error).await?;
+                    Ok(())
+                }) as BoxFuture<'static, Result>;
+            }
+            for_autocomplete.autocomplete(interaction)
+        });
         autocomplete.scopes = Some(Arc::clone(&scopes));
         self.autocomplete
             .insert(name.clone(), Arc::new(autocomplete));
