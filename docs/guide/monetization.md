@@ -107,7 +107,11 @@ Outside an interaction, list entitlements from Discord. The pager walks
 them oldest first and fetches pages as you read:
 
 ```rust
-let app = ctx.interaction().core.application_id;
+let app = ctx
+    .interaction()
+    .ok_or_else(Error::needs_interaction)?
+    .core
+    .application_id;
 let mut owned = app.entitlements(&ctx).user(user).exclude_ended(true);
 while let Some(entitlement) = owned.next().await {
     let entitlement = entitlement?;

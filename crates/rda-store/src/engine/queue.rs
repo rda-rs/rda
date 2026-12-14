@@ -17,7 +17,7 @@ use super::{Reader, Table, Txn, Writer, deadline, name_prefix, next_id, ordered,
 use crate::StoreError;
 use crate::queue::{
     AttemptError, ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, JobPriority, JobState,
-    MAX_ERROR_LEN, MAX_ERRORS, NewJob, Retry,
+    MAX_ERROR_LEN, MAX_ERRORS, NewJob, QueueStats, Retry,
 };
 
 struct Record {
@@ -518,39 +518,102 @@ pub(crate) fn remove(txn: &mut dyn Txn, queue: &str, id: JobId) -> Result<bool, 
     Ok(true)
 }
 
+/// Visits the entries of `table` for `queue` with an ID after `after`, in
+/// ID order, until `visit` accepted `limit` of them or there are no more.
+/// `visit` returns whether it accepted an entry; a rejected (unreadable)
+/// one does not count.
+fn scan_after(
+    txn: &mut dyn Txn,
+    table: Table,
+    queue: &str,
+    after: Option<JobId>,
+    limit: usize,
+    mut visit: impl FnMut(&[u8], &[u8]) -> bool,
+) -> Result<(), StoreError> {
+    let prefix = name_prefix(queue);
+    let end = prefix_end(&prefix);
+    let mut from = match after.map(|id| id.0.checked_add(1)) {
+        None => prefix,
+        Some(Some(next)) => job_key(queue, JobId(next)),
+        Some(None) => return Ok(()),
+    };
+    let mut accepted = 0;
+    while accepted < limit {
+        let want = limit - accepted;
+        let entries = txn.scan(table, &from, end.as_deref(), want)?;
+        let Some((last, _)) = entries.last() else {
+            break;
+        };
+        let full = entries.len() == want;
+        from = last.clone();
+        from.push(0);
+        for (key, raw) in &entries {
+            if visit(key, raw) {
+                accepted += 1;
+            }
+        }
+        if !full {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn state(record: &Record) -> JobState {
+    if record.claim == 0 {
+        JobState::Waiting {
+            run_at: record.run_at,
+        }
+    } else {
+        JobState::Claimed {
+            worker: record.worker.clone(),
+            locked_until: record.locked_until,
+        }
+    }
+}
+
 pub(crate) fn list(
     txn: &mut dyn Txn,
     queue: &str,
+    after: Option<JobId>,
     limit: usize,
 ) -> Result<Vec<JobInfo>, StoreError> {
-    let start = name_prefix(queue);
-    let end = prefix_end(&start);
     let mut jobs = Vec::new();
-    for (key, raw) in txn.scan(Table::Jobs, &start, end.as_deref(), limit)? {
+    scan_after(txn, Table::Jobs, queue, after, limit, |key, raw| {
         // Records that do not decode are skipped, so one damaged job does
         // not hide the others.
-        let (Ok(record), Ok(id)) = (decode(&raw), trailing_u64(&key)) else {
-            continue;
-        };
-        let state = if record.claim == 0 {
-            JobState::Waiting {
-                run_at: record.run_at,
-            }
-        } else {
-            JobState::Claimed {
-                worker: record.worker,
-                locked_until: record.locked_until,
-            }
+        let (Ok(record), Ok(id)) = (decode(raw), trailing_u64(key)) else {
+            return false;
         };
         jobs.push(JobInfo {
             id: JobId(id),
             attempt: record.attempt,
+            state: state(&record),
             unique_key: record.unique_key,
             priority: record.priority,
-            state,
+            payload: record.payload,
+            errors: record.errors,
         });
-    }
+        true
+    })?;
     Ok(jobs)
+}
+
+pub(crate) fn stats(txn: &mut dyn Txn, queue: &str, now: Wall) -> Result<QueueStats, StoreError> {
+    let mut stats = QueueStats::default();
+    scan_after(txn, Table::Jobs, queue, None, usize::MAX, |_, raw| {
+        if let Ok(record) = decode(raw) {
+            stats.add(&state(&record), now);
+        }
+        true
+    })?;
+    scan_after(txn, Table::Dead, queue, None, usize::MAX, |_, raw| {
+        if decode_dead(raw).is_ok() {
+            stats.dead += 1;
+        }
+        true
+    })?;
+    Ok(stats)
 }
 
 pub(crate) fn bury(
@@ -578,15 +641,13 @@ pub(crate) fn bury(
 pub(crate) fn dead(
     txn: &mut dyn Txn,
     queue: &str,
+    after: Option<JobId>,
     limit: usize,
 ) -> Result<Vec<DeadJob>, StoreError> {
-    let start = name_prefix(queue);
-    let end = prefix_end(&start);
     let mut jobs = Vec::new();
-    for (key, raw) in txn.scan(Table::Dead, &start, end.as_deref(), limit)? {
-        let (Ok((died_at, reason, record)), Ok(id)) = (decode_dead(&raw), trailing_u64(&key))
-        else {
-            continue;
+    scan_after(txn, Table::Dead, queue, after, limit, |key, raw| {
+        let (Ok((died_at, reason, record)), Ok(id)) = (decode_dead(raw), trailing_u64(key)) else {
+            return false;
         };
         jobs.push(DeadJob {
             id: JobId(id),
@@ -599,7 +660,8 @@ pub(crate) fn dead(
             errors: record.errors,
             died_at,
         });
-    }
+        true
+    })?;
     Ok(jobs)
 }
 
@@ -736,6 +798,12 @@ where
         .map(|info| info.id)
         .collect();
     assert_eq!(listed, [good], "list skips the damaged record");
+    let page = store.list_after(QUEUE, None, 1).await.unwrap();
+    assert_eq!(
+        page.iter().map(|info| info.id).collect::<Vec<_>>(),
+        [good],
+        "a skipped record does not take a place on a page"
+    );
 
     // The damaged job is first in line; `claim` still hands out one job.
     let claimed = store

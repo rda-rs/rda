@@ -211,6 +211,52 @@ pub struct JobInfo {
     pub priority: JobPriority,
     /// Whether the job is waiting or claimed.
     pub state: JobState,
+    /// The job's data.
+    pub payload: Vec<u8>,
+    /// The newest failed attempts, oldest first (see [`AttemptError`]).
+    pub errors: Vec<AttemptError>,
+}
+
+/// How many jobs of a queue are in each state, as reported by
+/// [`QueueStore::stats`] at a given time.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct QueueStats {
+    /// Jobs waiting for a run time that has not come yet.
+    pub scheduled: u64,
+    /// Jobs that may be claimed now: waiting with a run time that has
+    /// passed, or claimed with a claim that has lapsed.
+    pub due: u64,
+    /// Jobs claimed by a worker whose claim has not lapsed.
+    pub running: u64,
+    /// Jobs in the dead set; always 0 for a backend without one.
+    pub dead: u64,
+    /// When the job that has been due the longest became due, or `None`
+    /// when no job is due. The time since then is how far the workers lag
+    /// behind.
+    pub oldest_due: Option<Wall>,
+}
+
+impl QueueStats {
+    /// Counts a job in `state` at `now`.
+    pub fn add(&mut self, state: &JobState, now: Wall) {
+        let due = match state {
+            JobState::Waiting { run_at } if *run_at > now => {
+                self.scheduled += 1;
+                return;
+            }
+            JobState::Claimed { locked_until, .. } if *locked_until > now => {
+                self.running += 1;
+                return;
+            }
+            JobState::Waiting { run_at: due }
+            | JobState::Claimed {
+                locked_until: due, ..
+            } => *due,
+        };
+        self.due += 1;
+        self.oldest_due = Some(self.oldest_due.map_or(due, |oldest| oldest.min(due)));
+    }
 }
 
 /// How [`QueueStore::release`] puts a claimed job back.
@@ -439,7 +485,8 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
     /// Up to `limit` jobs of `queue`, in ID order, for management views.
     /// Jobs whose stored record cannot be read are left out (see
     /// [`claim`](Self::claim)), so the list may be shorter than `limit`
-    /// even when more jobs exist.
+    /// even when more jobs exist; page with [`list_after`](Self::list_after)
+    /// instead.
     ///
     /// # Errors
     ///
@@ -500,7 +547,8 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
     }
 
     /// Up to `limit` jobs of the dead set of `queue`, in ID order.
-    /// Records that cannot be read are left out.
+    /// Records that cannot be read are left out; page with
+    /// [`dead_after`](Self::dead_after).
     ///
     /// The default implementation returns an empty list.
     ///
@@ -574,5 +622,97 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
     ) -> BoxFuture<'a, Result<u64, StoreError>> {
         let _ = (queue, before);
         Box::pin(ready(Ok(0)))
+    }
+
+    /// Up to `limit` jobs of `queue` with an ID greater than `after` (all
+    /// jobs for `None`), in ID order: one page of a listing. Pass the ID
+    /// of the last job of a page as `after` to get the next one. Records
+    /// that cannot be read are skipped without taking a place, so a page
+    /// shorter than `limit` means there are no more jobs.
+    ///
+    /// The default implementation filters a full [`list`](Self::list);
+    /// backends with an index by ID override it.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the backend fails.
+    fn list_after<'a>(
+        &'a self,
+        queue: &'a str,
+        after: Option<JobId>,
+        limit: usize,
+    ) -> BoxFuture<'a, Result<Vec<JobInfo>, StoreError>> {
+        Box::pin(async move {
+            let mut jobs = self.list(queue, usize::MAX).await?;
+            jobs.retain(|job| after.is_none_or(|after| job.id > after));
+            jobs.truncate(limit);
+            Ok(jobs)
+        })
+    }
+
+    /// Up to `limit` jobs of the dead set of `queue` with an ID greater
+    /// than `after` (all for `None`), in ID order; pages like
+    /// [`list_after`](Self::list_after).
+    ///
+    /// The default implementation filters a full [`dead`](Self::dead).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the backend fails.
+    fn dead_after<'a>(
+        &'a self,
+        queue: &'a str,
+        after: Option<JobId>,
+        limit: usize,
+    ) -> BoxFuture<'a, Result<Vec<DeadJob>, StoreError>> {
+        Box::pin(async move {
+            let mut jobs = self.dead(queue, usize::MAX).await?;
+            jobs.retain(|job| after.is_none_or(|after| job.id > after));
+            jobs.truncate(limit);
+            Ok(jobs)
+        })
+    }
+
+    /// How many jobs of `queue` are scheduled, due, running and dead at
+    /// `now` (store time), and since when the oldest due job has waited.
+    /// Records that cannot be read are not counted.
+    ///
+    /// The default implementation pages through
+    /// [`list_after`](Self::list_after) and [`dead_after`](Self::dead_after);
+    /// backends that can count in one pass override it.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the backend fails.
+    fn stats<'a>(
+        &'a self,
+        queue: &'a str,
+        now: Wall,
+    ) -> BoxFuture<'a, Result<QueueStats, StoreError>> {
+        const PAGE: usize = 256;
+        Box::pin(async move {
+            let mut stats = QueueStats::default();
+            let mut after = None;
+            loop {
+                let jobs = self.list_after(queue, after, PAGE).await?;
+                for job in &jobs {
+                    stats.add(&job.state, now);
+                }
+                match jobs.last() {
+                    Some(last) if jobs.len() == PAGE => after = Some(last.id),
+                    _ => break,
+                }
+            }
+            let mut after = None;
+            loop {
+                let jobs = self.dead_after(queue, after, PAGE).await?;
+                stats.dead += jobs.len() as u64;
+                match jobs.last() {
+                    Some(last) if jobs.len() == PAGE => after = Some(last.id),
+                    _ => break,
+                }
+            }
+            Ok(stats)
+        })
     }
 }

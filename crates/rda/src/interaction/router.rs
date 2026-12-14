@@ -38,7 +38,7 @@ use rda_model::permissions::Permissions;
 use super::autocomplete::AutocompleteCtx;
 use super::command::{Command, ResponseSettings};
 use super::component::{Component, ComponentCtx};
-use super::ctx::{Ctx, Entry, States};
+use super::ctx::{Ctx, States, take_interaction};
 use super::modal::ModalCtx;
 use super::scope::Scope;
 use super::{Interaction, InteractionCore, InteractionHandler, Responder, ResponseState};
@@ -1041,22 +1041,42 @@ fn invoke(
         Err(error) => return Box::pin(async move { Err(error) }),
     };
     match kind {
-        InteractionType::ApplicationCommand => chains.commands.run(ctx, move |ctx: Ctx| {
-            route.handler.call(ctx.into_interaction())
-        }),
-        InteractionType::MessageComponent => chains
-            .components
-            .run(ComponentCtx::from_ctx(ctx), move |ctx: ComponentCtx| {
-                route.handler.call(ctx.into_ctx().into_interaction())
+        // A middleware hands on the context it was given (or a clone), so
+        // each still answers the interaction; a failed conversion only
+        // stops this use.
+        InteractionType::ApplicationCommand => {
+            chains
+                .commands
+                .run(ctx, move |ctx: Ctx| match take_interaction(ctx) {
+                    Ok(interaction) => route.handler.call(interaction),
+                    Err(error) => Box::pin(async move { Err(error) }),
+                })
+        }
+        InteractionType::MessageComponent => {
+            match ComponentCtx::new(ctx) {
+                Ok(ctx) => chains.components.run(ctx, move |ctx: ComponentCtx| {
+                    match take_interaction(ctx.into_ctx()) {
+                        Ok(interaction) => route.handler.call(interaction),
+                        Err(error) => Box::pin(async move { Err(error) }),
+                    }
+                }),
+                Err(error) => Box::pin(async move { Err(error) }),
+            }
+        }
+        InteractionType::ModalSubmit => match ModalCtx::new(ctx) {
+            Ok(ctx) => chains.modals.run(ctx, move |ctx: ModalCtx| {
+                match take_interaction(ctx.into_ctx()) {
+                    Ok(interaction) => route.handler.call(interaction),
+                    Err(error) => Box::pin(async move { Err(error) }),
+                }
             }),
-        InteractionType::ModalSubmit => chains
-            .modals
-            .run(ModalCtx::from_ctx(ctx), move |ctx: ModalCtx| {
-                route.handler.call(ctx.into_ctx().into_interaction())
+            Err(error) => Box::pin(async move { Err(error) }),
+        },
+        _ => match AutocompleteCtx::from_command_ctx(ctx) {
+            Ok(ctx) => chains.autocomplete.run(ctx, move |ctx: AutocompleteCtx| {
+                route.handler.call(ctx.into_interaction())
             }),
-        _ => chains.autocomplete.run(
-            AutocompleteCtx::from_command_ctx(ctx),
-            move |ctx: AutocompleteCtx| route.handler.call(ctx.into_interaction()),
-        ),
+            Err(error) => Box::pin(async move { Err(error) }),
+        },
     }
 }

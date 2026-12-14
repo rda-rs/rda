@@ -38,6 +38,7 @@
 
 use std::future::IntoFuture;
 use std::ops::Deref;
+use std::sync::Arc;
 use std::time::Duration;
 
 use rda_http::builders::Reply;
@@ -122,20 +123,42 @@ pub fn optional_text(submission: &Interaction, custom_id: &str) -> Option<String
 /// The context of a modal submission: a [`Ctx`] (it derefs to one) plus
 /// the form.
 #[derive(Clone, Debug)]
-pub struct ModalCtx(Ctx);
+pub struct ModalCtx {
+    ctx: Ctx,
+    /// The submission; the same interaction `ctx` answers.
+    interaction: Arc<Interaction>,
+}
 
 impl ModalCtx {
+    /// The context of the submission `ctx` answers.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::needs_interaction`] when `ctx` answers a prefix command.
+    pub(crate) fn new(ctx: Ctx) -> Result<Self> {
+        let interaction = ctx
+            .shared_interaction()
+            .cloned()
+            .ok_or_else(Error::needs_interaction)?;
+        Ok(Self { ctx, interaction })
+    }
+
+    /// The submission itself: the raw interaction, for anything the other
+    /// methods do not cover.
+    pub fn interaction(&self) -> &Interaction {
+        &self.interaction
+    }
+
     /// The typed submission: the custom ID, every submitted component
     /// (rows, labels and inputs) and the resolved objects. `None` only
     /// when Discord sent data RDA could not read at all.
     pub fn data(&self) -> Option<&ModalSubmitData> {
-        self.0.interaction().data().as_modal_submit()
+        self.interaction.data().as_modal_submit()
     }
 
     /// The modal's custom ID.
     pub fn custom_id(&self) -> &str {
-        self.0
-            .interaction()
+        self.interaction
             .core
             .custom_id
             .as_deref()
@@ -148,33 +171,33 @@ impl ModalCtx {
     ///
     /// As for [`Modal::read`].
     pub fn form<M: Modal>(&self) -> Result<M> {
-        M::read(self.0.interaction())
+        M::read(&self.interaction)
     }
 
     /// The text typed into the text input `custom_id`: `None` when the
     /// form has no such input or it was left empty.
     pub fn text(&self, custom_id: &str) -> Option<&str> {
-        submitted_text(self.0.interaction(), custom_id).filter(|text| !text.is_empty())
+        submitted_text(&self.interaction, custom_id).filter(|text| !text.is_empty())
     }
 
     /// The values chosen in the select menu or checkbox group `custom_id`
     /// (option values, or the IDs of users, roles and channels); empty
     /// when nothing was chosen or the form has no such input.
     pub fn values(&self, custom_id: &str) -> Vec<&str> {
-        submitted_values(self.0.interaction(), custom_id)
+        submitted_values(&self.interaction, custom_id)
     }
 
     /// The option chosen in the radio group `custom_id`: `None` when none
     /// was chosen or the form has no such group.
     pub fn choice(&self, custom_id: &str) -> Option<&str> {
-        submitted_text(self.0.interaction(), custom_id)
+        submitted_text(&self.interaction, custom_id)
     }
 
     /// Whether the checkbox `custom_id` was checked (`false` when the form
     /// has no such checkbox).
     pub fn checked(&self, custom_id: &str) -> bool {
         matches!(
-            submitted(self.0.interaction(), custom_id),
+            submitted(&self.interaction, custom_id),
             Some(ModalComponent::Checkbox { value: true, .. })
         )
     }
@@ -187,7 +210,7 @@ impl ModalCtx {
     /// An internal [`Error`] when a submitted file is missing from the
     /// interaction's resolved data or cannot be read.
     pub fn files(&self, custom_id: &str) -> Result<Vec<rda_model::message::Attachment>> {
-        let interaction = self.0.interaction();
+        let interaction = &self.interaction;
         let attachments = self.data().map(|data| &data.resolved.attachments);
         submitted_values(interaction, custom_id)
             .into_iter()
@@ -216,12 +239,12 @@ impl ModalCtx {
     ///
     /// As for [`Responder::update`](super::Responder::update).
     pub async fn update(&self, reply: impl Into<Reply>) -> Result<Option<Message>> {
-        Ok(self.0.interaction().responder.update(reply.into()).await?)
+        Ok(self.interaction.responder.update(reply.into()).await?)
     }
 
     /// The plain context.
     pub fn into_ctx(self) -> Ctx {
-        self.0
+        self.ctx
     }
 }
 
@@ -289,11 +312,16 @@ impl<'a, M: Modal + Send + 'a> IntoFuture for ModalRequest<'a, M> {
     /// [`ErrorKind::TimedOut`](crate::error::ErrorKind::TimedOut) when the
     /// user does not send the modal in time (nothing is shown to them);
     /// [`ErrorKind::ModalTooLate`](crate::error::ErrorKind::ModalTooLate)
-    /// when the interaction was already answered; an internal error
+    /// when the interaction was already answered;
+    /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
+    /// for a prefix command, which cannot open a modal; an internal error
     /// outside a gateway client, which alone can receive the submission.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let interaction = self.ctx.interaction();
+            let interaction = self
+                .ctx
+                .interaction()
+                .ok_or_else(Error::needs_interaction)?;
             let waiters = interaction.waiters.as_ref().ok_or_else(|| {
                 Error::internal(
                     "awaiting a modal needs the gateway client's collectors; use \
@@ -321,7 +349,7 @@ impl<'a, M: Modal + Send + 'a> IntoFuture for ModalRequest<'a, M> {
                 .next()
                 .await
                 .ok_or_else(|| Error::timed_out("the user did not send the modal in time"))?;
-            let ctx = ModalCtx(Ctx::new(submitted)?);
+            let ctx = ModalCtx::new(Ctx::new(submitted)?)?;
             let form = ctx.form::<M>()?;
             Ok((form, ctx))
         })
@@ -332,12 +360,12 @@ impl Deref for ModalCtx {
     type Target = Ctx;
 
     fn deref(&self) -> &Ctx {
-        &self.0
+        &self.ctx
     }
 }
 
 impl Entry for ModalCtx {
-    fn from_ctx(ctx: Ctx) -> Self {
-        Self(ctx)
+    fn from_ctx(ctx: Ctx) -> Result<Self> {
+        Self::new(ctx)
     }
 }

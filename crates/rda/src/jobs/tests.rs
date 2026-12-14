@@ -180,6 +180,11 @@ async fn failures_retry_with_backoff_then_succeed() {
     // Waits of 1, 2 and 4 seconds after the failed attempts.
     assert_eq!(s.runs(), [(1, 0), (2, 1), (3, 3), (4, 7)]);
     assert!(s.queued().await.is_empty());
+    let counters = s.jobs.counters();
+    assert_eq!(
+        (counters.claimed, counters.retried, counters.done),
+        (4, 3, 1)
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -279,6 +284,11 @@ async fn misfire_policies_expire_jobs_that_are_too_late() {
         assert!(
             s.jobs.dead(10).await.unwrap().is_empty(),
             "expired is not dead"
+        );
+        let counters = s.jobs.counters();
+        assert_eq!(
+            (counters.done, counters.expired),
+            (u64::from(runs), u64::from(!runs))
         );
     }
 }
@@ -646,4 +656,108 @@ fn job_names_are_checked() {
     assert!(!valid_name("with space"));
     assert!(!valid_name(r#"quote""#));
     assert!(!valid_name(&"x".repeat(65)));
+}
+
+/// A second job type, for filtering by name.
+struct Other;
+
+impl JobHandler for Other {
+    type Payload = u32;
+    const NAME: &'static str = "other";
+
+    fn run(&self, _ctx: JobCtx, _payload: u32) -> BoxFuture<'static, Result> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// Every ID of the pages of `filter`, following `next`.
+async fn all_pages(jobs: &Jobs, mut filter: JobFilter) -> Vec<JobId> {
+    let mut ids = Vec::new();
+    loop {
+        let page = jobs.list(&filter).await.unwrap();
+        assert!(page.items.len() <= 2, "a page keeps to its limit");
+        ids.extend(page.items.iter().map(|job| job.id));
+        let Some(next) = page.next else { break ids };
+        filter = filter.after(next);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn jobs_are_listed_by_name_and_state_and_counted() {
+    let s = setup(Act::Succeed, fast());
+    let jobs = s.jobs.clone().register(Other);
+    let mut ids = Vec::new();
+    for text in ["a", "b", "c"] {
+        ids.push(jobs.enqueue_as::<Probe>(text.into()).await.unwrap().id());
+    }
+    let later = jobs.enqueue_as::<Probe>("later".into()).after(secs(60));
+    ids.push(later.await.unwrap().id());
+    for n in [1, 2] {
+        ids.push(jobs.enqueue(Other, n).await.unwrap().id());
+    }
+
+    let everything = jobs.list(&JobFilter::new()).await.unwrap();
+    assert_eq!(everything.items.len(), 6);
+    assert_eq!(everything.next, None);
+    assert_eq!(all_pages(&jobs, JobFilter::new().limit(2)).await, ids);
+    let probes = all_pages(&jobs, JobFilter::new().name("probe").limit(2)).await;
+    assert_eq!(probes, ids[..4]);
+
+    let scheduled = JobFilter::new().name("probe").state(JobState::Scheduled);
+    let scheduled = jobs.list(&scheduled).await.unwrap().items;
+    assert_eq!(scheduled.len(), 1);
+    assert_eq!(scheduled[0].payload_as::<String>().unwrap(), "later");
+    assert_eq!(scheduled[0].name.as_deref(), Some("probe"));
+    assert_eq!(scheduled[0].due_at, Wall::from_unix_millis(START + 60_000));
+    let other = jobs.list(&JobFilter::new().name("other")).await.unwrap();
+    assert_eq!(other.items[1].payload_as::<u32>().unwrap(), 2);
+
+    s.clock.advance(secs(5)).await;
+    let stats = jobs.stats().await.unwrap();
+    assert_eq!(
+        (stats.scheduled, stats.due, stats.running, stats.dead),
+        (1, 5, 0, 0)
+    );
+    assert_eq!(stats.oldest_due_lag, Some(secs(5)));
+    assert_eq!(jobs.counters().enqueued, 6);
+    assert!(jobs.cancel(ids[0]).await.unwrap());
+    assert_eq!(s.jobs.counters().cancelled, 1, "clones share the counters");
+}
+
+#[tokio::test(start_paused = true)]
+async fn dead_jobs_page_and_are_retried_together() {
+    let s = setup(Act::GiveUp, fast());
+    let (stop, worker) = spawn(s.jobs.worker());
+    for text in ["a", "b", "c"] {
+        s.jobs.enqueue_as::<Probe>(text.into()).await.unwrap();
+    }
+    s.clock.sleep(secs(5)).await;
+    stop.send(()).unwrap();
+    worker.await.unwrap();
+
+    let first = s.jobs.list_dead(&JobFilter::new().limit(2)).await.unwrap();
+    assert_eq!(first.items.len(), 2);
+    let next = first.next.expect("a full page has a next one");
+    let rest = JobFilter::new().limit(2).after(next);
+    let rest = s.jobs.list_dead(&rest).await.unwrap();
+    assert_eq!(rest.items.len(), 1);
+    assert_eq!(rest.next, None);
+    assert_eq!(rest.items[0].payload_as::<String>().unwrap(), "c");
+    assert_eq!(s.jobs.stats().await.unwrap().dead, 3);
+    let counters = s.jobs.counters();
+    assert_eq!(
+        (counters.enqueued, counters.claimed, counters.dead),
+        (3, 3, 3)
+    );
+
+    assert_eq!(s.jobs.retry_all_dead(Some("other")).await.unwrap(), 0);
+    assert_eq!(s.jobs.retry_all_dead(Some("probe")).await.unwrap(), 3);
+    assert!(s.jobs.dead(10).await.unwrap().is_empty());
+    let due = JobFilter::new().state(JobState::Due);
+    let due = s.jobs.list(&due).await.unwrap().items;
+    assert_eq!(due.len(), 3);
+    assert!(
+        due.iter()
+            .all(|job| job.attempt == 0 && job.errors.len() == 1)
+    );
 }

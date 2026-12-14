@@ -226,7 +226,7 @@ impl TopLevel {
             }
             .await;
             if let ::core::result::Result::Err(error) = __checks {
-                #private::withhold_suggestions(__ctx.interaction(), error).await?;
+                #private::withhold_suggestions(#private::require_interaction(&__ctx)?, error).await?;
                 return ::core::result::Result::Ok(());
             }
         })

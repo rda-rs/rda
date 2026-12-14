@@ -243,35 +243,25 @@ impl Ctx {
         }
     }
 
-    /// The interaction this context answers.
-    ///
-    /// Use it only where the context certainly answers an interaction:
-    /// a slash-only command, a component or a modal. Command middleware
-    /// ([`point::Command`](crate::middleware::point::Command)) also run
-    /// for prefix uses, so they, and commands with the `prefix` key,
-    /// should use [`try_interaction`](Self::try_interaction),
-    /// [`origin`](Self::origin) or the accessors that work for both
-    /// ([`command_name`](Self::command_name), [`user_id`](Self::user_id),
-    /// [`guild_id`](Self::guild_id), [`channel_id`](Self::channel_id)).
-    ///
-    /// # Panics
-    ///
-    /// When the context answers a prefix command
-    /// ([`Origin::Message`]), which has no interaction.
-    pub fn interaction(&self) -> &Interaction {
-        match &self.source {
-            Source::Interaction(interaction) => interaction,
-            Source::Message(_) => panic!(
-                "`Ctx::interaction` was called for a prefix command, which has no interaction; \
-                 use `Ctx::origin` in commands that also run from messages"
-            ),
-        }
-    }
-
     /// The interaction this context answers, or `None` for a prefix
-    /// command ([`Origin::Message`]). The non-panicking form of
-    /// [`interaction`](Self::interaction), for code that runs for both,
-    /// such as command middleware.
+    /// command ([`Origin::Message`]), which has no interaction.
+    ///
+    /// Commands with the `prefix` key and command middleware
+    /// ([`point::Command`](crate::middleware::point::Command)) run for
+    /// both kinds of use, so they should prefer the accessors that work
+    /// for both ([`command_name`](Self::command_name),
+    /// [`user_id`](Self::user_id), [`guild_id`](Self::guild_id),
+    /// [`channel_id`](Self::channel_id), [`locale`](Self::locale)) and the
+    /// answers ([`reply`](Self::reply), [`followup`](Self::followup),
+    /// [`defer`](Self::defer)), and match on [`origin`](Self::origin) for
+    /// the rest. In a slash-only command `?` with
+    /// [`Error::needs_interaction`] turns the `None` into an error the
+    /// user sees as "This only works with the slash command.".
+    ///
+    /// Component and modal contexts
+    /// ([`ComponentCtx`](super::component::ComponentCtx),
+    /// [`ModalCtx`](super::modal::ModalCtx)) always answer an interaction:
+    /// their own `interaction()` returns it directly.
     ///
     /// # Examples
     ///
@@ -280,13 +270,18 @@ impl Ctx {
     /// use rda::middleware;
     ///
     /// let audit = middleware::command(async |ctx: Ctx, next| {
-    ///     let interaction_id = ctx.try_interaction().map(|interaction| interaction.core.id);
+    ///     let interaction_id = ctx.interaction().map(|interaction| interaction.core.id);
     ///     let _ = interaction_id; // `None` for a prefix use
     ///     next.run(ctx).await
     /// });
     /// # let _ = audit;
     /// ```
-    pub fn try_interaction(&self) -> Option<&Interaction> {
+    pub fn interaction(&self) -> Option<&Interaction> {
+        self.shared_interaction().map(|interaction| &**interaction)
+    }
+
+    /// The interaction, shared, for the contexts that wrap a `Ctx`.
+    pub(crate) fn shared_interaction(&self) -> Option<&Arc<Interaction>> {
         match &self.source {
             Source::Interaction(interaction) => Some(interaction),
             Source::Message(_) => None,
@@ -338,21 +333,22 @@ impl Ctx {
         }
     }
 
-    /// The interaction itself: without copying if this is the only clone.
+    /// The interaction itself, without copying if this is the only clone
+    /// of the context.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// As for [`interaction`](Self::interaction): when the context answers
-    /// a prefix command.
-    pub fn into_interaction(self) -> Interaction {
+    /// The context itself, unchanged, when it answers a prefix command
+    /// ([`Origin::Message`]), which has no interaction.
+    pub fn into_interaction(self) -> std::result::Result<Interaction, Self> {
         match self.source {
             Source::Interaction(interaction) => {
-                Arc::try_unwrap(interaction).unwrap_or_else(|shared| (*shared).clone())
+                Ok(Arc::try_unwrap(interaction).unwrap_or_else(|shared| (*shared).clone()))
             }
-            Source::Message(_) => panic!(
-                "`Ctx::into_interaction` was called for a prefix command, which has no \
-                 interaction"
-            ),
+            source @ Source::Message(_) => Err(Self {
+                source,
+                user_id: self.user_id,
+            }),
         }
     }
 
@@ -1122,17 +1118,43 @@ impl<E: HybridExtract> HybridExtract for Option<E> {}
 )]
 pub trait Entry: Sized {
     /// Converts the context into the parameter.
-    fn from_ctx(ctx: Ctx) -> Self;
+    ///
+    /// # Errors
+    ///
+    /// [`Error::needs_interaction`] when the parameter needs an
+    /// interaction and the context answers a prefix command.
+    fn from_ctx(ctx: Ctx) -> Result<Self>;
 }
 
 impl Entry for Ctx {
-    fn from_ctx(ctx: Ctx) -> Self {
-        ctx
+    fn from_ctx(ctx: Ctx) -> Result<Self> {
+        Ok(ctx)
     }
 }
 
 impl Entry for Interaction {
-    fn from_ctx(ctx: Ctx) -> Self {
-        ctx.into_interaction()
+    fn from_ctx(ctx: Ctx) -> Result<Self> {
+        take_interaction(ctx)
     }
+}
+
+/// The interaction `ctx` answers, for generated code.
+///
+/// # Errors
+///
+/// [`Error::needs_interaction`] for a prefix command.
+#[doc(hidden)]
+pub fn require_interaction(ctx: &Ctx) -> Result<&Interaction> {
+    ctx.interaction().ok_or_else(Error::needs_interaction)
+}
+
+/// The interaction `ctx` answers, taken out of it, for generated code.
+///
+/// # Errors
+///
+/// [`Error::needs_interaction`] for a prefix command.
+#[doc(hidden)]
+pub fn take_interaction(ctx: Ctx) -> Result<Interaction> {
+    ctx.into_interaction()
+        .map_err(|_| Error::needs_interaction())
 }

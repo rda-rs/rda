@@ -1,10 +1,13 @@
 //! The in-memory backend against the conformance suite.
 
 use std::sync::Arc;
+use std::time::Duration;
 
+use rda_base::rt::BoxFuture;
 use rda_base::time::{Wall, secs};
 use rda_rt::test::TestClock;
-use rda_store::{Expect, Kv, Memory, conformance};
+use rda_store::queue::{ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, NewJob, QueueStore, Retry};
+use rda_store::{Expect, Kv, Memory, StoreError, conformance};
 
 fn store() -> (Memory, TestClock) {
     let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
@@ -41,4 +44,109 @@ async fn clones_share_data() {
     let other = store.clone();
     store.put("k", vec![7], None, Expect::Absent).await.unwrap();
     assert_eq!(other.get("k").await.unwrap().unwrap().value, [7]);
+}
+
+/// A backend that implements only what `QueueStore` requires plus the dead
+/// set, so the provided paging and counting methods run their default
+/// implementations.
+struct Minimal(Memory);
+
+impl QueueStore for Minimal {
+    fn enqueue<'a>(
+        &'a self,
+        queue: &'a str,
+        job: NewJob,
+    ) -> BoxFuture<'a, Result<Enqueued, StoreError>> {
+        self.0.enqueue(queue, job)
+    }
+
+    fn claim<'a>(
+        &'a self,
+        queue: &'a str,
+        worker: &'a str,
+        max: usize,
+        visibility: Duration,
+    ) -> BoxFuture<'a, Result<Vec<ClaimedJob>, StoreError>> {
+        self.0.claim(queue, worker, max, visibility)
+    }
+
+    fn heartbeat<'a>(
+        &'a self,
+        job: &'a ClaimedJob,
+        visibility: Duration,
+    ) -> BoxFuture<'a, Result<Wall, StoreError>> {
+        self.0.heartbeat(job, visibility)
+    }
+
+    fn checkpoint<'a>(
+        &'a self,
+        job: &'a ClaimedJob,
+        data: Vec<u8>,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.0.checkpoint(job, data)
+    }
+
+    fn complete<'a>(&'a self, job: &'a ClaimedJob) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.0.complete(job)
+    }
+
+    fn release<'a>(
+        &'a self,
+        job: &'a ClaimedJob,
+        retry: Retry,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.0.release(job, retry)
+    }
+
+    fn remove<'a>(&'a self, queue: &'a str, id: JobId) -> BoxFuture<'a, Result<bool, StoreError>> {
+        self.0.remove(queue, id)
+    }
+
+    fn list<'a>(
+        &'a self,
+        queue: &'a str,
+        limit: usize,
+    ) -> BoxFuture<'a, Result<Vec<JobInfo>, StoreError>> {
+        self.0.list(queue, limit)
+    }
+
+    fn next_due<'a>(&'a self, queue: &'a str) -> BoxFuture<'a, Result<Option<Wall>, StoreError>> {
+        self.0.next_due(queue)
+    }
+
+    fn fail<'a>(
+        &'a self,
+        job: &'a ClaimedJob,
+        retry: Retry,
+        error: &'a str,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.0.fail(job, retry, error)
+    }
+
+    fn bury<'a>(
+        &'a self,
+        job: &'a ClaimedJob,
+        reason: &'a str,
+        error: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.0.bury(job, reason, error)
+    }
+
+    fn dead<'a>(
+        &'a self,
+        queue: &'a str,
+        limit: usize,
+    ) -> BoxFuture<'a, Result<Vec<DeadJob>, StoreError>> {
+        self.0.dead(queue, limit)
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn default_paging_and_counting_pass_the_inspection_suite() {
+    let (store, clock) = store();
+    conformance::inspection(&Minimal(store), |by| {
+        let clock = clock.clone();
+        async move { clock.advance(by).await }
+    })
+    .await;
 }

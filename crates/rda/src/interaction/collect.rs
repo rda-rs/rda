@@ -641,8 +641,8 @@ impl ComponentStream {
             }
             // Component interactions always name a user; skip one that
             // does not rather than fail the whole collection.
-            if let Ok(ctx) = Ctx::new(interaction) {
-                return Some(super::ctx::Entry::from_ctx(ctx));
+            if let Ok(ctx) = Ctx::new(interaction).and_then(ComponentCtx::new) {
+                return Some(ctx);
             }
         }
     }

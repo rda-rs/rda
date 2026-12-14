@@ -646,7 +646,9 @@ pub mod __private {
     pub use crate::interaction::component::{
         Component, ComponentId, IdSegment, parse_segment, split_custom_id,
     };
-    pub use crate::interaction::ctx::{Ctx, Entry, Extract, HybridExtract};
+    pub use crate::interaction::ctx::{
+        Ctx, Entry, Extract, HybridExtract, require_interaction, take_interaction,
+    };
     pub use crate::interaction::modal::{Modal, optional_text, required_text};
     pub use crate::interaction::prefix::PrefixSpec;
     pub use crate::interaction::prefix::param::{

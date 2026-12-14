@@ -13,6 +13,8 @@
 //! Discord does not force the user to pick a suggestion; any text can be
 //! submitted, so the command still validates the final value.
 
+use std::sync::Arc;
+
 use rda_http::api::ApplicationCommandAutocompleteCallbackRequest;
 use rda_model::command::ChoiceValue;
 use rda_model::id::{ChannelId, GuildId, UserId};
@@ -23,12 +25,16 @@ use rda_model::str::Str;
 use super::command::{Focused, Options, SlashOption};
 use super::ctx::{Ctx, State};
 use super::{Interaction, Responder, ResponseError};
-use crate::error::Result;
+use crate::error::{Error, Result};
 
 /// The context of an autocomplete completer. It cannot answer: the
 /// completer's return value is the answer.
 #[derive(Clone, Debug)]
-pub struct AutocompleteCtx(Ctx);
+pub struct AutocompleteCtx {
+    ctx: Ctx,
+    /// The request; the same interaction `ctx` answers.
+    interaction: Arc<Interaction>,
+}
 
 impl AutocompleteCtx {
     /// The context for an autocomplete `interaction`.
@@ -37,51 +43,63 @@ impl AutocompleteCtx {
     ///
     /// As for [`Ctx::new`].
     pub fn new(interaction: Interaction) -> Result<Self> {
-        Ctx::new(interaction).map(Self)
+        Self::from_command_ctx(Ctx::new(interaction)?)
     }
 
     /// The autocomplete request.
     pub fn interaction(&self) -> &Interaction {
-        self.0.interaction()
+        &self.interaction
     }
 
     /// The context for the autocomplete request `ctx` answers.
-    pub(crate) fn from_command_ctx(ctx: Ctx) -> Self {
-        Self(ctx)
+    ///
+    /// # Errors
+    ///
+    /// [`Error::needs_interaction`] when `ctx` answers a prefix command.
+    pub(crate) fn from_command_ctx(ctx: Ctx) -> Result<Self> {
+        let interaction = ctx
+            .shared_interaction()
+            .cloned()
+            .ok_or_else(Error::needs_interaction)?;
+        Ok(Self { ctx, interaction })
     }
 
     /// The command context underneath, for checks shared with command
     /// middleware. Not public: an autocomplete request cannot be
     /// answered through it.
     pub(crate) fn ctx(&self) -> &Ctx {
-        &self.0
+        &self.ctx
     }
 
-    /// The autocomplete request, taken out of the context.
+    /// The autocomplete request, taken out of the context: without
+    /// copying if this is the only clone.
     pub(crate) fn into_interaction(self) -> Interaction {
-        self.0.into_interaction()
+        let Self { ctx, interaction } = self;
+        // The context holds the other reference to the request.
+        drop(ctx);
+        Arc::try_unwrap(interaction).unwrap_or_else(|shared| (*shared).clone())
     }
 
     /// The option being typed and its text so far (empty if Discord named
     /// none, which it always does).
     pub fn focused(&self) -> Focused {
-        self.0.options().focused().unwrap_or_default()
+        self.ctx.options().focused().unwrap_or_default()
     }
 
     /// The partial value of option `name` (usually a sibling of the focused
     /// one), or `None` if it is not filled in yet or not a valid `T`.
     pub fn option<T: SlashOption>(&self, name: &str) -> Option<T> {
-        self.0.options().partial(name)
+        self.ctx.options().partial(name)
     }
 
     /// All options, for anything [`option`](Self::option) does not cover.
     pub fn options(&self) -> Options<'_> {
-        self.0.options()
+        self.ctx.options()
     }
 
     /// The user typing.
     pub fn user_id(&self) -> UserId {
-        self.0.user_id()
+        self.ctx.user_id()
     }
 
     /// The guild the command is used in.
@@ -90,12 +108,12 @@ impl AutocompleteCtx {
     ///
     /// As for [`Ctx::guild_id`].
     pub fn guild_id(&self) -> Result<GuildId> {
-        self.0.guild_id()
+        self.ctx.guild_id()
     }
 
     /// The channel the command is used in, if Discord named one.
     pub fn channel_id(&self) -> Option<ChannelId> {
-        self.0.channel_id()
+        self.ctx.channel_id()
     }
 
     /// A shared value (see [`Ctx::state`]).
@@ -104,7 +122,7 @@ impl AutocompleteCtx {
     ///
     /// As for [`Ctx::state`].
     pub fn state<T: Send + Sync + 'static>(&self) -> Result<State<T>> {
-        self.0.state()
+        self.ctx.state()
     }
 }
 

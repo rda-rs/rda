@@ -92,10 +92,6 @@ All crates in the workspace share one version and one changelog.
   checkpoint when it is asked to stop. The job is put back without
   using up an attempt; `Ok(())` always completes it, also during a
   shutdown.
-- `Ctx::try_interaction`: the interaction a context answers, or `None`
-  for a prefix use, for code such as command middleware that runs for
-  both. The middleware docs no longer read `Ctx::interaction` in a
-  command middleware, which panics for prefix uses.
 
 - `rda_test::sim`: a deterministic simulation harness. `Sim::new(seed)`
   bundles a `TestClock`, a seeded `SimRng`, a `MockDiscord` behind a
@@ -1814,6 +1810,27 @@ All crates in the workspace share one version and one changelog.
   `Jobs::dead` lists them, `Jobs::retry_dead` puts one back with fresh
   attempts, `Jobs::delete_dead` and `Jobs::purge_dead` remove them, and
   the worker deletes dead jobs after `Worker::dead_retention` (30 days).
+- `rda::jobs`: inspecting and controlling the queue. `Jobs::list` pages
+  through waiting and running jobs (`QueuedJob`) filtered by name and
+  `JobState` (`Scheduled`, `Due`, `Running`) with a `JobFilter`, by ID
+  cursor (`JobPage::next`); `Jobs::list_dead` pages through dead jobs
+  the same way; `Jobs::retry_all_dead` puts every dead job (of one type)
+  back; `Jobs::stats` counts jobs by state with the lag of the oldest
+  due job. Completed jobs are not kept: `Jobs::counters` counts them.
+- `rda_base::metrics`: the job metrics `jobs_enqueued_total`,
+  `jobs_claimed_total`, `jobs_finished_total`, `jobs_due`,
+  `jobs_running`, `jobs_dead` and `job_lease_lost_total`, and the
+  `queue` label. `rda::jobs::JobCounters` (`Jobs::counters`) counts
+  what the jobs of a process went through under those names, and
+  `JobStats` (`Jobs::stats`) gives the gauges.
+- `rda_store::QueueStore`: `list_after` and `dead_after` page through a
+  queue's jobs and dead jobs by ID (a skipped unreadable record does not
+  shorten a page), and `stats` counts jobs that are scheduled, due,
+  running and dead with the time the oldest due job became due
+  (`QueueStats`). The defaults work from `list` and `dead`; `Memory` and
+  `LocalStore` answer in one pass. `JobInfo` carries the job's `payload`
+  and its newest `errors`. The `conformance::inspection` suite checks
+  them.
 - `rda_store::QueueStore`: `fail` (release after a failed attempt,
   recording the error), `bury` (move to the dead set), `dead`,
   `retry_dead`, `delete_dead` and `purge_dead`, with defaults for
@@ -1856,6 +1873,15 @@ All crates in the workspace share one version and one changelog.
   with an error naming both versions; nothing in it is changed. There is
   no migration: start from a new file.
 
+- **Breaking:** `Ctx::interaction` returns `Option<&Interaction>`: `None`
+  for a prefix command use, which has no interaction, instead of
+  panicking. It replaces `Ctx::try_interaction`. `Ctx::into_interaction`
+  returns `Result<Interaction, Ctx>` and gives the context back for a
+  prefix use. In a slash-only command,
+  `ctx.interaction().ok_or_else(Error::needs_interaction)?` answers the
+  user if the command is ever reached from a message. `ComponentCtx`,
+  `ModalCtx` and `AutocompleteCtx` always answer an interaction and
+  gain their own `interaction()` that returns it directly.
 - `rda_test::gateway::FakeGateway::accept` skips a connection whose
   WebSocket handshake fails and waits for the next one, instead of
   returning the error. A shard that gave up on a stalled attempt no longer
@@ -1940,6 +1966,11 @@ All crates in the workspace share one version and one changelog.
   retries.
 
 ### Fixed
+
+- `Ctx::modal` and `Ctx::persistent_views` panicked in a command with the
+  `prefix` key used from a message. They now fail with
+  `ErrorKind::NeedsInteraction`, which the user sees as "This only works
+  with the slash command.".
 
 - `Debug` output of model objects no longer prints credentials: the
   incoming webhook token and URL, provisional OAuth2 tokens and the voice

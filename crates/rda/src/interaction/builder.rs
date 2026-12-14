@@ -45,7 +45,7 @@ use super::command::{
 use super::component::Component;
 use super::concurrency::{Concurrency, ConcurrencyPermit};
 use super::cooldown::Cooldown;
-use super::ctx::{Ctx, Entry, Extract};
+use super::ctx::{Ctx, Entry, Extract, take_interaction};
 use super::router::ErrorHandler;
 use super::scope::Scope;
 use crate::error::Result;
@@ -381,12 +381,11 @@ impl Command for BuiltCommand {
         let checked = self.autocomplete_checks_at(&interaction, 0);
         let guards = self.guards.clone();
         Box::pin(async move {
-            let ctx = Ctx::new(interaction)?;
-            if checked && let Err(error) = guards.run_checks(&ctx).await {
+            let ctx = AutocompleteCtx::new(interaction)?;
+            if checked && let Err(error) = guards.run_checks(ctx.ctx()).await {
                 withhold_suggestions(ctx.interaction(), error).await?;
                 return Ok(());
             }
-            let ctx = AutocompleteCtx::new(ctx.into_interaction())?;
             let focused = ctx.focused();
             let completer = completers
                 .iter()
@@ -448,7 +447,7 @@ macro_rules! ctx_handler {
             fn call(self: Arc<Self>, ctx: Ctx) -> BoxFuture<'static, Result> {
                 Box::pin(async move {
                     $(let $param = <$param as Extract>::extract(&ctx).await?;)*
-                    self(First::from_ctx(ctx), $($param,)*).await
+                    self(First::from_ctx(ctx)?, $($param,)*).await
                 })
             }
         }
@@ -766,7 +765,7 @@ impl Command for BuiltGroup {
             let child = child?;
             let ctx = Ctx::new(interaction)?;
             let _permit = guards.run(&ctx).await?;
-            child.call_at(ctx.into_interaction(), depth + 1).await
+            child.call_at(take_interaction(ctx)?, depth + 1).await
         })
     }
 
@@ -783,8 +782,8 @@ impl Command for BuiltGroup {
             if !checked || guards.checks.is_empty() {
                 return child.autocomplete_at(interaction, depth + 1).await;
             }
-            let ctx = Ctx::new(interaction)?;
-            if let Err(error) = guards.run_checks(&ctx).await {
+            let ctx = AutocompleteCtx::new(interaction)?;
+            if let Err(error) = guards.run_checks(ctx.ctx()).await {
                 withhold_suggestions(ctx.interaction(), error).await?;
                 return Ok(());
             }

@@ -311,6 +311,8 @@ impl Pool<'_> {
             .queues
             .claim(QUEUE, &self.name, free, self.worker.visibility)
             .await?;
+        let counters = &self.worker.jobs.shared.counters;
+        super::counters::bump(&counters.claimed, claimed.len() as u64);
         for claim in claimed {
             self.start(claim).await;
         }
@@ -387,7 +389,7 @@ impl Pool<'_> {
             .unwrap_or_default();
         if options.misfire.expires(late_by) {
             tracing::warn!(job = %claim.id, name, ?late_by, misfire = ?options.misfire, "job expired: it was picked up too late for its misfire policy and does not run");
-            self.write(&claim, Write::Complete).await;
+            self.write(&claim, Write::Expire).await;
             return;
         }
         if late_by > Misfire::THRESHOLD {
@@ -557,6 +559,7 @@ impl Pool<'_> {
         }
         for id in lost {
             if let Some(run) = self.running.remove(&id) {
+                super::counters::bump(&self.worker.jobs.shared.counters.lost, 1);
                 tracing::warn!(job = %id, name = run.name, "lost the claim on a running job (cancelled, or taken over); stopping it");
                 run.stop.cancel();
                 run.abort.abort();
@@ -592,17 +595,24 @@ impl Pool<'_> {
     /// Completes or releases `claim`, logging failures: the job then runs
     /// again once its claim lapses.
     async fn write(&self, claim: &ClaimedJob, write: Write) {
-        let result = match write {
-            Write::Complete => self.queues.complete(claim).await,
-            Write::Release(retry) => self.queues.release(claim, retry).await,
-            Write::Fail(retry, error) => self.queues.fail(claim, retry, &error).await,
-            Write::Bury(reason, error) => {
-                self.queues.bury(claim, reason.as_str(), Some(&error)).await
-            }
+        let counters = &self.worker.jobs.shared.counters;
+        let (result, counter) = match write {
+            Write::Complete => (self.queues.complete(claim).await, &counters.done),
+            Write::Expire => (self.queues.complete(claim).await, &counters.expired),
+            Write::Release(retry) => (self.queues.release(claim, retry).await, &counters.snoozed),
+            Write::Fail(retry, error) => (
+                self.queues.fail(claim, retry, &error).await,
+                &counters.retried,
+            ),
+            Write::Bury(reason, error) => (
+                self.queues.bury(claim, reason.as_str(), Some(&error)).await,
+                &counters.dead,
+            ),
         };
         match result {
-            Ok(()) => {}
+            Ok(()) => super::counters::bump(counter, 1),
             Err(error) if error.is_conflict() => {
+                super::counters::bump(&counters.lost, 1);
                 tracing::debug!(job = %claim.id, "the job was cancelled or taken over while it ran");
             }
             Err(error) => {
@@ -615,6 +625,8 @@ impl Pool<'_> {
 /// What to record for a claimed job.
 enum Write {
     Complete,
+    /// Complete without running: the job expired by its misfire policy.
+    Expire,
     Release(Retry),
     /// Release after a failed attempt, recording the error.
     Fail(Retry, String),

@@ -774,7 +774,10 @@ pub mod param {
         }
 
         fn param_read<'a>(ctx: &'a Ctx, _: &'a str) -> BoxFuture<'a, Result<Self>> {
-            let form = T::read(ctx.interaction());
+            let form = match ctx.interaction() {
+                Some(interaction) => T::read(interaction),
+                None => Err(crate::Error::needs_interaction()),
+            };
             Box::pin(async move { form })
         }
     }
