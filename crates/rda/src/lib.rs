@@ -409,6 +409,37 @@ pub use rda_macros::component;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use rda_macros::group;
 
+/// Makes an `async fn` a background job: a unit struct of the same name
+/// that implements [`JobHandler`](crate::jobs::JobHandler); see
+/// [`jobs`].
+///
+/// ```
+/// use rda::jobs::{Job, JobCtx};
+/// use rda::prelude::*;
+///
+/// /// Deletes a channel after a while.
+/// #[rda::job(max_attempts = 5, timeout = secs(30), backoff = exponential(secs(5), hours(1)))]
+/// async fn delete_later(ctx: JobCtx, Job(channel): Job<ChannelId>) -> Result {
+///     ctx.http()?.delete_channel(channel).await?;
+///     Ok(())
+/// }
+///
+/// # fn jobs(store: rda::store::Store) -> rda::jobs::Jobs {
+/// rda::jobs::Jobs::new(store).register(delete_later)
+/// # }
+/// ```
+///
+/// The first parameter is the [`JobCtx`](crate::jobs::JobCtx), the second
+/// the payload as `Job(value): Job<T>` (or `payload: Job<T>`), where `T`
+/// is serde-serializable. Keys: `name = "..."` (the saved name; the
+/// function's name by default; renaming it orphans saved jobs),
+/// `max_attempts`, `timeout`, `backoff = exponential(base, cap)` or
+/// `fixed(wait)` (see [`JobOptions`](crate::jobs::JobOptions)) and
+/// `crate = path`. Durations use [`secs`](crate::prelude::secs) and the
+/// other helpers, which are in scope inside the keys.
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub use rda_macros::job;
+
 /// Generates typed translation keys from a folder of Fluent files.
 ///
 /// `i18n!("locales")` reads `locales/<discord-locale>/*.ftl` (relative to
@@ -571,6 +602,7 @@ pub mod __private {
     pub use crate::interaction::modal::{Modal, optional_text, required_text};
     pub use crate::interaction::resolved::FileTypes;
     pub use crate::interaction::scope::Scope;
+    pub use crate::jobs::{Backoff, Job, JobCtx, JobHandler, JobOptions};
     pub use crate::middleware::command as command_middleware;
     pub use crate::{Error, Result};
     pub use rda_http::builders::modal::{Label, Modal as ModalForm, TextInput};

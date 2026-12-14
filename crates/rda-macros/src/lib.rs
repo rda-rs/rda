@@ -9,6 +9,7 @@ mod command;
 mod component;
 mod group;
 mod i18n;
+mod job;
 mod modal;
 mod settings;
 mod test;
@@ -79,6 +80,16 @@ pub fn modal(
 #[proc_macro_derive(Modal, attributes(modal, input))]
 pub fn derive_modal(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
     modal::expand(input.into()).into()
+}
+
+/// Turns an async function into a background job; see `rda::job` for the
+/// documentation.
+#[proc_macro_attribute]
+pub fn job(
+    attr: proc_macro::TokenStream,
+    item: proc_macro::TokenStream,
+) -> proc_macro::TokenStream {
+    job::expand(attr.into(), item.into()).into()
 }
 
 /// Runs an `async fn` test on a runtime with a paused clock; see

@@ -13,8 +13,8 @@ use crate::error::{Error, Result};
 use crate::interaction::ctx::{State, States};
 
 /// The context of one run of a job: its ID and attempt, a stop signal,
-/// the REST client and shared state, and checkpoints. Given to
-/// [`JobHandler::run`](super::JobHandler::run). Cheap to clone.
+/// the REST client and shared state, and checkpoints. The first parameter
+/// of a [`job`](crate::job) function. Cheap to clone.
 #[derive(Clone)]
 pub struct JobCtx {
     inner: Arc<Inner>,

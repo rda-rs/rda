@@ -2,35 +2,46 @@
 //! runs later, retried until it succeeds.
 //!
 //! A job is a [`JobHandler`]: a name, a serde payload type and an async
-//! function. Register the jobs on a [`Jobs`] made from the store, enqueue
-//! them with [`Jobs::enqueue`], and run them with a [`Worker`]:
+//! function. The [`job`](crate::job) attribute writes one from a function:
 //!
 //! ```
-//! use rda::jobs::{JobCtx, JobHandler, Jobs};
+//! use rda::jobs::{Job, JobCtx};
 //! use rda::prelude::*;
-//! use rda_base::rt::BoxFuture;
 //!
-//! struct Remind;
-//!
-//! impl JobHandler for Remind {
-//!     type Payload = (ChannelId, String);
-//!     const NAME: &'static str = "remind";
-//!
-//!     fn run(&self, ctx: JobCtx, (channel, text): Self::Payload) -> BoxFuture<'static, Result> {
-//!         Box::pin(async move {
-//!             channel.send(ctx.http()?, text).await?;
-//!             Ok(())
-//!         })
-//!     }
+//! #[derive(serde::Serialize, serde::Deserialize)]
+//! struct Reminder {
+//!     channel: ChannelId,
+//!     text: String,
 //! }
 //!
-//! async fn later(jobs: &Jobs, channel: ChannelId) -> Result {
-//!     jobs.enqueue(Remind, (channel, "Time's up!".into()))
-//!         .after(mins(10))
-//!         .await?;
+//! /// Sends a reminder.
+//! #[rda::job(max_attempts = 5, timeout = secs(30))]
+//! async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
+//!     reminder.channel.send(ctx.http()?, reminder.text).await?;
 //!     Ok(())
 //! }
-//! # let _ = later;
+//! # let _ = remind;
+//! ```
+//!
+//! Register the jobs on a [`Jobs`] made from the store, run them with a
+//! [`Worker`], and enqueue from any handler that takes `State<Jobs>`:
+//!
+//! ```
+//! # use rda::jobs::{Job, JobCtx, Jobs};
+//! # use rda::prelude::*;
+//! # #[derive(serde::Serialize, serde::Deserialize)]
+//! # struct Reminder { channel: ChannelId, text: String }
+//! # #[rda::job]
+//! # async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result { Ok(()) }
+//! /// Reminds you of something
+//! #[command]
+//! async fn remindme(ctx: Ctx, State(jobs): State<Jobs>, minutes: u64, text: String) -> Result {
+//!     let channel = ctx.channel_id().or_user("Use this in a channel.")?;
+//!     jobs.enqueue(remind, Reminder { channel, text }).after(mins(minutes)).await?;
+//!     ctx.reply("I'll remind you.").await?;
+//!     Ok(())
+//! }
+//! # let _ = remindme;
 //! ```
 //!
 //! # Delivery
@@ -75,7 +86,8 @@ const QUEUE: &str = "rda:jobs";
 pub const MAX_PAYLOAD: usize = 64 * 1024;
 
 /// A typed job: what runs, with which payload, under which name. Usually
-/// a unit struct; see the [module docs](self).
+/// written by the [`job`](crate::job) attribute; see the
+/// [module docs](self).
 ///
 /// Implement it by hand on a unit struct when the attribute does not fit:
 ///
@@ -124,8 +136,8 @@ pub trait JobHandler: Send + Sync + 'static {
     fn run(&self, ctx: JobCtx, payload: Self::Payload) -> BoxFuture<'static, Result>;
 }
 
-/// The payload of a job, wrapped for a job function's parameter:
-/// `Job(reminder): Job<Reminder>`.
+/// The payload of a job, as the second parameter of a [`job`](crate::job)
+/// function: `Job(reminder): Job<Reminder>`.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Job<T>(pub T);
 
