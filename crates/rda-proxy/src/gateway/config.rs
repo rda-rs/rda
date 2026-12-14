@@ -43,6 +43,16 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
         "Shard range as START..END/TOTAL, such as 0..16/64 [default: every shard Discord recommends]",
     ),
     (
+        "--shards-per-proxy",
+        "RDA_PROXY_SHARDS_PER_PROXY",
+        "Shards per proxy and total as PER/TOTAL, such as 16/64; with --ordinal, instead of --shards",
+    ),
+    (
+        "--ordinal",
+        "RDA_PROXY_ORDINAL",
+        "This proxy's number from 0 (a StatefulSet pod's index); runs shards ORDINAL*PER.. of --shards-per-proxy",
+    ),
+    (
         "--partitions",
         "RDA_PROXY_PARTITIONS",
         "Broker partitions; the workers use the same [default: 256]",
@@ -233,9 +243,33 @@ impl GatewayConfig {
                 ));
             }
         };
-        let shards = value("--shards")
-            .map(|(source, text)| shards(&text, &source))
-            .transpose()?;
+        let shards = match (value("--shards"), value("--shards-per-proxy")) {
+            (Some(_), Some(_)) => {
+                return Err(ConfigError::Invalid(
+                    "give the shard range once: `--shards` or `--shards-per-proxy` with \
+                     `--ordinal`, not both"
+                        .to_owned(),
+                ));
+            }
+            (_, None) if value("--ordinal").is_some() => {
+                return Err(ConfigError::Invalid(
+                    "`--ordinal` needs `--shards-per-proxy` (or RDA_PROXY_SHARDS_PER_PROXY)"
+                        .to_owned(),
+                ));
+            }
+            (Some((source, text)), None) => Some(shards(&text, &source)?),
+            (None, Some((source, text))) => {
+                let Some(ordinal) = number("--ordinal")? else {
+                    return Err(ConfigError::Invalid(
+                        "`--shards-per-proxy` needs `--ordinal` (or RDA_PROXY_ORDINAL), this \
+                         proxy's number"
+                            .to_owned(),
+                    ));
+                };
+                Some(shards_of(ordinal, &text, &source)?)
+            }
+            (None, None) => None,
+        };
         let partitions = in_range(number("--partitions")?, DEFAULT_PARTITIONS.into())?;
         if partitions > 65_536 {
             return Err(ConfigError::Invalid(
@@ -311,6 +345,37 @@ impl GatewayConfig {
     }
 }
 
+/// The range of proxy `ordinal` for `PER/TOTAL`: shards
+/// `ordinal × PER` up to `PER` more, at most `TOTAL`.
+fn shards_of(ordinal: u64, text: &str, source: &str) -> Result<Shards, ConfigError> {
+    let invalid = || {
+        ConfigError::Invalid(format!(
+            "`{source}` must be PER/TOTAL with 0 < PER <= TOTAL, such as 16/64"
+        ))
+    };
+    let (per, total) = text.split_once('/').ok_or_else(invalid)?;
+    let parse = |text: &str| text.trim().parse::<u32>().map_err(|_| invalid());
+    let (per, total) = (parse(per)?, parse(total)?);
+    if per == 0 || per > total {
+        return Err(invalid());
+    }
+    let start = u32::try_from(ordinal)
+        .ok()
+        .and_then(|ordinal| ordinal.checked_mul(per))
+        .filter(|start| *start < total)
+        .ok_or_else(|| {
+            ConfigError::Invalid(format!(
+                "proxy {ordinal} with {per} shards each gets no shard of {total}; run fewer \
+                 proxies or more shards per proxy"
+            ))
+        })?;
+    Ok(Shards {
+        start,
+        end: start.saturating_add(per).min(total),
+        total,
+    })
+}
+
 /// Parses `START..END/TOTAL`.
 fn shards(text: &str, source: &str) -> Result<Shards, ConfigError> {
     let invalid = || {
@@ -379,6 +444,16 @@ mod tests {
         assert!(config.shards.is_none() && config.keys.is_none());
         assert_eq!(config.metrics_listen.to_string(), "127.0.0.1:9091");
         assert!(config.serves_snapshots(), "loopback: without a secret");
+        let ranged = |ordinal: &str| {
+            let env = [BASE[0], BASE[1], BASE[2], ("RDA_PROXY_ORDINAL", ordinal)];
+            load(&["--shards-per-proxy", "16/40"], &env)
+                .unwrap()
+                .shards
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(ranged("1"), "16..32/40");
+        assert_eq!(ranged("2"), "32..40/40");
 
         let config = load(
             &[
@@ -441,6 +516,19 @@ mod tests {
         assert!(invalid(&["--shards", "0..9/8"], BASE).contains("START < END"));
         assert!(invalid(&["--gateway-url", "ws://127.0.0.1:1"], BASE).contains("--shards"));
         assert!(invalid(&["--mac-key-file", "short.txt"], BASE).contains("at least 32"));
+        assert!(invalid(&["--shards-per-proxy", "16/64"], BASE).contains("--ordinal"));
+        assert!(invalid(&["--ordinal", "1"], BASE).contains("--shards-per-proxy"));
+        assert!(
+            invalid(&["--shards-per-proxy", "16/64", "--ordinal", "4"], BASE)
+                .contains("gets no shard")
+        );
+        assert!(
+            invalid(&["--shards", "0..1/1", "--shards-per-proxy", "1/1"], BASE)
+                .contains("not both")
+        );
+        assert!(
+            invalid(&["--shards-per-proxy", "0/64", "--ordinal", "0"], BASE).contains("PER/TOTAL")
+        );
         assert!(invalid(&["--redis-prefix", "{x}"], BASE).contains("prefix"));
         assert!(invalid(&["--metrics-listen", "9091"], BASE).contains("IP address"));
         let mut typo = BASE.to_vec();

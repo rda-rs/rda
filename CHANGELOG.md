@@ -45,6 +45,11 @@ All crates in the workspace share one version and one changelog.
   `PartitionHooks`, `EventSource::cache`, `rda_redis::broker::EntryId`
   and `RedisConsumer::hooks`.
 
+- `rda-proxy gateway --shards-per-proxy PER/TOTAL --ordinal K`
+  (`RDA_PROXY_SHARDS_PER_PROXY`, `RDA_PROXY_ORDINAL`) runs shards
+  `K × PER` up to `PER` more, so the proxies of a StatefulSet take their
+  range from the pod index.
+
 - Gateway commands from workers: `Client::set_presence`,
   `Client::request_members` and voice joins work on a worker. The
   command is published to the shard's command stream and `rda-proxy
