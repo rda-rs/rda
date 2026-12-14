@@ -18,6 +18,13 @@ All crates in the workspace share one version and one changelog.
   three in process, and `rda_store::conformance` is the shared test
   suite every backend, including third-party ones, must pass.
 
+- `rda_store::LocalStore` (`local` feature, not on wasm32): a
+  persistent single-process backend in one redb file, implementing
+  `Kv`, `LeaseStore` and `QueueStore`. Every operation is one
+  transaction committed with fsync before it returns; the file is
+  locked so only one process can use it; I/O runs on the runtime's
+  blocking pool. It passes the conformance suite.
+
 - Built-in middleware: `IgnoreBots` (skips events caused by other
   bots), `LogCommands` (one INFO line per command use with its duration
   and outcome) and `Timeout(Duration)` (stops slower commands with

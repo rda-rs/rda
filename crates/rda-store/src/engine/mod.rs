@@ -36,6 +36,35 @@ pub(crate) enum Table {
     Unique,
 }
 
+// Table names and the format check are only used by the persistent backend.
+#[cfg_attr(
+    not(all(feature = "local", not(target_arch = "wasm32"))),
+    allow(dead_code)
+)]
+impl Table {
+    /// Every table, for backends that create them up front.
+    pub(crate) const ALL: [Table; 6] = [
+        Table::Meta,
+        Table::Kv,
+        Table::Lease,
+        Table::Jobs,
+        Table::Due,
+        Table::Unique,
+    ];
+
+    /// The table's name in a persistent backend. Part of the file format.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Table::Meta => "meta",
+            Table::Kv => "kv",
+            Table::Lease => "lease",
+            Table::Jobs => "jobs",
+            Table::Due => "due",
+            Table::Unique => "unique",
+        }
+    }
+}
+
 /// Key and value pairs returned by [`Txn::scan`].
 pub(crate) type Entries = Vec<(Vec<u8>, Vec<u8>)>;
 
@@ -55,7 +84,40 @@ pub(crate) trait Txn {
     ) -> Result<Entries, StoreError>;
 }
 
+/// The format version persistent backends record in [`Table::Meta`].
+#[cfg_attr(
+    not(all(feature = "local", not(target_arch = "wasm32"))),
+    allow(dead_code)
+)]
+pub(crate) const FORMAT_VERSION: u64 = 1;
+#[cfg_attr(
+    not(all(feature = "local", not(target_arch = "wasm32"))),
+    allow(dead_code)
+)]
+const FORMAT_KEY: &[u8] = b"format";
 const COUNTER_KEY: &[u8] = b"counter";
+
+/// Records the format version in a new store, or checks it in an existing one.
+#[cfg_attr(
+    not(all(feature = "local", not(target_arch = "wasm32"))),
+    allow(dead_code)
+)]
+pub(crate) fn check_format(txn: &mut dyn Txn) -> Result<(), StoreError> {
+    match txn.get(Table::Meta, FORMAT_KEY)? {
+        None => txn.put(Table::Meta, FORMAT_KEY, &FORMAT_VERSION.to_be_bytes()),
+        Some(raw) => {
+            let found = Reader::new(&raw).u64()?;
+            if found == FORMAT_VERSION {
+                Ok(())
+            } else {
+                Err(StoreError::corrupt(format!(
+                    "the store uses format version {found}, but this version of RDA reads \
+                     version {FORMAT_VERSION}; open it with a matching RDA version"
+                )))
+            }
+        }
+    }
+}
 
 /// The next value of the store-wide counter behind versions, fences of claims
 /// and job IDs. Never returns the same value twice and never returns 0.

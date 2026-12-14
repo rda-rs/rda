@@ -17,6 +17,8 @@
 //!
 //! - [`Memory`]: in-process, nothing survives a restart. For tests and bots
 //!   that need no persistence.
+//! - `LocalStore` (`local` feature, not on wasm32): a single file on disk,
+//!   for one process on one machine; survives restarts and crashes.
 //!
 //! Every backend, including third-party ones, must pass the shared
 //! [`conformance`] suite.
@@ -31,11 +33,15 @@ mod error;
 pub mod identify;
 pub mod kv;
 pub mod lease;
+#[cfg(all(feature = "local", not(target_arch = "wasm32")))]
+mod local;
 mod memory;
 pub mod queue;
 
 pub use error::{StoreError, StoreErrorKind};
 pub use kv::{Expect, Kv, KvEntry};
 pub use lease::{Lease, LeaseStore};
+#[cfg(all(feature = "local", not(target_arch = "wasm32")))]
+pub use local::LocalStore;
 pub use memory::Memory;
 pub use queue::QueueStore;
