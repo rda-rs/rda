@@ -9,7 +9,7 @@
 use bytes::Bytes;
 use tokio::sync::{mpsc, oneshot};
 
-use super::command::{BotPresence, MemberRequest};
+use super::command::{BotPresence, MemberRequest, VoiceStateRequest};
 use super::outbound::CommandError;
 use super::outbox::Reply;
 
@@ -137,6 +137,46 @@ impl ShardHandle {
         self.command(CommandKind::Send(payload)).await
     }
 
+    /// Sends the bot's voice state for a guild (opcode 4) on this shard,
+    /// and waits until it was written to the connection. Send it on the
+    /// shard of its guild.
+    ///
+    /// # Errors
+    ///
+    /// [`CommandError::SessionInactive`] when the shard is not connected or
+    /// the connection ended before the command went out,
+    /// [`CommandError::QueueFull`] when too many commands wait, and
+    /// [`CommandError::ShardStopped`] when the shard is not running.
+    pub async fn update_voice_state(
+        &self,
+        request: &VoiceStateRequest,
+    ) -> Result<(), CommandError> {
+        let payload = request.payload()?;
+        self.command(CommandKind::Send(payload)).await
+    }
+
+    /// Queues the bot's voice state for a guild (opcode 4) on this shard
+    /// and returns at once, without waiting for the outcome. For callers
+    /// that cannot wait, such as a voice backend reacting to an event; the
+    /// answer to a join is a pair of voice events, which they wait for
+    /// anyway. A command the shard later fails to send is dropped silently.
+    ///
+    /// # Errors
+    ///
+    /// [`CommandError::ShardStopped`] when the shard is not running.
+    pub fn queue_voice_state(&self, request: &VoiceStateRequest) -> Result<(), CommandError> {
+        let payload = request.payload()?;
+        // Nobody waits for the outcome: the dropped receiver makes the
+        // shard's reply a no-op.
+        let (reply, _outcome) = oneshot::channel();
+        self.sender
+            .send(Request::Command {
+                kind: CommandKind::Send(payload),
+                reply,
+            })
+            .map_err(|_| CommandError::ShardStopped)
+    }
+
     async fn command(&self, kind: CommandKind) -> Result<(), CommandError> {
         let (reply, outcome) = oneshot::channel();
         self.sender
@@ -236,6 +276,41 @@ mod tests {
             presence.await.unwrap(),
             Err(CommandError::ShardStopped),
             "a dropped reply means the shard stopped"
+        );
+    }
+
+    #[tokio::test]
+    async fn voice_states_are_sent_or_queued() {
+        use rda_model::id::{ChannelId, GuildId};
+
+        let (handle, control) = channel();
+        let mut control = Some(control);
+        let join = VoiceStateRequest::join(GuildId::new(1).unwrap(), ChannelId::new(2).unwrap());
+        handle.queue_voice_state(&join).unwrap();
+        let Request::Command {
+            kind: CommandKind::Send(payload),
+            reply,
+        } = requested(&mut control).await
+        else {
+            panic!("expected a command");
+        };
+        assert_eq!(payload, join.payload().unwrap());
+        // Nobody waits for a queued command's outcome.
+        assert!(reply.send(Ok(())).is_err());
+
+        let sending = tokio::spawn({
+            let handle = handle.clone();
+            async move { handle.update_voice_state(&join).await }
+        });
+        let Request::Command { reply, .. } = requested(&mut control).await else {
+            panic!("expected a command");
+        };
+        reply.send(Ok(())).unwrap();
+        assert_eq!(sending.await.unwrap(), Ok(()));
+        drop(control);
+        assert_eq!(
+            handle.queue_voice_state(&join),
+            Err(CommandError::ShardStopped)
         );
     }
 

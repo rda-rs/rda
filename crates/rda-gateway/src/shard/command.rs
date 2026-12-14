@@ -1,5 +1,6 @@
 //! Gateway commands a bot sends: its presence (opcode 3, also part of
-//! IDENTIFY) and requests for guild members (opcode 8).
+//! IDENTIFY), its voice state (opcode 4) and requests for guild members
+//! (opcode 8).
 //!
 //! The types here only describe and serialize a command and check it
 //! against Discord's rules; sending goes through a shard's
@@ -10,7 +11,7 @@ use std::fmt;
 
 use bytes::Bytes;
 use rda_model::gateway::{ActivityType, Intents, PresenceStatus};
-use rda_model::id::{GuildId, UserId};
+use rda_model::id::{ChannelId, GuildId, UserId};
 use serde_json::{Map, Value, json};
 
 use super::outbound::{CommandError, check_size};
@@ -470,6 +471,101 @@ impl fmt::Display for MemberRequestError {
 impl std::error::Error for MemberRequestError {}
 
 /// Serializes `{"op": op, "d": d}` and checks its size.
+/// The bot's voice state in a guild (opcode 4, Update Voice State): joins,
+/// moves to or leaves a voice channel.
+///
+/// Discord answers a join or move with a `VOICE_STATE_UPDATE` for the bot
+/// and a `VOICE_SERVER_UPDATE`, which a voice backend needs to connect.
+///
+/// # Examples
+///
+/// ```
+/// use rda_gateway::shard::command::VoiceStateRequest;
+/// use rda_model::id::{ChannelId, GuildId};
+///
+/// let guild = GuildId::new(1).unwrap();
+/// let join = VoiceStateRequest::join(guild, ChannelId::new(2).unwrap()).self_deaf(true);
+/// assert!(join.payload().is_ok());
+/// assert_eq!(VoiceStateRequest::leave(guild).channel_id(), None);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VoiceStateRequest {
+    guild_id: GuildId,
+    channel_id: Option<ChannelId>,
+    self_mute: bool,
+    self_deaf: bool,
+}
+
+impl VoiceStateRequest {
+    /// Joins `channel` of `guild`, or moves there when the bot is already
+    /// in another channel of the guild. Not muted or deafened.
+    pub fn join(guild_id: GuildId, channel_id: ChannelId) -> Self {
+        Self {
+            guild_id,
+            channel_id: Some(channel_id),
+            self_mute: false,
+            self_deaf: false,
+        }
+    }
+
+    /// Leaves voice in `guild`.
+    pub fn leave(guild_id: GuildId) -> Self {
+        Self {
+            guild_id,
+            channel_id: None,
+            self_mute: false,
+            self_deaf: false,
+        }
+    }
+
+    /// Shows the bot as muted (it should then send no audio).
+    #[must_use]
+    pub fn self_mute(mut self, muted: bool) -> Self {
+        self.self_mute = muted;
+        self
+    }
+
+    /// Shows the bot as deafened. Music bots usually set this: it tells
+    /// users the bot does not listen, and does not change what it sends.
+    #[must_use]
+    pub fn self_deaf(mut self, deafened: bool) -> Self {
+        self.self_deaf = deafened;
+        self
+    }
+
+    /// The guild.
+    pub fn guild_id(&self) -> GuildId {
+        self.guild_id
+    }
+
+    /// The channel to join, or `None` to leave.
+    pub fn channel_id(&self) -> Option<ChannelId> {
+        self.channel_id
+    }
+
+    /// The serialized opcode 4 command.
+    ///
+    /// # Errors
+    ///
+    /// Never in practice: the command is far below Discord's size limit.
+    /// The `Result` keeps it in line with the other commands.
+    pub fn payload(&self) -> Result<Bytes, CommandError> {
+        // discord: discord-api-docs developers/events/gateway-events.mdx,
+        // "Update Voice State": guild_id, channel_id (null to disconnect),
+        // self_mute, self_deaf; developers/topics/opcodes-and-status-codes.mdx:
+        // opcode 4 is Voice State Update.
+        encode(
+            4,
+            json!({
+                "guild_id": self.guild_id.to_string(),
+                "channel_id": self.channel_id.map(|id| id.to_string()),
+                "self_mute": self.self_mute,
+                "self_deaf": self.self_deaf,
+            }),
+        )
+    }
+}
+
 fn encode(op: u8, d: Value) -> Result<Bytes, CommandError> {
     let payload = json!({ "op": op, "d": d }).to_string();
     check_size(payload.as_bytes())?;
@@ -483,6 +579,23 @@ mod tests {
 
     fn guild() -> GuildId {
         GuildId::new(41).unwrap()
+    }
+
+    #[test]
+    fn voice_states_join_and_leave() {
+        let join = VoiceStateRequest::join(guild(), ChannelId::new(9).unwrap())
+            .self_deaf(true)
+            .self_mute(false);
+        assert_eq!(
+            text(&join.payload().unwrap()),
+            json!({"op": 4, "d": {"guild_id": "41", "channel_id": "9", "self_mute": false, "self_deaf": true}})
+        );
+        let leave = VoiceStateRequest::leave(guild());
+        assert_eq!(
+            text(&leave.payload().unwrap())["d"]["channel_id"],
+            Value::Null
+        );
+        assert_eq!(leave.guild_id(), guild());
     }
 
     fn text(bytes: &Bytes) -> Value {
