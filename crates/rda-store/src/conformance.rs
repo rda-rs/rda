@@ -42,7 +42,8 @@ use crate::queue::{
 use crate::{StoreError, StoreErrorKind};
 
 /// Runs [`kv`], [`lease`], [`queue`], [`priorities`] and [`dead_jobs`]
-/// against one store.
+/// against one store. It needs a backend with a dead set; one without runs
+/// the other suites one by one.
 ///
 /// # Panics
 ///

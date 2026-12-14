@@ -105,8 +105,9 @@
 //! A job saved with a newer version than the worker knows (by a newer
 //! build, during a rolling deploy) is left on the queue, without using an
 //! attempt, for a worker that knows it. A job whose type no worker has
-//! registered is put back the same way, and moves to the dead jobs after a
-//! day.
+//! registered is put back the same way, and moves to the dead jobs once a
+//! worker has seen it for a day without restarting (each worker counts on
+//! its own, in memory).
 //!
 //! # Priorities
 //!
@@ -588,7 +589,8 @@ impl Backoff {
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct JobOptions {
-    /// How many attempts a job gets before it is dropped (at least 1).
+    /// How many attempts a job gets before it moves to the dead jobs (at
+    /// least 1).
     /// Default 8.
     pub max_attempts: u32,
     /// The wait before each retry. Default: from 5 seconds, doubling up to

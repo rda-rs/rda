@@ -643,19 +643,37 @@ pub(crate) fn delete_dead(txn: &mut dyn Txn, queue: &str, id: JobId) -> Result<b
 }
 
 pub(crate) fn purge_dead(txn: &mut dyn Txn, queue: &str, before: Wall) -> Result<u64, StoreError> {
-    let start = name_prefix(queue);
-    let end = prefix_end(&start);
+    // In batches, so a large dead set (full payloads) is never held in
+    // memory at once.
+    const BATCH: usize = 256;
+    let mut from = name_prefix(queue);
+    let end = prefix_end(&from);
     let mut removed = 0;
-    for (key, raw) in txn.scan(Table::Dead, &start, end.as_deref(), usize::MAX)? {
-        // The death time leads the record; one that cannot be read goes too.
-        if Reader::new(&raw)
-            .wall()
-            .ok()
-            .is_none_or(|died_at| died_at < before)
-        {
-            txn.remove(Table::Dead, &key)?;
-            removed += 1;
+    loop {
+        let batch = txn.scan(Table::Dead, &from, end.as_deref(), BATCH)?;
+        let Some((last, _)) = batch.last() else {
+            break;
+        };
+        // The next batch starts right after the last key of this one.
+        let mut next = last.clone();
+        next.push(0);
+        let full = batch.len() == BATCH;
+        for (key, raw) in batch {
+            // The death time leads the record; one that cannot be read goes
+            // too.
+            if Reader::new(&raw)
+                .wall()
+                .ok()
+                .is_none_or(|died_at| died_at < before)
+            {
+                txn.remove(Table::Dead, &key)?;
+                removed += 1;
+            }
         }
+        if !full {
+            break;
+        }
+        from = next;
     }
     Ok(removed)
 }

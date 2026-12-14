@@ -41,9 +41,11 @@ const UNKNOWN_DELAY: Duration = Duration::from_secs(60);
 /// before it moves it to the dead jobs.
 const UNKNOWN_LIMIT: Duration = Duration::from_secs(24 * 3600);
 
-/// The most unregistered jobs whose first sighting the worker remembers;
-/// past it, it forgets them all and starts counting again.
-const UNKNOWN_TRACKED: usize = 4096;
+/// The most unregistered jobs whose first sighting the worker remembers
+/// (about 24 bytes each). Past it, further ones are put back without being
+/// counted until tracked ones leave; tracked ones are never forgotten, so
+/// they still reach the dead jobs.
+const UNKNOWN_TRACKED: usize = 65_536;
 
 /// Runs the jobs of a [`Jobs`]: claims due jobs from the store, up to a
 /// concurrency limit, runs each in its own task, and records the result.
@@ -446,14 +448,17 @@ impl Pool<'_> {
     }
 
     /// Puts back a job of an unregistered type: another process, or a
-    /// later build, may know it. After a day of seeing it here it moves to
-    /// the dead jobs.
+    /// later build, may know it. After this worker has seen it for a day it
+    /// moves to the dead jobs. The first sighting is kept in memory, so a
+    /// restart starts the day again.
     async fn unknown(&mut self, claim: ClaimedJob, name: &str) {
-        if self.unknown.len() >= UNKNOWN_TRACKED && !self.unknown.contains_key(&claim.id) {
-            self.unknown.clear();
-        }
         let now = self.clock.mono();
-        let since = *self.unknown.entry(claim.id).or_insert(now);
+        let tracked = self.unknown.len() < UNKNOWN_TRACKED || self.unknown.contains_key(&claim.id);
+        let since = if tracked {
+            *self.unknown.entry(claim.id).or_insert(now)
+        } else {
+            now
+        };
         if now.saturating_duration_since(since) >= UNKNOWN_LIMIT {
             self.unknown.remove(&claim.id);
             tracing::error!(job = %claim.id, name, "a job of an unregistered type was not picked up by any worker for a day; it moves to the dead jobs");

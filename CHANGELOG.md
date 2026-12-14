@@ -1802,8 +1802,7 @@ All crates in the workspace share one version and one changelog.
   recording the error), `bury` (move to the dead set), `dead`,
   `retry_dead`, `delete_dead` and `purge_dead`, with defaults for
   backends without a dead set, and the `conformance::dead_jobs` suite.
-  `Memory` and `LocalStore` implement them; `LocalStore` files now use
-  format version 2.
+  `Memory` and `LocalStore` implement them.
 - `rda::jobs`: misfire policies for jobs picked up late. `Misfire`
   (`fire_now`, the default, `fire_within(max_late)`, `skip` and
   `skip_after(threshold)`) is set with `JobOptions::misfire` or
@@ -1815,8 +1814,7 @@ All crates in the workspace share one version and one changelog.
   jobs by priority with aging (one level per 10 minutes overdue), and the
   `conformance::priorities` suite. In `rda::jobs`, set it per job type
   with `JobOptions::priority` or `#[job(priority = ..)]` and per job with
-  `Schedule::priority`; `JobCtx::priority` reads it. `LocalStore` files
-  now use format version 3.
+  `Schedule::priority`; `JobCtx::priority` reads it.
 - `rda::jobs`: payload versions. `JobHandler::VERSION` is saved with each
   job and `JobHandler::migrate` reads older ones;
   `#[job(version = n, migrate_from = [V1, V2])]` writes both from a chain
@@ -1832,6 +1830,11 @@ All crates in the workspace share one version and one changelog.
   silently.
 
 ### Changed
+
+- **Breaking:** `LocalStore` files use format version 3 (dead jobs and job
+  priorities). A file written by an earlier version is refused when opened,
+  with an error naming both versions; nothing in it is changed. There is
+  no migration: start from a new file.
 
 - `rda_test::gateway::FakeGateway::accept` skips a connection whose
   WebSocket handshake fails and waits for the next one, instead of

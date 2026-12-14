@@ -324,9 +324,13 @@ pub struct DeadJob {
 ///
 /// # Contract
 ///
-/// Every backend passes [`conformance::queue`](crate::conformance::queue);
-/// a backend with a dead set also passes
-/// [`conformance::dead_jobs`](crate::conformance::dead_jobs).
+/// Every backend passes [`conformance::queue`](crate::conformance::queue)
+/// and [`conformance::priorities`](crate::conformance::priorities):
+/// [`claim`](Self::claim) hands out due jobs by priority with aging. A
+/// backend with a dead set also passes
+/// [`conformance::dead_jobs`](crate::conformance::dead_jobs);
+/// [`conformance::all`](crate::conformance::all) includes it, so a backend
+/// that keeps the default (no dead set) runs the other suites one by one.
 pub trait QueueStore: MaybeSend + MaybeSync + 'static {
     /// Adds `job` to `queue`, or returns the existing job with the same
     /// [`unique_key`](NewJob::unique_key).
