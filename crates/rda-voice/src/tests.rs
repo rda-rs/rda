@@ -432,3 +432,45 @@ async fn plays_end_to_end_encrypted_frames_in_a_dave_call() {
     }
     assert_eq!(call.stats().frames_sent, 8);
 }
+
+#[cfg(feature = "mixer")]
+#[tokio::test]
+async fn mixes_two_tracks_into_one_stream() {
+    use crate::codec::tests::sine;
+    use crate::codec::{Decoder, FRAME_LEN, FRAME_SAMPLES, MAX_PACKET_LEN};
+    use crate::input::Pcm;
+
+    let tone = |amplitude: f32| -> Vec<f32> {
+        (0..5)
+            .flat_map(|n| sine(amplitude, n * FRAME_SAMPLES))
+            .collect()
+    };
+    let Setup { fake, voice, .. } = setup(Duration::from_secs(5)).await;
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    // Paused, so both tracks start with the same frame.
+    call.pause();
+    let quiet = call.play(Pcm::new(tone(0.2)));
+    let loud = call.play(Pcm::new(tone(0.3)));
+    call.resume();
+    assert_eq!(quiet.ended().await, TrackEnd::Finished);
+    assert_eq!(loud.ended().await, TrackEnd::Finished);
+    until("audio and silence", || fake.state().packets.len() == 10).await;
+
+    let cipher = Cipher::new(Mode::Aes256Gcm, &KEY).unwrap();
+    let mut decoder = Decoder::new().unwrap();
+    let mut pcm = vec![0.0; MAX_PACKET_LEN];
+    let packets = fake.state().packets.clone();
+    let mut energies = Vec::new();
+    for packet in &packets[..5] {
+        let mut copy = packet.clone();
+        let opus = cipher.open(&mut copy, HEADER_LEN).unwrap().to_vec();
+        assert_eq!(decoder.decode(&opus, &mut pcm).unwrap(), FRAME_LEN);
+        energies.push(pcm[..FRAME_LEN].iter().map(|s| s * s).sum::<f32>() / FRAME_LEN as f32);
+    }
+    // Both tones in phase: the energy of one sine of amplitude 0.5
+    // (0.125), once the decoder has settled.
+    for energy in &energies[2..] {
+        assert!((0.1..0.15).contains(energy), "{energies:?}");
+    }
+    assert_eq!(call.stats().frames_sent, 10);
+}

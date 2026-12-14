@@ -164,6 +164,11 @@ All crates in the workspace share one version and one changelog.
   `Input::bytes` to pick the reader by the file's first bytes, and
   seeking for `OggOpus`. `CallEvent::TrackEnd` carries the track's ID.
 
+- `rda-voice` runs each call's audio on a dedicated mixer thread with a
+  timer of its own, so a stalled async runtime no longer delays frames.
+  Packets go out through a non-blocking socket; a full socket buffer
+  drops the packet instead of delaying the stream.
+
 - `deploy/`: basic Grafana dashboards (`deploy/grafana/`: fleet, REST,
   interactions and jobs) and alert rules as a `PrometheusRule`
   (`deploy/prometheus/rda-rules.yaml`), built on the stable metric names

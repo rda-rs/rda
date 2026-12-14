@@ -47,20 +47,27 @@ pub(crate) fn parse_discovery(packet: &[u8]) -> Option<(IpAddr, u16)> {
     Some((address, port))
 }
 
-/// Opens a UDP socket connected to the voice server at `server`.
+/// Opens a UDP socket connected to the voice server at `server`: the
+/// async socket for IP discovery and receiving, and a non-blocking handle
+/// to the same socket for the mixer thread to send from without a
+/// runtime.
 ///
 /// # Errors
 ///
-/// When the socket cannot be bound or connected.
-pub(crate) async fn connect(server: SocketAddr) -> io::Result<UdpSocket> {
+/// When the socket cannot be bound, connected or registered with the
+/// runtime.
+pub(crate) fn connect(server: SocketAddr) -> io::Result<(UdpSocket, std::net::UdpSocket)> {
     let local: SocketAddr = if server.is_ipv4() {
         (std::net::Ipv4Addr::UNSPECIFIED, 0).into()
     } else {
         (std::net::Ipv6Addr::UNSPECIFIED, 0).into()
     };
-    let socket = UdpSocket::bind(local).await?;
-    socket.connect(server).await?;
-    Ok(socket)
+    // Binding and connecting a UDP socket do not block.
+    let socket = std::net::UdpSocket::bind(local)?;
+    socket.connect(server)?;
+    socket.set_nonblocking(true)?;
+    let sender = socket.try_clone()?;
+    Ok((UdpSocket::from_std(socket)?, sender))
 }
 
 /// Finds the external address and port of `socket` with IP discovery.
@@ -132,7 +139,7 @@ mod tests {
             let response = answer(&buffer[..len], from);
             server.send_to(&response, from).await.unwrap();
         });
-        let socket = connect(address).await.unwrap();
+        let (socket, _) = connect(address).unwrap();
         let clock = rda_rt::tokio::RealClock::new();
         let local = socket.local_addr().unwrap();
         let found = discover(&socket, 7, &clock).await.unwrap();

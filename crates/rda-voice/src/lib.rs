@@ -59,6 +59,7 @@ mod gateway;
 pub mod input;
 mod mixer;
 mod pacer;
+mod player;
 mod rtp;
 pub mod track;
 mod udp;

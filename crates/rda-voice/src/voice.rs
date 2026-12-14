@@ -25,6 +25,9 @@ struct State {
 
 struct Inner {
     clock: Arc<dyn Clock>,
+    /// Whether `clock` was set by the user (mixer threads then time
+    /// frames on the caller's runtime, where its timers live).
+    custom_clock: bool,
     join_timeout: Duration,
     plain: bool,
     state: Mutex<State>,
@@ -96,6 +99,12 @@ impl fmt::Debug for VoiceBuilder {
 impl VoiceBuilder {
     /// The clock that times heartbeats, frames and timeouts. Default: the
     /// real clock.
+    ///
+    /// With the real clock, each call's mixer thread times its frames on
+    /// a timer of its own, independent of the application's runtime. With
+    /// a clock set here (a test clock, for example), the mixer threads
+    /// wait on that clock through the runtime that calls
+    /// [`Voice::join`], so its timers drive them.
     #[must_use]
     pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.clock = Some(clock);
@@ -121,6 +130,7 @@ impl VoiceBuilder {
     pub fn build(self) -> Voice {
         Voice {
             inner: Arc::new(Inner {
+                custom_clock: self.clock.is_some(),
                 clock: self
                     .clock
                     .unwrap_or_else(|| Arc::new(rda_rt::tokio::RealClock::new())),
@@ -238,6 +248,11 @@ impl Voice {
             guild,
             user,
             clock: Arc::clone(&self.inner.clock),
+            runtime: self
+                .inner
+                .custom_clock
+                .then(tokio::runtime::Handle::try_current)
+                .and_then(Result::ok),
             join_timeout: self.inner.join_timeout,
             plain: self.inner.plain,
             sender: Arc::new(move || weak.upgrade()?.state().sender.clone()),

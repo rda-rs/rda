@@ -17,6 +17,7 @@ use tokio::sync::oneshot;
 
 #[cfg(feature = "mixer")]
 use crate::codec::{Decoder, Encoder, FRAME_LEN, MAX_PACKET_BYTES, MAX_PACKET_LEN};
+use crate::gateway::connection::Session;
 #[cfg(feature = "mixer")]
 use crate::input::PcmSource;
 use crate::input::{Input, InputError, InputKind, OpusSource, SeekError};
@@ -38,6 +39,13 @@ pub(crate) enum Command {
     },
     /// A track's controls changed.
     Changed,
+    /// Send over this new session (from the call's driver).
+    Connect(Box<Session>),
+    /// The session is gone: stop sending, keep the tracks.
+    Disconnect,
+    /// The call ended: close the audio, end the tracks, stop the thread,
+    /// then answer.
+    Shutdown(oneshot::Sender<()>),
 }
 
 /// The room reserved for frames of Opus input.
@@ -282,7 +290,9 @@ impl Mixer {
                 };
                 let _ = reply.send(result);
             }
-            Command::Changed => {}
+            // The others concern the mixer thread, which handles them.
+            Command::Changed | Command::Connect(_) | Command::Disconnect | Command::Shutdown(_) => {
+            }
         }
     }
 

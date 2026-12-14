@@ -146,9 +146,12 @@ meant for files uploaded by users.
 - Packets are encrypted with AES-256-GCM when the voice server offers it,
   otherwise with XChaCha20-Poly1305. In end-to-end encrypted calls this
   transport encryption wraps the end-to-end encrypted frame.
-- Audio is paced on absolute 20 ms deadlines. When playback ends, stops
-  or pauses, five frames of silence are sent so the listeners' decoders do
-  not blend the next sound into the last.
+- Each call's audio runs on a thread of its own, paced on absolute 20 ms
+  deadlines with a timer independent of your async runtime, so a busy
+  runtime does not make the audio stutter. A frame more than 40 ms late
+  is dropped (`call.stats().frames_late`) rather than played late. When
+  playback ends, stops or pauses, five frames of silence are sent so the
+  listeners' decoders do not blend the next sound into the last.
 
 ## End-to-end encryption (DAVE)
 

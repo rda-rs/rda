@@ -28,7 +28,7 @@ use futures_core::Stream;
 use futures_sink::Sink;
 use rda_base::time::{Clock, Mono};
 use rda_rt::tokio::Cancellation;
-use tokio::net::{TcpStream, UdpSocket};
+use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio_websockets::{ClientBuilder, CloseCode, MaybeTlsStream, Message, WebSocketStream};
 
@@ -84,7 +84,8 @@ impl Target {
 #[derive(Clone, Debug)]
 pub(crate) struct Session {
     pub(crate) ssrc: u32,
-    pub(crate) udp: Arc<UdpSocket>,
+    /// The UDP socket, connected to the voice server and non-blocking.
+    pub(crate) sender: Arc<std::net::UdpSocket>,
     pub(crate) cipher: Arc<Cipher>,
     /// The DAVE state, shared with the connection task, which applies the
     /// MLS messages; the driver encrypts frames with it.
@@ -254,7 +255,7 @@ impl Task {
         let mut heartbeat: Option<(Duration, Mono)> = None;
         let mut awaiting_ack = false;
         // The UDP side between Ready and Session Description.
-        let mut pending: Option<(u32, Arc<UdpSocket>)> = None;
+        let mut pending: Option<(u32, Arc<std::net::UdpSocket>)> = None;
         loop {
             let deadline = match (handshake, heartbeat) {
                 (Some(at), Some((_, next))) => at.min(next),
@@ -386,11 +387,11 @@ impl Task {
                         Err(_) => return Outcome::Fatal(DisconnectReason::Unreachable),
                     };
                     let setup = async {
-                        let udp = udp::connect(server).await?;
+                        let (udp, sender) = udp::connect(server)?;
                         let found = udp::discover(&udp, ready.ssrc, &*self.clock).await?;
-                        Ok::<_, std::io::Error>((udp, found))
+                        Ok::<_, std::io::Error>((sender, found))
                     };
-                    let (udp, (address, port)) = tokio::select! {
+                    let (sender, (address, port)) = tokio::select! {
                         () = self.cancel.cancelled() => return Outcome::Cancelled,
                         setup = setup => match setup {
                             Ok(setup) => setup,
@@ -404,10 +405,10 @@ impl Task {
                     if send(socket, select).await.is_err() {
                         return Outcome::Closed(None);
                     }
-                    pending = Some((ready.ssrc, Arc::new(udp)));
+                    pending = Some((ready.ssrc, Arc::new(sender)));
                 }
                 Incoming::SessionDescription(description) => {
-                    let Some((ssrc, udp)) = pending.take() else {
+                    let Some((ssrc, sender)) = pending.take() else {
                         continue;
                     };
                     let cipher = Mode::from_name(&description.mode)
@@ -419,7 +420,7 @@ impl Task {
                     self.failures = 0;
                     self.waiting = Some(Session {
                         ssrc,
-                        udp,
+                        sender,
                         cipher: Arc::new(cipher),
                         #[cfg(feature = "dave")]
                         dave: Arc::clone(&self.dave),
@@ -618,7 +619,7 @@ mod tests {
         let (connection, session) = ready(&fake).await;
         assert_eq!(session.ssrc, SSRC);
         assert_eq!(session.cipher.mode(), Mode::Aes256Gcm);
-        assert_eq!(session.udp.peer_addr().unwrap(), fake.udp);
+        assert_eq!(session.sender.peer_addr().unwrap(), fake.udp);
 
         let identify = &fake.sent(0)[0]["d"];
         assert_eq!(
@@ -629,7 +630,7 @@ mod tests {
         let select = &fake.sent(1)[0]["d"]["data"];
         assert_eq!(select["mode"], "aead_aes256_gcm_rtpsize");
         assert_eq!(select["address"], "127.0.0.1");
-        assert_eq!(select["port"], session.udp.local_addr().unwrap().port());
+        assert_eq!(select["port"], session.sender.local_addr().unwrap().port());
 
         connection.commands.send(Command::Speaking(1)).unwrap();
         until("speaking", || fake.sent(5).len() == 1).await;
