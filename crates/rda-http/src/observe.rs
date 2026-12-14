@@ -1,0 +1,84 @@
+//! The REST metrics an [`Http`](crate::client::Http) client records, when
+//! it has a [`MetricsSink`].
+
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use rda_base::metrics::{self, MetricsSink};
+
+use crate::client::Priority;
+use crate::ratelimit::TooManyKind;
+use crate::route::Route;
+
+/// The sink of one client, set at most once.
+#[derive(Default)]
+pub(crate) struct RestMetrics(OnceLock<Arc<dyn MetricsSink>>);
+
+impl RestMetrics {
+    pub(crate) fn new(sink: Option<Arc<dyn MetricsSink>>) -> Self {
+        let cell = OnceLock::new();
+        if let Some(sink) = sink {
+            let _ = cell.set(sink);
+        }
+        Self(cell)
+    }
+
+    /// Sets the sink if none is set yet; whether it was set.
+    pub(crate) fn attach(&self, sink: Arc<dyn MetricsSink>) -> bool {
+        self.0.set(sink).is_ok()
+    }
+
+    pub(crate) fn sink(&self) -> Option<&Arc<dyn MetricsSink>> {
+        self.0.get()
+    }
+
+    /// A response from Discord (or the proxy): its status, and how long
+    /// the exchange took.
+    pub(crate) fn response(&self, route: &Route, status: u16, took: Duration) {
+        let Some(sink) = self.sink() else { return };
+        // The template, never the path: paths hold IDs and tokens.
+        let template = route.template();
+        // Status codes are few (HTTP defines under a hundred), so the
+        // label stays bounded.
+        let status = status.to_string();
+        sink.increment(
+            metrics::REST_REQUESTS_TOTAL,
+            &[template, route.method().as_str(), &status],
+        );
+        sink.observe_duration(metrics::REST_REQUEST_DURATION_SECONDS, &[template], took);
+    }
+
+    /// A 429 of `kind`.
+    pub(crate) fn too_many(&self, kind: TooManyKind) {
+        let Some(sink) = self.sink() else { return };
+        sink.increment(metrics::REST_429_TOTAL, &[kind.scope()]);
+        if kind == TooManyKind::Cloudflare {
+            sink.increment(metrics::CLOUDFLARE_BAN_TOTAL, &[]);
+        }
+    }
+
+    /// A request about to be sent again.
+    pub(crate) fn retry(&self) {
+        if let Some(sink) = self.sink() {
+            sink.increment(metrics::REST_RETRIES_TOTAL, &[]);
+        }
+    }
+
+    /// An exchange that timed out.
+    pub(crate) fn timeout(&self) {
+        if let Some(sink) = self.sink() {
+            sink.increment(metrics::REST_TIMEOUTS_TOTAL, &[]);
+        }
+    }
+
+    /// How long a request of `priority` waited for the rate limiter.
+    pub(crate) fn waited(&self, priority: Priority, waited: Duration) {
+        if let Some(sink) = self.sink() {
+            sink.observe_duration(
+                metrics::REST_RATELIMIT_WAIT_SECONDS,
+                &[priority.as_str()],
+                waited,
+            );
+        }
+    }
+}

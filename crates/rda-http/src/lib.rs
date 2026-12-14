@@ -50,6 +50,7 @@ pub mod error;
 pub mod interaction;
 pub mod monetization;
 pub mod oauth;
+mod observe;
 pub mod paginate;
 pub mod positions;
 pub mod proxy;

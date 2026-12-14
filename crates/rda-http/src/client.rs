@@ -11,6 +11,7 @@ use bytes::Bytes;
 use http::header::{
     AUTHORIZATION, CONTENT_TYPE, HeaderValue, PROXY_AUTHORIZATION, RETRY_AFTER, USER_AGENT,
 };
+use rda_base::metrics::MetricsSink;
 use rda_base::rt::{Runtime, TaskHandle};
 use rda_base::time::Clock;
 use rda_model::json::{FromJson, JsonError};
@@ -19,6 +20,7 @@ use tracing::Instrument;
 
 use crate::coalesce::{FlightKey, Flights};
 use crate::error::{DiscordError, HttpError};
+use crate::observe::RestMetrics;
 use crate::proxy::{
     INVALID_REQUESTS_HEADER, PRIORITY_HEADER, PROXY_HEADER, ProxyRefusal, RestProxy,
 };
@@ -304,9 +306,23 @@ pub struct HttpBuilder {
     coalesce_gets: bool,
     strict_accessibility: bool,
     rest_proxy: Option<RestProxy>,
+    metrics: Option<Arc<dyn MetricsSink>>,
 }
 
 impl HttpBuilder {
+    /// Reports the client's REST metrics to `sink`: requests by route
+    /// template, method and status, request durations, rate limiter
+    /// waits, 429s by scope, Cloudflare bans, retries and timeouts (the
+    /// `rda_rest_*` metrics of [`rda_base::metrics`]). Off by default.
+    ///
+    /// A bot client attaches its own registry to the REST client it runs
+    /// with (see [`Http::attach_metrics`]), so this is only needed for a
+    /// client used on its own, or to send the metrics elsewhere.
+    pub fn metrics(mut self, sink: Arc<dyn MetricsSink>) -> Self {
+        self.metrics = Some(sink);
+        self
+    }
+
     /// Sends requests through a REST proxy (`rda-proxy rest`), which owns
     /// the rate limits of every process using the bot token.
     ///
@@ -476,6 +492,7 @@ impl HttpBuilder {
             transport,
             limiter,
             clock,
+            metrics: RestMetrics::new(self.metrics),
             flights: Flights::default(),
             coalesce_gets: self.coalesce_gets,
             strict_accessibility: self.strict_accessibility,
@@ -529,6 +546,8 @@ struct Inner {
     transport: Arc<dyn Transport>,
     limiter: RateLimiter,
     clock: Arc<dyn Clock>,
+    /// Where the REST metrics go, once a sink is set.
+    metrics: RestMetrics,
     /// The `GET` requests in flight, for coalescing.
     flights: Flights,
     coalesce_gets: bool,
@@ -602,6 +621,36 @@ impl Http {
         self.0.strict_accessibility
     }
 
+    /// Reports this client's REST metrics to `sink` (see
+    /// [`HttpBuilder::metrics`]) if it has no sink yet; returns whether
+    /// `sink` is now the client's. A sink, once set, stays for the life of
+    /// the client and every clone of it.
+    ///
+    /// A bot client calls this with its own registry when it starts, so
+    /// the REST client given to it reports to the bot's `/metrics`
+    /// endpoint unless it was built with a sink of its own.
+    pub fn attach_metrics(&self, sink: Arc<dyn MetricsSink>) -> bool {
+        self.0.metrics.attach(sink)
+    }
+
+    /// The sink the client reports its metrics to, if it has one. Code
+    /// that holds the REST client (handlers, jobs) can report its own
+    /// metrics to the same place.
+    pub fn metrics(&self) -> Option<&Arc<dyn MetricsSink>> {
+        self.0.metrics.sink()
+    }
+
+    /// How many invalid requests (401, 403 and 429 responses, except
+    /// 429s of a shared limit) this client received in the last ten
+    /// minutes: the value of the
+    /// [`REST_INVALID_REQUESTS_WINDOW`](rda_base::metrics::REST_INVALID_REQUESTS_WINDOW)
+    /// metric. Discord bans an IP address that reaches 10,000.
+    // discord: topics/rate-limits.mdx, "Invalid Request Limit".
+    pub fn invalid_requests(&self) -> u32 {
+        let now = self.0.clock.mono();
+        self.0.lock().invalid.count(now)
+    }
+
     /// A handle that does not keep the client alive; see [`WeakHttp`].
     pub fn downgrade(&self) -> WeakHttp {
         WeakHttp(Arc::downgrade(&self.0))
@@ -626,6 +675,7 @@ impl Http {
             coalesce_gets: true,
             strict_accessibility: false,
             rest_proxy: None,
+            metrics: None,
         }
     }
 
@@ -765,6 +815,7 @@ impl Http {
             let permit = if inner.proxied(route) {
                 None
             } else {
+                let asked = inner.clock.mono();
                 let permit = inner
                     .limiter
                     .acquire(route, priority, max_wait)
@@ -776,9 +827,14 @@ impl Http {
                         },
                         _ => HttpError::RateLimiterUnavailable,
                     })?;
+                inner.metrics.waited(
+                    priority,
+                    inner.clock.mono().saturating_duration_since(asked),
+                );
                 Some(permit)
             };
             let request = inner.build(route, query, body.as_ref(), &headers, priority)?;
+            let started = inner.clock.mono();
             let sent = match inner.transport.send(request).await {
                 Ok(response) if inner.proxied(route) => match proxy_outcome(route, &response) {
                     None => Ok(response),
@@ -795,7 +851,11 @@ impl Http {
                 Err(source) => {
                     drop(permit);
                     tracing::debug!(attempt, error = %source, "the request failed to send");
+                    if source.kind() == TransportErrorKind::Timeout {
+                        inner.metrics.timeout();
+                    }
                     if attempt < MAX_ATTEMPTS && route.method().is_idempotent() {
+                        inner.metrics.retry();
                         inner.backoff(attempt).await;
                         continue;
                     }
@@ -814,8 +874,14 @@ impl Http {
             };
             let headers = RateLimitHeaders::parse(lookup);
             let status = parts.status.as_u16();
+            inner.metrics.response(
+                route,
+                status,
+                inner.clock.mono().saturating_duration_since(started),
+            );
             if status == 429 {
                 let too_many = classify_429(lookup, &bytes);
+                inner.metrics.too_many(too_many.kind);
                 if too_many.is_invalid_request() {
                     inner.record_invalid();
                 }
@@ -845,6 +911,7 @@ impl Http {
                     });
                 }
                 if attempt < MAX_ATTEMPTS {
+                    inner.metrics.retry();
                     continue;
                 }
                 return Err(HttpError::RateLimited {
@@ -873,6 +940,7 @@ impl Http {
                 tracing::debug!(status, attempt, "Discord answered with a server error");
             }
             if status >= 500 && attempt < MAX_ATTEMPTS && route.method().is_idempotent() {
+                inner.metrics.retry();
                 inner.backoff(attempt).await;
                 continue;
             }

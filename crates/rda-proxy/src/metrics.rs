@@ -53,14 +53,7 @@ impl Metrics {
 
     /// Counts a 429 from Discord.
     pub(crate) fn too_many(&self, kind: TooManyKind) {
-        let scope = match kind {
-            TooManyKind::Global => "global",
-            TooManyKind::Bucket => "user",
-            TooManyKind::Shared => "shared",
-            TooManyKind::Sublimit => "sublimit",
-            _ => "cloudflare",
-        };
-        bump(&self.too_many, scope);
+        bump(&self.too_many, kind.scope());
     }
 
     /// Counts a failed exchange with Discord.
