@@ -20,6 +20,9 @@ All crates in the workspace share one version and one changelog.
   `checkpoint()` (a `Cursor` after the last item given, `end` once the
   list is walked) and `resume(cursor)` to continue a walk after a
   restart or an error.
+- `AuditLog` (from `GuildIdExt::audit_log`) runs on `Paginator` too: its
+  `before`/`after` bounds accept a `Timestamp` as well as an entry ID,
+  and it gains `checkpoint()`, `resume(cursor)` and `priority(..)`.
 
 - Built-in middleware: `IgnoreBots` (skips events caused by other
   bots), `LogCommands` (one INFO line per command use with its duration

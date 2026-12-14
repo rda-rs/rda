@@ -218,6 +218,18 @@ impl<T> Paginator<T> {
         }
     }
 
+    /// The key of the last item given out (or the start bound), also
+    /// once the walk has finished, when [`cursor`](Self::cursor) only
+    /// says [`Cursor::end`].
+    pub fn position(&self) -> Option<Key> {
+        self.given
+    }
+
+    /// How many fetched items wait to be given out.
+    pub fn buffered(&self) -> usize {
+        self.buffered.len()
+    }
+
     /// Whether nothing more will be given.
     pub fn is_done(&self) -> bool {
         self.left == Some(0) || (self.buffered.is_empty() && (self.exhausted || self.failed))
