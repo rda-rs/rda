@@ -1,0 +1,126 @@
+# Background jobs
+
+Some work should happen later, or must not be lost when it fails: a
+reminder in ten minutes, a channel that is deleted after a day, a
+welcome message that has to be retried when Discord has a hiccup. RDA
+runs such work as **jobs**: typed tasks that are saved in the bot's
+[store](settings.md#a-store), run by a worker, and retried until they
+succeed.
+
+## A job
+
+A job is an `async fn` with the `#[rda::job]` attribute. It takes the job
+context and a payload, any type serde can serialize:
+
+```rust
+use rda::jobs::{Job, JobCtx};
+use rda::prelude::*;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Reminder {
+    channel: ChannelId,
+    text: String,
+}
+
+/// Sends a reminder.
+#[rda::job(max_attempts = 5, timeout = secs(30))]
+async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
+    reminder.channel.send(ctx.http()?, reminder.text).await?;
+    Ok(())
+}
+```
+
+The job is saved under its function's name (`remind`); change it with
+`name = "..."`. Renaming a job orphans the jobs that are already saved,
+and the payload is read back by a newer build of the bot, so keep its
+form compatible: give new fields `#[serde(default)]`.
+
+## Running jobs
+
+Register the jobs on a `Jobs` made from the store, and give it to the
+client. The client starts a worker with the shards:
+
+```rust
+use rda::jobs::Jobs;
+use rda::store::Store;
+
+let store = Store::memory(clock);
+let jobs = Jobs::new(store.clone()).register(remind);
+let client = Client::builder(token)
+    .store(store)
+    .jobs(jobs)
+    .command(remindme)
+    .build()?;
+```
+
+## Enqueueing
+
+Any handler can enqueue with a `State<Jobs>` parameter:
+
+```rust
+/// Reminds you of something
+#[command]
+async fn remindme(ctx: Ctx, State(jobs): State<Jobs>, minutes: u64, text: String) -> Result {
+    let channel = ctx.channel_id().or_user("Use this in a channel.")?;
+    jobs.enqueue(remind, Reminder { channel, text })
+        .after(mins(minutes))
+        .await?;
+    ctx.reply("I'll remind you.").await?;
+    Ok(())
+}
+```
+
+- `.after(duration)` or `.at(time)` delays the job; without either it
+  runs at once.
+- `.unique(key)` enqueues only if no job of the same type with that key
+  is waiting or running, and returns the existing job's ID otherwise:
+  one reminder per user with `.unique(user_id.to_string())`.
+- Awaiting gives `Enqueued::Created(id)` or `Enqueued::Existing(id)`.
+  `jobs.cancel(id)` removes a job that has not run yet.
+
+## Failures and retries
+
+A job that returns an error, panics or runs past its `timeout` is
+retried after a wait that doubles each time (`backoff`, by default from
+5 seconds up to an hour), with a random part so jobs that failed
+together do not all retry at once. After `max_attempts` failed runs
+(8 by default) the job is dropped and the error is logged. Return
+`Err(GiveUp::new("reason").into())` to drop a job at once, when another
+attempt cannot help.
+
+Jobs run **at least once**, not exactly once: if the bot stops in the
+middle of a job, the job runs again. Make a job's effects safe to repeat,
+for example by checking whether the work is already done. A long job can
+save its progress with `ctx.checkpoint(&progress)` and read it back on
+the next attempt with `ctx.saved()`.
+
+## Shutting down
+
+When the bot shuts down, the worker stops taking new jobs and tells the
+running ones through `ctx.stopping()`. They get 5 seconds to finish;
+jobs still running after that are stopped and put back on the queue
+without using up an attempt. A job that returns an error because it was
+asked to stop is put back the same way.
+
+## Durability
+
+Jobs live in the store: with `Store::memory` they are gone when the bot
+restarts. Build the store on `rda_store::LocalStore` to keep them on
+disk. A job's claim is renewed while it runs, so a long job is not
+taken over; if the bot dies, its jobs run again once their claims lapse
+(30 seconds by default).
+
+## Running jobs elsewhere
+
+`jobs.worker()` builds a worker you run yourself, for example in a
+separate process or in a test:
+
+```rust
+let worker = jobs.worker().concurrency(8).http(http);
+tokio::spawn(worker.run(async move { stop.await.ok(); }));
+```
+
+Its settings: `concurrency` (jobs at the same time), `visibility` (how
+long a claim lasts without renewal), `poll_interval` (how often it looks
+for jobs enqueued by other processes; jobs enqueued through the same
+`Jobs` wake it at once) and `shutdown_grace`.

@@ -29,8 +29,10 @@ const UNKNOWN_DELAY: Duration = Duration::from_secs(60);
 /// Runs the jobs of a [`Jobs`]: claims due jobs from the store, up to a
 /// concurrency limit, runs each in its own task, and records the result.
 ///
-/// Start one with [`run`](Self::run), in the bot or in a separate worker
-/// process.
+/// The client starts one when it has [`Jobs`]
+/// ([`ClientBuilder::jobs`](crate::client::ClientBuilder::jobs)); start
+/// one yourself with [`run`](Self::run) to process jobs elsewhere (a
+/// separate worker process, or a test).
 ///
 /// # Timing
 ///
@@ -141,7 +143,6 @@ impl Worker {
     }
 
     /// The shared values jobs reach with [`JobCtx::state`].
-    #[allow(dead_code, reason = "the client gives its states")]
     pub(crate) fn states(mut self, states: States) -> Self {
         self.states = states;
         self

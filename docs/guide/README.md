@@ -29,6 +29,8 @@ can run.
    and Discord's webhook events.
 8. [Per-guild settings](settings.md): a store, typed settings per
    server, and safe concurrent updates.
+9. [Background jobs](jobs.md): work that runs later and is retried
+   until it succeeds: reminders, delayed clean-up, retries.
 
 Reference:
 

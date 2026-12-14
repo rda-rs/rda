@@ -378,6 +378,16 @@ impl ClientBuilder {
         self.state(store)
     }
 
+    /// Runs `jobs` while the client runs: a [`Worker`](crate::jobs::Worker)
+    /// with the default settings starts with the shards, its jobs reach
+    /// the client's REST client and shared state through their
+    /// [`JobCtx`](crate::jobs::JobCtx), and on shutdown it lets running
+    /// jobs finish for up to 5 seconds and puts the rest back. Handlers
+    /// enqueue with a `State<Jobs>` parameter. See [`jobs`](crate::jobs).
+    pub fn jobs(self, jobs: crate::jobs::Jobs) -> Self {
+        self.state(jobs)
+    }
+
     /// Registers an event handler: an async function or closure taking an
     /// event type such as [`MessageCreate`](crate::event::MessageCreate),
     /// then up to six values such as [`EventCtx`](crate::event::EventCtx)
@@ -1503,6 +1513,15 @@ impl Client {
             .map_err(|error| Error::from(error).context("reading the gateway URL"))?;
 
         let cancel = inner.shutdown.child();
+        if let Ok(jobs) = inner.router.states().get::<crate::jobs::Jobs>() {
+            let worker = jobs
+                .worker()
+                .http(http.clone())
+                .states(inner.router.states());
+            let stop = cancel.clone();
+            // Tracked: shutdown waits for the running jobs.
+            let _ = tracker.spawn(async move { worker.run(stop.cancelled()).await });
+        }
         // Runs the handlers of the client's own signals, answering with
         // this run's REST client.
         let signals = inner.events.with_http(http.clone());

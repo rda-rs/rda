@@ -23,8 +23,9 @@
 //! # let _ = remind;
 //! ```
 //!
-//! Register the jobs on a [`Jobs`] made from the store, run them with a
-//! [`Worker`], and enqueue from any handler that takes `State<Jobs>`:
+//! Register the jobs on a [`Jobs`] made from the store, give it to the
+//! client with [`ClientBuilder::jobs`](crate::client::ClientBuilder::jobs),
+//! and enqueue from any handler that takes `State<Jobs>`:
 //!
 //! ```
 //! # use rda::jobs::{Job, JobCtx, Jobs};

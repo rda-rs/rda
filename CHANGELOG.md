@@ -16,6 +16,15 @@ All crates in the workspace share one version and one changelog.
   type, as a command parameter or loaded directly, saved with a
   compare-and-set that retries on concurrent changes.
 - `rda_model::json::{to_vec, from_slice}` for any serde type.
+- `rda::jobs`: background jobs saved in the store. `#[rda::job]` turns an
+  `async fn(JobCtx, Job<T>)` into a typed job; `Jobs::enqueue` saves one
+  to run at once, `.after(delay)` or `.at(time)`, optionally deduplicated
+  with `.unique(key)`; `Jobs::cancel` removes it. A `Worker` runs jobs
+  with a concurrency limit, renews their claims while they run, retries
+  failures and panics with exponential backoff and jitter up to a
+  maximum number of attempts, and on shutdown lets running jobs finish
+  before putting the rest back. `ClientBuilder::jobs` runs one with the
+  client.
 
 - Pagers `Http::guild_members`, `guild_bans`, `channel_messages` (newest
   first, or `.oldest_first()`) and `public_archived_threads` /
