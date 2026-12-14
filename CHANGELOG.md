@@ -30,6 +30,11 @@ All crates in the workspace share one version and one changelog.
   `async fn(Flow, State<T>..) -> Result` into a unit struct that
   implements `IntoFlow`; `ClientBuilder::flows((a, b))` registers several,
   and `Ctx::start_flow` takes any `IntoFlow`.
+- Persistent Views can drop their components when they expire:
+  `PersistentView::REMOVE_ON_EXPIRY` with the `PersistentViewExpiry` job
+  registered in the bot's `Jobs`. Clicks, `PersistentViews::edit_message`
+  and `Ctx::reply_persistent_view` schedule it; `PersistentViews::jobs`
+  and `expire_later` cover Views sent by other means.
 - `rda_test::bot::TestBot::http` (the bot's REST client, for job workers
   in tests) and `Invocation::channel`.
 - `rda_model::interaction::InteractionDetails` reads the top-level fields
