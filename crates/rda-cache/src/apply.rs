@@ -369,7 +369,17 @@ impl Cache {
                     });
                 }
             }
-            DispatchEvent::MessageCreate(message) => self.dm_message(message),
+            DispatchEvent::MessageCreate(message) => {
+                self.dm_message(message);
+                self.message_upsert(message);
+            }
+            DispatchEvent::MessageUpdate(message) => self.message_upsert(message),
+            DispatchEvent::MessageDelete(message) => {
+                self.message_remove(message.channel_id, &[message.id]);
+            }
+            DispatchEvent::MessageDeleteBulk(messages) => {
+                self.message_remove(messages.channel_id, &messages.ids);
+            }
             DispatchEvent::SubscriptionCreate(subscription)
             | DispatchEvent::SubscriptionUpdate(subscription) => {
                 self.subscription_upsert(subscription);

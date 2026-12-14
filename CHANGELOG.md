@@ -10,6 +10,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_cache`: a message cache, off by default. Turn it on with
+  `CachePolicy::messages(Lru(n))` for the newest `n` messages per channel,
+  or a `MessagePolicy` with a byte budget for all channels together
+  (`max_bytes`, 64 MiB by default) and a `keep` predicate that exempts
+  messages (for example pinned ones) from eviction. Messages follow
+  `MESSAGE_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE` and
+  `MESSAGE_DELETE_BULK`; read them with `Cache::message` and
+  `Cache::channel_messages` (newest first). A `CachedMessage` keeps its
+  attachments without their expiring URLs.
+
 - `rda_test::sim`: a deterministic simulation harness. `Sim::new(seed)`
   bundles a `TestClock`, a seeded `SimRng`, a `MockDiscord` behind a
   transport that injects seeded latency, `429`s with `retry_after`, `5xx`

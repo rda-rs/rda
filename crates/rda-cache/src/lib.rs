@@ -51,6 +51,7 @@ mod entitlement;
 mod event;
 mod guild;
 mod member;
+mod message;
 mod policy;
 mod preflight;
 mod subscription;
@@ -73,6 +74,10 @@ pub use self::guild::{
     CachedChannel, GuildCache, GuildCacheState, GuildStructure, ObfuscatedChannel,
 };
 pub use self::member::{CachedMember, CachedThreadMember};
+pub use self::message::{
+    CachedAttachment, CachedMessage, CachedPoll, CachedReaction, Lru, MessagePolicy,
+    PollAnswerCount,
+};
 pub use self::policy::{CachePolicy, MemberPolicy};
 pub use self::sweep::{CacheStats, Sweeper};
 
@@ -94,6 +99,8 @@ pub struct Cache {
     subscriptions: subscription::Subscriptions,
     /// DM channels, shared by all shards.
     dm_channels: dm::DmChannels,
+    /// Messages, if the policy keeps them.
+    messages: Option<message::Messages>,
     policy: CachePolicy,
     /// Which guild a channel was last found in by `guild_of_channel`; a
     /// hint checked on every use, so a stale entry only costs a scan.
@@ -118,6 +125,7 @@ impl Cache {
     /// An empty cache that keeps what `policy` says.
     pub fn with_policy(policy: CachePolicy) -> Self {
         Self {
+            messages: policy.messages.clone().map(message::Messages::new),
             policy,
             ..Self::default()
         }
