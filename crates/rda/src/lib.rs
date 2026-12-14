@@ -276,6 +276,23 @@ pub use rda_macros::command;
 /// characters and values must be unique, all checked at compile time.
 /// `Option<Unit>` makes the option optional. The derive also adds
 /// `choice_name()`, the name shown for a value.
+///
+/// `#[choice(integer)]` or `#[choice(number)]` on the enum makes an
+/// integer or number option instead. Each variant then needs its value:
+/// a discriminant (`Small = 25`, integers only) or
+/// `#[choice(value = 0.5)]`; `choice_value()` returns it as `i64` or
+/// `f64`. Integer values must lie between -2^53 and 2^53.
+///
+/// ```
+/// #[derive(rda::Choice)]
+/// #[choice(integer)]
+/// enum Size {
+///     Small = 25,
+///     Large = 40,
+/// }
+///
+/// assert_eq!(Size::Large.choice_value(), 40);
+/// ```
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use rda_macros::Choice;
 

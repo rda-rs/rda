@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `#[derive(Choice)]` makes integer or number options with
+  `#[choice(integer)]` / `#[choice(number)]`; values come from
+  discriminants or `#[choice(value = ..)]` and are checked at compile
+  time.
+
 - The remaining fixed texts are translatable, with German built in:
   `rda-handling-failed`, `rda-nothing-to-show`, `rda-not-yours` and
   `rda-view-expired`.

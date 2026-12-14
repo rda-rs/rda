@@ -1012,3 +1012,72 @@ fn one_bound_keeps_the_other() {
     assert!(json.contains(r#""min_length":3"#), "{json}");
     assert!(!json.contains(r#""max_length""#), "{json}");
 }
+
+/// How large a pizza is
+#[derive(Clone, Copy, Debug, PartialEq, Eq, rda::Choice)]
+#[choice(integer)]
+enum Size {
+    Small = 25,
+    #[choice(name = "Family size")]
+    Large = 40,
+}
+
+/// How spicy a dish is
+#[derive(Clone, Copy, Debug, PartialEq, rda::Choice)]
+#[choice(number)]
+enum Heat {
+    #[choice(value = 0.5)]
+    Mild,
+    #[choice(value = 2)]
+    Hot,
+}
+
+/// Orders a pizza
+#[rda::command]
+async fn pizza(interaction: Interaction, size: Size, heat: Heat) -> rda::Result {
+    interaction
+        .responder
+        .reply(Reply::new().content(format!(
+            "{} cm, {}",
+            size.choice_value(),
+            heat.choice_value()
+        )))
+        .await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn integer_and_number_choices() {
+    let json = pizza.spec().normalized().to_json();
+    assert!(
+        json.contains(r#""type":4"#) && json.contains(r#""type":10"#),
+        "{json}"
+    );
+    assert!(
+        json.contains(r#"{"name":"Family size","value":40}"#),
+        "{json}"
+    );
+    assert!(json.contains(r#"{"name":"Mild","value":0.5}"#), "{json}");
+    let bot = TestBot::new(|router| router.register(pizza));
+    let out = bot
+        .slash("pizza")
+        .typed_option("size", 4, 40)
+        .typed_option("heat", 10, 2.0)
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("40 cm, 2"));
+    let unknown = bot
+        .slash("pizza")
+        .typed_option("size", 4, 33)
+        .typed_option("heat", 10, 0.5)
+        .send()
+        .await;
+    assert!(
+        unknown
+            .reply()
+            .unwrap()
+            .content()
+            .unwrap()
+            .contains("Something went wrong")
+    );
+}

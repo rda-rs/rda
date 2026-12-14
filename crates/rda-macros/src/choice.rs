@@ -4,6 +4,10 @@
 //! Each choice's value is a stable string (the variant name in snake_case,
 //! or `#[choice(value = "..")]`), not its position, so adding or reordering
 //! variants does not change what a registered choice means.
+//!
+//! `#[choice(integer)]` or `#[choice(number)]` on the enum makes an integer
+//! or number option instead; each variant then needs its value, written as
+//! a discriminant (`Small = 1`, integers only) or `#[choice(value = 1.5)]`.
 
 use proc_macro2::{Span, TokenStream};
 use quote::quote;
@@ -20,8 +24,22 @@ struct Variant {
     ident: syn::Ident,
     name: String,
     value: String,
+    /// The value of an integer or number choice, as written.
+    number: Option<syn::Lit>,
     span: Span,
 }
+
+/// The option type a `Choice` enum becomes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    String,
+    Integer,
+    Number,
+}
+
+// discord: developers/interactions/application-commands.mdx, "Application
+// Command Option Type" (INTEGER: any integer between -2^53 and 2^53).
+const INTEGER_LIMIT: i128 = 9_007_199_254_740_992;
 
 pub(crate) fn expand(input: TokenStream) -> TokenStream {
     let input = match syn::parse2::<DeriveInput>(input) {
@@ -36,6 +54,7 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
 
 fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
     let mut krate: Path = syn::parse_quote!(::rda);
+    let mut kind = Kind::String;
     for attr in input
         .attrs
         .iter()
@@ -45,8 +64,16 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
             if meta.path.is_ident("crate") {
                 krate = meta.value()?.parse()?;
                 Ok(())
+            } else if meta.path.is_ident("integer") {
+                kind = Kind::Integer;
+                Ok(())
+            } else if meta.path.is_ident("number") {
+                kind = Kind::Number;
+                Ok(())
             } else {
-                Err(meta.error("unknown `#[choice]` key on the enum; expected crate"))
+                Err(meta.error(
+                    "unknown `#[choice]` key on the enum; expected crate, integer or number",
+                ))
             }
         })?;
     }
@@ -80,6 +107,13 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
         let mut parsed = Variant {
             name: variant.ident.to_string(),
             value: snake_case(&variant.ident.to_string()),
+            number: variant
+                .discriminant
+                .as_ref()
+                .and_then(|(_, expr)| match expr {
+                    syn::Expr::Lit(lit) => Some(lit.lit.clone()),
+                    _ => None,
+                }),
             ident: variant.ident.clone(),
             span: variant.ident.span(),
         };
@@ -92,7 +126,10 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
                 if meta.path.is_ident("name") {
                     parsed.name = meta.value()?.parse::<LitStr>()?.value();
                 } else if meta.path.is_ident("value") {
-                    parsed.value = meta.value()?.parse::<LitStr>()?.value();
+                    match meta.value()?.parse::<syn::Lit>()? {
+                        syn::Lit::Str(text) => parsed.value = text.value(),
+                        other => parsed.number = Some(other),
+                    }
                 } else {
                     return Err(meta.error("unknown `#[choice]` key; expected name or value"));
                 }
@@ -106,6 +143,18 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
             push(syn::Error::new(
                 parsed.span,
                 format!("choice names are 1-{CHOICE_NAME} characters"),
+            ));
+        }
+        if kind != Kind::String {
+            match number_value(kind, parsed.number.as_ref()) {
+                Ok(value) => parsed.value = value,
+                Err(message) => push(syn::Error::new(parsed.span, message)),
+            }
+        } else if parsed.number.is_some() && variant.discriminant.is_none() {
+            push(syn::Error::new(
+                parsed.span,
+                "a string choice's value is a string; add `#[choice(integer)]` or \
+                 `#[choice(number)]` to the enum for numbers",
             ));
         }
         if !(1..=CHOICE_VALUE_MAX).contains(&parsed.value.chars().count()) {
@@ -146,6 +195,9 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
     let names: Vec<_> = variants.iter().map(|variant| &variant.name).collect();
     let values: Vec<_> = variants.iter().map(|variant| &variant.value).collect();
     let private = quote!(#krate::__private);
+    if kind != Kind::String {
+        return Ok(numeric(kind, ident, &idents, &names, &variants, &private));
+    }
     Ok(quote! {
         impl #private::SlashOption for #ident {
             const KIND: #private::OptionKind = #private::OptionKind::String;
@@ -201,6 +253,102 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
             }
         }
     })
+}
+
+/// The checked value of an integer or number choice, as Rust source text.
+fn number_value(kind: Kind, value: Option<&syn::Lit>) -> Result<String, String> {
+    let Some(value) = value else {
+        return Err(if kind == Kind::Integer {
+            "an integer choice needs a value: `Small = 1` or `#[choice(value = 1)]`".to_owned()
+        } else {
+            "a number choice needs a value: `#[choice(value = 1.5)]`".to_owned()
+        });
+    };
+    match (kind, value) {
+        (Kind::Integer, syn::Lit::Int(int)) => {
+            let number: i128 = int.base10_parse().map_err(|error| error.to_string())?;
+            if number.abs() > INTEGER_LIMIT {
+                return Err("integer choices are between -2^53 and 2^53".to_owned());
+            }
+            Ok(number.to_string())
+        }
+        (Kind::Number, syn::Lit::Float(float)) => {
+            let number: f64 = float.base10_parse().map_err(|error| error.to_string())?;
+            Ok(format!("{number:?}"))
+        }
+        (Kind::Number, syn::Lit::Int(int)) => {
+            let number: f64 = int.base10_parse().map_err(|error| error.to_string())?;
+            Ok(format!("{number:?}"))
+        }
+        (Kind::Integer, _) => Err("an integer choice's value is an integer".to_owned()),
+        _ => Err("a number choice's value is a number".to_owned()),
+    }
+}
+
+/// The impls of an integer or number `Choice` enum.
+fn numeric(
+    kind: Kind,
+    ident: &syn::Ident,
+    idents: &[&syn::Ident],
+    names: &[&String],
+    variants: &[Variant],
+    private: &TokenStream,
+) -> TokenStream {
+    let (option_kind, ty, choice) = match kind {
+        Kind::Integer => (quote!(Integer), quote!(i64), quote!(Integer)),
+        _ => (quote!(Number), quote!(f64), quote!(Number)),
+    };
+    let values: Vec<TokenStream> = variants
+        .iter()
+        .map(|variant| variant.value.parse().unwrap_or_default())
+        .collect();
+    let read = match kind {
+        Kind::Integer => quote! {
+            #( if number == #values { return ::core::result::Result::Ok(Self::#idents); } )*
+        },
+        _ => quote! {
+            #( if (number - #values).abs() < f64::EPSILON {
+                return ::core::result::Result::Ok(Self::#idents);
+            } )*
+        },
+    };
+    quote! {
+        impl #private::SlashOption for #ident {
+            const KIND: #private::OptionKind = #private::OptionKind::#option_kind;
+
+            fn from_value(
+                value: ::core::option::Option<&#private::RawValue>,
+            ) -> ::core::result::Result<Self, #private::OptionError> {
+                let number = <#ty as #private::SlashOption>::from_value(value)?;
+                #read
+                ::core::result::Result::Err(#private::OptionError::new("is not one of the choices"))
+            }
+
+            fn option(name: &str, description: &str) -> #private::CommandOption {
+                #private::CommandOption::new(#private::OptionKind::#option_kind, name, description)
+                    .required()
+                    #( .choice(#names, #private::ChoiceValue::#choice(#values)) )*
+            }
+        }
+
+        impl #ident {
+            /// The name shown to users for this choice.
+            #[allow(dead_code)]
+            pub fn choice_name(&self) -> &'static str {
+                match self {
+                    #( Self::#idents => #names, )*
+                }
+            }
+
+            /// The value sent to Discord for this choice.
+            #[allow(dead_code)]
+            pub fn choice_value(&self) -> #ty {
+                match self {
+                    #( Self::#idents => #values, )*
+                }
+            }
+        }
+    }
 }
 
 /// `DarkRed` → `dark_red`.
