@@ -20,6 +20,10 @@ quick_cache = { workspace = true }
 rda-base = { workspace = true }
 rda-model = { workspace = true }
 
+[features]
+# Estimated memory per cache resource: `CacheStats::bytes_by_resource`.
+memstats = []
+
 [lints]
 workspace = true
 

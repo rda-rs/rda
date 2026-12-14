@@ -14,6 +14,8 @@ categories = ["api-bindings", "asynchronous"]
 [features]
 default = ["gateway", "cache", "compress-zlib"]
 cache = ["dep:rda-cache", "rda-gateway?/cache"]
+# Estimated cache memory per resource (`CacheStats::bytes_by_resource`).
+memstats = ["cache", "rda-cache/memstats"]
 gateway = ["dep:rda-gateway", "dep:tokio"]
 # zlib-stream gateway compression (pure Rust); needs `gateway` to matter.
 compress-zlib = ["rda-gateway?/compress-zlib"]

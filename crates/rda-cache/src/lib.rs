@@ -21,7 +21,8 @@
 //! It computes permissions from that data. [`Sweeper`]s remove what no
 //! event ever will (archived threads, offline presences, expired invites,
 //! ...); [`Cache::sweepers`] lists the ones a policy needs, and
-//! [`Cache::stats`] counts what is held per resource.
+//! [`Cache::stats`] counts what is held per resource. With the `memstats`
+//! feature, `CacheStats::bytes_by_resource` estimates the memory of each.
 //!
 //! # Reading and writing
 //!
@@ -55,6 +56,8 @@ mod entitlement;
 mod event;
 mod guild;
 mod member;
+#[cfg(feature = "memstats")]
+mod memstats;
 mod message;
 mod policy;
 mod preflight;

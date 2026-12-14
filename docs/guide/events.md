@@ -250,5 +250,9 @@ let policy = CachePolicy::default()
 Client::builder(Token::from_env()?).cache(policy)
 ```
 
+`cache.stats()` counts what the cache holds per resource. With the
+`memstats` feature, `cache.stats().bytes_by_resource()` estimates the
+memory of each resource, which tells you what is worth turning off.
+
 See the [`welcome_events`](../../examples/examples/welcome_events.rs)
 example for a complete bot.
