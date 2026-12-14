@@ -1,12 +1,16 @@
-//! OAuth2 protocol support: authorization URLs for bot installs and the
-//! authorization code grant.
+//! OAuth2 protocol support: authorization URLs, PKCE, redirect checks, the
+//! token endpoints and requests made with a user's access token.
 //!
 //! [`AuthorizationUrl`] builds the link a user opens to authorize an
 //! application: the bot invite link that adds a bot to a server, an install
 //! link for user-installed commands, or the first step of the authorization
-//! code grant that lets an application act on a user's behalf. It only builds
-//! the URL; exchanging the returned `code` for a token is not part of this
-//! module yet.
+//! code grant that lets an application act on a user's behalf.
+//!
+//! For the authorization code grant, the rest of the flow is:
+//!
+//! 1. Make a `state` ([`state_from_random_bytes`]) and, for PKCE, a
+//!    [`CodeVerifier`]; store both with the user's session and put them into
+//!    the URL ([`AuthorizationUrl::state`], [`AuthorizationUrl::pkce`]).
 //!
 //! The builder checks the parameters that Discord's documentation makes
 //! checkable before you send anyone to the link, such as bot-only parameters
@@ -67,6 +71,12 @@ use rda_model::id::{ApplicationId, GuildId};
 use rda_model::permissions::Permissions;
 
 use crate::request::encode;
+
+mod pkce;
+
+pub use pkce::{
+    CODE_VERIFIER_RANDOM_BYTES, CodeVerifier, InvalidCodeVerifier, state_from_random_bytes,
+};
 
 /// Discord's base authorization URL, the page where users authorize an
 /// application.
@@ -318,6 +328,30 @@ impl AuthorizationUrl {
     pub fn code_challenge(mut self, challenge: impl Into<String>) -> Self {
         self.code_challenge = Some(challenge.into());
         self
+    }
+
+    /// Protects the authorization with PKCE: sets the S256 challenge of
+    /// `verifier`. Keep the verifier and send it with the code exchange.
+    /// Requires [`ResponseType::Code`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::oauth::{AuthorizationUrl, CodeVerifier};
+    /// use rda_model::application::OAuth2Scope;
+    /// use rda_model::id::ApplicationId;
+    ///
+    /// # let random_bytes = [7; 32];
+    /// let verifier = CodeVerifier::from_random_bytes(random_bytes);
+    /// let url = AuthorizationUrl::code(ApplicationId::new(157730590492196864).unwrap())
+    ///     .scope(OAuth2Scope::Identify)
+    ///     .pkce(&verifier)
+    ///     .build()?;
+    /// assert!(url.ends_with("&code_challenge_method=S256"));
+    /// # Ok::<(), rda_http::oauth::AuthorizationUrlError>(())
+    /// ```
+    pub fn pkce(self, verifier: &CodeVerifier) -> Self {
+        self.code_challenge(verifier.challenge())
     }
 
     /// Checks the parameters and returns the URL.

@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_http::oauth::CodeVerifier`: PKCE code verifiers made from random
+  bytes the caller supplies (no built-in RNG), with their S256
+  `challenge()`, and `AuthorizationUrl::pkce(&verifier)`.
+  `state_from_random_bytes` makes a 128-bit `state`.
+
 - `#[rda::test]`: an async test on a single-threaded runtime with a
   paused clock (feature `test-util`, enabled by `rda-test`; a clear
   compile error without it).
