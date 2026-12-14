@@ -42,6 +42,17 @@ All crates in the workspace share one version and one changelog.
   are verified (Ed25519 and a 15-second window, `401` otherwise), `PING`s
   and events are acknowledged with `204` at once, Discord's retries are
   recognized for 15 minutes, and handlers run in tasks of their own.
+- Generated `Http` methods for endpoints whose body is one of several
+  shapes: `update_channel`, `create_channel_invite`, `create_thread`,
+  `create_auto_moderation_rule`, `update_auto_moderation_rule`,
+  `create_guild_scheduled_event`, `update_guild_scheduled_event` and
+  `execute_webhook`. Each takes a body enum in `rda_http::api` (such as
+  `UpdateChannelRequest`) built from its variant with `From`.
+- Generated `Http` methods for endpoints whose body is a list:
+  `bulk_update_guild_roles` and `bulk_update_guild_channels` (positions),
+  `bulk_set_application_commands`, `bulk_set_guild_application_commands`
+  and `bulk_update_lobby_members`. They take a `Vec` of the entry type
+  (`api::BulkUpdateGuildChannelsRequestItem` for channel positions).
 
 - `#[command(requires_sku = ..)]` and `.requires_sku(..)` on command
   builders: users without an entitlement get a localized note with a
@@ -1527,6 +1538,20 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `oneOf` fields in generated request bodies are typed
+  instead of `RawValue`. Message component lists (message create and
+  edit, webhook and interaction message bodies, action rows, containers,
+  section accessories) take `builders::component::Component`, and modal
+  components take `builders::modal::ModalComponent`. Command options use
+  the new `api::ApplicationCommandOptionRequest` and
+  `api::SubcommandOptionRequest`, auto moderation actions
+  `api::AutoModerationActionRequest`, autocomplete data
+  `api::AutocompleteCallbackData`, modal label children
+  `api::LabelInputForModalRequest` and mentionable select defaults
+  `api::MentionableDefaultValueRequest`; each has a `Raw(RawValue)`
+  variant for shapes RDA has no type for, and setters accept anything
+  that converts into the union. Request `nonce` fields take
+  `rda_model::message::Nonce`.
 - `ErrorKind::MissingPermissions` now carries the missing permissions
   and who lacks them (`PermissionHolder::{User, Bot}`), so error handlers
   can answer without parsing the message. Discord's error 50013 does not

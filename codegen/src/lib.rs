@@ -25,6 +25,7 @@ pub mod naming;
 pub mod openapi;
 pub mod overrides;
 pub mod request_emit;
+pub mod request_unions;
 pub mod samples;
 pub mod types;
 pub mod unions;

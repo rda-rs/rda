@@ -132,6 +132,14 @@ impl crate::request::FromResponse for Vec<rda_model::invite::Invite> {
         crate::request::parse_json(route, response)
     }
 }
+impl crate::request::FromResponse for Vec<rda_model::lobby::LobbyMember> {
+    fn from_response(
+        route: &crate::route::Route,
+        response: crate::client::RawResponse,
+    ) -> Result<Self, crate::error::HttpError> {
+        crate::request::parse_json(route, response)
+    }
+}
 impl crate::request::FromResponse for Vec<rda_model::lobby::LobbyMessage> {
     fn from_response(
         route: &crate::route::Route,
@@ -255,6 +263,14 @@ impl crate::request::FromResponse for rda_model::channel::Channel {
     }
 }
 impl crate::request::FromResponse for rda_model::channel::ChannelFollower {
+    fn from_response(
+        route: &crate::route::Route,
+        response: crate::client::RawResponse,
+    ) -> Result<Self, crate::error::HttpError> {
+        crate::request::parse_json(route, response)
+    }
+}
+impl crate::request::FromResponse for rda_model::channel::CreatedThread {
     fn from_response(
         route: &crate::route::Route,
         response: crate::client::RawResponse,
@@ -1293,6 +1309,26 @@ impl crate::client::Http {
             ),
         )
     }
+    /// `PUT /applications/{application_id}/commands` (`bulk_set_application_commands`).
+    pub fn bulk_set_application_commands(
+        &self,
+        application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
+        body: Vec<crate::api::ApplicationCommandUpdateRequest>,
+    ) -> crate::request::Request<'_, Vec<rda_model::interaction::ApplicationCommand>> {
+        crate::request::Request::new(
+                self,
+                crate::route::Route::new(
+                    crate::route::Method::Put,
+                    "/applications/{application_id}/commands",
+                    crate::route::Major::None,
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(
+                        &[&"/applications/", &application_id.get(), &"/commands"],
+                    ),
+                ),
+            )
+            .json(&body)
+    }
     /// `POST /applications/{application_id}/commands` (`create_application_command`).
     pub fn create_application_command(
         &self,
@@ -1639,6 +1675,33 @@ impl crate::client::Http {
             ),
         )
     }
+    /// `PUT /applications/{application_id}/guilds/{guild_id}/commands` (`bulk_set_guild_application_commands`).
+    pub fn bulk_set_guild_application_commands(
+        &self,
+        application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
+        guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
+        body: Vec<crate::api::ApplicationCommandUpdateRequest>,
+    ) -> crate::request::Request<'_, Vec<rda_model::interaction::ApplicationCommand>> {
+        crate::request::Request::new(
+                self,
+                crate::route::Route::new(
+                    crate::route::Method::Put,
+                    "/applications/{application_id}/guilds/{guild_id}/commands",
+                    crate::route::Major::Guild(guild_id.get()),
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(
+                        &[
+                            &"/applications/",
+                            &application_id.get(),
+                            &"/guilds/",
+                            &guild_id.get(),
+                            &"/commands",
+                        ],
+                    ),
+                ),
+            )
+            .json(&body)
+    }
     /// `POST /applications/{application_id}/guilds/{guild_id}/commands` (`create_guild_application_command`).
     pub fn create_guild_application_command(
         &self,
@@ -1889,6 +1952,24 @@ impl crate::client::Http {
             ),
         )
     }
+    /// `PATCH /channels/{channel_id}` (`update_channel`).
+    pub fn update_channel(
+        &self,
+        channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+        body: crate::api::UpdateChannelRequest,
+    ) -> crate::request::Request<'_, rda_model::channel::Channel> {
+        crate::request::Request::new(
+                self,
+                crate::route::Route::new(
+                    crate::route::Method::Patch,
+                    "/channels/{channel_id}",
+                    crate::route::Major::Channel(channel_id.get()),
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(&[&"/channels/", &channel_id.get()]),
+                ),
+            )
+            .json(&body)
+    }
     /// `POST /channels/{channel_id}/followers` (`follow_channel`).
     pub fn follow_channel(
         &self,
@@ -1924,6 +2005,26 @@ impl crate::client::Http {
                 crate::request::join(&[&"/channels/", &channel_id.get(), &"/invites"]),
             ),
         )
+    }
+    /// `POST /channels/{channel_id}/invites` (`create_channel_invite`).
+    pub fn create_channel_invite(
+        &self,
+        channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+        body: crate::api::CreateChannelInviteRequest,
+    ) -> crate::request::Request<'_, rda_model::invite::Invite> {
+        crate::request::Request::new(
+                self,
+                crate::route::Route::new(
+                    crate::route::Method::Post,
+                    "/channels/{channel_id}/invites",
+                    crate::route::Major::Channel(channel_id.get()),
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(
+                        &[&"/channels/", &channel_id.get(), &"/invites"],
+                    ),
+                ),
+            )
+            .json(&body)
     }
     /// `GET /channels/{channel_id}/messages` (`list_messages`).
     pub fn list_messages(
@@ -2741,6 +2842,26 @@ impl crate::client::Http {
             ),
         )
     }
+    /// `POST /channels/{channel_id}/threads` (`create_thread`).
+    pub fn create_thread(
+        &self,
+        channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
+        body: crate::api::CreateThreadRequest,
+    ) -> crate::request::Request<'_, rda_model::channel::CreatedThread> {
+        crate::request::Request::new(
+                self,
+                crate::route::Route::new(
+                    crate::route::Method::Post,
+                    "/channels/{channel_id}/threads",
+                    crate::route::Major::Channel(channel_id.get()),
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(
+                        &[&"/channels/", &channel_id.get(), &"/threads"],
+                    ),
+                ),
+            )
+            .json(&body)
+    }
     /// `GET /channels/{channel_id}/threads/archived/private` (`list_private_archived_threads`).
     pub fn list_private_archived_threads(
         &self,
@@ -3017,6 +3138,26 @@ impl crate::client::Http {
             ),
         )
     }
+    /// `POST /guilds/{guild_id}/auto-moderation/rules` (`create_auto_moderation_rule`).
+    pub fn create_auto_moderation_rule(
+        &self,
+        guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
+        body: crate::api::CreateAutoModerationRuleRequest,
+    ) -> crate::request::Request<'_, rda_model::automod::AutoModerationRule> {
+        crate::request::Request::new(
+                self,
+                crate::route::Route::new(
+                    crate::route::Method::Post,
+                    "/guilds/{guild_id}/auto-moderation/rules",
+                    crate::route::Major::Guild(guild_id.get()),
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(
+                        &[&"/guilds/", &guild_id.get(), &"/auto-moderation/rules"],
+                    ),
+                ),
+            )
+            .json(&body)
+    }
     /// `GET /guilds/{guild_id}/auto-moderation/rules/{rule_id}` (`get_auto_moderation_rule`).
     pub fn get_auto_moderation_rule(
         &self,
@@ -3064,6 +3205,32 @@ impl crate::client::Http {
                 ),
             ),
         )
+    }
+    /// `PATCH /guilds/{guild_id}/auto-moderation/rules/{rule_id}` (`update_auto_moderation_rule`).
+    pub fn update_auto_moderation_rule(
+        &self,
+        guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
+        rule_id: rda_model::id::Id<rda_model::id::marker::AutoModerationRuleMarker>,
+        body: crate::api::UpdateAutoModerationRuleRequest,
+    ) -> crate::request::Request<'_, rda_model::automod::AutoModerationRule> {
+        crate::request::Request::new(
+                self,
+                crate::route::Route::new(
+                    crate::route::Method::Patch,
+                    "/guilds/{guild_id}/auto-moderation/rules/{rule_id}",
+                    crate::route::Major::Guild(guild_id.get()),
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(
+                        &[
+                            &"/guilds/",
+                            &guild_id.get(),
+                            &"/auto-moderation/rules/",
+                            &rule_id.get(),
+                        ],
+                    ),
+                ),
+            )
+            .json(&body)
     }
     /// `GET /guilds/{guild_id}/bans` (`list_guild_bans`).
     pub fn list_guild_bans(
@@ -3915,6 +4082,26 @@ impl crate::client::Http {
             ),
         )
     }
+    /// `POST /guilds/{guild_id}/scheduled-events` (`create_guild_scheduled_event`).
+    pub fn create_guild_scheduled_event(
+        &self,
+        guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
+        body: crate::api::CreateGuildScheduledEventRequest,
+    ) -> crate::request::Request<'_, rda_model::scheduled_event::AnyScheduledEvent> {
+        crate::request::Request::new(
+                self,
+                crate::route::Route::new(
+                    crate::route::Method::Post,
+                    "/guilds/{guild_id}/scheduled-events",
+                    crate::route::Major::Guild(guild_id.get()),
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(
+                        &[&"/guilds/", &guild_id.get(), &"/scheduled-events"],
+                    ),
+                ),
+            )
+            .json(&body)
+    }
     /// `GET /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}` (`get_guild_scheduled_event`).
     pub fn get_guild_scheduled_event(
         &self,
@@ -3968,6 +4155,34 @@ impl crate::client::Http {
                 ),
             ),
         )
+    }
+    /// `PATCH /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}` (`update_guild_scheduled_event`).
+    pub fn update_guild_scheduled_event(
+        &self,
+        guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
+        guild_scheduled_event_id: rda_model::id::Id<
+            rda_model::id::marker::ScheduledEventMarker,
+        >,
+        body: crate::api::UpdateGuildScheduledEventRequest,
+    ) -> crate::request::Request<'_, rda_model::scheduled_event::AnyScheduledEvent> {
+        crate::request::Request::new(
+                self,
+                crate::route::Route::new(
+                    crate::route::Method::Patch,
+                    "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}",
+                    crate::route::Major::Guild(guild_id.get()),
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(
+                        &[
+                            &"/guilds/",
+                            &guild_id.get(),
+                            &"/scheduled-events/",
+                            &guild_scheduled_event_id.get(),
+                        ],
+                    ),
+                ),
+            )
+            .json(&body)
     }
     /// `POST /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/exceptions` (`create_guild_scheduled_event_exception`).
     pub fn create_guild_scheduled_event_exception(
@@ -4990,6 +5205,26 @@ impl crate::client::Http {
             ),
         )
     }
+    /// `POST /lobbies/{lobby_id}/members/bulk` (`bulk_update_lobby_members`).
+    pub fn bulk_update_lobby_members(
+        &self,
+        lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
+        body: Vec<crate::api::BulkLobbyMemberRequest>,
+    ) -> crate::request::Request<'_, Vec<rda_model::lobby::LobbyMember>> {
+        crate::request::Request::new(
+                self,
+                crate::route::Route::new(
+                    crate::route::Method::Post,
+                    "/lobbies/{lobby_id}/members/bulk",
+                    crate::route::Major::None,
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(
+                        &[&"/lobbies/", &lobby_id.get(), &"/members/bulk"],
+                    ),
+                ),
+            )
+            .json(&body)
+    }
     /// `PUT /lobbies/{lobby_id}/members/{user_id}` (`add_lobby_member`).
     pub fn add_lobby_member(
         &self,
@@ -5641,6 +5876,37 @@ impl crate::client::Http {
                     ],
                 ),
             ),
+        )
+    }
+    /// `POST /webhooks/{webhook_id}/{webhook_token}` (`execute_webhook`).
+    pub fn execute_webhook(
+        &self,
+        webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
+        webhook_token: &str,
+        body: crate::api::ExecuteWebhookRequest,
+    ) -> ExecuteWebhook<'_> {
+        ExecuteWebhook(
+            crate::request::Request::new(
+                    self,
+                    crate::route::Route::new(
+                        crate::route::Method::Post,
+                        "/webhooks/{webhook_id}/{webhook_token}",
+                        crate::route::Major::webhook(
+                            webhook_id.get(),
+                            Some(webhook_token),
+                        ),
+                        crate::route::RouteKind::Webhook,
+                        crate::request::join(
+                            &[
+                                &"/webhooks/",
+                                &webhook_id.get(),
+                                &"/",
+                                &crate::request::segment(webhook_token),
+                            ],
+                        ),
+                    ),
+                )
+                .json(&body),
         )
     }
     /// `DELETE /webhooks/{webhook_id}/{webhook_token}` (`delete_webhook_by_token`).
@@ -7616,6 +7882,56 @@ impl<'a> ListMyGuilds<'a> {
 }
 impl<'a> std::future::IntoFuture for ListMyGuilds<'a> {
     type Output = Result<Vec<rda_model::guild::MyGuild>, crate::error::HttpError>;
+    type IntoFuture = rda_base::rt::BoxFuture<'a, Self::Output>;
+    fn into_future(self) -> Self::IntoFuture {
+        self.0.into_future()
+    }
+}
+/// The request built by [`Http::execute_webhook`](crate::client::Http::execute_webhook).
+#[must_use = "a request does nothing until it is awaited"]
+#[derive(Debug)]
+pub struct ExecuteWebhook<'a>(crate::request::Request<'a, rda_model::message::Message>);
+impl<'a> ExecuteWebhook<'a> {
+    /// Sets the `wait` query parameter.
+    pub fn wait(mut self, wait: bool) -> Self {
+        self.0 = self.0.query("wait", wait);
+        self
+    }
+    /// Sets the `thread_id` query parameter.
+    pub fn thread_id<M>(mut self, thread_id: rda_model::id::Id<M>) -> Self {
+        self.0 = self.0.query("thread_id", thread_id.get());
+        self
+    }
+    /// Sets the `with_components` query parameter.
+    pub fn with_components(mut self, with_components: bool) -> Self {
+        self.0 = self.0.query("with_components", with_components);
+        self
+    }
+    /// How long to wait for the rate limit (see
+    /// [`Request::max_wait`](crate::request::Request::max_wait)).
+    pub fn max_wait(mut self, max_wait: std::time::Duration) -> Self {
+        self.0 = self.0.max_wait(max_wait);
+        self
+    }
+    /// Sets the request's priority (see
+    /// [`Request::priority`](crate::request::Request::priority)).
+    pub fn priority(mut self, priority: crate::client::Priority) -> Self {
+        self.0 = self.0.priority(priority);
+        self
+    }
+    /// Also returns the HTTP status and response headers (see
+    /// [`Request::with_headers`](crate::request::Request::with_headers)).
+    pub fn with_headers(
+        self,
+    ) -> crate::request::Request<
+        'a,
+        crate::client::Response<rda_model::message::Message>,
+    > {
+        self.0.with_headers()
+    }
+}
+impl<'a> std::future::IntoFuture for ExecuteWebhook<'a> {
+    type Output = Result<rda_model::message::Message, crate::error::HttpError>;
     type IntoFuture = rda_base::rt::BoxFuture<'a, Self::Output>;
     fn into_future(self) -> Self::IntoFuture {
         self.0.into_future()

@@ -40,6 +40,17 @@ tolerant = [
     "UserResponse",
 ]
 
+# Operations rda-http implements by hand: the interaction callback takes the
+# hand-written `InteractionResponse` and also has a `with_response` form; the
+# role connection metadata update validates the records before sending; the
+# position updates take the typed entries of `positions.rs`.
+hand_written_endpoints = [
+    "create_interaction_response",
+    "update_application_role_connections_metadata",
+    "bulk_update_guild_roles",
+    "bulk_update_guild_channels",
+]
+
 # Type names the automatic cleanup gets wrong. The cleanup strips a `Response` or
 # `Enum` suffix, turns a `Types` suffix into `Type` and writes acronyms as words
 # (`GuildMFALevel` becomes `GuildMfaLevel`); plural names are fixed here.
@@ -126,6 +137,35 @@ source = "discord-api-docs developers/topics/oauth2.mdx, OAuth2 Scopes"
 "MessageResponse.stickers" = "Sticker"
 "ModalSubmitInteractionMetadataResponse.triggering_interaction_metadata" = "TriggeringInteractionMetadata"
 "SectionComponentResponse.accessory" = "SectionAccessory"
+
+# Request unions (a `oneOf` of request objects inside a request body), keyed by
+# one `Schema.field` that uses them; other fields with the same variants share
+# the type. The value names the enum generated in `rda_http::api`, or is a
+# `crate::` path to a hand-written `rda-http` type used instead. Message and
+# modal components use the component builders, which already serialize every
+# component type and validate Discord's limits, rather than a second type.
+[request_union]
+"ActionRowComponentForMessageRequest.components" = "crate::builders::component::Component"
+"ApplicationCommandAutocompleteCallbackRequest.data" = "AutocompleteCallbackData"
+"ApplicationCommandCreateRequest.options" = "ApplicationCommandOptionRequest"
+"ApplicationCommandSubcommandOption.options" = "SubcommandOptionRequest"
+"ContainerComponentForMessageRequest.components" = "crate::builders::component::Component"
+"KeywordUpsertRequest.actions" = "AutoModerationActionRequest"
+"LabelComponentForModalRequest.component" = "LabelInputForModalRequest"
+"MentionableSelectComponentForMessageRequest.default_values" = "MentionableDefaultValueRequest"
+"MessageCreateRequest.components" = "crate::builders::component::Component"
+"ModalInteractionCallbackRequestData.components" = "crate::builders::modal::ModalComponent"
+"SectionComponentForMessageRequest.accessory" = "crate::builders::component::Component"
+# Whole request bodies, keyed by operation ID.
+"create_auto_moderation_rule" = "CreateAutoModerationRuleRequest"
+"create_channel_invite" = "CreateChannelInviteRequest"
+"create_guild_scheduled_event" = "CreateGuildScheduledEventRequest"
+"create_interaction_response" = "crate::interaction::InteractionResponse"
+"create_thread" = "CreateThreadRequest"
+"execute_webhook" = "ExecuteWebhookRequest"
+"update_auto_moderation_rule" = "UpdateAutoModerationRuleRequest"
+"update_channel" = "UpdateChannelRequest"
+"update_guild_scheduled_event" = "UpdateGuildScheduledEventRequest"
 
 # Modules for unions that should not live with their first variant.
 [union_module]

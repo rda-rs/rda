@@ -129,6 +129,87 @@ async fn bodies_are_sent_as_json_without_unset_fields() {
     assert_eq!(seen[0].2.as_ref(), br#"{"content":"hi","tts":false}"#);
 }
 
+#[test]
+fn request_unions_serialize_their_variant() {
+    use rda_http::api::{
+        ApplicationCommandCreateRequest, ApplicationCommandOptionRequest,
+        ApplicationCommandStringOption,
+    };
+    use rda_http::builders::component::{Button, Component};
+    use rda_model::interaction::ApplicationCommandOptionType;
+    use rda_model::message::Nonce;
+
+    let option =
+        ApplicationCommandStringOption::new("Why", "reason", ApplicationCommandOptionType::String);
+    let command = ApplicationCommandCreateRequest::new("ban-member").options([option]);
+    assert_eq!(
+        serde_json::to_string(&command).unwrap(),
+        r#"{"name":"ban-member","options":[{"description":"Why","name":"reason","type":3}]}"#
+    );
+    let raw: ApplicationCommandOptionRequest =
+        serde_json::from_str::<rda_model::raw::RawValue>(r#"{"type":99,"name":"future"}"#)
+            .unwrap()
+            .into();
+    let json = serde_json::to_string(&ApplicationCommandCreateRequest::new("info").options([raw]));
+    assert!(
+        json.unwrap()
+            .contains(r#""options":[{"type":99,"name":"future"}]"#)
+    );
+
+    let button = Button::primary("Vote", "vote");
+    let message = MessageCreateRequest::new()
+        .nonce(Nonce::Integer(7))
+        .components([Component::row([button])]);
+    let json = serde_json::to_string(&message).unwrap();
+    assert!(json.contains(r#""nonce":7"#), "{json}");
+    assert!(
+        json.contains(r#""components":[{"type":1,"components":[{"#),
+        "{json}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn union_bodies_are_sent_as_their_variant() {
+    use rda_http::api::{UpdateChannelRequest, UpdateGuildChannelRequestPartial};
+
+    let (http, transport) = client(200, "{}");
+    let body = UpdateGuildChannelRequestPartial::new().name("rules");
+    // The response does not parse as a channel; only the request matters.
+    let _ = http
+        .update_channel(
+            ChannelId::new(10).unwrap(),
+            UpdateChannelRequest::from(body),
+        )
+        .await;
+    let seen = transport.seen.lock().unwrap();
+    assert_eq!(seen[0].0, "PATCH");
+    assert!(seen[0].1.ends_with("/channels/10"), "{}", seen[0].1);
+    assert_eq!(seen[0].2.as_ref(), br#"{"name":"rules"}"#);
+}
+
+#[tokio::test(start_paused = true)]
+async fn list_bodies_are_sent_as_json_arrays() {
+    use rda_http::api::BulkLobbyMemberRequest;
+    use rda_model::id::Id;
+
+    let (http, transport) = client(200, "[]");
+    let members = vec![
+        BulkLobbyMemberRequest::new(Id::new(5).unwrap()).flags(1),
+        BulkLobbyMemberRequest::new(Id::new(6).unwrap()).remove_member(true),
+    ];
+    let updated = http
+        .bulk_update_lobby_members(Id::new(1).unwrap(), members)
+        .await
+        .unwrap();
+    assert!(updated.is_empty());
+    let seen = transport.seen.lock().unwrap();
+    assert_eq!(seen[0].0, "POST");
+    assert_eq!(
+        seen[0].2.as_ref(),
+        br#"[{"flags":1,"id":"5"},{"id":"6","remove_member":true}]"#
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn edit_bodies_tell_cleared_fields_from_untouched_ones() {
     let (http, transport) = client(

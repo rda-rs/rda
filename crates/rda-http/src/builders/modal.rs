@@ -2,8 +2,6 @@
 
 use rda_model::component::{MessageComponentType, TextInputStyleType};
 use rda_model::interaction::InteractionCallbackType;
-use rda_model::json::FromJson as _;
-use rda_model::raw::RawValue;
 use rda_model::str::Str;
 use serde_core::ser::{SerializeMap, Serializer};
 
@@ -579,13 +577,11 @@ impl Modal {
 impl From<Modal> for ModalInteractionCallbackRequest {
     /// The callback that opens the modal.
     fn from(modal: Modal) -> Self {
-        let components = modal.components.iter().map(|component| {
-            // Our own types always serialize to valid JSON.
-            let mut json = serde_json::to_vec(component).expect("a modal component serializes");
-            RawValue::from_json(&mut json).expect("serialized JSON parses")
-        });
-        let data =
-            ModalInteractionCallbackRequestData::new(components, modal.custom_id, modal.title);
+        let data = ModalInteractionCallbackRequestData::new(
+            modal.components,
+            modal.custom_id,
+            modal.title,
+        );
         Self::new(data, InteractionCallbackType::Modal)
     }
 }

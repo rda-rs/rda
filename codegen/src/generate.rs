@@ -218,7 +218,7 @@ pub fn generate(
         .iter()
         .map(|operation| naming::pascal_case(&operation.id))
         .collect();
-    let requests = crate::request_emit::collect(spec, &locations, &taken)?;
+    let requests = crate::request_emit::collect(spec, &locations, &taken, overrides)?;
     let endpoints = crate::endpoint_emit::emit(spec, overrides, &requests, &response_type)?;
     let api = endpoints.tokens;
     files.insert(

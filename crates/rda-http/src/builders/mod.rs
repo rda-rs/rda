@@ -15,8 +15,6 @@ pub mod upload;
 
 use std::fmt;
 
-use rda_model::raw::RawValue;
-
 use self::component::Component;
 use rda_model::format::Mention;
 use rda_model::str::Str;
@@ -511,19 +509,6 @@ impl Reply {
         }
     }
 
-    /// The components as raw JSON values, the form the request bodies take.
-    fn raw_components(&self) -> Vec<RawValue> {
-        self.components
-            .iter()
-            .map(|component| {
-                use rda_model::json::FromJson as _;
-                // Our own component types always serialize to valid JSON.
-                let mut json = serde_json::to_vec(component).expect("a component serializes");
-                RawValue::from_json(&mut json).expect("serialized JSON parses")
-            })
-            .collect()
-    }
-
     /// Makes the message visible only to the user who triggered the
     /// interaction.
     ///
@@ -642,7 +627,7 @@ macro_rules! fill {
         let reply = $reply;
         let mut body = $body.allowed_mentions(reply.allowed_mentions());
         if reply.replace_components || !reply.components.is_empty() {
-            body = body.components(reply.raw_components());
+            body = body.components(reply.components);
         }
         if let Some(content) = reply.content {
             body = body.content(content);

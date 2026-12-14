@@ -18,6 +18,7 @@ use crate::emit::sentence;
 use crate::naming;
 use crate::openapi::{Schema, Spec};
 use crate::overrides::Overrides;
+use crate::request_unions::{self, RequestUnions};
 use crate::types::{self, Context, Location, RustType};
 use crate::unions::Unions;
 
@@ -60,6 +61,8 @@ pub struct Requests {
     pub defs: BTreeMap<String, RequestDef>,
     /// The JSON body type of every operation that has one, by operation id.
     pub bodies: BTreeMap<String, BodyType>,
+    /// The unions request fields use, by sorted variant schema names.
+    pub unions: RequestUnions,
     /// Locations of model and request types, for resolving fields.
     locations: BTreeMap<String, Location>,
 }
@@ -77,20 +80,23 @@ impl Requests {
 ///
 /// # Errors
 ///
-/// Fails when two request types map to the same Rust name.
+/// Fails when two request types map to the same Rust name, or a request
+/// union cannot be named (see [`request_unions::discover`]).
 pub fn collect(
     spec: &Spec,
     model: &BTreeMap<String, Location>,
     taken: &BTreeSet<String>,
+    overrides: &Overrides,
 ) -> Result<Requests, String> {
     let mut locations = model.clone();
     let mut defs = BTreeMap::new();
     let mut patch_schemas = BTreeSet::new();
     let mut bodies = BTreeMap::new();
     let mut names = taken.clone();
-    let mut add = |name: String,
-                   def: RequestDef,
-                   defs: &mut BTreeMap<String, RequestDef>|
+    let add = |name: String,
+               def: RequestDef,
+               defs: &mut BTreeMap<String, RequestDef>,
+               names: &mut BTreeSet<String>|
      -> Result<(), String> {
         if !names.insert(name.clone()) {
             return Err(format!(
@@ -152,6 +158,7 @@ pub fn collect(
                     patch: patch_schemas.contains(&name),
                 },
                 &mut defs,
+                &mut names,
             )?;
         }
     }
@@ -193,19 +200,106 @@ pub fn collect(
                         patch: operation.method == "PATCH",
                     },
                     &mut defs,
+                    &mut names,
                 )?;
                 BodyType::Typed(path)
             }
             Schema::Object { properties, .. } if properties.is_empty() => BodyType::Empty,
-            _ => BodyType::Unsupported("the body is not an object".to_owned()),
+            other => match array_items(other) {
+                // A list of objects: bulk edits such as role positions.
+                Some(Schema::Ref(name)) => match locations.get(name) {
+                    Some(location) => {
+                        let item = type_path(location);
+                        BodyType::Typed(quote! { Vec<#item> })
+                    }
+                    None => BodyType::Unsupported(format!("list item `{name}` is not an object")),
+                },
+                Some(Schema::Object {
+                    properties,
+                    required,
+                    ..
+                }) if !properties.is_empty() => {
+                    let rust = format!("{}RequestItem", naming::pascal_case(&operation.id));
+                    let item = type_path(&Location {
+                        module: MODULE.to_owned(),
+                        name: rust.clone(),
+                    });
+                    add(
+                        rust.clone(),
+                        RequestDef {
+                            name: rust,
+                            source: operation.id.clone(),
+                            description: Some(format!(
+                                "One entry of the `{}` request body, which is a list",
+                                operation.id
+                            )),
+                            properties: properties.clone(),
+                            required: required.clone(),
+                            patch: operation.method == "PATCH",
+                        },
+                        &mut defs,
+                        &mut names,
+                    )?;
+                    BodyType::Typed(quote! { Vec<#item> })
+                }
+                _ => BodyType::Unsupported("the body is not an object".to_owned()),
+            },
         };
         bodies.insert(operation.id.clone(), body);
+    }
+    // The request structs named after a schema are the possible variants.
+    let objects: BTreeMap<String, Location> = locations
+        .iter()
+        .filter(|(name, location)| location.module == MODULE && !model.contains_key(*name))
+        .map(|(name, location)| (name.clone(), location.clone()))
+        .collect();
+    let properties = defs.values().flat_map(|def| {
+        def.properties
+            .iter()
+            .map(|(field, schema)| (format!("{}.{field}", def.source), schema))
+    });
+    let whole_bodies = spec
+        .operations
+        .iter()
+        .filter_map(|operation| Some((operation.id.clone(), json_body(operation)?)));
+    let unions = request_unions::discover(
+        properties.chain(whole_bodies),
+        &objects,
+        overrides,
+        &mut names,
+    )?;
+    // A body that is a union of request objects takes the union.
+    for union in unions.values() {
+        for user in &union.users {
+            if let Some(body) = bodies.get_mut(user) {
+                *body = BodyType::Typed(type_path(&union.location));
+            }
+        }
     }
     Ok(Requests {
         defs,
         bodies,
+        unions,
         locations,
     })
+}
+
+/// The item schema of an array, or of a nullable array (which reads as
+/// `anyOf: [array, null]`).
+fn array_items(schema: &Schema) -> Option<&Schema> {
+    match schema {
+        Schema::Array(items) => Some(items),
+        Schema::AnyOf(items) | Schema::OneOf(items) => match items.as_slice() {
+            [Schema::Array(items), Schema::Primitive { types, .. }]
+            | [Schema::Primitive { types, .. }, Schema::Array(items)]
+                if types == &["null"] =>
+            {
+                Some(items)
+            }
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// The JSON request body schema of an operation, if it accepts JSON.
@@ -228,9 +322,15 @@ pub fn emit(
     unions: &Unions,
     overrides: &Overrides,
 ) -> Result<TokenStream, String> {
+    let unions = request_unions::merged(unions, &requests.unions);
     let mut out = Vec::new();
     for def in requests.defs.values() {
-        out.push(emit_one(def, requests, spec, unions, overrides)?);
+        out.push(emit_one(def, requests, spec, &unions, overrides)?);
+    }
+    for union in requests.unions.values() {
+        if !union.hand_written() {
+            out.push(request_unions::emit(union));
+        }
     }
     Ok(quote! { #( #out )* })
 }
@@ -263,7 +363,7 @@ fn emit_one(
             field: json,
         };
         let (ty, nullable) = types::resolve(&schema, &ctx)?;
-        let ty = request_type(ty, json, overrides);
+        let ty = request_type(ty, json, overrides)?;
         let rust = naming::value_name(json);
         if !idents.insert(rust.clone()) {
             return Err(format!("{}: two fields map to `{rust}`", def.source));
@@ -272,7 +372,7 @@ fn emit_one(
         let inner = http_tokens(&ty);
         let doc = format!(" The `{json}` field.");
         let required = def.required.iter().any(|r| r == json);
-        let (arg, convert) = argument(&ty, &field);
+        let (arg, convert) = argument(&ty, &field, &requests.unions);
         if required {
             let full = if nullable {
                 quote! { Option<#inner> }
@@ -377,28 +477,60 @@ fn emit_one(
 }
 
 /// Adjusts a resolved type for a request: images are uploaded as data URIs
-/// (strings), not hashes, and permission sets are sent as strings even where
-/// the spec says integer (discord-api-spec#11).
-fn request_type(ty: RustType, json: &str, overrides: &Overrides) -> RustType {
+/// (strings), not hashes, permission sets are sent as strings even where
+/// the spec says integer (discord-api-spec#11), and fields with a
+/// hand-written model type (`[custom_type]`, such as the nonce) use it.
+fn request_type(ty: RustType, json: &str, overrides: &Overrides) -> Result<RustType, String> {
+    if let Some(path) = overrides.custom_type.get(json) {
+        let (module, name) = path
+            .split_once("::")
+            .ok_or_else(|| format!("[custom_type] {json}: write the type as `module::Type`"))?;
+        return Ok(RustType::Named {
+            module: module.to_owned(),
+            name: name.to_owned(),
+        });
+    }
     let permissions = matches!(
         overrides.field_type.get(json),
         Some(crate::overrides::FieldType::Permissions)
     );
-    match ty {
+    Ok(match ty {
         RustType::ImageHash => RustType::Str,
         RustType::Presence => RustType::Raw,
         RustType::Int if permissions => RustType::Permissions,
         other => other,
-    }
+    })
+}
+
+/// Whether `ty` is a request union (generated or hand-written), whose
+/// setters take anything that converts into it.
+fn is_union(ty: &RustType, unions: &RequestUnions) -> bool {
+    matches!(ty, RustType::Named { module, name }
+        if unions.values().any(|u| &u.location.module == module && &u.location.name == name))
 }
 
 /// A setter's argument type and the expression that converts it.
-fn argument(ty: &RustType, field: &proc_macro2::Ident) -> (TokenStream, TokenStream) {
+fn argument(
+    ty: &RustType,
+    field: &proc_macro2::Ident,
+    unions: &RequestUnions,
+) -> (TokenStream, TokenStream) {
     match ty {
         RustType::Str => (
             quote! { impl Into<rda_model::str::Str> },
             quote! { #field.into() },
         ),
+        named if is_union(named, unions) => {
+            let named = http_tokens(named);
+            (quote! { impl Into<#named> }, quote! { #field.into() })
+        }
+        RustType::Vec(inner) if is_union(inner, unions) => {
+            let inner = http_tokens(inner);
+            (
+                quote! { impl IntoIterator<Item = impl Into<#inner>> },
+                quote! { #field.into_iter().map(Into::into).collect() },
+            )
+        }
         RustType::Vec(inner) => {
             let inner = http_tokens(inner);
             (
@@ -410,11 +542,19 @@ fn argument(ty: &RustType, field: &proc_macro2::Ident) -> (TokenStream, TokenStr
     }
 }
 
-/// The path of a generated type, seen from inside `rda-http`.
+/// The path of a generated type, seen from inside `rda-http`. A module
+/// starting with `crate::` is a hand-written `rda-http` module.
 fn type_path(location: &Location) -> TokenStream {
     let name = format_ident!("{}", location.name);
     if location.module == MODULE {
         quote! { crate::api::#name }
+    } else if location.module.starts_with("crate::") {
+        let segments = location
+            .module
+            .split("::")
+            .skip(1)
+            .map(|s| format_ident!("{s}"));
+        quote! { crate #( :: #segments )* :: #name }
     } else {
         let module = format_ident!("{}", location.module);
         quote! { rda_model::#module::#name }
