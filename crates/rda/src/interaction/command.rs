@@ -227,10 +227,16 @@ pub struct RequiredPermissions {
     pub bot: Permissions,
     /// Whether only the application's owners may use it (`owners_only`).
     pub owners_only: bool,
-    /// The SKU the invoking user (or their server) must be entitled to
-    /// (`requires_sku`).
-    pub sku: Option<SkuId>,
+    /// The SKUs the invoking user (or their server) must be entitled to
+    /// (`requires_sku`), in the order they were added, without repeats.
+    /// Read them with [`skus`](Self::skus).
+    skus: [Option<SkuId>; MAX_SKUS],
 }
+
+/// How many distinct SKUs one [`RequiredPermissions`] holds: enough for a
+/// requirement on each level of a subcommand path (command, group,
+/// subcommand) with room to spare.
+const MAX_SKUS: usize = 8;
 
 impl RequiredPermissions {
     /// No requirements.
@@ -239,17 +245,39 @@ impl RequiredPermissions {
             user: Permissions::empty(),
             bot: Permissions::empty(),
             owners_only: false,
-            sku: None,
+            skus: [None; MAX_SKUS],
         }
     }
 
-    /// Requires an entitlement to `sku`: users without one get a message
-    /// with a premium button for it instead of the command. See
+    /// Requires an entitlement to `sku`, in addition to any SKU required
+    /// already: users without one get a message with a premium button for
+    /// the first SKU they lack instead of the command. See
     /// [`has_entitlement`] for what counts.
+    ///
+    /// # Panics
+    ///
+    /// When more than 8 distinct SKUs would be required; a SKU that is
+    /// already required is not counted again.
     #[must_use]
     pub const fn requires_sku(mut self, sku: SkuId) -> Self {
-        self.sku = Some(sku);
-        self
+        let mut index = 0;
+        while index < MAX_SKUS {
+            match self.skus[index] {
+                Some(present) if present.get() == sku.get() => return self,
+                Some(_) => index += 1,
+                None => {
+                    self.skus[index] = Some(sku);
+                    return self;
+                }
+            }
+        }
+        panic!("a command can require at most 8 distinct SKUs");
+    }
+
+    /// The SKUs that must all be owned, in the order they were added: for
+    /// a subcommand, its groups' first.
+    pub fn skus(&self) -> impl Iterator<Item = SkuId> + '_ {
+        self.skus.iter().map_while(|sku| *sku)
     }
 
     /// Allows only the application's owners (see [`Owners`]).
@@ -274,24 +302,35 @@ impl RequiredPermissions {
     }
 
     /// Both requirements together: what a subcommand needs on top of its
-    /// group's.
+    /// group's. Every requirement of both applies, SKUs included: a
+    /// subcommand of a group that requires one SKU and that requires
+    /// another itself needs both.
+    ///
+    /// # Panics
+    ///
+    /// As for [`requires_sku`](Self::requires_sku): when the two together
+    /// require more than 8 distinct SKUs.
     #[must_use]
     pub const fn union(self, other: Self) -> Self {
-        Self {
+        let mut united = Self {
             user: self.user.union(other.user),
             bot: self.bot.union(other.bot),
             owners_only: self.owners_only || other.owners_only,
-            // The subcommand's own SKU wins over its group's.
-            sku: match other.sku {
-                Some(sku) => Some(sku),
-                None => self.sku,
-            },
+            skus: self.skus,
+        };
+        let mut index = 0;
+        while index < MAX_SKUS {
+            if let Some(sku) = other.skus[index] {
+                united = united.requires_sku(sku);
+            }
+            index += 1;
         }
+        united
     }
 
     /// Whether nothing is required.
     pub const fn is_empty(&self) -> bool {
-        self.user.is_empty() && self.bot.is_empty() && !self.owners_only && self.sku.is_none()
+        self.user.is_empty() && self.bot.is_empty() && !self.owners_only && self.skus[0].is_none()
     }
 
     /// Checks the requirements against `interaction`'s payload. The
@@ -330,11 +369,12 @@ impl RequiredPermissions {
                 return Err(Error::owners_only());
             }
         }
-        if let Some(sku) = self.sku {
-            let now = interaction.responder.http().clock().wall();
-            if !has_entitlement(&interaction.payload, sku, now) {
-                return Err(Error::missing_sku(sku));
-            }
+        let now = interaction.responder.http().clock().wall();
+        if let Some(sku) = self
+            .skus()
+            .find(|&sku| !has_entitlement(&interaction.payload, sku, now))
+        {
+            return Err(Error::missing_sku(sku));
         }
         Ok(())
     }

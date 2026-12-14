@@ -1631,6 +1631,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `RequiredPermissions::sku` is replaced by
+  `RequiredPermissions::skus()`, since a command can require several
+  SKUs (its own and its groups').
+
 - **Breaking:** `Entitlement::user_id` is an `Option`: an entitlement
   granted to a guild may come without a user, which failed to parse.
 - Slash command options, resolved objects and context-menu targets are
@@ -1667,6 +1671,10 @@ All crates in the workspace share one version and one changelog.
   name the permissions; it reports an empty set.
 
 ### Fixed
+
+- A subcommand that requires a SKU no longer replaces the SKU its group
+  requires: every `requires_sku` on the subcommand path must be owned,
+  and the premium button offers the first one the user lacks.
 
 - A failed attempt to fill a deferred "thinking..." placeholder no
   longer marks it filled: a retry fills it, instead of sending a

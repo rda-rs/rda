@@ -196,7 +196,7 @@ fn check(route: &PrefixRoute, ctx: &Ctx) -> Result {
     if spec.guild_only && !in_guild {
         return Err(Error::user_text(messages::GUILD_ONLY, GUILD_ONLY));
     }
-    if spec.nsfw || required.sku.is_some() {
+    if spec.nsfw || required.skus().next().is_some() {
         return Err(Error::needs_interaction());
     }
     // `admins_only` (no permissions) leaves a slash command to

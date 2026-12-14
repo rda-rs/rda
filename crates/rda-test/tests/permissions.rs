@@ -441,5 +441,62 @@ async fn requires_sku_answers_with_a_premium_button() {
             .unwrap()
             .contains("Premium-Funktion")
     );
-    assert_eq!(export.permissions().sku, Some(PRO));
+    assert_eq!(export.permissions().skus().collect::<Vec<_>>(), [PRO]);
+}
+
+const ADDON: rda_model::id::SkuId = rda_model::id::SkuId::new(1_200_000_000_000_000_001).unwrap();
+
+/// Premium tools
+#[rda::group(subcommands(pro_export), requires_sku = PRO)]
+struct pro;
+
+/// Exports everything
+#[rda::command(name = "export", requires_sku = ADDON)]
+async fn pro_export(ctx: Ctx) -> rda::Result {
+    ctx.reply("Exported everything").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_subcommand_needs_its_groups_sku_and_its_own() {
+    let bot = TestBot::new(|router| router.register(pro));
+    // Owning only the subcommand's SKU is not enough: the group's is
+    // required too, and the premium button offers it.
+    let out = bot
+        .subcommand("pro", &["export"])
+        .entitlement(1_200_000_000_000_000_001)
+        .send()
+        .await;
+    let body = out.reply().unwrap().message().unwrap().to_string();
+    assert!(body.contains(r#""sku_id":"1200000000000000000""#), "{body}");
+
+    // Owning only the group's SKU offers the subcommand's.
+    let out = bot
+        .subcommand("pro", &["export"])
+        .entitlement(1_200_000_000_000_000_000)
+        .send()
+        .await;
+    let body = out.reply().unwrap().message().unwrap().to_string();
+    assert!(body.contains(r#""sku_id":"1200000000000000001""#), "{body}");
+
+    let out = bot
+        .subcommand("pro", &["export"])
+        .entitlement(1_200_000_000_000_000_000)
+        .entitlement(1_200_000_000_000_000_001)
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("Exported everything"));
+}
+
+#[test]
+fn sku_requirements_accumulate_without_repeats() {
+    use rda::interaction::command::RequiredPermissions;
+
+    let group = RequiredPermissions::new().requires_sku(PRO);
+    let sub = RequiredPermissions::new()
+        .requires_sku(ADDON)
+        .requires_sku(PRO);
+    let united = group.union(sub);
+    assert_eq!(united.skus().collect::<Vec<_>>(), [PRO, ADDON]);
+    assert!(!united.is_empty());
 }
