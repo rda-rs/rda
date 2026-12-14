@@ -33,6 +33,8 @@ pub mod i18n;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod interaction;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub mod members;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod middleware;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod plugin;

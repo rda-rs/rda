@@ -27,9 +27,11 @@ use tokio_websockets::{
 use super::close::{CloseAction, FatalReason};
 #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
 use super::compress::{Decompressor, Inflated, Scheme};
-use super::control::{self, Reconnect, ShardControl};
+use super::control::{self, CommandKind, Reconnect, Request, ShardControl};
 use super::governor::{Failure, Governor, Plan};
 use super::interaction::{InteractionFrame, InteractionSender};
+use super::outbound::CommandError;
+use super::outbox::{Next, Outbox, Reply};
 use super::peek::peek;
 use super::session::{Phase, Session, SessionConfig, Step};
 use crate::pipeline::budget::{self, Charge, ShardBudget};
@@ -74,7 +76,8 @@ pub struct ShardOptions {
     /// channel like any other dispatch.
     pub interactions: Option<InteractionSender>,
     /// Where requests from a [`ShardHandle`](super::control::ShardHandle)
-    /// arrive, such as a forced reconnect; make the pair with
+    /// arrive, such as a forced reconnect or a presence update; make the
+    /// pair with
     /// [`control::channel`]. `None` (the default)
     /// takes no requests.
     pub control: Option<ShardControl>,
@@ -166,6 +169,7 @@ pub async fn run(
         budget: options.budget,
         interactions: options.interactions,
         control: options.control,
+        outbox: Outbox::default(),
         watermark: Watermark::new(DEFAULT_RING_SLOTS),
         jumps: Some(clock.subscribe_jumps()),
         clock,
@@ -184,6 +188,9 @@ pub async fn run(
                 Err(exit) => return exit,
             },
         };
+        // Commands queued for the connection that ended are not resent on
+        // the next one; their senders decide.
+        shard.outbox.fail_queued();
         let now = shard.clock.mono();
         let can_resume = shard.session.on_close(failure);
         let plan = shard
@@ -251,6 +258,8 @@ struct Shard {
     budget: ShardBudget,
     interactions: Option<InteractionSender>,
     control: Option<ShardControl>,
+    /// Commands waiting for the outgoing limit, and the presence slot.
+    outbox: Outbox,
     watermark: Watermark,
     number: u32,
     clock: Arc<dyn Clock>,
@@ -261,12 +270,33 @@ struct Shard {
 }
 
 impl Shard {
-    /// A reconnect request while the shard is already offline and about to
-    /// reconnect: it can only turn the coming resume into an identify. It
-    /// does not cut a backoff short.
-    fn on_request_offline(&mut self, request: Reconnect) {
-        if request == Reconnect::Identify {
-            self.session.forget();
+    /// A request while the shard is offline and about to reconnect. A
+    /// reconnect request can only turn the coming resume into an identify;
+    /// it does not cut a backoff short. Commands other than the presence
+    /// fail, as there is no session to send them on.
+    fn on_request_offline(&mut self, request: Request) {
+        match request {
+            Request::Reconnect(Reconnect::Identify) => self.session.forget(),
+            Request::Reconnect(_) => {}
+            Request::Command { kind, reply } => self.on_command(kind, reply, false),
+        }
+    }
+
+    /// A command from a handle. The presence goes into its slot and
+    /// becomes the one IDENTIFY carries; other commands are queued while
+    /// the session is `connected` (READY or RESUMED arrived), and fail
+    /// otherwise.
+    fn on_command(&mut self, kind: CommandKind, reply: Reply, connected: bool) {
+        match kind {
+            CommandKind::Presence(presence, payload) => {
+                self.session.set_presence(Some(presence));
+                self.outbox.set_presence(payload);
+                let _ = reply.send(Ok(()));
+            }
+            CommandKind::Send(payload) if connected => self.outbox.push(payload, reply),
+            CommandKind::Send(_) => {
+                let _ = reply.send(Err(CommandError::SessionInactive));
+            }
         }
     }
 
@@ -309,11 +339,15 @@ impl Shard {
             decompressor.reset();
         }
         let mut identify: Option<BoxFuture<'static, Result<(), IdentifyError>>> = None;
+        // When the outbox can send next, if something waits.
+        let mut outbox_wake: Option<Mono> = None;
         loop {
-            let wake = self
-                .session
-                .next_wake()
-                .unwrap_or_else(|| self.clock.mono().saturating_add(Duration::from_secs(3600)));
+            let wake = match (self.session.next_wake(), outbox_wake) {
+                (Some(a), Some(b)) => a.min(b),
+                (a, b) => a
+                    .or(b)
+                    .unwrap_or_else(|| self.clock.mono().saturating_add(Duration::from_secs(3600))),
+            };
             let step = tokio::select! {
                 biased;
                 () = cancel.cancelled() => {
@@ -323,14 +357,30 @@ impl Shard {
                 result = async { identify.as_mut().expect("guarded").await }, if identify.is_some() => {
                     identify = None;
                     match result {
-                        Ok(()) => self.session.identify(self.clock.mono()).map_or(Step::None, Step::Send),
+                        Ok(()) => match self.session.identify(self.clock.mono()) {
+                            // IDENTIFY carries the latest presence.
+                            Some(payload) => {
+                                self.outbox.clear_presence();
+                                Step::Send(payload)
+                            }
+                            None => Step::None,
+                        },
                         Err(_) => Step::Reconnect { code: 4000, failure: Failure::Connect },
                     }
                 }
                 message = poll_fn(|cx| Pin::new(&mut socket).poll_next(cx)) => self.on_message(message)?,
-                request = control::requested(&mut self.control) => Step::Reconnect {
-                    code: request.close_code(),
-                    failure: Failure::Requested { resume: request == Reconnect::Resume },
+                request = control::requested(&mut self.control) => match request {
+                    Request::Reconnect(how) => Step::Reconnect {
+                        code: how.close_code(),
+                        failure: Failure::Requested { resume: how == Reconnect::Resume },
+                    },
+                    Request::Command { kind, reply } => {
+                        // During the handshake there is no session to send
+                        // on yet.
+                        let connected = self.session.phase() == Phase::Connected;
+                        self.on_command(kind, reply, connected);
+                        Step::None
+                    }
                 },
                 jump = async { self.jumps.as_mut().expect("guarded").next().await }, if self.jumps.is_some() => {
                     match jump {
@@ -371,6 +421,32 @@ impl Shard {
                         None
                     };
                     return Ok((failure, received));
+                }
+            }
+            // Send what the outgoing limit allows now.
+            loop {
+                match self.outbox.next(self.clock.mono(), &mut self.session) {
+                    Next::Send { payload, reply } => {
+                        let sent = send(&*self.clock, &mut socket, Message::text(payload)).await;
+                        if let Some(reply) = reply {
+                            let _ = reply.send(if sent {
+                                Ok(())
+                            } else {
+                                Err(CommandError::SessionInactive)
+                            });
+                        }
+                        if !sent {
+                            return Ok((Failure::Zombie, None));
+                        }
+                    }
+                    Next::WaitUntil(at) => {
+                        outbox_wake = Some(at);
+                        break;
+                    }
+                    Next::Idle => {
+                        outbox_wake = None;
+                        break;
+                    }
                 }
             }
         }

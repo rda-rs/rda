@@ -2,6 +2,7 @@
 //! pieces it is built from.
 
 pub mod close;
+pub mod command;
 #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
 pub mod compress;
 pub mod control;
@@ -10,6 +11,7 @@ pub mod heartbeat;
 pub mod identify;
 pub mod interaction;
 pub mod outbound;
+mod outbox;
 pub mod peek;
 pub mod session;
 pub mod task;

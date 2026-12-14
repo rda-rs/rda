@@ -45,6 +45,31 @@ All crates in the workspace share one version and one changelog.
 - `AuditLog` (from `GuildIdExt::audit_log`) runs on `Paginator` too: its
   `before`/`after` bounds accept a `Timestamp` as well as an entry ID,
   and it gains `checkpoint()`, `resume(cursor)` and `priority(..)`.
+- `Client::request_members` sends a `MemberRequest` (opcode 8) on the
+  guild's shard and collects its `GUILD_MEMBERS_CHUNK` answer into
+  `rda::members::MemberChunks` (members, presences, `not_found`). The
+  request is validated against the client's intents, gets a generated
+  nonce when it has none, and times out after 10 s without a chunk or
+  120 s in all. Full member list requests run once at a time per guild
+  and at most every 30 s; a `RATE_LIMITED` answer ends the request with
+  `ChunkError::RateLimited`.
+
+- `ClientBuilder::presence` sets the presence (status and activities)
+  every shard identifies with; `Client::set_presence` and
+  `Client::set_shard_presence` change it while the client runs.
+  `BotPresence`, `BotActivity` and `CommandError` are re-exported from
+  `rda::client`.
+
+- `rda_gateway::shard::command`: `BotPresence` and `BotActivity` (the
+  presence a bot shows, opcode 3) and `MemberRequest` (opcode 8, with
+  `validate` against Discord's limits and intent rules).
+  `SessionConfig::presence` sets the presence IDENTIFY carries.
+- `ShardHandle::set_presence` and `ShardHandle::request_members` send
+  commands to a running shard through its outgoing limit (120 per
+  60 s with heartbeat and identify slots reserved). Presence updates
+  are a last-writer-wins slot paced to one per 15 s (burst 5) and
+  become the presence of later identifies. New `CommandError`
+  variants `SessionInactive`, `QueueFull` and `ShardStopped`.
 
 - Built-in middleware: `IgnoreBots` (skips events caused by other
   bots), `LogCommands` (one INFO line per command use with its duration

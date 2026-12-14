@@ -1537,7 +1537,10 @@ impl EventWaiters {
 
     /// Registers a wait that takes every matching event until its receiver
     /// is dropped.
-    fn register_many<E, F>(&self, filter: F) -> Result<tokio::sync::mpsc::UnboundedReceiver<E>>
+    pub(crate) fn register_many<E, F>(
+        &self,
+        filter: F,
+    ) -> Result<tokio::sync::mpsc::UnboundedReceiver<E>>
     where
         E: Event,
         F: Fn(&E) -> bool + Send + 'static,
