@@ -60,7 +60,9 @@ use crate::interaction::command::Command;
 use crate::interaction::component::Component;
 use crate::interaction::router::{ErrorHandler, Router};
 
+pub use rda_gateway::shard::command::{BotActivity, BotPresence};
 pub use rda_gateway::shard::control::Reconnect;
+pub use rda_gateway::shard::outbound::CommandError;
 
 /// Commands to register: one command or a tuple of up to 64. Tuples nest,
 /// so `((a, b), c)` works too, for larger sets.
@@ -220,6 +222,8 @@ pub struct ClientBuilder {
     /// Translations for the commands and for `Ctx::t`.
     #[cfg(feature = "i18n")]
     locales: Option<crate::i18n::Locales>,
+    /// The presence every shard identifies with.
+    presence: Option<BotPresence>,
 }
 
 impl fmt::Debug for ClientBuilder {
@@ -561,6 +565,25 @@ impl ClientBuilder {
         self
     }
 
+    /// The presence (status and activities) the bot shows from the moment
+    /// each shard connects; it goes out with IDENTIFY, so there is no
+    /// moment without it. Without one, Discord shows the bot online with no
+    /// activity. Change it later with [`Client::set_presence`].
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::client::{BotActivity, BotPresence, Client};
+    /// use rda_model::secret::Token;
+    ///
+    /// let builder = Client::builder(Token::new("token").unwrap())
+    ///     .presence(BotPresence::online().activity(BotActivity::listening("/help")));
+    /// ```
+    pub fn presence(mut self, presence: BotPresence) -> Self {
+        self.presence = Some(presence);
+        self
+    }
+
     /// Uses `clock` for all timing (tests pass a test clock).
     pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.router = self.router.with_clock(Arc::clone(&clock));
@@ -660,6 +683,7 @@ impl ClientBuilder {
                 parse_pool: std::sync::Mutex::new(None),
                 command_ids,
                 shards: std::sync::Mutex::new(Vec::new()),
+                presence: self.presence,
                 shutdown: Cancellation::new(),
                 reloads: tokio::sync::watch::Sender::new(0),
                 #[cfg(feature = "cache")]
@@ -825,6 +849,8 @@ struct Inner {
     /// The running shards' handles, by shard number; empty while the
     /// client is not running.
     shards: std::sync::Mutex<Vec<ShardHandle>>,
+    /// The presence the shards identify with.
+    presence: Option<BotPresence>,
     #[cfg(feature = "cache")]
     cache: Option<Arc<rda_cache::Cache>>,
 }
@@ -910,6 +936,7 @@ impl Client {
             preflight: false,
             #[cfg(feature = "i18n")]
             locales: None,
+            presence: None,
         }
     }
 
@@ -1039,6 +1066,59 @@ impl Client {
             .ok()
             .and_then(|index| shards.get(index))
             .is_some_and(|handle| handle.reconnect(how))
+    }
+
+    /// Changes the bot's presence on every shard; see
+    /// [`set_shard_presence`](Self::set_shard_presence) for how a shard
+    /// sends it. Shards also identify with it from now on, so it survives
+    /// reconnects.
+    ///
+    /// # Errors
+    ///
+    /// [`CommandError::PayloadTooLarge`] for a presence over Discord's
+    /// 4096-byte limit, and [`CommandError::ShardStopped`] when the client
+    /// is not running.
+    pub async fn set_presence(&self, presence: BotPresence) -> Result {
+        let shards = self.shard_handles();
+        if shards.is_empty() {
+            return Err(CommandError::ShardStopped.into());
+        }
+        for shard in shards {
+            shard.set_presence(presence.clone()).await?;
+        }
+        Ok(())
+    }
+
+    /// Changes the bot's presence on shard number `shard` only (the
+    /// presence is per shard: members of that shard's guilds see it).
+    ///
+    /// The shard keeps a single pending presence: a newer one replaces one
+    /// not yet sent, and it sends at most one per 15 seconds on average
+    /// (five back to back) so presence changes never crowd out other
+    /// gateway commands. A disconnected shard sends it once connected.
+    /// Completes when the shard has taken the presence, before it is sent.
+    ///
+    /// # Errors
+    ///
+    /// [`CommandError::PayloadTooLarge`] for a presence over Discord's
+    /// 4096-byte limit, and [`CommandError::ShardStopped`] when the client
+    /// is not running or has no shard with that number.
+    pub async fn set_shard_presence(&self, shard: u32, presence: BotPresence) -> Result {
+        let handle = usize::try_from(shard)
+            .ok()
+            .and_then(|index| self.shard_handles().get(index).cloned())
+            .ok_or(CommandError::ShardStopped)?;
+        handle.set_presence(presence).await?;
+        Ok(())
+    }
+
+    /// The running shards' handles, by shard number.
+    fn shard_handles(&self) -> Vec<ShardHandle> {
+        self.inner
+            .shards
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// How far the local clock is estimated to be from Discord's, measured
@@ -1390,11 +1470,12 @@ impl Client {
         let (exits, mut exited) = mpsc::unbounded_channel();
         let mut handles = Vec::new();
         for number in 0..total {
-            let session = SessionConfig::new(
+            let mut session = SessionConfig::new(
                 inner.token.clone(),
                 ShardId { number, total },
                 inner.intents,
             );
+            session.presence = inner.presence.clone();
             let mut options = ShardOptions::new(session, gateway.url.to_string());
             options.interactions = Some(sender.clone());
             let (handle, control) = control::channel();

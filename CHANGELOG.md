@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ClientBuilder::presence` sets the presence (status and activities)
+  every shard identifies with; `Client::set_presence` and
+  `Client::set_shard_presence` change it while the client runs.
+  `BotPresence`, `BotActivity` and `CommandError` are re-exported from
+  `rda::client`.
+
 - `rda_gateway::shard::command`: `BotPresence` and `BotActivity` (the
   presence a bot shows, opcode 3) and `MemberRequest` (opcode 8, with
   `validate` against Discord's limits and intent rules).
