@@ -17,6 +17,13 @@ All crates in the workspace share one version and one changelog.
   sets how often its sweeper runs and, for archived threads and idle DM
   channels, after how long entries go; `Sweep::off()` stops a sweeper.
   `Sweeper::resource` and `CacheResource::sweeper` map between the two.
+- `rda_cache::OldValue` gains `SoundboardSound`, `AutoModerationRule`,
+  `Integration`, `Presence`, `Entitlement` and `Subscription` (the value
+  before the matching update event) and `Invite` (the invite an
+  `INVITE_DELETE` removes). The update events `GuildSoundboardSoundUpdate`,
+  `AutoModerationRuleUpdate`, `IntegrationUpdate`, `EntitlementUpdate`,
+  `SubscriptionUpdate` and `PresenceUpdate` now fill `old` from the cache
+  when it keeps that resource.
 - The client logs a warning, once, when presence updates are more than
   70% of the gateway events it receives (checked over windows of 10,000
   events), advising to drop `Intents::GUILD_PRESENCES` if the bot does
@@ -1746,6 +1753,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `PresenceUpdate` is an update event like `GuildUpdate`: it has `old`
+  (the cached presence, with presence caching on) and `new` instead of
+  `payload()` and `into_payload()`; fields still read through `Deref`.
 - **Breaking:** `Redirect::verify` refuses a redirect without an `iss`
   parameter with the new `RedirectError::MissingIssuer`: Discord sends
   `iss=https://discord.com` with every authorization response.

@@ -74,6 +74,28 @@ pub enum OldValue {
     /// `MESSAGE_DELETE` removes, if the message cache had it (see
     /// [`CachePolicy::messages`](crate::CachePolicy::messages)).
     Message(Arc<crate::CachedMessage>),
+    /// The soundboard sound before a `GUILD_SOUNDBOARD_SOUND_UPDATE`, if
+    /// [kept](crate::CachePolicy::soundboard_sounds).
+    SoundboardSound(Arc<rda_model::guild::SoundboardSound>),
+    /// The auto moderation rule before an `AUTO_MODERATION_RULE_UPDATE`,
+    /// if [kept](crate::CachePolicy::automod_rules).
+    AutoModerationRule(Arc<rda_model::automod::AutoModerationRule>),
+    /// The integration before an `INTEGRATION_UPDATE`, if
+    /// [kept](crate::CachePolicy::integrations).
+    Integration(Arc<rda_model::gateway::GatewayIntegration>),
+    /// The member's presence before a `PRESENCE_UPDATE`, if
+    /// [kept](crate::CachePolicy::presences). An offline member's presence
+    /// may already be swept; `None` then means offline too.
+    Presence(Arc<rda_model::gateway::Presence>),
+    /// The invite an `INVITE_DELETE` removes, if
+    /// [kept](crate::CachePolicy::invites).
+    Invite(Arc<rda_model::gateway::InviteCreate>),
+    /// The entitlement before an `ENTITLEMENT_UPDATE`, if
+    /// [kept](crate::CachePolicy::entitlements).
+    Entitlement(Arc<rda_model::monetization::Entitlement>),
+    /// The subscription before a `SUBSCRIPTION_UPDATE`, if
+    /// [kept](crate::CachePolicy::subscriptions).
+    Subscription(Arc<rda_model::monetization::Subscription>),
 }
 
 /// Where an event sits in its shard's stream: the session epoch (counted up

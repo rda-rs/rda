@@ -28,8 +28,11 @@ Client::builder(Token::from_env()?)
   `GuildMemberAdd`, `ReactionAdd`, `MessageUpdate`, ...) works.
 - An event derefs to Discord's payload, so its fields read directly
   (`message.content`, `member.user.id`). Update events have `new` and
-  `old`; for `GuildUpdate`, `ChannelUpdate`, `ThreadUpdate` and a few
-  others, `old` is the value before the change, when the cache had it.
+  `old`; `old` is the value before the change when the cache kept it:
+  guilds, channels, threads, stage instances, scheduled events,
+  entitlements and subscriptions by default, and soundboard sounds, auto
+  moderation rules, integrations and presences when the cache policy
+  keeps them.
 - A handler returns `rda::Result`. Errors are dropped by default; log them
   with `.on_event_error(|error, event| ...)`.
 - `MessageCreate` has helpers: `message.reply(..)`, `message.react("👋")`

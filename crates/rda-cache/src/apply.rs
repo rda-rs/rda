@@ -455,37 +455,41 @@ impl Cache {
 
     /// The cached value that the update `event` will replace: call it just
     /// before [`apply`](Self::apply) or [`apply_at`](Self::apply_at) to give
-    /// handlers the state before the change. For a `MESSAGE_DELETE` it is
-    /// the message being deleted.
+    /// handlers the state before the change. For a `MESSAGE_DELETE` or an
+    /// `INVITE_DELETE` it is the message or invite being deleted. See
+    /// [`OldValue`] for the events that have one.
     ///
     /// `None` when the cache does not keep that kind of value, does not
     /// have this one (for example a channel the bot could not see), or when
     /// `at` is given and the guild already applied an event at or after it:
     /// a repeated event changes nothing, so it has no old value.
     pub fn old_value(&self, event: &DispatchEvent, at: Option<EventPosition>) -> Option<OldValue> {
-        // Messages are not guild data: DMs have one too.
-        let message = match event {
-            DispatchEvent::MessageUpdate(message) => Some(message.id),
-            DispatchEvent::MessageDelete(message) => Some(message.id),
-            _ => None,
-        };
-        if let Some(id) = message {
-            let repeated = at.zip(
-                event
-                    .guild_id()
-                    .and_then(|guild| self.guild(guild)?.applied()),
-            );
-            if repeated.is_some_and(|(at, applied)| applied >= at) {
-                return None;
-            }
-            return self.old_message(id).map(OldValue::Message);
-        }
-        let guild = self.guild(event.guild_id()?)?;
-        if let (Some(at), Some(applied)) = (at, guild.applied())
+        let guild = event.guild_id().and_then(|guild| self.guild(guild));
+        if let (Some(at), Some(applied)) = (at, guild.as_ref().and_then(|guild| guild.applied()))
             && applied >= at
         {
             return None;
         }
+        // Not guild data: DMs have messages too, and entitlements and
+        // subscriptions belong to the application.
+        match event {
+            DispatchEvent::MessageUpdate(message) => {
+                return self.old_message(message.id).map(OldValue::Message);
+            }
+            DispatchEvent::MessageDelete(message) => {
+                return self.old_message(message.id).map(OldValue::Message);
+            }
+            DispatchEvent::EntitlementUpdate(entitlement) => {
+                return self.entitlement(entitlement.id).map(OldValue::Entitlement);
+            }
+            DispatchEvent::SubscriptionUpdate(subscription) => {
+                return self
+                    .subscription(subscription.id)
+                    .map(OldValue::Subscription);
+            }
+            _ => {}
+        }
+        let guild = guild?;
         let structure = guild.structure();
         match event {
             DispatchEvent::GuildUpdate(_) => structure.guild().cloned().map(OldValue::Guild),
@@ -502,6 +506,22 @@ impl Cache {
                 .stage_instance(stage.id)
                 .cloned()
                 .map(OldValue::StageInstance),
+            DispatchEvent::GuildSoundboardSoundUpdate(sound) => structure
+                .soundboard_sound(sound.sound_id)
+                .cloned()
+                .map(OldValue::SoundboardSound),
+            DispatchEvent::AutoModerationRuleUpdate(rule) => structure
+                .automod_rule(automod_rule_ids(rule)?.1)
+                .cloned()
+                .map(OldValue::AutoModerationRule),
+            DispatchEvent::IntegrationUpdate(integration) => structure
+                .integration(integration_ids(integration)?.1)
+                .cloned()
+                .map(OldValue::Integration),
+            DispatchEvent::PresenceUpdate(presence) => {
+                guild.presence(presence.user.id).map(OldValue::Presence)
+            }
+            DispatchEvent::InviteDelete(invite) => guild.invite(&invite.code).map(OldValue::Invite),
             DispatchEvent::GuildScheduledEventUpdate(event) => {
                 let (_, id) = scheduled_event_ids(event)?;
                 structure

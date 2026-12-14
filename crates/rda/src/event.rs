@@ -799,8 +799,6 @@ events! {
     ReactionRemoveAll => MessageReactionRemoveAll(rda_model::gateway::MessageReactionRemoveAll);
     /// All reactions with one emoji were removed from a message (`MESSAGE_REACTION_REMOVE_EMOJI`).
     ReactionRemoveEmoji => MessageReactionRemoveEmoji(rda_model::gateway::MessageReactionRemoveEmoji);
-    /// A user's status or activities changed (`PRESENCE_UPDATE`).
-    PresenceUpdate => PresenceUpdate(rda_model::gateway::Presence);
     /// A gateway request of the bot was rate limited (`RATE_LIMITED`).
     RateLimited => RateLimited(rda_model::gateway::RateLimited);
     /// The answer to a request for a guild's soundboard sounds (`SOUNDBOARD_SOUNDS`).
@@ -846,22 +844,30 @@ updates! {
     ChannelUpdate => ChannelUpdate(rda_model::channel::Channel),
         old Channel(rda_model::guild::GuildChannel);
     /// An auto moderation rule was changed (`AUTO_MODERATION_RULE_UPDATE`).
-    AutoModerationRuleUpdate => AutoModerationRuleUpdate(rda_model::automod::AutoModerationRule);
+    AutoModerationRuleUpdate => AutoModerationRuleUpdate(rda_model::automod::AutoModerationRule),
+        old AutoModerationRule(rda_model::automod::AutoModerationRule);
     /// An entitlement was changed, for example when a subscription renews or ends
     /// (`ENTITLEMENT_UPDATE`).
-    EntitlementUpdate => EntitlementUpdate(rda_model::monetization::Entitlement);
+    EntitlementUpdate => EntitlementUpdate(rda_model::monetization::Entitlement),
+        old Entitlement(rda_model::monetization::Entitlement);
     /// A scheduled event was changed (`GUILD_SCHEDULED_EVENT_UPDATE`).
     GuildScheduledEventUpdate => GuildScheduledEventUpdate(rda_model::scheduled_event::AnyScheduledEvent),
         old ScheduledEvent(rda_model::scheduled_event::AnyScheduledEvent);
     /// A soundboard sound was changed (`GUILD_SOUNDBOARD_SOUND_UPDATE`).
-    GuildSoundboardSoundUpdate => GuildSoundboardSoundUpdate(rda_model::guild::SoundboardSound);
+    GuildSoundboardSoundUpdate => GuildSoundboardSoundUpdate(rda_model::guild::SoundboardSound),
+        old SoundboardSound(rda_model::guild::SoundboardSound);
     /// An integration was changed (`INTEGRATION_UPDATE`).
-    IntegrationUpdate => IntegrationUpdate(rda_model::gateway::GatewayIntegration);
+    IntegrationUpdate => IntegrationUpdate(rda_model::gateway::GatewayIntegration),
+        old Integration(rda_model::gateway::GatewayIntegration);
+    /// A user's status or activities changed (`PRESENCE_UPDATE`).
+    PresenceUpdate => PresenceUpdate(rda_model::gateway::Presence),
+        old Presence(rda_model::gateway::Presence);
     /// A stage instance was changed (`STAGE_INSTANCE_UPDATE`).
     StageInstanceUpdate => StageInstanceUpdate(rda_model::channel::StageInstance),
         old StageInstance(rda_model::channel::StageInstance);
     /// A subscription was changed (`SUBSCRIPTION_UPDATE`).
-    SubscriptionUpdate => SubscriptionUpdate(rda_model::monetization::Subscription);
+    SubscriptionUpdate => SubscriptionUpdate(rda_model::monetization::Subscription),
+        old Subscription(rda_model::monetization::Subscription);
     /// A thread was changed (`THREAD_UPDATE`).
     ThreadUpdate => ThreadUpdate(rda_model::channel::Thread), old Thread(rda_model::channel::Thread);
     /// The bot user changed (`USER_UPDATE`).

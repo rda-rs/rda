@@ -1748,3 +1748,106 @@ fn thread_member_sweep_keeps_lists_of_unknown_threads() {
     assert_eq!(guild.thread_members(ChannelId::new(62).unwrap()).len(), 1);
     assert!(guild.thread_members(ChannelId::new(63).unwrap()).is_empty());
 }
+
+#[test]
+fn old_value_covers_the_optional_resources() {
+    let cache = sound_cache(
+        CachePolicy::default()
+            .soundboard_sounds(true)
+            .automod_rules(true)
+            .integrations(true)
+            .presences(true)
+            .invites(true),
+    );
+    let old = |kind, json: &str| cache.old_value(&event(kind, json), None);
+    let created = [
+        (EventKind::GuildSoundboardSoundCreate, sound_json(31, "alt")),
+        (
+            EventKind::AutoModerationRuleCreate,
+            automod_rule_json(32, "alt"),
+        ),
+        (EventKind::IntegrationCreate, integration_json(33, "alt")),
+        (
+            EventKind::PresenceUpdate,
+            presence_json(r#"{"id":"5"}"#, "idle"),
+        ),
+        (EventKind::InviteCreate, invite_json("abc", TEXT, "null")),
+        (
+            EventKind::EntitlementCreate,
+            entitlement_json(34, r#""user_id":"2""#, "null", false),
+        ),
+        (EventKind::SubscriptionCreate, subscription_json(35, 0)),
+    ];
+    for (kind, json) in &created {
+        cache.apply(&event(*kind, json));
+    }
+
+    let Some(OldValue::SoundboardSound(sound)) = old(
+        EventKind::GuildSoundboardSoundUpdate,
+        &sound_json(31, "neu"),
+    ) else {
+        panic!("no old sound");
+    };
+    assert_eq!(&*sound.name, "alt");
+    let Some(OldValue::AutoModerationRule(rule)) = old(
+        EventKind::AutoModerationRuleUpdate,
+        &automod_rule_json(32, "neu"),
+    ) else {
+        panic!("no old rule");
+    };
+    assert!(
+        matches!(&*rule, rda_model::automod::AutoModerationRule::Keyword(rule) if &*rule.name == "alt")
+    );
+    let Some(OldValue::Integration(integration)) =
+        old(EventKind::IntegrationUpdate, &integration_json(33, "neu"))
+    else {
+        panic!("no old integration");
+    };
+    assert!(
+        matches!(&*integration, rda_model::gateway::GatewayIntegration::Discord(integration) if integration.name.as_deref() == Some("alt"))
+    );
+    let Some(OldValue::Presence(presence)) = old(
+        EventKind::PresenceUpdate,
+        &presence_json(r#"{"id":"5"}"#, "online"),
+    ) else {
+        panic!("no old presence");
+    };
+    assert_eq!(
+        presence.status,
+        Some(rda_model::gateway::PresenceStatus::Idle)
+    );
+    let delete = format!(r#"{{"channel_id":"{TEXT}","guild_id":"{GUILD}","code":"abc"}}"#);
+    let Some(OldValue::Invite(invite)) = old(EventKind::InviteDelete, &delete) else {
+        panic!("no deleted invite");
+    };
+    assert_eq!(&*invite.code, "abc");
+    let ends = r#""2026-02-01T00:00:00+00:00""#;
+    let Some(OldValue::Entitlement(entitlement)) = old(
+        EventKind::EntitlementUpdate,
+        &entitlement_json(34, r#""user_id":"2""#, ends, false),
+    ) else {
+        panic!("no old entitlement");
+    };
+    assert!(entitlement.ends_at.is_none());
+    let Some(OldValue::Subscription(subscription)) =
+        old(EventKind::SubscriptionUpdate, &subscription_json(35, 1))
+    else {
+        panic!("no old subscription");
+    };
+    assert_eq!(subscription.id.get(), 35);
+
+    // A repeated event has no old value.
+    let guild = cache.guild(guild_id()).unwrap();
+    let at = EventPosition::new(1, 5);
+    guild.set_applied(at);
+    let presence = event(
+        EventKind::PresenceUpdate,
+        &presence_json(r#"{"id":"5"}"#, "online"),
+    );
+    assert!(cache.old_value(&presence, Some(at)).is_none());
+    assert!(
+        cache
+            .old_value(&presence, Some(EventPosition::new(1, 6)))
+            .is_some()
+    );
+}
