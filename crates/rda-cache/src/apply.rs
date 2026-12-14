@@ -857,7 +857,7 @@ impl Cache {
     }
 
     /// Releases the users of a guild leaving the cache.
-    fn release_members(&self, cache: &GuildCache) {
+    pub(crate) fn release_members(&self, cache: &GuildCache) {
         let members = std::mem::take(&mut *cache.members.write());
         for member in members.values() {
             user::release(&self.users, &member.user);
@@ -1006,7 +1006,9 @@ fn thread_members_update(
 }
 
 /// The guild and ID of an auto moderation rule of a known trigger type.
-fn automod_rule_ids(rule: &AutoModerationRule) -> Option<(GuildId, AutoModerationRuleId)> {
+pub(crate) fn automod_rule_ids(
+    rule: &AutoModerationRule,
+) -> Option<(GuildId, AutoModerationRuleId)> {
     Some(match rule {
         AutoModerationRule::DefaultKeywordList(rule) => (rule.guild_id, rule.id),
         AutoModerationRule::Keyword(rule) => (rule.guild_id, rule.id),
@@ -1019,7 +1021,9 @@ fn automod_rule_ids(rule: &AutoModerationRule) -> Option<(GuildId, AutoModeratio
 }
 
 /// The guild and ID of an integration of a known type.
-fn integration_ids(integration: &GatewayIntegration) -> Option<(GuildId, IntegrationId)> {
+pub(crate) fn integration_ids(
+    integration: &GatewayIntegration,
+) -> Option<(GuildId, IntegrationId)> {
     Some(match integration {
         GatewayIntegration::Discord(integration) => (integration.guild_id, integration.id),
         GatewayIntegration::GuildSubscription(integration) => {
@@ -1047,7 +1051,9 @@ fn sound_map(
 }
 
 /// The guild and ID of a scheduled event of a known kind.
-fn scheduled_event_ids(event: &AnyScheduledEvent) -> Option<(GuildId, ScheduledEventId)> {
+pub(crate) fn scheduled_event_ids(
+    event: &AnyScheduledEvent,
+) -> Option<(GuildId, ScheduledEventId)> {
     match event {
         AnyScheduledEvent::External(event) => Some((event.guild_id, event.id)),
         AnyScheduledEvent::StageInstance(event) => Some((event.guild_id, event.id)),
