@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 
-use super::cursor::{Cursor, CursorError, Key};
+use super::cursor::{Cursor, CursorError, Key, KeyKind};
 use crate::client::Priority;
 
 /// The direction a walk goes through its list.
@@ -189,11 +189,11 @@ impl<T> Paginator<T> {
     /// # Errors
     ///
     /// [`CursorError::WrongKind`] when the cursor's key is not of the kind
-    /// `kind` (an ID cursor for a list paged by time, or the reverse); the
-    /// paginator is left unchanged.
-    pub fn resume(&mut self, cursor: Cursor, kind: Key) -> Result<(), CursorError> {
+    /// `kind` the list is paged by (an ID cursor for a list paged by time,
+    /// or the reverse); the paginator is left unchanged.
+    pub fn resume(&mut self, cursor: Cursor, kind: KeyKind) -> Result<(), CursorError> {
         if let Some(key) = cursor.key()
-            && !key.same_kind(kind)
+            && key.kind() != kind
         {
             return Err(CursorError::WrongKind {
                 cursor: cursor.to_string(),
@@ -388,7 +388,7 @@ mod tests {
         );
 
         let mut resumed = ascending(3);
-        resumed.resume(cursor, Key::from(id(1))).unwrap();
+        resumed.resume(cursor, KeyKind::Id).unwrap();
         assert_eq!(resumed.next_request().unwrap().from, Some(Key::from(id(4))));
     }
 
@@ -441,10 +441,10 @@ mod tests {
         let mut pages = ascending(10);
         let time: Timestamp = "2026-01-01T00:00:00Z".parse().unwrap();
         assert!(matches!(
-            pages.resume(Cursor::at(time), Key::from(id(1))),
+            pages.resume(Cursor::at(time), KeyKind::Id),
             Err(CursorError::WrongKind { .. })
         ));
-        pages.resume(Cursor::end(), Key::from(id(1))).unwrap();
+        pages.resume(Cursor::end(), KeyKind::Id).unwrap();
         assert_eq!(pages.next_request(), None);
         assert_eq!(pages.cursor(), Cursor::end());
     }

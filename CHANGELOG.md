@@ -16,6 +16,10 @@ All crates in the workspace share one version and one changelog.
   3339>`; serializes with serde as that string), `Key`, `Order` and
   `Bound`, which turns a `Timestamp` into the snowflake bounding
   everything created before or after it.
+- `AnswerVoters`, `ReactionUsers` and `Pins` run on `Paginator` and gain
+  `checkpoint()` (a `Cursor` after the last item given, `end` once the
+  list is walked) and `resume(cursor)` to continue a walk after a
+  restart or an error.
 
 - Built-in middleware: `IgnoreBots` (skips events caused by other
   bots), `LogCommands` (one INFO line per command use with its duration

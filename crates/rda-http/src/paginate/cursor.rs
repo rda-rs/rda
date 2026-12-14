@@ -41,14 +41,23 @@ impl Key {
         }
     }
 
-    /// Whether `self` and `other` are of the same kind (both IDs or both
-    /// times).
-    pub fn same_kind(self, other: Self) -> bool {
-        matches!(
-            (self, other),
-            (Self::Id(_), Self::Id(_)) | (Self::Time(_), Self::Time(_))
-        )
+    /// Whether the key is an ID or a time.
+    pub fn kind(self) -> KeyKind {
+        match self {
+            Self::Id(_) => KeyKind::Id,
+            Self::Time(_) => KeyKind::Time,
+        }
     }
+}
+
+/// The kind of [`Key`] a list is paged by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum KeyKind {
+    /// Snowflake IDs.
+    Id,
+    /// Times.
+    Time,
 }
 
 impl PartialOrd for Key {
@@ -403,7 +412,10 @@ mod tests {
             id(1).partial_cmp(&Key::from(time("2026-01-01T00:00:00Z"))),
             None
         );
-        assert!(!id(1).same_kind(Key::from(time("2026-01-01T00:00:00Z"))));
+        assert_eq!(
+            Key::from(time("2026-01-01T00:00:00Z")).kind(),
+            KeyKind::Time
+        );
     }
 
     #[test]
