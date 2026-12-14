@@ -4,14 +4,18 @@
 #![cfg(feature = "gateway")]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use rda::client::{BuildError, Client, ClientBuilder};
 use rda::event::{GuildMemberAdd, MessageCreate};
 use rda::interaction::ctx::{Ctx, State};
+use rda::interaction::router::ErrorCtx;
+use rda::middleware::{self, Middleware, Next, point};
 use rda::plugin::{App, Plugin};
 use rda::{Error, Result};
 use rda_base::time::{Clock, Wall};
+use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_http::route::Method;
 use rda_model::gateway::Intents;
@@ -240,14 +244,10 @@ fn plugin_intents_are_combined_and_survive_intents() {
     );
 }
 
-#[tokio::test]
-async fn the_bot_answers_a_plugin_command() {
-    let client = builder()
-        .plugin(Leveling { xp_per_message: 5 })
-        .dev_guild(GuildId::new(5).unwrap())
-        .build()
-        .unwrap();
-
+/// Runs `client` against a fake gateway and Discord, uses the slash
+/// commands `names` one after the other as user 7, and returns the body
+/// of each interaction's first callback.
+async fn answers(client: Client, names: &[&str]) -> Vec<String> {
     let gateway = FakeGateway::start().await.unwrap();
     let discord = MockDiscord::new();
     discord.respond_always(
@@ -296,26 +296,31 @@ async fn the_bot_answers_a_plugin_command() {
         .unwrap();
     connection.ready("session-1", gateway.url()).await.unwrap();
 
-    let interaction = r#"{"id": "50", "application_id": "3", "type": 2, "token": "tok",
-        "version": 1, "user": {"id": "7", "username": "tester", "discriminator": "0"},
-        "data": {"id": "11", "name": "rank", "type": 1}}"#;
-    connection
-        .dispatch("INTERACTION_CREATE", interaction)
-        .await
-        .unwrap();
     let clock = RealClock::new();
-    timeout(LIMIT, async {
-        while discord.calls_to(Method::Post, CALLBACK).is_empty() {
-            clock.sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the plugin's command is answered");
-    let callback = &discord.calls_to(Method::Post, CALLBACK)[0];
-    assert!(
-        String::from_utf8_lossy(&callback.body).contains("Rank 1, earning 5 XP per message"),
-        "the command reads the plugin's state"
-    );
+    for (index, name) in names.iter().enumerate() {
+        let interaction = format!(
+            r#"{{"id": "{}", "application_id": "3", "type": 2, "token": "tok",
+            "version": 1, "user": {{"id": "7", "username": "tester", "discriminator": "0"}},
+            "data": {{"id": "11", "name": "{name}", "type": 1}}}}"#,
+            50 + index
+        );
+        connection
+            .dispatch("INTERACTION_CREATE", &interaction)
+            .await
+            .unwrap();
+        timeout(LIMIT, async {
+            while discord.calls_to(Method::Post, CALLBACK).len() <= index {
+                clock.sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("`/{name}` is answered"));
+    }
+    let bodies = discord
+        .calls_to(Method::Post, CALLBACK)
+        .iter()
+        .map(|call| String::from_utf8_lossy(&call.body).into_owned())
+        .collect();
 
     stop.send(()).unwrap();
     let result = timeout(LIMIT, running).await.unwrap().unwrap();
@@ -323,5 +328,81 @@ async fn the_bot_answers_a_plugin_command() {
         result.is_ok(),
         "{:?}",
         result.err().map(|error| error.to_string())
+    );
+    bodies
+}
+
+#[tokio::test]
+async fn the_bot_answers_a_plugin_command() {
+    let client = builder()
+        .plugin(Leveling { xp_per_message: 5 })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+
+    let bodies = answers(client, &["rank"]).await;
+    assert!(
+        bodies[0].contains("Rank 1, earning 5 XP per message"),
+        "the command reads the plugin's state"
+    );
+}
+
+/// Pays out daily coins
+#[rda::command]
+async fn daily(_ctx: Ctx) -> Result {
+    Err(Error::internal("the bank is offline"))
+}
+
+/// Shows the weather
+#[rda::command]
+async fn weather(_ctx: Ctx) -> Result {
+    Err(Error::internal("the forecast service is offline"))
+}
+
+/// A command middleware that counts the uses it sees in `seen`.
+fn counting(seen: &Arc<AtomicUsize>) -> impl Middleware<point::Command> {
+    let seen = Arc::clone(seen);
+    middleware::command(move |ctx: Ctx, next: Next<point::Command>| {
+        seen.fetch_add(1, Ordering::Relaxed);
+        next.run(ctx)
+    })
+}
+
+#[tokio::test]
+async fn a_plugin_error_handler_and_middleware_cover_its_commands_only() {
+    let seen = Arc::new(AtomicUsize::new(0));
+    let plugin_seen = Arc::clone(&seen);
+    let client = builder()
+        .plugin(move |app: &mut App<'_>| {
+            app.commands(daily)
+                .middleware(counting(&plugin_seen))
+                .on_error(async |ctx: ErrorCtx| {
+                    ctx.responder()
+                        .reply(Reply::new().content("The economy is closed today."))
+                        .await?;
+                    Ok(())
+                });
+            Ok(())
+        })
+        .commands(weather)
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+
+    let bodies = answers(client, &["daily", "weather"]).await;
+    assert!(
+        bodies[0].contains("The economy is closed today."),
+        "{}",
+        bodies[0]
+    );
+    assert!(
+        bodies[1].contains("Something went wrong"),
+        "another command gets the default answer: {}",
+        bodies[1]
+    );
+    assert_eq!(
+        seen.load(Ordering::Relaxed),
+        1,
+        "the plugin's middleware ran for its own command only"
     );
 }

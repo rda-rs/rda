@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `App::on_error`: a plugin's own error handler, for the errors of its
+  commands, components and modals, between their own handlers and the
+  global one. `App::middleware` now limits command, component and
+  outgoing middleware to the plugin's interactions; event middleware
+  still apply to the whole bot.
+
 - `#[command]` and `#[group]` take `on_error = path` (an
   `async fn(ErrorCtx) -> Result` for the command's or every subcommand's
   errors) and `middleware = path` (repeatable; an

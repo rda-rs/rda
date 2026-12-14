@@ -659,6 +659,10 @@ impl ClientBuilder {
         self.router = change(router);
     }
 
+    pub(crate) fn router_mut(&mut self) -> &mut Router {
+        &mut self.router
+    }
+
     pub(crate) fn add_commands(&mut self, commands: impl IntoCommands) {
         self.change_router(|router| commands.register_into(router));
     }

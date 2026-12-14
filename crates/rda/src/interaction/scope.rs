@@ -50,7 +50,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::router::ErrorHandler;
-use crate::middleware::{Chain, Middleware, Middlewares, ScopedInvocation};
+use crate::middleware::{Chain, Invocation, Middleware, Middlewares, ScopedInvocation};
 
 /// The error handler and middleware of one command, group or plugin. See
 /// the [module documentation](self) for the order they run in.
@@ -134,6 +134,12 @@ impl Scope {
 
     /// [`middleware`](Self::middleware) through `&mut`.
     pub(crate) fn add_middleware<I: ScopedInvocation>(&mut self, middleware: impl Middleware<I>) {
+        self.add_any_middleware(middleware);
+    }
+
+    /// Adds a middleware of any point; the caller makes sure it is one
+    /// that can be scoped (event middleware in a scope would never run).
+    pub(crate) fn add_any_middleware<I: Invocation>(&mut self, middleware: impl Middleware<I>) {
         self.middlewares.add(middleware);
         self.has_middleware = true;
     }

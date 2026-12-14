@@ -153,7 +153,7 @@ impl ErrorCtx {
 
 /// An error handler: of a command or group (the `on_error` key), a plugin
 /// ([`App::on_error`](crate::plugin::App::on_error)), a
-/// [`Scope`](super::scope::Scope) or the whole [`Router`]. Implemented for
+/// [`Scope`] or the whole [`Router`]. Implemented for
 /// async closures and functions taking an [`ErrorCtx`] and returning
 /// [`Result`].
 ///
@@ -539,25 +539,36 @@ impl Router {
     /// # let _ = router;
     /// ```
     pub fn scoped(mut self, scope: Scope, routes: impl FnOnce(Self) -> Self) -> Self {
-        let outer = self.open_scope();
-        if let Some(entry) = self.plugin_scopes.last_mut() {
-            entry.scope = scope;
-        }
+        let (outer, index) = self.open_scope();
+        *self.plugin_scope_mut(index) = scope;
         let mut router = routes(self);
-        router.current_scope = outer;
+        router.close_scope(outer);
         router
     }
 
     /// Opens a new, empty plugin scope inside the current one and makes
-    /// it current; returns the scope that was current before.
-    fn open_scope(&mut self) -> Option<usize> {
+    /// it current. Returns the scope that was current before, to restore
+    /// with [`close_scope`](Self::close_scope), and the new scope's index.
+    pub(crate) fn open_scope(&mut self) -> (Option<usize>, usize) {
         let outer = self.current_scope;
         self.plugin_scopes.push(PluginScope {
             scope: Scope::new(),
             parent: outer,
         });
-        self.current_scope = Some(self.plugin_scopes.len() - 1);
-        outer
+        let index = self.plugin_scopes.len() - 1;
+        self.current_scope = Some(index);
+        (outer, index)
+    }
+
+    /// Makes `outer` (from [`open_scope`](Self::open_scope)) current
+    /// again.
+    pub(crate) fn close_scope(&mut self, outer: Option<usize>) {
+        self.current_scope = outer;
+    }
+
+    /// The plugin scope `index`, to add to while its plugin sets up.
+    pub(crate) fn plugin_scope_mut(&mut self, index: usize) -> &mut Scope {
+        &mut self.plugin_scopes[index].scope
     }
 
     /// A route for `handler` in the current plugin scope.
