@@ -1,14 +1,235 @@
-//! A REST and gateway proxy for running RDA bots across multiple processes.
+//! `rda-proxy`: proxies for running RDA bots across multiple processes.
 //!
-//! This crate is part of RDA and is in early development: it has no public API yet.
+//! `rda-proxy rest` forwards Discord REST requests of several bot
+//! processes and owns their rate limits: one rate limiter per bot token
+//! (buckets and the global limit) and one invalid request counter for the
+//! IP address. Clients point their `Http` at it with
+//! `HttpBuilder::rest_proxy`. `rda-proxy gateway` follows in a later
+//! release.
+//!
+//! Exit codes: 0 after a clean shutdown, 1 when serving failed, 2 for a
+//! usage error, 78 for a configuration error (a wrong setting, an
+//! unreadable secret, or a non-loopback address without a proxy secret),
+//! so an orchestrator can tell a crash from a setup that will never work.
+
+mod config;
+mod forward;
+mod metrics;
+mod server;
+
+#[cfg(test)]
+mod tests;
+
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use rda_http::transport::{ReqwestTransport, TransportConfig};
+use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
+use tokio::net::TcpListener;
+use tracing_subscriber::EnvFilter;
+
+use crate::config::{ConfigError, OPTIONS, RestConfig, Sources};
+use crate::forward::Proxy;
+use crate::server::Management;
 
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.
 use rda_cache as _;
 use rda_gateway as _;
-use rda_http as _;
 use rda_redis as _;
-use rda_rt as _;
 use rda_store as _;
 
-fn main() {}
+/// Serving failed after start-up.
+const EXIT_FAILED: u8 = 1;
+/// The command line was wrong.
+const EXIT_USAGE: u8 = 2;
+/// A setting is wrong; restarting will not help.
+const EXIT_CONFIG: u8 = 78;
+
+/// The help text of `rda-proxy`.
+const USAGE: &str = "\
+rda-proxy: proxies for running RDA bots across multiple processes
+
+Usage: rda-proxy <COMMAND> [OPTIONS]
+
+Commands:
+  rest     Forward Discord REST requests with shared rate limits
+  help     Show this help
+
+Run `rda-proxy rest --help` for its options.";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("rest") if args[1..].iter().any(|arg| arg == "-h" || arg == "--help") => {
+            say(&mut std::io::stdout(), format_args!("{}", rest_usage()));
+            ExitCode::SUCCESS
+        }
+        Some("rest") => ExitCode::from(rest(&args[1..])),
+        Some("help" | "-h" | "--help") => {
+            say(&mut std::io::stdout(), format_args!("{USAGE}"));
+            ExitCode::SUCCESS
+        }
+        Some("-V" | "--version") => {
+            say(
+                &mut std::io::stdout(),
+                format_args!("rda-proxy {}", env!("CARGO_PKG_VERSION")),
+            );
+            ExitCode::SUCCESS
+        }
+        Some(other) => {
+            say(
+                &mut std::io::stderr(),
+                format_args!("error: unknown command `{other}`\n\n{USAGE}"),
+            );
+            ExitCode::from(EXIT_USAGE)
+        }
+        None => {
+            say(
+                &mut std::io::stderr(),
+                format_args!("error: missing command\n\n{USAGE}"),
+            );
+            ExitCode::from(EXIT_USAGE)
+        }
+    }
+}
+
+/// Writes one line to `stream`; a closed stream is not an error worth
+/// reporting.
+fn say(stream: &mut dyn std::io::Write, line: std::fmt::Arguments<'_>) {
+    let _ = writeln!(stream, "{line}");
+}
+
+/// The help text of `rda-proxy rest`, from the option table.
+fn rest_usage() -> String {
+    let mut text = String::from(
+        "rda-proxy rest: forward Discord REST requests with shared rate limits\n\n\
+         Usage: rda-proxy rest [OPTIONS]\n\nOptions (each also read from its variable):\n",
+    );
+    for (flag, var, help) in OPTIONS {
+        text.push_str(&format!(
+            "  {flag} <VALUE>\n      {help}\n      [env: {var}]\n"
+        ));
+    }
+    text.push_str(
+        "\nLogs go to standard error; set RUST_LOG (default `info`) to change the level.",
+    );
+    text
+}
+
+/// Runs `rda-proxy rest` and returns the exit code.
+fn rest(args: &[String]) -> u8 {
+    let env = |name: &str| std::env::var(name).ok();
+    let config = RestConfig::load(
+        args,
+        &Sources {
+            env: &env,
+            env_names: std::env::vars_os()
+                .filter_map(|(name, _)| name.into_string().ok())
+                .collect(),
+            read: &|path| std::fs::read_to_string(path),
+        },
+    );
+    let config = match config {
+        Ok(config) => config,
+        Err(error) => {
+            say(&mut std::io::stderr(), format_args!("error: {error}"));
+            return match error {
+                ConfigError::Usage(_) => EXIT_USAGE,
+                ConfigError::Invalid(_) => EXIT_CONFIG,
+            };
+        }
+    };
+    // h2 and hyper traces can show header contents; keep them quiet.
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("info,hyper=warn,h2=warn,reqwest=warn,rustls=warn"));
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .init();
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            tracing::error!(%error, "cannot start the async runtime");
+            return EXIT_FAILED;
+        }
+    };
+    runtime.block_on(run(config))
+}
+
+/// Serves until a shutdown signal, then drains.
+async fn run(config: RestConfig) -> u8 {
+    let transport = match ReqwestTransport::new(&TransportConfig::default()) {
+        Ok(transport) => Arc::new(transport),
+        Err(error) => {
+            tracing::error!(%error, "cannot create the HTTP client for Discord");
+            return EXIT_CONFIG;
+        }
+    };
+    let (data, management) = match (
+        TcpListener::bind(config.listen).await,
+        TcpListener::bind(config.metrics_listen).await,
+    ) {
+        (Ok(data), Ok(management)) => (data, management),
+        (Err(error), _) | (_, Err(error)) => {
+            tracing::error!(%error, "cannot listen on the configured addresses");
+            return EXIT_CONFIG;
+        }
+    };
+    let limiters = TokioRuntime::new(TaskTracker::new());
+    let clock = Arc::new(RealClock::new());
+    let tags: Vec<String> = config.tokens.iter().map(forward::token_tag).collect();
+    let (proxy, _limiter_tasks) = Proxy::new(
+        config.tokens,
+        config.secret,
+        config.upstream,
+        config.global_limit,
+        config.invalid_request_limit,
+        transport,
+        &limiters,
+        clock.clone(),
+    );
+    let proxy = Arc::new(proxy);
+    let connections = TaskTracker::new();
+    let stop = connections.cancellation().child();
+    tracing::info!(
+        listen = %config.listen,
+        metrics = %config.metrics_listen,
+        bots = ?tags,
+        "rda-proxy rest is listening"
+    );
+    let serving = tokio::spawn(server::serve(
+        data,
+        proxy.clone(),
+        config.max_body,
+        connections.clone(),
+        stop.clone(),
+        clock.clone(),
+    ));
+    let managing = tokio::spawn(server::serve(
+        management,
+        Arc::new(Management(proxy.clone())),
+        64 * 1024,
+        connections.clone(),
+        stop.clone(),
+        clock.clone(),
+    ));
+    server::shutdown_signal().await;
+    tracing::info!("shutting down: finishing requests in flight");
+    proxy.stop_accepting();
+    let drained = connections.shutdown(&*clock, config.shutdown_grace).await;
+    let _ = (serving.await, managing.await);
+    match drained {
+        Ok(()) => {
+            tracing::info!("stopped");
+            0
+        }
+        Err(error) => {
+            tracing::warn!(%error, "stopped with requests still in flight");
+            EXIT_FAILED
+        }
+    }
+}

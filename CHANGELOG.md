@@ -10,6 +10,21 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-proxy rest`: a REST proxy that owns the rate limits of every
+  process using a bot token. It maps each request to its route with the
+  same recognizer as the client (unknown paths, `..` segments and
+  encoded slashes are refused), keeps one rate limiter per configured
+  bot token and one invalid request counter for the IP address (with
+  the same 80 % / 95 % brakes as the client), and never retries.
+  Clients authenticate with a proxy secret (`Proxy-Authorization:
+  Bearer`, required to listen off loopback, otherwise exit code 78);
+  only configured bot tokens are forwarded and the proxy never adds one.
+  Its own answers carry `X-Rda-Proxy` (407 for authentication, 404 for
+  unknown routes, 503 for rate limits, the brake and shutdown, 502/504
+  when Discord cannot be reached). `/healthz`, `/readyz` and `/metrics`
+  are served on a separate port; logs show route templates and a short
+  token hash only. Shutdown drains requests in flight. Includes a
+  Dockerfile for a non-root image, and a guide section in "Deploying".
 - `HttpBuilder::rest_proxy` sends a client's requests through a REST
   proxy (`rda-proxy rest`) with `RestProxy` and an optional
   `ProxySecret` (sent as `Proxy-Authorization: Bearer`). Proxied requests

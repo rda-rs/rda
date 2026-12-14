@@ -255,6 +255,108 @@ Things to know:
   (`Persistence::max_snapshot_age`). Keep the store file private, like
   your token.
 
+## Several processes: the REST proxy
+
+Discord's rate limits are per bot and per IP address, not per process:
+the global limit (50 requests per second unless Discord raised it) and
+the buckets belong to the bot token, and the limit of 10,000 invalid
+requests (401, 403, 429) per ten minutes belongs to the IP address. Two
+processes with their own rate limiters each think they have the whole
+allowance. `rda-proxy rest` owns these limits for every process: the bot
+processes send their REST requests to it, and it forwards them to
+Discord in order.
+
+Start it next to the bots:
+
+```sh
+RDA_TOKEN_FILE=/run/secrets/bot-token rda-proxy rest
+```
+
+It listens on `127.0.0.1:8080` and serves `/healthz`, `/readyz` and
+`/metrics` (Prometheus text) on `127.0.0.1:9090`; the data port has no
+management endpoints. `rda-proxy rest --help` lists every option; each
+can also be set with its `RDA_PROXY_*` variable:
+
+| Option | Variable | Default |
+|---|---|---|
+| `--listen` | `RDA_PROXY_LISTEN` | `127.0.0.1:8080` |
+| `--metrics-listen` | `RDA_PROXY_METRICS_LISTEN` | `127.0.0.1:9090` |
+| `--secret-file` | `RDA_PROXY_SECRET_FILE` | none |
+| `--tokens-file` | `RDA_PROXY_TOKENS_FILE` | the token from `RDA_TOKEN`, `RDA_TOKEN_FILE` or `DISCORD_TOKEN` |
+| `--global-limit` | `RDA_PROXY_GLOBAL_LIMIT` | 50 requests per second per bot |
+| `--invalid-request-limit` | `RDA_PROXY_INVALID_REQUEST_LIMIT` | 10,000 per ten minutes |
+| `--max-body-mib` | `RDA_PROXY_MAX_BODY_MIB` | 100 |
+| `--shutdown-grace` | `RDA_PROXY_SHUTDOWN_GRACE` | 30 seconds |
+
+Security rules, all on by default:
+
+- **Only the bot tokens it is given.** The proxy forwards requests that
+  carry one of its configured bot tokens (`--tokens-file` holds one per
+  line, at most 64; lines starting with `#` are comments). A request
+  without a token, with another token or with an OAuth2 bearer token is
+  refused; the proxy never adds a token on its own.
+- **A proxy secret off loopback.** To listen on any other address, give
+  it a secret with `--secret-file`; clients send it as
+  `Proxy-Authorization: Bearer <secret>`. Without one the proxy refuses
+  to start (exit code 78). The secret is separate from the bot token, so
+  leaking one does not leak the other.
+- **Only Discord API routes.** Paths must start with `/api/v10` and match
+  a route of Discord's API; anything else, including `..` segments and
+  encoded slashes, is refused without reaching Discord.
+- **Nothing secret in logs.** Logs name requests by their route template
+  and bots by a short hash of the token (`bot=1a2b3c4d`).
+
+Point each bot's `Http` client at the proxy and run the client with it:
+
+```rust
+use rda_http::client::Http;
+use rda_http::proxy::{ProxySecret, RestProxy};
+
+let secret = ProxySecret::new(std::fs::read_to_string("/run/secrets/rda-proxy")?)?;
+let (http, _limiter) = Http::builder(token.clone())
+    .rest_proxy(RestProxy::new("http://rest-proxy:8080/api/v10").secret(secret))
+    .build(&runtime, clock)?;
+client.run_with_http(http, shutdown_signal).await?;
+```
+
+The client then sends every request made with the bot token to the
+proxy and does not rate limit them itself. Interaction responses
+(callbacks and follow-ups) still go straight to Discord: they are exempt
+from the global limit, and replies keep working while the proxy is down.
+Requests with webhook or OAuth2 tokens go straight to Discord too.
+
+When the proxy answers itself instead of Discord, its answer is marked
+with an `X-Rda-Proxy` header and the client turns it into an error:
+`HttpError::Proxy` for a refused secret or token (status 407, which,
+unlike a 401 from Discord, never makes the client doubt the bot token),
+an unknown route (404) or a proxy that is shutting down (503);
+`HttpError::RateLimited` when the request would have waited longer than
+its priority allows; `HttpError::InvalidRequestBrake` when the IP address
+is close to the invalid request limit. When the proxy could not reach
+Discord (502 or 504), the client retries idempotent requests as after a
+network error. The proxy never retries on its own, so retries are not
+multiplied.
+
+On `SIGTERM` or Ctrl-C the proxy stops taking new requests (`/readyz`
+turns 503), lets requests in flight finish for up to the shutdown grace
+period, and exits.
+
+Things to know:
+
+- **Run one proxy per IP address.** The invalid request limit is per
+  address. With several proxies behind one address, give each a share
+  with `--invalid-request-limit`. A shared counter in Redis is the next
+  step and not available yet.
+- **Plain HTTP carries the token.** Clients send the bot token to the
+  proxy in each request; over plain `http://` it crosses that network
+  unencrypted. Keep the proxy on loopback or a private network (the
+  client warns otherwise), or put a TLS-terminating sidecar in front of
+  it.
+- **Container image.** `crates/rda-proxy/Dockerfile` builds a small
+  image that runs as a non-root user; build it from the repository root
+  with `docker build -f crates/rda-proxy/Dockerfile .` and start it with
+  `--listen 0.0.0.0:8080` and a secret file.
+
 ## Errors at start-up
 
 `run` returns an error, instead of retrying forever, when:
@@ -326,7 +428,9 @@ these limits:
   their data is in the custom ID; keep anything else that must last in
   your own database.
 - **One process.** All shards run in one process; splitting shards across
-  processes or machines is not supported yet.
+  processes or machines is not supported yet. Several processes can
+  share their REST rate limits through the
+  [REST proxy](#several-processes-the-rest-proxy).
 - **Interactions over HTTP are basic.** The `http-mode` feature receives
   interactions on an Interactions Endpoint URL (see
   [HTTP interactions and webhook events](http-interactions.md)), but

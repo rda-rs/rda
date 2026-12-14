@@ -1,0 +1,4 @@
+# Build outputs and local files stay out of the image build context.
+**/target
+.*
+fuzz/target

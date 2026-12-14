@@ -1,0 +1,493 @@
+//! The REST proxy against a mock Discord: forwarding, authentication,
+//! route checks, shared rate limits, 429s, the brake, logs and shutdown.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use bytes::Bytes;
+use http::{Request, Response};
+use rda_base::rt::BoxFuture;
+use rda_base::time::{Clock, Mono};
+use rda_http::client::Http;
+use rda_http::proxy::{ProxySecret, RestProxy};
+use rda_http::ratelimit::{SharedCounters, SharedCountersError};
+use rda_http::route::{Major, Method, Route, RouteKind};
+use rda_http::transport::{Transport, TransportError, TransportErrorKind};
+use rda_model::secret::Token;
+use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
+use tokio::net::TcpListener;
+
+use crate::forward::Proxy;
+use crate::server::{Handler, Management, serve};
+
+const TOKEN: &str = "bot-token-value.abc";
+const SECRET: &str = "proxy-secret-value";
+
+/// What the mock answers: status, headers, delay.
+type Answer = (u16, Vec<(&'static str, &'static str)>, Duration);
+
+/// Picks the mock's answer to the request with the given index.
+type Answerer =
+    Box<dyn Fn(&Request<Bytes>, usize) -> Result<Answer, TransportErrorKind> + Send + Sync>;
+
+/// A mock Discord: answers from a function and records every request it
+/// received with the time it arrived.
+struct Discord {
+    answer: Answerer,
+    seen: Mutex<Vec<(Request<Bytes>, Mono)>>,
+    clock: RealClock,
+}
+
+impl Discord {
+    fn new(
+        answer: impl Fn(&Request<Bytes>, usize) -> Result<Answer, TransportErrorKind>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            answer: Box::new(answer),
+            seen: Mutex::default(),
+            clock: RealClock::new(),
+        })
+    }
+
+    fn ok() -> Arc<Self> {
+        Self::new(|_, _| Ok((200, Vec::new(), Duration::ZERO)))
+    }
+
+    fn seen(&self) -> Vec<(String, Mono)> {
+        let seen = self.seen.lock().unwrap();
+        seen.iter()
+            .map(|(r, at)| (r.uri().to_string(), *at))
+            .collect()
+    }
+}
+
+impl Transport for Discord {
+    fn send(
+        &self,
+        request: Request<Bytes>,
+    ) -> BoxFuture<'static, Result<Response<Bytes>, TransportError>> {
+        let index = self.seen.lock().unwrap().len();
+        let answer = (self.answer)(&request, index);
+        self.seen.lock().unwrap().push((request, self.clock.mono()));
+        let clock = self.clock.clone();
+        Box::pin(async move {
+            let (status, headers, delay) =
+                answer.map_err(|kind| TransportError::new(kind, None))?;
+            clock.sleep(delay).await;
+            let mut response = Response::builder().status(status);
+            for (name, value) in headers {
+                response = response.header(name, value);
+            }
+            Ok(response.body(Bytes::from_static(b"{}")).unwrap())
+        })
+    }
+}
+
+fn proxy(discord: &Arc<Discord>, invalid_limit: u32) -> Proxy {
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (proxy, _tasks) = Proxy::new(
+        vec![Token::new(TOKEN).unwrap()],
+        Some(ProxySecret::new(SECRET).unwrap()),
+        "https://discord.test/api/v10".to_owned(),
+        50,
+        invalid_limit,
+        discord.clone(),
+        &runtime,
+        Arc::new(RealClock::new()),
+    );
+    proxy
+}
+
+fn request(method: &str, path: &str) -> http::request::Builder {
+    Request::builder()
+        .method(method)
+        .uri(format!("http://proxy{path}"))
+        .header("proxy-authorization", format!("Bearer {SECRET}"))
+        .header("authorization", format!("Bot {TOKEN}"))
+}
+
+async fn send(proxy: &Proxy, request: http::request::Builder) -> Response<Bytes> {
+    proxy.handle(request.body(Bytes::new()).unwrap()).await
+}
+
+fn refusal(response: &Response<Bytes>) -> Option<&str> {
+    response
+        .headers()
+        .get("x-rda-proxy")
+        .and_then(|v| v.to_str().ok())
+}
+
+#[tokio::test]
+async fn forwards_with_the_bot_token_and_only_safe_headers() {
+    let discord = Discord::ok();
+    let proxy = proxy(&discord, 10_000);
+    let response = send(
+        &proxy,
+        request("PATCH", "/api/v10/guilds/3/members/4?x=1")
+            .header("x-audit-log-reason", "spam")
+            .header("x-rda-priority", "background")
+            .header("cookie", "a=b"),
+    )
+    .await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()["x-rda-retried"], "0");
+    let seen = discord.seen.lock().unwrap();
+    let upstream = &seen[0].0;
+    assert_eq!(
+        upstream.uri(),
+        "https://discord.test/api/v10/guilds/3/members/4?x=1"
+    );
+    let headers = upstream.headers();
+    assert_eq!(headers["authorization"], format!("Bot {TOKEN}").as_str());
+    assert!(headers["authorization"].is_sensitive());
+    assert_eq!(headers["x-audit-log-reason"], "spam");
+    for absent in ["proxy-authorization", "x-rda-priority", "cookie"] {
+        assert!(!headers.contains_key(absent), "{absent} was forwarded");
+    }
+}
+
+#[tokio::test]
+async fn unauthenticated_and_unknown_requests_never_reach_discord() {
+    let discord = Discord::ok();
+    let proxy = proxy(&discord, 10_000);
+    let with = |secret: &str, authorization: &str| {
+        Request::get("http://proxy/api/v10/users/@me")
+            .header("proxy-authorization", secret)
+            .header("authorization", authorization)
+    };
+    let bearer_secret = format!("Bearer {SECRET}");
+    let bot = format!("Bot {TOKEN}");
+    let no_secret = Request::get("http://proxy/api/v10/users/@me").header("authorization", &bot);
+    let wrong_secret = with("Bearer wrong", &bot);
+    let wrong_token = with(&bearer_secret, "Bot other.x");
+    let bearer = with(&bearer_secret, "Bearer user-token");
+    let no_token = Request::get("http://proxy/api/v10/users/@me")
+        .header("proxy-authorization", &bearer_secret);
+    for builder in [no_secret, wrong_secret, wrong_token, bearer, no_token] {
+        let response = send(&proxy, builder).await;
+        assert_eq!(response.status(), 407);
+        assert_eq!(refusal(&response), Some("auth"));
+    }
+    for path in [
+        "/api/v10/channels/1/../../users/@me",
+        "/api/v10/channels/1%2F..%2Fusers",
+        "/api/v9/users/@me",
+        "/api/v10/not/a/route",
+        "/users/@me",
+    ] {
+        let response = send(&proxy, request("GET", path)).await;
+        assert_eq!(response.status(), 404, "{path}");
+        assert_eq!(refusal(&response), Some("route"), "{path}");
+    }
+    let response = send(&proxy, request("OPTIONS", "/api/v10/users/@me")).await;
+    assert_eq!(refusal(&response), Some("route"));
+    assert!(discord.seen().is_empty());
+}
+
+#[tokio::test]
+async fn a_global_429_holds_the_next_request_and_counts_as_invalid() {
+    let discord = Discord::new(|_, index| {
+        Ok(match index {
+            0 => (
+                429,
+                vec![
+                    ("x-ratelimit-global", "true"),
+                    ("x-ratelimit-scope", "global"),
+                    ("retry-after", "1"),
+                    ("content-type", "application/json"),
+                ],
+                Duration::ZERO,
+            ),
+            _ => (200, Vec::new(), Duration::ZERO),
+        })
+    });
+    let proxy = proxy(&discord, 10_000);
+    let first = send(&proxy, request("GET", "/api/v10/users/@me")).await;
+    assert_eq!(first.status(), 429, "Discord's 429 is passed on");
+    assert_eq!(refusal(&first), None);
+    // The body has no `retry_after`, so the header's 1 s applies.
+    let second = send(&proxy, request("GET", "/api/v10/channels/9")).await;
+    assert_eq!(second.status(), 200);
+    let seen = discord.seen();
+    assert!(seen[1].1 - seen[0].1 >= Duration::from_millis(900));
+    let metrics = proxy.metrics.render();
+    assert!(
+        metrics.contains("rda_rest_429_total{scope=\"global\"} 1"),
+        "{metrics}"
+    );
+}
+
+#[tokio::test]
+async fn the_brake_stops_all_but_interactions_near_the_invalid_limit() {
+    let discord = Discord::new(|request, _| {
+        let status = if request.uri().path().contains("interactions") {
+            204
+        } else {
+            403
+        };
+        Ok((status, Vec::new(), Duration::ZERO))
+    });
+    let proxy = proxy(&discord, 2);
+    for _ in 0..2 {
+        assert_eq!(
+            send(&proxy, request("GET", "/api/v10/guilds/1"))
+                .await
+                .status(),
+            403
+        );
+    }
+    let braked = send(&proxy, request("GET", "/api/v10/guilds/1")).await;
+    assert_eq!(braked.status(), 503);
+    assert_eq!(refusal(&braked), Some("brake"));
+    assert_eq!(braked.headers()["x-rda-invalid-requests"], "2");
+    let callback = send(
+        &proxy,
+        request("POST", "/api/v10/interactions/5/interaction-token/callback"),
+    )
+    .await;
+    assert_eq!(callback.status(), 204);
+}
+
+/// A shared counter in memory that starts near the limit.
+struct Shared(Mutex<u32>);
+
+impl SharedCounters for Shared {
+    fn add_invalid(&self, count: u32) -> BoxFuture<'_, Result<u32, SharedCountersError>> {
+        let mut total = self.0.lock().unwrap();
+        *total += count;
+        let total = *total;
+        Box::pin(async move { Ok(total) })
+    }
+}
+
+#[tokio::test]
+async fn shared_counts_from_other_processes_brake_this_one() {
+    let discord = Discord::new(|_, _| Ok((403, Vec::new(), Duration::ZERO)));
+    let proxy = proxy(&discord, 10_000).with_shared_counters(Arc::new(Shared(Mutex::new(9_499))));
+    assert_eq!(
+        send(&proxy, request("GET", "/api/v10/guilds/1"))
+            .await
+            .status(),
+        403
+    );
+    let braked = send(&proxy, request("GET", "/api/v10/guilds/1")).await;
+    assert_eq!(refusal(&braked), Some("brake"));
+}
+
+#[tokio::test]
+async fn upstream_failures_are_marked_and_never_retried() {
+    let discord = Discord::new(|_, index| {
+        Err(if index == 0 {
+            TransportErrorKind::Connect
+        } else {
+            TransportErrorKind::Timeout
+        })
+    });
+    let proxy = proxy(&discord, 10_000);
+    let connect = send(&proxy, request("GET", "/api/v10/users/@me")).await;
+    assert_eq!(
+        (connect.status().as_u16(), refusal(&connect)),
+        (502, Some("upstream"))
+    );
+    let timeout = send(&proxy, request("POST", "/api/v10/channels/1/messages")).await;
+    assert_eq!(
+        (timeout.status().as_u16(), refusal(&timeout)),
+        (504, Some("upstream"))
+    );
+    assert_eq!(discord.seen().len(), 2);
+}
+
+/// Starts the proxy and its management port on loopback; returns their
+/// addresses and the tracker and stop signal of the connections.
+async fn start(proxy: Arc<Proxy>) -> (String, String, TaskTracker) {
+    let data = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let management = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let urls = (
+        format!("http://{}/api/v10", data.local_addr().unwrap()),
+        format!("http://{}", management.local_addr().unwrap()),
+    );
+    let tracker = TaskTracker::new();
+    let stop = tracker.cancellation().child();
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    tokio::spawn(serve(
+        data,
+        proxy.clone(),
+        1 << 20,
+        tracker.clone(),
+        stop.clone(),
+        clock.clone(),
+    ));
+    let handler: Arc<dyn Handler> = Arc::new(Management(proxy));
+    tokio::spawn(serve(
+        management,
+        handler,
+        1 << 16,
+        tracker.clone(),
+        stop,
+        clock,
+    ));
+    (urls.0, urls.1, tracker)
+}
+
+fn client(url: &str) -> Http {
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new(TOKEN).unwrap())
+        .base_url("https://discord.test/api/v10")
+        .rest_proxy(RestProxy::new(url).secret(ProxySecret::new(SECRET).unwrap()))
+        .build(&runtime, Arc::new(RealClock::new()))
+        .unwrap();
+    http
+}
+
+fn messages() -> Route {
+    Route::new(
+        Method::Post,
+        "/channels/{channel_id}/messages",
+        Major::Channel(1),
+        RouteKind::Standard,
+        "/channels/1/messages".to_owned(),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_clients_share_one_bucket_through_the_proxy() {
+    // One request per 400 ms window on the bucket.
+    let discord = Discord::new(|_, _| {
+        Ok((
+            200,
+            vec![
+                ("x-ratelimit-bucket", "b1"),
+                ("x-ratelimit-limit", "1"),
+                ("x-ratelimit-remaining", "0"),
+                ("x-ratelimit-reset-after", "0.4"),
+            ],
+            Duration::ZERO,
+        ))
+    });
+    let proxy = Arc::new(proxy(&discord, 10_000));
+    let (url, management, _tracker) = start(proxy).await;
+    let (a, b) = (client(&url), client(&url));
+    let route = messages();
+    let wait = Duration::from_secs(5);
+    let (first, second) =
+        tokio::join!(a.request(&route, None, wait), b.request(&route, None, wait));
+    first.unwrap();
+    second.unwrap();
+    let seen = discord.seen();
+    assert_eq!(seen.len(), 2);
+    assert!(
+        seen[1].1 - seen[0].1 >= Duration::from_millis(350),
+        "the second client waited for the shared bucket"
+    );
+    let metrics = reqwest_get(&format!("{management}/metrics")).await;
+    assert!(
+        metrics.contains("route=\"/channels/{channel_id}/messages\",status=\"200\"} 2"),
+        "{metrics}"
+    );
+}
+
+/// A plain GET with the HTTP client the proxy uses for Discord.
+async fn reqwest_get(url: &str) -> String {
+    let transport = rda_http::transport::ReqwestTransport::new(&Default::default()).unwrap();
+    let response = transport
+        .send(Request::get(url).body(Bytes::new()).unwrap())
+        .await
+        .unwrap();
+    String::from_utf8(response.into_body().to_vec()).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shutdown_finishes_requests_in_flight() {
+    let discord = Discord::new(|_, _| Ok((200, Vec::new(), Duration::from_millis(300))));
+    let proxy = Arc::new(proxy(&discord, 10_000));
+    let (url, management, tracker) = start(proxy.clone()).await;
+    let http = client(&url);
+    let in_flight = tokio::spawn(async move {
+        http.request(&messages(), None, Duration::from_secs(5))
+            .await
+    });
+    RealClock::new().sleep(Duration::from_millis(100)).await;
+    proxy.stop_accepting();
+    assert!(
+        reqwest_get(&format!("{management}/readyz"))
+            .await
+            .contains("shutting down")
+    );
+    tracker
+        .shutdown(&RealClock::new(), Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert_eq!(in_flight.await.unwrap().unwrap().status(), 200);
+}
+
+#[test]
+fn logs_never_show_tokens_or_secrets() {
+    let buffer = Arc::new(Mutex::new(Vec::new()));
+    let writer = {
+        let buffer = buffer.clone();
+        move || Capture(buffer.clone())
+    };
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_writer(writer)
+        .finish();
+    // Global, so that interest cached by tests running in parallel cannot
+    // hide this test's events; their logs are checked as well.
+    tracing::subscriber::set_global_default(subscriber).unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let discord = Discord::new(|_, index| match index {
+            0 => Ok((403, Vec::new(), Duration::ZERO)),
+            1 => Ok((429, vec![("retry-after", "0")], Duration::ZERO)),
+            _ => Err(TransportErrorKind::Other),
+        });
+        let proxy = proxy(&discord, 10_000);
+        send(&proxy, request("GET", "/api/v10/guilds/1")).await;
+        send(
+            &proxy,
+            request("POST", "/api/v10/webhooks/1/webhook-token-value"),
+        )
+        .await;
+        send(
+            &proxy,
+            request(
+                "POST",
+                "/api/v10/interactions/5/interaction-token-value/callback",
+            ),
+        )
+        .await;
+    });
+    let logs = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
+    assert!(
+        logs.contains("proxy.request"),
+        "the test produced logs: {logs}"
+    );
+    for secret in [
+        TOKEN,
+        SECRET,
+        "webhook-token-value",
+        "interaction-token-value",
+    ] {
+        assert!(!logs.contains(secret), "`{secret}` leaked: {logs}");
+    }
+}
+
+/// Writes log output into a shared buffer.
+struct Capture(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Capture {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
