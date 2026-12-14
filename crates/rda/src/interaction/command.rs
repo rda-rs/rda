@@ -29,6 +29,7 @@
 //! }
 //! ```
 
+use std::borrow::Cow;
 use std::fmt;
 
 use rda_base::rt::BoxFuture;
@@ -39,6 +40,8 @@ use rda_model::raw::RawValue;
 
 use super::Interaction;
 use super::autocomplete::{AutocompleteCtx, Suggestion};
+use super::ctx::GUILD_ONLY;
+use super::resolved::Resolved;
 use crate::error::{Error, Result};
 
 /// When an unanswered interaction is deferred automatically.
@@ -365,9 +368,17 @@ pub struct Focused {
 
 /// A type a slash command option can be read as.
 ///
-/// Implemented for `String`, the integer types, `f64`, `bool`, user, channel, role,
-/// mentionable and attachment IDs, and `Option<T>` of these (an optional
+/// Implemented for `String`, the integer types, `f64`, `bool`, user,
+/// channel, role, mentionable and attachment IDs, the objects those IDs
+/// name (see [`resolved`](super::resolved): users, members, roles,
+/// channels and attachments), and `Option<T>` of these (an optional
 /// option).
+///
+/// A type made from the option's value alone implements
+/// [`from_value`](Self::from_value). A type that needs the objects
+/// Discord sent along (the interaction's resolved data) also implements
+/// [`from_resolved`](Self::from_resolved), which is what
+/// [`Options::get`] calls.
 pub trait SlashOption: Sized {
     /// The option's type.
     const KIND: OptionKind;
@@ -380,6 +391,24 @@ pub trait SlashOption: Sized {
     ///
     /// A [`OptionError`] when the value is missing or has the wrong type.
     fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError>;
+
+    /// Reads the value Discord sent together with the interaction's
+    /// `resolved` data, for types that turn an ID into the object it
+    /// names. [`Options::get`] and [`Options::partial`] call this. The
+    /// default calls [`from_value`](Self::from_value).
+    ///
+    /// # Errors
+    ///
+    /// A [`OptionError`] when the value is missing, has the wrong type or
+    /// names an object the interaction holds no data for; see
+    /// [`OptionErrorKind`] for which errors are shown to the user.
+    fn from_resolved(
+        value: Option<&RawValue>,
+        resolved: &Resolved<'_>,
+    ) -> Result<Self, OptionError> {
+        let _ = resolved;
+        Self::from_value(value)
+    }
 
     /// The option's definition, for the command's [`CommandSpec`].
     fn option(name: &str, description: &str) -> CommandOption {
@@ -441,6 +470,7 @@ pub mod param {
         message = "`{Self}` can't be a command parameter",
         label = "not an option or extractor type",
         note = "use a type implementing `SlashOption` (String, integers, f64, bool, IDs, \
+                User, Member, GuildRole, a channel type, Mentionable, Attachment, \
                 a `#[derive(Choice)]` enum or `Option` of these), a `#[derive(Args)]` struct \
                 or an extractor (`State<T>` or a type implementing `Extract`)"
     )]
@@ -514,33 +544,110 @@ pub mod param {
     }
 }
 
-/// An option that is missing or has an unexpected type: the registered
-/// command and the code disagree.
+/// An option that could not be read. Its [`kind`](Self::kind) says
+/// whether the code is at fault or the user, see [`OptionErrorKind`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OptionError {
-    /// The option's name.
+    /// The option's name (empty until [`Options::get`] fills it in).
     pub name: String,
-    /// What was wrong.
-    pub what: &'static str,
+    /// What was wrong, as the end of a sentence about the option
+    /// ("is missing", "is not a member of this server.").
+    pub what: Cow<'static, str>,
+    /// Who is at fault, and how the error reaches the user.
+    pub kind: OptionErrorKind,
+}
+
+/// The kind of an [`OptionError`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum OptionErrorKind {
+    /// The option is missing or has an unexpected type: the registered
+    /// command and the code disagree. An internal error.
+    Mismatch,
+    /// The option needs a server and the command was used outside one,
+    /// such as a [`Member`](super::resolved::Member) in a DM. A user
+    /// error ("This only works in a server."); `Option<T>` reads as
+    /// `None`.
+    OutsideGuild,
+    /// The option names something the interaction has no data for, such
+    /// as a user who is not a member of the server. A user error;
+    /// `Option<T>` reads as `None`.
+    Unavailable,
+    /// The user gave a value the option does not accept, such as a file
+    /// of the wrong type. A user error, also for `Option<T>`.
+    Invalid,
+}
+
+impl OptionError {
+    /// A [`Mismatch`](OptionErrorKind::Mismatch) error: the option `what`
+    /// ("is not one of the choices").
+    pub fn new(what: impl Into<Cow<'static, str>>) -> Self {
+        Self::of(OptionErrorKind::Mismatch, what)
+    }
+
+    /// An [`OutsideGuild`](OptionErrorKind::OutsideGuild) error.
+    pub fn outside_guild() -> Self {
+        Self::of(OptionErrorKind::OutsideGuild, "only works in a server.")
+    }
+
+    /// An [`Unavailable`](OptionErrorKind::Unavailable) error; `what` is
+    /// shown to the user after the option's name.
+    pub fn unavailable(what: impl Into<Cow<'static, str>>) -> Self {
+        Self::of(OptionErrorKind::Unavailable, what)
+    }
+
+    /// An [`Invalid`](OptionErrorKind::Invalid) error; `what` is shown to
+    /// the user after the option's name.
+    pub fn invalid(what: impl Into<Cow<'static, str>>) -> Self {
+        Self::of(OptionErrorKind::Invalid, what)
+    }
+
+    fn of(kind: OptionErrorKind, what: impl Into<Cow<'static, str>>) -> Self {
+        Self {
+            name: String::new(),
+            what: what.into(),
+            kind,
+        }
+    }
+
+    /// Whether an optional option reads as `None` instead of failing.
+    fn means_absent(&self) -> bool {
+        matches!(
+            self.kind,
+            OptionErrorKind::OutsideGuild | OptionErrorKind::Unavailable
+        )
+    }
+
+    /// The error a handler sees: internal for a mismatch, a user error
+    /// otherwise.
+    fn into_error(self) -> Error {
+        match self.kind {
+            OptionErrorKind::OutsideGuild => Error::user(GUILD_ONLY),
+            OptionErrorKind::Unavailable | OptionErrorKind::Invalid => {
+                Error::user(self.to_string())
+            }
+            OptionErrorKind::Mismatch => Error::from(self),
+        }
+    }
 }
 
 impl fmt::Display for OptionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "option `{}` {}; is the registered command out of date?",
-            self.name, self.what
-        )
+        match self.kind {
+            OptionErrorKind::Mismatch => write!(
+                f,
+                "option `{}` {}; is the registered command out of date?",
+                self.name, self.what
+            ),
+            _ => write!(f, "`{}` {}", self.name, self.what),
+        }
     }
 }
 
 impl std::error::Error for OptionError {}
 
 fn wrong(what: &'static str) -> OptionError {
-    OptionError {
-        name: String::new(),
-        what,
-    }
+    OptionError::new(what)
 }
 
 fn required(value: Option<&RawValue>) -> Result<&RawValue, OptionError> {
@@ -659,9 +766,23 @@ impl<T: SlashOption> SlashOption for Option<T> {
     }
 
     fn from_value(value: Option<&RawValue>) -> Result<Self, OptionError> {
+        Self::from_resolved(value, &Resolved::default())
+    }
+
+    /// `None` when the user left the option out, and when `T` reports the
+    /// value as [outside a server](OptionErrorKind::OutsideGuild) or
+    /// [unavailable](OptionErrorKind::Unavailable).
+    fn from_resolved(
+        value: Option<&RawValue>,
+        resolved: &Resolved<'_>,
+    ) -> Result<Self, OptionError> {
         match value {
             None | Some(RawValue::Null) => Ok(None),
-            Some(value) => T::from_value(Some(value)).map(Some),
+            Some(value) => match T::from_resolved(Some(value), resolved) {
+                Ok(value) => Ok(Some(value)),
+                Err(error) if error.means_absent() => Ok(None),
+                Err(error) => Err(error),
+            },
         }
     }
 }
@@ -671,16 +792,20 @@ impl<T: SlashOption> SlashOption for Option<T> {
 pub struct Options<'a> {
     subcommand: Vec<&'a str>,
     options: &'a [RawValue],
+    resolved: Resolved<'a>,
 }
 
 impl<'a> Options<'a> {
     /// The options of `interaction` (none for other interaction types).
     /// If a subcommand was used, these are the subcommand's options.
     pub fn of(interaction: &'a Interaction) -> Self {
-        Self::from_data(interaction.payload.get("data"))
+        Self::from_data(
+            interaction.payload.get("data"),
+            interaction.core.guild_id.is_some(),
+        )
     }
 
-    fn from_data(data: Option<&'a RawValue>) -> Self {
+    fn from_data(data: Option<&'a RawValue>, in_guild: bool) -> Self {
         let mut subcommand = Vec::new();
         let mut options = list(data.and_then(|data| data.get("options")));
         // A subcommand (type 1) or group (type 2) is the only option of its
@@ -694,7 +819,16 @@ impl<'a> Options<'a> {
         Self {
             subcommand,
             options,
+            // discord: developers/interactions/receiving-and-responding.mdx,
+            // "Application Command Data Structure": `resolved` sits next to
+            // the top-level `options`, also when a subcommand was used.
+            resolved: Resolved::new(data.and_then(|data| data.get("resolved")), in_guild),
         }
+    }
+
+    /// The objects Discord sent for the IDs in the options.
+    pub fn resolved(&self) -> Resolved<'a> {
+        self.resolved
     }
 
     /// The subcommand path used (`["config", "set"]` for
@@ -734,7 +868,7 @@ impl<'a> Options<'a> {
     /// half-typed.
     pub fn partial<T: SlashOption>(&self, name: &str) -> Option<T> {
         self.raw(name)
-            .and_then(|value| T::from_value(Some(value)).ok())
+            .and_then(|value| T::from_resolved(Some(value), &self.resolved).ok())
     }
 
     /// Option `name` as a `T`; use `Option<T>` for an optional option.
@@ -743,11 +877,14 @@ impl<'a> Options<'a> {
     ///
     /// An internal [`Error`] wrapping [`OptionError`] when the option is
     /// missing or has another type, which means the registered command
-    /// does not match the code.
+    /// does not match the code. A user [`Error`] when the value cannot be
+    /// used: a [`Member`](super::resolved::Member) outside a server ("This
+    /// only works in a server."), a user who is not a member, or a value
+    /// the option rejects (see [`OptionErrorKind`]).
     pub fn get<T: SlashOption>(&self, name: &str) -> Result<T> {
-        T::from_value(self.raw(name)).map_err(|mut error| {
+        T::from_resolved(self.raw(name), &self.resolved).map_err(|mut error| {
             error.name = name.to_owned();
-            Error::from(error)
+            error.into_error()
         })
     }
 }
@@ -755,7 +892,12 @@ impl<'a> Options<'a> {
 impl<'a> Options<'a> {
     #[cfg(test)]
     fn parse(data: &'a RawValue) -> Self {
-        Self::from_data(Some(data))
+        Self::from_data(Some(data), false)
+    }
+
+    #[cfg(test)]
+    fn parse_in_guild(data: &'a RawValue) -> Self {
+        Self::from_data(Some(data), true)
     }
 }
 
@@ -807,6 +949,36 @@ mod tests {
         let options = Options::parse(&nested);
         assert_eq!(options.subcommand(), ["config", "set"]);
         assert_eq!(options.get::<String>("key").unwrap(), "lang");
+    }
+
+    #[test]
+    fn resolved_options_report_user_errors_by_kind() {
+        let payload = data(
+            r#"{"name": "info", "options": [{"name": "who", "type": 6, "value": "42"}],
+            "resolved": {"users": {"42": {"id": "42", "username": "ada", "discriminator": "0"}}}}"#,
+        );
+        let in_dm = Options::parse(&payload);
+        let user: rda_model::user::User = in_dm.get("who").unwrap();
+        assert_eq!(user.username.as_str(), "ada");
+        let error = in_dm
+            .get::<super::super::resolved::Member>("who")
+            .unwrap_err();
+        assert!(error.is_user());
+        assert_eq!(error.to_string(), GUILD_ONLY);
+        assert!(
+            in_dm
+                .get::<Option<super::super::resolved::Member>>("who")
+                .unwrap()
+                .is_none()
+        );
+
+        let in_guild = Options::parse_in_guild(&payload);
+        let error = in_guild
+            .get::<super::super::resolved::Member>("who")
+            .unwrap_err();
+        assert!(error.is_user());
+        assert_eq!(error.to_string(), "`who` is not a member of this server.");
+        assert!(in_guild.partial::<rda_model::user::User>("who").is_some());
     }
 
     #[test]

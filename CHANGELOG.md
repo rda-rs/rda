@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Slash command options that name a Discord object read as the object:
+  `#[command]` parameters (and `Options::get`) of type `User`, `Member`,
+  `GuildRole`, `Mentionable` and `Attachment` come from the
+  interaction's resolved data, with the matching option type, and
+  `Option<T>` of each is an optional option. `Member` joins the user
+  with their server membership; outside a server it is the user error
+  "This only works in a server." (`None` as `Option<Member>`).
+  `SlashOption::from_resolved` lets your own option types read the
+  resolved data, and `OptionError` now has a kind that tells internal
+  errors from errors shown to the user.
+
 - RDA's own texts (cooldown, missing permissions, the generic error, an
   unknown or switched-off command) can be translated: with
   `ClientBuilder::locales`, a locale that defines the text's `rda-` key

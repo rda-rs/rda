@@ -85,7 +85,7 @@ impl OptionParam {
     /// order check (`Args` structs are checked when the command is
     /// validated).
     fn is_known_option(&self) -> bool {
-        const KNOWN: [&str; 15] = [
+        const KNOWN: [&str; 20] = [
             "String",
             "i8",
             "i16",
@@ -101,6 +101,11 @@ impl OptionParam {
             "ChannelId",
             "RoleId",
             "AttachmentId",
+            "User",
+            "Member",
+            "GuildRole",
+            "Mentionable",
+            "Attachment",
         ];
         self.is_single()
             || self.optional

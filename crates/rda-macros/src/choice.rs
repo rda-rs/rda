@@ -156,10 +156,9 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
                 let text = <::std::string::String as #private::SlashOption>::from_value(value)?;
                 match text.as_str() {
                     #( #values => ::core::result::Result::Ok(Self::#idents), )*
-                    _ => ::core::result::Result::Err(#private::OptionError {
-                        name: ::std::string::String::new(),
-                        what: "is not one of the choices",
-                    }),
+                    _ => ::core::result::Result::Err(#private::OptionError::new(
+                        "is not one of the choices",
+                    )),
                 }
             }
 
@@ -195,10 +194,9 @@ fn generate(input: &DeriveInput) -> syn::Result<TokenStream> {
             fn from_str(text: &str) -> ::core::result::Result<Self, Self::Err> {
                 match text {
                     #( #values => ::core::result::Result::Ok(Self::#idents), )*
-                    _ => ::core::result::Result::Err(#private::OptionError {
-                        name: ::std::string::String::new(),
-                        what: "is not one of the choices",
-                    }),
+                    _ => ::core::result::Result::Err(#private::OptionError::new(
+                        "is not one of the choices",
+                    )),
                 }
             }
         }
