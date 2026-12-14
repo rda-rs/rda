@@ -1,11 +1,12 @@
 //! Reconciliation: list the application's entitlements from Discord and
 //! deliver the changes no event reported.
 
+use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use rda_http::client::Http;
-use rda_model::id::ApplicationId;
+use rda_model::id::{ApplicationId, EntitlementId};
 use rda_store::Expect;
 
 use super::events::{EntitlementChange, EntitlementEvents, EntitlementSource};
@@ -14,6 +15,10 @@ use crate::error::Result;
 /// How often reconciliation runs unless
 /// [`EntitlementEvents::reconcile_every`] says otherwise: hourly.
 pub const DEFAULT_RECONCILE_INTERVAL: Duration = Duration::from_secs(60 * 60);
+
+// discord: developers/topics/opcodes-and-status-codes.mdx, "JSON Error
+// Codes": 10029 Unknown entitlement.
+const UNKNOWN_ENTITLEMENT: u32 = 10029;
 
 /// What one reconciliation pass did.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -26,19 +31,42 @@ pub struct Reconciled {
     pub delivered: usize,
     /// Changes whose handlers failed; the next pass tries them again.
     pub failed: usize,
+    /// Entitlements the previous pass listed that this one did not (they
+    /// ended in between), fetched one by one to deliver their end.
+    pub vanished: usize,
 }
 
 impl EntitlementEvents {
     /// Makes the client run [`run_reconciliation`](Self::run_reconciliation)
-    /// every `interval` (usually [`DEFAULT_RECONCILE_INTERVAL`]) while it
-    /// runs. Off by default.
+    /// every `interval` while it runs. The default is
+    /// [`DEFAULT_RECONCILE_INTERVAL`] (hourly).
+    ///
+    /// Reconciliation is on by default because it is the only source
+    /// that delivers a change again after its handlers failed: the
+    /// gateway never repeats an event, and the webhook receiver answers
+    /// Discord before the handlers run. A pass costs one paginated
+    /// listing of the application's entitlements, made by one of the
+    /// processes sharing the store. Turn it off with
+    /// [`no_reconciliation`](Self::no_reconciliation). A stream without
+    /// a client does not reconcile by itself; call
+    /// [`run_reconciliation`](Self::run_reconciliation).
     #[must_use]
     pub fn reconcile_every(mut self, interval: Duration) -> Self {
         self.reconcile_every = Some(interval);
         self
     }
 
-    /// The interval set with [`reconcile_every`](Self::reconcile_every).
+    /// Makes the client not run reconciliation. A change whose handlers
+    /// failed, or that was missed while the bot was offline, is then
+    /// delivered again only if another copy happens to arrive.
+    #[must_use]
+    pub fn no_reconciliation(mut self) -> Self {
+        self.reconcile_every = None;
+        self
+    }
+
+    /// The interval set with [`reconcile_every`](Self::reconcile_every);
+    /// `None` after [`no_reconciliation`](Self::no_reconciliation).
     pub fn reconcile_interval(&self) -> Option<Duration> {
         self.reconcile_every
     }
@@ -60,6 +88,14 @@ impl EntitlementEvents {
     /// gaps left by a gateway outage, a disabled webhook endpoint or a
     /// delivery whose handlers failed, including unconsumed purchases a
     /// [`ConsumableLedger`](super::ConsumableLedger) never credited.
+    ///
+    /// Ended entitlements are not listed (there would be ever more of
+    /// them), so a subscription that ended is noticed by its absence: the
+    /// IDs a pass listed are kept in the store (key
+    /// `rda:entitlements:listed:{app}`), and each one the next pass does
+    /// not list is fetched and delivered as `Updated` with its end date
+    /// (or `Deleted`). An entitlement that started and ended between two
+    /// passes, and whose events were all missed, is not recovered.
     ///
     /// An entitlement first seen already deleted or consumed is recorded
     /// without running the handlers: nothing remains to grant. On a store
@@ -92,9 +128,15 @@ impl EntitlementEvents {
             .entitlements(application)
             .exclude_ended(true)
             .exclude_deleted(false);
+        let listed_key = format!("rda:entitlements:listed:{}", application.get());
+        let previous = self.listed_before(&listed_key).await?;
+        let mut current = Vec::new();
         while let Some(entitlement) = listing.next().await {
             let entitlement = entitlement?;
             report.listed += 1;
+            if !entitlement.deleted {
+                current.push(entitlement.id);
+            }
             self.repair_cache(EntitlementChange::Updated, &entitlement);
             let known = self.knows(entitlement.id).await?;
             let gone = entitlement.deleted || entitlement.consumed == Some(true);
@@ -107,28 +149,94 @@ impl EntitlementEvents {
                 (false, true) => EntitlementChange::Updated,
                 (false, false) => EntitlementChange::Created,
             };
-            let id = entitlement.id;
-            match self
-                .deliver_via(
-                    http.clone(),
-                    change,
-                    entitlement,
-                    EntitlementSource::Reconciliation,
-                )
+            self.deliver_reconciled(http, change, entitlement, &mut report)
+                .await;
+        }
+        let still_listed: HashSet<EntitlementId> = current.iter().copied().collect();
+        for id in previous {
+            if still_listed.contains(&id) {
+                continue;
+            }
+            report.vanished += 1;
+            // discord: developers/resources/entitlement.mdx, "Get
+            // Entitlement".
+            let entitlement = match http.get_entitlement(application, id.cast()).await {
+                Ok(entitlement) => entitlement,
+                // Gone for good: nothing to deliver.
+                Err(error) if error.code() == Some(UNKNOWN_ENTITLEMENT) => continue,
+                Err(error) => {
+                    // Kept, so the next pass tries again.
+                    current.push(id);
+                    report.failed += 1;
+                    tracing::warn!(entitlement = id.get(), %error, "fetching an entitlement that is no longer listed failed");
+                    continue;
+                }
+            };
+            self.repair_cache(EntitlementChange::Updated, &entitlement);
+            let change = if entitlement.deleted {
+                EntitlementChange::Deleted
+            } else {
+                EntitlementChange::Updated
+            };
+            if !self
+                .deliver_reconciled(http, change, entitlement, &mut report)
                 .await
             {
-                Ok(true) => {
-                    report.delivered += 1;
-                    self.shared.reconciled.fetch_add(1, Ordering::Relaxed);
-                }
-                Ok(false) => {}
-                Err(error) => {
-                    report.failed += 1;
-                    tracing::warn!(entitlement = id.get(), %error, "a reconciled entitlement change failed");
-                }
+                // Kept, so the next pass delivers it again.
+                current.push(id);
             }
         }
+        let ids: String = current.iter().map(|id| format!("{}\n", id.get())).collect();
+        self.store()
+            .kv()
+            .put(&listed_key, ids.into_bytes(), None, Expect::Any)
+            .await?;
         Ok(report)
+    }
+
+    /// The entitlement IDs the previous pass listed.
+    async fn listed_before(&self, key: &str) -> Result<Vec<EntitlementId>> {
+        Ok(match self.store().kv().get(key).await? {
+            Some(entry) => String::from_utf8_lossy(&entry.value)
+                .lines()
+                .filter_map(|line| line.parse().ok().and_then(EntitlementId::new))
+                .collect(),
+            None => Vec::new(),
+        })
+    }
+
+    /// Delivers one change found by reconciliation, counting it in
+    /// `report`; a handler's error is counted and logged. Returns `false`
+    /// when the delivery failed.
+    async fn deliver_reconciled(
+        &self,
+        http: &Http,
+        change: EntitlementChange,
+        entitlement: rda_model::monetization::Entitlement,
+        report: &mut Reconciled,
+    ) -> bool {
+        let id = entitlement.id;
+        match self
+            .deliver_via(
+                http.clone(),
+                change,
+                entitlement,
+                EntitlementSource::Reconciliation,
+            )
+            .await
+        {
+            Ok(true) => {
+                report.delivered += 1;
+                self.shared.reconciled.fetch_add(1, Ordering::Relaxed);
+                true
+            }
+            Ok(false) => true,
+            Err(error) => {
+                report.failed += 1;
+                tracing::warn!(entitlement = id.get(), %error, "a reconciled entitlement change failed");
+                false
+            }
+        }
     }
 
     /// Runs [`reconcile`](Self::reconcile) for `application` every

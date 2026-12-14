@@ -213,13 +213,14 @@ All crates in the workspace share one version and one changelog.
   (`starts_at`, `ends_at`, `deleted`, `consumed`) kept in the `Store`;
   repeats and late, out-of-order changes are suppressed and counted
   (`rda_entitlement_duplicates_total`). A change whose handlers failed,
-  or whose process stopped, can be delivered again.
+  or whose process stopped, stays undelivered, and reconciliation
+  delivers it again.
 - Entitlement reconciliation: `EntitlementEvents::reconcile` lists the
   application's entitlements that have not ended and delivers the changes
   no event reported (`EntitlementSource::Reconciliation`), retrying
   deliveries whose handlers failed and filling the client's cache.
-  `reconcile_every(DEFAULT_RECONCILE_INTERVAL)` makes the client run it
-  hourly; processes sharing a store take turns. Webhook and reconciled
+  A client runs it hourly by default (`reconcile_every`,
+  `no_reconciliation`); processes sharing a store take turns. Webhook and reconciled
   changes also update the cache. New metric name
   `rda_entitlement_reconciled_total`.
 - SKU lock files: `rda_model::sku_lock` (`render` from Discord's SKU
@@ -1911,6 +1912,14 @@ All crates in the workspace share one version and one changelog.
   can answer without parsing the message. Discord's error 50013 does not
   name the permissions; it reports an empty set.
 
+- `EntitlementEvents` attached to a client now runs reconciliation
+  hourly by default (`DEFAULT_RECONCILE_INTERVAL`); turn it off with
+  the new `no_reconciliation`. It is the only source that delivers a
+  change again after its handlers failed: the gateway never repeats an
+  event, and the webhook receiver acknowledges events before their
+  handlers run. The docs no longer promise redelivery by webhook
+  retries.
+
 ### Fixed
 
 - `Debug` output of model objects no longer prints credentials: the
@@ -2082,3 +2091,39 @@ All crates in the workspace share one version and one changelog.
   member, members in voice channels and the bot's own thread memberships
   still arrive. It now comes once per missing intent and says which data
   is incomplete and why.
+- `include_skus!` failed to compile for a SKU named "Lock": its constant
+  `LOCK` clashed with `skus::LOCK`, the lock file's text. `LOCK` and `_`
+  are now reserved names that `sku_lock::parse` and `include_skus!`
+  refuse with a clear message, and `sku_lock::render` writes such SKUs
+  as `SKU_LOCK`.
+
+- `ConsumableLedger::redeem` no longer leaves a consumable that Discord
+  deleted (refunded) after its credit failing on every call: a deleted
+  entitlement is not consumed, Discord's Unknown Entitlement error
+  (10029) on consume counts as done, and both are recorded as final.
+- `ConsumableLedger::redeem` retries recording a given credit when the
+  store fails, with growing pauses for up to half the claim TTL, instead
+  of returning at once and letting the next sighting after the claim
+  TTL credit again.
+- A purchase met by an `EntitlementEvents` handler while another
+  delivery was crediting it could stay uncredited for good: the
+  handler's `InProgress` outcome marked the change delivered even if the
+  other credit then failed. The new `ConsumableLedger::redeem_event`
+  returns an error instead, so the change stays undelivered and
+  reconciliation delivers it again; the stream examples use it.
+- `EntitlementEvents` delivered a change twice when it arrived both on
+  the gateway and as a webhook event: webhook payloads carry no
+  `starts_at` or `ends_at`, so their fingerprint differed, and repairing
+  the cache from them erased the cached dates. A payload without both
+  now matches a known state with the same deleted and consumed flags,
+  and the cache keeps its dates.
+- An `EntitlementEvents` delivery that ran longer than `DELIVERY_CLAIM`
+  and was taken over by another delivery no longer marks or removes the
+  newer delivery's claim when it finishes.
+- Reconciliation never recovered a missed subscription end: it lists
+  only entitlements that have not ended. It now remembers the IDs each
+  pass listed and fetches every one the next pass no longer lists,
+  delivering its end as `Updated` (`Reconciled::vanished` counts them).
+- A webhook entitlement event that arrived before the client attached
+  its REST client to the `EntitlementEvents` stream failed with "no REST
+  client"; `deliver` now waits up to `REST_CLIENT_WAIT` for one.

@@ -364,3 +364,208 @@ async fn processes_sharing_a_store_take_turns_to_reconcile() {
         task.await.unwrap();
     }
 }
+
+/// The data of the docs' webhook event examples: no `starts_at` or
+/// `ends_at`.
+// discord: developers/events/webhook-events.mdx, "Entitlement Create
+// Example" and "Entitlement Update Example".
+fn webhook_payload() -> Entitlement {
+    let mut json = br#"{"application_id": "1234560123453231555", "consumed": false,
+        "deleted": false, "gift_code_flags": 0, "id": "1234505980407808808",
+        "promotion_id": null, "sku_id": "123489045643835123", "type": 4,
+        "user_id": "111178765189277770"}"#
+        .to_vec();
+    Entitlement::from_json(&mut json).unwrap()
+}
+
+/// The same entitlement as the gateway reports it, with its times.
+fn gateway_payload(fields: &str) -> Entitlement {
+    let mut json = format!(
+        r#"{{"application_id": "1234560123453231555", "consumed": false,
+        "deleted": false, "id": "1234505980407808808", "sku_id": "123489045643835123",
+        "type": 4, "user_id": "111178765189277770",
+        "starts_at": "2024-10-18T18:41:21.109604+00:00"{fields}}}"#
+    )
+    .into_bytes();
+    Entitlement::from_json(&mut json).unwrap()
+}
+
+const ENDED: &str = r#","ends_at": "2024-11-18T18:41:21.109604+00:00""#;
+
+#[tokio::test(start_paused = true)]
+async fn webhook_copies_without_times_are_duplicates_in_either_order() {
+    let setup = setup();
+    let events = setup.stream();
+    // The gateway first.
+    assert!(
+        events
+            .deliver(Created, gateway_payload(""), Gateway)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !events
+            .deliver(Created, webhook_payload(), Webhook)
+            .await
+            .unwrap()
+    );
+    // The subscription ends: the webhook's update may come before or
+    // after the gateway's.
+    assert!(
+        !events
+            .deliver(Updated, webhook_payload(), Webhook)
+            .await
+            .unwrap()
+    );
+    assert!(
+        events
+            .deliver(Updated, gateway_payload(ENDED), Gateway)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !events
+            .deliver(Updated, webhook_payload(), Webhook)
+            .await
+            .unwrap()
+    );
+    assert_eq!(setup.log(), [(Created, Gateway), (Updated, Gateway)]);
+
+    // The webhook first, on another entitlement's store.
+    let setup = self::setup();
+    let events = setup.stream();
+    assert!(
+        events
+            .deliver(Created, webhook_payload(), Webhook)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !events
+            .deliver(Created, gateway_payload(""), Gateway)
+            .await
+            .unwrap()
+    );
+    assert!(
+        events
+            .deliver(Updated, gateway_payload(ENDED), Gateway)
+            .await
+            .unwrap()
+    );
+    assert_eq!(setup.log(), [(Created, Webhook), (Updated, Gateway)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_delivery_that_outlived_its_claim_leaves_the_new_claim_alone() {
+    let setup = setup();
+    let key = "rda:entitlement:1019653849998299136";
+    let (store, clock) = (setup.store.clone(), setup.clock.clone());
+    // The handler runs past the claim; meanwhile another delivery takes
+    // the change over (its claim is written as it would write it), and
+    // then this handler fails.
+    let events = EntitlementEvents::new(setup.store.clone())
+        .http(setup.http.clone())
+        .on(move |_event| {
+            let (store, clock) = (store.clone(), clock.clone());
+            async move {
+                clock.advance(DELIVERY_CLAIM).await;
+                let taken = format!("1796083200000/-/-- {}\n", clock.wall().as_unix_millis());
+                let kv = store.kv();
+                kv.put(key, taken.into_bytes(), None, rda_store::Expect::Any)
+                    .await
+                    .unwrap();
+                Err(rda::Error::internal("handler down"))
+            }
+        });
+    assert!(
+        events
+            .deliver(Created, subscription(""), Gateway)
+            .await
+            .is_err()
+    );
+    let left = setup.store.kv().get(key).await.unwrap().unwrap();
+    let text = String::from_utf8(left.value).unwrap();
+    assert!(
+        text.starts_with("1796083200000/-/-- ") && !text.contains("done"),
+        "the other delivery's claim stays: {text}"
+    );
+}
+
+const GET: &str = "/applications/{application_id}/entitlements/{entitlement_id}";
+
+#[tokio::test(start_paused = true)]
+async fn a_subscription_end_no_event_reported_is_found_by_its_absence() {
+    let setup = setup();
+    let events = setup.stream();
+    let listed = |fields: &str| {
+        format!(
+            r#"[{{"id": "1019653849998299136", "sku_id": "9", "application_id": "7",
+            "user_id": "2", "type": 8, "deleted": false,
+            "starts_at": "2026-12-01T00:00:00+00:00"{fields}}}]"#
+        )
+    };
+    use rda_http::route::Method::Get;
+    // The pager reads until an empty page.
+    setup
+        .discord
+        .respond_always(Get, LIST, MockResponse::json(200, "[]"));
+    setup
+        .discord
+        .respond(Get, LIST, MockResponse::json(200, listed("")));
+    let first = events.reconcile(application()).await.unwrap();
+    assert_eq!((first.delivered, first.vanished), (1, 0));
+    // The subscription ended; its ENTITLEMENT_UPDATE was missed, and the
+    // listing (without ended entitlements) no longer has it.
+    let ended = listed(CANCELLED);
+    setup.discord.respond(
+        Get,
+        GET,
+        MockResponse::json(200, ended[1..ended.len() - 1].to_owned()),
+    );
+    let second = events.reconcile(application()).await.unwrap();
+    assert_eq!((second.delivered, second.vanished), (1, 1));
+    use EntitlementSource::Reconciliation;
+    assert_eq!(
+        setup.log(),
+        [(Created, Reconciliation), (Updated, Reconciliation)]
+    );
+    // Reported once: the next pass no longer looks for it.
+    let third = events.reconcile(application()).await.unwrap();
+    assert_eq!((third.delivered, third.vanished), (0, 0));
+    assert_eq!(setup.discord.calls_to(Get, GET).len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn reconciliation_is_on_by_default() {
+    let setup = setup();
+    let events = EntitlementEvents::new(setup.store.clone());
+    assert_eq!(
+        events.reconcile_interval(),
+        Some(rda::monetization::DEFAULT_RECONCILE_INTERVAL)
+    );
+    assert_eq!(events.no_reconciliation().reconcile_interval(), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_delivery_before_the_rest_client_waits_for_it() {
+    let setup = setup();
+    let log = Arc::clone(&setup.log);
+    let events = EntitlementEvents::new(setup.store.clone()).on(move |event| {
+        let log = Arc::clone(&log);
+        async move {
+            log.lock().unwrap().push((event.change, event.source));
+            Ok(())
+        }
+    });
+    let early = events.clone();
+    let delivery =
+        tokio::spawn(async move { early.deliver(Created, subscription(""), Webhook).await });
+    setup
+        .clock
+        .advance(std::time::Duration::from_secs(30))
+        .await;
+    assert!(!delivery.is_finished());
+    let _attached = events.http(setup.http.clone());
+    assert!(delivery.await.unwrap().unwrap());
+    assert_eq!(setup.log(), [(Created, Webhook)]);
+}

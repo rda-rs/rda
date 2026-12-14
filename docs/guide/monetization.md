@@ -166,25 +166,39 @@ first time, `AlreadyCredited` afterwards, `InProgress` while another
 delivery is crediting the same purchase, and `Deleted` or
 `ConsumedElsewhere` for purchases that must not be credited. A failed
 credit is not recorded, so the next sighting tries again; a failed
-consume keeps the credit, and the next sighting only consumes.
+consume keeps the credit, and the next sighting only consumes. A
+purchase refunded after its credit is not consumed (Discord would
+refuse it); the ledger records it as finished.
+
+`InProgress` is the one outcome that is not final: the other delivery's
+credit may still fail, and then the purchase is still uncredited. In a
+command, tell the user the purchase is being processed. In an
+`EntitlementEvents` handler use `ledger.redeem_event(&event, ..)`, which
+returns an error instead, so the change is not marked delivered and
+reconciliation delivers it again (see below).
 
 What survives a crash:
 
 - **Claimed, credit not given:** the claim lapses after
   `claim_ttl` (10 minutes by default), and the next sighting credits.
+- **Credit given, store down:** the ledger retries recording the credit
+  for half of `claim_ttl`. If the store stays down, `redeem` returns the
+  error and the claim lapses: the next sighting credits **again**.
 - **Credited, not consumed:** the next sighting consumes only.
 - **Consumed, not recorded:** the next sighting consumes again (Discord
   ignores it) or records the consume from the payload.
 
-The one window the ledger cannot close alone is a crash after your
-credit committed and before the ledger recorded it, a few
-milliseconds: the next sighting credits again. Close it by making the
+The windows the ledger cannot close alone are a crash after your
+credit committed and before the ledger recorded it (a few
+milliseconds) and a store that fails for that long: the next sighting
+credits again. Close it by making the
 credit idempotent per entitlement ID (a unique key on the ID in your
 database), which is why the entitlement is passed to the credit. A
 consumed entitlement the ledger never credited is never credited, so a
 ledger that lost its records does not hand out every past purchase
 again. Use a durable store: `Store::memory` forgets everything on
-restart.
+restart. The records (`rda:ledger:{id}`) never expire: a ledger that
+forgot a purchase could credit it again from an old payload.
 
 ## Test entitlements
 
@@ -216,8 +230,9 @@ Discord reports entitlement changes as events:
 
 - `EntitlementCreate`: a user or server bought something, or a test
   entitlement was created.
-- `EntitlementUpdate`: an entitlement changed, for example a
-  subscription was cancelled and now has an end date.
+- `EntitlementUpdate`: an entitlement changed. For a subscription,
+  Discord sends it when the subscription ends, with `ends_at` saying
+  when; renewals do not change the entitlement.
 - `EntitlementDelete`: Discord removed an entitlement (a refund, or a
   deleted test entitlement). Entitlements are not deleted when they
   expire; check `ends_at`.
@@ -261,19 +276,33 @@ Client::builder(token)
 
 A change is recognized by the entitlement's ID and its state: start,
 end, deleted and consumed. Events carry no ID of their own. The states
-seen are kept in the store, so several processes sharing it, and a
-restarted process, recognize them too. A repeat does not reach the
-handlers, and neither does a change that arrives after a later one (a
-webhook's create after the gateway's update, anything after a delete).
-`event.source` says where the change was seen first.
+seen are kept in the store (`rda:entitlement:{id}`, never expiring), so
+several processes sharing it, and a restarted process, recognize them
+too. A repeat does not reach the handlers, and neither does a change
+that arrives after a later one (a webhook's create after the gateway's
+update, anything after a delete). `event.source` says where the change
+was seen first.
+
+Webhook events carry no start or end date. Such a copy counts as the
+same state as a known one with the same deleted and consumed flags,
+whichever source came first, so it is not delivered twice. The end of
+a subscription reported only by a webhook event therefore looks like
+its creation; it reaches the handlers through reconciliation.
 
 A change counts as delivered once every handler returned `Ok`. While
-its handlers run, other sources' copies wait for up to 10 minutes; after
-a failure, or if the process stopped, the next copy is delivered again.
-Handlers therefore run at least once per change and, barring failures,
-exactly once. An event passes as `via` to REST helpers, so a consumable
-can be redeemed right in the handler:
-`ledger.redeem(&event, &event.entitlement, ..)`.
+its handlers run, copies from other sources are dropped (a claim older
+than 10 minutes counts as left by a stopped process). After a failure,
+or if the process stopped, the change stays undelivered, and only a
+later copy delivers it. The gateway never sends an event twice, and the
+webhook receiver answers Discord before the handlers run, so Discord
+does not retry it either: the copy that comes for sure is the next
+reconciliation pass, which runs hourly by default (see below). With it,
+handlers run at least once per change still visible in Discord's
+listing and, barring failures, exactly once. A webhook event that
+arrives while the client is still starting waits up to two minutes for
+its REST client. An event passes as `via` to REST helpers, so a consumable
+can be redeemed right in the handler with
+`ledger.redeem_event(&event, ..)`.
 
 The plain `EntitlementCreate`, `EntitlementUpdate` and
 `EntitlementDelete` handlers still see every gateway event.
@@ -284,13 +313,14 @@ Events can be missed: the bot was offline, the gateway connection
 dropped, Discord disabled the webhook endpoint, or a handler failed.
 Reconciliation lists the app's entitlements from Discord and delivers
 every change the stream has not seen, with
-`EntitlementSource::Reconciliation`:
+`EntitlementSource::Reconciliation`. A stream attached to a client runs
+it hourly by default; change the interval or turn it off:
 
 ```rust
-use rda::monetization::DEFAULT_RECONCILE_INTERVAL;
+use std::time::Duration;
 
 let entitlements = EntitlementEvents::new(store.clone())
-    .reconcile_every(DEFAULT_RECONCILE_INTERVAL) // hourly, while the client runs
+    .reconcile_every(Duration::from_secs(15 * 60)) // or .no_reconciliation()
     .on(handler);
 ```
 
@@ -300,7 +330,13 @@ seen already consumed or deleted are recorded without running the
 handlers. Unconsumed purchases whose credit failed are delivered again,
 so a handler that redeems them with a `ConsumableLedger` finishes the
 job. Several processes sharing a store take turns: only one runs each
-pass. The listed entitlements also go into the client's cache, which
+pass.
+
+Ended entitlements are not listed, so the end of a subscription is
+noticed by its absence: an entitlement the previous pass listed and
+this one does not is fetched and delivered as `Updated` with its end
+date. A subscription that started and ended between two passes, with
+all its events missed, is not recovered. The listed entitlements also go into the client's cache, which
 then knows purchases made before the bot connected.
 
 On a store that knows nothing yet (the first deployment, or
