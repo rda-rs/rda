@@ -56,6 +56,12 @@ redis = ["dep:rda-redis", "rda-redis/tls"]
 # key-value state, leases and queues shared by several processes;
 # `sslmode=require` URLs use TLS.
 postgres = ["dep:rda-postgres", "rda-postgres/tls"]
+# Events from an external source instead of the client's own shards
+# (`ClientBuilder::source`): workers of a split deployment. Unstable: may
+# change in a minor release.
+unstable-event-source = ["gateway", "rda-gateway/unstable-event-source"]
+# Workers fed by the Redis broker of `rda-proxy gateway` (`rda::broker`).
+broker = ["unstable-event-source", "redis", "rda-redis/broker"]
 test-util = ["rda-rt/test-util", "tokio/rt", "tokio/time", "tokio/test-util"]
 
 [dependencies]

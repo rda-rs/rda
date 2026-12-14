@@ -2887,6 +2887,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "rda",
  "rda-base",
  "rda-cache",
  "rda-gateway",

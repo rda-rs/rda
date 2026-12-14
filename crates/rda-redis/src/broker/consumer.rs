@@ -117,6 +117,10 @@ impl ConsumerStats {
 /// handled, then gives up its partitions and leaves the group, so the
 /// other consumers take over at once. The partitions of a consumer that
 /// crashed move after one lease TTL.
+///
+/// Clones share their counters; each clone joins as a consumer of its own
+/// when run.
+#[derive(Clone)]
 pub struct RedisConsumer {
     broker: RedisBroker,
     group: Box<str>,

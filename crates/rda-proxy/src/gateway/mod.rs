@@ -13,6 +13,8 @@ pub(crate) mod config;
 mod publish;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod workers;
 
 use std::future::Future;
 use std::sync::Arc;
