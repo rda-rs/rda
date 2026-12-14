@@ -406,3 +406,40 @@ async fn a_plugin_error_handler_and_middleware_cover_its_commands_only() {
         "the plugin's middleware ran for its own command only"
     );
 }
+
+/// Two plugins that need each other.
+struct Chicken;
+struct Egg;
+
+impl Plugin for Chicken {
+    fn name(&self) -> &'static str {
+        "chicken"
+    }
+
+    fn build(self, app: &mut App<'_>) -> Result {
+        app.depends_on::<Egg>();
+        Ok(())
+    }
+}
+
+impl Plugin for Egg {
+    fn name(&self) -> &'static str {
+        "egg"
+    }
+
+    fn build(self, app: &mut App<'_>) -> Result {
+        app.depends_on::<Chicken>();
+        Ok(())
+    }
+}
+
+#[test]
+fn circular_dependencies_are_refused() {
+    let error = builder().plugin(Chicken).plugin(Egg).build().unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("depend on each other in a circle (chicken → egg → chicken)"),
+        "{error}"
+    );
+}

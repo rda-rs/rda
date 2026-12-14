@@ -189,6 +189,45 @@ pub(crate) fn check(plugins: &[PluginRecord], problems: &mut Vec<String>) {
             }
         }
     }
+    if let Some(cycle) = dependency_cycle(plugins) {
+        problems.push(format!(
+            "the plugins depend on each other in a circle ({}); remove one of the dependencies",
+            cycle.join(" → ")
+        ));
+    }
+}
+
+/// The names along the first dependency cycle among `plugins`, ending
+/// with the plugin it started from; `None` without a cycle.
+fn dependency_cycle(plugins: &[PluginRecord]) -> Option<Vec<&'static str>> {
+    fn visit(
+        plugins: &[PluginRecord],
+        index: usize,
+        path: &mut Vec<usize>,
+        done: &mut Vec<bool>,
+    ) -> Option<Vec<&'static str>> {
+        if let Some(start) = path.iter().position(|&on_path| on_path == index) {
+            let mut names: Vec<_> = path[start..].iter().map(|&i| plugins[i].name).collect();
+            names.push(plugins[index].name);
+            return Some(names);
+        }
+        if done[index] {
+            return None;
+        }
+        path.push(index);
+        for (needed, _) in &plugins[index].needs {
+            if let Some(next) = plugins.iter().position(|other| other.type_id == *needed)
+                && let Some(cycle) = visit(plugins, next, path, done)
+            {
+                return Some(cycle);
+            }
+        }
+        path.pop();
+        done[index] = true;
+        None
+    }
+    let mut done = vec![false; plugins.len()];
+    (0..plugins.len()).find_map(|index| visit(plugins, index, &mut Vec::new(), &mut done))
 }
 
 /// The registration surface a [`Plugin`] gets in [`build`](Plugin::build):

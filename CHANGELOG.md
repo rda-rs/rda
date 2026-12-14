@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ClientBuilder::build` reports plugins that depend on each other in a
+  circle, naming the plugins along it.
+
 - `owners_only` on commands and groups (`#[command(owners_only)]`,
   `CommandBuilder::owners_only`): only the application's owners (its
   accepted team members, or its owner, read at start-up; or
