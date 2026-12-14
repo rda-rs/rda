@@ -3,6 +3,7 @@
 //! from files. Everything is checked before the proxy starts.
 
 use std::fmt;
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use rda_gateway::source::EnvelopeKeys;
@@ -80,6 +81,11 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
         "RDA_PROXY_SHUTDOWN_GRACE",
         "Seconds to publish the last events on shutdown [default: 30]",
     ),
+    (
+        "--metrics-listen",
+        "RDA_PROXY_METRICS_LISTEN",
+        "Address for /healthz, /readyz and /metrics [default: 127.0.0.1:9091]",
+    ),
 ];
 
 /// A range of shards: `start..end` of `total`.
@@ -123,6 +129,8 @@ pub(crate) struct GatewayConfig {
     pub(crate) gateway_url: Option<String>,
     pub(crate) max_concurrency: u16,
     pub(crate) shutdown_grace: Duration,
+    /// Where the health and metrics endpoints are served.
+    pub(crate) metrics_listen: SocketAddr,
 }
 
 impl fmt::Debug for GatewayConfig {
@@ -249,6 +257,14 @@ impl GatewayConfig {
             ));
         }
         let max_concurrency = in_range(number("--max-concurrency")?, 1)?;
+        let metrics_listen = match value("--metrics-listen") {
+            Some((source, text)) => text.parse().map_err(|_| {
+                ConfigError::Invalid(format!(
+                    "`{source}` must be an IP address and port, such as 127.0.0.1:9091"
+                ))
+            })?,
+            None => SocketAddr::from(([127, 0, 0, 1], 9091)),
+        };
         Ok(Self {
             token: token_from_env(sources)?,
             intents,
@@ -264,6 +280,7 @@ impl GatewayConfig {
             gateway_url,
             max_concurrency: u16::try_from(max_concurrency).unwrap_or(u16::MAX),
             shutdown_grace: Duration::from_secs(number("--shutdown-grace")?.unwrap_or(30)),
+            metrics_listen,
         })
     }
 }
@@ -333,6 +350,7 @@ mod tests {
         assert_eq!((config.partitions, config.max_len), (256, 10_000));
         assert_eq!(config.prefix, "rda:");
         assert!(config.shards.is_none() && config.keys.is_none());
+        assert_eq!(config.metrics_listen.to_string(), "127.0.0.1:9091");
 
         let config = load(
             &[
@@ -347,6 +365,8 @@ mod tests {
                 "redis.txt",
                 "--redis-prefix",
                 "bot:",
+                "--metrics-listen",
+                "0.0.0.0:9100",
             ],
             &[("RDA_TOKEN", "bot.token"), ("RDA_PROXY_INTENTS", "1")],
         )
@@ -357,6 +377,7 @@ mod tests {
         assert_eq!(config.partitions, 512);
         assert_eq!(config.keys.unwrap().signing_id(), 4);
         assert_eq!(config.prefix, "bot:");
+        assert_eq!(config.metrics_listen.to_string(), "0.0.0.0:9100");
         let debug = format!("{:?}", load(&["--redis-file", "redis.txt"], &BASE[..1]));
         assert!(!debug.contains("hunter2"), "{debug}");
     }
@@ -374,6 +395,7 @@ mod tests {
         assert!(invalid(&["--gateway-url", "ws://127.0.0.1:1"], BASE).contains("--shards"));
         assert!(invalid(&["--mac-key-file", "short.txt"], BASE).contains("at least 32"));
         assert!(invalid(&["--redis-prefix", "{x}"], BASE).contains("prefix"));
+        assert!(invalid(&["--metrics-listen", "9091"], BASE).contains("IP address"));
         let mut typo = BASE.to_vec();
         typo.push(("RDA_PROXY_PARTITION", "8"));
         assert!(invalid(&[], &typo).contains("RDA_PROXY_PARTITION"));

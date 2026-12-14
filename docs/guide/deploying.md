@@ -597,7 +597,12 @@ How it works:
   is done with it. When a worker crashes, its partitions move to the
   others after the lease TTL (15 s), and the events it had not finished
   are delivered again; an event that failed three times goes to the
-  partition's quarantine stream instead. Delivery is at least once:
+  partition's quarantine stream instead. An event whose acknowledgement
+  could not be written (Redis was briefly unreachable) is read again
+  from the worker's own pending list once Redis answers. A worker that
+  cannot renew a partition's lease within 60% of its TTL stops reading
+  that partition, so two workers never read it at once even while Redis
+  is slow. Delivery is at least once:
   workers remember handled events for 15 minutes and skip copies, so a
   handler normally runs once per event, but make handlers that must
   never repeat idempotent.
@@ -616,13 +621,35 @@ How it works:
   (`--stream-max-len`); an event older than that is dropped even if no
   worker read it, so keep workers running.
 
-What workers cannot do: they run no shards, so gateway commands
-(presence updates, `request_members`, voice joins) fail, and the proxy
-does not forward them yet. Their cache holds only what their partitions
-carry. Interactions work as usual; REST goes to Discord or the
-[REST proxy](#several-processes-the-rest-proxy). Redis Cluster is not
-supported by the broker yet. `rda-proxy gateway --help` lists every
-option; each has an `RDA_PROXY_*` variable.
+- **Gateway commands from workers.** `Client::set_presence`,
+  `Client::request_members` and voice joins work on a worker: the
+  command goes to the shard's command stream in Redis, and the proxy
+  sends it on the shard within the connection's limit of 120 commands
+  per minute. The call returns once Redis stored the command. The
+  answer comes back as events: the chunks of a member request go to the
+  worker that asked, even when another worker holds the guild; voice
+  events go to the worker that holds the guild. Member requests and
+  voice states that waited more than a minute (a proxy that was down)
+  are dropped. The last presence is kept in Redis, so a shard that has
+  to identify again shows it. Commands are signed with the envelope
+  keys, and the proxy sends only presence updates, voice states and
+  member requests. The commands fail as "shard not running" for the
+  first moments after a worker starts, until it read the shard count
+  the proxy publishes.
+- **Health and metrics.** The proxy serves `/healthz`, `/readyz` and
+  `/metrics` on `--metrics-listen` (default `127.0.0.1:9091`).
+  `/healthz` answers as long as the process runs; `/readyz` once every
+  shard of its range has a session, and no longer while it shuts down.
+  Use `/healthz` as the liveness probe, so a Discord outage does not get
+  the proxy restarted.
+
+What workers cannot do: their cache holds only what their partitions
+carry, and a worker that takes over a partition starts with an empty
+cache for its guilds (it fills as events arrive; the proxy does not
+serve cache snapshots yet). Interactions work as usual; REST goes to
+Discord or the [REST proxy](#several-processes-the-rest-proxy). Redis
+Cluster is not supported by the broker yet. `rda-proxy gateway --help`
+lists every option; each has an `RDA_PROXY_*` variable.
 
 ## Errors at start-up
 
@@ -753,6 +780,15 @@ too, unless you built it with a sink of its own
 `rda_proxy_upstream_errors_total` on its metrics port (`/metrics`).
 Behind a proxy, a request is counted by the bot and by the proxy; give
 the two scrape jobs different `job` names and filter by one of them.
+
+`rda-proxy gateway` serves the shard metrics of a bot
+(`rda_gateway_reconnects_total`, `rda_gateway_latency_seconds`,
+`rda_gateway_events_total`, `rda_gateway_zombie_total`) and its own:
+`rda_proxy_gateway_published_total`,
+`rda_proxy_gateway_publish_failures_total`,
+`rda_proxy_gateway_commands_total{outcome}` (worker commands sent,
+failed, stale or rejected), `rda_proxy_gateway_shards` and
+`rda_proxy_gateway_shards_connected`.
 
 ### Dashboards and alerts
 

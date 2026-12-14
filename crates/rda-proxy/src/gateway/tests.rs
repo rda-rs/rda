@@ -17,7 +17,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
 use super::config::{GatewayConfig, Shards};
-use super::{PublishStats, Stopped, run};
+use super::{GatewayStats, Stopped, run};
 
 const LIMIT: Duration = Duration::from_secs(60);
 
@@ -69,26 +69,33 @@ pub(crate) fn config(url: &str, prefix: &str, gateway: &FakeGateway) -> GatewayC
         gateway_url: Some(gateway.url().to_owned()),
         max_concurrency: 1,
         shutdown_grace: Duration::from_secs(10),
+        metrics_listen: std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
     }
 }
 
 /// A running proxy and its stop switch.
 pub(crate) struct Proxy {
+    pub(crate) stats: Arc<GatewayStats>,
     pub(crate) stop: oneshot::Sender<()>,
     pub(crate) running: tokio::task::JoinHandle<Stopped>,
 }
 
 pub(crate) fn start(config: GatewayConfig) -> Proxy {
     let (stop, stopped) = oneshot::channel::<()>();
+    let stats = Arc::new(GatewayStats::default());
     let running = tokio::spawn(run(
         config,
         Arc::new(RealClock::new()),
-        Arc::new(PublishStats::default()),
+        Arc::clone(&stats),
         async {
             let _ = stopped.await;
         },
     ));
-    Proxy { stop, running }
+    Proxy {
+        stats,
+        stop,
+        running,
+    }
 }
 
 /// Stops `proxy` and checks that it closed `connection` resumably.

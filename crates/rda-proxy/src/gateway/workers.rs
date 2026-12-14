@@ -202,3 +202,172 @@ async fn two_workers_handle_each_event_once_and_take_over_from_a_crashed_one() {
     assert!(seen.try_recv().is_err(), "nothing twice");
     cleanup(&url, &prefix).await;
 }
+
+/// A worker client that only sends commands.
+fn commander(source: rda_redis::broker::RedisConsumer) -> Client {
+    Client::builder(Token::new("test.token").unwrap())
+        .on(|_: MessageCreate| async { Ok(()) })
+        .without_cache()
+        .source(source)
+        .build()
+        .unwrap()
+}
+
+/// Sends `GET path` to the management server at `address` and returns the
+/// status line and body.
+async fn get(address: std::net::SocketAddr, path: &str) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    stream
+        .write_all(
+            format!("GET {path} HTTP/1.1\r\nHost: proxy\r\nConnection: close\r\n\r\n").as_bytes(),
+        )
+        .await
+        .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).await.unwrap();
+    response
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn workers_send_presence_and_member_requests_through_the_proxy() {
+    use rda::members::MemberRequest;
+    use rda_gateway::shard::command::{BotActivity, BotPresence};
+    use rda_model::id::GuildId;
+
+    let Some(url) = redis_url() else { return };
+    let prefix = prefix("worker-commands");
+    let gateway = FakeGateway::start().await.unwrap();
+    let store = RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+    let broker = RedisBroker::new(store).partitions(4);
+
+    let proxy = start(config(&url, &prefix, &gateway));
+    let management = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = management.local_addr().unwrap();
+    let connections = TaskTracker::new();
+    tokio::spawn(crate::server::serve(
+        management,
+        Arc::new(super::GatewayManagement(Arc::clone(&proxy.stats))),
+        64 * 1024,
+        connections.clone(),
+        connections.cancellation().child(),
+        Arc::new(rda_rt::tokio::RealClock::new()),
+    ));
+    assert!(get(address, "/healthz").await.ends_with("ok\n"));
+    assert!(get(address, "/readyz").await.starts_with("HTTP/1.1 503"));
+
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    connection.ready("session-1", gateway.url()).await.unwrap();
+    eventually(|| proxy.stats.is_ready()).await;
+    let ready = get(address, "/readyz").await;
+    assert!(
+        ready.starts_with("HTTP/1.1 200") && ready.ends_with("ready\n"),
+        "{ready}"
+    );
+
+    // Two workers; partition `p` belongs to worker `p mod 2`.
+    let (first, first_stats) = consumer(&broker, "worker-0");
+    let (second, second_stats) = consumer(&broker, "worker-1");
+    let (first, second) = (commander(first), commander(second));
+    let (stop_first, first_stopped) = oneshot::channel();
+    let (stop_second, second_stopped) = oneshot::channel();
+    let running = [
+        tokio::spawn(serve(first.clone(), first_stopped)),
+        tokio::spawn(serve(second.clone(), second_stopped)),
+    ];
+    eventually(|| first_stats.partitions() == 2 && second_stats.partitions() == 2).await;
+
+    // The presence goes out on the shard once the worker knows the shard
+    // count from the broker.
+    let presence = BotPresence::online().activity(BotActivity::watching("the workers"));
+    timeout(LIMIT, async {
+        while first.set_presence(presence.clone()).await.is_err() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let sent = timeout(LIMIT, connection.expect_op(3))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(sent.contains("the workers"), "{sent}");
+
+    // Worker 1 asks for the members of a guild in worker 0's partitions;
+    // the chunk still comes back to worker 1.
+    let guild = (3000..)
+        .find(|guild| {
+            let raw =
+                format!(r#"{{"op":0,"s":1,"t":"TYPING_START","d":{{"guild_id":"{guild}"}}}}"#);
+            broker.partition_of(0, raw.as_bytes()).is_multiple_of(2)
+        })
+        .unwrap();
+    let request = MemberRequest::users(
+        GuildId::new(guild).unwrap(),
+        [rda_model::id::UserId::new(40).unwrap()],
+    );
+    let asking = tokio::spawn({
+        let second = second.clone();
+        async move { second.request_members(request).await }
+    });
+    let sent = timeout(LIMIT, connection.expect_op(8))
+        .await
+        .unwrap()
+        .unwrap();
+    let sent: serde_json::Value = serde_json::from_str(&sent).unwrap();
+    let nonce = sent["d"]["nonce"].as_str().unwrap().to_owned();
+    assert_eq!(sent["d"]["guild_id"], guild.to_string());
+    connection
+        .dispatch(
+            "GUILD_MEMBERS_CHUNK",
+            &format!(
+                r#"{{"guild_id": "{guild}", "members": [], "chunk_index": 0, "chunk_count": 1,
+                    "nonce": "{nonce}"}}"#
+            ),
+        )
+        .await
+        .unwrap();
+    let chunks = timeout(LIMIT, asking).await.unwrap().unwrap().unwrap();
+    assert_eq!((chunks.nonce(), chunks.chunks().len()), (nonce.as_str(), 1));
+    assert_eq!(
+        proxy
+            .stats
+            .commands
+            .sent
+            .load(std::sync::atomic::Ordering::Relaxed),
+        2
+    );
+    let metrics = get(address, "/metrics").await;
+    assert!(
+        metrics.contains("rda_proxy_gateway_commands_total{outcome=\"sent\"} 2"),
+        "{metrics}"
+    );
+
+    proxy.stop.send(()).unwrap();
+    let stopped = timeout(LIMIT, proxy.running).await.unwrap().unwrap();
+    assert!(matches!(stopped, super::Stopped::Clean), "{stopped:?}");
+    // The presence is kept for the shard's next IDENTIFY.
+    assert!(broker.last_presence(0).await.unwrap().is_some());
+    drop(connection);
+    stop_first.send(()).unwrap();
+    stop_second.send(()).unwrap();
+    for running in running {
+        let result = timeout(LIMIT, running).await.unwrap().unwrap();
+        assert!(
+            result.is_ok(),
+            "{:?}",
+            result.err().map(|error| error.to_string())
+        );
+    }
+    connections.cancellation().cancel();
+    cleanup(&url, &prefix).await;
+}

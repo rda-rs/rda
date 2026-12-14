@@ -11,6 +11,11 @@ use rda_base::metrics::CATALOG;
 const PROXY_ONLY: &[&str] = &[
     "rda_proxy_refusals_total",
     "rda_proxy_upstream_errors_total",
+    "rda_proxy_gateway_published_total",
+    "rda_proxy_gateway_publish_failures_total",
+    "rda_proxy_gateway_commands_total",
+    "rda_proxy_gateway_shards",
+    "rda_proxy_gateway_shards_connected",
 ];
 
 /// The series suffixes Prometheus adds to a histogram's name.

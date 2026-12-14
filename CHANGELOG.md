@@ -25,6 +25,30 @@ All crates in the workspace share one version and one changelog.
   `rda_redis::broker` (`RedisBroker`, `RedisConsumer`) and
   `rda_gateway::source` (feature `unstable-event-source`).
 
+- Gateway commands from workers: `Client::set_presence`,
+  `Client::request_members` and voice joins work on a worker. The
+  command is published to the shard's command stream and `rda-proxy
+  gateway` sends it on the shard within the outgoing limit; the chunks of
+  a member request are published to a partition of the worker that
+  asked. The proxy keeps the last presence for the next identify, drops
+  member requests and voice states older than a minute, and only accepts
+  presence, voice state and member request commands (signed with the
+  envelope keys when set). New API: `rda_gateway::source::command`
+  (`ShardCommand`, `CommandSink`, `remote_shards`, `deliver`),
+  `EventSource::commands`, `BotPresence::from_payload`,
+  `CommandError::Unsupported` and `CommandError::Unavailable`, and in
+  `rda_redis::broker` `RedisConsumer::commands`, `RedisCommands`,
+  `CommandReader` and `RedisBroker::{send_command, command_reader,
+  announce_shards, shard_count, last_presence}`.
+- `rda-proxy gateway` serves `/healthz`, `/readyz` (every shard has a
+  session) and `/metrics` (shard metrics, publishing and worker command
+  counters) on `--metrics-listen`, default `127.0.0.1:9091`.
+- Broker workers read their own pending events again after an
+  acknowledgement failed, instead of leaving them until the partition
+  moves (`ConsumerStats::rechecked`), and stop reading a partition whose
+  lease was not renewed within 60% of its TTL (`ConsumerStats::fenced`
+  counts it).
+
 - Postgres store: the new `rda-postgres` crate implements the key-value,
   lease and queue capabilities of `rda-store` (with dead jobs, paging
   and queue statistics) on PostgreSQL 13 or later, and passes the same
@@ -2320,6 +2344,8 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A broker worker could handle a repeated event twice when the original
+  was acknowledged between the two duplicate checks.
 - A message whose interaction metadata came from a server installation
   used in a DM with the bot failed to parse: Discord sends `"0"` as the
   server installation's value there, which is not an ID. The

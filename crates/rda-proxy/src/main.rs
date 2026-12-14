@@ -182,8 +182,30 @@ fn gateway(args: &[String]) -> u8 {
     };
     runtime.block_on(async {
         let clock = Arc::new(RealClock::new());
-        let stats = Arc::new(gateway::PublishStats::default());
-        match gateway::run(config, clock, stats, server::shutdown_signal()).await {
+        let stats = Arc::new(gateway::GatewayStats::default());
+        let management = match TcpListener::bind(config.metrics_listen).await {
+            Ok(listener) => listener,
+            Err(error) => {
+                tracing::error!(%error, listen = %config.metrics_listen, "cannot listen on the metrics address");
+                return EXIT_CONFIG;
+            }
+        };
+        tracing::info!(metrics = %config.metrics_listen, "serving /healthz, /readyz and /metrics");
+        let connections = TaskTracker::new();
+        let stop = connections.cancellation().child();
+        let managing = tokio::spawn(server::serve(
+            management,
+            Arc::new(gateway::GatewayManagement(Arc::clone(&stats))),
+            64 * 1024,
+            connections.clone(),
+            stop.clone(),
+            clock.clone(),
+        ));
+        let stopped = gateway::run(config, clock.clone(), stats, server::shutdown_signal()).await;
+        stop.cancel();
+        let _ = connections.shutdown(&*clock, std::time::Duration::from_secs(5)).await;
+        let _ = managing.await;
+        match stopped {
             gateway::Stopped::Clean => {
                 tracing::info!("stopped");
                 0

@@ -8,8 +8,14 @@
 //! the Redis session store; the next start resumes them and Discord
 //! replays everything after the watermark. A session lease per shard keeps
 //! two proxies from running the same shard.
+//!
+//! Workers send gateway commands (presence, voice state, member requests)
+//! back through the broker's per-shard command streams; the proxy sends
+//! them on its shards (see [`commands`]).
 
+mod commands;
 pub(crate) mod config;
+pub(crate) mod health;
 mod publish;
 #[cfg(test)]
 mod tests;
@@ -22,6 +28,8 @@ use std::time::Duration;
 
 use rda_base::time::Clock;
 use rda_gateway::persist::{DEFAULT_MAX_SESSION_AGE, SessionPark, StoredSession, resume_from};
+use rda_gateway::shard::command::BotPresence;
+use rda_gateway::shard::control;
 use rda_gateway::shard::session::{SessionConfig, ShardId};
 use rda_gateway::shard::task::{self, ShardExit, ShardOptions};
 use rda_http::client::Http;
@@ -34,7 +42,7 @@ use tokio::sync::mpsc;
 
 pub(crate) use self::config::GatewayConfig;
 use self::config::Shards;
-pub(crate) use self::publish::PublishStats;
+pub(crate) use self::health::{GatewayManagement, GatewayStats};
 
 /// How long a shard's session lease lasts without renewal; it is renewed
 /// every third of it.
@@ -59,7 +67,7 @@ pub(crate) enum Stopped {
 pub(crate) async fn run(
     config: GatewayConfig,
     clock: Arc<dyn Clock>,
-    stats: Arc<PublishStats>,
+    stats: Arc<GatewayStats>,
     signal: impl Future<Output = ()>,
 ) -> Stopped {
     let store = match RedisStore::builder(&config.redis_url)
@@ -122,11 +130,17 @@ pub(crate) async fn run(
     let cancel = Cancellation::new();
     let stop_publishing = Cancellation::new();
     let (exits, mut exited) = mpsc::unbounded_channel();
+    let routes = Arc::new(commands::Routes::default());
+    let mut handles = std::collections::HashMap::new();
     for (shard, _, stored, park) in &mut held {
-        let mut options = ShardOptions::new(
-            SessionConfig::new(config.token.clone(), *shard, config.intents),
-            url.clone(),
-        );
+        let mut session = SessionConfig::new(config.token.clone(), *shard, config.intents);
+        session.presence = last_presence(&broker, shard.number).await;
+        let mut options = ShardOptions::new(session, url.clone());
+        let (handle, control) = control::channel();
+        options.control = Some(control);
+        options.metrics = Some(stats.shard_metrics.clone());
+        handles.insert(shard.number, handle);
+        stats.add_shard(shard.number);
         let session_id = stored.as_ref().map(|stored| stored.session_id.clone());
         options.resume = stored.take();
         options.park = Some(park.clone());
@@ -149,10 +163,20 @@ pub(crate) async fn run(
             session_id,
             Arc::clone(&clock),
             Arc::clone(&stats),
+            Arc::clone(&routes),
             stop_publishing.clone(),
         ));
     }
     drop(exits);
+    let _ = shard_tasks.spawn(forward_commands(
+        broker.clone(),
+        shards,
+        handles,
+        routes,
+        Arc::clone(&clock),
+        Arc::clone(&stats),
+        cancel.clone(),
+    ));
     tracing::info!(%shards, partitions = config.partitions, "rda-proxy gateway is running");
     let leases: Vec<Lease> = held.iter().map(|(_, lease, ..)| lease.clone()).collect();
     let stopped = tokio::select! {
@@ -168,6 +192,7 @@ pub(crate) async fn run(
         }
     };
     tracing::info!("shutting down: publishing the last events");
+    stats.stop();
     cancel.cancel();
     let _ = shard_tasks.shutdown(&*clock, Duration::from_secs(10)).await;
     // The shards are closed; what they received is published, or left
@@ -215,6 +240,53 @@ async fn gateway(
     let max_concurrency =
         u16::try_from(gateway.session_start_limit.max_concurrency.max(1)).unwrap_or(u16::MAX);
     Ok((gateway.url.to_string(), shards, max_concurrency))
+}
+
+/// The presence a worker last set for shard `number`, for the shard to
+/// identify with; none when there is none or Redis fails.
+async fn last_presence(broker: &RedisBroker, number: u32) -> Option<BotPresence> {
+    match broker.last_presence(number).await {
+        Ok(command) => command.and_then(|command| BotPresence::from_payload(&command.payload)),
+        Err(error) => {
+            tracing::warn!(%error, shard = number, "cannot read the shard's last presence");
+            None
+        }
+    }
+}
+
+/// Announces the shard count to the workers, then reads their commands and
+/// sends them on the shards, until `cancel` fires. Retries while Redis
+/// fails.
+async fn forward_commands(
+    broker: RedisBroker,
+    shards: Shards,
+    handles: std::collections::HashMap<u32, rda_gateway::shard::control::ShardHandle>,
+    routes: Arc<commands::Routes>,
+    clock: Arc<dyn Clock>,
+    stats: Arc<GatewayStats>,
+    cancel: Cancellation,
+) {
+    let reader = loop {
+        let started = async {
+            broker.announce_shards(shards.total).await?;
+            broker.command_reader(shards.start..shards.end).await
+        };
+        let result = tokio::select! {
+            () = cancel.cancelled() => return,
+            result = started => result,
+        };
+        match result {
+            Ok(reader) => break reader,
+            Err(error) => {
+                tracing::warn!(%error, "cannot set up the worker command streams; retrying");
+            }
+        }
+        tokio::select! {
+            () = cancel.cancelled() => return,
+            () = clock.sleep(Duration::from_secs(1)) => {}
+        }
+    };
+    commands::run(reader, handles, routes, clock, stats, cancel).await;
 }
 
 /// Takes the session lease of shard `number`, waiting while another
