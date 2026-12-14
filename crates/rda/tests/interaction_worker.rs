@@ -128,7 +128,7 @@ async fn top_level_fields_are_typed_in_the_second_stage() {
     assert_eq!(details.guild_locale, Some(Locale::EnUs));
     assert_eq!(details.app_permissions, Some(Permissions::SEND_MESSAGES));
     assert_eq!(details.context, Some(InteractionContextType::Guild));
-    let owners = details.authorizing_integration_owners;
+    let owners = &details.authorizing_integration_owners;
     assert_eq!(owners.guild_id.map(|id| id.get()), Some(5));
     assert_eq!(details.attachment_size_limit, Some(10_485_760));
     let [Parsed::Value(entitlement)] = interaction.entitlements() else {

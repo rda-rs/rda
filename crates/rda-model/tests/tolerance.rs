@@ -61,3 +61,19 @@ fn nonces_keep_their_form() {
     assert_eq!(serde_json::to_string(&text).unwrap(), r#""abc""#);
     assert!(serde_json::from_str::<Nonce>("true").is_err());
 }
+
+// discord: developers/interactions/receiving-and-responding.mdx: the server
+// installation's value is "0" when the interaction came from a DM with the
+// bot. A message's interaction metadata carrying it must still parse.
+#[test]
+fn interaction_metadata_with_a_bot_dm_server_install_parses() {
+    let metadata: rda_model::component::MessageComponentInteractionMetadata = serde_json::from_str(
+        r#"{"id": "10", "type": 3, "interacted_message_id": "11",
+                "authorizing_integration_owners": {"0": "0", "1": "42"}}"#,
+    )
+    .unwrap();
+    let owners = metadata.authorizing_integration_owners;
+    assert!(owners.guild_install);
+    assert_eq!(owners.guild_id, None);
+    assert_eq!(owners.user_install.map(|id| id.get()), Some(42));
+}

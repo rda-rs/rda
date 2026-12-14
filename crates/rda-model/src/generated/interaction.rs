@@ -1555,10 +1555,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandIntegerOption {
 #[non_exhaustive]
 pub struct ApplicationCommandInteractionMetadata {
     /// The `authorizing_integration_owners` field.
-    pub authorizing_integration_owners: std::collections::BTreeMap<
-        crate::str::Str,
-        crate::id::Id<crate::id::marker::GenericMarker>,
-    >,
+    pub authorizing_integration_owners: crate::interaction::AuthorizingIntegrationOwners,
     /// The `id` field.
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
     /// The `original_response_message_id` field.
@@ -1640,10 +1637,7 @@ impl<'de> serde_core::Deserialize<'de> for ApplicationCommandInteractionMetadata
                 mut map: A,
             ) -> Result<ApplicationCommandInteractionMetadata, A::Error> {
                 let mut field_0: Option<
-                    std::collections::BTreeMap<
-                        crate::str::Str,
-                        crate::id::Id<crate::id::marker::GenericMarker>,
-                    >,
+                    crate::interaction::AuthorizingIntegrationOwners,
                 > = None;
                 let mut field_1: Option<
                     crate::id::Id<crate::id::marker::GenericMarker>,
@@ -3928,10 +3922,7 @@ impl<'de> serde_core::Deserialize<'de> for LaunchActivityInteractionCallback {
 #[non_exhaustive]
 pub struct ModalSubmitInteractionMetadata {
     /// The `authorizing_integration_owners` field.
-    pub authorizing_integration_owners: std::collections::BTreeMap<
-        crate::str::Str,
-        crate::id::Id<crate::id::marker::GenericMarker>,
-    >,
+    pub authorizing_integration_owners: crate::interaction::AuthorizingIntegrationOwners,
     /// The `id` field.
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
     /// The `original_response_message_id` field.
@@ -4009,10 +4000,7 @@ impl<'de> serde_core::Deserialize<'de> for ModalSubmitInteractionMetadata {
                 mut map: A,
             ) -> Result<ModalSubmitInteractionMetadata, A::Error> {
                 let mut field_0: Option<
-                    std::collections::BTreeMap<
-                        crate::str::Str,
-                        crate::id::Id<crate::id::marker::GenericMarker>,
-                    >,
+                    crate::interaction::AuthorizingIntegrationOwners,
                 > = None;
                 let mut field_1: Option<
                     crate::id::Id<crate::id::marker::GenericMarker>,
@@ -5112,10 +5100,7 @@ impl<'de> serde_core::Deserialize<'de> for InteractionMetadata {
                 mut map: A,
             ) -> Result<InteractionMetadata, A::Error> {
                 let mut field_0: Option<
-                    std::collections::BTreeMap<
-                        crate::str::Str,
-                        crate::id::Id<crate::id::marker::GenericMarker>,
-                    >,
+                    crate::interaction::AuthorizingIntegrationOwners,
                 > = None;
                 let mut field_1: Option<
                     crate::id::Id<crate::id::marker::GenericMarker>,
@@ -5142,12 +5127,7 @@ impl<'de> serde_core::Deserialize<'de> for InteractionMetadata {
                         crate::de::UnionKey::Field(0u16) => {
                             field_0 = map
                                 .next_value::<
-                                    Option<
-                                        std::collections::BTreeMap<
-                                            crate::str::Str,
-                                            crate::id::Id<crate::id::marker::GenericMarker>,
-                                        >,
-                                    >,
+                                    Option<crate::interaction::AuthorizingIntegrationOwners>,
                                 >()?;
                         }
                         crate::de::UnionKey::Field(1u16) => {
@@ -5923,10 +5903,7 @@ impl<'de> serde_core::Deserialize<'de> for TriggeringInteractionMetadata {
                 mut map: A,
             ) -> Result<TriggeringInteractionMetadata, A::Error> {
                 let mut field_0: Option<
-                    std::collections::BTreeMap<
-                        crate::str::Str,
-                        crate::id::Id<crate::id::marker::GenericMarker>,
-                    >,
+                    crate::interaction::AuthorizingIntegrationOwners,
                 > = None;
                 let mut field_1: Option<
                     crate::id::Id<crate::id::marker::GenericMarker>,
@@ -5950,12 +5927,7 @@ impl<'de> serde_core::Deserialize<'de> for TriggeringInteractionMetadata {
                         crate::de::UnionKey::Field(0u16) => {
                             field_0 = map
                                 .next_value::<
-                                    Option<
-                                        std::collections::BTreeMap<
-                                            crate::str::Str,
-                                            crate::id::Id<crate::id::marker::GenericMarker>,
-                                        >,
-                                    >,
+                                    Option<crate::interaction::AuthorizingIntegrationOwners>,
                                 >()?;
                         }
                         crate::de::UnionKey::Field(1u16) => {

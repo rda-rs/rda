@@ -1967,6 +1967,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A message whose interaction metadata came from a server installation
+  used in a DM with the bot failed to parse: Discord sends `"0"` as the
+  server installation's value there, which is not an ID. The
+  `authorizing_integration_owners` fields of the generated interaction
+  and metadata types now use `interaction::AuthorizingIntegrationOwners`,
+  which reads `"0"` as "no server" and keeps unknown entries so writing
+  the object back loses nothing. `AuthorizingIntegrationOwners` is no
+  longer `Copy`.
+
 - `Ctx::modal` and `Ctx::persistent_views` panicked in a command with the
   `prefix` key used from a message. They now fail with
   `ErrorKind::NeedsInteraction`, which the user sees as "This only works

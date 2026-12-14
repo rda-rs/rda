@@ -116,7 +116,7 @@ impl InteractionDetails {
 /// who may differ from the user who clicked a button.
 // discord: developers/interactions/receiving-and-responding.mdx,
 // "Authorizing Integration Owners Object"
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct AuthorizingIntegrationOwners {
     /// Whether the app's server installation authorized the interaction.
@@ -127,6 +127,10 @@ pub struct AuthorizingIntegrationOwners {
     pub guild_id: Option<GuildId>,
     /// The user whose installation of the app authorized the interaction.
     pub user_install: Option<UserId>,
+    /// Entries kept as Discord sent them so that writing the object back
+    /// loses nothing: installation types RDA does not know, and IDs that
+    /// could not be read.
+    other: Vec<(String, String)>,
 }
 
 impl AuthorizingIntegrationOwners {
@@ -175,8 +179,133 @@ impl AuthorizingIntegrationOwners {
     }
 }
 
+/// Written as Discord sends it: a map from installation type (`"0"`,
+/// `"1"`) to ID, with `"0"` for a server installation used in a DM with the
+/// bot.
+impl serde_core::Serialize for AuthorizingIntegrationOwners {
+    fn serialize<S: serde_core::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeMap;
+        let kept = |key: &str| self.other.iter().any(|(other, _)| other == key);
+        let mut map = serializer.serialize_map(None)?;
+        if self.guild_install && !kept("0") {
+            match self.guild_id {
+                Some(id) => map.serialize_entry("0", &id.to_string())?,
+                None => map.serialize_entry("0", "0")?,
+            }
+        }
+        if let Some(id) = self.user_install.filter(|_| !kept("1")) {
+            map.serialize_entry("1", &id.to_string())?;
+        }
+        for (key, value) in &self.other {
+            map.serialize_entry(key, value)?;
+        }
+        map.end()
+    }
+}
+
+/// Read leniently, like the rest of the interaction: `"0"` for the server
+/// installation means a DM with the bot, and an ID that cannot be read is
+/// `None` instead of failing the whole object. Keys of installation types
+/// RDA does not know, and unreadable IDs, are kept and written back
+/// unchanged.
+// discord: developers/interactions/receiving-and-responding.mdx
+// (Authorizing Integration Owners Object)
+impl<'de> serde_core::Deserialize<'de> for AuthorizingIntegrationOwners {
+    fn deserialize<D: serde_core::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl<'de> serde_core::de::Visitor<'de> for Visitor {
+            type Value = AuthorizingIntegrationOwners;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a map of installation types to IDs")
+            }
+
+            fn visit_map<A: serde_core::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut owners = AuthorizingIntegrationOwners::default();
+                while let Some(key) = map.next_key::<IdText>()? {
+                    let value = map.next_value::<IdText>()?;
+                    let kind = key
+                        .0
+                        .parse::<i64>()
+                        .map(ApplicationIntegrationType::from_value);
+                    let read = match kind {
+                        Ok(ApplicationIntegrationType::GuildInstall) => {
+                            owners.guild_install = true;
+                            owners.guild_id = value.0.parse().ok();
+                            owners.guild_id.is_some() || value.0 == "0"
+                        }
+                        Ok(ApplicationIntegrationType::UserInstall) => {
+                            owners.user_install = value.0.parse().ok();
+                            owners.user_install.is_some()
+                        }
+                        _ => false,
+                    };
+                    if !read {
+                        owners.other.push((key.0, value.0));
+                    }
+                }
+                Ok(owners)
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+
+/// A key or ID value of the owners map: a string, or a number from
+/// payloads that write IDs as numbers.
+struct IdText(String);
+
+impl<'de> serde_core::Deserialize<'de> for IdText {
+    fn deserialize<D: serde_core::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl serde_core::de::Visitor<'_> for Visitor {
+            type Value = IdText;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("an ID as a string or a number")
+            }
+
+            fn visit_str<E: serde_core::de::Error>(self, value: &str) -> Result<IdText, E> {
+                Ok(IdText(value.to_owned()))
+            }
+
+            fn visit_u64<E: serde_core::de::Error>(self, value: u64) -> Result<IdText, E> {
+                Ok(IdText(value.to_string()))
+            }
+
+            fn visit_i64<E: serde_core::de::Error>(self, value: i64) -> Result<IdText, E> {
+                Ok(IdText(value.to_string()))
+            }
+        }
+        deserializer.deserialize_any(Visitor)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn owners_deserialize_a_server_install_used_in_a_bot_dm() {
+        let owners: AuthorizingIntegrationOwners =
+            serde_json::from_str(r#"{"0": "0", "1": "42", "7": "9"}"#).unwrap();
+        assert!(owners.guild_install);
+        assert_eq!(owners.guild_id, None);
+        assert_eq!(owners.user_install, Some(UserId::new(42).unwrap()));
+        let json = serde_json::to_string(&owners).unwrap();
+        assert_eq!(json, r#"{"0":"0","1":"42","7":"9"}"#);
+        let back: AuthorizingIntegrationOwners = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, owners);
+    }
+
+    #[test]
+    fn owners_deserialize_a_server_install_in_a_server() {
+        let owners: AuthorizingIntegrationOwners = serde_json::from_str(r#"{"0": "81"}"#).unwrap();
+        assert_eq!(owners.guild_id, Some(GuildId::new(81).unwrap()));
+        assert_eq!(owners.user_install, None);
+    }
+
     use super::*;
 
     fn parse(json: &str) -> InteractionDetails {
@@ -207,7 +336,7 @@ mod tests {
             details.context,
             Some(InteractionContextType::PrivateChannel)
         );
-        let owners = details.authorizing_integration_owners;
+        let owners = &details.authorizing_integration_owners;
         assert_eq!(owners.user_install.map(UserId::get), Some(42));
         assert!(owners.includes(ApplicationIntegrationType::UserInstall));
         assert!(!owners.includes(ApplicationIntegrationType::GuildInstall));
@@ -219,7 +348,7 @@ mod tests {
     fn a_guild_install_used_in_a_dm_with_the_bot_has_no_guild() {
         let details =
             parse(r#"{"context": 1, "authorizing_integration_owners": {"0": "0", "7": "5"}}"#);
-        let owners = details.authorizing_integration_owners;
+        let owners = &details.authorizing_integration_owners;
         assert!(owners.guild_install && owners.guild_id.is_none());
         // An installation type RDA does not know is not an error.
         assert_eq!(details.unparsed_fields(), 0);

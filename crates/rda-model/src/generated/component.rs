@@ -1251,10 +1251,7 @@ impl<'de> serde_core::Deserialize<'de> for MentionableSelectComponent {
 #[non_exhaustive]
 pub struct MessageComponentInteractionMetadata {
     /// The `authorizing_integration_owners` field.
-    pub authorizing_integration_owners: std::collections::BTreeMap<
-        crate::str::Str,
-        crate::id::Id<crate::id::marker::GenericMarker>,
-    >,
+    pub authorizing_integration_owners: crate::interaction::AuthorizingIntegrationOwners,
     /// The `id` field.
     pub id: crate::id::Id<crate::id::marker::GenericMarker>,
     /// The `interacted_message_id` field.
@@ -1328,10 +1325,7 @@ impl<'de> serde_core::Deserialize<'de> for MessageComponentInteractionMetadata {
                 mut map: A,
             ) -> Result<MessageComponentInteractionMetadata, A::Error> {
                 let mut field_0: Option<
-                    std::collections::BTreeMap<
-                        crate::str::Str,
-                        crate::id::Id<crate::id::marker::GenericMarker>,
-                    >,
+                    crate::interaction::AuthorizingIntegrationOwners,
                 > = None;
                 let mut field_1: Option<
                     crate::id::Id<crate::id::marker::GenericMarker>,
