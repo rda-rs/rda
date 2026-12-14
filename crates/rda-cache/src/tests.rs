@@ -1,6 +1,6 @@
 use rda_base::time::Wall;
 use rda_model::gateway::EventKind;
-use rda_model::id::{ChannelId, RoleId, UserId};
+use rda_model::id::{ChannelId, EntitlementId, RoleId, UserId};
 use rda_model::permissions::{
     ChannelPermissions, MemberView, Permissions, UnknownReason, permissions_in,
 };
@@ -932,7 +932,7 @@ fn sweeps_remove_only_what_still_qualifies_when_the_writer_runs() {
     assert_eq!(cache.sweep(Sweeper::OrphanVoiceStates, far_future()), 1);
     cache.run_commands(0);
     assert!(guild.voice_state(UserId::new(BOT).unwrap()).is_none());
-    assert_eq!(Sweeper::defaults().len(), 5);
+    assert_eq!(Sweeper::defaults().len(), 6);
 }
 
 #[test]
@@ -1047,4 +1047,69 @@ fn old_values_are_the_cached_arcs_before_an_update() {
         r#"{"id":"1","username":"bot","discriminator":"0","global_name":null,"avatar":null}"#,
     );
     assert!(cache.old_value(&user_update, None).is_none());
+}
+
+fn entitlement_json(id: u64, owner: &str, ends_at: &str, deleted: bool) -> String {
+    format!(
+        r#"{{"id":"{id}","sku_id":"9","application_id":"7",{owner},"type":8,"deleted":{deleted},"starts_at":"2026-01-01T00:00:00+00:00","ends_at":{ends_at}}}"#
+    )
+}
+
+#[test]
+fn entitlements_follow_their_events_and_expire() {
+    let cache = Cache::new();
+    let user = r#""user_id":"2""#;
+    let guild = r#""guild_id":"3""#;
+    let ends = r#""2026-02-01T00:00:00+00:00""#;
+    cache.apply(&event(
+        EventKind::EntitlementCreate,
+        &entitlement_json(1, user, "null", false),
+    ));
+    cache.apply(&event(
+        EventKind::EntitlementCreate,
+        &entitlement_json(2, guild, ends, false),
+    ));
+    let first = EntitlementId::new(1).unwrap();
+    assert_eq!(cache.entitlement_count(), 2);
+    assert_eq!(cache.user_entitlements(UserId::new(2).unwrap()).len(), 1);
+    assert_eq!(cache.guild_entitlements(GuildId::new(3).unwrap()).len(), 1);
+    assert_eq!(cache.stats().entitlements, 2);
+
+    // A subscription ends: the update sets `ends_at` on the first.
+    cache.apply(&event(
+        EventKind::EntitlementUpdate,
+        &entitlement_json(1, user, ends, false),
+    ));
+    assert!(cache.entitlement(first).unwrap().ends_at.is_some());
+    let before_end = Wall::from_unix_millis(1_769_000_000_000);
+    assert_eq!(cache.sweep(Sweeper::ExpiredEntitlements, before_end), 0);
+    assert_eq!(cache.sweep(Sweeper::ExpiredEntitlements, far_future()), 2);
+    assert_eq!(cache.entitlement_count(), 0);
+
+    // Deleted ones go, by event or by flag.
+    cache.apply(&event(
+        EventKind::EntitlementCreate,
+        &entitlement_json(3, user, "null", false),
+    ));
+    cache.apply(&event(
+        EventKind::EntitlementUpdate,
+        &entitlement_json(3, user, "null", true),
+    ));
+    assert_eq!(cache.entitlement_count(), 0);
+    cache.apply(&event(
+        EventKind::EntitlementCreate,
+        &entitlement_json(4, user, "null", false),
+    ));
+    cache.apply(&event(
+        EventKind::EntitlementDelete,
+        &entitlement_json(4, user, "null", false),
+    ));
+    assert_eq!(cache.entitlement_count(), 0);
+
+    let off = Cache::with_policy(CachePolicy::default().entitlements(false));
+    off.apply(&event(
+        EventKind::EntitlementCreate,
+        &entitlement_json(5, user, "null", false),
+    ));
+    assert_eq!(off.entitlement_count(), 0);
 }

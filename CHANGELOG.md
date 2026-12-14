@@ -14,6 +14,12 @@ All crates in the workspace share one version and one changelog.
   commands and component clicks off (or on) per guild at run time, kept
   in the bot's store. New translatable text `rda-plugin-disabled`.
 
+- The cache keeps the application's entitlements from
+  `ENTITLEMENT_CREATE/UPDATE/DELETE` (`Cache::entitlement`,
+  `user_entitlements`, `guild_entitlements`, `entitlement_count`,
+  `CacheStats::entitlements`), switchable with
+  `CachePolicy::entitlements`. The new default sweeper
+  `Sweeper::ExpiredEntitlements` drops ended ones.
 - `rda::monetization`: `EntitlementExt` (`is_active(now)` with the same
   rule as the `requires_sku` gate, `is_test`, `is_guild_subscription`,
   `consume(&via)`), `ApplicationIdExt` (`entitlements` pager,

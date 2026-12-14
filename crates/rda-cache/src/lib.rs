@@ -5,7 +5,8 @@
 //! (including channels Discord obfuscates because the bot cannot see them),
 //! active threads, members (as the [`MemberPolicy`] selects; by default only
 //! the bot's own) with their users kept once for all guilds, updated from gateway events
-//! with [`Cache::apply`]. It computes permissions from that data.
+//! with [`Cache::apply`], and the application's entitlements from their
+//! events. It computes permissions from that data.
 //!
 //! # Reading and writing
 //!
@@ -34,6 +35,7 @@
 
 mod apply;
 mod command;
+mod entitlement;
 mod event;
 mod guild;
 mod member;
@@ -72,6 +74,8 @@ pub struct Cache {
     mailboxes: papaya::HashMap<u64, Arc<command::Mailbox>>,
     /// Users of cached members, shared by all guilds.
     users: user::Users,
+    /// Entitlements, shared by all shards.
+    entitlements: entitlement::Entitlements,
     policy: CachePolicy,
     /// Which guild a channel was last found in by `guild_of_channel`; a
     /// hint checked on every use, so a stale entry only costs a scan.
