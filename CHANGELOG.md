@@ -1722,6 +1722,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `rda_cache`: a member who leaves the guild, is kicked or is banned no
+  longer keeps a cached presence (showing them online) or entries in
+  thread member lists until the next `GUILD_CREATE`. A ban also removes
+  the cached member, since without the `GUILD_MEMBERS` intent no member
+  remove event follows it.
+
 - A failed attempt to fill a deferred "thinking..." placeholder no
   longer marks it filled: a retry fills it, instead of sending a
   followup next to an empty placeholder, and a failure note can still

@@ -1654,3 +1654,44 @@ fn subscriptions_follow_their_events_and_ended_ones_are_swept() {
     ));
     assert_eq!(off.subscription_count(), 0);
 }
+
+#[test]
+fn leaving_or_banned_members_lose_their_presence_and_thread_memberships() {
+    let thread = ChannelId::new(61).unwrap();
+    let policy = CachePolicy::default()
+        .members(MemberPolicy::all())
+        .presences(true)
+        .thread_members(true);
+    let cache = Cache::with_policy(policy);
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    let guild = cache.guild(guild_id()).unwrap();
+    cache.apply(&event(EventKind::ThreadCreate, &thread_json(61, 11, false)));
+    cache.apply(&event(
+        EventKind::ThreadMembersUpdate,
+        &thread_members_json(61, &[7, 8], &[]),
+    ));
+    for user in [7, 8] {
+        cache.apply(&event(
+            EventKind::PresenceUpdate,
+            &presence_json(&format!(r#"{{"id":"{user}"}}"#), "online"),
+        ));
+    }
+    let (left, banned) = (UserId::new(7).unwrap(), UserId::new(8).unwrap());
+    assert!(guild.presence(left).is_some() && guild.presence(banned).is_some());
+
+    cache.apply(&member_remove(GUILD, 7));
+    assert!(guild.presence(left).is_none(), "not online after leaving");
+    assert!(guild.thread_member(thread, left).is_none());
+
+    // Without the members intent a ban is the only event; it also ends
+    // the membership.
+    cache.apply(&event(
+        EventKind::GuildBanAdd,
+        &format!(r#"{{"guild_id":"{GUILD}","user":{}}}"#, user_json(8)),
+    ));
+    assert!(guild.presence(banned).is_none());
+    assert!(guild.thread_member(thread, banned).is_none());
+    assert!(guild.member(banned).is_none());
+    assert_eq!(guild.ban(banned), None, "bans are off");
+}

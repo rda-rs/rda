@@ -221,7 +221,7 @@ impl Cache {
                 self.store_member(cache, update.user.id, admitted);
             }),
             DispatchEvent::GuildMemberRemove(member) => self.with_guild(member.guild_id, |cache| {
-                self.store_member(cache, member.user.id, None);
+                self.member_left(cache, member.user.id);
             }),
             DispatchEvent::VoiceStateUpdate(state) => {
                 if let Some(guild) = state.guild_id {
@@ -341,14 +341,17 @@ impl Cache {
                     });
                 }
             }
-            DispatchEvent::GuildBanAdd(ban) if self.policy.bans => {
-                self.with_guild(ban.guild_id, |cache| {
+            DispatchEvent::GuildBanAdd(ban) => self.with_guild(ban.guild_id, |cache| {
+                if self.policy.bans {
                     cache
                         .bans
                         .write()
                         .insert(ban.user.id, Arc::new(ban.user.clone()));
-                });
-            }
+                }
+                // A ban removes the user from the guild; without the
+                // `GUILD_MEMBERS` intent no member remove event follows.
+                self.member_left(cache, ban.user.id);
+            }),
             DispatchEvent::GuildBanRemove(ban) => self.with_guild(ban.guild_id, |cache| {
                 cache.bans.write().remove(&ban.user.id);
             }),
@@ -753,6 +756,20 @@ impl Cache {
             self.store_member(cache, member.user.id, admitted);
         }
         cache.set_state(GuildCacheState::Ready);
+    }
+
+    /// Guild member `user_id` left, was kicked or banned: its member,
+    /// presence and thread memberships go. Discord sends no presence or
+    /// thread member event for a user who leaves the guild, so these would
+    /// otherwise show the user online and in threads until the next
+    /// `GUILD_CREATE`.
+    fn member_left(&self, cache: &GuildCache, user_id: UserId) {
+        self.store_member(cache, user_id, None);
+        cache.presences.write().remove(&user_id);
+        let mut threads = cache.threads.write();
+        for members in threads.members.values_mut() {
+            members.remove(&user_id);
+        }
     }
 
     /// Removes guild member `user_id`, releasing its user.
