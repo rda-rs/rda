@@ -47,6 +47,11 @@ pub struct Store {
     inner: Arc<Inner>,
 }
 
+// Used by the gateway features (settings, jobs).
+#[cfg_attr(
+    not(all(feature = "gateway", not(target_arch = "wasm32"))),
+    allow(dead_code)
+)]
 struct Inner {
     kv: Arc<dyn Kv>,
     leases: Arc<dyn LeaseStore>,
@@ -58,6 +63,11 @@ struct Inner {
 
 /// A decoded value, its version in the backend (`None` when it was absent)
 /// and when it was read.
+// Used by the gateway features (settings, jobs).
+#[cfg_attr(
+    not(all(feature = "gateway", not(target_arch = "wasm32"))),
+    allow(dead_code)
+)]
 #[derive(Clone)]
 pub(crate) struct Cached {
     pub(crate) value: Arc<dyn Any + Send + Sync>,
@@ -117,7 +127,20 @@ impl Store {
         &self.inner.queues
     }
 
+    /// The clock the store was made with.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
+    pub(crate) fn clock(&self) -> &Arc<dyn Clock> {
+        &self.inner.clock
+    }
+
     /// The cached entry for `key`, if it is still fresh.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
     pub(crate) fn cached(&self, key: &str) -> Option<Cached> {
         let cache = self
             .inner
@@ -134,6 +157,10 @@ impl Store {
     }
 
     /// Remembers `value` at `version` for `key`.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
     pub(crate) fn remember(
         &self,
         key: &str,
@@ -161,6 +188,10 @@ impl Store {
     }
 
     /// Forgets `key`, so the next read goes to the backend.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
     pub(crate) fn forget(&self, key: &str) {
         self.inner
             .cache

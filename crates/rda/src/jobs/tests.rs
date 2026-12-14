@@ -1,0 +1,338 @@
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use rda_base::rt::BoxFuture;
+use rda_base::time::{Clock, Wall, secs};
+use rda_rt::test::TestClock;
+use tokio::sync::oneshot;
+
+use super::*;
+use crate::store::Store;
+
+const START: i64 = 1_800_000_000_000;
+
+/// What a test job did: one entry per attempt.
+type Log = Arc<Mutex<Vec<(String, u32, Wall)>>>;
+
+/// How a [`Probe`] attempt behaves.
+#[derive(Clone, Copy)]
+enum Act {
+    Succeed,
+    /// Fails on attempts before the given one.
+    FailUntil(u32),
+    Panic,
+    GiveUp,
+    /// Runs this long (on the clock), stopping early when asked.
+    Work(Duration, bool),
+}
+
+struct Probe {
+    clock: TestClock,
+    log: Log,
+    act: Act,
+    options: JobOptions,
+}
+
+impl JobHandler for Probe {
+    type Payload = String;
+    const NAME: &'static str = "probe";
+
+    fn options(&self) -> JobOptions {
+        self.options
+    }
+
+    fn run(&self, ctx: JobCtx, payload: String) -> BoxFuture<'static, Result> {
+        let (clock, log, act) = (self.clock.clone(), Arc::clone(&self.log), self.act);
+        Box::pin(async move {
+            log.lock()
+                .unwrap()
+                .push((payload, ctx.attempt(), clock.wall()));
+            match act {
+                Act::Succeed => Ok(()),
+                Act::FailUntil(n) if ctx.attempt() < n => Err(Error::internal("not yet")),
+                Act::FailUntil(_) => Ok(()),
+                Act::Panic if ctx.attempt() == 1 => panic!("probe panics"),
+                Act::Panic => Ok(()),
+                Act::GiveUp => Err(GiveUp::new("no use").into()),
+                Act::Work(time, listens) => {
+                    tokio::select! {
+                        () = clock.sleep(time) => Ok(()),
+                        () = ctx.stopping(), if listens => Err(Error::internal("stopped")),
+                    }
+                }
+            }
+        })
+    }
+}
+
+struct Setup {
+    clock: TestClock,
+    jobs: Jobs,
+    log: Log,
+}
+
+fn setup(act: Act, options: JobOptions) -> Setup {
+    let clock = TestClock::new(Wall::from_unix_millis(START));
+    let store = Store::memory(Arc::new(clock.clone()));
+    let log = Log::default();
+    let probe = Probe {
+        clock: clock.clone(),
+        log: Arc::clone(&log),
+        act,
+        options,
+    };
+    let jobs = Jobs::new(store).register(probe);
+    Setup { clock, jobs, log }
+}
+
+fn fast() -> JobOptions {
+    JobOptions::new().backoff(Backoff::exponential(secs(1), secs(60)).without_jitter())
+}
+
+/// Starts `worker`; send on the returned channel to stop it.
+fn spawn(worker: Worker) -> (oneshot::Sender<()>, tokio::task::JoinHandle<()>) {
+    let (stop, stopped) = oneshot::channel::<()>();
+    let handle = tokio::spawn(worker.run(async move {
+        let _ = stopped.await;
+    }));
+    (stop, handle)
+}
+
+impl Setup {
+    fn runs(&self) -> Vec<(u32, i64)> {
+        let log = self.log.lock().unwrap();
+        log.iter()
+            .map(|(_, attempt, at)| (*attempt, (at.as_unix_millis() - START) / 1000))
+            .collect()
+    }
+
+    async fn queued(&self) -> Vec<rda_store::queue::JobInfo> {
+        self.jobs.store().queues().list(QUEUE, 10).await.unwrap()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn enqueued_jobs_run_and_complete() {
+    let s = setup(Act::Succeed, fast());
+    let (_stop, _worker) = spawn(s.jobs.worker());
+    let id = s.jobs.enqueue_as::<Probe>("hi".into()).await.unwrap();
+    assert!(matches!(id, Enqueued::Created(_)));
+    s.clock.sleep(secs(1)).await;
+    assert_eq!(s.log.lock().unwrap()[0].0, "hi");
+    assert_eq!(s.runs(), [(1, 0)]);
+    assert!(s.queued().await.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn delayed_jobs_wait_for_their_time() {
+    let s = setup(Act::Succeed, fast());
+    let (_stop, _worker) = spawn(s.jobs.worker());
+    let at = Wall::from_unix_millis(START + 120_000);
+    s.jobs
+        .enqueue_as::<Probe>("later".into())
+        .after(secs(60))
+        .await
+        .unwrap();
+    s.jobs
+        .enqueue_as::<Probe>("at".into())
+        .at(at)
+        .await
+        .unwrap();
+    s.clock.sleep(secs(59)).await;
+    assert!(s.runs().is_empty());
+    s.clock.sleep(secs(90)).await;
+    assert_eq!(s.runs(), [(1, 60), (1, 120)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn failures_retry_with_backoff_then_succeed() {
+    let s = setup(Act::FailUntil(4), fast());
+    let (_stop, _worker) = spawn(s.jobs.worker());
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(secs(30)).await;
+    // Waits of 1, 2 and 4 seconds after the failed attempts.
+    assert_eq!(s.runs(), [(1, 0), (2, 1), (3, 3), (4, 7)]);
+    assert!(s.queued().await.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn jobs_are_dropped_after_their_last_attempt() {
+    let s = setup(Act::FailUntil(u32::MAX), fast().max_attempts(3));
+    let (_stop, _worker) = spawn(s.jobs.worker());
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(secs(120)).await;
+    assert_eq!(s.runs(), [(1, 0), (2, 1), (3, 3)]);
+    assert!(s.queued().await.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn give_up_ends_a_job_without_retrying() {
+    let s = setup(Act::GiveUp, fast());
+    let (_stop, _worker) = spawn(s.jobs.worker());
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(secs(60)).await;
+    assert_eq!(s.runs(), [(1, 0)]);
+    assert!(s.queued().await.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_panicking_job_is_retried_and_the_worker_survives() {
+    let s = setup(Act::Panic, fast());
+    let (_stop, worker) = spawn(s.jobs.worker());
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(secs(10)).await;
+    assert_eq!(s.runs(), [(1, 0), (2, 1)]);
+    assert!(!worker.is_finished());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_job_over_its_timeout_counts_as_failed() {
+    let options = fast().timeout(secs(5)).max_attempts(2);
+    let s = setup(Act::Work(secs(60), false), options);
+    let (_stop, _worker) = spawn(s.jobs.worker());
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(secs(30)).await;
+    // Second attempt 5 s (timeout) + 1 s (backoff) after the first.
+    assert_eq!(s.runs(), [(1, 0), (2, 6)]);
+    assert!(s.queued().await.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn unique_keys_deduplicate_until_the_job_is_done() {
+    let s = setup(Act::Succeed, fast());
+    let first = s
+        .jobs
+        .enqueue_as::<Probe>("a".into())
+        .unique("k")
+        .after(secs(10))
+        .await
+        .unwrap();
+    let second = s
+        .jobs
+        .enqueue_as::<Probe>("b".into())
+        .unique("k")
+        .await
+        .unwrap();
+    assert_eq!(second, Enqueued::Existing(first.id()));
+    let (_stop, _worker) = spawn(s.jobs.worker());
+    s.clock.sleep(secs(20)).await;
+    assert_eq!(s.log.lock().unwrap().len(), 1);
+    let third = s
+        .jobs
+        .enqueue_as::<Probe>("c".into())
+        .unique("k")
+        .await
+        .unwrap();
+    assert!(matches!(third, Enqueued::Created(id) if id != first.id()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lapsed_claim_is_picked_up_again() {
+    let s = setup(Act::Succeed, fast());
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    // A worker that claims the job and dies.
+    let queues = s.jobs.store().queues();
+    let claimed = queues.claim(QUEUE, "dead", 1, secs(10)).await.unwrap();
+    assert_eq!(claimed.len(), 1);
+    let (_stop, _worker) = spawn(s.jobs.worker().poll_interval(secs(60)));
+    s.clock.sleep(secs(9)).await;
+    assert!(s.runs().is_empty());
+    s.clock.sleep(secs(5)).await;
+    assert_eq!(s.runs(), [(2, 10)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn heartbeats_keep_a_long_job_claimed() {
+    let s = setup(Act::Work(secs(100), false), fast());
+    let (_stop, _worker) = spawn(s.jobs.worker().visibility(secs(9)));
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(secs(150)).await;
+    assert_eq!(s.runs(), [(1, 0)]);
+    assert!(s.queued().await.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_waits_for_running_jobs() {
+    let s = setup(Act::Work(secs(3), false), fast());
+    let (stop, worker) = spawn(s.jobs.worker());
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(secs(1)).await;
+    stop.send(()).unwrap();
+    worker.await.unwrap();
+    assert_eq!(s.clock.wall().as_unix_millis() - START, 3000);
+    assert!(s.queued().await.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_puts_back_unfinished_jobs_without_using_an_attempt() {
+    for listens in [false, true] {
+        let s = setup(Act::Work(secs(60), listens), fast());
+        let (stop, worker) = spawn(s.jobs.worker().shutdown_grace(secs(5)));
+        s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+        s.clock.sleep(secs(1)).await;
+        stop.send(()).unwrap();
+        worker.await.unwrap();
+        let queued = s.queued().await;
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0].attempt, 0, "the attempt was refunded");
+        assert!(matches!(
+            queued[0].state,
+            rda_store::queue::JobState::Waiting { .. }
+        ));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancelled_jobs_do_not_run() {
+    let s = setup(Act::Succeed, fast());
+    let (_stop, _worker) = spawn(s.jobs.worker());
+    let id = s
+        .jobs
+        .enqueue_as::<Probe>("x".into())
+        .after(secs(10))
+        .await
+        .unwrap();
+    assert!(s.jobs.cancel(id.id()).await.unwrap());
+    s.clock.sleep(secs(20)).await;
+    assert!(s.runs().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn unregistered_jobs_cannot_be_enqueued() {
+    let clock = TestClock::new(Wall::from_unix_millis(START));
+    let jobs = Jobs::new(Store::memory(Arc::new(clock)));
+    let error = jobs.enqueue_as::<Probe>("x".into()).await.unwrap_err();
+    assert!(error.to_string().contains("not registered"), "{error}");
+}
+
+#[test]
+fn envelopes_round_trip() {
+    let mut bytes = envelope::encode("remind", br#"{"a":1}"#);
+    assert_eq!(bytes, br#"{"k":"remind","v":1,"a":{"a":1}}"#);
+    let (name, payload) = envelope::decode(&mut bytes).unwrap();
+    assert_eq!((name.as_str(), &*payload), ("remind", &br#"{"a":1}"#[..]));
+    assert!(envelope::decode(&mut br#"{"k":"x","v":2,"a":1}"#.to_vec()).is_none());
+    assert!(envelope::decode(&mut b"garbage".to_vec()).is_none());
+}
+
+#[test]
+fn backoff_doubles_up_to_the_cap() {
+    let backoff = Backoff::exponential(secs(5), secs(60));
+    let ceilings: Vec<_> = (1..=6).map(|n| backoff.ceiling(n).as_secs()).collect();
+    assert_eq!(ceilings, [5, 10, 20, 40, 60, 60]);
+    assert_eq!(backoff.ceiling(u32::MAX), secs(60));
+    for random in [0, 7, u64::MAX] {
+        assert!(backoff.delay(3, random) <= secs(20));
+    }
+    assert_eq!(backoff.without_jitter().delay(3, 7), secs(20));
+}
+
+#[test]
+fn job_names_are_checked() {
+    assert!(valid_name("remind"));
+    assert!(valid_name("ticket:close-v2.1"));
+    assert!(!valid_name(""));
+    assert!(!valid_name("with space"));
+    assert!(!valid_name(r#"quote""#));
+    assert!(!valid_name(&"x".repeat(65)));
+}
