@@ -15,6 +15,8 @@
 //!    [`Redirect::from_query`] and check it with [`Redirect::verify`], which
 //!    compares the `state` and the issuer and returns the
 //!    [`AuthorizationCode`].
+//! 3. Exchange the code for a [`TokenGrant`] with [`OAuth::exchange`];
+//!    refresh it later with [`OAuth::refresh`].
 //!
 //! The builder checks the parameters that Discord's documentation makes
 //! checkable before you send anyone to the link, such as bot-only parameters
@@ -76,9 +78,12 @@ use rda_model::permissions::Permissions;
 
 use crate::request::encode;
 
+mod client;
 mod pkce;
 mod redirect;
 mod token;
+
+pub use client::{ExchangeCode, OAuth, OAuthBuilder, TokenError, TokenRequest};
 
 pub use pkce::{
     CODE_VERIFIER_RANDOM_BYTES, CodeVerifier, InvalidCodeVerifier, state_from_random_bytes,

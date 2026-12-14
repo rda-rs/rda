@@ -158,7 +158,7 @@ impl fmt::Debug for Redirect {
 }
 
 /// An authorization code from a verified [`Redirect`], to exchange for an
-/// access token with `OAuth::exchange`.
+/// access token with [`OAuth::exchange`](super::OAuth::exchange).
 ///
 /// Codes are single-use and short-lived. `Debug` hides the code and it is
 /// wiped from memory on drop.

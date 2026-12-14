@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_http::oauth::OAuth`: the OAuth2 token endpoints: `exchange(&code)`
+  (with `code_verifier`), `refresh`, `client_credentials`,
+  `revoke_access_token` and `revoke_refresh_token`, for confidential
+  clients (`client_secret`, sent with HTTP Basic authentication) and public
+  clients (client ID plus PKCE). Each returns a `TokenGrant` with the
+  `AccessToken` and `RefreshToken` secrets, the granted `ScopeSet` and the
+  expiry; `TokenError` reads the OAuth2 error of a failed request.
+  `rda_model::oauth::TokenResponse` models the endpoint's response.
+
 - `rda_http::oauth::Redirect`: reads the query string Discord redirects to;
   `verify(state)` checks the `state` (in constant time), the RFC 9207
   issuer and Discord's error before returning the `AuthorizationCode`.

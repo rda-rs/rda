@@ -25,7 +25,7 @@ const VERIFIER_LEN: std::ops::RangeInclusive<usize> = 43..=128;
 /// [`challenge`](Self::challenge) into the authorization URL with
 /// [`AuthorizationUrl::pkce`](super::AuthorizationUrl::pkce), keep the
 /// verifier until the user comes back, and send it with the code exchange
-/// (`ExchangeCode::code_verifier`).
+/// ([`ExchangeCode::code_verifier`](super::ExchangeCode::code_verifier)).
 /// Discord accepts a code exchange without the client secret when it
 /// carries a verifier, which is what public clients (desktop apps, CLIs,
 /// Activities) rely on.
@@ -134,11 +134,18 @@ pub fn state_from_random_bytes(bytes: [u8; 16]) -> String {
     base64url(&bytes)
 }
 
+const STANDARD: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const URL_SAFE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 /// Unpadded base64url (RFC 4648, section 5), as PKCE uses it.
 pub(crate) fn base64url(bytes: &[u8]) -> String {
     encode(bytes, URL_SAFE, false)
+}
+
+/// Padded standard base64 (RFC 4648, section 4), as HTTP Basic
+/// authentication uses it.
+pub(crate) fn base64(bytes: &[u8]) -> String {
+    encode(bytes, STANDARD, true)
 }
 
 fn encode(bytes: &[u8], alphabet: &[u8; 64], pad: bool) -> String {
@@ -297,8 +304,10 @@ mod tests {
             ("foobar", "Zm9vYmFy"),
         ];
         for (input, output) in cases {
+            assert_eq!(base64(input.as_bytes()), output);
             assert_eq!(base64url(input.as_bytes()), output.trim_end_matches('='));
         }
+        assert_eq!(base64(&[0xfb, 0xff]), "+/8=");
         assert_eq!(base64url(&[0xfb, 0xff]), "-_8");
     }
 

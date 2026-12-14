@@ -116,6 +116,11 @@ pub enum RouteKind {
     /// A webhook route with the webhook's token: no bot authorization and not
     /// counted against the bot's global limit.
     Webhook,
+    /// A route sent with OAuth2 credentials instead of the bot token: a
+    /// user's bearer token, or the application's client credentials on the
+    /// token endpoints. Not counted against the bot's global limit, and a
+    /// `401` on it says nothing about the bot token.
+    OAuth,
 }
 
 /// One request target: method, template, major parameter and the real path.

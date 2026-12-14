@@ -70,7 +70,7 @@ secret_type! {
 
 secret_type! {
     /// A user's OAuth2 refresh token: exchanged for a new access token with
-    /// `OAuth::refresh` once the access token
+    /// [`OAuth::refresh`](super::OAuth::refresh) once the access token
     /// expires.
     ///
     /// Discord may return a new refresh token with each refresh; always
@@ -159,9 +159,9 @@ impl fmt::Display for ScopeSet {
 /// The result of a successful token request: an access token, usually a
 /// refresh token, the granted scopes and when the access token expires.
 ///
-/// Returned by `OAuth::exchange`,
-/// `OAuth::refresh` and
-/// `OAuth::client_credentials`. Store
+/// Returned by [`OAuth::exchange`](super::OAuth::exchange),
+/// [`OAuth::refresh`](super::OAuth::refresh) and
+/// [`OAuth::client_credentials`](super::OAuth::client_credentials). Store
 /// the tokens, the scopes and [`expires_at`](Self::expires_at) to use them
 /// later, and restore them with [`new`](Self::new). `Debug` hides the
 /// tokens.
