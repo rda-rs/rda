@@ -13,7 +13,7 @@ pub enum TraceKind {
     /// Something sent to a shard on the fake gateway, or a dropped
     /// connection.
     Gateway,
-    /// A line the test added with `Sim::note`.
+    /// A line the test added with [`Sim::note`](super::Sim::note).
     Note,
 }
 
@@ -97,14 +97,14 @@ impl fmt::Display for TraceEntry {
 
 /// The ordered record of a simulation run, and the seed it ran with.
 ///
-/// `Sim` records every request, injected fault, gateway step
+/// [`Sim`](super::Sim) records every request, injected fault, gateway step
 /// and note. Two runs of the same scenario with the same seed and faults
 /// give equal traces; [`first_difference`](Self::first_difference) shows
 /// where two runs part ways.
 ///
 /// The text form ([`Display`](fmt::Display)) is a `seed <n>` line followed
 /// by one line per entry. Save it from a failing run, load it with
-/// [`parse`](Self::parse) and hand it to `Sim::replay`
+/// [`parse`](Self::parse) and hand it to [`Sim::replay`](super::Sim::replay)
 /// to check that a fix changes nothing else, or to see where it does.
 ///
 /// # Examples

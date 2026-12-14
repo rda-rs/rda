@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_test::sim`: a deterministic simulation harness. `Sim::new(seed)`
+  bundles a `TestClock`, a seeded `SimRng`, a `MockDiscord` behind a
+  transport that injects seeded latency, `429`s with `retry_after`, `5xx`
+  responses and transport errors (`Faults`), dropped connections on the
+  `FakeGateway` (`Sim::dispatch`) and a recorded `Trace`. `Sim::run`
+  reports the seed of a failing scenario; `Sim::replay` checks a run
+  against a recorded trace.
+
 - `App::toggleable(Toggle)` and `PluginToggles`: switch a plugin's
   commands and component clicks off (or on) per guild at run time, kept
   in the bot's store. New translatable text `rda-plugin-disabled`.

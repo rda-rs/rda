@@ -12,7 +12,7 @@ use std::time::Duration;
 /// **Not cryptographic.** The output is easy to predict from a few values;
 /// never use it for tokens, keys, nonces or anything secret.
 ///
-/// `Sim` owns one and draws its fault decisions from it; use
+/// [`Sim`](super::Sim) owns one and draws its fault decisions from it; use
 /// a standalone `SimRng` to generate test data of your own (random event
 /// orders, payload sizes) from the same seed.
 ///

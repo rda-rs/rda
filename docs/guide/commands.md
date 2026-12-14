@@ -858,6 +858,46 @@ async fn ping_answers() -> rda::Result {
 `#[rda::test]` needs the `test-util` feature of `rda`, which `rda-test`
 turns on; do not enable it in the bot itself.
 
+### Deterministic simulation
+
+`rda_test::sim::Sim` runs a scenario against a misbehaving Discord and
+makes every run with the same seed identical. `Sim::new(seed)` bundles a
+`TestClock`, a seeded random number generator (`SimRng`, not
+cryptographic), a `MockDiscord` behind a transport that injects latency,
+`429`s with `retry_after`, `5xx` responses and transport errors, and a
+trace of every request, fault and gateway step:
+
+```rust
+use rda_test::sim::{Faults, Sim};
+
+#[tokio::test(start_paused = true)]
+async fn survives_a_flaky_discord() {
+    for seed in 0..50 {
+        Sim::new(seed)
+            .with_faults(Faults::chaos())
+            .run(async |sim: Sim| {
+                // Build the client with `.transport(sim.transport())` and
+                // `sim.clock()`, queue responses on `sim.discord()`, then
+                // drive the bot and assert.
+            })
+            .await;
+    }
+}
+```
+
+When a scenario panics, the panic message and the test output name the
+seed; `Sim::new(seed)` with the same faults reproduces the run exactly.
+`Sim::dispatch` sends a dispatch on a `FakeGateway` connection or, with
+`Faults::gateway_drops`, drops the connection instead. A trace prints as
+text and reads back with `Trace::parse`; `sim.replay(&trace, scenario)`
+runs the scenario again and fails at the first entry that differs, which
+shows exactly what a change altered.
+
+Runs repeat only on a current-thread runtime with paused time (the
+default of `#[tokio::test(start_paused = true)]`) and when the scenario
+takes its other random inputs from the simulation (`sim.random()`,
+`sim.chance(..)`).
+
 ## Commands without macros
 
 Commands decided at run time, or code that avoids procedural macros, can

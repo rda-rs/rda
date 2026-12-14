@@ -121,7 +121,7 @@ impl MockDiscord {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn answer(
+    pub(crate) fn answer(
         &self,
         request: &http::Request<Bytes>,
     ) -> Result<http::Response<Bytes>, TransportError> {
@@ -297,7 +297,7 @@ impl MockResponse {
         self
     }
 
-    fn build(self) -> Result<http::Response<Bytes>, TransportError> {
+    pub(crate) fn build(self) -> Result<http::Response<Bytes>, TransportError> {
         if let Kind::Fail(kind) = self.kind {
             return Err(TransportError::new(kind, None));
         }

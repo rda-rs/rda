@@ -3,7 +3,9 @@
 //! This crate is part of RDA and is in early development. So far it has
 //! [`mock::MockDiscord`], a fake Discord REST API for testing code that uses
 //! `rda_http::client::Http`, and (with the `gateway` feature)
-//! [`gateway::FakeGateway`], a local fake of the Discord gateway.
+//! [`gateway::FakeGateway`], a local fake of the Discord gateway, and
+//! [`sim::Sim`], a deterministic simulation harness that injects seeded
+//! faults and records a replayable trace.
 
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.
