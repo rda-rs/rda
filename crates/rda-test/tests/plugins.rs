@@ -248,6 +248,11 @@ fn plugin_intents_are_combined_and_survive_intents() {
 /// commands `names` one after the other as user 7, and returns the body
 /// of each interaction's first callback.
 async fn answers(client: Client, names: &[&str]) -> Vec<String> {
+    answers_in(client, names, None).await
+}
+
+/// [`answers`], sent from guild `guild` when it is set.
+async fn answers_in(client: Client, names: &[&str], guild: Option<u64>) -> Vec<String> {
     let gateway = FakeGateway::start().await.unwrap();
     let discord = MockDiscord::new();
     discord.respond_always(
@@ -297,10 +302,19 @@ async fn answers(client: Client, names: &[&str]) -> Vec<String> {
     connection.ready("session-1", gateway.url()).await.unwrap();
 
     let clock = RealClock::new();
+    let user = r#"{"id": "7", "username": "tester", "discriminator": "0"}"#;
+    let who = match guild {
+        Some(guild) => format!(
+            r#""guild_id": "{guild}", "member": {{"user": {user}, "roles": [],
+            "joined_at": "2026-01-01T00:00:00Z", "deaf": false, "mute": false, "flags": 0,
+            "pending": false, "permissions": "0"}}"#
+        ),
+        None => format!(r#""user": {user}"#),
+    };
     for (index, name) in names.iter().enumerate() {
         let interaction = format!(
             r#"{{"id": "{}", "application_id": "3", "type": 2, "token": "tok",
-            "version": 1, "user": {{"id": "7", "username": "tester", "discriminator": "0"}},
+            "version": 1, {who},
             "data": {{"id": "11", "name": "{name}", "type": 1}}}}"#,
             50 + index
         );
@@ -442,4 +456,54 @@ fn circular_dependencies_are_refused() {
             .contains("depend on each other in a circle (chicken → egg → chicken)"),
         "{error}"
     );
+}
+
+/// Plays music
+#[rda::command]
+async fn play(ctx: Ctx) -> Result {
+    ctx.reply("Playing").await?;
+    Ok(())
+}
+
+/// A plugin that servers can switch off.
+struct Music;
+
+impl Plugin for Music {
+    fn name(&self) -> &'static str {
+        "music"
+    }
+
+    fn build(self, app: &mut App<'_>) -> Result {
+        app.toggleable(rda::plugin::Toggle::On).commands(play);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_toggleable_plugin_can_be_turned_off_per_guild() {
+    use rda::plugin::PluginToggles;
+    use rda::store::Store;
+
+    let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
+    let store = Store::memory(clock);
+    let toggles = PluginToggles::new(&store);
+    toggles
+        .set("music", GuildId::new(500).unwrap(), false)
+        .await
+        .unwrap();
+
+    let client = || {
+        builder()
+            .store(store.clone())
+            .plugin(Music)
+            .dev_guild(GuildId::new(1).unwrap())
+            .build()
+            .unwrap()
+    };
+    let off = answers_in(client(), &["play"], Some(500)).await;
+    assert!(off[0].contains("turned off in this server"), "{}", off[0]);
+    let elsewhere = answers_in(client(), &["play"], Some(501)).await;
+    assert!(elsewhere[0].contains("Playing"), "{}", elsewhere[0]);
+    let dm = answers(client(), &["play"]).await;
+    assert!(dm[0].contains("Playing"), "outside guilds it always runs");
 }

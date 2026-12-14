@@ -89,3 +89,40 @@ Reads are cached for 30 seconds (`Store::cache_for` changes it). Changes
 made through the same process are seen at once; with several processes
 on one shared backend, another process's change can take up to that long
 to show.
+
+## Turning plugins on and off per server
+
+A plugin that calls `app.toggleable(Toggle::On)` in its `build` can be
+switched off in a server at run time, without a restart:
+
+```rust
+use rda::plugin::{PluginToggles, Toggle};
+
+struct Music;
+
+impl Plugin for Music {
+    fn name(&self) -> &'static str {
+        "music"
+    }
+
+    fn build(self, app: &mut App) -> Result {
+        app.toggleable(Toggle::On).commands((play, skip));
+        Ok(())
+    }
+}
+
+/// Turns the music features on or off in this server
+#[command(guild_only, default_permissions = MANAGE_GUILD)]
+async fn music(ctx: Ctx, State(store): State<Store>, on: bool) -> Result {
+    PluginToggles::new(&store).set("music", ctx.guild_id()?, on).await?;
+    ctx.reply(if on { "Music is on." } else { "Music is off." }).await?;
+    Ok(())
+}
+```
+
+While the plugin is off in a server, its commands and component clicks
+there answer "This feature is turned off in this server." Its event
+handlers still run (check `PluginToggles::is_enabled` in them if they
+should stop too), and its commands stay registered with Discord.
+`Toggle::Off` makes a plugin opt-in: off until a server turns it on.
+Give the plugin a fixed `name`, since the switch is stored under it.

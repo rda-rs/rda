@@ -334,6 +334,15 @@ impl Error {
         .with_text(crate::messages::NEEDS_INTERACTION, Vec::new())
     }
 
+    /// The user error for a command or click of a plugin that is turned
+    /// off in the guild ([`App::toggleable`](crate::plugin::App::toggleable)).
+    pub fn plugin_disabled() -> Self {
+        Self::user_text(
+            crate::messages::PLUGIN_DISABLED,
+            "This feature is turned off in this server.",
+        )
+    }
+
     /// An internal error described by `message` (for the log only).
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::Internal, Some(message.into()), None)

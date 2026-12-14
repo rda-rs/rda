@@ -18,6 +18,9 @@
 //! | `rda-not-available` | | This isn't available right now. |
 //! | `rda-temporarily-unavailable` | | This is temporarily unavailable. Please try again later. |
 //! | `rda-needs-interaction` | | This only works with the slash command. |
+//! | `rda-owners-only` | | Only the bot's owners can use this. |
+//! | `rda-premium-required` | | This is a premium feature. |
+//! | `rda-plugin-disabled` | | This feature is turned off in this server. |
 //!
 //! A user error's text is shown after `❌ `, which is not part of the
 //! translation. Permission names stay in English in every language.
@@ -61,6 +64,8 @@ pub const OWNERS_ONLY: &str = "rda-owners-only";
 /// The key of the text for a `requires_sku` command used without the
 /// entitlement.
 pub const PREMIUM_REQUIRED: &str = "rda-premium-required";
+/// The key of the text for a command of a plugin turned off in the guild.
+pub const PLUGIN_DISABLED: &str = "rda-plugin-disabled";
 /// The key of the text for a handler that panicked or timed out before
 /// answering.
 pub const HANDLING_FAILED: &str = "rda-handling-failed";
@@ -321,6 +326,7 @@ fn german(text: &Text) -> Option<String> {
         GUILD_ONLY => "Das funktioniert nur auf einem Server.".to_owned(),
         OWNERS_ONLY => "Nur die Besitzer des Bots können das benutzen.".to_owned(),
         PREMIUM_REQUIRED => "Das ist eine Premium-Funktion.".to_owned(),
+        PLUGIN_DISABLED => "Diese Funktion ist auf diesem Server ausgeschaltet.".to_owned(),
         HANDLING_FAILED => "Bei der Verarbeitung ist etwas schiefgelaufen.".to_owned(),
         NOTHING_TO_SHOW => "Erledigt, aber es gab nichts anzuzeigen.".to_owned(),
         NOT_YOURS => "Dieses Menü gehört nicht dir.".to_owned(),

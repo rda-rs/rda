@@ -54,6 +54,18 @@
 //! There are no setup or teardown hooks besides `build`. A plugin that
 //! needs to act when the bot is connected listens to
 //! [`Ready`](crate::event::Ready) with [`App::on`], like any other handler.
+//!
+//! # Toggleable plugins
+//!
+//! [`App::toggleable`] lets each guild turn a plugin off (or on) at run
+//! time, kept in the bot's [`Store`](crate::store::Store) and changed
+//! with [`PluginToggles`]. While it is off in a guild, the plugin's
+//! commands and component clicks there answer "This feature is turned off
+//! in this server." and do not run. Its event handlers are not gated, and
+//! its commands stay registered with Discord. Plugins cannot be unloaded
+//! at run time; this is how a feature is switched off without a restart.
+
+mod toggle;
 
 use std::any::TypeId;
 
@@ -65,6 +77,8 @@ use crate::error::Result;
 use crate::event::{Event, EventFn};
 use crate::interaction::router::ErrorHandler;
 use crate::middleware::{Invocation, Middleware, point};
+
+pub use toggle::{PluginToggles, Toggle};
 
 /// A feature that registers itself on a client: commands, components,
 /// modals, event handlers, middleware, shared state and intents.
@@ -331,6 +345,25 @@ impl App<'_> {
                 .plugin_scope_mut(self.scope)
                 .add_any_middleware(middleware);
         }
+        self
+    }
+
+    /// Makes the plugin switchable per guild: in a guild where it is off
+    /// ([`PluginToggles`]), its commands and component clicks answer that
+    /// the feature is turned off instead of running. `default` is its
+    /// state in guilds that never set it. Needs a store
+    /// ([`ClientBuilder::store`]); without one, its interactions fail with
+    /// an internal error naming the missing store.
+    ///
+    /// See [Toggleable plugins](self#toggleable-plugins) for what is gated.
+    pub fn toggleable(&mut self, default: Toggle) -> &mut Self {
+        let gate = toggle::Gate {
+            plugin: self.name(),
+            default,
+        };
+        let scope = self.builder.router_mut().plugin_scope_mut(self.scope);
+        scope.add_any_middleware::<point::Command>(gate);
+        scope.add_any_middleware::<point::Component>(gate);
         self
     }
 

@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `App::toggleable(Toggle)` and `PluginToggles`: switch a plugin's
+  commands and component clicks off (or on) per guild at run time, kept
+  in the bot's store. New translatable text `rda-plugin-disabled`.
+
 - `rda::store::Store` (one backend for key-value data, leases and queues,
   with a small decoded-value cache) and `ClientBuilder::store`.
 - `rda::config::GuildConfig<T>`: per-guild settings of a `ConfigSection`
