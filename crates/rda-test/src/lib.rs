@@ -18,3 +18,4 @@ pub mod commands;
 #[cfg(feature = "gateway")]
 pub mod gateway;
 pub mod mock;
+pub mod sim;
