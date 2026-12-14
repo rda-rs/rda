@@ -25,12 +25,24 @@
 //!
 //! # Format
 //!
-//! A 36-byte header (magic `RDACACHE`, format version, codec, shard, shard
-//! count, body length and an FNV-1a checksum of the stored body) followed by
+//! A 36-byte header (magic `RDACACHE`, format version, codec, scope, shard
+//! and shard count or partition and partition count, body length and an
+//! FNV-1a checksum of the stored body) followed by
 //! the body, LZ4-compressed when larger than 512 bytes. Model values are
 //! stored as JSON in Discord's shape, read back by the same parser as
 //! gateway events. An unknown version, a wrong checksum or any decode error
 //! refuses the snapshot.
+//!
+//! # Partition snapshots
+//!
+//! A gateway process that publishes events to a broker serves the guilds of
+//! one broker partition to the worker that takes the partition over
+//! ([`Cache::snapshot_partition`], [`Cache::restore_partition`]). Which
+//! guilds belong to a partition is the broker's business, so the caller
+//! passes the selection. Each guild keeps its applied event position, which
+//! a broker sets to the event's position in the partition's stream: the
+//! worker then applies only the events the snapshot does not contain
+//! already ([`apply_at`](Cache::apply_at)).
 
 mod format;
 
@@ -38,7 +50,7 @@ use std::sync::Arc;
 
 use rda_model::channel::{ChannelType, StageInstance, Thread};
 use rda_model::guild::{Emoji, Guild, GuildChannel, GuildRole, GuildSticker, SoundboardSound};
-use rda_model::id::{ChannelId, RoleId, UserId};
+use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
 use rda_model::image_hash::ImageHash;
 use rda_model::str::Str;
 use rda_model::timestamp::Timestamp;
@@ -65,6 +77,14 @@ pub enum SnapshotError {
         /// The shard count it was written for.
         total: u32,
     },
+    /// The partition snapshot belongs to another partition or partition
+    /// count.
+    WrongPartition {
+        /// The partition it was written for.
+        partition: u32,
+        /// The partition count it was written for.
+        partitions: u32,
+    },
     /// The checksum does not match: the snapshot is damaged.
     Checksum,
     /// The snapshot could not be decoded.
@@ -80,6 +100,13 @@ impl std::fmt::Display for SnapshotError {
             Self::WrongShard { shard, total } => {
                 write!(f, "the cache snapshot belongs to shard {shard} of {total}")
             }
+            Self::WrongPartition {
+                partition,
+                partitions,
+            } => write!(
+                f,
+                "the cache snapshot belongs to partition {partition} of {partitions}"
+            ),
             Self::Checksum => f.write_str("the cache snapshot is damaged (checksum mismatch)"),
             Self::Corrupt(what) => write!(f, "the cache snapshot is corrupt: {what}"),
         }
@@ -107,7 +134,11 @@ struct GuildCut {
 /// does not block the cache while it is encoded.
 #[derive(Debug)]
 pub struct CacheSnapshot {
+    /// [`format::SCOPE_SHARD`] or [`format::SCOPE_PARTITION`].
+    scope: u8,
+    /// The shard, or the partition.
     shard: u32,
+    /// The shard count, or the partition count.
     total: u32,
     current_user: u64,
     guilds: Vec<GuildCut>,
@@ -143,8 +174,54 @@ impl Cache {
             .map(|(_, cache)| cut(cache))
             .collect();
         CacheSnapshot {
+            scope: format::SCOPE_SHARD,
             shard,
             total,
+            current_user: self.current_user_id().map_or(0, UserId::get),
+            guilds,
+        }
+    }
+
+    /// Takes a snapshot of the cached guilds that `include` selects, as
+    /// partition `partition` of `partitions` of an event broker, copying
+    /// `Arc`s only. Restore it with
+    /// [`restore_partition`](Self::restore_partition).
+    ///
+    /// Unlike [`snapshot`](Self::snapshot), it may be taken while events
+    /// are applied: each guild is copied as one consistent unit together
+    /// with its applied event position, so whatever is applied after the
+    /// copy has a later position and is applied again by the receiver.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::Cache;
+    ///
+    /// let cache = Cache::new();
+    /// // Every guild with an even ID, as partition 0 of 2.
+    /// let snapshot = cache.snapshot_partition(0, 2, |guild| guild.get() % 2 == 0);
+    /// let restored = Cache::new();
+    /// let report = restored.restore_partition(&snapshot.encode(), 0, 2)?;
+    /// assert_eq!(report.guilds, 0);
+    /// # Ok::<(), rda_cache::snapshot::SnapshotError>(())
+    /// ```
+    pub fn snapshot_partition(
+        &self,
+        partition: u32,
+        partitions: u32,
+        include: impl Fn(GuildId) -> bool,
+    ) -> CacheSnapshot {
+        let guilds = self
+            .guilds
+            .pin()
+            .iter()
+            .filter(|(id, _)| include(**id))
+            .map(|(_, cache)| cut(cache))
+            .collect();
+        CacheSnapshot {
+            scope: format::SCOPE_PARTITION,
+            shard: partition,
+            total: partitions,
             current_user: self.current_user_id().map_or(0, UserId::get),
             guilds,
         }
@@ -168,17 +245,67 @@ impl Cache {
         shard: u32,
         total: u32,
     ) -> Result<RestoreReport, SnapshotError> {
-        let body = format::open(bytes, shard, total)?;
+        let body = format::open(bytes, format::SCOPE_SHARD, shard, total)?;
         let decoded = decode(&body)?;
+        self.shard_total.store(
+            u64::from(total.max(1)),
+            std::sync::atomic::Ordering::Release,
+        );
+        Ok(self.load(decoded))
+    }
+
+    /// Loads `bytes`, a snapshot of partition `partition` of `partitions`
+    /// taken with [`snapshot_partition`](Self::snapshot_partition): each
+    /// guild in it replaces the cached one with the same ID, keeping its
+    /// applied event position, as [`restore`](Self::restore) does. Guilds
+    /// the cache has that the snapshot lacks are left alone; remove them
+    /// first with [`remove_guilds`](Self::remove_guilds) if they may be
+    /// stale.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError`] when the snapshot is damaged, has an unknown format,
+    /// is a shard snapshot or belongs to another partition. The cache is
+    /// unchanged then.
+    pub fn restore_partition(
+        &self,
+        bytes: &[u8],
+        partition: u32,
+        partitions: u32,
+    ) -> Result<RestoreReport, SnapshotError> {
+        let body = format::open(bytes, format::SCOPE_PARTITION, partition, partitions)?;
+        let decoded = decode(&body)?;
+        Ok(self.load(decoded))
+    }
+
+    /// Removes every cached guild that `remove` selects, with its members,
+    /// threads, voice states and cached messages; returns how many were
+    /// removed. No events are produced.
+    ///
+    /// For a worker of an event broker that stops receiving a partition:
+    /// the partition's guilds would go stale.
+    pub fn remove_guilds(&self, remove: impl Fn(GuildId) -> bool) -> usize {
+        let guilds = self.guilds.pin();
+        let mut removed = 0;
+        for id in guilds.keys() {
+            if remove(*id)
+                && let Some(cache) = guilds.remove(id)
+            {
+                self.release_members(cache);
+                self.forget_guild_messages(*id);
+                removed += 1;
+            }
+        }
+        removed
+    }
+
+    /// Puts the decoded guilds into the cache.
+    fn load(&self, decoded: Decoded) -> RestoreReport {
         let mut report = RestoreReport::default();
         if decoded.current_user != 0 {
             self.current_user
                 .store(decoded.current_user, std::sync::atomic::Ordering::Release);
         }
-        self.shard_total.store(
-            u64::from(total.max(1)),
-            std::sync::atomic::Ordering::Release,
-        );
         let users: hashbrown::HashMap<UserId, User> = decoded
             .users
             .into_iter()
@@ -219,7 +346,7 @@ impl Cache {
                 self.release_members(previous);
             }
         }
-        Ok(report)
+        report
     }
 }
 
@@ -265,7 +392,7 @@ impl CacheSnapshot {
         for user in users.values() {
             body.json(&**user);
         }
-        format::seal(&body.0, self.shard, self.total)
+        format::seal(&body.0, self.scope, self.shard, self.total)
     }
 }
 

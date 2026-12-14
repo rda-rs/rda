@@ -580,6 +580,59 @@ impl Cache {
         }
     }
 
+    /// Applies the guild list of a new session of shard `shard` of `total`
+    /// (the guilds its `READY` named) to the cached guilds `include`
+    /// selects, and records `user` as the bot's user: what `READY` does,
+    /// limited to a part of the shard's guilds.
+    ///
+    /// Selected guilds of the shard that the list does not name are
+    /// removed; listed guilds the cache has become
+    /// [`Stale`](GuildCacheState::Stale) until their `GUILD_CREATE`, and
+    /// listed guilds it lacks are added as
+    /// [`Loading`](GuildCacheState::Loading). Pass only the listed guilds
+    /// that `include` selects; others are ignored.
+    ///
+    /// For a worker of an event broker, which receives the guilds of some
+    /// partitions only: applying the whole `READY` there would add every
+    /// guild of the shard and remove none of another worker's.
+    pub fn sync_shard_guilds(
+        &self,
+        user: UserId,
+        shard: u32,
+        total: u32,
+        guilds: &[GuildId],
+        include: impl Fn(GuildId) -> bool,
+    ) {
+        self.current_user.store(user.get(), Ordering::Release);
+        let total = i64::from(total.max(1));
+        self.shard_total
+            .store(total.unsigned_abs(), Ordering::Release);
+        let listed: HashSet<GuildId> = guilds.iter().copied().filter(|id| include(*id)).collect();
+        let cached = self.guilds.pin();
+        for (id, cache) in cached.iter() {
+            if listed.contains(id) {
+                cache.set_state(GuildCacheState::Stale);
+            } else if shard_of(*id, total) == i64::from(shard)
+                && include(*id)
+                && let Some(cache) = cached.remove(id)
+            {
+                self.release_members(cache);
+                self.forget_guild_messages(*id);
+            }
+        }
+        for id in listed {
+            if !cached.contains_key(&id) {
+                cached.insert(
+                    id,
+                    Arc::new(GuildCache::new(
+                        GuildStructure::empty(id),
+                        GuildCacheState::Loading,
+                    )),
+                );
+            }
+        }
+    }
+
     /// A new session: the guilds `READY` lists are loading (or stale, if the
     /// cache has them from an earlier session), and guilds of the same shard
     /// that it does not list are gone.

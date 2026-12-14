@@ -13,8 +13,13 @@ pub(super) const FORMAT_VERSION: u16 = 1;
 const CODEC_NONE: u8 = 0;
 /// The body is one LZ4 block.
 const CODEC_LZ4: u8 = 1;
-/// The header: magic, format, codec, reserved, shard, total, body length,
-/// checksum.
+/// The snapshot holds the guilds of one shard.
+pub(super) const SCOPE_SHARD: u8 = 0;
+/// The snapshot holds the guilds of one broker partition.
+pub(super) const SCOPE_PARTITION: u8 = 1;
+/// The header: magic, format, codec, scope, shard (or partition), total
+/// (or partition count), body length, checksum. Snapshots written before
+/// partition snapshots existed have 0 (a shard) in the scope byte.
 const HEADER_LEN: usize = 8 + 2 + 1 + 1 + 4 + 4 + 8 + 8;
 /// Bodies smaller than this are stored uncompressed.
 const COMPRESS_FROM: usize = 512;
@@ -27,8 +32,10 @@ pub(super) fn checksum(bytes: &[u8]) -> u64 {
     })
 }
 
-/// Wraps `body` in the header, compressing it when that pays.
-pub(super) fn seal(body: &[u8], shard: u32, total: u32) -> Vec<u8> {
+/// Wraps `body` in the header, compressing it when that pays. `scope` says
+/// whether `shard` and `total` are a shard and the shard count or a
+/// partition and the partition count.
+pub(super) fn seal(body: &[u8], scope: u8, shard: u32, total: u32) -> Vec<u8> {
     let (codec, stored) = if body.len() >= COMPRESS_FROM {
         (CODEC_LZ4, lz4_flex::block::compress(body))
     } else {
@@ -38,7 +45,7 @@ pub(super) fn seal(body: &[u8], shard: u32, total: u32) -> Vec<u8> {
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
     out.push(codec);
-    out.push(0);
+    out.push(scope);
     out.extend_from_slice(&shard.to_le_bytes());
     out.extend_from_slice(&total.to_le_bytes());
     out.extend_from_slice(&(body.len() as u64).to_le_bytes());
@@ -47,8 +54,14 @@ pub(super) fn seal(body: &[u8], shard: u32, total: u32) -> Vec<u8> {
     out
 }
 
-/// Checks the header of `bytes` and returns the decompressed body.
-pub(super) fn open(bytes: &[u8], shard: u32, total: u32) -> Result<Vec<u8>, SnapshotError> {
+/// Checks the header of `bytes`, which must be a snapshot of `scope` for
+/// `shard` of `total`, and returns the decompressed body.
+pub(super) fn open(
+    bytes: &[u8],
+    scope: u8,
+    shard: u32,
+    total: u32,
+) -> Result<Vec<u8>, SnapshotError> {
     let mut header = Reader::new(bytes);
     if header.take(8)? != MAGIC {
         return Err(SnapshotError::UnknownFormat(
@@ -62,12 +75,37 @@ pub(super) fn open(bytes: &[u8], shard: u32, total: u32) -> Result<Vec<u8>, Snap
         )));
     }
     let codec = header.u8()?;
-    header.u8()?;
+    let found_scope = header.u8()?;
     let (found_shard, found_total) = (header.u32()?, header.u32()?);
+    match (found_scope, scope) {
+        (SCOPE_SHARD, SCOPE_SHARD) | (SCOPE_PARTITION, SCOPE_PARTITION) => {}
+        (SCOPE_SHARD, _) => {
+            return Err(SnapshotError::UnknownFormat(
+                "a snapshot of a shard, where one of a partition was expected".into(),
+            ));
+        }
+        (SCOPE_PARTITION, _) => {
+            return Err(SnapshotError::UnknownFormat(
+                "a snapshot of a partition, where one of a shard was expected".into(),
+            ));
+        }
+        (other, _) => {
+            return Err(SnapshotError::UnknownFormat(format!(
+                "snapshot scope {other}"
+            )));
+        }
+    }
     if (found_shard, found_total) != (shard, total) {
-        return Err(SnapshotError::WrongShard {
-            shard: found_shard,
-            total: found_total,
+        return Err(if scope == SCOPE_PARTITION {
+            SnapshotError::WrongPartition {
+                partition: found_shard,
+                partitions: found_total,
+            }
+        } else {
+            SnapshotError::WrongShard {
+                shard: found_shard,
+                total: found_total,
+            }
         });
     }
     let len = usize::try_from(header.u64()?)

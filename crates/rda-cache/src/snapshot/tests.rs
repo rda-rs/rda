@@ -176,6 +176,72 @@ fn damaged_or_foreign_snapshots_are_refused_whole() {
     assert_eq!(restored.guild_count(), 0, "nothing loaded");
 }
 
+#[test]
+fn partition_snapshots_hold_the_selected_guilds_and_their_positions() {
+    let cache = filled();
+    let other = (1u64 << 22) | 7;
+    cache.apply_at(&guild_create(other), EventPosition::new(1, 7));
+    let snapshot = cache.snapshot_partition(3, 8, |guild| guild.get() == GUILD);
+    assert_eq!(snapshot.guild_count(), 1);
+    let bytes = snapshot.encode();
+
+    let restored = Cache::with_policy(policy());
+    // A shard snapshot is not a partition snapshot, and the other way round.
+    assert!(matches!(
+        restored.restore(&bytes, 3, 8),
+        Err(SnapshotError::UnknownFormat(_))
+    ));
+    assert!(matches!(
+        restored.restore_partition(&cache.snapshot(0, 1).encode(), 0, 1),
+        Err(SnapshotError::UnknownFormat(_))
+    ));
+    assert_eq!(
+        restored.restore_partition(&bytes, 4, 8),
+        Err(SnapshotError::WrongPartition {
+            partition: 3,
+            partitions: 8
+        })
+    );
+    let report = restored.restore_partition(&bytes, 3, 8).unwrap();
+    assert_eq!(report.guilds, 1);
+    let guild = restored.guild(GuildId::new(GUILD).unwrap()).unwrap();
+    assert_eq!(guild.applied(), Some(EventPosition::new(1, 5)));
+    assert_eq!(guild.structure().roles().count(), 1);
+    assert!(restored.guild(GuildId::new(other).unwrap()).is_none());
+    assert_eq!(restored.current_user_id(), cache.current_user_id());
+
+    assert_eq!(restored.remove_guilds(|guild| guild.get() == GUILD), 1);
+    assert_eq!(restored.guild_count(), 0);
+    assert_eq!(restored.user_count(), 0, "the members' users went with it");
+}
+
+#[test]
+fn a_shard_guild_list_prunes_and_adds_only_the_selected_guilds() {
+    let cache = Cache::with_policy(policy());
+    // Shard 0 of 1: every guild belongs to it.
+    let (kept, gone, foreign, new) = (GUILD, GUILD + 1, GUILD + 2, GUILD + 3);
+    for id in [kept, gone, foreign] {
+        cache.apply_at(&guild_create(id), EventPosition::new(1, 1));
+    }
+    let selected = |guild: GuildId| guild.get() != foreign;
+    let listed = [kept, new, foreign].map(|id| GuildId::new(id).unwrap());
+    cache.sync_shard_guilds(UserId::new(MEMBER).unwrap(), 0, 1, &listed, selected);
+    let state = |id: u64| {
+        cache
+            .guild(GuildId::new(id).unwrap())
+            .map(|guild| guild.state())
+    };
+    assert_eq!(state(kept), Some(GuildCacheState::Stale));
+    assert_eq!(state(gone), None, "selected and not listed: removed");
+    assert_eq!(state(new), Some(GuildCacheState::Loading));
+    assert_eq!(
+        state(foreign),
+        Some(GuildCacheState::Ready),
+        "not selected: untouched"
+    );
+    assert_eq!(cache.current_user_id(), UserId::new(MEMBER));
+}
+
 /// Prints the size and timing of a snapshot of 2,000 guilds with 50 members
 /// each. Run with `--ignored --nocapture`, ideally with `--release`.
 #[test]
