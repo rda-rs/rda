@@ -4,6 +4,7 @@
 
 use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote};
+use syn::parse::Parse;
 use syn::spanned::Spanned;
 use syn::{Expr, FnArg, GenericArgument, ItemFn, LitInt, LitStr, Path, PathArguments, Type};
 
@@ -17,10 +18,15 @@ struct Args {
     backoff: Option<Expr>,
     misfire: Option<Expr>,
     priority: Option<syn::Ident>,
+    version: Option<LitInt>,
+    /// The payload types of the versions before `version`, oldest first.
+    migrate_from: Vec<Type>,
+    unique_args: bool,
     krate: Path,
 }
 
-const KEYS: &str = "name, max_attempts, timeout, backoff, misfire, priority or crate";
+const KEYS: &str = "name, max_attempts, timeout, backoff, misfire, priority, version, \
+                    migrate_from, unique or crate";
 
 const PRIORITIES: [&str; 4] = ["High", "Normal", "Low", "Bulk"];
 
@@ -33,6 +39,9 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         backoff: None,
         misfire: None,
         priority: None,
+        version: None,
+        migrate_from: Vec::new(),
+        unique_args: false,
         krate: syn::parse_quote!(::rda),
     };
     let parser = syn::meta::parser(|meta| {
@@ -52,6 +61,30 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                     ));
                 }
                 args.priority = Some(priority);
+            }
+            Some("version") => args.version = Some(meta.value()?.parse()?),
+            Some("migrate_from") => {
+                let input = meta.value()?;
+                args.migrate_from = if input.peek(syn::token::Bracket) {
+                    let content;
+                    syn::bracketed!(content in input);
+                    content
+                        .parse_terminated(Type::parse, syn::Token![,])?
+                        .into_iter()
+                        .collect()
+                } else {
+                    vec![input.parse()?]
+                };
+            }
+            Some("unique") => {
+                let value: syn::Ident = meta.value()?.parse()?;
+                if value != "args" {
+                    return Err(syn::Error::new(
+                        value.span(),
+                        "`unique` takes `args`: jobs with equal payloads are not enqueued twice",
+                    ));
+                }
+                args.unique_args = true;
             }
             Some("crate") => args.krate = meta.value()?.parse()?,
             _ => return Err(meta.error(format!("unknown `#[job]` key; expected {KEYS}"))),
@@ -136,6 +169,10 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
     if let Some(priority) = &args.priority {
         options = quote!(#options.priority(#private::JobPriority::#priority));
     }
+    if args.unique_args {
+        options = quote!(#options.unique_args(true));
+    }
+    let versions = versions(args, &payload, &private, errors);
 
     let vis = function.vis.clone();
     let docs: Vec<_> = function
@@ -161,6 +198,8 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
             type Payload = #payload;
             const NAME: &'static str = #name;
 
+            #versions
+
             fn options(&self) -> #private::JobOptions {
                 #[allow(unused_imports)]
                 use #private::{hours, millis, mins, secs};
@@ -179,6 +218,77 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
                 })
             }
         }
+    }
+}
+
+/// `VERSION` and `migrate` of the `JobHandler` impl: each type of
+/// `migrate_from` is the payload of one version before `version`, oldest
+/// first, and converts with `From`/`Into` to the next one, the last to the
+/// payload.
+fn versions(
+    args: &Args,
+    payload: &Type,
+    private: &TokenStream,
+    errors: &mut Errors,
+) -> TokenStream {
+    let Some(version) = &args.version else {
+        if let Some(first) = args.migrate_from.first() {
+            errors.at(first.span(), "`migrate_from` needs the current `version`");
+        }
+        return TokenStream::new();
+    };
+    let current = match version.base10_parse::<u32>() {
+        Ok(current) if current >= 1 => current,
+        _ => {
+            errors.at(version.span(), "a payload version is a whole number from 1");
+            return TokenStream::new();
+        }
+    };
+    let older = &args.migrate_from;
+    let Some(oldest) = u32::try_from(older.len())
+        .ok()
+        .filter(|&count| count < current)
+        .map(|count| current - count)
+    else {
+        errors.at(
+            version.span(),
+            format!(
+                "`migrate_from` lists more versions than the {} before {current}",
+                current - 1
+            ),
+        );
+        return TokenStream::new();
+    };
+    let arms = older.iter().enumerate().map(|(index, ty)| {
+        let saved = oldest + u32::try_from(index).unwrap_or(0);
+        let steps = older[index + 1..].iter();
+        quote! {
+            #saved => {
+                let value: #ty = #private::json_from_slice(&mut payload)?;
+                #(let value: #steps = ::core::convert::Into::into(value);)*
+                ::core::result::Result::Ok(::core::convert::Into::<#payload>::into(value))
+            }
+        }
+    });
+    let migrate = (!older.is_empty()).then(|| {
+        quote! {
+            fn migrate(
+                &self,
+                version: u32,
+                mut payload: ::std::vec::Vec<u8>,
+            ) -> #private::Result<Self::Payload> {
+                match version {
+                    #(#arms)*
+                    _ => ::core::result::Result::Err(
+                        #private::unsupported_version(<Self as #private::JobHandler>::NAME, version),
+                    ),
+                }
+            }
+        }
+    });
+    quote! {
+        const VERSION: u32 = #current;
+        #migrate
     }
 }
 
@@ -246,5 +356,37 @@ mod tests {
         let output = expand(quote!(priority = Low, misfire = skip()), item).to_string();
         assert!(output.contains("JobPriority :: Low"), "{output}");
         assert!(output.contains("Misfire :: skip ()"), "{output}");
+    }
+
+    #[test]
+    fn payload_versions_and_unique_args_are_checked() {
+        let item = quote!(
+            async fn versioned(ctx: JobCtx, Job(x): Job<Current>) -> Result {
+                Ok(())
+            }
+        );
+        let expand_with = |attr| expand(attr, item.clone()).to_string();
+        let output = expand_with(quote!(version = 3, migrate_from = [V1, V2], unique = args));
+        assert!(output.contains("const VERSION : u32 = 3u32"), "{output}");
+        assert!(output.contains("1u32 =>"), "{output}");
+        assert!(output.contains("let value : V2 ="), "{output}");
+        assert!(output.contains("unique_args (true)"), "{output}");
+        let output = expand_with(quote!(version = 2, migrate_from = OnlyOne));
+        assert!(
+            output.contains("1u32 =>") && !output.contains("2u32 =>"),
+            "{output}"
+        );
+        for (attr, message) in [
+            (quote!(version = 0), "from 1"),
+            (quote!(migrate_from = V1), "needs the current `version`"),
+            (
+                quote!(version = 2, migrate_from = [V0, V1]),
+                "more versions",
+            ),
+            (quote!(unique = all), "takes `args`"),
+        ] {
+            let output = expand_with(attr);
+            assert!(output.contains(message), "{output}");
+        }
     }
 }

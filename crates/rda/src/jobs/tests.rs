@@ -339,7 +339,7 @@ async fn jobs_that_cannot_be_read_move_to_the_dead_set() {
         .enqueue(QUEUE, NewJob::new(b"garbage".to_vec()))
         .await
         .unwrap();
-    let bad = envelope::encode("probe", b"{not json");
+    let bad = envelope::encode("probe", 1, b"{not json");
     queues.enqueue(QUEUE, NewJob::new(bad)).await.unwrap();
     let (_stop, _worker) = spawn(s.jobs.worker());
     s.clock.sleep(secs(1)).await;
@@ -594,12 +594,36 @@ async fn unregistered_jobs_cannot_be_enqueued() {
 
 #[test]
 fn envelopes_round_trip() {
-    let mut bytes = envelope::encode("remind", br#"{"a":1}"#);
+    let mut bytes = envelope::encode("remind", 1, br#"{"a":1}"#);
     assert_eq!(bytes, br#"{"k":"remind","v":1,"a":{"a":1}}"#);
-    let (name, payload) = envelope::decode(&mut bytes).unwrap();
-    assert_eq!((name.as_str(), &*payload), ("remind", &br#"{"a":1}"#[..]));
-    assert!(envelope::decode(&mut br#"{"k":"x","v":2,"a":1}"#.to_vec()).is_none());
+    let (name, version, payload) = envelope::decode(&mut bytes).unwrap();
+    assert_eq!(
+        (name.as_str(), version, &*payload),
+        ("remind", 1, &br#"{"a":1}"#[..])
+    );
+    let mut newer = br#"{"k":"x","v":12,"a":1}"#.to_vec();
+    assert_eq!(envelope::decode(&mut newer).map(|(_, v, _)| v), Some(12));
+    assert!(envelope::decode(&mut br#"{"k":"x","v":0,"a":1}"#.to_vec()).is_none());
     assert!(envelope::decode(&mut b"garbage".to_vec()).is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn jobs_of_an_unknown_type_move_to_the_dead_set_after_a_day() {
+    let s = setup(Act::Succeed, fast());
+    let unknown = envelope::encode("retired", 1, b"1");
+    let queues = s.jobs.store().queues();
+    queues.enqueue(QUEUE, NewJob::new(unknown)).await.unwrap();
+    let (_stop, _worker) = spawn(s.jobs.worker());
+    s.clock.sleep(secs(23 * 3600)).await;
+    let queued = s.queued().await;
+    assert_eq!(queued.len(), 1, "put back while another worker may know it");
+    assert_eq!(queued[0].attempt, 0);
+    assert!(s.jobs.dead(10).await.unwrap().is_empty());
+    s.clock.sleep(secs(3600 + 120)).await;
+    let dead = s.jobs.dead(10).await.unwrap();
+    assert_eq!(dead.len(), 1);
+    assert_eq!(dead[0].reason, DeadReason::UnknownKind);
+    assert_eq!(dead[0].name.as_deref(), Some("retired"));
 }
 
 #[test]

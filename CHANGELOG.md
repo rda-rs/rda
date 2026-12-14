@@ -1746,6 +1746,15 @@ All crates in the workspace share one version and one changelog.
   with `JobOptions::priority` or `#[job(priority = ..)]` and per job with
   `Schedule::priority`; `JobCtx::priority` reads it. `LocalStore` files
   now use format version 3.
+- `rda::jobs`: payload versions. `JobHandler::VERSION` is saved with each
+  job and `JobHandler::migrate` reads older ones;
+  `#[job(version = n, migrate_from = [V1, V2])]` writes both from a chain
+  of `From` conversions. A worker leaves jobs of a newer version on the
+  queue without using an attempt, and moves jobs of a type no worker has
+  registered for a day to the dead jobs (`DeadReason::UnknownKind`).
+  `DeadJob::version` gives the saved version.
+- `rda::jobs`: `#[job(unique = args)]` and `JobOptions::unique_args`
+  deduplicate jobs by their payload.
 
 ### Changed
 

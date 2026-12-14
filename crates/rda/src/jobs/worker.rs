@@ -37,6 +37,14 @@ const DEAD_RETENTION: Duration = Duration::from_secs(30 * 24 * 3600);
 /// again (another process, or a later build, may know it).
 const UNKNOWN_DELAY: Duration = Duration::from_secs(60);
 
+/// How long this worker keeps putting back a job of an unregistered type
+/// before it moves it to the dead jobs.
+const UNKNOWN_LIMIT: Duration = Duration::from_secs(24 * 3600);
+
+/// The most unregistered jobs whose first sighting the worker remembers;
+/// past it, it forgets them all and starts counting again.
+const UNKNOWN_TRACKED: usize = 4096;
+
 /// Runs the jobs of a [`Jobs`]: claims due jobs from the store, up to a
 /// concurrency limit, runs each in its own task, and records the result.
 ///
@@ -203,6 +211,7 @@ impl Worker {
             running: HashMap::new(),
             runs: 0,
             stopping: false,
+            unknown: HashMap::new(),
         };
         let beat = self.visibility / 3;
         let mut next_beat = clock.mono() + beat;
@@ -287,6 +296,8 @@ struct Pool<'a> {
     /// How many runs were started, for [`Running::run`].
     runs: u64,
     stopping: bool,
+    /// When this worker first claimed each job of an unregistered type.
+    unknown: HashMap<JobId, Mono>,
 }
 
 impl Pool<'_> {
@@ -329,7 +340,7 @@ impl Pool<'_> {
         }
         let jobs = &self.worker.jobs;
         let mut payload = claim.payload.clone();
-        let Some((name, body)) = envelope::decode(&mut payload) else {
+        let Some((name, version, body)) = envelope::decode(&mut payload) else {
             tracing::error!(job = %claim.id, "a job is not in a known format; it moves to the dead jobs");
             let error = "the saved job is not in a known format".to_owned();
             self.write(&claim, Write::Bury(DeadReason::Undecodable, error))
@@ -337,12 +348,18 @@ impl Pool<'_> {
             return;
         };
         let Some((&name, handler)) = jobs.registry.get_key_value(name.as_str()) else {
-            tracing::warn!(job = %claim.id, name, "a job of an unregistered type is due; register it with `Jobs::register`");
+            return self.unknown(claim, &name).await;
+        };
+        self.unknown.remove(&claim.id);
+        if version > handler.version() {
+            // Saved by a newer build during a rolling deploy: leave it to
+            // the processes that can read it.
+            tracing::warn!(job = %claim.id, name, version, supported = handler.version(), "a job was saved by a newer version of its payload; it waits for a worker that reads it");
             let at = self.clock.wall().saturating_add(UNKNOWN_DELAY);
             self.write(&claim, Write::Release(Retry::at(at).refund()))
                 .await;
             return;
-        };
+        }
         let options = handler.options();
         if claim.attempt > options.max_attempts {
             // Every attempt was counted when it started, so the earlier
@@ -387,7 +404,7 @@ impl Pool<'_> {
             self.worker.http.clone(),
             self.worker.states.clone(),
         );
-        let run = match handler.start(ctx, body) {
+        let run = match handler.start(ctx, version, body) {
             Ok(run) => run,
             Err(error) => {
                 tracing::error!(job = %claim.id, name, %error, "a job's payload does not parse; it moves to the dead jobs");
@@ -426,6 +443,29 @@ impl Pool<'_> {
                 abort,
             },
         );
+    }
+
+    /// Puts back a job of an unregistered type: another process, or a
+    /// later build, may know it. After a day of seeing it here it moves to
+    /// the dead jobs.
+    async fn unknown(&mut self, claim: ClaimedJob, name: &str) {
+        if self.unknown.len() >= UNKNOWN_TRACKED && !self.unknown.contains_key(&claim.id) {
+            self.unknown.clear();
+        }
+        let now = self.clock.mono();
+        let since = *self.unknown.entry(claim.id).or_insert(now);
+        if now.saturating_duration_since(since) >= UNKNOWN_LIMIT {
+            self.unknown.remove(&claim.id);
+            tracing::error!(job = %claim.id, name, "a job of an unregistered type was not picked up by any worker for a day; it moves to the dead jobs");
+            let error = format!("no job named `{name}` is registered");
+            return self
+                .write(&claim, Write::Bury(DeadReason::UnknownKind, error))
+                .await;
+        }
+        tracing::warn!(job = %claim.id, name, "a job of an unregistered type is due; register it with `Jobs::register`");
+        let at = self.clock.wall().saturating_add(UNKNOWN_DELAY);
+        self.write(&claim, Write::Release(Retry::at(at).refund()))
+            .await;
     }
 
     /// Records the end of a run.

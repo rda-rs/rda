@@ -64,6 +64,50 @@
 //! while), it keeps the running attempt under the new claim instead of
 //! starting a second one.
 //!
+//! # Payload versions
+//!
+//! A job is saved with its payload's version ([`JobHandler::VERSION`], 1
+//! by default), so a newer build can still read jobs an older one saved.
+//! Compatible changes (a new field with `#[serde(default)]`) need no new
+//! version. For a change that is not compatible, raise the version and
+//! name the payload types of the older versions; each converts into the
+//! next with `From`:
+//!
+//! ```
+//! use rda::jobs::{Job, JobCtx};
+//! use rda::prelude::*;
+//!
+//! /// Version 1 saved only the channel.
+//! #[derive(serde::Serialize, serde::Deserialize)]
+//! struct ReminderV1(ChannelId);
+//!
+//! #[derive(serde::Serialize, serde::Deserialize)]
+//! struct Reminder {
+//!     channel: ChannelId,
+//!     text: String,
+//! }
+//!
+//! impl From<ReminderV1> for Reminder {
+//!     fn from(old: ReminderV1) -> Self {
+//!         Self { channel: old.0, text: "Reminder!".into() }
+//!     }
+//! }
+//!
+//! /// Sends a reminder.
+//! #[rda::job(version = 2, migrate_from = ReminderV1)]
+//! async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
+//!     reminder.channel.send(ctx.http()?, reminder.text).await?;
+//!     Ok(())
+//! }
+//! # let _ = remind;
+//! ```
+//!
+//! A job saved with a newer version than the worker knows (by a newer
+//! build, during a rolling deploy) is left on the queue, without using an
+//! attempt, for a worker that knows it. A job whose type no worker has
+//! registered is put back the same way, and moves to the dead jobs after a
+//! day.
+//!
 //! # Priorities
 //!
 //! When more jobs are due than the worker can run, it takes them by
@@ -169,8 +213,17 @@ pub const MAX_PAYLOAD: usize = 64 * 1024;
 pub trait JobHandler: Send + Sync + 'static {
     /// The data a job carries, saved as JSON. Keep its form backward
     /// compatible (new fields with `#[serde(default)]`): jobs enqueued by
-    /// an older build run with the newer type.
+    /// an older build run with the newer type. For a change that cannot be
+    /// compatible, raise [`VERSION`](Self::VERSION) and read the older
+    /// forms in [`migrate`](Self::migrate).
     type Payload: Serialize + DeserializeOwned + Send + 'static;
+
+    /// The version of the payload's saved form, from 1 (the default). It
+    /// is saved with every job. A worker reads jobs of this version as
+    /// [`Payload`](Self::Payload), older ones with
+    /// [`migrate`](Self::migrate), and leaves newer ones (saved by a newer
+    /// build during a rolling deploy) to workers that know them.
+    const VERSION: u32 = 1;
 
     /// The name the job is saved under, unique among the bot's jobs:
     /// ASCII letters, digits, `_`, `-`, `.` and `:`, at most 64
@@ -187,6 +240,31 @@ pub trait JobHandler: Send + Sync + 'static {
     /// again later, unless the error is a [`GiveUp`] or the attempts are
     /// used up.
     fn run(&self, ctx: JobCtx, payload: Self::Payload) -> BoxFuture<'static, Result>;
+
+    /// Reads `payload`, the JSON of a job saved with an older payload
+    /// `version` (below [`VERSION`](Self::VERSION)), as the current
+    /// [`Payload`](Self::Payload). The [`job`](crate::job) attribute writes
+    /// it from `migrate_from`.
+    ///
+    /// # Errors
+    ///
+    /// An error when the version is not supported or the payload does not
+    /// parse; the job then moves to the dead jobs. The default refuses
+    /// every older version.
+    fn migrate(&self, version: u32, payload: Vec<u8>) -> Result<Self::Payload> {
+        let _ = payload;
+        Err(unsupported_version(Self::NAME, version))
+    }
+}
+
+/// The error of [`JobHandler::migrate`] for a payload `version` that job
+/// `name` cannot read.
+#[doc(hidden)]
+pub fn unsupported_version(name: &str, version: u32) -> Error {
+    Error::internal(format!(
+        "job `{name}` cannot read a payload saved as version {version}; \
+         read it in `JobHandler::migrate` (`migrate_from` in `#[job]`)"
+    ))
 }
 
 /// The payload of a job, as the second parameter of a [`job`](crate::job)
@@ -241,6 +319,9 @@ pub enum DeadReason {
     /// The saved job could not be read: it is not in a known format, or
     /// its payload does not parse as the job's payload type.
     Undecodable,
+    /// No worker had the job's type registered for a day (see
+    /// [`Jobs::register`]).
+    UnknownKind,
     /// A reason this version of RDA does not know, as saved by another
     /// one.
     Other(Box<str>),
@@ -253,6 +334,7 @@ impl DeadReason {
             Self::AttemptsExhausted => "attempts_exhausted",
             Self::GaveUp => "gave_up",
             Self::Undecodable => "undecodable",
+            Self::UnknownKind => "unknown_kind",
             Self::Other(reason) => reason,
         }
     }
@@ -263,6 +345,7 @@ impl DeadReason {
             "attempts_exhausted" => Self::AttemptsExhausted,
             "gave_up" => Self::GaveUp,
             "undecodable" => Self::Undecodable,
+            "unknown_kind" => Self::UnknownKind,
             other => Self::Other(other.into()),
         }
     }
@@ -274,6 +357,7 @@ impl fmt::Display for DeadReason {
             Self::AttemptsExhausted => "its attempts are used up",
             Self::GaveUp => "it gave up",
             Self::Undecodable => "its saved form cannot be read",
+            Self::UnknownKind => "no worker knows its type",
             Self::Other(reason) => reason,
         })
     }
@@ -289,6 +373,10 @@ pub struct DeadJob {
     /// The job's [name](JobHandler::NAME), or `None` when the saved job is
     /// not in a known format.
     pub name: Option<String>,
+    /// The version of the payload's saved form
+    /// ([`JobHandler::VERSION`]), or 0 when [`name`](Self::name) is
+    /// `None`.
+    pub version: u32,
     /// The payload as JSON, or the saved bytes as they are when
     /// [`name`](Self::name) is `None`. Read it with
     /// [`payload_as`](Self::payload_as).
@@ -307,13 +395,14 @@ pub struct DeadJob {
 impl DeadJob {
     fn from_store(dead: rda_store::queue::DeadJob) -> Self {
         let mut saved = dead.payload;
-        let (name, payload) = match envelope::decode(&mut saved) {
-            Some((name, payload)) => (Some(name), payload.to_vec()),
-            None => (None, saved),
+        let (name, version, payload) = match envelope::decode(&mut saved) {
+            Some((name, version, payload)) => (Some(name), version, payload.to_vec()),
+            None => (None, 0, saved),
         };
         Self {
             id: dead.id,
             name,
+            version,
             payload,
             attempt: dead.attempt,
             reason: DeadReason::parse(&dead.reason),
@@ -514,6 +603,16 @@ pub struct JobOptions {
     /// The priority of the job type's jobs; one job can be given another
     /// with [`Schedule::priority`]. Default [`JobPriority::Normal`].
     pub priority: JobPriority,
+    /// Whether every job is enqueued as if with
+    /// [`Schedule::unique`]`(payload)`: a job is not enqueued while one of
+    /// the same type with an equal payload (the same JSON) is waiting or
+    /// running. An explicit [`Schedule::unique`] key takes precedence.
+    /// Default `false`.
+    ///
+    /// The payload's JSON is the key, so keep the payload small, and use
+    /// types whose JSON does not depend on chance: a `HashMap` lists its
+    /// entries in random order, a `BTreeMap` does not.
+    pub unique_args: bool,
 }
 
 impl JobOptions {
@@ -525,6 +624,7 @@ impl JobOptions {
             timeout: Duration::from_secs(300),
             misfire: Misfire::fire_now(),
             priority: JobPriority::Normal,
+            unique_args: false,
         }
     }
 
@@ -562,6 +662,13 @@ impl JobOptions {
         self.priority = priority;
         self
     }
+
+    /// Sets [`unique_args`](Self::unique_args).
+    #[must_use]
+    pub const fn unique_args(mut self, unique: bool) -> Self {
+        self.unique_args = unique;
+        self
+    }
 }
 
 impl Default for JobOptions {
@@ -573,8 +680,17 @@ impl Default for JobOptions {
 /// A registered job with its payload type erased.
 trait Erased: Send + Sync {
     fn options(&self) -> JobOptions;
-    /// Decodes `payload` and starts a run; `Err` when it does not decode.
-    fn start(&self, ctx: JobCtx, payload: &mut [u8]) -> Result<BoxFuture<'static, Result>>;
+    fn version(&self) -> u32;
+    /// Decodes `payload`, saved as `version` (at most [`version`]), and
+    /// starts a run; `Err` when it does not decode.
+    ///
+    /// [`version`]: Erased::version
+    fn start(
+        &self,
+        ctx: JobCtx,
+        version: u32,
+        payload: &mut [u8],
+    ) -> Result<BoxFuture<'static, Result>>;
 }
 
 impl<J: JobHandler> Erased for J {
@@ -582,8 +698,21 @@ impl<J: JobHandler> Erased for J {
         JobHandler::options(self)
     }
 
-    fn start(&self, ctx: JobCtx, payload: &mut [u8]) -> Result<BoxFuture<'static, Result>> {
-        let payload = rda_model::json::from_slice::<J::Payload>(payload)?;
+    fn version(&self) -> u32 {
+        J::VERSION
+    }
+
+    fn start(
+        &self,
+        ctx: JobCtx,
+        version: u32,
+        payload: &mut [u8],
+    ) -> Result<BoxFuture<'static, Result>> {
+        let payload = if version == J::VERSION {
+            rda_model::json::from_slice::<J::Payload>(payload)?
+        } else {
+            self.migrate(version, payload.to_vec())?
+        };
         Ok(self.run(ctx, payload))
     }
 }
@@ -621,12 +750,18 @@ impl Jobs {
     /// # Panics
     ///
     /// When `J::NAME` is not a valid job name (see
-    /// [`JobHandler::NAME`]) or another job has the same name.
+    /// [`JobHandler::NAME`]), another job has the same name, or
+    /// `J::VERSION` is 0.
     #[must_use]
     pub fn register<J: JobHandler>(mut self, job: J) -> Self {
         assert!(
             valid_name(J::NAME),
             "job name `{}` is invalid: use 1 to 64 ASCII letters, digits, `_`, `-`, `.` or `:`",
+            J::NAME
+        );
+        assert!(
+            J::VERSION >= 1,
+            "job `{}` has payload version 0; versions start at 1",
             J::NAME
         );
         let registry = Arc::make_mut(&mut self.registry);
@@ -801,7 +936,9 @@ impl<J: JobHandler> Schedule<'_, J> {
     /// Enqueues the job only if no job of the same type with `key` is
     /// waiting or running; otherwise the existing job's ID is returned
     /// and this payload is dropped. The key is freed when that job
-    /// completes, is dropped or is cancelled.
+    /// completes, moves to the dead jobs or is cancelled. A job type with
+    /// [`JobOptions::unique_args`] (`#[job(unique = args)]`) uses the
+    /// payload's JSON as the key when none is given.
     pub fn unique(mut self, key: impl Into<String>) -> Self {
         self.unique = Some(key.into());
         self
@@ -833,14 +970,20 @@ impl<J: JobHandler> Schedule<'_, J> {
             )));
         }
         let priority = self.priority.unwrap_or(options.priority);
-        let mut job = NewJob::new(envelope::encode(J::NAME, &payload)).priority(priority);
+        let unique = self.unique.or_else(|| {
+            options
+                .unique_args
+                .then(|| String::from_utf8_lossy(&payload).into_owned())
+        });
+        let mut job =
+            NewJob::new(envelope::encode(J::NAME, J::VERSION, &payload)).priority(priority);
         let now = || jobs.shared.store.clock().wall();
         match self.at {
             When::Now => {}
             When::After(delay) => job = job.run_at(now().saturating_add(delay)),
             When::At(at) => job = job.run_at(at),
         }
-        if let Some(key) = self.unique {
+        if let Some(key) = unique {
             job = job.unique(format!("{}:{key}", J::NAME));
         }
         let enqueued = jobs.shared.store.queues().enqueue(QUEUE, job).await?;
@@ -871,14 +1014,13 @@ fn random(seed: impl std::hash::Hash) -> u64 {
     RandomState::new().hash_one(seed)
 }
 
-/// The saved form of a job: `{"k":"<name>","v":1,"a":<payload>}`, JSON
-/// that management tools can read. Names are checked by
-/// [`valid_name`], so they need no escaping.
+/// The saved form of a job: `{"k":"<name>","v":<version>,"a":<payload>}`,
+/// JSON that management tools can read, where `v` is the payload's
+/// [`JobHandler::VERSION`]. Names are checked by [`valid_name`], so they
+/// need no escaping.
 mod envelope {
-    const VERSION: u32 = 1;
-
-    pub(super) fn encode(name: &str, payload: &[u8]) -> Vec<u8> {
-        let head = format!(r#"{{"k":"{name}","v":{VERSION},"a":"#);
+    pub(super) fn encode(name: &str, version: u32, payload: &[u8]) -> Vec<u8> {
+        let head = format!(r#"{{"k":"{name}","v":{version},"a":"#);
         let mut bytes = Vec::with_capacity(head.len() + payload.len() + 1);
         bytes.extend_from_slice(head.as_bytes());
         bytes.extend_from_slice(payload);
@@ -886,9 +1028,9 @@ mod envelope {
         bytes
     }
 
-    /// The name and payload of a saved job, `None` when it is not in the
-    /// form [`encode`] writes or has a newer version.
-    pub(super) fn decode(bytes: &mut [u8]) -> Option<(String, &mut [u8])> {
+    /// The name, payload version and payload of a saved job, `None` when
+    /// it is not in the form [`encode`] writes.
+    pub(super) fn decode(bytes: &mut [u8]) -> Option<(String, u32, &mut [u8])> {
         let rest = bytes.strip_prefix(br#"{"k":""#)?;
         let end = rest.iter().position(|&b| b == b'"')?;
         let name = std::str::from_utf8(&rest[..end]).ok()?.to_owned();
@@ -896,12 +1038,12 @@ mod envelope {
         let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
         let version: u32 = std::str::from_utf8(&rest[..digits]).ok()?.parse().ok()?;
         let rest = rest[digits..].strip_prefix(br#","a":"#)?;
-        if version > VERSION || rest.last() != Some(&b'}') {
+        if version == 0 || rest.last() != Some(&b'}') {
             return None;
         }
         let start = bytes.len() - rest.len();
         let end = bytes.len() - 1;
-        Some((name, &mut bytes[start..end]))
+        Some((name, version, &mut bytes[start..end]))
     }
 }
 

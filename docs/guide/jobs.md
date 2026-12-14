@@ -35,6 +35,25 @@ The job is saved under its function's name (`remind`); change it with
 and the payload is read back by a newer build of the bot, so keep its
 form compatible: give new fields `#[serde(default)]`.
 
+## Changing a payload
+
+Jobs are saved with the version of their payload, so a newer build can
+read the jobs an older one saved. Adding a field with `#[serde(default)]`
+needs no new version. For a change that is not compatible, raise the
+version and keep the old payload types, each converting into the next
+with `From`:
+
+```rust
+#[rda::job(version = 3, migrate_from = [ReminderV1, ReminderV2])]
+async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result { ... }
+```
+
+Here a job saved as version 1 is read as `ReminderV1`, converted into a
+`ReminderV2` and then into a `Reminder`. While an older and a newer build
+run side by side, the older one leaves jobs of the newer version alone.
+A job whose type no running build knows is retried every minute and
+moves to the dead jobs after a day.
+
 ## Running jobs
 
 Register the jobs on a `Jobs` made from the store, and give it to the
@@ -75,6 +94,8 @@ async fn remindme(ctx: Ctx, State(jobs): State<Jobs>, minutes: u64, text: String
 - `.unique(key)` enqueues only if no job of the same type with that key
   is waiting or running, and returns the existing job's ID otherwise:
   one reminder per user with `.unique(user_id.to_string())`.
+- `#[rda::job(unique = args)]` does the same with the payload itself as
+  the key: a job is not enqueued twice with an equal payload.
 - Awaiting gives `Enqueued::Created(id)` or `Enqueued::Existing(id)`.
   `jobs.cancel(id)` removes a job that has not run yet.
 
