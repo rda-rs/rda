@@ -262,3 +262,107 @@ async fn deleted_or_foreign_consumed_entitlements_are_not_credited() {
     );
     assert_eq!((setup.credits(), setup.consumes()), (0, 0));
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_purchase_refunded_after_its_credit_is_not_consumed_again_and_again() {
+    let setup = setup();
+    let ledger = ConsumableLedger::new(setup.store.clone());
+    let purchase = coins(ID, "");
+    // Credited; consuming failed, then Discord deleted the entitlement.
+    setup.discord.respond(
+        Method::Post,
+        CONSUME,
+        MockResponse::error(403, 50001, "Missing Access"),
+    );
+    assert!(setup.redeem(&ledger, &purchase).await.is_err());
+    let mut refunded = purchase.clone();
+    refunded.deleted = true;
+    assert_eq!(
+        setup.redeem(&ledger, &refunded).await.unwrap(),
+        Redemption::AlreadyCredited
+    );
+    assert_eq!((setup.credits(), setup.consumes()), (1, 1));
+    assert_eq!(
+        ledger.status(purchase.id).await.unwrap(),
+        Some(LedgerStatus::Consumed)
+    );
+    // An older payload that does not say deleted: Discord answers
+    // Unknown Entitlement (10029), which finishes the purchase as well.
+    let other = coins(OTHER, "");
+    let key = format!("rda:ledger:{}", other.id.get());
+    setup
+        .store
+        .kv()
+        .put(&key, b"credited".to_vec(), None, Expect::Absent)
+        .await
+        .unwrap();
+    setup.discord.respond(
+        Method::Post,
+        CONSUME,
+        MockResponse::error(404, 10029, "Unknown Entitlement"),
+    );
+    assert_eq!(
+        setup.redeem(&ledger, &other).await.unwrap(),
+        Redemption::AlreadyCredited
+    );
+    assert_eq!(
+        ledger.status(other.id).await.unwrap(),
+        Some(LedgerStatus::Consumed)
+    );
+    assert_eq!(
+        setup.redeem(&ledger, &other).await.unwrap(),
+        Redemption::AlreadyCredited
+    );
+    assert_eq!(setup.consumes(), 2, "no request once recorded");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stream_change_met_by_a_running_credit_stays_undelivered() {
+    use rda::monetization::{EntitlementChange, EntitlementEvents, EntitlementSource};
+
+    let setup = setup();
+    setup
+        .discord
+        .respond_always(Method::Post, CONSUME, MockResponse::no_content());
+    let ledger = ConsumableLedger::new(setup.store.clone());
+    let credits = Arc::clone(&setup.credits);
+    let events = EntitlementEvents::new(setup.store.clone())
+        .http(setup.http.clone())
+        .on(move |event| {
+            let (ledger, credits) = (ledger.clone(), Arc::clone(&credits));
+            async move {
+                ledger
+                    .redeem_event(&event, async |_| {
+                        credits.fetch_add(1, Ordering::SeqCst);
+                        Ok(())
+                    })
+                    .await
+                    .map(drop)
+            }
+        });
+    let purchase = coins(ID, "");
+    // An interaction carrying the same purchase holds the claim.
+    let key = format!("rda:ledger:{}", purchase.id.get());
+    let kv = setup.store.kv();
+    let ttl = Some(Duration::from_secs(60));
+    kv.put(&key, b"crediting".to_vec(), ttl, Expect::Absent)
+        .await
+        .unwrap();
+    let created = EntitlementChange::Created;
+    let error = events
+        .deliver(created, purchase.clone(), EntitlementSource::Gateway)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("another delivery"), "{error}");
+    // Its credit failed: the claim is gone. The change was not marked
+    // delivered, so the next copy (here a webhook event; reconciliation
+    // in general) credits the purchase.
+    kv.delete(&key, Expect::Any).await.unwrap();
+    assert!(
+        events
+            .deliver(created, purchase.clone(), EntitlementSource::Webhook)
+            .await
+            .unwrap()
+    );
+    assert_eq!((setup.credits(), setup.consumes()), (1, 1));
+}

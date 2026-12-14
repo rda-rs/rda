@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use rda_base::time::{Clock, Mono};
 use rda_model::id::EntitlementId;
 use rda_model::monetization::Entitlement;
 use rda_store::{Expect, StoreError};
@@ -15,6 +16,17 @@ use crate::store::Store;
 /// [`ConsumableLedger::claim_ttl`] says otherwise.
 pub const DEFAULT_CLAIM_TTL: Duration = Duration::from_secs(10 * 60);
 
+/// The first pause before recording a credit is tried again after a
+/// store error; it doubles up to [`RECORD_RETRY_MAX`].
+const RECORD_RETRY_FIRST: Duration = Duration::from_millis(100);
+
+/// The longest pause between two tries to record a credit.
+const RECORD_RETRY_MAX: Duration = Duration::from_secs(5);
+
+// discord: developers/topics/opcodes-and-status-codes.mdx, "JSON Error
+// Codes": 10029 Unknown entitlement.
+const UNKNOWN_ENTITLEMENT: u32 = 10029;
+
 /// What the ledger has recorded for an entitlement.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -26,7 +38,9 @@ pub enum LedgerStatus {
     /// The credit was given; consuming it on Discord has not been
     /// confirmed yet.
     Credited,
-    /// The credit was given and the entitlement consumed. Final.
+    /// The credit was given and the entitlement consumed, or Discord
+    /// deleted it (a refund) after the credit, so nothing is left to
+    /// consume. Final.
     Consumed,
 }
 
@@ -63,8 +77,13 @@ pub enum Redemption {
     /// consuming it had not been confirmed, it was consumed now.
     AlreadyCredited,
     /// Another delivery of the same purchase is crediting it right now;
-    /// nothing was done. That delivery finishes the job, or, if its process
-    /// stopped, the claim lapses and a later delivery does.
+    /// nothing was done. **Not final**: if that delivery's credit fails,
+    /// the purchase is still uncredited, so a later sighting must redeem
+    /// it again. An interaction can tell the user the purchase is being
+    /// processed; an [`EntitlementEvents`](super::EntitlementEvents)
+    /// handler should use [`redeem_event`](ConsumableLedger::redeem_event),
+    /// which turns this outcome into an error so the change is delivered
+    /// again.
     InProgress,
     /// Discord deleted the entitlement (a refund, for example) before it
     /// was credited: nothing to credit.
@@ -101,13 +120,17 @@ pub enum Redemption {
 ///    the [claim TTL](Self::claim_ttl).
 /// 2. **Credit**: run your code. If it fails, the claim is removed and the
 ///    error returned, so the next delivery tries again.
-/// 3. **Record** `Credited`, with no expiry.
-/// 4. **Consume** on Discord, then record `Consumed`.
+/// 3. **Record** `Credited`, with no expiry. A store error is retried,
+///    with growing pauses, for up to half the claim TTL.
+/// 4. **Consume** on Discord, then record `Consumed`. An entitlement
+///    Discord deleted in the meantime (a refund) is not consumed; it is
+///    recorded `Consumed` as nothing is left to do.
 ///
 /// | The process stops | What is left | How it is recovered |
 /// |---|---|---|
 /// | after 1, before or during 2 | a `Crediting` claim | it lapses after the claim TTL; the next delivery credits |
 /// | after 2, before 3 | a `Crediting` claim, credit given | as above: **the credit runs again** (see below) |
+/// | the store fails at 3 for half the claim TTL | as above | as above: **the credit runs again**; `redeem` returns the store's error |
 /// | after 3, before 4 | `Credited`, not consumed | the next delivery consumes only |
 /// | during 4 | `Credited`, maybe consumed | the next delivery consumes again (Discord ignores a repeat) or, if its payload says consumed, records it |
 ///
@@ -125,11 +148,19 @@ pub enum Redemption {
 /// - The credit **never runs twice once step 3 succeeded**, whatever the
 ///   number of deliveries, processes or restarts sharing the store.
 /// - It runs again only if the process stopped between the end of your
-///   credit and step 3 (a few milliseconds), or if a credit took longer
-///   than the claim TTL. Make the credit idempotent by entitlement ID, or
+///   credit and step 3 (a few milliseconds), if the store kept failing
+///   at step 3 for half the claim TTL, or if a credit took longer than
+///   the claim TTL. Make the credit idempotent by entitlement ID, or
 ///   commit it in the same database transaction as a row keyed by the
 ///   entitlement ID, to close that window too. The entitlement is passed
 ///   to the credit for this purpose.
+/// - [`Redemption::InProgress`] is the only outcome that is not final:
+///   another delivery holds the claim, and its credit may still fail.
+/// - The records never expire: a ledger that forgot a consumed purchase
+///   would report it [`ConsumedElsewhere`](Redemption::ConsumedElsewhere),
+///   and one that forgot an unconsumed one (a payload seen before the
+///   consume) would credit it again. A record is a few bytes per
+///   purchase.
 /// - A purchase is never consumed before its credit succeeded, so a
 ///   consumed entitlement without a record was not credited by this
 ///   ledger ([`Redemption::ConsumedElsewhere`]); it is skipped rather than
@@ -207,6 +238,10 @@ impl ConsumableLedger {
     /// and guarantees. Safe to call for every sighting of a purchase, and
     /// again after an error.
     ///
+    /// In an [`EntitlementEvents`](super::EntitlementEvents) handler, use
+    /// [`redeem_event`](Self::redeem_event) instead: this method's
+    /// [`InProgress`](Redemption::InProgress) is not final.
+    ///
     /// Only pass entitlements of consumable SKUs: the ledger does not know
     /// SKU kinds, and Discord refuses to consume other ones (the credit
     /// would then be recorded, and the error returned).
@@ -218,7 +253,10 @@ impl ConsumableLedger {
     /// - Discord's error when consuming fails after the credit was
     ///   recorded: the credit is **not** repeated, and the next call
     ///   consumes only.
-    /// - The store's error.
+    /// - The store's error. When it comes from recording the credit
+    ///   (step 3), after retrying for half the claim TTL, the credit was
+    ///   given but is not recorded: the next sighting after the claim TTL
+    ///   credits again unless the credit is idempotent.
     pub async fn redeem(
         &self,
         via: &impl AsHttp,
@@ -236,6 +274,8 @@ impl ConsumableLedger {
                     LedgerStatus::Consumed => Ok(Redemption::AlreadyCredited),
                     LedgerStatus::Crediting => Ok(Redemption::InProgress),
                     LedgerStatus::Credited => {
+                        // A deleted entitlement (refunded after the
+                        // credit) is not consumed: Discord refuses it.
                         self.consume(&http, entitlement, entry.version).await?;
                         Ok(Redemption::AlreadyCredited)
                     }
@@ -253,6 +293,7 @@ impl ConsumableLedger {
                 return Ok(Redemption::ConsumedElsewhere);
             }
             let claim = LedgerStatus::Crediting.encode().to_vec();
+            let claimed_at = self.store.clock().mono();
             let claimed = match kv
                 .put(&key, claim, Some(self.claim_ttl), Expect::Absent)
                 .await
@@ -266,27 +307,116 @@ impl ConsumableLedger {
                 let _ = kv.delete(&key, Expect::Version(claimed)).await;
                 return Err(error);
             }
-            let version = self.record_credit(&key, claimed, entitlement).await?;
+            let version = self
+                .record_credit(&key, claimed, claimed_at, entitlement)
+                .await?;
             self.consume(&http, entitlement, version).await?;
             return Ok(Redemption::Credited);
         }
         Ok(Redemption::InProgress)
     }
 
-    /// Records `Credited` over the claim at version `claimed`; returns the
-    /// record's version.
+    /// [`redeem`](Self::redeem) for a change delivered by an
+    /// [`EntitlementEvents`](super::EntitlementEvents) stream: redeems
+    /// `event.entitlement` with the event's REST client, and returns an
+    /// error instead of [`Redemption::InProgress`].
+    ///
+    /// The stream marks a change delivered once its handlers return `Ok`.
+    /// `InProgress` means another delivery (an interaction carrying the
+    /// same purchase, another process) holds the claim, and its credit may
+    /// still fail; a change marked delivered at that point would never
+    /// come back, and the purchase would stay uncredited. With the error,
+    /// the change stays undelivered and the stream's next
+    /// [reconciliation](super::EntitlementEvents::reconcile) delivers it
+    /// again: by then the other delivery credited it (the outcome is
+    /// [`AlreadyCredited`](Redemption::AlreadyCredited)) or failed (the
+    /// credit runs now).
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`redeem`](Self::redeem), and an internal error when
+    /// another delivery is crediting the purchase right now.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # fn setup(store: rda::store::Store, coins: rda::model::id::SkuId) {
+    /// use rda::monetization::{ConsumableLedger, EntitlementChange, EntitlementEvents};
+    ///
+    /// let ledger = ConsumableLedger::new(store.clone());
+    /// let events = EntitlementEvents::new(store).on(move |event| {
+    ///     let ledger = ledger.clone();
+    ///     async move {
+    ///         if event.change == EntitlementChange::Created && event.entitlement.sku_id == coins {
+    ///             ledger
+    ///                 .redeem_event(&event, async |_| Ok(/* add coins */ ()))
+    ///                 .await?;
+    ///         }
+    ///         Ok(())
+    ///     }
+    /// });
+    /// # let _ = events;
+    /// # }
+    /// ```
+    pub async fn redeem_event(
+        &self,
+        event: &super::EntitlementEvent,
+        credit: impl AsyncFnOnce(&Entitlement) -> Result,
+    ) -> Result<Redemption> {
+        match self.redeem(event, &event.entitlement, credit).await? {
+            Redemption::InProgress => Err(Error::internal(format!(
+                "entitlement {} is being credited by another delivery; the change stays \
+                 undelivered and is delivered again by the next reconciliation",
+                event.entitlement.id
+            ))),
+            outcome => Ok(outcome),
+        }
+    }
+
+    /// Records `Credited` over the claim at version `claimed`, made at
+    /// `claimed_at`; returns the record's version.
     async fn record_credit(
         &self,
         key: &str,
         claimed: u64,
+        claimed_at: Mono,
         entitlement: &Entitlement,
     ) -> Result<u64> {
         let kv = self.store.kv();
+        let clock = self.store.clock();
         let value = || LedgerStatus::Credited.encode().to_vec();
-        match kv.put(key, value(), None, Expect::Version(claimed)).await {
+        // Giving up leaves the claim, and once it lapses the next sighting
+        // credits again: retry store errors while the claim holds, with
+        // half its TTL as a margin for clocks differing between processes.
+        let (written, retried) =
+            retry_store(clock.as_ref(), claimed_at, self.claim_ttl / 2, || {
+                kv.put(key, value(), None, Expect::Version(claimed))
+            })
+            .await;
+        match written {
             Ok(version) => return Ok(version),
-            Err(error) if !error.is_conflict() => return Err(error.into()),
-            Err(_) => {}
+            Err(error) if error.is_conflict() => {}
+            Err(error) => {
+                tracing::error!(
+                    entitlement = entitlement.id.get(),
+                    %error,
+                    "a consumable credit was given but could not be recorded; a sighting \
+                     after the claim TTL credits it again"
+                );
+                return Err(Error::from(error).context(format!(
+                    "recording the credit of entitlement {} (the credit was given; unless it is \
+                     idempotent, it runs again for the next sighting after the claim TTL)",
+                    entitlement.id
+                )));
+            }
+        }
+        // The record changed. A try that reported an error may have
+        // written it nevertheless.
+        if retried && let Some(entry) = kv.get(key).await? {
+            match LedgerStatus::decode(&entry.value, key)? {
+                LedgerStatus::Credited | LedgerStatus::Consumed => return Ok(entry.version),
+                LedgerStatus::Crediting => {}
+            }
         }
         // The claim lapsed while the credit ran. Record the credit anyway
         // unless another delivery claimed it meanwhile; that one credits a
@@ -307,26 +437,38 @@ impl ConsumableLedger {
         }
     }
 
-    /// Consumes `entitlement` on Discord, unless its payload says so
-    /// already, and records `Consumed` over the record at `version`.
+    /// Consumes `entitlement` on Discord, unless its payload says it is
+    /// consumed or deleted, and records `Consumed` over the record at
+    /// `version`. An entitlement Discord no longer knows (deleted since the
+    /// payload was sent) counts as done.
     async fn consume(
         &self,
         http: &rda_http::client::Http,
         entitlement: &Entitlement,
         version: u64,
     ) -> Result {
-        if entitlement.consumed != Some(true) {
+        if entitlement.consumed != Some(true) && !entitlement.deleted {
             // discord: developers/resources/entitlement.mdx, "Consume an
             // Entitlement" (204 No Content; a repeat changes nothing).
-            http.consume_entitlement(entitlement.application_id, entitlement.id.cast())
+            match http
+                .consume_entitlement(entitlement.application_id, entitlement.id.cast())
                 .await
-                .map_err(|error| {
-                    Error::from(error).context(format!(
+            {
+                Ok(()) => {}
+                Err(error) if error.code() == Some(UNKNOWN_ENTITLEMENT) => {
+                    tracing::info!(
+                        entitlement = entitlement.id.get(),
+                        "a credited entitlement was deleted before it was consumed"
+                    );
+                }
+                Err(error) => {
+                    return Err(Error::from(error).context(format!(
                         "consuming entitlement {} after crediting it (the credit is recorded \
                          and is not repeated; redeem it again to retry the consume)",
                         entitlement.id
-                    ))
-                })?;
+                    )));
+                }
+            }
         }
         let consumed = LedgerStatus::Consumed.encode().to_vec();
         match self
@@ -347,7 +489,86 @@ impl ConsumableLedger {
     }
 }
 
+/// Runs `write` until it succeeds or fails with a conflict, pausing
+/// between tries ([`RECORD_RETRY_FIRST`], doubling up to
+/// [`RECORD_RETRY_MAX`]), as long as the next try still starts within
+/// `budget` after `start`. Returns the last result, and whether a try
+/// failed (a failed write may have been applied nevertheless).
+async fn retry_store<Write, Written>(
+    clock: &dyn Clock,
+    start: Mono,
+    budget: Duration,
+    mut write: Write,
+) -> (std::result::Result<u64, StoreError>, bool)
+where
+    Write: FnMut() -> Written,
+    Written: Future<Output = std::result::Result<u64, StoreError>>,
+{
+    let mut pause = RECORD_RETRY_FIRST;
+    let mut failed = false;
+    loop {
+        let error = match write().await {
+            Err(error) if !error.is_conflict() => error,
+            result => return (result, failed),
+        };
+        failed = true;
+        let elapsed = clock.mono().saturating_duration_since(start);
+        if elapsed.saturating_add(pause) > budget {
+            return (Err(error), failed);
+        }
+        tracing::warn!(%error, "recording a consumable credit failed; trying again");
+        clock.sleep(pause).await;
+        pause = pause.saturating_mul(2).min(RECORD_RETRY_MAX);
+    }
+}
+
 /// The store key of `entitlement`'s record.
 fn key(entitlement: EntitlementId) -> String {
     format!("rda:ledger:{}", entitlement.get())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use rda_rt::test::TestClock;
+
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn store_errors_are_retried_within_the_budget() {
+        let clock = TestClock::new(rda_base::time::Wall::from_unix_millis(0));
+        let start = clock.mono();
+        let budget = Duration::from_secs(30);
+        // Two failures, then the write goes through.
+        let mut failures = 2;
+        let (result, failed) = retry_store(&clock, start, budget, || {
+            let result = if failures > 0 {
+                failures -= 1;
+                Err(StoreError::unavailable("down"))
+            } else {
+                Ok(7)
+            };
+            std::future::ready(result)
+        })
+        .await;
+        assert_eq!((result.unwrap(), failed), (7, true));
+        // A conflict ends the retries at once.
+        let (result, failed) = retry_store(&clock, start, budget, || {
+            std::future::ready(Err(StoreError::conflict("moved")))
+        })
+        .await;
+        assert!(result.unwrap_err().is_conflict() && !failed);
+        // A store that stays down is given up within the budget.
+        let tries = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let start = clock.mono();
+        let (result, failed) = retry_store(&clock, start, budget, || {
+            tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            std::future::ready(Err(StoreError::unavailable("down")))
+        })
+        .await;
+        assert!(result.is_err() && failed);
+        assert!(clock.mono().saturating_duration_since(start) <= budget);
+        assert!(tries.load(std::sync::atomic::Ordering::SeqCst) > 5);
+    }
 }

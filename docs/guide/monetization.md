@@ -166,25 +166,39 @@ first time, `AlreadyCredited` afterwards, `InProgress` while another
 delivery is crediting the same purchase, and `Deleted` or
 `ConsumedElsewhere` for purchases that must not be credited. A failed
 credit is not recorded, so the next sighting tries again; a failed
-consume keeps the credit, and the next sighting only consumes.
+consume keeps the credit, and the next sighting only consumes. A
+purchase refunded after its credit is not consumed (Discord would
+refuse it); the ledger records it as finished.
+
+`InProgress` is the one outcome that is not final: the other delivery's
+credit may still fail, and then the purchase is still uncredited. In a
+command, tell the user the purchase is being processed. In an
+`EntitlementEvents` handler use `ledger.redeem_event(&event, ..)`, which
+returns an error instead, so the change is not marked delivered and
+reconciliation delivers it again (see below).
 
 What survives a crash:
 
 - **Claimed, credit not given:** the claim lapses after
   `claim_ttl` (10 minutes by default), and the next sighting credits.
+- **Credit given, store down:** the ledger retries recording the credit
+  for half of `claim_ttl`. If the store stays down, `redeem` returns the
+  error and the claim lapses: the next sighting credits **again**.
 - **Credited, not consumed:** the next sighting consumes only.
 - **Consumed, not recorded:** the next sighting consumes again (Discord
   ignores it) or records the consume from the payload.
 
-The one window the ledger cannot close alone is a crash after your
-credit committed and before the ledger recorded it, a few
-milliseconds: the next sighting credits again. Close it by making the
+The windows the ledger cannot close alone are a crash after your
+credit committed and before the ledger recorded it (a few
+milliseconds) and a store that fails for that long: the next sighting
+credits again. Close it by making the
 credit idempotent per entitlement ID (a unique key on the ID in your
 database), which is why the entitlement is passed to the credit. A
 consumed entitlement the ledger never credited is never credited, so a
 ledger that lost its records does not hand out every past purchase
 again. Use a durable store: `Store::memory` forgets everything on
-restart.
+restart. The records (`rda:ledger:{id}`) never expire: a ledger that
+forgot a purchase could credit it again from an old payload.
 
 ## Test entitlements
 
@@ -272,8 +286,8 @@ its handlers run, other sources' copies wait for up to 10 minutes; after
 a failure, or if the process stopped, the next copy is delivered again.
 Handlers therefore run at least once per change and, barring failures,
 exactly once. An event passes as `via` to REST helpers, so a consumable
-can be redeemed right in the handler:
-`ledger.redeem(&event, &event.entitlement, ..)`.
+can be redeemed right in the handler with
+`ledger.redeem_event(&event, ..)`.
 
 The plain `EntitlementCreate`, `EntitlementUpdate` and
 `EntitlementDelete` handlers still see every gateway event.

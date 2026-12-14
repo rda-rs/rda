@@ -130,7 +130,7 @@ type Handler = Arc<dyn Fn(EntitlementEvent) -> BoxFuture<'static, Result> + Send
 ///     async move {
 ///         if event.change == EntitlementChange::Created && event.entitlement.sku_id == coins {
 ///             ledger
-///                 .redeem(&event, &event.entitlement, async |_| Ok(/* add coins */ ()))
+///                 .redeem_event(&event, async |_| Ok(/* add coins */ ()))
 ///                 .await?;
 ///         }
 ///         Ok(())

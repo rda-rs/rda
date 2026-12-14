@@ -2050,3 +2050,18 @@ All crates in the workspace share one version and one changelog.
   are now reserved names that `sku_lock::parse` and `include_skus!`
   refuse with a clear message, and `sku_lock::render` writes such SKUs
   as `SKU_LOCK`.
+
+- `ConsumableLedger::redeem` no longer leaves a consumable that Discord
+  deleted (refunded) after its credit failing on every call: a deleted
+  entitlement is not consumed, Discord's Unknown Entitlement error
+  (10029) on consume counts as done, and both are recorded as final.
+- `ConsumableLedger::redeem` retries recording a given credit when the
+  store fails, with growing pauses for up to half the claim TTL, instead
+  of returning at once and letting the next sighting after the claim
+  TTL credit again.
+- A purchase met by an `EntitlementEvents` handler while another
+  delivery was crediting it could stay uncredited for good: the
+  handler's `InProgress` outcome marked the change delivered even if the
+  other credit then failed. The new `ConsumableLedger::redeem_event`
+  returns an error instead, so the change stays undelivered and
+  reconciliation delivers it again; the stream examples use it.
