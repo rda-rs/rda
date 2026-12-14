@@ -419,6 +419,13 @@ where
     let until = ok(store.heartbeat(job2, secs(60)).await, "heartbeat");
     assert!(until > job2.locked_until);
     ok(store.checkpoint(job2, b"half".to_vec()).await, "checkpoint");
+    let listed = ok(store.list(q, 10).await, "list");
+    assert_eq!(
+        listed[0].checkpoint.as_deref(),
+        Some(&b"half"[..]),
+        "listed with its checkpoint"
+    );
+    assert_eq!(listed[1].checkpoint, None);
     advance(secs(11)).await;
     let recovered = ok(store.claim(q, "v", 10, secs(10)).await, "claim");
     assert_eq!(

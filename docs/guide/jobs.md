@@ -117,6 +117,43 @@ for example by checking whether the work is already done. A long job can
 save its progress with `ctx.checkpoint(&progress)` and read it back on
 the next attempt with `ctx.saved()`.
 
+## Bulk jobs
+
+Work over many items, such as giving a role to every member on a list,
+runs as one job in chunks with `ctx.bulk`. It saves the position after
+every chunk, so a failure, a restart or a shutdown costs at most one
+chunk:
+
+```rust
+#[rda::job(priority = Bulk, timeout = hours(1))]
+async fn grant_role(ctx: JobCtx, Job(task): Job<GrantRole>) -> Result {
+    let total = task.members.len();
+    ctx.bulk(Some(total as u64), |cursor: Option<usize>| {
+        let (ctx, task) = (ctx.clone(), &task);
+        async move {
+            let start = cursor.unwrap_or(0);
+            let end = (start + 100).min(total);
+            for &member in &task.members[start..end] {
+                ctx.http()?.add_guild_member_role(task.guild, member, task.role).await?;
+            }
+            let done = (end - start) as u64;
+            Ok(if end == total { Chunk::finished(done) } else { Chunk::next(end, done) })
+        }
+    })
+    .await?;
+    Ok(())
+}
+```
+
+The closure gets the cursor to start at (`None` the first time) and
+returns `Chunk::next(cursor, done)` or `Chunk::finished(done)`. A chunk
+that failed runs again on the retry; chunks that finished do not. When
+the bot shuts down, `bulk` saves the position and returns
+`ctx.interrupted()`, so the job continues later without using up an
+attempt. `jobs.list(..)` shows how far each bulk job has got:
+`job.progress()` gives the items done and the total, and
+`job.bulk_progress::<usize>()` the cursor too.
+
 ## Priorities
 
 When more jobs are due than the worker can run at once, it picks them by

@@ -227,7 +227,8 @@ return 1
 });
 
 /// `ARGV[2]` first ID or '', `[3]` limit. Returns `{id, attempt, level,
-/// run time, claim, worker, lapse, unique, payload, errors}` per job.
+/// run time, claim, worker, lapse, unique, payload, errors, checkpoint}`
+/// per job.
 static LIST: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
@@ -237,9 +238,9 @@ local ids = redis.call('ZRANGEBYSCORE', b .. ':ids', from, '+inf', 'LIMIT', 0, t
 local out = {}
 for _, id in ipairs(ids) do
   local n = tonumber(id)
-  local h = redis.call('HMGET', job(n), 'a', 'p', 'r', 'c', 'w', 'l', 'u', 'd')
+  local h = redis.call('HMGET', job(n), 'a', 'p', 'r', 'c', 'w', 'l', 'u', 'd', 'cp')
   if h[1] then
-    table.insert(out, {n, h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8], redis.call('LRANGE', errors(n), 0, -1)})
+    table.insert(out, {n, h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8], redis.call('LRANGE', errors(n), 0, -1), h[9]})
   end
 end
 return out
@@ -678,6 +679,7 @@ impl QueueStore for RedisStore {
                         unique,
                         payload,
                         errors,
+                        checkpoint,
                     ] = fields(job, what)?;
                     let state = if reply::int(&claim, what)? == 0 {
                         JobState::Waiting {
@@ -697,6 +699,7 @@ impl QueueStore for RedisStore {
                         state,
                         payload: reply::bytes(payload, what)?,
                         errors: attempt_errors(errors)?,
+                        checkpoint: reply::optional_bytes(checkpoint, what)?,
                     })
                 })
                 .collect()

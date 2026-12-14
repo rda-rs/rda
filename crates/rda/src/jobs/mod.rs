@@ -214,6 +214,16 @@
 //! [grace period](Worker::shutdown_grace) are dropped and put back the
 //! same way.
 //!
+//! # Bulk jobs
+//!
+//! Work over many items (giving a role to every member, a mass ban, a
+//! migration) runs as one job in chunks with [`JobCtx::bulk`]: the
+//! position is saved after every chunk, so a failure, a restart or a
+//! shutdown costs at most one chunk, and [`QueuedJob::progress`] shows how
+//! far each bulk job has got. Give such jobs [`JobPriority::Bulk`] so
+//! they yield to other work, and a [timeout](JobOptions::timeout) long
+//! enough for the whole run.
+//!
 //! # Dead jobs
 //!
 //! A job that cannot succeed (its attempts are used up, it returned
@@ -238,6 +248,7 @@
 //! Jobs are kept by the store: with [`Store::memory`] they are lost when
 //! the process ends; a durable backend keeps them across restarts.
 
+mod bulk;
 mod cap;
 mod counters;
 mod ctx;
@@ -261,6 +272,7 @@ use rda_model::json::{DeserializeOwned, Serialize};
 use rda_store::queue::NewJob;
 pub use rda_store::queue::{AttemptError, Enqueued, JobId, JobPriority};
 
+pub use self::bulk::{BulkProgress, Chunk, JobProgress};
 pub use self::cap::MAX_GLOBAL_LIMIT;
 pub use self::counters::JobCounters;
 pub use self::ctx::JobCtx;

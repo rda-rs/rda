@@ -5,11 +5,11 @@ use std::future::Future;
 use std::time::Duration;
 
 use rda_base::time::Wall;
-use rda_model::json::DeserializeOwned;
+use rda_model::json::{DeserializeOwned, Serialize};
 use rda_store::StoreError;
 use rda_store::queue::{AttemptError, JobId, JobPriority, JobState as SavedState};
 
-use super::{DeadJob, Enqueued, Jobs, envelope, queues};
+use super::{DeadJob, Enqueued, JobProgress, Jobs, envelope, queues};
 use crate::error::Result;
 
 /// The most jobs one page of [`Jobs::list`] or [`Jobs::list_dead`] holds.
@@ -158,9 +158,48 @@ pub struct QueuedJob {
     pub due_at: Wall,
     /// The newest failed attempts, oldest first.
     pub errors: Vec<AttemptError>,
+    /// The JSON of the job's last [checkpoint](super::JobCtx::checkpoint),
+    /// if it saved one (see [`progress`](Self::progress) and
+    /// [`checkpoint_as`](Self::checkpoint_as)).
+    pub checkpoint: Option<Vec<u8>>,
 }
 
 impl QueuedJob {
+    /// How far a [bulk job](super::JobCtx::bulk) has got, from its last
+    /// checkpoint; `None` when it saved none yet or the checkpoint is not
+    /// a [`BulkProgress`](super::BulkProgress).
+    pub fn progress(&self) -> Option<JobProgress> {
+        JobProgress::decode(self.checkpoint.as_deref()?)
+    }
+
+    /// The whole [`BulkProgress`](super::BulkProgress) of a bulk job, with
+    /// its cursor as `C`; `None` when it saved no checkpoint yet.
+    ///
+    /// # Errors
+    ///
+    /// An error when the checkpoint is not a `BulkProgress<C>`.
+    pub fn bulk_progress<C: Serialize + DeserializeOwned>(
+        &self,
+    ) -> Result<Option<super::BulkProgress<C>>> {
+        self.checkpoint
+            .as_deref()
+            .map(super::BulkProgress::decode)
+            .transpose()
+    }
+
+    /// The last checkpoint parsed as `T`, or `None` when the job saved
+    /// none.
+    ///
+    /// # Errors
+    ///
+    /// An error when the checkpoint does not parse as `T`.
+    pub fn checkpoint_as<T: DeserializeOwned>(&self) -> Result<Option<T>> {
+        let Some(mut bytes) = self.checkpoint.clone() else {
+            return Ok(None);
+        };
+        Ok(Some(rda_model::json::from_slice(&mut bytes)?))
+    }
+
     /// The payload parsed as `T`, usually the job's
     /// [`Payload`](super::JobHandler::Payload) type.
     ///
@@ -310,6 +349,7 @@ impl Jobs {
                     state,
                     due_at,
                     errors: job.errors,
+                    checkpoint: job.checkpoint,
                 })
             },
         )

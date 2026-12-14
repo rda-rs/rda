@@ -1047,3 +1047,107 @@ async fn a_global_limit_holds_on_redis() {
     };
     a_global_limit_holds_on(connect().await, connect().await).await;
 }
+
+/// Handles items 0..10 in chunks of 3, one second each; the chunk at 6
+/// fails on its first try. Logs the cursor each chunk starts at.
+struct Batch {
+    clock: TestClock,
+    starts: Arc<Mutex<Vec<Option<u32>>>>,
+}
+
+impl JobHandler for Batch {
+    type Payload = ();
+    const NAME: &'static str = "batch";
+    fn options(&self) -> JobOptions {
+        fast().priority(JobPriority::Bulk)
+    }
+    fn run(&self, ctx: JobCtx, (): ()) -> BoxFuture<'static, Result> {
+        let (clock, starts) = (self.clock.clone(), Arc::clone(&self.starts));
+        Box::pin(async move {
+            let progress = ctx
+                .bulk(Some(10), |cursor: Option<u32>| {
+                    let (clock, starts) = (clock.clone(), Arc::clone(&starts));
+                    async move {
+                        let first_try = !starts.lock().unwrap().contains(&cursor);
+                        starts.lock().unwrap().push(cursor);
+                        clock.sleep(secs(1)).await;
+                        let start = cursor.unwrap_or(0);
+                        if start == 6 && first_try {
+                            return Err(Error::internal("chunk failed"));
+                        }
+                        let end = (start + 3).min(10);
+                        let done = u64::from(end - start);
+                        Ok(if end == 10 {
+                            Chunk::finished(done)
+                        } else {
+                            Chunk::next(end, done)
+                        })
+                    }
+                })
+                .await?;
+            assert_eq!((progress.done, progress.total), (10, Some(10)));
+            Ok(())
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn bulk_jobs_resume_from_their_last_chunk() {
+    let clock = TestClock::new(Wall::from_unix_millis(START));
+    let starts = Arc::default();
+    let jobs = Jobs::new(Store::memory(Arc::new(clock.clone()))).register(Batch {
+        clock: clock.clone(),
+        starts: Arc::clone(&starts),
+    });
+    let (stop, worker) = spawn(jobs.worker().shutdown_grace(secs(5)));
+    jobs.enqueue_as::<Batch>(()).await.unwrap();
+    clock.sleep(Duration::from_millis(1500)).await;
+    let listed = jobs.list(&JobFilter::new()).await.unwrap().items;
+    let progress = listed[0].progress().unwrap();
+    assert_eq!((progress.done, progress.total), (3, Some(10)));
+    assert_eq!(progress.fraction(), Some(0.3));
+    let saved: BulkProgress<u32> = listed[0].bulk_progress().unwrap().unwrap();
+    assert_eq!(saved.cursor, Some(3));
+    assert_eq!(listed[0].checkpoint.as_deref(), Some(&b"[3,10,3]"[..]));
+    let raw: (u64, u64, u32) = listed[0].checkpoint_as().unwrap().unwrap();
+    assert_eq!(raw, (3, 10, 3));
+
+    // A shutdown between chunks saves the position.
+    stop.send(()).unwrap();
+    worker.await.unwrap();
+    let listed = jobs.list(&JobFilter::new()).await.unwrap().items;
+    assert_eq!(listed[0].attempt, 0, "an interrupted run uses no attempt");
+    assert_eq!(listed[0].progress().unwrap().done, 6);
+
+    // The next worker continues at 6; the failed chunk is retried, the
+    // finished ones are not.
+    let (_stop, _worker) = spawn(jobs.worker());
+    clock.sleep(secs(30)).await;
+    assert_eq!(
+        *starts.lock().unwrap(),
+        [None, Some(3), Some(6), Some(6), Some(9)]
+    );
+    assert!(jobs.list(&JobFilter::new()).await.unwrap().items.is_empty());
+    assert_eq!(jobs.counters().done, 1);
+}
+
+#[test]
+fn bulk_progress_round_trips_and_counts_read_without_the_cursor() {
+    let progress = BulkProgress {
+        cursor: Some(vec!["a,b]".to_owned()]),
+        done: 7,
+        total: None,
+    };
+    let saved = progress.encode().unwrap();
+    assert_eq!(
+        BulkProgress::<Vec<String>>::decode(&saved).unwrap(),
+        progress
+    );
+    let counts = JobProgress::decode(&saved).unwrap();
+    assert_eq!(
+        (counts.done, counts.total, counts.fraction()),
+        (7, None, None)
+    );
+    assert_eq!(JobProgress::decode(b"\"halfway\""), None);
+    assert_eq!(JobProgress::decode(b"[1,2"), None);
+}

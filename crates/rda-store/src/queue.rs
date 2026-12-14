@@ -216,6 +216,9 @@ pub struct JobInfo {
     pub payload: Vec<u8>,
     /// The newest failed attempts, oldest first (see [`AttemptError`]).
     pub errors: Vec<AttemptError>,
+    /// The last [`checkpoint`](QueueStore::checkpoint) the job saved, if
+    /// any: how far a long job has got.
+    pub checkpoint: Option<Vec<u8>>,
 }
 
 /// How many jobs of a queue are in each state, as reported by

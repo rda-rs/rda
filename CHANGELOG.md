@@ -56,6 +56,13 @@ All crates in the workspace share one version and one changelog.
 - Global queue limits: `Jobs::global_limit(queue, n)` lets at most `n`
   jobs of a queue run at once across all processes, kept with slot
   leases in the store.
+- Resumable bulk jobs: `JobCtx::bulk` runs work in chunks and saves a
+  `BulkProgress` (cursor, items done, total) as the checkpoint after
+  each, continuing from it after a failure, a restart or a shutdown.
+  `QueuedJob::progress`, `QueuedJob::bulk_progress` and
+  `QueuedJob::checkpoint_as` show how far a job has got.
+- `rda_store::queue::JobInfo` carries the job's last checkpoint
+  (`checkpoint`), filled by every backend.
 - Shard-affine jobs: with `Jobs::shard_affine`, `Schedule::guild` and
   `Schedule::shard` save a job in its queue's part for that shard, and
   only the client running the shard runs it (one worker per queue and
