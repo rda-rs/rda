@@ -1805,6 +1805,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `rda_test::gateway::FakeGateway::accept` skips a connection whose
+  WebSocket handshake fails and waits for the next one, instead of
+  returning the error. A shard that gave up on a stalled attempt no longer
+  makes the test fail when its retry arrives.
+
 - **Breaking:** `PresenceUpdate` is an update event like `GuildUpdate`: it has `old`
   (the cached presence, with presence caching on) and `new` instead of
   `payload()` and `into_payload()`; fields still read through `Deref`.

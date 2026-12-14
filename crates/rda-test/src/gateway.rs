@@ -67,15 +67,24 @@ impl FakeGateway {
     /// Waits for the next shard connection and completes the WebSocket
     /// handshake.
     ///
+    /// A connection whose handshake fails is skipped and the next one is
+    /// awaited, as a real gateway would. This matters on a busy machine: a
+    /// shard whose connect attempt timed out drops it mid-handshake, and
+    /// that abandoned connection sits in the listener queue ahead of the
+    /// shard's retry.
+    ///
     /// # Errors
     ///
-    /// When accepting or the handshake fails.
+    /// When the listener itself fails to accept a connection.
     pub async fn accept(&self) -> io::Result<Connection> {
-        let (stream, _) = self.listener.accept().await?;
-        let (request, socket) = ServerBuilder::new()
-            .accept(stream)
-            .await
-            .map_err(io::Error::other)?;
+        let (request, socket) = loop {
+            let (stream, _) = self.listener.accept().await?;
+            // A failed handshake is an attempt the client already gave up
+            // on; its retry arrives on a new connection.
+            if let Ok(accepted) = ServerBuilder::new().accept(stream).await {
+                break accepted;
+            }
+        };
         let query = request.uri().query().unwrap_or_default();
         let zlib = query.split('&').any(|pair| pair == "compress=zlib-stream");
         Ok(Connection {

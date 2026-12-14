@@ -168,17 +168,10 @@ pub(crate) async fn connected(client: &Client) -> Running {
     }
 }
 
-/// The next shard connection whose WebSocket handshake completes. A
-/// connection whose handshake fails is skipped: it is an attempt the shard
-/// already gave up on (its connect timeout ran out while the machine was
-/// stalled), and the shard's retry follows on a new connection.
+/// The next shard connection whose WebSocket handshake completes
+/// ([`FakeGateway::accept`] skips attempts the shard gave up on).
 pub(crate) async fn accept(gateway: &FakeGateway) -> Connection {
-    loop {
-        match gateway.accept().await {
-            Ok(connection) => return connection,
-            Err(error) => tracing::debug!(%error, "skipping a failed gateway connection"),
-        }
-    }
+    gateway.accept().await.expect("the fake gateway accepts")
 }
 
 /// A slash command `name` used by `user` (interaction `id`).
