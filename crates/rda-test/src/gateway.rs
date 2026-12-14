@@ -32,6 +32,8 @@
 use std::future::poll_fn;
 use std::io::{self, Write as _};
 use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use flate2::write::ZlibEncoder;
 use futures_core::Stream;
@@ -45,6 +47,8 @@ use tokio_websockets::{CloseCode, Message, ServerBuilder, WebSocketStream};
 pub struct FakeGateway {
     listener: TcpListener,
     url: String,
+    /// The last epoch handed out, shared with the connections.
+    epochs: Arc<AtomicU64>,
 }
 
 impl FakeGateway {
@@ -56,7 +60,11 @@ impl FakeGateway {
     pub async fn start() -> io::Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let url = format!("ws://{}", listener.local_addr()?);
-        Ok(Self { listener, url })
+        Ok(Self {
+            listener,
+            url,
+            epochs: Arc::new(AtomicU64::new(0)),
+        })
     }
 
     /// The URL to give the shard as its gateway URL.
@@ -92,6 +100,8 @@ impl FakeGateway {
             zlib: zlib.then(|| ZlibEncoder::new(Vec::new(), flate2::Compression::default())),
             query: query.to_owned(),
             seq: 0,
+            epoch: next_epoch(&self.epochs),
+            epochs: Arc::clone(&self.epochs),
         })
     }
 }
@@ -102,6 +112,8 @@ pub struct Connection {
     zlib: Option<ZlibEncoder<Vec<u8>>>,
     query: String,
     seq: u64,
+    epoch: u64,
+    epochs: Arc<AtomicU64>,
 }
 
 impl std::fmt::Debug for Connection {
@@ -109,6 +121,7 @@ impl std::fmt::Debug for Connection {
         f.debug_struct("Connection")
             .field("query", &self.query)
             .field("seq", &self.seq)
+            .field("epoch", &self.epoch)
             .finish_non_exhaustive()
     }
 }
@@ -145,6 +158,20 @@ impl Connection {
         self.seq
     }
 
+    /// The connection's epoch: a number from `1` that grows with every
+    /// connection this gateway accepts and with every
+    /// [`ready`](Self::ready) sent, so it changes whenever the sequence
+    /// numbers may start again. Positions `(epoch, seq)` of the dispatches
+    /// sent through one gateway order the way they were sent on each
+    /// shard; plain sequence numbers do not once a shard reconnects.
+    ///
+    /// A resumed session gets a new epoch too, as it comes on a new
+    /// connection; its numbers continue (see [`set_seq`](Self::set_seq)),
+    /// so its positions still order after the old ones.
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
     /// Sets the sequence number the next dispatch follows, for example to
     /// continue a session on a resumed connection.
     pub fn set_seq(&mut self, seq: u64) {
@@ -165,12 +192,14 @@ impl Connection {
 
     /// Sends READY for `session_id` with `resume_url` as the resume gateway
     /// URL, as the first dispatch of a new session (sequence number 1).
+    /// It starts a new [epoch](Self::epoch).
     ///
     /// # Errors
     ///
     /// When the connection is gone.
     pub async fn ready(&mut self, session_id: &str, resume_url: &str) -> io::Result<u64> {
         self.seq = 0;
+        self.epoch = next_epoch(&self.epochs);
         let d = format!(
             r#"{{"v":10,"session_id":"{session_id}","resume_gateway_url":"{resume_url}","guilds":[],"user":{{"id":"1","username":"bot","discriminator":"0","global_name":null,"avatar":null}},"application":{{"id":"1","flags":0}},"shard":[0,1]}}"#
         );
@@ -308,6 +337,11 @@ impl Connection {
             .await
             .map_err(io::Error::other)
     }
+}
+
+/// Hands out the next epoch of a gateway.
+fn next_epoch(epochs: &AtomicU64) -> u64 {
+    epochs.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 /// Compresses one message on the connection's zlib stream, ending it with a

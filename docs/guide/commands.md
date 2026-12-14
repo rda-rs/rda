@@ -933,8 +933,8 @@ failing run:
 | `check_interactions_answered_once` | No interaction gets two successful initial responses, and every `INTERACTION_CREATE` sent with `Sim::dispatch` gets one. Failed attempts that were retried do not count. |
 | `check_no_requests_after_shutdown` | No REST request after `sim.shutdown_complete()`. |
 | `check_rate_limits_respected` | After an injected `429` arrives, nothing is sent to the same route until its `retry_after` has passed. |
-| `check_per_key_ordering` | Events reported with `sim.handled(seq, key)` arrive in order per key (repeats allowed: delivery is at least once). |
-| `check_no_lost_events` | Every dispatch sent with `Sim::dispatch` is later reported with `sim.handled` or `sim.filtered`. |
+| `check_per_key_ordering` | Events reported with `sim.handled(seq, key)` arrive in order per key (repeats allowed: delivery is at least once). Sequence numbers start again on a new connection, so events are compared by connection epoch and number. |
+| `check_no_lost_events` | Every dispatch sent with `Sim::dispatch` is later reported with `sim.handled` or `sim.filtered`. Interactions are left out (their answer shows they arrived) unless the scenario calls `sim.expect_interaction_reports()`. |
 
 ```rust
 let trace = Sim::new(seed)
@@ -949,7 +949,13 @@ if let Err(failures) = trace.check_all() {
 The event oracles need the handlers to report what they got: call
 `sim.handled(seq, key)` at the start of each handler (with the channel or
 guild the event belongs to as the key) and `sim.filtered(seq)` for events
-the bot drops on purpose. A trace without such reports passes them.
+the bot drops on purpose. A scenario that dispatches events but reports
+none fails `check_no_lost_events`, since that is also how a bot whose
+handlers never run looks. Each report is matched with the earliest
+unreported dispatch of its number; `Sim::dispatch` records the
+connection's epoch (`Connection::epoch`, new for every accepted
+connection and every READY) with each dispatch, so a reconnect that
+starts the numbers again keeps both oracles right.
 
 ## Commands without macros
 

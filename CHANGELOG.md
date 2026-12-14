@@ -2051,3 +2051,16 @@ All crates in the workspace share one version and one changelog.
   shard 0 only, so a guild-owned entitlement of a guild on another shard
   could be dropped as a repeat, or move that guild's position so far
   ahead that its own events were dropped.
+
+- `rda_test::sim`: `check_per_key_ordering` failed valid runs with a
+  reconnect, since sequence numbers start again in a new session.
+  `Sim::dispatch` now records the connection's epoch (the new
+  `Connection::epoch`) with each dispatch, and reports are ordered by
+  epoch and sequence number. The dispatch is recorded before it is sent,
+  so a report never comes before it.
+
+- `rda_test::sim`: `check_no_lost_events` passed when events were
+  dispatched but no handler reported any, which is also what a bot whose
+  handlers never run looks like; it now fails. `INTERACTION_CREATE`
+  dispatches need no report (the interactions oracle covers them) unless
+  the scenario calls the new `Sim::expect_interaction_reports`.

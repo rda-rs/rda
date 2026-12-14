@@ -311,7 +311,7 @@ fn events_out_of_order_or_lost_are_reported() {
     assert!(
         failure.failures()[0]
             .message()
-            .contains("seq 2 of key channel:10"),
+            .contains("seq 2 (epoch 0) of key channel:10"),
         "{failure}"
     );
 
@@ -334,10 +334,69 @@ fn events_out_of_order_or_lost_are_reported() {
     assert_eq!(resumed.check_no_lost_events(), Ok(()));
 }
 
+#[test]
+fn ordering_compares_positions_across_new_sessions() {
+    // The shard reconnects and gets a new session: numbers start again.
+    let reconnected = trace(&[
+        "0ms gateway dispatch MESSAGE_CREATE seq 4 epoch 1",
+        "0ms gateway dispatch MESSAGE_CREATE seq 5 epoch 1",
+        "1ms handled seq 4 key channel:10",
+        "1ms handled seq 5 key channel:10",
+        "2ms gateway dispatch MESSAGE_CREATE seq 2 epoch 2",
+        "3ms handled seq 2 key channel:10",
+        // Delivered again: allowed.
+        "4ms handled seq 2 key channel:10",
+    ]);
+    assert_eq!(reconnected.check_all(), Ok(()));
+
+    // Handled the other way round: the old session's event came last.
+    let swapped = trace(&[
+        "0ms gateway dispatch MESSAGE_CREATE seq 5 epoch 1",
+        "1ms gateway dispatch MESSAGE_CREATE seq 2 epoch 2",
+        "2ms handled seq 2 key channel:10",
+        "3ms handled seq 5 key channel:10",
+    ]);
+    let failure = swapped.check_per_key_ordering().unwrap_err();
+    assert!(
+        failure
+            .message()
+            .contains("seq 5 (epoch 1) of key channel:10 was handled after seq 2 (epoch 2)"),
+        "{failure}"
+    );
+}
+
+#[test]
+fn dispatches_without_any_report_are_lost() {
+    let silent = trace(&[
+        "0ms gateway dispatch MESSAGE_CREATE seq 1 epoch 1",
+        "1ms gateway dispatch MESSAGE_CREATE seq 2 epoch 1",
+    ]);
+    let failure = silent.check_no_lost_events().unwrap_err();
+    assert!(failure.message().contains("seq 1"), "{failure}");
+    assert!(
+        failure.message().contains("no event was reported at all"),
+        "{failure}"
+    );
+    assert!(silent.check_all().is_err());
+
+    // An interaction needs only its answer, unless the scenario reports
+    // interactions too.
+    let mut interaction = vec![
+        "0ms gateway dispatch INTERACTION_CREATE seq 1 epoch 1 interaction 77",
+        "1ms gateway dispatch MESSAGE_CREATE seq 2 epoch 1",
+        "2ms handled seq 2 key channel:10",
+    ];
+    assert_eq!(trace(&interaction).check_no_lost_events(), Ok(()));
+    interaction.insert(0, "0ms handled interactions reported");
+    let failure = trace(&interaction).check_no_lost_events().unwrap_err();
+    assert!(failure.message().contains("seq 1"), "{failure}");
+}
+
 #[cfg(feature = "gateway")]
 mod gateway {
     use std::future::poll_fn;
     use std::pin::Pin;
+    use std::time::Duration;
 
     use futures_core::Stream;
     use rda_test::gateway::FakeGateway;
@@ -392,10 +451,52 @@ mod gateway {
         assert_eq!(
             steps,
             [
-                "dispatch MESSAGE_CREATE seq 1",
+                "dispatch MESSAGE_CREATE seq 1 epoch 1",
                 "drop instead of MESSAGE_CREATE (close 4000)"
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_reconnect_starts_a_new_epoch() {
+        let gateway = FakeGateway::start().await.unwrap();
+        let sim = Sim::new(10);
+        let uri = http::Uri::try_from(gateway.url()).unwrap();
+        let mut seen = Vec::new();
+        for (round, epoch) in [(0, 2), (1, 4)] {
+            let builder = ClientBuilder::from_uri(uri.clone());
+            let (client, server) = tokio::join!(builder.connect(), gateway.accept());
+            let (mut client, _) = client.unwrap();
+            let mut connection = server.unwrap();
+            connection
+                .ready("session", "ws://unused.invalid")
+                .await
+                .unwrap();
+            assert_eq!(connection.epoch(), epoch);
+            assert!(next(&mut client).await.unwrap().contains("READY"));
+            for _ in 0..2 {
+                let seq = sim
+                    .dispatch(&mut connection, "MESSAGE_CREATE", r#"{"id":"1"}"#)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert!(next(&mut client).await.unwrap().contains("MESSAGE_CREATE"));
+                sim.handled(seq, "channel:10");
+                seen.push(seq);
+            }
+            sim.note(format!("round {round} done"));
+        }
+        // The second session repeats the numbers of the first.
+        assert_eq!(seen, [2, 3, 2, 3]);
+        assert_eq!(sim.check_all(), Ok(()));
+
+        let mut unreported = sim.trace();
+        unreported.push(rda_test::sim::TraceEntry::new(
+            Duration::ZERO,
+            TraceKind::Gateway,
+            "dispatch MESSAGE_CREATE seq 4 epoch 4",
+        ));
+        assert!(unreported.check_no_lost_events().is_err());
     }
 
     #[tokio::test]
