@@ -13,6 +13,7 @@ pub mod checks;
 pub mod config;
 pub mod drift;
 pub mod gateway;
+pub mod known;
 pub mod recorder;
 pub mod report;
 pub mod unknown;
@@ -118,7 +119,7 @@ pub async fn run(
     };
     loop {
         let walk = walker.walk(Some(&mut session)).await;
-        progress(&summary(&walk));
+        progress(&summary(&walk, report.known_fields()));
         if let Some((user, application)) = walker.identity() {
             redactor = redactor.keep(user).keep(application);
         }
@@ -154,15 +155,25 @@ pub async fn run(
     })
 }
 
-/// A one-line summary of a walk.
-fn summary(walk: &WalkReport) -> String {
+/// A one-line summary of a walk; unknown fields in `known` are counted
+/// apart from the drift that fails the run.
+fn summary(walk: &WalkReport, known: &known::KnownFields) -> String {
     let failed: Vec<&str> = walk
         .checks
         .iter()
         .filter(|check| check.outcome != report::Outcome::Pass)
         .map(|check| check.name.as_str())
         .collect();
-    let drift: usize = walk.checks.iter().map(|check| check.drift.len()).sum();
+    let (accepted, drift) = walk.checks.iter().flat_map(|check| &check.drift).fold(
+        (0_usize, 0_usize),
+        |(accepted, drift), finding| {
+            if known.covers(finding) {
+                (accepted + 1, drift)
+            } else {
+                (accepted, drift + 1)
+            }
+        },
+    );
     let unknown: usize = walk
         .checks
         .iter()
@@ -171,7 +182,7 @@ fn summary(walk: &WalkReport) -> String {
     if failed.is_empty() {
         format!(
             "walk {}: {} checks passed in {} ms, {drift} drift finding(s), \
-             {unknown} unknown field(s)",
+             {accepted} known field(s), {unknown} unknown field(s)",
             walk.index,
             walk.checks.len(),
             walk.duration_ms
@@ -179,7 +190,7 @@ fn summary(walk: &WalkReport) -> String {
     } else {
         format!(
             "walk {}: {} of {} checks did not pass ({}), {drift} drift finding(s), \
-             {unknown} unknown field(s)",
+             {accepted} known field(s), {unknown} unknown field(s)",
             walk.index,
             failed.len(),
             walk.checks.len(),

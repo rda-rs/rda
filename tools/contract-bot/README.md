@@ -55,6 +55,20 @@ buffer unknown keys instead of skipping them. With `retain-unknown` the
 list stays empty, because the model keeps the keys and they are reported
 as drift.
 
+### Known fields
+
+Discord sends keys its published API description does not document, so
+with `retain-unknown` a run would never pass. `known-fields.txt` lists the
+keys already seen, one `Type.field` per line (the model type that received
+the key, and the key). A listed key is reported under "Known fields" as
+information and does not fail the run; a key that is not listed is drift
+and fails it, and `report.md` prints the lines that would accept it. Before
+adding a line, check the Discord documentation: a documented field belongs
+in the model, not in the list. The file's last section holds fields that
+are documented but missing from the API description, until the model has
+them. Only unknown fields are matched: unknown enum values, union shapes and
+events, and parse failures always fail.
+
 Missing optional fields cannot be seen (they parse as absent). A missing
 required field shows up as a failed check on REST, and as a parse failure on
 the gateway. The report's `limits` section lists

@@ -1,0 +1,107 @@
+# Fields Discord sends that its published API description does not
+# document. The contract bot reports them as information instead of drift,
+# so only fields that are new since this list was written fail a run.
+#
+# One `Type.field` per line, by the model type that received the key (the
+# report's "Type" column) and the key itself; the path where it was found
+# does not matter. Lines starting with `#` and blank lines are ignored.
+#
+# Before adding a line, check that the field is really undocumented: if the
+# Discord documentation describes it, add it to the model instead.
+
+AvailableGuild.activity_instances
+AvailableGuild.application_command_counts
+AvailableGuild.channel_settings
+AvailableGuild.embedded_activities
+AvailableGuild.experiments
+AvailableGuild.game_application_ids
+AvailableGuild.guild_space_settings
+AvailableGuild.hub_type
+AvailableGuild.inventory_settings
+AvailableGuild.latest_onboarding_question_id
+AvailableGuild.lazy
+AvailableGuild.linked_game_organization
+AvailableGuild.moderator_reporting
+AvailableGuild.official_message_color
+AvailableGuild.owner_configured_content_level
+AvailableGuild.premium_features
+AvailableGuild.profile
+AvailableGuild.theme
+AvailableGuild.verification_role_id
+AvailableGuild.version
+GuildChannel.icon_emoji
+GuildChannel.theme_color
+GuildChannel.version
+GuildChannel.voice_background_display
+GuildChannel.voice_hangout
+GuildRole.description
+GuildRole.version
+GuildWithCounts.embed_channel_id
+GuildWithCounts.embed_enabled
+GuildWithCounts.hub_type
+GuildWithCounts.inventory_settings
+GuildWithCounts.latest_onboarding_question_id
+GuildWithCounts.linked_game_organization
+GuildWithCounts.official_message_color
+GuildWithCounts.owner_configured_content_level
+GuildWithCounts.theme
+GuildWithCounts.verification_role_id
+MessageAttachment.content_scan_version
+MessageEmbed.content_scan_version
+MessageEmbed.id
+PrivateApplication.age_restriction
+PrivateApplication.approved_consoles
+PrivateApplication.bot_approximate_guild_count
+PrivateApplication.can_edit_developer_self_labels
+PrivateApplication.developer_self_labels
+PrivateApplication.discoverability_state
+PrivateApplication.discovery_eligibility_flags
+PrivateApplication.embedded_surfaces
+PrivateApplication.hook
+PrivateApplication.integration_public
+PrivateApplication.integration_require_code_grant
+PrivateApplication.interactions_event_types
+PrivateApplication.interactions_version
+PrivateApplication.internal_guild_restriction
+PrivateApplication.is_discoverable
+PrivateApplication.is_monetized
+PrivateApplication.is_verified
+PrivateApplication.monetization_eligibility_flags
+PrivateApplication.monetization_state
+PrivateApplication.pricing_localization_strategy
+PrivateApplication.rpc_application_state
+PrivateApplication.store_application_state
+PrivateApplication.storefront_available
+PrivateApplication.summary
+PrivateApplication.verification_eligibility_flags
+PrivateApplication.verification_state
+Ready._trace
+Ready.auth
+Ready.game_relationships
+Ready.geo_ordered_rtc_regions
+Ready.guild_join_requests
+Ready.presences
+Ready.private_channels
+Ready.relationships
+Ready.session_type
+Ready.user_settings
+ThreadMember.mute_config
+ThreadMember.muted
+User.banner_color
+User.clan
+User.display_name
+User.display_name_styles
+User.mfa_enabled
+UserPii.banner_color
+UserPii.bio
+UserPii.clan
+UserPii.display_name_styles
+
+# Documented by Discord but missing from the published API description, so
+# the generated model has no field for them yet. Remove each line once the
+# model gains the field.
+# discord: developers/events/gateway-events.mdx (Ready: application has
+# `flags_new`), developers/resources/user.mdx (User: `email`, `verified`)
+ReadyApplication.flags_new
+User.email
+User.verified

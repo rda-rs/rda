@@ -9,6 +9,7 @@ use rda_model::timestamp::Timestamp;
 use serde::Serialize;
 
 use crate::drift::{Drift, DriftTally};
+use crate::known::{KnownFields, baseline_line};
 use crate::recorder::{BucketSnapshot, bucket_changes};
 use crate::unknown::{UNTRACEABLE_TYPES, UnknownField, UnknownFieldTally};
 
@@ -123,7 +124,8 @@ pub struct UnknownFieldEntry {
 ///
 /// A run passes when every walk passed and nothing drifted. Unknown fields
 /// ([`Report::unknown_fields`]) are warnings and never fail a run, so they
-/// do not change the exit code.
+/// do not change the exit code; neither do unknown fields listed in the
+/// known-fields baseline ([`Report::known_drift`]).
 #[derive(Clone, Debug, Serialize)]
 pub struct Report {
     /// The contract bot's version (the workspace version).
@@ -144,8 +146,11 @@ pub struct Report {
     pub failed_walks: u64,
     /// Per-check statistics, by name.
     pub checks: BTreeMap<String, CheckStats>,
-    /// Distinct drift over the run.
+    /// Distinct drift over the run that fails it.
     pub drift: Vec<DriftEntry>,
+    /// Distinct unknown fields over the run that the known-fields baseline
+    /// lists: information, not a failure.
+    pub known_drift: Vec<DriftEntry>,
     /// Distinct unknown fields in REST responses over the run, by type and
     /// path: a warning that does not fail the run.
     pub unknown_fields: Vec<UnknownFieldEntry>,
@@ -162,9 +167,24 @@ pub struct Report {
     #[serde(skip)]
     tally: DriftTally,
     #[serde(skip)]
+    known_tally: DriftTally,
+    #[serde(skip)]
+    known: KnownFields,
+    #[serde(skip)]
     unknown_tally: UnknownFieldTally,
     #[serde(skip)]
     previous_buckets: Option<BucketSnapshot>,
+}
+
+/// The distinct entries of `tally` with their counts.
+fn entries(tally: &DriftTally) -> Vec<DriftEntry> {
+    tally
+        .entries()
+        .map(|(drift, count)| DriftEntry {
+            drift: drift.clone(),
+            count,
+        })
+        .collect()
 }
 
 /// An RFC 3339 rendering of `wall`.
@@ -173,8 +193,16 @@ pub fn format_wall(wall: Wall) -> String {
 }
 
 impl Report {
-    /// An empty report for a run in `mode` that started at `started`.
+    /// An empty report for a run in `mode` that started at `started`,
+    /// with the shipped known-fields baseline
+    /// ([`KnownFields::builtin`]).
     pub fn new(mode: &str, started: Wall) -> Self {
+        Self::with_known_fields(mode, started, KnownFields::builtin())
+    }
+
+    /// An empty report like [`Report::new`] that accepts the unknown fields
+    /// in `known` instead of the shipped baseline.
+    pub fn with_known_fields(mode: &str, started: Wall, known: KnownFields) -> Self {
         let unknown_fields_detected = cfg!(feature = "retain-unknown");
         let mut limits = vec![
             "Missing optional fields are not detected: they parse as absent.".to_owned(),
@@ -217,6 +245,7 @@ impl Report {
             failed_walks: 0,
             checks: BTreeMap::new(),
             drift: Vec::new(),
+            known_drift: Vec::new(),
             unknown_fields: Vec::new(),
             buckets: BucketSnapshot::new(),
             bucket_changes: Vec::new(),
@@ -224,6 +253,8 @@ impl Report {
             limits,
             last_walk: None,
             tally: DriftTally::default(),
+            known_tally: DriftTally::default(),
+            known,
             unknown_tally: UnknownFieldTally::default(),
             previous_buckets: None,
         }
@@ -261,7 +292,11 @@ impl Report {
                 });
             }
             for drift in &check.drift {
-                self.tally.add(drift);
+                if self.known.covers(drift) {
+                    self.known_tally.add(drift);
+                } else {
+                    self.tally.add(drift);
+                }
             }
             for field in &check.unknown_fields {
                 self.unknown_tally.add(field);
@@ -269,14 +304,8 @@ impl Report {
         }
         let overflow = self.failures.len().saturating_sub(FAILURE_HISTORY);
         self.failures.drain(..overflow);
-        self.drift = self
-            .tally
-            .entries()
-            .map(|(drift, count)| DriftEntry {
-                drift: drift.clone(),
-                count,
-            })
-            .collect();
+        self.drift = entries(&self.tally);
+        self.known_drift = entries(&self.known_tally);
         self.unknown_fields = self
             .unknown_tally
             .entries()
@@ -303,6 +332,11 @@ impl Report {
         self.previous_buckets = Some(walk.buckets.clone());
         self.updated = format_wall(now);
         self.last_walk = Some(walk);
+    }
+
+    /// The known-fields baseline this report accepts.
+    pub fn known_fields(&self) -> &KnownFields {
+        &self.known
     }
 
     /// Whether the run is clean: every walk passed and nothing drifted.
@@ -381,6 +415,48 @@ impl Report {
                     drift.path,
                     drift.name,
                     cell(&drift.detail),
+                    entry.count,
+                    cell(&drift.source)
+                );
+            }
+            let lines: BTreeSet<String> = self
+                .drift
+                .iter()
+                .filter(|entry| entry.drift.kind == crate::drift::DriftKind::UnknownField)
+                .map(|entry| baseline_line(&entry.drift))
+                .collect();
+            if !lines.is_empty() {
+                let _ = writeln!(
+                    out,
+                    "\nIf these fields are undocumented, accept them by adding these lines \
+                     to `tools/contract-bot/known-fields.txt`; if Discord documents them, add \
+                     them to the model instead:\n\n```"
+                );
+                for line in lines {
+                    let _ = writeln!(out, "{line}");
+                }
+                let _ = writeln!(out, "```");
+            }
+        }
+
+        let _ = writeln!(out, "\n## Known fields\n");
+        let _ = writeln!(
+            out,
+            "Unknown fields listed in `known-fields.txt`: seen before and accepted, \
+             information only.\n"
+        );
+        if self.known_drift.is_empty() {
+            let _ = writeln!(out, "None.");
+        } else {
+            let _ = writeln!(out, "| Type | Name | Seen | First source |");
+            let _ = writeln!(out, "|---|---|---:|---|");
+            for entry in &self.known_drift {
+                let drift = &entry.drift;
+                let _ = writeln!(
+                    out,
+                    "| `{}` | `{}` | {} | {} |",
+                    drift.type_name,
+                    drift.name,
                     entry.count,
                     cell(&drift.source)
                 );
@@ -637,6 +713,34 @@ mod tests {
         assert_eq!(report.drift[0].count, 3);
         assert_eq!(report.drift[0].drift.source, "walk 1");
         assert!(!report.passed(), "drift fails the run");
+    }
+
+    #[test]
+    fn known_fields_are_information_and_new_ones_fail() {
+        let known = KnownFields::parse("User.clan").unwrap();
+        let mut report =
+            Report::with_known_fields("canary", Wall::from_unix_millis(0), known.clone());
+        let mut seen = drift("walk 1");
+        seen.name = "clan".to_owned();
+        let mut result = check("a", Outcome::Pass, 1);
+        result.drift.push(seen);
+        report.record(walk(1, vec![result], "x"), Wall::from_unix_millis(0));
+        assert!(report.passed(), "a known field does not fail the run");
+        assert!(report.drift.is_empty());
+        assert_eq!(report.known_drift.len(), 1);
+        assert!(
+            report
+                .to_markdown(&Redactor::new())
+                .contains("| `User` | `clan` | 1 |")
+        );
+
+        let mut report = Report::with_known_fields("canary", Wall::from_unix_millis(0), known);
+        let mut result = check("a", Outcome::Pass, 1);
+        result.drift.push(drift("walk 1"));
+        report.record(walk(1, vec![result], "x"), Wall::from_unix_millis(0));
+        assert!(!report.passed(), "a new field fails the run");
+        let markdown = report.to_markdown(&Redactor::new());
+        assert!(markdown.contains("```\nUser.new_field\n```"), "{markdown}");
     }
 
     #[test]
