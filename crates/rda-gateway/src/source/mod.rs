@@ -31,6 +31,7 @@
 
 pub mod codec;
 pub mod command;
+pub mod control;
 pub mod partition;
 pub mod router;
 
@@ -261,4 +262,34 @@ pub trait EventSource: Send + 'static {
     fn commands(&self) -> Option<Arc<dyn command::CommandSink>> {
         None
     }
+
+    /// Gives the source the consumer's cache (feature `cache`), called
+    /// once per run, before [`run`](Self::run), when the consumer has one.
+    /// A partitioned source uses it to warm the cache with the guilds of a
+    /// partition it takes over and to drop those of a partition it gives
+    /// up (see [`PartitionHooks`]). The default ignores it.
+    #[cfg(feature = "cache")]
+    fn cache(&mut self, cache: Arc<rda_cache::Cache>) {
+        let _ = cache;
+    }
+}
+
+/// What a partitioned [`EventSource`] calls when the partitions it reads
+/// change, so the consumer's state follows them.
+///
+/// A source that takes over a partition calls
+/// [`acquired`](Self::acquired) and waits for it before it hands over any
+/// event of that partition; one that stops reading a partition calls
+/// [`released`](Self::released) once the partition's events in flight
+/// are done (or abandoned). A worker's cache uses them to load the
+/// partition's guilds from a snapshot of the publishing process, and to
+/// drop them again.
+pub trait PartitionHooks: Send + Sync + 'static {
+    /// The source holds `partition` of `partitions` now and reads it once
+    /// the returned future completes. Keep it bounded: the partition's
+    /// events wait for it.
+    fn acquired(&self, partition: u32, partitions: u32) -> BoxFuture<'static, ()>;
+
+    /// The source no longer reads `partition` of `partitions`.
+    fn released(&self, partition: u32, partitions: u32);
 }
