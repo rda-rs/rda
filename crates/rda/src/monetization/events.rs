@@ -610,6 +610,7 @@ impl Claim {
 /// events (and test entitlements, which have neither) do.
 // discord: developers/events/webhook-events.mdx, "Entitlement Create
 // Example": the data has no starts_at or ends_at.
+#[cfg(feature = "cache")]
 fn partial(entitlement: &Entitlement) -> bool {
     entitlement.starts_at.is_none() && entitlement.ends_at.is_none()
 }
