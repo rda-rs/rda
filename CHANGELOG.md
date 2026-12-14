@@ -39,6 +39,27 @@ All crates in the workspace share one version and one changelog.
   `AutoModerationRuleUpdate`, `IntegrationUpdate`, `EntitlementUpdate`,
   `SubscriptionUpdate` and `PresenceUpdate` now fill `old` from the cache
   when it keeps that resource.
+- Delete events carry the deleted value from the cache in `old`, as
+  update events carry the value before the change: `MessageDelete`,
+  `GuildDelete`, `GuildMemberRemove`, `ChannelDelete`, `ThreadDelete`,
+  `GuildRoleDelete`, `InviteDelete`, `GuildScheduledEventDelete`,
+  `StageInstanceDelete`, `GuildSoundboardSoundDelete`,
+  `AutoModerationRuleDelete`, `IntegrationDelete`, `EntitlementDelete`
+  and `SubscriptionDelete` have `old: Option<Arc<T>>`, and
+  `MessageDeleteBulk` has `old: Vec<Arc<CachedMessage>>` with the cached
+  ones among its IDs. `old` is `None` (or empty) when the cache is off or
+  did not have the value; the payload's IDs are always there. The
+  message and member values need the `cache` feature.
+- `GuildDelete::is_unavailable` and `GuildDelete::is_removed` tell an
+  outage from the bot leaving or being removed from the guild.
+- `rda_cache::Cache::old_value` also gives the value a delete event
+  removes: the guild of a `GUILD_DELETE` (outage or removal), the channel
+  of a `CHANNEL_DELETE`, the thread, stage instance, scheduled event,
+  soundboard sound, auto moderation rule, integration, entitlement and
+  subscription of their delete events, the role of a `GUILD_ROLE_DELETE`
+  (new `OldValue::Role`), the member of a `GUILD_MEMBER_REMOVE` (new
+  `OldValue::Member`) and the cached messages among the IDs of a
+  `MESSAGE_DELETE_BULK` (new `OldValue::Messages`).
 - The client logs a warning, once, when presence updates are more than
   70% of the gateway events it receives (checked over windows of 10,000
   events), advising to drop `Intents::GUILD_PRESENCES` if the bot does

@@ -1892,3 +1892,136 @@ fn old_value_covers_the_optional_resources() {
             .is_some()
     );
 }
+
+#[test]
+fn delete_events_give_the_value_they_remove() {
+    let cache = Cache::with_policy(CachePolicy::default().members(MemberPolicy::all()));
+    let json = FIXTURE.replacen(
+        "\n  \"roles\": [],",
+        &format!("\n  \"roles\": [{}, {}],", role(GUILD, 3072), role(77, 8)),
+        1,
+    );
+    cache.apply(&event(EventKind::GuildCreate, &json));
+    let old = |kind, json: &str| cache.old_value(&event(kind, json), None);
+
+    let Some(OldValue::Channel(deleted)) = old(EventKind::ChannelDelete, &channel(TEXT, 0)) else {
+        panic!("no deleted channel");
+    };
+    assert_eq!(&*deleted.name, "general");
+
+    cache.apply(&event(
+        EventKind::ThreadCreate,
+        &thread_json(THREAD, 11, false),
+    ));
+    let thread_delete =
+        format!(r#"{{"id":"{THREAD}","guild_id":"{GUILD}","parent_id":"{TEXT}","type":11}}"#);
+    let Some(OldValue::Thread(thread)) = old(EventKind::ThreadDelete, &thread_delete) else {
+        panic!("no deleted thread");
+    };
+    assert_eq!(thread.id.get(), THREAD);
+
+    let role_delete = format!(r#"{{"guild_id":"{GUILD}","role_id":"77"}}"#);
+    let Some(OldValue::Role(role)) = old(EventKind::GuildRoleDelete, &role_delete) else {
+        panic!("no deleted role");
+    };
+    assert_eq!(&*role.name, "r77");
+
+    cache.apply(&member_add(GUILD, 5, r#""nick""#));
+    let Some(OldValue::Member(member)) = cache.old_value(&member_remove(GUILD, 5), None) else {
+        panic!("no removed member");
+    };
+    assert_eq!(member.nick.as_deref(), Some("nick"));
+    assert!(cache.old_value(&member_remove(GUILD, 6), None).is_none());
+
+    let stage = format!(
+        r#"{{"id":"40","guild_id":"{GUILD}","channel_id":"{VOICE}","topic":"t","privacy_level":2,"discoverable_disabled":false,"guild_scheduled_event_id":null}}"#
+    );
+    cache.apply(&event(EventKind::StageInstanceCreate, &stage));
+    let Some(OldValue::StageInstance(stage)) = old(EventKind::StageInstanceDelete, &stage) else {
+        panic!("no deleted stage instance");
+    };
+    assert_eq!(&*stage.topic, "t");
+
+    let scheduled = format!(
+        r#"{{"id":"41","guild_id":"{GUILD}","channel_id":null,"creator_id":null,"name":"a","description":null,"scheduled_start_time":"2026-01-02T03:04:05.678+00:00","scheduled_end_time":"2026-01-02T05:04:05.678+00:00","privacy_level":2,"status":1,"entity_type":3,"entity_id":null,"entity_metadata":{{"location":"park"}},"guild_scheduled_event_exceptions":[]}}"#
+    );
+    cache.apply(&event(EventKind::GuildScheduledEventCreate, &scheduled));
+    assert!(matches!(
+        old(EventKind::GuildScheduledEventDelete, &scheduled),
+        Some(OldValue::ScheduledEvent(_))
+    ));
+
+    // An outage and a removal both give the guild's last known state.
+    for delete in [r#","unavailable":true"#, ""] {
+        let delete = format!(r#"{{"id":"{GUILD}"{delete}}}"#);
+        let Some(OldValue::Guild(guild)) = old(EventKind::GuildDelete, &delete) else {
+            panic!("no deleted guild");
+        };
+        assert_eq!(guild.id, guild_id());
+        cache.apply(&event(EventKind::GuildDelete, &delete));
+    }
+    // Once the guild is gone, nothing of it is known.
+    assert!(old(EventKind::ChannelDelete, &channel(VOICE, 0)).is_none());
+    assert!(old(EventKind::GuildDelete, &format!(r#"{{"id":"{GUILD}"}}"#)).is_none());
+}
+
+#[test]
+fn delete_events_of_optional_resources_give_the_value_only_when_kept() {
+    let all = CachePolicy::default()
+        .soundboard_sounds(true)
+        .automod_rules(true)
+        .integrations(true);
+    for keep in [true, false] {
+        let policy = if keep {
+            all.clone()
+        } else {
+            CachePolicy::default()
+                .entitlements(false)
+                .subscriptions(false)
+        };
+        let cache = sound_cache(policy);
+        let old = |kind, json: &str| cache.old_value(&event(kind, json), None);
+        let entitlement = entitlement_json(34, r#""user_id":"2""#, "null", false);
+        let created = [
+            (EventKind::GuildSoundboardSoundCreate, sound_json(31, "alt")),
+            (
+                EventKind::AutoModerationRuleCreate,
+                automod_rule_json(32, "alt"),
+            ),
+            (EventKind::IntegrationCreate, integration_json(33, "alt")),
+            (EventKind::EntitlementCreate, entitlement.clone()),
+            (EventKind::SubscriptionCreate, subscription_json(35, 0)),
+        ];
+        for (kind, json) in &created {
+            cache.apply(&event(*kind, json));
+        }
+        let sound_delete = format!(r#"{{"guild_id":"{GUILD}","sound_id":"31"}}"#);
+        let integration_delete = format!(r#"{{"guild_id":"{GUILD}","id":"33"}}"#);
+        let deleted = [
+            old(EventKind::GuildSoundboardSoundDelete, &sound_delete),
+            old(
+                EventKind::AutoModerationRuleDelete,
+                &automod_rule_json(32, "alt"),
+            ),
+            old(EventKind::IntegrationDelete, &integration_delete),
+            old(EventKind::EntitlementDelete, &entitlement),
+            old(EventKind::SubscriptionDelete, &subscription_json(35, 0)),
+        ];
+        if keep {
+            assert!(matches!(deleted[0], Some(OldValue::SoundboardSound(_))));
+            assert!(matches!(deleted[1], Some(OldValue::AutoModerationRule(_))));
+            assert!(matches!(deleted[2], Some(OldValue::Integration(_))));
+            assert!(matches!(deleted[3], Some(OldValue::Entitlement(_))));
+            assert!(matches!(deleted[4], Some(OldValue::Subscription(_))));
+        } else {
+            assert!(deleted.iter().all(Option::is_none), "{deleted:?}");
+        }
+    }
+}
+
+#[test]
+fn old_values_stay_two_words() {
+    // Every gateway event carries one; the bulk delete's list is shared
+    // behind an `Arc` to keep it this small.
+    assert!(size_of::<Option<OldValue>>() <= 2 * size_of::<usize>());
+}

@@ -460,16 +460,19 @@ impl Cache {
         produced
     }
 
-    /// The cached value that the update `event` will replace: call it just
+    /// The cached value that `event` will replace or remove: call it just
     /// before [`apply`](Self::apply) or [`apply_at`](Self::apply_at) to give
-    /// handlers the state before the change. For a `MESSAGE_DELETE` or an
-    /// `INVITE_DELETE` it is the message or invite being deleted. See
-    /// [`OldValue`] for the events that have one.
+    /// handlers the state before the change. For an update event it is the
+    /// value before the update; for a delete event (`MESSAGE_DELETE`,
+    /// `GUILD_MEMBER_REMOVE`, `CHANNEL_DELETE` and the others) the value
+    /// being deleted, its last known state. See [`OldValue`] for the events
+    /// that have one.
     ///
     /// `None` when the cache does not keep that kind of value, does not
-    /// have this one (for example a channel the bot could not see), or when
-    /// `at` is given and the guild already applied an event at or after it:
-    /// a repeated event changes nothing, so it has no old value. As in
+    /// have this one (for example a channel the bot could not see, or a
+    /// message older than the message cache), or when `at` is given and
+    /// the guild already applied an event at or after it: a repeated event
+    /// changes nothing, so it has no old value. As in
     /// [`apply_at`](Self::apply_at), `at` is not compared for entitlement
     /// and subscription events.
     pub fn old_value(&self, event: &DispatchEvent, at: Option<EventPosition>) -> Option<OldValue> {
@@ -489,10 +492,20 @@ impl Cache {
             DispatchEvent::MessageDelete(message) => {
                 return self.old_message(message.id).map(OldValue::Message);
             }
-            DispatchEvent::EntitlementUpdate(entitlement) => {
+            DispatchEvent::MessageDeleteBulk(messages) => {
+                let old: Vec<_> = messages
+                    .ids
+                    .iter()
+                    .filter_map(|id| self.old_message(*id))
+                    .collect();
+                return (!old.is_empty()).then(|| OldValue::Messages(Arc::new(old)));
+            }
+            DispatchEvent::EntitlementUpdate(entitlement)
+            | DispatchEvent::EntitlementDelete(entitlement) => {
                 return self.entitlement(entitlement.id).map(OldValue::Entitlement);
             }
-            DispatchEvent::SubscriptionUpdate(subscription) => {
+            DispatchEvent::SubscriptionUpdate(subscription)
+            | DispatchEvent::SubscriptionDelete(subscription) => {
                 return self
                     .subscription(subscription.id)
                     .map(OldValue::Subscription);
@@ -502,17 +515,31 @@ impl Cache {
         let guild = guild?;
         let structure = guild.structure();
         match event {
-            DispatchEvent::GuildUpdate(_) => structure.guild().cloned().map(OldValue::Guild),
-            DispatchEvent::ChannelUpdate(channel) => match &**channel {
-                Channel::Guild(channel) => structure
-                    .channel(channel.id)
-                    .and_then(CachedChannel::visible)
-                    .cloned()
-                    .map(OldValue::Channel),
-                _ => None,
-            },
+            // An outage keeps the guild cached, a removal drops it; either
+            // way this is its last known state.
+            DispatchEvent::GuildUpdate(_) | DispatchEvent::GuildDelete(_) => {
+                structure.guild().cloned().map(OldValue::Guild)
+            }
+            DispatchEvent::ChannelUpdate(channel) | DispatchEvent::ChannelDelete(channel) => {
+                match &**channel {
+                    Channel::Guild(channel) => structure
+                        .channel(channel.id)
+                        .and_then(CachedChannel::visible)
+                        .cloned()
+                        .map(OldValue::Channel),
+                    _ => None,
+                }
+            }
             DispatchEvent::ThreadUpdate(thread) => guild.thread(thread.id).map(OldValue::Thread),
-            DispatchEvent::StageInstanceUpdate(stage) => structure
+            DispatchEvent::ThreadDelete(thread) => guild.thread(thread.id).map(OldValue::Thread),
+            DispatchEvent::GuildRoleDelete(role) => {
+                structure.role(role.role_id).cloned().map(OldValue::Role)
+            }
+            DispatchEvent::GuildMemberRemove(member) => {
+                guild.member(member.user.id).map(OldValue::Member)
+            }
+            DispatchEvent::StageInstanceUpdate(stage)
+            | DispatchEvent::StageInstanceDelete(stage) => structure
                 .stage_instance(stage.id)
                 .cloned()
                 .map(OldValue::StageInstance),
@@ -520,7 +547,12 @@ impl Cache {
                 .soundboard_sound(sound.sound_id)
                 .cloned()
                 .map(OldValue::SoundboardSound),
-            DispatchEvent::AutoModerationRuleUpdate(rule) => structure
+            DispatchEvent::GuildSoundboardSoundDelete(sound) => structure
+                .soundboard_sound(sound.sound_id)
+                .cloned()
+                .map(OldValue::SoundboardSound),
+            DispatchEvent::AutoModerationRuleUpdate(rule)
+            | DispatchEvent::AutoModerationRuleDelete(rule) => structure
                 .automod_rule(automod_rule_ids(rule)?.1)
                 .cloned()
                 .map(OldValue::AutoModerationRule),
@@ -528,11 +560,16 @@ impl Cache {
                 .integration(integration_ids(integration)?.1)
                 .cloned()
                 .map(OldValue::Integration),
+            DispatchEvent::IntegrationDelete(integration) => structure
+                .integration(integration.id)
+                .cloned()
+                .map(OldValue::Integration),
             DispatchEvent::PresenceUpdate(presence) => {
                 guild.presence(presence.user.id).map(OldValue::Presence)
             }
             DispatchEvent::InviteDelete(invite) => guild.invite(&invite.code).map(OldValue::Invite),
-            DispatchEvent::GuildScheduledEventUpdate(event) => {
+            DispatchEvent::GuildScheduledEventUpdate(event)
+            | DispatchEvent::GuildScheduledEventDelete(event) => {
                 let (_, id) = scheduled_event_ids(event)?;
                 structure
                     .scheduled_event(id)
