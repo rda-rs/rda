@@ -238,6 +238,88 @@ async fn report_sent(ctx: ModalCtx) -> Result {
 }
 ```
 
+## Views that survive a restart
+
+A View (`rda::interaction::view`) is a message whose buttons drive a
+state struct. `ctx.reply_view(view)` keeps it in memory: it closes after
+five minutes without clicks and with the process. A **persistent View**
+keeps its state in the message instead, so its buttons keep working after
+a restart. It needs the feature `persistent-views`, serde for the state,
+and a signing key that stays the same across restarts:
+
+```rust
+use rda::interaction::persistent::PersistentView;
+use rda::interaction::view::Ui;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Counter {
+    count: i64,
+}
+
+impl PersistentView for Counter {
+    const NAME: &'static str = "counter";
+
+    fn render(&self, ui: &mut Ui) {
+        ui.content(format!("Count: **{}**", self.count));
+        ui.buttons([("+1", "inc"), ("-1", "dec")]);
+    }
+
+    fn on_action<'a>(
+        &'a mut self,
+        action: &'a str,
+        _interaction: &'a Interaction,
+    ) -> BoxFuture<'a, rda::Result> {
+        match action {
+            "inc" => self.count += 1,
+            "dec" => self.count -= 1,
+            _ => {}
+        }
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[command]
+async fn counter(ctx: Ctx) -> Result {
+    ctx.reply_persistent_view(Counter { count: 0 }).await?;
+    Ok(())
+}
+
+let key = SigningKey::new('A', std::env::var("VIEW_SECRET")?.as_bytes())?;
+Client::builder(token)
+    .commands(counter)
+    .view::<Counter>()
+    .custom_id_signer(CustomIdSigner::new(key, clock))
+    .store(store) // for states too large for a custom ID
+```
+
+Every button's custom ID carries the View's type, the action and the
+state, signed with the key and an expiry (30 days by default; override
+`ttl`). A click checks the signature, rebuilds the state, runs the action
+and updates the message to the new render, which signs new IDs with a
+fresh expiry. A state that does not fit Discord's 100-character custom
+IDs (or a type with `STATE_IN_KV = true`) is kept in the store, and the
+ID carries only the record's key.
+
+- A click after the expiry gets an ephemeral "This menu expired.", one
+  whose ID was altered gets "This button is no longer valid." Both are
+  translatable (`rda-view-expired`, `rda-component-invalid`).
+- `ctx.reply_persistent_view` makes the View the invoking user's; others
+  get "This menu isn't yours.". `ctx.persistent_views()?.render(&view,
+  None)` makes one anyone may click.
+- To rotate the key, sign with the new key and keep the old one for
+  verifying: `CustomIdSigner::new(new_key, clock).with_previous(old_key,
+  retire_at)`.
+- To update a View's message without a click (from a task, say), use
+  `PersistentViews::edit_message`, which edits it by its message ID with
+  the bot token; this works long after the 15-minute interaction token
+  has expired, but not for ephemeral messages.
+- Raise `VERSION` when old states can no longer be read as the type:
+  clicks on old messages then get the expired note. Adding fields with
+  `#[serde(default)]` needs no new version.
+- Signing proves a custom ID came from the bot, not that the clicker may
+  do what it says: check permissions in the action as a command would.
+  Anyone can read a custom ID, so never put secrets in a View's state.
+
 ## Components V2
 
 The prelude also has `Container` and `Section`, the layout components of

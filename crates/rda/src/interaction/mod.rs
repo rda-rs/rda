@@ -17,6 +17,8 @@ pub mod ctx;
 pub mod mention;
 pub use crate::messages;
 pub mod modal;
+#[cfg(feature = "persistent-views")]
+pub mod persistent;
 pub mod prefix;
 pub mod resolved;
 mod responder;

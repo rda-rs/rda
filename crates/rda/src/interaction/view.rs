@@ -99,16 +99,50 @@ pub trait View: Send + 'static {
 }
 
 /// Collects a View's message while it renders.
-#[derive(Debug)]
 pub struct Ui {
-    prefix: String,
+    ids: Ids,
     reply: Reply,
 }
 
+/// How a [`Ui`] makes the custom ID of an action.
+enum Ids {
+    /// An in-memory View's: the View's prefix, then the action.
+    Prefix(String),
+    /// Any other kind of View's (such as a persistent one).
+    #[cfg_attr(not(feature = "persistent-views"), allow(dead_code))]
+    Custom(Box<dyn Fn(&str) -> String + Send + Sync>),
+}
+
+impl fmt::Debug for Ui {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Ui")
+            .field("reply", &self.reply)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Ui {
+    /// A `Ui` whose custom IDs `ids` makes from the action names.
+    #[cfg_attr(not(feature = "persistent-views"), allow(dead_code))]
+    pub(crate) fn with_ids(ids: impl Fn(&str) -> String + Send + Sync + 'static) -> Self {
+        Self {
+            ids: Ids::Custom(Box::new(ids)),
+            reply: Reply::new(),
+        }
+    }
+
+    /// The message rendered so far.
+    #[cfg_attr(not(feature = "persistent-views"), allow(dead_code))]
+    pub(crate) fn into_reply(self) -> Reply {
+        self.reply
+    }
+
     /// The custom ID for `action` of this View.
     pub fn custom_id(&self, action: &str) -> String {
-        format!("{}{action}", self.prefix)
+        match &self.ids {
+            Ids::Prefix(prefix) => format!("{prefix}{action}"),
+            Ids::Custom(ids) => ids(action),
+        }
     }
 
     /// Sets the message text.
@@ -318,7 +352,7 @@ impl Views {
 /// Renders `view` with the custom IDs of View `id`.
 fn render(view: &dyn View, id: u64) -> Reply {
     let mut ui = Ui {
-        prefix: format!("{VIEW_PREFIX}{id:x}:"),
+        ids: Ids::Prefix(format!("{VIEW_PREFIX}{id:x}:")),
         reply: Reply::new(),
     };
     view.render(&mut ui);

@@ -21,6 +21,8 @@
 //! | `rda-owners-only` | | Only the bot's owners can use this. |
 //! | `rda-premium-required` | | This is a premium feature. |
 //! | `rda-plugin-disabled` | | This feature is turned off in this server. |
+//! | `rda-view-expired` | | This menu expired. |
+//! | `rda-component-invalid` | | This button is no longer valid. |
 //!
 //! A user error's text is shown after `❌ `, which is not part of the
 //! translation. Permission names stay in English in every language.
@@ -79,6 +81,9 @@ pub const VIEW_EXPIRED: &str = "rda-view-expired";
 /// The key of the text for something only an interaction can do, asked of
 /// a prefix command.
 pub const NEEDS_INTERACTION: &str = "rda-needs-interaction";
+/// The key of the text for a click on a component whose signed custom ID
+/// does not verify (altered, made up, or signed with a retired key).
+pub const COMPONENT_INVALID: &str = "rda-component-invalid";
 
 /// A value for a variable of a framework text.
 #[derive(Clone, Debug, PartialEq)]
@@ -332,6 +337,7 @@ fn german(text: &Text) -> Option<String> {
         NOT_YOURS => "Dieses Menü gehört nicht dir.".to_owned(),
         VIEW_EXPIRED => "Dieses Menü ist abgelaufen.".to_owned(),
         NEEDS_INTERACTION => "Das funktioniert nur mit dem Slash-Befehl.".to_owned(),
+        COMPONENT_INVALID => "Diese Schaltfläche ist nicht mehr gültig.".to_owned(),
         ALREADY_RUNNING => {
             "Das läuft hier schon. Versuche es noch einmal, wenn es fertig ist.".to_owned()
         }
