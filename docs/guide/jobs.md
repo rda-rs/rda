@@ -169,9 +169,45 @@ for job in jobs.dead(50).await? {
 ```
 
 Once the cause is fixed, `jobs.retry_dead(id)` puts a job back on the
-queue with all its attempts available again; `jobs.delete_dead(id)`
-removes it. Dead jobs are deleted after 30 days; change that with the
-worker's `dead_retention`.
+queue with all its attempts available again, and
+`jobs.retry_all_dead(Some("remind"))` does so for every dead job of a
+type (`None` for all of them); `jobs.delete_dead(id)` removes one. Dead
+jobs are deleted after 30 days; change that with the worker's
+`dead_retention`.
+
+`jobs.dead(50)` gives the first 50; `jobs.list_dead(&filter)` pages
+through all of them, as `jobs.list` does below.
+
+## Looking into the queue
+
+`jobs.list` pages through the jobs that are waiting or running. A
+`JobFilter` picks a job type, a state (`Scheduled`, `Due` or `Running`)
+and the page size (50 by default, at most 1000); each page's `next`
+continues the listing:
+
+```rust
+let mut filter = JobFilter::new().name("remind").state(JobState::Due);
+loop {
+    let page = jobs.list(&filter).await?;
+    for job in &page.items {
+        let reminder: Reminder = job.payload_as()?;
+        println!("{} attempt {}: {}", job.id, job.attempt, reminder.text);
+    }
+    let Some(next) = page.next else { break };
+    filter = filter.after(next);
+}
+```
+
+`jobs.stats()` counts the jobs by state and tells how long the oldest
+due job has waited (`oldest_due_lag`): a lag that keeps growing means
+the workers do not keep up. `jobs.counters()` counts what this process
+enqueued, claimed and how the runs ended (done, retried, put back,
+cancelled, dead, expired, or lost to another worker). Their fields are
+the `jobs_*` metrics of `rda::metrics` (`JOBS_DUE`,
+`JOBS_FINISHED_TOTAL`, ...); export them under those names.
+
+A completed job is removed from the store at once, so it does not show
+up in a listing; the counters keep track of how many completed.
 
 ## Shutting down
 

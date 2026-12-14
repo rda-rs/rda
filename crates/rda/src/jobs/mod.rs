@@ -147,17 +147,26 @@
 //! moves to the dead set (a dead-letter queue) with its payload, the
 //! reason ([`DeadReason`]) and its newest errors. [`Jobs::dead`] lists the
 //! dead jobs, [`Jobs::retry_dead`] runs one again once the cause is fixed,
-//! and [`Jobs::delete_dead`] removes one. The worker deletes dead jobs
-//! after a [retention](Worker::dead_retention) of 30 days.
+//! and [`Jobs::delete_dead`] removes one. [`Jobs::list_dead`] pages
+//! through them, optionally of one job type, and [`Jobs::retry_all_dead`]
+//! puts them all back at once. The worker deletes dead jobs after a
+//! [retention](Worker::dead_retention) of 30 days.
 //!
-//! [`Jobs::counters`] tells what the workers of this process did, under
-//! the names of the job metrics.
+//! # Looking into the queue
+//!
+//! [`Jobs::list`] pages through the jobs waiting or running, filtered by
+//! name and [`JobState`] with a [`JobFilter`]; [`Jobs::stats`] counts
+//! them by state with the lag of the oldest due job, and
+//! [`Jobs::counters`] tells what the workers of this process did. A
+//! completed job is removed from the store at once; the counters keep
+//! track of how many there were.
 //!
 //! Jobs are kept by the store: with [`Store::memory`] they are lost when
 //! the process ends; a durable backend keeps them across restarts.
 
 mod counters;
 mod ctx;
+mod manage;
 mod worker;
 
 use std::collections::HashMap;
@@ -176,6 +185,7 @@ pub use rda_store::queue::{AttemptError, Enqueued, JobId, JobPriority};
 
 pub use self::counters::JobCounters;
 pub use self::ctx::JobCtx;
+pub use self::manage::{JobFilter, JobPage, JobState, JobStats, MAX_PAGE, QueuedJob};
 pub use self::worker::Worker;
 use crate::error::{Error, Result};
 use crate::store::Store;
@@ -399,11 +409,7 @@ pub struct DeadJob {
 
 impl DeadJob {
     fn from_store(dead: rda_store::queue::DeadJob) -> Self {
-        let mut saved = dead.payload;
-        let (name, version, payload) = match envelope::decode(&mut saved) {
-            Some((name, version, payload)) => (Some(name), version, payload.to_vec()),
-            None => (None, 0, saved),
-        };
+        let (name, version, payload) = manage::split(dead.payload);
         Self {
             id: dead.id,
             name,
@@ -818,7 +824,8 @@ impl Jobs {
 
     /// Up to `limit` jobs of the dead set, oldest ID first: jobs that ran
     /// out of attempts, gave up or could not be read. See the
-    /// [module docs](self#dead-jobs).
+    /// [module docs](self#dead-jobs); page through all of them, or only
+    /// those of one job type, with [`list_dead`](Self::list_dead).
     ///
     /// # Errors
     ///

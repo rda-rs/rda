@@ -1,0 +1,368 @@
+//! Looking into the queue and acting on it: listing and counting jobs,
+//! and retrying dead ones in bulk.
+
+use std::future::Future;
+use std::time::Duration;
+
+use rda_base::time::Wall;
+use rda_model::json::DeserializeOwned;
+use rda_store::StoreError;
+use rda_store::queue::{AttemptError, JobId, JobPriority, JobState as SavedState};
+
+use super::{DeadJob, Enqueued, Jobs, QUEUE, envelope};
+use crate::error::Result;
+
+/// The most jobs one page of [`Jobs::list`] or [`Jobs::list_dead`] holds.
+pub const MAX_PAGE: usize = 1000;
+
+/// The most saved jobs one call of [`Jobs::list`] or [`Jobs::list_dead`]
+/// looks at while searching for matches of a [`JobFilter`].
+const SCAN_LIMIT: usize = 10_000;
+
+/// Where a job on the queue stands; see [`Jobs::list`] and [`JobStats`].
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum JobState {
+    /// Waiting for a run time that has not come yet; also a failed job
+    /// waiting for its retry.
+    Scheduled,
+    /// Due and waiting for a free worker: its run time has passed, or the
+    /// worker that ran it stopped renewing its claim.
+    Due,
+    /// Being run by a worker.
+    Running,
+}
+
+/// Which jobs [`Jobs::list`] and [`Jobs::list_dead`] return, and which
+/// page of them.
+///
+/// Pages are ordered by job ID. Pass a page's [`next`](JobPage::next) to
+/// [`after`](Self::after) for the following one.
+///
+/// # Examples
+///
+/// ```
+/// use rda::jobs::{JobFilter, JobState};
+///
+/// let filter = JobFilter::new().name("remind").state(JobState::Due).limit(20);
+/// # let _ = filter;
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JobFilter {
+    name: Option<String>,
+    state: Option<JobState>,
+    after: Option<JobId>,
+    limit: usize,
+}
+
+impl JobFilter {
+    /// Every job, the first page of 50.
+    pub fn new() -> Self {
+        Self {
+            name: None,
+            state: None,
+            after: None,
+            limit: 50,
+        }
+    }
+
+    /// Only jobs of the job type named `name` ([`JobHandler::NAME`](super::JobHandler::NAME)).
+    #[must_use]
+    pub fn name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// Only jobs in `state`. Ignored by [`Jobs::list_dead`].
+    #[must_use]
+    pub fn state(mut self, state: JobState) -> Self {
+        self.state = Some(state);
+        self
+    }
+
+    /// Only jobs with an ID greater than `id`: the page after the one that
+    /// ended with `id`.
+    #[must_use]
+    pub fn after(mut self, id: JobId) -> Self {
+        self.after = Some(id);
+        self
+    }
+
+    /// At most `limit` jobs per page, from 1 to [`MAX_PAGE`]; values
+    /// outside are clamped.
+    #[must_use]
+    pub fn limit(mut self, limit: usize) -> Self {
+        self.limit = limit.clamp(1, MAX_PAGE);
+        self
+    }
+
+    fn wants(&self, name: Option<&str>) -> bool {
+        self.name
+            .as_deref()
+            .is_none_or(|wanted| name == Some(wanted))
+    }
+}
+
+impl Default for JobFilter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// One page of jobs from [`Jobs::list`] or [`Jobs::list_dead`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct JobPage<T> {
+    /// The matching jobs, by ID.
+    pub items: Vec<T>,
+    /// Where the next page starts (give it to [`JobFilter::after`]), or
+    /// `None` when there are no more jobs. A page can hold fewer jobs than
+    /// the limit and still have a `next`: a call looks at no more than
+    /// 10 000 saved jobs while it searches for matches. The next page may
+    /// also turn out empty.
+    pub next: Option<JobId>,
+}
+
+/// A job on the queue, from [`Jobs::list`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct QueuedJob {
+    /// The job's ID; give it to [`Jobs::cancel`].
+    pub id: JobId,
+    /// The job's name, or `None` when the saved job is not in a known
+    /// format.
+    pub name: Option<String>,
+    /// The version of the payload's saved form, or 0 when
+    /// [`name`](Self::name) is `None`.
+    pub version: u32,
+    /// The payload as JSON (see [`payload_as`](Self::payload_as)).
+    pub payload: Vec<u8>,
+    /// How many attempts the job has used.
+    pub attempt: u32,
+    /// The job's priority.
+    pub priority: JobPriority,
+    /// Where the job stands.
+    pub state: JobState,
+    /// For a waiting job its run time; for a claimed one the time the
+    /// claim lapses unless the worker renews it (store time).
+    pub due_at: Wall,
+    /// The newest failed attempts, oldest first.
+    pub errors: Vec<AttemptError>,
+}
+
+impl QueuedJob {
+    /// The payload parsed as `T`, usually the job's
+    /// [`Payload`](super::JobHandler::Payload) type.
+    ///
+    /// # Errors
+    ///
+    /// An error when the payload does not parse as `T`.
+    pub fn payload_as<T: DeserializeOwned>(&self) -> Result<T> {
+        let mut bytes = self.payload.clone();
+        Ok(rda_model::json::from_slice(&mut bytes)?)
+    }
+}
+
+/// How many jobs are in each state, from [`Jobs::stats`]. Its
+/// [`due`](Self::due), [`running`](Self::running) and [`dead`](Self::dead)
+/// are the gauges [`JOBS_DUE`](crate::metrics::JOBS_DUE),
+/// [`JOBS_RUNNING`](crate::metrics::JOBS_RUNNING) and
+/// [`JOBS_DEAD`](crate::metrics::JOBS_DEAD) for the queue `rda:jobs`.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct JobStats {
+    /// Jobs waiting for their run time (or retry time).
+    pub scheduled: u64,
+    /// Jobs due and waiting for a worker.
+    pub due: u64,
+    /// Jobs a worker is running.
+    pub running: u64,
+    /// Jobs in the dead set.
+    pub dead: u64,
+    /// How long the job that has been due the longest has waited, or
+    /// `None` when no job is due. A lag that keeps growing means the
+    /// workers do not keep up.
+    pub oldest_due_lag: Option<Duration>,
+}
+
+/// Splits a saved job into its name, payload version and payload; the
+/// saved bytes as they are when they are not in the known format.
+pub(super) fn split(mut saved: Vec<u8>) -> (Option<String>, u32, Vec<u8>) {
+    match envelope::decode(&mut saved) {
+        Some((name, version, payload)) => (Some(name), version, payload.to_vec()),
+        None => (None, 0, saved),
+    }
+}
+
+/// Collects one page of `filter`: fetches saved jobs after the cursor in
+/// batches and keeps those `keep` turns into an item.
+async fn page<S, T, F, Fut>(
+    filter: &JobFilter,
+    mut fetch: F,
+    id: impl Fn(&S) -> JobId,
+    mut keep: impl FnMut(S) -> Option<T>,
+) -> Result<JobPage<T>>
+where
+    F: FnMut(Option<JobId>, usize) -> Fut,
+    Fut: Future<Output = std::result::Result<Vec<S>, StoreError>>,
+{
+    let batch = filter.limit.max(100);
+    let mut after = filter.after;
+    let mut items = Vec::new();
+    let mut scanned = 0;
+    loop {
+        let found = fetch(after, batch).await?;
+        let end = found.len() < batch;
+        for saved in found {
+            after = Some(id(&saved));
+            scanned += 1;
+            if let Some(item) = keep(saved) {
+                items.push(item);
+                if items.len() == filter.limit {
+                    return Ok(JobPage { items, next: after });
+                }
+            }
+        }
+        if end {
+            return Ok(JobPage { items, next: None });
+        }
+        if scanned >= SCAN_LIMIT {
+            return Ok(JobPage { items, next: after });
+        }
+    }
+}
+
+impl Jobs {
+    /// One page of the jobs on the queue (waiting or running, not dead)
+    /// that match `filter`, by ID.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::jobs::{JobFilter, JobState};
+    ///
+    /// # async fn demo(jobs: rda::jobs::Jobs) -> rda::Result {
+    /// let mut filter = JobFilter::new().state(JobState::Due);
+    /// loop {
+    ///     let page = jobs.list(&filter).await?;
+    ///     for job in &page.items {
+    ///         println!("{} {:?}: attempt {}", job.id, job.name, job.attempt);
+    ///     }
+    ///     let Some(next) = page.next else { break };
+    ///     filter = filter.after(next);
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub async fn list(&self, filter: &JobFilter) -> Result<JobPage<QueuedJob>> {
+        let now = self.shared.store.clock().wall();
+        let queues = self.shared.store.queues();
+        let fetch = |after, limit| queues.list_after(QUEUE, after, limit);
+        page(
+            filter,
+            fetch,
+            |job| job.id,
+            |job| {
+                let (state, due_at) = match job.state {
+                    SavedState::Waiting { run_at } if run_at > now => (JobState::Scheduled, run_at),
+                    SavedState::Claimed { locked_until, .. } if locked_until > now => {
+                        (JobState::Running, locked_until)
+                    }
+                    SavedState::Waiting { run_at: due }
+                    | SavedState::Claimed {
+                        locked_until: due, ..
+                    } => (JobState::Due, due),
+                };
+                let (name, version, payload) = split(job.payload);
+                let wanted = filter.wants(name.as_deref())
+                    && filter.state.is_none_or(|wanted| wanted == state);
+                wanted.then_some(QueuedJob {
+                    id: job.id,
+                    name,
+                    version,
+                    payload,
+                    attempt: job.attempt,
+                    priority: job.priority,
+                    state,
+                    due_at,
+                    errors: job.errors,
+                })
+            },
+        )
+        .await
+    }
+
+    /// One page of the dead jobs that match `filter` (its
+    /// [`state`](JobFilter::state) is ignored), by ID.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn list_dead(&self, filter: &JobFilter) -> Result<JobPage<DeadJob>> {
+        let queues = self.shared.store.queues();
+        let fetch = |after, limit| queues.dead_after(QUEUE, after, limit);
+        page(
+            filter,
+            fetch,
+            |job| job.id,
+            |job| {
+                let job = DeadJob::from_store(job);
+                filter.wants(job.name.as_deref()).then_some(job)
+            },
+        )
+        .await
+    }
+
+    /// How many jobs are scheduled, due, running and dead, and how long
+    /// the oldest due job has waited.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn stats(&self) -> Result<JobStats> {
+        let now = self.shared.store.clock().wall();
+        let stats = self.shared.store.queues().stats(QUEUE, now).await?;
+        Ok(JobStats {
+            scheduled: stats.scheduled,
+            due: stats.due,
+            running: stats.running,
+            dead: stats.dead,
+            oldest_due_lag: stats
+                .oldest_due
+                .map(|due| now.checked_duration_since(due).unwrap_or_default()),
+        })
+    }
+
+    /// Puts every dead job named `name` (every dead job for `None`) back
+    /// on the queue, as [`retry_dead`](Self::retry_dead) does for one, and
+    /// returns how many were put back. A job whose
+    /// [unique](super::Schedule::unique) key another job holds now stays
+    /// dead.
+    ///
+    /// # Errors
+    ///
+    /// The store's error; the jobs put back before it stay on the queue.
+    pub async fn retry_all_dead(&self, name: Option<&str>) -> Result<u64> {
+        let mut filter = JobFilter::new().limit(MAX_PAGE);
+        if let Some(name) = name {
+            filter = filter.name(name);
+        }
+        let mut ids = Vec::new();
+        loop {
+            let page = self.list_dead(&filter).await?;
+            ids.extend(page.items.iter().map(|job| job.id));
+            let Some(next) = page.next else { break };
+            filter = filter.after(next);
+        }
+        let mut retried = 0;
+        for id in ids {
+            if matches!(self.retry_dead(id).await?, Some(Enqueued::Created(_))) {
+                retried += 1;
+            }
+        }
+        Ok(retried)
+    }
+}
