@@ -1,4 +1,28 @@
-//! Per-guild settings kept in the bot's [`Store`].
+//! The bot's configuration: [`Config`] from `rda.toml`, `RDA_*`
+//! environment variables and arguments, and per-guild settings kept in the
+//! bot's [`Store`].
+//!
+//! # Process configuration
+//!
+//! [`Config::load`] merges the layers (later ones win) and refuses
+//! configuration that is wrong or ambiguous, such as an unknown `RDA_*`
+//! variable; see [`Config`] for the settings. A client given one with
+//! [`ClientBuilder::config`](crate::client::ClientBuilder::config) re-reads
+//! it on [`Reload`](crate::event::Reload) and hands the bot's changed
+//! sections to a [`ConfigWatch`]. The `rda.toml` layer and sections need
+//! the `config-file` feature.
+//!
+//! ```toml
+//! # rda.toml
+//! dev_guild = 81384788765712384
+//! log_format = "json"
+//!
+//! [music]
+//! volume = 80
+//! api_key_file = "/run/secrets/music-api-key"
+//! ```
+//!
+//! # Per-guild settings
 //!
 //! A settings type implements [`ConfigSection`]: a serde-serializable
 //! struct with a `Default` (what a guild that never changed anything
@@ -51,6 +75,17 @@ use rda_model::json::{DeserializeOwned, Serialize};
 use rda_store::{Expect, StoreError};
 
 use crate::error::{Error, Result};
+
+#[cfg(feature = "config-file")]
+mod file;
+mod live;
+mod load;
+
+pub use self::live::ConfigWatch;
+pub(crate) use self::live::LiveConfig;
+#[cfg(feature = "config-file")]
+pub use self::live::SectionWatch;
+pub use self::load::{Config, ConfigError, ConfigLoader, DEFAULT_FILE, ShardRange};
 use crate::interaction::ctx::{Ctx, Extract};
 use crate::store::Store;
 

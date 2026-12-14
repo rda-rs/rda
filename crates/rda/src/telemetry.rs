@@ -115,6 +115,37 @@ impl Telemetry {
         }
     }
 
+    /// The format and filter of a [`Config`](crate::config::Config):
+    /// `log_format` (`RDA_LOG_FORMAT`, `--log-format`; text when unset) and
+    /// `log_filter` (`RUST_LOG`, `--log-filter`; when unset, `RUST_LOG`
+    /// and then [`DEFAULT_FILTER`] as usual). The configuration already
+    /// checked the format.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::config::Config;
+    /// use rda::telemetry::{self, Telemetry};
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let config = Config::load()?;
+    /// telemetry::init_with(Telemetry::from_config(&config))?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub fn from_config(config: &crate::config::Config) -> Self {
+        let telemetry = match config.log_format() {
+            Some("pretty") => Self::pretty(),
+            Some("json") => Self::json(),
+            _ => Self::text(),
+        };
+        match config.log_filter() {
+            Some(filter) => telemetry.filter(filter),
+            None => telemetry,
+        }
+    }
+
     /// Which events are written, in `RUST_LOG` syntax such as
     /// `"info,rda=debug"`. Set here, it wins over `RUST_LOG`; without it,
     /// `RUST_LOG` is used, and [`DEFAULT_FILTER`] when that is unset.

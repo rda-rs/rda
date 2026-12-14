@@ -234,6 +234,8 @@ pub struct ClientBuilder {
     presence: Option<BotPresence>,
     /// How messages invoke prefix commands.
     prefix: Option<crate::interaction::prefix::PrefixConfig>,
+    /// The process configuration, re-read on reload.
+    config: Option<crate::config::Config>,
 }
 
 impl fmt::Debug for ClientBuilder {
@@ -704,6 +706,49 @@ impl ClientBuilder {
         self
     }
 
+    /// Uses `config` (usually from [`Config::load`]) for the client's
+    /// settings, and keeps it live: on every
+    /// [`Reload`](crate::event::Reload) the client reads it again before
+    /// the `Reload` handlers run, and hands it to
+    /// [`ConfigWatch`](crate::config::ConfigWatch)es
+    /// ([`Client::config_watch`], or `State<ConfigWatch>` in handlers).
+    ///
+    /// From the configuration the client takes:
+    ///
+    /// - the [dev guild](Self::dev_guild), unless one is set in code (the
+    ///   code wins); with a configuration, `RDA_DEV_GUILD` is read only
+    ///   through it,
+    /// - the shard count of a full [`ShardRange`](crate::config::ShardRange)
+    ///   such as `0..4/4`, instead of the count Discord recommends. Running
+    ///   only part of the shards needs several processes, which this
+    ///   version does not support: [`build`](Self::build) refuses it.
+    ///
+    /// The token is given to [`Client::builder`] (`config.token()?`).
+    /// The token, the shards and RDA's other settings do not change while
+    /// the client runs; a reload that changes them logs a warning and they
+    /// apply at the next start.
+    ///
+    /// [`Config::load`]: crate::config::Config::load
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::config::Config;
+    /// use rda::prelude::*;
+    ///
+    /// # async fn run() -> rda::Result {
+    /// let config = Config::load()?;
+    /// Client::builder(config.token()?)
+    ///     .config(config)
+    ///     .run()
+    ///     .await
+    /// # }
+    /// ```
+    pub fn config(mut self, config: crate::config::Config) -> Self {
+        self.config = Some(config);
+        self
+    }
+
     /// Uses `clock` for all timing (tests pass a test clock).
     pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.router = self.router.with_clock(Arc::clone(&clock));
@@ -746,6 +791,15 @@ impl ClientBuilder {
         #[cfg(feature = "persistent-views")]
         crate::interaction::persistent::check(&self.router, &self.components, &mut problems);
         crate::plugin::check(&self.plugins, &mut problems);
+        let shards = self.config.as_ref().and_then(crate::config::Config::shards);
+        if let Some(range) = shards.filter(|range| !range.is_full()) {
+            problems.push(format!(
+                "the configuration runs the shards {range}, part of the bot's shards; this \
+                 version runs all shards in one process, so use a full range such as \
+                 0..{total}/{total}, or remove the setting",
+                total = range.total()
+            ));
+        }
         if !problems.is_empty() {
             return Err(BuildError { problems });
         }
@@ -755,6 +809,15 @@ impl ClientBuilder {
             .state(crate::event::EventWaiters::new(Arc::clone(&self.clock)))
             .state(command_ids.clone())
             .state(self.owners.clone());
+        let config = self.config.take().map(crate::config::LiveConfig::new);
+        let router = match &config {
+            Some(config) => router.state(config.watch()),
+            None => router,
+        };
+        let dev_guild = match &config {
+            Some(config) => self.dev_guild.or_else(|| config.current().dev_guild()),
+            None => self.dev_guild.or_else(dev_guild_from_env),
+        };
         #[cfg(feature = "cache")]
         let cache = self
             .cache
@@ -799,7 +862,9 @@ impl ClientBuilder {
                 )),
                 router: Arc::new(router),
                 intents: self.intents | self.listened | self.events.intents(),
-                dev_guild: self.dev_guild.or_else(dev_guild_from_env),
+                dev_guild,
+                shard_total: shards.map(crate::config::ShardRange::total),
+                config,
                 allow_mass_delete: self.allow_mass_delete,
                 clear_commands_if_none: self.clear_commands_if_none,
                 dev_mode: self.dev_mode,
@@ -1012,6 +1077,10 @@ struct Inner {
     /// Wakes the running client to send [`Reload`](crate::event::Reload).
     /// Counts reload requests; each running client watches it.
     reloads: tokio::sync::watch::Sender<u64>,
+    /// The configuration from `ClientBuilder::config`, re-read on reload.
+    config: Option<crate::config::LiveConfig>,
+    /// The shard count the configuration fixes, instead of Discord's.
+    shard_total: Option<u32>,
     health: Arc<HealthMonitor>,
     health_address: Option<SocketAddr>,
     /// The owners for `owners_only` commands, filled at start-up.
@@ -1120,6 +1189,7 @@ impl Client {
             locales: None,
             presence: None,
             prefix: None,
+            config: None,
         }
     }
 
@@ -1208,6 +1278,25 @@ impl Client {
         self.inner
             .reloads
             .send_modify(|count| *count = count.wrapping_add(1));
+    }
+
+    /// The latest configuration given with [`ClientBuilder::config`] (as
+    /// re-read by the last reload), or `None` without one.
+    pub fn config(&self) -> Option<crate::config::Config> {
+        self.inner
+            .config
+            .as_ref()
+            .map(crate::config::LiveConfig::current)
+    }
+
+    /// A live view of the configuration given with
+    /// [`ClientBuilder::config`], to wait for reloads or follow a section;
+    /// `None` without one. See [`ConfigWatch`](crate::config::ConfigWatch).
+    pub fn config_watch(&self) -> Option<crate::config::ConfigWatch> {
+        self.inner
+            .config
+            .as_ref()
+            .map(crate::config::LiveConfig::watch)
     }
 
     /// How many gateway events RDA knew but could not parse since the
@@ -1688,7 +1777,9 @@ impl Client {
         // discord: topics/gateway.mdx, "Sharding" and "Session Start
         // Limit": the recommended shard count, and identifies allowed at
         // once per 5 s.
-        let total = u32::try_from(gateway.shards.max(1)).unwrap_or(1);
+        let total = inner
+            .shard_total
+            .unwrap_or_else(|| u32::try_from(gateway.shards.max(1)).unwrap_or(1));
         inner
             .health
             .set_shards(total, inner.intents.contains(Intents::GUILDS));
@@ -1759,6 +1850,10 @@ impl Client {
         let mut requested = inner.reloads.subscribe();
         let reloads = async {
             while requested.changed().await.is_ok() {
+                // Before the handlers, so they see the new configuration.
+                if let Some(config) = &inner.config {
+                    config.reload();
+                }
                 if let Some(work) = signals.signal(ClientSignal::Reload) {
                     // Tracked: shutdown waits for it.
                     let _ = tracker.spawn(work);

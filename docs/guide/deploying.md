@@ -6,18 +6,115 @@ does not do yet.
 
 ## Configuration
 
-Keep secrets and per-environment settings out of the code and read them
-from the environment.
+Keep secrets and per-environment settings out of the code. `Config::load`
+reads them from three layers, each overriding the one before:
 
-| Variable | Read by | Meaning |
-|---|---|---|
-| `RDA_TOKEN` | `Token::from_env` | The bot token. |
-| `RDA_TOKEN_FILE` | `Token::from_env` | A file holding the token, for container and orchestrator secrets (Docker, Kubernetes, systemd credentials). Surrounding whitespace is trimmed. |
-| `DISCORD_TOKEN` | `Token::from_env` | Fallback name for the token. |
-| `RDA_DEV_GUILD` | your code (the examples) | A test server to sync commands to in debug builds. |
+1. `rda.toml` in the current directory (with the `config-file` feature),
+2. environment variables,
+3. command-line arguments.
 
-`Token::from_env` checks them in that order and uses the first one set.
-Its errors name the variable, never the value.
+```rust
+use rda::config::Config;
+use rda::prelude::*;
+
+#[rda::main]
+async fn main() -> rda::Result {
+    let config = Config::load()?;
+    Client::builder(config.token()?)
+        .config(config)
+        .commands(ping)
+        .run()
+        .await
+}
+```
+
+| Setting | `rda.toml` | Environment | Argument |
+|---|---|---|---|
+| Bot token | `token_file` | `RDA_TOKEN`, `RDA_TOKEN_FILE`, `DISCORD_TOKEN` | `--token-file` |
+| Test server for command sync in debug builds | `dev_guild` | `RDA_DEV_GUILD` | `--dev-guild` |
+| Shards (`0..4/4`) | `shards` | `RDA_SHARDS` | `--shards` |
+| Log filter | `log_filter` | `RUST_LOG` | `--log-filter` |
+| Log format (`text`, `pretty`, `json`) | `log_format` | `RDA_LOG_FORMAT` | `--log-format` |
+| Another configuration file | | `RDA_CONFIG` | `--config` |
+
+Arguments take the form `--dev-guild 123` or `--dev-guild=123`; other
+arguments belong to your program and are left alone. `Token::from_env`
+still works on its own and reads the same three variables in the same
+order; its errors name the variable, never the value.
+
+Configuration that is wrong or ambiguous stops the bot before it
+connects, with a message that says where the problem is:
+
+```text
+rda.toml:3:13: `dev_guild`: expected a guild ID (a positive number), found "general"
+environment variable RDA_DEV_GIULD: unknown RDA setting; did you mean RDA_DEV_GUILD? ...
+```
+
+That covers any `RDA_*` variable RDA does not know, an unknown top-level
+key in `rda.toml`, and an invalid value or log format.
+
+### Secrets
+
+The token is never read from a plain key in `rda.toml` or from the
+command line, where it is easily leaked. Put it in `RDA_TOKEN`, or better,
+in a file named by `RDA_TOKEN_FILE` or `token_file`: a Docker or
+Kubernetes secret, or a systemd credential. Surrounding whitespace is
+trimmed. An environment variable can be read by anyone who can inspect
+the process; a file can be locked down.
+
+Your own secrets follow the same rule. In a section of `rda.toml`, a key
+ending in `_file` is replaced by the key without the suffix, holding the
+trimmed contents of that file (relative paths are relative to
+`rda.toml`):
+
+```toml
+dev_guild = 81384788765712384
+
+[database]
+url_file = "/run/secrets/database-url"
+
+[music]
+volume = 80
+```
+
+### Your own settings
+
+Tables in `rda.toml` are your bot's sections. Read one into any
+`serde::Deserialize` type; a missing section reads as an empty table, so
+fields with `#[serde(default)]` get their defaults. A value of the wrong
+type is reported with its line and column.
+
+```rust
+#[derive(serde::Deserialize)]
+struct Database {
+    url: rda::model::secret::Secret<String>,
+}
+
+let database: Database = config.section("database")?;
+```
+
+Sections come only from the file; environment variables and arguments
+set RDA's own settings.
+
+### Reloading
+
+On `SIGHUP` (Linux and macOS) or `client.reload()`, a client given a
+configuration reads the file and the environment again, then runs the
+`Reload` handlers, which already see the new values:
+
+```rust
+.on(async |_: Reload, State(config): State<ConfigWatch>| {
+    let music: Music = config.section("music")?;
+    tracing::info!(volume = music.volume, "music settings reloaded");
+    Ok(())
+})
+```
+
+`ConfigWatch::watch_section::<T>("music")` follows one section and wakes
+only when it changed. A file that no longer parses is logged and the
+previous configuration stays in use. The token, the shards, the dev guild
+and the log settings do not change while the bot runs: a reload that
+changes them logs a warning, and they apply at the next start.
 
 Build for production in release mode:
 

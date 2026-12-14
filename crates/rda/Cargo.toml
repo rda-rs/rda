@@ -31,6 +31,9 @@ webhook-events = ["dep:tokio", "rda-rt/crypto"]
 # Persistent Views (`rda::interaction::persistent`): Views whose state
 # lives in signed custom IDs (or the store), so they survive restarts.
 persistent-views = ["gateway", "rda-rt/crypto"]
+# Read `rda.toml` in `rda::config::Config::load`, with typed user sections
+# re-read on `Reload`.
+config-file = ["gateway", "dep:toml"]
 test-util = ["rda-rt/test-util", "tokio/rt", "tokio/time", "tokio/test-util"]
 
 [dependencies]
@@ -44,6 +47,7 @@ rda-model = { workspace = true }
 rda-rt = { workspace = true }
 rda-store = { workspace = true }
 tracing = { workspace = true }
+toml = { workspace = true, optional = true, features = ["std", "parse", "serde"] }
 tracing-subscriber = { workspace = true, optional = true, features = ["std", "fmt", "ansi", "env-filter", "json", "registry"] }
 tokio = { workspace = true, optional = true, features = ["macros", "net", "rt", "signal", "sync"] }
 
