@@ -69,7 +69,7 @@ tokio = { version = "1.54.1", default-features = false }
 tokio-util = { version = "0.7.20", default-features = false }
 tokio-websockets = { version = "0.13.4", default-features = false, features = ["client", "fastrand", "aws_lc_rs", "rustls-platform-verifier"] }
 syn = { version = "3.0.10", features = ["full"] }
-toml = "1.2.3"
+toml = { version = "1.2.3", default-features = false }
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.23", default-features = false }
 wasm-bindgen = "0.2.130"
