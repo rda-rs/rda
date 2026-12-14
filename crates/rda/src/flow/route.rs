@@ -9,7 +9,7 @@ use rda_rt::crypto::{CustomIdSigner, SignedIdError};
 
 use super::record::{Record, Status, StepKind};
 use super::turn::{FlowRegistry, Turn, append, context, drive, is_conflict, record_key};
-use super::{FLOW_PREFIX, FlowDef};
+use super::{FLOW_PREFIX, IntoFlow};
 use crate::error::Result;
 use crate::interaction::Interaction;
 use crate::interaction::command::{Defer, ResponseSettings};
@@ -25,7 +25,7 @@ const NOT_YOURS: &str = "This menu isn't yours.";
 impl Router {
     /// Registers `flow`: [`Ctx::start_flow`](crate::interaction::ctx::Ctx::start_flow)
     /// can start it, and the answers to its prompts reach it, also after
-    /// a restart. See [`flow`](crate::flow). The client also needs a
+    /// a restart. See [`flow`](mod@crate::flow). The client also needs a
     /// store and a custom ID signer.
     ///
     /// Flow components are never deferred automatically: the flow answers
@@ -37,7 +37,8 @@ impl Router {
     /// version is 0, or another flow has the same name.
     ///
     /// [`FlowBuilder::new`]: super::FlowBuilder::new
-    pub fn flow(self, flow: FlowDef) -> Self {
+    pub fn flow(self, flow: impl IntoFlow) -> Self {
+        let flow = flow.into_flow();
         let name = flow.name();
         assert!(
             (1..=32).contains(&name.len())

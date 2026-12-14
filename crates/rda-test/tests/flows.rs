@@ -69,6 +69,28 @@ fn ticket() -> FlowDef {
         })
 }
 
+/// Asks one question; written with the attribute.
+#[rda::flow(version = 2, idle = mins(2), shared)]
+async fn survey(
+    flow: Flow,
+    rda::interaction::ctx::State(effects): rda::interaction::ctx::State<Arc<Effects>>,
+) -> rda::Result {
+    let happy = flow.confirm("happy", "Are you happy?").await?;
+    let total = flow
+        .once("count", async || {
+            Ok(effects.numbers.fetch_add(1, Ordering::SeqCst) + 1)
+        })
+        .await?;
+    flow.finish(format!("happy: {happy}, answers: {total}"))
+        .await
+}
+
+/// Starts the survey
+#[rda::command]
+async fn start_survey(ctx: Ctx) -> rda::Result {
+    ctx.start_flow(survey).await
+}
+
 /// Opens a ticket
 #[rda::command(defer = off)]
 async fn open_ticket(ctx: Ctx) -> rda::Result {
@@ -113,7 +135,9 @@ impl Setup {
                 .state(store)
                 .state(effects)
                 .flow(ticket())
+                .flow(survey)
                 .register(open_ticket)
+                .register(start_survey)
         })
     }
 }
@@ -295,4 +319,18 @@ async fn a_timeout_job_ends_a_flow_nobody_answers() {
     assert_eq!(setup.effects.created.load(Ordering::SeqCst), 0);
     let _ = stop.send(());
     worker.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_flow_attribute_builds_a_shared_flow() {
+    let setup = Setup::new();
+    let bot = setup.bot();
+    let started = bot.slash("start_survey").send().await;
+    assert_eq!(started.reply().unwrap().content(), Some("Are you happy?"));
+    let yes = button(&started, 0);
+    // Shared: another user may answer.
+    let answered = bot.click(&yes, MESSAGE).user(7).send().await;
+    let reply = answered.reply().unwrap();
+    assert_eq!(reply.callback_type(), Some(7));
+    assert_eq!(reply.content(), Some("happy: true, answers: 1"));
 }

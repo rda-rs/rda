@@ -7,6 +7,7 @@ mod args;
 mod choice;
 mod command;
 mod component;
+mod flow;
 mod group;
 mod i18n;
 mod job;
@@ -91,6 +92,16 @@ pub fn job(
     item: proc_macro::TokenStream,
 ) -> proc_macro::TokenStream {
     job::expand(attr.into(), item.into()).into()
+}
+
+/// Turns an async function into a flow; see `rda::flow` for the
+/// documentation.
+#[proc_macro_attribute]
+pub fn flow(
+    attr: proc_macro::TokenStream,
+    item: proc_macro::TokenStream,
+) -> proc_macro::TokenStream {
+    flow::expand(attr.into(), item.into()).into()
 }
 
 /// Runs an `async fn` test on a runtime with a paused clock; see

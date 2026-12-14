@@ -26,6 +26,10 @@ All crates in the workspace share one version and one changelog.
   available with either `persistent-views` or `flows`.
   Registering the `FlowTimeouts` job ends unanswered flows at their
   deadline, also after a restart, and removes the prompt's components.
+  `#[rda::flow(version, idle, ttl, shared, name)]` turns an
+  `async fn(Flow, State<T>..) -> Result` into a unit struct that
+  implements `IntoFlow`; `ClientBuilder::flows((a, b))` registers several,
+  and `Ctx::start_flow` takes any `IntoFlow`.
 - `rda_test::bot::TestBot::http` (the bot's REST client, for job workers
   in tests) and `Invocation::channel`.
 - `rda_model::interaction::InteractionDetails` reads the top-level fields

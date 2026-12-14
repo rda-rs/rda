@@ -298,11 +298,21 @@ impl ClientBuilder {
 
     /// Registers `flow`, so handlers can start it and the answers to its
     /// prompts reach it, also after a restart; see [`Router::flow`] and
-    /// [`flow`](crate::flow). Needs a [`store`](Self::store) and a
+    /// [`flow`](mod@crate::flow). Needs a [`store`](Self::store) and a
     /// [`custom_id_signer`](Self::custom_id_signer).
     #[cfg(feature = "flows")]
-    pub fn flow(mut self, flow: crate::flow::FlowDef) -> Self {
+    pub fn flow(mut self, flow: impl crate::flow::IntoFlow) -> Self {
         self.change_router(|router| router.flow(flow));
+        self
+    }
+
+    /// Registers flows: one or a tuple of them, such as `#[flow]`
+    /// functions. See [`flow`](Self::flow).
+    #[cfg(feature = "flows")]
+    pub fn flows(mut self, flows: impl crate::flow::IntoFlows) -> Self {
+        for flow in flows.into_flows() {
+            self.change_router(|router| router.flow(flow));
+        }
         self
     }
 

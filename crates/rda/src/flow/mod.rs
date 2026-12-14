@@ -45,8 +45,10 @@
 //! }
 //! ```
 //!
-//! Register each flow with
-//! [`ClientBuilder::flow`](crate::client::ClientBuilder::flow) (or
+//! The [`#[flow]`](macro@crate::flow) attribute writes the same with a
+//! plain `async fn`. Register each flow with
+//! [`ClientBuilder::flow`](crate::client::ClientBuilder::flow) or
+//! [`flows`](crate::client::ClientBuilder::flows) (or
 //! [`Router::flow`](crate::interaction::router::Router::flow)); the client
 //! also needs a [`Store`](crate::store::Store) to keep the flows in and a
 //! [`CustomIdSigner`](rda_rt::crypto::CustomIdSigner) to sign their
@@ -229,6 +231,71 @@ impl FlowDef {
 impl fmt::Debug for FlowDef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("FlowDef").field(&self.0.builder).finish()
+    }
+}
+
+/// Something that names a flow: a [`FlowDef`] (or a reference to one), or
+/// the unit struct a [`#[flow]`](macro@crate::flow) function becomes.
+pub trait IntoFlow {
+    /// The flow.
+    fn into_flow(self) -> FlowDef;
+}
+
+impl IntoFlow for FlowDef {
+    fn into_flow(self) -> FlowDef {
+        self
+    }
+}
+
+impl IntoFlow for &FlowDef {
+    fn into_flow(self) -> FlowDef {
+        self.clone()
+    }
+}
+
+/// One flow or a tuple of them, for
+/// [`ClientBuilder::flows`](crate::client::ClientBuilder::flows).
+pub trait IntoFlows {
+    /// Each flow, in order.
+    fn into_flows(self) -> Vec<FlowDef>;
+}
+
+impl<F: IntoFlow> IntoFlows for F {
+    fn into_flows(self) -> Vec<FlowDef> {
+        vec![self.into_flow()]
+    }
+}
+
+macro_rules! tuples {
+    ($first:ident $($rest:ident)*) => {
+        impl<$first: IntoFlow, $($rest: IntoFlow),*> IntoFlows for ($first, $($rest,)*) {
+            #[allow(non_snake_case)]
+            fn into_flows(self) -> Vec<FlowDef> {
+                let ($first, $($rest,)*) = self;
+                vec![$first.into_flow(), $($rest.into_flow()),*]
+            }
+        }
+        tuples!($($rest)*);
+    };
+    () => {};
+}
+
+tuples!(A B C D E F G H I J K L);
+
+/// A value a [`#[flow]`](macro@crate::flow) function takes after its
+/// [`Flow`], read again on every run of the body.
+pub trait FlowExtract: Sized {
+    /// Reads the value for `flow`.
+    ///
+    /// # Errors
+    ///
+    /// An error when the value is not available; the run fails with it.
+    fn extract(flow: &Flow) -> Result<Self>;
+}
+
+impl<T: Send + Sync + 'static> FlowExtract for State<T> {
+    fn extract(flow: &Flow) -> Result<Self> {
+        flow.state()
     }
 }
 
@@ -438,7 +505,7 @@ impl crate::interaction::ctx::Ctx {
     /// An internal error when the flow is not registered, the client has
     /// no store or signer, or for a prefix command; and the errors of the
     /// flow's first run.
-    pub async fn start_flow(&self, flow: &FlowDef) -> Result {
+    pub async fn start_flow(&self, flow: impl IntoFlow) -> Result {
         self.start_flow_with(flow, &()).await
     }
 
@@ -451,11 +518,11 @@ impl crate::interaction::ctx::Ctx {
     /// serialize.
     pub async fn start_flow_with<T: Serialize + ?Sized>(
         &self,
-        flow: &FlowDef,
+        flow: impl IntoFlow,
         input: &T,
     ) -> Result {
         let interaction = self.interaction().ok_or_else(Error::needs_interaction)?;
         let input = rda_model::json::to_vec(input)?;
-        Turn::start(flow, interaction.clone(), input).await
+        Turn::start(&flow.into_flow(), interaction.clone(), input).await
     }
 }
