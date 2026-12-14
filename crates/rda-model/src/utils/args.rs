@@ -18,6 +18,10 @@
 //!   unescaped. [`Args::code_block`] reads one as a [`CodeBlock`].
 //! - **The rest** of the text is available raw with [`Args::rest`].
 //!
+//! Typed reads ([`Args::parse`], [`Args::optional`], [`Args::greedy`],
+//! [`Args::rest_as`]) turn arguments into numbers, `bool`s, durations, IDs
+//! from mentions and custom emojis through the [`FromArg`] trait.
+//!
 //! Input is limited to [`MAX_INPUT_LEN`] bytes and [`MAX_ARGUMENTS`]
 //! arguments, and reading is linear in the length of the input, so crafted
 //! messages cannot make parsing slow.
@@ -25,6 +29,9 @@
 //! # Examples
 //!
 //! ```
+//! use std::time::Duration;
+//!
+//! use rda_model::id::UserId;
 //! use rda_model::utils::args::Args;
 //!
 //! let mut args = Args::new(r#"tag create "release notes" See the changelog."#)?;
@@ -33,16 +40,26 @@
 //! assert_eq!(args.string()?, "release notes");
 //! assert_eq!(args.rest(), "See the changelog.");
 //! args.finish()?;
+//!
+//! let mut args = Args::new("<@80351110224678912> 10m spamming links")?;
+//! let user: UserId = args.parse()?;
+//! let duration: Duration = args.parse()?;
+//! let reason = args.rest();
+//! assert_eq!(user.get(), 80351110224678912);
+//! assert_eq!(duration, Duration::from_secs(600));
+//! assert_eq!(reason, "spamming links");
 //! # Ok::<(), rda_model::utils::args::ArgError>(())
 //! ```
 
 mod error;
 mod lex;
+mod value;
 
 use std::borrow::Cow;
 use std::ops::Range;
 
 pub use error::{ArgError, ArgErrorKind};
+pub use value::{CustomEmoji, FromArg};
 
 /// The longest input [`Args::new`] accepts, in bytes.
 ///
@@ -196,6 +213,134 @@ impl<'a> Args<'a> {
     /// [`token`](Self::token).
     pub fn string(&mut self) -> Result<Cow<'a, str>, ArgError> {
         self.required("a text argument").map(Token::into_text)
+    }
+
+    /// Reads the next argument as a `T`.
+    ///
+    /// # Errors
+    ///
+    /// [`ArgErrorKind::Missing`] when no argument is left, the error of
+    /// [`T::from_arg`](FromArg::from_arg) with the argument's text when it
+    /// does not parse, and the errors of [`token`](Self::token). On error the
+    /// cursor does not move.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::utils::args::{ArgErrorKind, Args};
+    ///
+    /// let mut args = Args::new("3 300")?;
+    /// assert_eq!(args.parse::<u8>()?, 3);
+    /// let error = args.parse::<u8>().unwrap_err();
+    /// assert!(matches!(error.kind(), ArgErrorKind::OutOfRange { .. }));
+    /// // The failed argument can still be read as another type.
+    /// assert_eq!(args.parse::<u16>()?, 300);
+    /// # Ok::<(), rda_model::utils::args::ArgError>(())
+    /// ```
+    pub fn parse<T: FromArg>(&mut self) -> Result<T, ArgError> {
+        let saved = self.clone();
+        let token = self.required(T::EXPECTED)?;
+        T::from_arg(token.text()).map_err(|kind| {
+            *self = saved;
+            self.error(kind, Some(token.text()))
+        })
+    }
+
+    /// Reads the next argument as a `T` if there is one and it parses;
+    /// otherwise returns `None` and leaves the argument for the next read.
+    ///
+    /// # Errors
+    ///
+    /// Only the errors of [`token`](Self::token): an unclosed quote or too
+    /// many arguments.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::id::ChannelId;
+    /// use rda_model::utils::args::Args;
+    ///
+    /// let mut args = Args::new("Hello everyone")?;
+    /// assert_eq!(args.optional::<ChannelId>()?, None);
+    /// assert_eq!(args.rest(), "Hello everyone");
+    /// # Ok::<(), rda_model::utils::args::ArgError>(())
+    /// ```
+    pub fn optional<T: FromArg>(&mut self) -> Result<Option<T>, ArgError> {
+        let saved = self.clone();
+        let Some(token) = self.token()? else {
+            return Ok(None);
+        };
+        match T::from_arg(token.text()) {
+            Ok(value) => Ok(Some(value)),
+            Err(_) => {
+                *self = saved;
+                Ok(None)
+            }
+        }
+    }
+
+    /// Reads arguments as `T` for as long as they parse, and returns them
+    /// (possibly none). The first argument that does not parse is left for
+    /// the next read; every argument is parsed at most once.
+    ///
+    /// # Errors
+    ///
+    /// Only the errors of [`token`](Self::token).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::id::UserId;
+    /// use rda_model::utils::args::Args;
+    ///
+    /// let mut args = Args::new("<@80351110224678912> <@!41771983423143937> are moderators")?;
+    /// let users: Vec<UserId> = args.greedy()?;
+    /// assert_eq!(users.len(), 2);
+    /// assert_eq!(args.rest(), "are moderators");
+    /// # Ok::<(), rda_model::utils::args::ArgError>(())
+    /// ```
+    pub fn greedy<T: FromArg>(&mut self) -> Result<Vec<T>, ArgError> {
+        let mut values = Vec::new();
+        while let Some(value) = self.optional()? {
+            values.push(value);
+        }
+        Ok(values)
+    }
+
+    /// Parses all the text that is left, raw and trimmed as returned by
+    /// [`rest`](Self::rest), as one `T`.
+    ///
+    /// # Errors
+    ///
+    /// [`ArgErrorKind::Missing`] when nothing is left, and the error of
+    /// [`T::from_arg`](FromArg::from_arg) when the text does not parse. On
+    /// error the cursor does not move.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// use rda_model::utils::args::Args;
+    ///
+    /// let mut args = Args::new("remind 1h 30m")?;
+    /// args.string()?;
+    /// assert_eq!(args.rest_as::<Duration>()?, Duration::from_secs(5400));
+    /// # Ok::<(), rda_model::utils::args::ArgError>(())
+    /// ```
+    pub fn rest_as<T: FromArg>(&mut self) -> Result<T, ArgError> {
+        let rest = self.remaining();
+        if rest.is_empty() {
+            return Err(self.error(
+                ArgErrorKind::Missing {
+                    expected: T::EXPECTED,
+                },
+                None,
+            ));
+        }
+        let value = T::from_arg(rest).map_err(|kind| self.error(kind, Some(rest)))?;
+        self.offset = self.input.len();
+        Ok(value)
     }
 
     /// Reads the next argument as a code span or fenced code block.

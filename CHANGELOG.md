@@ -16,6 +16,12 @@ All crates in the workspace share one version and one changelog.
   unclosed quotes, hands out the raw rest of the input and reads code
   blocks (`CodeBlock`, with the language). Input is capped at 4000 bytes
   and 64 arguments; `ArgError` names the failing argument and the reason.
+- Typed argument reads: `Args::parse`, `optional`, `greedy` and
+  `rest_as` through the `FromArg` trait, implemented for integers (with
+  out-of-range errors), floats, `bool` (`yes`/`no`, `on`/`off`, ...),
+  `String`, `Duration` (`1h30m`, `2 days`), user, channel and role IDs
+  from mentions or raw IDs, other raw IDs, `Mention` and `CustomEmoji`
+  (`<:name:id>`, `<a:name:id>`).
 
 - `#[rda::test]`: an async test on a single-threaded runtime with a
   paused clock (feature `test-util`, enabled by `rda-test`; a clear
