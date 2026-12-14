@@ -364,7 +364,6 @@ impl QueueStore for Memory {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use rda_base::time::{Wall, secs};
     use rda_rt::test::TestClock;
@@ -388,49 +387,24 @@ mod tests {
         .await;
     }
 
-    /// Counts warnings.
-    struct Warnings(Arc<AtomicUsize>);
-
-    impl tracing::Subscriber for Warnings {
-        fn register_callsite(
-            &self,
-            _: &'static tracing::Metadata<'static>,
-        ) -> tracing::subscriber::Interest {
-            tracing::subscriber::Interest::always()
-        }
-        fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
-            true
-        }
-        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
-            tracing::span::Id::from_u64(1)
-        }
-        fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
-        fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
-        fn event(&self, event: &tracing::Event<'_>) {
-            if *event.metadata().level() == tracing::Level::WARN {
-                self.0.fetch_add(1, Ordering::Relaxed);
-            }
-        }
-        fn enter(&self, _: &tracing::span::Id) {}
-        fn exit(&self, _: &tracing::span::Id) {}
-    }
-
+    /// A damaged record is reported (and so logged by `into_jobs`) by the
+    /// claim that quarantines it, and never again. Checked on the claim
+    /// result rather than through a log subscriber, whose callsite cache
+    /// is shared with the tests running beside this one.
     #[tokio::test(start_paused = true)]
-    async fn quarantined_jobs_are_logged_once() {
+    async fn quarantined_jobs_are_reported_once() {
         let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
         let store = Memory::new(Arc::new(clock));
         let id = store.enqueue("q", NewJob::new(vec![1])).await.unwrap().id();
         store.run(|txn, _| queue::corrupt(txn, "q", id)).unwrap();
-        let warnings = Arc::new(AtomicUsize::new(0));
-        let _guard = tracing::subscriber::set_default(Warnings(Arc::clone(&warnings)));
-        // Another test may have registered the warning's callsite while no
-        // subscriber was interested, caching "never"; recompute it now that
-        // this thread has one.
-        tracing::callsite::rebuild_interest_cache();
+        let mut reported = Vec::new();
         for _ in 0..2 {
-            let claimed = store.claim("q", "w", 10, secs(10)).await.unwrap();
-            assert!(claimed.is_empty());
+            let claimed = store
+                .run(|txn, now| queue::claim(txn, "q", "w", 10, secs(10), now))
+                .unwrap();
+            assert!(claimed.jobs.is_empty());
+            reported.extend(claimed.quarantined);
         }
-        assert_eq!(warnings.load(Ordering::Relaxed), 1);
+        assert_eq!(reported, vec![id]);
     }
 }
