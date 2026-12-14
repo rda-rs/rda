@@ -1,0 +1,177 @@
+//! Why a call ended, and the errors of joining.
+
+use std::fmt;
+
+use rda_model::gateway::voice::VoiceSendError;
+use rda_model::id::GuildId;
+
+/// Why a call's voice connection ended for good.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DisconnectReason {
+    /// The bot left: `Call::leave`,
+    /// `Voice::leave`, or its voice state says it is
+    /// in no channel.
+    Left,
+    /// The bot was disconnected from the channel (by a member, or because
+    /// its main gateway session dropped): close code 4014 with no channel
+    /// in the bot's latest voice state.
+    Kicked,
+    /// The call was terminated, for example because the channel was
+    /// deleted: close code 4022 with no new voice server.
+    CallTerminated,
+    /// Discord disconnected the bot for exceeding a rate limit (4021).
+    /// Joining again is up to the caller.
+    RateLimited,
+    /// The voice server refused the token (4004). A new join gets fresh
+    /// credentials from the main gateway.
+    AuthenticationFailed,
+    /// The channel requires end-to-end encryption with the DAVE protocol
+    /// (4017), which this build does not support yet.
+    DaveRequired,
+    /// The voice server was not found (4011) and no new one was assigned in
+    /// time.
+    ServerNotFound,
+    /// The voice server offered no encryption mode this crate supports.
+    UnsupportedEncryption,
+    /// The voice server closed the connection because of a protocol error
+    /// on our side (4001, 4002, 4003, 4005, 4012, 4016, 4020). This is a
+    /// bug in this crate; please report it with the code.
+    Protocol {
+        /// The close code.
+        code: u16,
+    },
+    /// The voice server could not be reached, or the connection kept
+    /// failing after several attempts.
+    Unreachable,
+    /// The shard that serves the guild stopped for good.
+    ShardClosed,
+}
+
+impl fmt::Display for DisconnectReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Left => f.write_str("the bot left the voice channel"),
+            Self::Kicked => f.write_str("the bot was disconnected from the voice channel"),
+            Self::CallTerminated => {
+                f.write_str("the call was terminated (the channel may have been deleted)")
+            }
+            Self::RateLimited => {
+                f.write_str("Discord disconnected the bot for exceeding a voice rate limit")
+            }
+            Self::AuthenticationFailed => f.write_str(
+                "the voice server refused the session token; join again for fresh credentials",
+            ),
+            Self::DaveRequired => f.write_str(
+                "the channel requires end-to-end encryption (DAVE), which this version of \
+                 rda-voice does not support yet",
+            ),
+            Self::ServerNotFound => {
+                f.write_str("no voice server was assigned to the guild in time")
+            }
+            Self::UnsupportedEncryption => {
+                f.write_str("the voice server offered no supported encryption mode")
+            }
+            Self::Protocol { code } => write!(
+                f,
+                "the voice server closed the connection with code {code} because of a protocol \
+                 error; this is a bug in rda-voice, please report it"
+            ),
+            Self::Unreachable => f.write_str("the voice server could not be reached"),
+            Self::ShardClosed => f.write_str("the shard serving the guild stopped"),
+        }
+    }
+}
+
+/// An error of `Voice::join` and
+/// `Voice::leave`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum VoiceError {
+    /// The voice manager has no way to send voice states yet: it was not
+    /// given to a running client (`ClientBuilder::voice_connector` in
+    /// `rda`), or the client has not started.
+    NotAttached,
+    /// The voice state could not be sent on the main gateway.
+    Send(VoiceSendError),
+    /// Discord did not answer the join, or the voice connection was not
+    /// ready, within the join timeout. The bot leaves the channel again.
+    /// A full channel (without `MOVE_MEMBERS`) or missing `CONNECT`
+    /// permission are common causes: Discord sends no answer then.
+    Timeout {
+        /// The guild.
+        guild: GuildId,
+    },
+    /// The connection ended while joining.
+    Disconnected {
+        /// The guild.
+        guild: GuildId,
+        /// Why.
+        reason: DisconnectReason,
+    },
+}
+
+impl fmt::Display for VoiceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotAttached => f.write_str(
+                "the voice manager is not connected to a running client; add it with \
+                 `ClientBuilder::voice_connector` and start the client first",
+            ),
+            Self::Send(error) => write!(f, "could not join voice: {error}"),
+            Self::Timeout { guild } => write!(
+                f,
+                "joining voice in guild {guild} timed out; check that the bot may connect to the \
+                 channel and that the channel is not full"
+            ),
+            Self::Disconnected { guild, reason } => {
+                write!(f, "the voice connection in guild {guild} ended: {reason}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for VoiceError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Send(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<VoiceSendError> for VoiceError {
+    fn from(error: VoiceSendError) -> Self {
+        Self::Send(error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn messages_say_what_to_do() {
+        let guild = GuildId::new(7).unwrap();
+        assert!(
+            VoiceError::NotAttached
+                .to_string()
+                .contains("start the client")
+        );
+        assert!(
+            VoiceError::Timeout { guild }
+                .to_string()
+                .contains("guild 7")
+        );
+        let dave = VoiceError::Disconnected {
+            guild,
+            reason: DisconnectReason::DaveRequired,
+        };
+        assert!(dave.to_string().contains("DAVE"));
+        assert!(
+            DisconnectReason::Protocol { code: 4016 }
+                .to_string()
+                .contains("4016")
+        );
+    }
+}

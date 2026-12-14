@@ -13,9 +13,10 @@ publish = false
 
 [dependencies]
 rda-base = { workspace = true }
-rda-http = { workspace = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

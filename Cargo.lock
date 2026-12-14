@@ -1587,9 +1587,10 @@ name = "rda-voice"
 version = "0.1.0"
 dependencies = [
  "rda-base",
- "rda-http",
  "rda-model",
  "rda-rt",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
