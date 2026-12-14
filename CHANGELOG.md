@@ -14,6 +14,12 @@ All crates in the workspace share one version and one changelog.
   presence a bot shows, opcode 3) and `MemberRequest` (opcode 8, with
   `validate` against Discord's limits and intent rules).
   `SessionConfig::presence` sets the presence IDENTIFY carries.
+- `ShardHandle::set_presence` and `ShardHandle::request_members` send
+  commands to a running shard through its outgoing limit (120 per
+  60 s with heartbeat and identify slots reserved). Presence updates
+  are a last-writer-wins slot paced to one per 15 s (burst 5) and
+  become the presence of later identifies. New `CommandError`
+  variants `SessionInactive`, `QueueFull` and `ShardStopped`.
 
 - Built-in middleware: `IgnoreBots` (skips events caused by other
   bots), `LogCommands` (one INFO line per command use with its duration

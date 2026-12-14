@@ -310,3 +310,76 @@ async fn interactions_bypass_the_event_channel_and_are_shed_when_their_channel_i
     );
     harness.cancel.cancel();
 }
+
+#[tokio::test]
+async fn commands_go_out_on_a_connected_session_and_the_presence_survives_reconnects() {
+    use rda_gateway::shard::command::{BotActivity, BotPresence, MemberRequest};
+    use rda_gateway::shard::control;
+    use rda_gateway::shard::outbound::CommandError;
+    use rda_model::id::GuildId;
+
+    let (handle, control) = control::channel();
+    let mut harness = start_with(|options| {
+        options.control = Some(control);
+        options.session.presence =
+            Some(BotPresence::online().activity(BotActivity::playing("chess")));
+    })
+    .await;
+    let mut server = accept(&harness.listener).await;
+    let request = MemberRequest::query(GuildId::new(41).unwrap(), "ann", 5).nonce("n1");
+    // Not connected yet: a member request has no session to go on.
+    assert_eq!(
+        handle.request_members(&request).await,
+        Err(CommandError::SessionInactive)
+    );
+    send(&mut server, Message::text(HELLO)).await;
+    let identify = receive(&mut server).await;
+    assert!(
+        identify.contains(r#""presence":{"#) && identify.contains(r#""name":"chess""#),
+        "{identify}"
+    );
+    send(
+        &mut server,
+        Message::text(
+            r#"{"op":0,"s":1,"t":"READY","d":{"session_id":"abc","resume_gateway_url":"ws://127.0.0.1:1","guilds":[]}}"#,
+        ),
+    )
+    .await;
+    timeout(LIMIT, harness.events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+
+    handle.request_members(&request).await.unwrap();
+    let sent = receive(&mut server).await;
+    assert!(
+        sent.contains(r#""op":8"#) && sent.contains(r#""nonce":"n1""#),
+        "{sent}"
+    );
+    handle
+        .set_presence(BotPresence::online().activity(BotActivity::watching("the logs")))
+        .await
+        .unwrap();
+    let sent = receive(&mut server).await;
+    assert!(
+        sent.contains(r#""op":3"#) && sent.contains("the logs"),
+        "{sent}"
+    );
+
+    // A new session identifies with the presence set last.
+    send(&mut server, Message::text(r#"{"op":9,"d":false}"#)).await;
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    let identify = receive(&mut server).await;
+    assert!(
+        identify.contains(r#""op":2"#) && identify.contains("the logs"),
+        "{identify}"
+    );
+
+    harness.cancel.cancel();
+    timeout(LIMIT, harness.shard).await.unwrap().unwrap();
+    assert_eq!(
+        handle.set_presence(BotPresence::online()).await,
+        Err(CommandError::ShardStopped)
+    );
+}

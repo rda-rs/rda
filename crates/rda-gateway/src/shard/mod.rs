@@ -11,6 +11,7 @@ pub mod heartbeat;
 pub mod identify;
 pub mod interaction;
 pub mod outbound;
+mod outbox;
 pub mod peek;
 pub mod session;
 pub mod task;

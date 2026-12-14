@@ -62,6 +62,13 @@ pub enum CommandError {
         /// When a slot frees up.
         retry_at: Mono,
     },
+    /// The shard has no connected session: it is connecting, reconnecting
+    /// or waiting to. Send the command again once it is connected.
+    SessionInactive,
+    /// Too many commands already wait for the shard's outgoing limit.
+    QueueFull,
+    /// The shard has stopped (or was never started).
+    ShardStopped,
 }
 
 impl fmt::Display for CommandError {
@@ -74,6 +81,13 @@ impl fmt::Display for CommandError {
             Self::RateLimited { .. } => f.write_str(
                 "too many gateway commands on this connection; at most 120 per minute are allowed",
             ),
+            Self::SessionInactive => f.write_str(
+                "the shard is not connected to the gateway right now; try again once it is",
+            ),
+            Self::QueueFull => f.write_str(
+                "too many gateway commands are waiting for this shard; send fewer at once",
+            ),
+            Self::ShardStopped => f.write_str("the shard is not running; start the client first"),
         }
     }
 }

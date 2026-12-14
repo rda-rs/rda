@@ -16,7 +16,7 @@ use serde::Deserialize;
 use super::command::BotPresence;
 use super::governor::Failure;
 use super::heartbeat::{Beat, Heartbeat, SeqCheck, Sequence};
-use super::outbound::{MAX_PAYLOAD, Outbound, Sender};
+use super::outbound::{CommandError, MAX_PAYLOAD, Outbound, Sender};
 use super::peek::Envelope;
 
 /// The gateway API version RDA speaks.
@@ -198,6 +198,22 @@ impl Session {
     /// Replaces the presence the next IDENTIFY carries.
     pub fn set_presence(&mut self, presence: Option<BotPresence>) {
         self.config.presence = presence;
+    }
+
+    /// Takes a slot of the outgoing limit for a user command at `now`.
+    ///
+    /// # Errors
+    ///
+    /// [`CommandError::SessionInactive`] unless the session is connected
+    /// (READY or RESUMED arrived), and [`CommandError::RateLimited`] when
+    /// the user share of the window is used up.
+    pub(crate) fn acquire_user(&mut self, now: Mono) -> Result<(), CommandError> {
+        match &mut self.outbound {
+            Some(outbound) if self.phase == Phase::Connected => {
+                outbound.try_acquire(Sender::User, now)
+            }
+            _ => Err(CommandError::SessionInactive),
+        }
     }
 
     /// Drops the session so the next connection identifies, for when the

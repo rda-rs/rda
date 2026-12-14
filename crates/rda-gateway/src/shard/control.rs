@@ -1,12 +1,17 @@
-//! Requests to a running shard from outside its task: currently a forced
-//! reconnect.
+//! Requests to a running shard from outside its task: a forced reconnect,
+//! a presence update or another gateway command.
 //!
 //! [`channel`] makes a [`ShardHandle`], which any task can hold and clone,
 //! and a [`ShardControl`], which goes into
 //! [`ShardOptions::control`](super::task::ShardOptions::control). The shard
 //! task reads the requests while it runs; once it stops, requests fail.
 
-use tokio::sync::mpsc;
+use bytes::Bytes;
+use tokio::sync::{mpsc, oneshot};
+
+use super::command::{BotPresence, MemberRequest};
+use super::outbound::CommandError;
+use super::outbox::Reply;
 
 /// How a requested reconnect continues.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -38,6 +43,24 @@ impl Reconnect {
     }
 }
 
+/// A request to the shard task.
+#[derive(Debug)]
+pub(crate) enum Request {
+    /// Close the connection and reconnect.
+    Reconnect(Reconnect),
+    /// Send a command; the outcome goes to `reply`.
+    Command { kind: CommandKind, reply: Reply },
+}
+
+/// What a [`Request::Command`] sends.
+#[derive(Debug)]
+pub(crate) enum CommandKind {
+    /// A presence update and its serialized opcode 3 payload.
+    Presence(BotPresence, Bytes),
+    /// Any other serialized command.
+    Send(Bytes),
+}
+
 /// Makes a handle to send requests to a shard, and the end the shard task
 /// reads them from.
 pub fn channel() -> (ShardHandle, ShardControl) {
@@ -49,7 +72,7 @@ pub fn channel() -> (ShardHandle, ShardControl) {
 /// [`channel`].
 #[derive(Clone, Debug)]
 pub struct ShardHandle {
-    sender: mpsc::UnboundedSender<Reconnect>,
+    sender: mpsc::UnboundedSender<Request>,
 }
 
 impl ShardHandle {
@@ -67,7 +90,59 @@ impl ShardHandle {
     /// Returns `false` when the shard has stopped (or its options were
     /// dropped without running it), so the request goes nowhere.
     pub fn reconnect(&self, how: Reconnect) -> bool {
-        self.sender.send(how).is_ok()
+        self.sender.send(Request::Reconnect(how)).is_ok()
+    }
+
+    /// Changes the bot's presence on this shard.
+    ///
+    /// The presence is not queued: it waits in a single slot until the
+    /// shard can send it, and a newer presence replaces one not yet sent.
+    /// The shard sends at most one presence per 15 seconds on average
+    /// (five back to back), within the connection's outgoing limit. It
+    /// also becomes the presence the shard identifies with from now on, so
+    /// a new session keeps it. While the shard is disconnected the
+    /// presence goes out once it is connected again.
+    ///
+    /// Completes as soon as the shard has taken the presence, before it
+    /// is sent.
+    ///
+    /// # Errors
+    ///
+    /// [`CommandError::PayloadTooLarge`] for a presence over 4096 bytes
+    /// serialized, and [`CommandError::ShardStopped`] when the shard is not
+    /// running.
+    pub async fn set_presence(&self, presence: BotPresence) -> Result<(), CommandError> {
+        let payload = presence.payload()?;
+        self.command(CommandKind::Presence(presence, payload)).await
+    }
+
+    /// Sends a request for guild members (opcode 8) on this shard. The
+    /// answer arrives as `GUILD_MEMBERS_CHUNK` events with the request's
+    /// nonce.
+    ///
+    /// The request is sent as it is: check it with
+    /// [`MemberRequest::validate`] first, and send it on the shard of its
+    /// guild. It waits for the connection's outgoing limit, and completes
+    /// once it was written to the connection.
+    ///
+    /// # Errors
+    ///
+    /// [`CommandError::PayloadTooLarge`] for a request over 4096 bytes,
+    /// [`CommandError::SessionInactive`] when the shard is not connected
+    /// or the connection ended before the request went out,
+    /// [`CommandError::QueueFull`] when too many commands wait, and
+    /// [`CommandError::ShardStopped`] when the shard is not running.
+    pub async fn request_members(&self, request: &MemberRequest) -> Result<(), CommandError> {
+        let payload = request.payload()?;
+        self.command(CommandKind::Send(payload)).await
+    }
+
+    async fn command(&self, kind: CommandKind) -> Result<(), CommandError> {
+        let (reply, outcome) = oneshot::channel();
+        self.sender
+            .send(Request::Command { kind, reply })
+            .map_err(|_| CommandError::ShardStopped)?;
+        outcome.await.unwrap_or(Err(CommandError::ShardStopped))
     }
 
     /// Whether the shard has stopped reading requests.
@@ -80,13 +155,13 @@ impl ShardHandle {
 /// [`ShardOptions::control`](super::task::ShardOptions::control).
 #[derive(Debug)]
 pub struct ShardControl {
-    receiver: mpsc::UnboundedReceiver<Reconnect>,
+    receiver: mpsc::UnboundedReceiver<Request>,
 }
 
 /// The next request from `control`. Never completes when there is no
 /// control, or once every [`ShardHandle`] is gone (then `control` is set to
 /// `None`).
-pub(crate) async fn requested(control: &mut Option<ShardControl>) -> Reconnect {
+pub(crate) async fn requested(control: &mut Option<ShardControl>) -> Request {
     if let Some(inner) = control {
         if let Some(request) = inner.receiver.recv().await {
             return request;
@@ -106,11 +181,62 @@ mod tests {
         let mut control = Some(control);
         assert!(handle.reconnect(Reconnect::Resume));
         assert!(handle.clone().reconnect(Reconnect::Identify));
-        assert_eq!(requested(&mut control).await, Reconnect::Resume);
-        assert_eq!(requested(&mut control).await, Reconnect::Identify);
+        assert!(matches!(
+            requested(&mut control).await,
+            Request::Reconnect(Reconnect::Resume)
+        ));
+        assert!(matches!(
+            requested(&mut control).await,
+            Request::Reconnect(Reconnect::Identify)
+        ));
         drop(control);
         assert!(handle.is_closed());
         assert!(!handle.reconnect(Reconnect::Resume));
+        assert_eq!(
+            handle.set_presence(BotPresence::online()).await,
+            Err(CommandError::ShardStopped)
+        );
+    }
+
+    #[tokio::test]
+    async fn commands_carry_their_payload_and_wait_for_the_outcome() {
+        use rda_model::id::GuildId;
+
+        let (handle, control) = channel();
+        let mut control = Some(control);
+        let request = MemberRequest::all(GuildId::new(1).unwrap());
+        let sending = tokio::spawn({
+            let handle = handle.clone();
+            async move { handle.request_members(&request).await }
+        });
+        let Request::Command {
+            kind: CommandKind::Send(payload),
+            reply,
+        } = requested(&mut control).await
+        else {
+            panic!("expected a command");
+        };
+        assert!(payload.starts_with(br#"{"#), "serialized");
+        reply.send(Err(CommandError::SessionInactive)).unwrap();
+        assert_eq!(sending.await.unwrap(), Err(CommandError::SessionInactive));
+
+        let presence = tokio::spawn({
+            let handle = handle.clone();
+            async move { handle.set_presence(BotPresence::online()).await }
+        });
+        let Request::Command {
+            kind: CommandKind::Presence(..),
+            reply,
+        } = requested(&mut control).await
+        else {
+            panic!("expected a presence");
+        };
+        drop(reply);
+        assert_eq!(
+            presence.await.unwrap(),
+            Err(CommandError::ShardStopped),
+            "a dropped reply means the shard stopped"
+        );
     }
 
     #[test]
