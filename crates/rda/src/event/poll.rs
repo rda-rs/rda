@@ -100,6 +100,40 @@ fn field<'a>(embed: &'a MessageEmbed, name: &str) -> Option<&'a str> {
         .map(|field| field.value.as_str())
 }
 
+impl PollEnded {
+    /// Fetches the poll message, with the final count of every answer in
+    /// its `poll.results`.
+    ///
+    /// # Errors
+    ///
+    /// When the request fails, such as when the message was deleted.
+    pub async fn fetch_poll(
+        &self,
+        via: &impl crate::ext::AsHttp,
+    ) -> crate::Result<rda_model::message::Message> {
+        Ok(via
+            .as_http()
+            .get_message(self.channel_id, self.poll_message_id)
+            .await?)
+    }
+
+    /// The users who voted for answer `answer`, as a lazy pager (see
+    /// [`AnswerVoters`](rda_http::paginate::AnswerVoters)).
+    pub fn voters(
+        &self,
+        via: &impl crate::ext::AsHttp,
+        answer: u64,
+    ) -> rda_http::paginate::AnswerVoters {
+        via.as_http()
+            .answer_voters(self.channel_id, self.poll_message_id, answer)
+    }
+
+    /// A link to the poll message.
+    pub fn poll_link(&self) -> String {
+        rda_model::format::message_link(self.guild_id, self.channel_id, self.poll_message_id)
+    }
+}
+
 impl Event for PollEnded {
     const KINDS: &'static [EventKind] = &[EventKind::MessageCreate];
 

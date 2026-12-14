@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Pagers `Http::pinned_messages` (`Pins`, newest pin first, by pin time)
+  and `Http::reaction_users` (`ReactionUsers`, with the burst filter),
+  with `ChannelIdExt::pinned_messages` and `MessageExt::reaction_users`.
+- `end_poll` refuses a message without a poll, an ended poll and (when
+  the cache knows the bot) another user's poll before sending.
+  `PollEnded::{fetch_poll, voters, poll_link}`.
+- `bulk_delete` deletes messages older than two weeks one at a time
+  instead of failing the batch.
+
 - Modal inputs `FileUpload`, `RadioGroup`, `CheckboxGroup` and
   `Checkbox` (with `ChoiceOption`), validated against Discord's limits,
   and `ModalCtx::{text, values, choice, checked, files}` to read any

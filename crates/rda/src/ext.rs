@@ -359,6 +359,22 @@ impl Gate {
     /// Like [`channel`](Self::channel) with `required` for a message by
     /// `author`, only when the bot did not write it (its own messages need
     /// no extra permission). An unknown bot user checks `required`.
+    /// Fails with a user error when the cache knows the bot's own user and
+    /// `author` is someone else; passes when it cannot tell.
+    pub(crate) fn own_message(&self, author: UserId) -> Result {
+        #[cfg(feature = "cache")]
+        if let Some(preflighter) = &self.preflighter
+            && preflighter
+                .cache()
+                .current_user_id()
+                .is_some_and(|me| me != author)
+        {
+            return Err(Error::user("Only polls the bot sent can be ended."));
+        }
+        let _ = author;
+        Ok(())
+    }
+
     pub(crate) fn others_message(
         &self,
         channel: ChannelId,
@@ -416,10 +432,11 @@ pub trait ChannelIdExt {
     /// its own, and more are deleted in bulk 100 at a time. Needs the
     /// Manage Messages permission.
     ///
-    /// Discord deletes nothing in bulk that is older than two weeks: a
-    /// batch with such a message fails as a whole, so leave old messages
-    /// out (a message ID's [`created_at`](rda_model::id::Id::created_at)
-    /// tells its age) or delete them one by one.
+    /// Discord deletes nothing in bulk that is older than two weeks, so
+    /// messages older than that (by their ID's
+    /// [`created_at`](rda_model::id::Id::created_at), on the client's
+    /// clock) are deleted one at a time first. Each costs a request: leave
+    /// them out when you only want the recent ones gone.
     ///
     /// With the [preflight](self#permission-preflight) on, more than one
     /// message is not deleted when the bot is known to lack Manage
@@ -434,11 +451,28 @@ pub trait ChannelIdExt {
         via: &impl AsHttp,
         messages: impl IntoIterator<Item = MessageId>,
     ) -> BoxFuture<'static, Result>;
+
+    /// The channel's pinned messages, newest pin first, as a lazy pager
+    /// (see [`Pins`](rda_http::paginate::Pins)).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use rda::prelude::*;
+    /// # async fn run(ctx: Ctx, channel: ChannelId) -> Result {
+    /// let pins = channel.pinned_messages(&ctx).limit(10).collect().await?;
+    /// # let _ = pins;
+    /// # Ok(())
+    /// # }
+    /// ```
+    fn pinned_messages(self, via: &impl AsHttp) -> rda_http::paginate::Pins;
 }
 
 // discord: developers/resources/message.mdx, "Bulk Delete Messages": 2 to
 // 100 IDs per request, no duplicates, none older than two weeks.
 const BULK_DELETE_MAX: usize = 100;
+const BULK_DELETE_MAX_AGE_MILLIS: i64 = 14 * 24 * 60 * 60 * 1000;
+const BULK_DELETE_AGE_MARGIN_MILLIS: i64 = 60 * 1000;
 
 impl ChannelIdExt for ChannelId {
     fn send(self, via: &impl AsHttp, reply: impl Into<Reply>) -> SendMessage {
@@ -466,7 +500,18 @@ impl ChannelIdExt for ChannelId {
                 let required = ChannelAction::Require(Permissions::MANAGE_MESSAGES);
                 gate.channel(self, required)?;
             }
-            for batch in messages.chunks(BULK_DELETE_MAX) {
+            // A bulk delete refuses messages older than two weeks; those
+            // are deleted one at a time instead. A small margin keeps a
+            // message that ages during the request out of the batch.
+            let cutoff = http.clock().wall().as_unix_millis() - BULK_DELETE_MAX_AGE_MILLIS
+                + BULK_DELETE_AGE_MARGIN_MILLIS;
+            let (recent, old): (Vec<MessageId>, Vec<MessageId>) = messages
+                .into_iter()
+                .partition(|id| id.created_at().as_unix_millis() > cutoff);
+            for message in old {
+                http.delete_message(self, message).await?;
+            }
+            for batch in recent.chunks(BULK_DELETE_MAX) {
                 match batch {
                     [single] => http.delete_message(self, *single).await?,
                     _ => {
@@ -477,6 +522,10 @@ impl ChannelIdExt for ChannelId {
             }
             Ok(())
         })
+    }
+
+    fn pinned_messages(self, via: &impl AsHttp) -> rda_http::paginate::Pins {
+        via.as_http().pinned_messages(self)
     }
 }
 
@@ -759,10 +808,14 @@ pub trait MessageExt {
     /// # }
     /// ```
     ///
+    /// It is checked before sending: a message without a poll, a poll that
+    /// has already ended, and (when the client's cache knows the bot's own
+    /// user) a poll another user sent fail without a request.
+    ///
     /// # Errors
     ///
-    /// When Discord rejects it: the poll is another user's, it has already
-    /// ended, or the message has no poll.
+    /// A [user error](Error::is_user) for the checks above, or when Discord
+    /// rejects it for the same reasons.
     fn end_poll(&self, via: &impl AsHttp) -> BoxFuture<'static, Result<Message>>;
 
     /// The users who voted for answer `answer` of the message's poll, as a
@@ -787,6 +840,15 @@ pub trait MessageExt {
     /// # }
     /// ```
     fn poll_voters(&self, via: &impl AsHttp, answer: u64) -> AnswerVoters;
+
+    /// The users who reacted with `emoji` (`"👍"`, or `name:id` for a
+    /// custom emoji), as a lazy pager (see
+    /// [`ReactionUsers`](rda_http::paginate::ReactionUsers)).
+    fn reaction_users(
+        &self,
+        via: &impl AsHttp,
+        emoji: impl Into<String>,
+    ) -> rda_http::paginate::ReactionUsers;
 }
 
 // discord: developers/resources/message.mdx, "Pin Message", "Unpin
@@ -944,12 +1006,33 @@ impl MessageExt for Message {
 
     fn end_poll(&self, via: &impl AsHttp) -> BoxFuture<'static, Result<Message>> {
         let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
-        Box::pin(async move { Ok(http.poll_expire(channel, message).await?) })
+        // discord: developers/resources/poll.mdx, "End Poll": only polls the
+        // current user created can be ended, and only before they end.
+        let check = match &self.poll {
+            None => Err(Error::user("This message has no poll to end.")),
+            Some(poll) if poll.results.is_finalized => {
+                Err(Error::user("This poll has already ended."))
+            }
+            Some(_) => Gate::of(via).own_message(self.author.id),
+        };
+        Box::pin(async move {
+            check?;
+            Ok(http.poll_expire(channel, message).await?)
+        })
     }
 
     fn poll_voters(&self, via: &impl AsHttp, answer: u64) -> AnswerVoters {
         via.as_http()
             .answer_voters(self.channel_id, self.id, answer)
+    }
+
+    fn reaction_users(
+        &self,
+        via: &impl AsHttp,
+        emoji: impl Into<String>,
+    ) -> rda_http::paginate::ReactionUsers {
+        via.as_http()
+            .reaction_users(self.channel_id, self.id, emoji)
     }
 }
 

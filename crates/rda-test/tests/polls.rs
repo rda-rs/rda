@@ -35,6 +35,18 @@ fn message(id: u64, channel: u64) -> Message {
     Message::from_json(&mut message_json(id, channel).into_bytes()).unwrap()
 }
 
+/// A message with a poll, ended (`finalized`) or still running.
+fn poll_message(id: u64, channel: u64, finalized: bool) -> Message {
+    let poll = format!(
+        r#""poll": {{"question": {{"text": "Lunch?"}}, "answers": [{{"answer_id": 1,
+        "poll_media": {{"text": "Pizza"}}}}], "expiry": "2026-01-02T00:00:00Z",
+        "allow_multiselect": false, "layout_type": 1,
+        "results": {{"is_finalized": {finalized}, "answer_counts": []}}}}, "type": 0}}"#
+    );
+    let json = message_json(id, channel).replace(r#""type": 0}"#, &poll);
+    Message::from_json(&mut json.into_bytes()).unwrap()
+}
+
 /// A page of voters with the user IDs `ids`.
 fn voters(ids: impl IntoIterator<Item = u64>) -> MockResponse {
     let users: Vec<String> = ids
@@ -146,7 +158,7 @@ async fn ending_a_poll_expires_it() {
     );
     let http = client(&discord);
 
-    let ended = message(5, 10).end_poll(&http).await.unwrap();
+    let ended = poll_message(5, 10, false).end_poll(&http).await.unwrap();
     assert_eq!(ended.id.get(), 5);
     let calls = discord.calls_to(Method::Post, EXPIRE);
     assert_eq!(calls.len(), 1);
@@ -154,6 +166,17 @@ async fn ending_a_poll_expires_it() {
         calls[0].path_and_query,
         "/api/v10/channels/10/polls/5/expire"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn polls_that_cannot_be_ended_are_refused_before_sending() {
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let no_poll = message(5, 10).end_poll(&http).await.unwrap_err();
+    assert!(no_poll.is_user());
+    let ended = poll_message(5, 10, true).end_poll(&http).await.unwrap_err();
+    assert_eq!(ended.user_message(), Some("This poll has already ended."));
+    assert!(discord.calls_to(Method::Post, EXPIRE).is_empty());
 }
 
 #[tokio::test(start_paused = true)]
