@@ -1,0 +1,117 @@
+use super::*;
+
+fn file<'a>(files: &'a [(&str, String)], path: &str) -> &'a str {
+    files
+        .iter()
+        .find(|(name, _)| *name == path)
+        .map(|(_, content)| content.as_str())
+        .unwrap_or_else(|| panic!("no {path}"))
+}
+
+#[test]
+fn names_follow_cargo_rules() {
+    for name in ["my-bot", "bot_2", "Helper", "rda-bot"] {
+        assert!(check_name(name).is_ok(), "{name}");
+    }
+    for name in ["", "my bot", "bot!", "2bot", "Über"] {
+        assert!(check_name(name).is_err(), "{name}");
+    }
+    for name in ["rda", "rda-rt", "rda_store", "tokio", "fn", "test", "self"] {
+        let error = check_name(name).unwrap_err();
+        assert!(error.contains("reserved"), "{name}: {error}");
+    }
+}
+
+#[test]
+fn the_standard_template_has_every_file() {
+    let files = render(Template::Standard, "my-bot", &Source::Registry).unwrap();
+    let paths: Vec<_> = files.iter().map(|(path, _)| *path).collect();
+    assert_eq!(
+        paths,
+        [
+            "Cargo.toml",
+            ".env.example",
+            ".gitignore",
+            ".github/workflows/ci.yml",
+            "README.md",
+            "src/main.rs",
+            "src/commands.rs",
+        ]
+    );
+    for (path, content) in &files {
+        assert!(!content.contains("{{"), "{path} has a placeholder left");
+        assert!(content.ends_with('\n'), "{path}");
+    }
+
+    let manifest = file(&files, "Cargo.toml");
+    assert!(
+        manifest.starts_with("[package]\nname = \"my-bot\"\n"),
+        "{manifest}"
+    );
+    let requirement = match env!("CARGO_PKG_VERSION").split('.').collect::<Vec<_>>()[..] {
+        ["0", minor, ..] => format!("0.{minor}"),
+        [major, ..] => major.to_owned(),
+        _ => unreachable!(),
+    };
+    assert!(
+        manifest.contains(&format!(
+            "[dependencies]\n\
+             rda = {{ version = \"{requirement}\", features = [\"persist\"] }}\n\
+             rda-rt = \"{requirement}\"\n\
+             rda-store = {{ version = \"{requirement}\", features = [\"local\"] }}\n\
+             tokio = {{ version = \"1\", features = [\"macros\", \"rt-multi-thread\"] }}\n\n\
+             [lints.rust]"
+        )),
+        "{manifest}"
+    );
+    assert!(file(&files, ".gitignore").contains("\n.env\n"));
+    assert!(file(&files, ".env.example").contains("\nDISCORD_TOKEN=\n"));
+    assert!(file(&files, ".env.example").contains("my_bot=debug"));
+    assert!(file(&files, "README.md").starts_with("# my-bot\n"));
+    let main = file(&files, "src/main.rs");
+    assert!(
+        main.contains(".persist_sessions(Persistence::new())"),
+        "{main}"
+    );
+    assert!(main.contains(".commands(commands::ping)"), "{main}");
+    assert!(file(&files, "src/commands.rs").contains("pub async fn ping(ctx: Ctx)"));
+}
+
+#[test]
+fn the_minimal_template_is_one_file() {
+    let files = render(Template::Minimal, "pinger", &Source::Registry).unwrap();
+    let sources: Vec<_> = files
+        .iter()
+        .map(|(path, _)| *path)
+        .filter(|path| path.starts_with("src/"))
+        .collect();
+    assert_eq!(sources, ["src/main.rs"]);
+    let manifest = file(&files, "Cargo.toml");
+    assert!(manifest.contains("\nrda = \"0."), "{manifest}");
+    assert!(!manifest.contains("rda-store"), "{manifest}");
+    assert!(file(&files, "src/main.rs").contains(".commands(ping)"));
+}
+
+#[test]
+fn a_local_checkout_becomes_path_dependencies() {
+    let root = std::path::absolute("checkout").unwrap();
+    let files = render(Template::Standard, "bot", &Source::Path(root.clone())).unwrap();
+    let manifest = file(&files, "Cargo.toml");
+    let rda = root.join("crates").join("rda");
+    assert!(
+        manifest.contains(&format!(
+            "rda = {{ path = '{}', features = [\"persist\"] }}\n",
+            rda.display()
+        )),
+        "{manifest}"
+    );
+    let rt = root.join("crates").join("rda-rt");
+    assert!(
+        manifest.contains(&format!("rda-rt = {{ path = '{}' }}\n", rt.display())),
+        "{manifest}"
+    );
+
+    let quoted = Source::Path(PathBuf::from("it's here"));
+    let error = render(Template::Minimal, "bot", &quoted).unwrap_err();
+    assert!(error.contains("without quotes"), "{error}");
+}

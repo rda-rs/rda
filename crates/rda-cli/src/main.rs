@@ -8,10 +8,14 @@
 //!
 //! Commands:
 //!
+//! - `rda new <NAME>`: creates a bot project from a template (see
+//!   [`new`]).
 //! - `rda i18n check [DIR]`: checks Fluent translation files (see
 //!   [`i18n`]).
 
+mod args;
 mod i18n;
+mod new;
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -38,6 +42,7 @@ rda: command-line tool for RDA bots
 Usage: rda <COMMAND> [ARGS]
 
 Commands:
+  new <NAME>         Create a bot project
   i18n check [DIR]   Check Fluent translation files (DIR defaults to locales)
   help               Show this help
 
@@ -45,7 +50,7 @@ Options:
   -h, --help         Show this help
   -V, --version      Show the version
 
-Run `rda i18n check --help` for the options of a command.";
+Run `rda <COMMAND> --help` for the options of a command.";
 
 /// Where a command writes: `out` for its results, `err` for errors and
 /// usage hints.
@@ -74,6 +79,7 @@ fn main() -> ExitCode {
 /// Runs `rda <args>` and returns the exit code.
 fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
     match args.first().map(|arg| arg.to_string_lossy()).as_deref() {
+        Some("new") => new::run(&args[1..], streams),
         Some("i18n") => i18n::run(&args[1..], streams),
         Some("help" | "-h" | "--help") => {
             let _ = writeln!(streams.out, "{USAGE}");
@@ -92,6 +98,13 @@ fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
             EXIT_USAGE
         }
     }
+}
+
+/// Prints `message` and the help text `usage` of a command to the error
+/// stream; returns the usage exit code.
+pub(crate) fn usage_error(streams: &mut Streams<'_>, usage: &str, message: &str) -> u8 {
+    let _ = writeln!(streams.err, "error: {message}\n\n{usage}");
+    EXIT_USAGE
 }
 
 #[cfg(test)]
@@ -122,6 +135,7 @@ mod tests {
             let (code, out, _) = run_with(args);
             assert_eq!(code, EXIT_OK);
             assert!(out.contains("i18n check [DIR]"), "{out}");
+            assert!(out.contains("new <NAME>"), "{out}");
         }
         let (code, out, _) = run_with(&["--version"]);
         assert_eq!(code, EXIT_OK);

@@ -1,0 +1,12 @@
+[package]
+name = "{{name}}"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+{{dependencies}}
+[lints.rust]
+# A request whose result is ignored is usually a bug, such as a reply that
+# was never awaited.
+unused_must_use = "deny"

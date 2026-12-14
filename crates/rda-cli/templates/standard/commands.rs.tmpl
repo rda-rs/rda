@@ -1,0 +1,23 @@
+//! The bot's slash commands.
+
+use rda::prelude::*;
+
+/// Checks that the bot is online
+// The first line of the doc comment is the description shown in Discord;
+// the function name is the command name: `/ping`.
+#[command]
+pub async fn ping(ctx: Ctx) -> Result {
+    ctx.reply("Pong!").await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use rda::interaction::command::Command as _;
+
+    #[test]
+    fn ping_is_a_valid_command() {
+        // The same checks Discord makes: name, description and limits.
+        super::ping.spec().validate().unwrap();
+    }
+}

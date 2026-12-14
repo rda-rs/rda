@@ -1,0 +1,34 @@
+mod commands;
+
+use std::sync::Arc;
+
+use rda::persist::Persistence;
+use rda::prelude::*;
+use rda::store::Store;
+use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
+use rda_store::LocalStore;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Reads the token from `DISCORD_TOKEN` (or `RDA_TOKEN`).
+    let token = Token::from_env()?;
+
+    // A store on disk. With it the bot saves its gateway sessions when it
+    // stops and resumes them when it starts again, so a restart (such as
+    // `rda dev` after each build) loses no events and starts no new session.
+    let clock = Arc::new(RealClock::new());
+    let runtime = Arc::new(TokioRuntime::new(TaskTracker::new()));
+    let backend = LocalStore::open("data/bot.redb", clock.clone(), runtime)?;
+
+    Client::builder(token)
+        .store(Store::new(backend, clock))
+        .persist_sessions(Persistence::new())
+        // Commands are synced when the bot starts; only changes are sent.
+        // Debug builds sync to the server in `RDA_DEV_GUILD`, if set.
+        .commands(commands::ping)
+        // Runs until Ctrl-C, then shuts down cleanly and saves the sessions.
+        .run()
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
