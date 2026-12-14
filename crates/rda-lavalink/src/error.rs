@@ -28,7 +28,7 @@ pub enum Error {
     /// No node is connected; check that the Lavalink servers run and the
     /// addresses and passwords are right.
     NoNodes,
-    /// No player exists for the guild; join a
+    /// No player exists for the guild; [`join`](crate::Lavalink::join) a
     /// voice channel first.
     NoPlayer {
         /// The guild.

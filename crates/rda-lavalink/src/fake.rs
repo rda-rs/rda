@@ -1,14 +1,23 @@
 //! A fake Lavalink node for the tests: the REST API behind a
-//! [`Transport`], with enough behaviour to check what the client sends.
+//! [`Transport`] and a real websocket server, with enough behaviour to
+//! check what the client sends.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use std::future::poll_fn;
+use std::pin::Pin;
+
 use bytes::Bytes;
+use futures_core::Stream;
+use futures_sink::Sink;
 use http::{Method, Request, Response, StatusCode};
 use rda_base::rt::BoxFuture;
 use rda_http::transport::{Transport, TransportError, TransportErrorKind};
 use serde_json::{Value, json};
+use tokio::net::TcpListener;
+use tokio::sync::mpsc;
+use tokio_websockets::{Message, ServerBuilder};
 
 use crate::model::fixtures::track_json;
 
@@ -34,6 +43,12 @@ pub(crate) struct State {
     pub(crate) requests: Vec<Recorded>,
     /// Refuse connections, like a node that is down.
     pub(crate) down: bool,
+    /// Sessions given out so far.
+    pub(crate) sessions: u32,
+    /// The headers of each websocket connection, in order.
+    pub(crate) connections: Vec<HashMap<String, String>>,
+    /// Sends to the connected client; `None` closes the connection.
+    outbox: Option<mpsc::UnboundedSender<Option<String>>>,
 }
 
 /// One fake node, known by its host name.
@@ -45,6 +60,35 @@ pub(crate) struct FakeNode {
 impl FakeNode {
     pub(crate) fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap()
+    }
+
+    /// Sends a message to the connected client, if any.
+    pub(crate) fn push(&self, message: &Value) {
+        if let Some(outbox) = &self.state().outbox {
+            let _ = outbox.send(Some(message.to_string()));
+        }
+    }
+
+    /// Closes the websocket connection; the session stays for a resume.
+    pub(crate) fn drop_connection(&self) {
+        if let Some(outbox) = self.state().outbox.take() {
+            let _ = outbox.send(None);
+        }
+    }
+
+    /// Takes the node down: closes the connection and refuses new ones and
+    /// REST requests, and forgets the session, as a restarted node does.
+    pub(crate) fn kill(&self) {
+        self.drop_connection();
+        let mut state = self.state();
+        state.down = true;
+        state.session = None;
+        state.players.clear();
+    }
+
+    /// Whether a client is connected.
+    pub(crate) fn is_connected(&self) -> bool {
+        self.state().outbox.as_ref().is_some_and(|o| !o.is_closed())
     }
 
     /// The requests so far with `method` whose path starts with `prefix`.
@@ -185,6 +229,95 @@ fn decode(value: &str) -> String {
     String::from_utf8(out).unwrap()
 }
 
+/// Waits until `condition` holds, for at most five seconds.
+pub(crate) async fn until(what: &str, mut condition: impl FnMut() -> bool) {
+    use rda_base::time::Clock;
+
+    let clock = rda_rt::tokio::RealClock::new();
+    for _ in 0..500 {
+        if condition() {
+            return;
+        }
+        clock.sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("timed out waiting for {what}");
+}
+
+/// Serves one websocket connection of `node`.
+async fn serve(node: Arc<FakeNode>, stream: tokio::net::TcpStream) {
+    if node.state().down {
+        return;
+    }
+    let Ok((request, mut socket)) = ServerBuilder::new().accept(stream).await else {
+        return;
+    };
+    let headers: HashMap<String, String> = request
+        .headers()
+        .iter()
+        .map(|(name, value)| {
+            (
+                name.as_str().to_owned(),
+                value.to_str().unwrap_or("").to_owned(),
+            )
+        })
+        .collect();
+    let (outbox, mut queued) = mpsc::unbounded_channel();
+    let ready = {
+        let mut state = node.state();
+        state.connections.push(headers.clone());
+        if headers.get("authorization").map(String::as_str) != Some(PASSWORD) {
+            return;
+        }
+        // lavalink: lavalink.dev/api/websocket, "Resuming": a session
+        // marked resumable is resumed when its ID comes in Session-Id.
+        let offered = headers.get("session-id");
+        let resumed = state.resuming && offered.is_some() && offered == state.session.as_ref();
+        if !resumed {
+            state.sessions += 1;
+            state.session = Some(format!("session-{}", state.sessions));
+            state.resuming = false;
+            state.players.clear();
+        }
+        state.outbox = Some(outbox);
+        json!({"op": "ready", "resumed": resumed, "sessionId": state.session})
+    };
+    if !send(&mut socket, ready.to_string()).await {
+        return;
+    }
+    loop {
+        tokio::select! {
+            incoming = poll_fn(|cx| Pin::new(&mut socket).poll_next(cx)) => {
+                if !matches!(incoming, Some(Ok(_))) {
+                    return;
+                }
+            }
+            queued = queued.recv() => match queued {
+                Some(Some(text)) => {
+                    if !send(&mut socket, text).await {
+                        return;
+                    }
+                }
+                _ => return,
+            }
+        }
+    }
+}
+
+async fn send<S>(socket: &mut S, text: String) -> bool
+where
+    S: Sink<Message, Error = tokio_websockets::Error> + Unpin,
+{
+    poll_fn(|cx| Pin::new(&mut *socket).poll_ready(cx))
+        .await
+        .is_ok()
+        && Pin::new(&mut *socket)
+            .start_send(Message::text(text))
+            .is_ok()
+        && poll_fn(|cx| Pin::new(&mut *socket).poll_flush(cx))
+            .await
+            .is_ok()
+}
+
 /// The network of fake nodes: routes each request to the node of its host.
 #[derive(Default)]
 pub(crate) struct FakeNet {
@@ -192,6 +325,21 @@ pub(crate) struct FakeNet {
 }
 
 impl FakeNet {
+    /// Starts a node with a websocket server on a free local port; returns
+    /// its address (`127.0.0.1:port`) and the node.
+    pub(crate) async fn start_node(self: &Arc<Self>) -> (String, Arc<FakeNode>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let node = self.node(&address);
+        let serving = Arc::clone(&node);
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(serve(Arc::clone(&serving), stream));
+            }
+        });
+        (address, node)
+    }
+
     /// The node at `host`, made on first use.
     pub(crate) fn node(&self, host: &str) -> Arc<FakeNode> {
         Arc::clone(
