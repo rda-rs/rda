@@ -1,8 +1,8 @@
 //! Slash command options that name a Discord object: users, server
-//! members, roles and attachments, read from the data Discord sends with
+//! members, roles, channels and attachments, read from the data Discord sends with
 //! the interaction.
 //!
-//! An option of type USER, ROLE, MENTIONABLE or ATTACHMENT carries only an
+//! An option of type USER, ROLE, MENTIONABLE, CHANNEL or ATTACHMENT carries only an
 //! ID. Discord sends the object itself next to it, in the interaction's
 //! `resolved` data, so reading it makes no request and needs no cache.
 //! Take one of these types as a `#[command]` parameter (or read it with
@@ -15,6 +15,8 @@
 //! | [`Member`] | USER | the user and their server membership |
 //! | [`GuildRole`] | ROLE | the role |
 //! | [`Mentionable`] | MENTIONABLE | a user, member or role |
+//! | [`ResolvedChannel`] | CHANNEL | any channel |
+//! | [`TextChannel`], [`VoiceChannel`], [`Thread`], [`ForumChannel`] | CHANNEL, limited to that kind | the channel |
 //! | [`Attachment`] | ATTACHMENT | the uploaded file |
 //!
 //! `Option<T>` of each makes the option optional. The ID types
@@ -41,9 +43,10 @@
 //! # let _ = joined;
 //! ```
 
-use rda_model::command::OptionKind;
+use rda_model::channel::{ChannelType, ThreadMetadata};
+use rda_model::command::{CommandOption, OptionKind};
 use rda_model::guild::{BasicGuildMember, GuildRole};
-use rda_model::id::UserId;
+use rda_model::id::{ChannelId, GuildId, MessageId, UserId};
 use rda_model::message::Attachment;
 use rda_model::permissions::Permissions;
 use rda_model::raw::RawValue;
@@ -298,6 +301,192 @@ impl SlashOption for Mentionable {
     }
 }
 
+/// A channel named by a CHANNEL option, as Discord sends it with the
+/// interaction: a partial channel with the fields below, and the
+/// permissions the user who ran the command has in it.
+///
+/// Discord offers every channel type for a parameter of this type. Take
+/// [`TextChannel`], [`VoiceChannel`], [`Thread`] or [`ForumChannel`]
+/// instead to offer only that kind, or limit the types with
+/// `#[option(channel_types = [..])]`.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ResolvedChannel {
+    /// The channel's ID.
+    pub id: ChannelId,
+    /// The channel's type.
+    pub kind: ChannelType,
+    /// The channel's name (empty if Discord sent none).
+    pub name: String,
+    /// The server the channel belongs to, if any.
+    pub guild_id: Option<GuildId>,
+    /// The category of a channel, or the channel a thread was started in.
+    pub parent_id: Option<ChannelId>,
+    /// The permissions of the user who ran the command in this channel,
+    /// overwrites included.
+    pub permissions: Option<Permissions>,
+    /// The channel's topic.
+    pub topic: Option<String>,
+    /// Whether the channel is age-restricted.
+    pub nsfw: bool,
+    /// The channel's sorting position in its category.
+    pub position: Option<i64>,
+    /// The slowmode delay in seconds (0 or `None`: none).
+    pub rate_limit_per_user: Option<i64>,
+    /// The channel's flags, as bits.
+    pub flags: i64,
+    /// The ID of the last message sent in the channel.
+    pub last_message_id: Option<MessageId>,
+    /// For a thread: whether it is archived or locked, and when it
+    /// archives.
+    pub thread_metadata: Option<ThreadMetadata>,
+    /// The object as Discord sent it, for fields not listed here.
+    pub raw: RawValue,
+}
+
+impl ResolvedChannel {
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Resolved Data Structure": partial channels have only `id`, `name`,
+    // `type`, `permissions`, `app_permissions`, `last_message_id`,
+    // `last_pin_timestamp`, `nsfw`, `parent_id`, `guild_id`, `flags`,
+    // `rate_limit_per_user`, `topic`, `position`, and for threads
+    // `thread_metadata`.
+    fn read(raw: &RawValue) -> Result<Self, OptionError> {
+        fn id<M>(raw: &RawValue, key: &str) -> Option<rda_model::id::Id<M>> {
+            raw.get(key)?.as_str()?.parse().ok()
+        }
+        let text = |key: &str| raw.get(key).and_then(RawValue::as_str).map(str::to_owned);
+        let number = |key: &str| raw.get(key).and_then(RawValue::as_i64);
+        let thread_metadata = match raw.get("thread_metadata") {
+            Some(metadata) if !metadata.is_null() => Some(read!(metadata)?),
+            _ => None,
+        };
+        Ok(Self {
+            id: id(raw, "id").ok_or_else(|| OptionError::new("has a channel without an ID"))?,
+            kind: ChannelType::from_value(number("type").unwrap_or(-1)),
+            name: text("name").unwrap_or_default(),
+            guild_id: id(raw, "guild_id"),
+            parent_id: id(raw, "parent_id"),
+            permissions: text("permissions")
+                .and_then(|bits| bits.parse::<u128>().ok())
+                .map(Permissions::from_bits_retain),
+            topic: text("topic"),
+            nsfw: matches!(raw.get("nsfw"), Some(RawValue::Bool(true))),
+            position: number("position"),
+            rate_limit_per_user: number("rate_limit_per_user"),
+            flags: number("flags").unwrap_or(0),
+            last_message_id: id(raw, "last_message_id"),
+            thread_metadata,
+            raw: raw.clone(),
+        })
+    }
+}
+
+impl SlashOption for ResolvedChannel {
+    const KIND: OptionKind = OptionKind::Channel;
+
+    fn from_value(_: Option<&RawValue>) -> Result<Self, OptionError> {
+        Err(OptionError::new(NEEDS_RESOLVED))
+    }
+
+    fn from_resolved(
+        value: Option<&RawValue>,
+        resolved: &Resolved<'_>,
+    ) -> Result<Self, OptionError> {
+        Self::read(resolved.named(value, "channels")?)
+    }
+}
+
+macro_rules! channel_kind {
+    ($(
+        $(#[$doc:meta])*
+        $name:ident: $what:literal => [$($kind:ident),+];
+    )*) => {$(
+        $(#[$doc])*
+        ///
+        /// It derefs to the [`ResolvedChannel`].
+        #[derive(Clone, Debug, PartialEq)]
+        pub struct $name(pub ResolvedChannel);
+
+        impl $name {
+            /// The channel types Discord offers for this parameter.
+            pub const TYPES: &[ChannelType] = &[$(ChannelType::$kind),+];
+
+            /// The channel.
+            pub fn into_inner(self) -> ResolvedChannel {
+                self.0
+            }
+        }
+
+        impl std::ops::Deref for $name {
+            type Target = ResolvedChannel;
+
+            fn deref(&self) -> &ResolvedChannel {
+                &self.0
+            }
+        }
+
+        impl SlashOption for $name {
+            const KIND: OptionKind = OptionKind::Channel;
+
+            fn from_value(_: Option<&RawValue>) -> Result<Self, OptionError> {
+                Err(OptionError::new(NEEDS_RESOLVED))
+            }
+
+            /// Fails with a mismatch if Discord sent another channel type:
+            /// the registered command's `channel_types` are out of date.
+            fn from_resolved(
+                value: Option<&RawValue>,
+                resolved: &Resolved<'_>,
+            ) -> Result<Self, OptionError> {
+                let channel = ResolvedChannel::from_resolved(value, resolved)?;
+                if Self::TYPES.contains(&channel.kind) {
+                    Ok(Self(channel))
+                } else {
+                    Err(OptionError::new(concat!("is not ", $what)))
+                }
+            }
+
+            /// A channel option limited to [`TYPES`](Self::TYPES).
+            fn option(name: &str, description: &str) -> CommandOption {
+                channel_option(name, description, Self::TYPES)
+            }
+        }
+    )*};
+}
+
+/// A required channel option offering only `types`.
+fn channel_option(name: &str, description: &str, types: &[ChannelType]) -> CommandOption {
+    // discord: developers/interactions/application-commands.mdx,
+    // "Application Command Option Structure": `channel_types` restricts
+    // the channels shown, as channel type numbers.
+    #[expect(
+        clippy::cast_sign_loss,
+        clippy::cast_possible_truncation,
+        reason = "types are 0-16"
+    )]
+    let types = types.iter().map(|kind| kind.value() as u16);
+    CommandOption::new(OptionKind::Channel, name, description)
+        .required()
+        .channel_types(types)
+}
+
+// discord: developers/resources/channel.mdx, "Channel Types".
+channel_kind! {
+    /// A text channel named by a CHANNEL option: a server text or
+    /// announcement channel.
+    TextChannel: "a text channel" => [GuildText, GuildAnnouncement];
+    /// A voice channel named by a CHANNEL option: a voice or stage
+    /// channel, both of which a bot can join.
+    VoiceChannel: "a voice channel" => [GuildVoice, GuildStageVoice];
+    /// A thread named by a CHANNEL option: a public, private or
+    /// announcement thread.
+    Thread: "a thread" => [PublicThread, PrivateThread, AnnouncementThread];
+    /// A forum named by a CHANNEL option: a forum or media channel, whose
+    /// posts are threads.
+    ForumChannel: "a forum channel" => [GuildForum, GuildMedia];
+}
+
 #[cfg(test)]
 mod tests {
     use rda_model::json::FromJson;
@@ -396,5 +585,59 @@ mod tests {
         let no_member = Resolved::new(Some(&data), true);
         let user = Mentionable::from_resolved(Some(&id("42")), &no_member).unwrap();
         assert!(matches!(user, Mentionable::User(_)));
+    }
+
+    #[test]
+    fn channels_are_read_from_the_partial_channel() {
+        let data = raw(r#"{"channels": {
+            "5": {"id": "5", "name": "general", "type": 0, "guild_id": "1",
+                "permissions": "1024", "nsfw": false, "parent_id": null, "flags": 0,
+                "rate_limit_per_user": 0, "topic": "Talk here", "position": 2,
+                "last_message_id": null},
+            "6": {"id": "6", "name": "Question", "type": 11, "guild_id": "1",
+                "parent_id": "5", "permissions": "1024", "flags": 0,
+                "thread_metadata": {"archived": false, "auto_archive_duration": 1440,
+                    "archive_timestamp": "2026-01-01T00:00:00Z", "locked": true}}}}"#);
+        let resolved = Resolved::new(Some(&data), true);
+        let channel = ResolvedChannel::from_resolved(Some(&id("5")), &resolved).unwrap();
+        assert_eq!(channel.name, "general");
+        assert_eq!(channel.kind, ChannelType::GuildText);
+        assert_eq!(channel.topic.as_deref(), Some("Talk here"));
+        assert_eq!(channel.permissions, Some(Permissions::VIEW_CHANNEL));
+        assert!(channel.thread_metadata.is_none());
+
+        let text = TextChannel::from_resolved(Some(&id("5")), &resolved).unwrap();
+        assert_eq!(text.id, channel.id);
+        let error = VoiceChannel::from_resolved(Some(&id("5")), &resolved).unwrap_err();
+        assert_eq!(error.kind, OptionErrorKind::Mismatch);
+        assert_eq!(error.what, "is not a voice channel");
+
+        let thread = Thread::from_resolved(Some(&id("6")), &resolved).unwrap();
+        assert_eq!(thread.parent_id.map(|id| id.get()), Some(5));
+        assert!(thread.thread_metadata.as_ref().unwrap().locked);
+    }
+
+    #[test]
+    fn channel_kinds_limit_the_offered_channel_types() {
+        use rda_model::command::CommandSpec;
+
+        let types = |option: CommandOption| {
+            CommandSpec::slash("x", "x")
+                .option(option)
+                .normalized()
+                .as_value()
+                .pointer("/options/0/channel_types")
+                .map(ToString::to_string)
+                .unwrap_or_default()
+        };
+        assert_eq!(types(TextChannel::option("to", "Where")), "[0,5]");
+        assert_eq!(types(VoiceChannel::option("to", "Where")), "[2,13]");
+        assert_eq!(types(Thread::option("to", "Where")), "[11,12,10]");
+        assert_eq!(
+            types(Option::<ForumChannel>::option("to", "Where")),
+            "[15,16]"
+        );
+        // No limit: the empty list is left out.
+        assert_eq!(types(ResolvedChannel::option("to", "Where")), "");
     }
 }

@@ -191,7 +191,12 @@ pub use rda_base::metrics;
 /// groups.
 ///
 /// Option keys (`#[option(..)]`): `name`, `desc` (default: the parameter name), `min`,
-/// `max`, `min_length`, `max_length`, and `autocomplete = path` naming an
+/// `max`, `min_length`, `max_length`, `channel_types = [text, voice]` (the
+/// channel types a channel option offers: `text`, `dm`, `voice`,
+/// `group_dm`, `category`, `announcement`, `announcement_thread`,
+/// `public_thread`, `private_thread`, `stage_voice`, `directory`, `forum`,
+/// `media`; the channel types of [`resolved`](crate::interaction::resolved)
+/// set it by themselves), and `autocomplete = path` naming an
 /// `async fn(AutocompleteCtx, String) -> impl IntoSuggestions` that gets what
 /// the user typed so far (see
 /// [`autocomplete`](crate::interaction::autocomplete)). Names, descriptions, option counts and
@@ -380,7 +385,7 @@ pub use rda_macros::i18n;
 /// and described by the first paragraph of its doc comment (or
 /// `#[option(desc)]`; the field name if neither). The field keys are those
 /// of `#[command]` parameters (`min`, `max`, `min_length`, `max_length`,
-/// `autocomplete`). Several `Args` and plain options can be mixed in one
+/// `channel_types`, `autocomplete`). Several `Args` and plain options can be mixed in one
 /// command; overlapping option names are rejected when the command is
 /// validated. `#[args(crate = path)]` changes the `rda` path.
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]

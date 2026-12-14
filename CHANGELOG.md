@@ -21,6 +21,13 @@ All crates in the workspace share one version and one changelog.
   resolved data, and `OptionError` now has a kind that tells internal
   errors from errors shown to the user.
 
+- Channel options: a `ResolvedChannel` parameter is a CHANNEL option
+  read as the partial channel Discord sends (with the user's permissions
+  in it), and `TextChannel`, `VoiceChannel`, `Thread` and `ForumChannel`
+  offer only that kind of channel by setting `channel_types`
+  themselves. `#[option(channel_types = [text, voice])]` sets the types
+  explicitly.
+
 - RDA's own texts (cooldown, missing permissions, the generic error, an
   unknown or switched-off command) can be translated: with
   `ClientBuilder::locales`, a locale that defines the text's `rda-` key
