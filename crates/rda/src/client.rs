@@ -824,8 +824,11 @@ impl ClientBuilder {
 }
 
 /// Routes messages to the prefix commands of `router`, if it has any: a
-/// `MESSAGE_CREATE` handler, and a `READY` handler for the bot's ID (for
-/// mentions and to skip its own messages).
+/// `MESSAGE_CREATE` handler, a `READY` handler for the bot's and the
+/// application's IDs (for mentions, to skip its own messages and to read
+/// command permission overwrites), and an
+/// `APPLICATION_COMMAND_PERMISSIONS_UPDATE` handler that drops stale
+/// overwrites.
 fn add_prefix_dispatch(
     events: &mut Handlers,
     config: Option<crate::interaction::prefix::PrefixConfig>,
@@ -851,12 +854,19 @@ fn add_prefix_dispatch(
                  invoke them; add `Intents::MESSAGE_CONTENT` (privileged) or use slash commands"
         );
     }
-    let bot_id = dispatch.bot_id();
+    let dispatch = Arc::new(dispatch);
+    let on_ready = Arc::clone(&dispatch);
     events.add(move |ready: crate::event::Ready| {
-        bot_id.store(ready.user.id.get(), std::sync::atomic::Ordering::Relaxed);
+        on_ready.ready(&ready);
         async { Ok(()) }
     });
-    let dispatch = Arc::new(dispatch);
+    let on_change = Arc::clone(&dispatch);
+    events.add(
+        move |change: crate::event::ApplicationCommandPermissionsUpdate| {
+            on_change.overwrites_changed(change.guild_id);
+            async { Ok(()) }
+        },
+    );
     events.add(
         move |message: crate::event::MessageCreate, ctx: crate::event::EventCtx| {
             dispatch.handle(message, &ctx)

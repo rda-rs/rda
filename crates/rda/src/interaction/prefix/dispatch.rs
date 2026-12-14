@@ -12,6 +12,7 @@ use rda_model::message::MessageType;
 use rda_model::permissions::Permissions;
 use rda_model::utils::args::find_trigger;
 
+use super::overwrites::Overwrites;
 use super::{MessageSource, PrefixConfig, PrefixSpec};
 use crate::error::{Error, ErrorKind, Result};
 use crate::event::EventCtx;
@@ -62,6 +63,9 @@ pub(crate) struct PrefixDispatch {
     routes: HashMap<String, Arc<Resolved>>,
     /// The bot's user ID, learned from `READY`; 0 until then.
     bot_id: Arc<AtomicU64>,
+    /// The servers' command permission overwrites; `None` when
+    /// [`PrefixConfig::command_permissions`] is off.
+    overwrites: Option<Arc<Overwrites>>,
 }
 
 impl PrefixDispatch {
@@ -102,6 +106,7 @@ impl PrefixDispatch {
             }
         }
         Self {
+            overwrites: config.command_permissions.then(Arc::default),
             config,
             routes: table,
             bot_id: Arc::default(),
@@ -114,9 +119,20 @@ impl PrefixDispatch {
         !self.config.prefixes.as_slice().is_empty() || self.config.dynamic.is_some()
     }
 
-    /// Where the `READY` handler stores the bot's user ID.
-    pub(crate) fn bot_id(&self) -> Arc<AtomicU64> {
-        Arc::clone(&self.bot_id)
+    /// Learns the bot's user and application IDs from `READY`.
+    pub(crate) fn ready(&self, ready: &rda_model::gateway::Ready) {
+        self.bot_id.store(ready.user.id.get(), Ordering::Relaxed);
+        if let Some(overwrites) = &self.overwrites {
+            overwrites.set_application(ready.application.id);
+        }
+    }
+
+    /// Forgets the command permission overwrites of `guild`, after
+    /// Discord reported a change there.
+    pub(crate) fn overwrites_changed(&self, guild: rda_model::id::GuildId) {
+        if let Some(overwrites) = &self.overwrites {
+            overwrites.forget(guild);
+        }
     }
 
     /// Runs the command `message` invokes, if any, like the router runs
@@ -145,6 +161,7 @@ impl PrefixDispatch {
             ephemeral_by_default: route.ephemeral,
         };
         let ctx = Ctx::from_message(source);
+        let overwrites = self.overwrites.clone();
         Box::pin(async move {
             let name = route.spec.name.clone();
             let run = {
@@ -155,10 +172,13 @@ impl PrefixDispatch {
                     // built-in checks, so a middleware (a plugin's
                     // per-guild switch) also sees the uses they refuse.
                     let call = move |ctx: Ctx| -> BoxFuture<'static, Result> {
-                        if let Err(error) = check(&route, &ctx) {
-                            return Box::pin(async move { Err(error) });
-                        }
-                        (route.call)(ctx)
+                        Box::pin(async move {
+                            check(&route, &ctx)?;
+                            if let Some(overwrites) = overwrites {
+                                overwrites.check(&ctx, &route.spec.name).await?;
+                            }
+                            (route.call)(ctx).await
+                        })
                     };
                     if middleware.is_empty() {
                         call(ctx).await
@@ -224,6 +244,7 @@ impl PrefixDispatch {
 const DM_ONLY: &str = "This only works in DMs.";
 
 /// The text for permissions that cannot be checked right now.
+#[cfg(feature = "cache")]
 const UNCHECKED: &str = "This is temporarily unavailable. Please try again later.";
 
 /// Enforces what Discord enforces for slash commands only: the contexts,
@@ -298,7 +319,7 @@ fn missing(required: Permissions, granted: Permissions) -> Permissions {
 // discord: developers/events/gateway-events.mdx, "Message Create": in a
 // guild the event carries a partial `member` with the author's roles.
 #[cfg(feature = "cache")]
-fn member_permissions(ctx: &Ctx, message: &MessageCreate) -> Result<Permissions> {
+pub(super) fn member_permissions(ctx: &Ctx, message: &MessageCreate) -> Result<Permissions> {
     use rda_model::permissions::MemberView;
 
     let unchecked = || Error::user_text(messages::TEMPORARILY_UNAVAILABLE, UNCHECKED);
@@ -316,7 +337,7 @@ fn member_permissions(ctx: &Ctx, message: &MessageCreate) -> Result<Permissions>
 }
 
 #[cfg(not(feature = "cache"))]
-fn member_permissions(_: &Ctx, _: &MessageCreate) -> Result<Permissions> {
+pub(super) fn member_permissions(_: &Ctx, _: &MessageCreate) -> Result<Permissions> {
     Err(Error::internal(
         "a prefix command that requires user permissions needs the `cache` feature",
     ))

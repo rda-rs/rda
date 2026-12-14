@@ -1636,6 +1636,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- Prefix commands honour a server's command permission overwrites
+  (Server Settings > Integrations), which Discord applies only to the
+  slash form: a prefix use is refused when any overwrite of the command
+  or the application denies the user, one of their roles, `@everyone`,
+  the channel, a thread's parent or all channels (Administrators pass;
+  allow overwrites grant nothing from messages). The overwrites are read
+  with the bot token, kept per server for a minute and refreshed on
+  `APPLICATION_COMMAND_PERMISSIONS_UPDATE`; unreadable overwrites refuse
+  the use. `PrefixConfig::command_permissions(false)` turns this off.
+
 - **Breaking:** `ErrorCtx` also serves prefix command uses:
   `ErrorCtx::interaction` and `ErrorCtx::responder` return `Option`
   (`None` for a message). New `ErrorCtx::reply` answers either kind,

@@ -163,8 +163,41 @@ enforces them:
   interaction tells reliably whether a channel is age-restricted for the
   user and what they are entitled to.
 
-The global command middleware run for prefix uses too. Error handlers
-(`on_error`) and command-scoped middleware do not run for prefix uses yet.
+Middleware and error handlers run for prefix uses as for slash uses; see
+[Answering](#answering).
+
+### Server command permissions (Integrations)
+
+> **Read this if servers restrict your commands.** Server admins can
+> allow or deny each command for users, roles and channels under
+> *Server Settings > Integrations*. Discord applies these overwrites to
+> the slash command only; a message reaches your bot regardless.
+
+RDA reads a server's overwrites (one request, kept for a minute and
+refreshed when Discord reports a change) and **refuses** a prefix use
+with "This only works with the slash command." when any overwrite of
+the command, or of the whole bot, **denies** the user, one of their
+roles, `@everyone`, the channel, a thread's parent channel or all
+channels. Members with Administrator pass, as on Discord. When the
+overwrites cannot be read, uses in that server are refused as
+temporarily unavailable.
+
+Discord does not document how it weighs overwrites against each other,
+so RDA does not imitate it: **allow overwrites grant nothing from
+messages**. With "`@everyone` denied, Moderators allowed", moderators
+must use the slash command too, where Discord decides exactly. Without
+any deny overwrite nothing changes.
+
+To ignore the overwrites for messages, for a bot whose servers do not
+use them or that guards its prefix commands with `user_permissions` and
+checks, turn the check off:
+
+```rust
+PrefixConfig::new().prefix("!").command_permissions(false)
+```
+
+Then a member an admin barred from a command can still run it from a
+message.
 
 ## Limits
 

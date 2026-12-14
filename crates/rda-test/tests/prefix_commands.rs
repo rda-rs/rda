@@ -502,6 +502,143 @@ async fn plugin_switches_middleware_and_error_handlers_cover_prefix_uses() {
     running.stop_within(LIMIT).await;
 }
 
+const OVERWRITES: &str = "/applications/{application_id}/guilds/{guild_id}/commands/permissions";
+
+/// The reply to message `id` among `bodies`.
+fn reply_to(bodies: &[serde_json::Value], id: &str) -> String {
+    let body = bodies
+        .iter()
+        .find(|body| body["message_reference"]["message_id"] == id)
+        .unwrap_or_else(|| panic!("no reply to {id}"));
+    body["content"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn command_permission_overwrites_refuse_prefix_uses() {
+    let mut running = start(PrefixConfig::new().prefix("!")).await;
+    // `@everyone` (the guild ID as a role) denied for every command of
+    // the application.
+    running.discord.respond_always(
+        Method::Get,
+        OVERWRITES,
+        MockResponse::json(
+            200,
+            format!(
+                r#"[{{"id": "1", "application_id": "1", "guild_id": "{GUILD}",
+                "permissions": [{{"id": "{GUILD}", "type": 1, "permission": false}}]}}]"#
+            ),
+        ),
+    );
+    send(&mut running, 100, 40, "!roll", &in_guild(&[])).await;
+    send(&mut running, 101, 40, "!roll", "").await;
+    let bodies = posted(&running, 2).await;
+    assert_eq!(
+        reply_to(&bodies, "100"),
+        "❌ This only works with the slash command."
+    );
+    assert_eq!(reply_to(&bodies, "101"), "message 101: d6", "DMs have none");
+
+    // Known for a while: no second request.
+    send(&mut running, 102, 40, "!roll", &in_guild(&[])).await;
+    posted(&running, 3).await;
+    assert_eq!(running.discord.calls_to(Method::Get, OVERWRITES).len(), 1);
+
+    // A change reported by Discord is read again.
+    running
+        .connection
+        .dispatch(
+            "APPLICATION_COMMAND_PERMISSIONS_UPDATE",
+            &format!(
+                r#"{{"id": "1", "application_id": "1", "guild_id": "{GUILD}", "permissions": []}}"#
+            ),
+        )
+        .await
+        .unwrap();
+    let clock = RealClock::new();
+    timeout(LIMIT, async {
+        loop {
+            send(&mut running, 103, 40, "!roll", &in_guild(&[])).await;
+            if running.discord.calls_to(Method::Get, OVERWRITES).len() == 2 {
+                return;
+            }
+            clock.sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the overwrites are read again");
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn channel_overwrites_refuse_where_the_channel_may_be_denied() {
+    let mut running = start(PrefixConfig::new().prefix("!")).await;
+    // Another channel denied; the cache knows the text channel (not a
+    // thread of it) only after GUILD_CREATE.
+    running.discord.respond_always(
+        Method::Get,
+        OVERWRITES,
+        MockResponse::json(
+            200,
+            format!(
+                r#"[{{"id": "1", "application_id": "1", "guild_id": "{GUILD}",
+                "permissions": [{{"id": "999", "type": 3, "permission": false}}]}}]"#
+            ),
+        ),
+    );
+    send(&mut running, 100, 40, "!roll", &in_guild(&[])).await;
+    let bodies = posted(&running, 1).await;
+    assert_eq!(
+        reply_to(&bodies, "100"),
+        "❌ This only works with the slash command.",
+        "unknown channel: it may be a thread of the denied one"
+    );
+    running
+        .connection
+        .dispatch("GUILD_CREATE", FIXTURE)
+        .await
+        .unwrap();
+    let clock = RealClock::new();
+    timeout(LIMIT, async {
+        let mut id = 101;
+        loop {
+            send(&mut running, id, 40, "!roll", &in_guild(&[])).await;
+            let bodies = posted(&running, usize::try_from(id - 99).unwrap()).await;
+            if reply_to(&bodies, &id.to_string()).starts_with("message") {
+                return;
+            }
+            id += 1;
+            clock.sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("a known channel that is not denied runs the command");
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn unreadable_overwrites_refuse_and_the_check_can_be_turned_off() {
+    let mut running = start(PrefixConfig::new().prefix("!")).await;
+    running.discord.respond_always(
+        Method::Get,
+        OVERWRITES,
+        MockResponse::error(403, 50001, "Missing Access"),
+    );
+    send(&mut running, 100, 40, "!roll", &in_guild(&[])).await;
+    let bodies = posted(&running, 1).await;
+    assert_eq!(
+        reply_to(&bodies, "100"),
+        "❌ This is temporarily unavailable. Please try again later."
+    );
+    running.stop_within(LIMIT).await;
+
+    let mut running = start(PrefixConfig::new().prefix("!").command_permissions(false)).await;
+    send(&mut running, 100, 40, "!roll", &in_guild(&[])).await;
+    let bodies = posted(&running, 1).await;
+    assert_eq!(reply_to(&bodies, "100"), "message 100: d6");
+    assert!(running.discord.calls_to(Method::Get, OVERWRITES).is_empty());
+    running.stop_within(LIMIT).await;
+}
+
 #[tokio::test]
 async fn dm_only_commands_are_refused_in_servers() {
     let mut running = start(PrefixConfig::new().prefix("!")).await;
