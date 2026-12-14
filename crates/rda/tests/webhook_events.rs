@@ -1,0 +1,130 @@
+//! `webhook_events::WebhookEvents` over a real loopback connection, with
+//! requests signed as Discord signs them.
+#![cfg(all(feature = "webhook-events", not(target_arch = "wasm32")))]
+
+mod signed_http;
+
+use std::time::Duration;
+
+use rda::webhook_events::{EntitlementCreate, WebhookEvent, WebhookEvents};
+use signed_http::{Signer, listener, post_request, send};
+use tokio::sync::{mpsc, oneshot};
+
+const PING: &str = r#"{"version":1,"application_id":"1234560123453231555","type":0}"#;
+
+// discord: developers/events/webhook-events.mdx, "Entitlement Create
+// Example".
+const ENTITLEMENT: &str = r#"{"version":1,"application_id":"1234560123453231555","type":1,
+"event":{"type":"ENTITLEMENT_CREATE","timestamp":"2024-10-18T18:41:21.109604",
+"data":{"application_id":"1234560123453231555","consumed":false,"deleted":false,
+"gift_code_flags":0,"id":"1234505980407808808","promotion_id":null,
+"sku_id":"123489045643835123","type":4,"user_id":"111178765189277770"}}}"#;
+
+#[tokio::test]
+async fn signed_events_reach_their_handlers_once_and_forged_ones_get_401() {
+    let signer = Signer::new();
+    let (entitlements, mut granted) = mpsc::unbounded_channel();
+    let (all, mut every) = mpsc::unbounded_channel();
+    let events = WebhookEvents::new(signer.public_key())
+        .path("/events")
+        .on(move |event: EntitlementCreate| {
+            let entitlements = entitlements.clone();
+            async move {
+                entitlements.send(event.entitlement.sku_id.get()).unwrap();
+                Ok(())
+            }
+        })
+        .on(move |event: WebhookEvent| {
+            let all = all.clone();
+            async move {
+                all.send(event.kind).unwrap();
+                Ok(())
+            }
+        });
+    let (listener, address) = listener();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let server = tokio::spawn(events.serve_listener(listener, async {
+        let _ = stopped.await;
+    }));
+
+    let ping = send(
+        address,
+        post_request("/events", &signer.headers(PING), PING),
+    )
+    .await;
+    assert_eq!(ping.status, 204, "{ping:?}");
+    assert!(ping.body.is_empty());
+
+    let reply = send(
+        address,
+        post_request("/events", &signer.headers(ENTITLEMENT), ENTITLEMENT),
+    )
+    .await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    let sku = tokio::time::timeout(Duration::from_secs(5), granted.recv()).await;
+    assert_eq!(sku.unwrap(), Some(123_489_045_643_835_123));
+    let kind = tokio::time::timeout(Duration::from_secs(5), every.recv()).await;
+    assert_eq!(kind.unwrap().as_deref(), Some("ENTITLEMENT_CREATE"));
+
+    // Discord's retry of the same event is acknowledged but not handled
+    // again.
+    let retry = send(
+        address,
+        post_request("/events", &signer.headers(ENTITLEMENT), ENTITLEMENT),
+    )
+    .await;
+    assert_eq!(retry.status, 204);
+
+    // A signature over another body, as in Discord's routine checks.
+    let forged = send(
+        address,
+        post_request("/events", &signer.headers(PING), ENTITLEMENT),
+    )
+    .await;
+    assert_eq!(forged.status, 401, "{forged:?}");
+    let unsigned = send(address, post_request("/events", "", PING)).await;
+    assert_eq!(unsigned.status, 401);
+
+    let elsewhere = send(address, post_request("/", &signer.headers(PING), PING)).await;
+    assert_eq!(elsewhere.status, 404);
+    let get = send(
+        address,
+        "GET /events HTTP/1.1\r\nHost: test\r\n\r\n".to_owned(),
+    )
+    .await;
+    assert_eq!(get.status, 405);
+    assert!(get.head.contains("Allow: POST"), "{get:?}");
+    let not_json = send(address, post_request("/events", &signer.headers("{"), "{")).await;
+    assert_eq!(not_json.status, 400);
+
+    stop.send(()).unwrap();
+    server.await.unwrap().unwrap();
+    assert!(granted.try_recv().is_err(), "the retry reached a handler");
+}
+
+#[tokio::test]
+async fn oversized_and_unframed_bodies_are_refused_before_reading() {
+    let signer = Signer::new();
+    let (listener, address) = listener();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let server = tokio::spawn(WebhookEvents::new(signer.public_key()).serve_listener(
+        listener,
+        async {
+            let _ = stopped.await;
+        },
+    ));
+    let too_large = send(
+        address,
+        "POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 2000000\r\n\r\n".to_owned(),
+    )
+    .await;
+    assert_eq!(too_large.status, 413, "{too_large:?}");
+    let chunked = send(
+        address,
+        "POST / HTTP/1.1\r\nHost: test\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n".to_owned(),
+    )
+    .await;
+    assert_eq!(chunked.status, 411, "{chunked:?}");
+    stop.send(()).unwrap();
+    server.await.unwrap().unwrap();
+}

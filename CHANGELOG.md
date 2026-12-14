@@ -14,6 +14,10 @@ All crates in the workspace share one version and one changelog.
   `rda::webhook_events` (`ApplicationAuthorized`,
   `ApplicationDeauthorized`, `EntitlementCreate`/`Update`/`Delete`), read
   from the raw `WebhookEvent` with `FromWebhookEvent`.
+  `WebhookEvents` receives them over HTTP on a built-in server: requests
+  are verified (Ed25519 and a 15-second window, `401` otherwise), `PING`s
+  and events are acknowledged with `204` at once, Discord's retries are
+  recognized for 15 minutes, and handlers run in tasks of their own.
 
 - `#[command(requires_sku = ..)]` and `.requires_sku(..)` on command
   builders: users without an entitlement get a localized note with a

@@ -1,21 +1,81 @@
-//! Discord's webhook events: app authorizations, entitlements, lobby and
-//! game messages, which Discord delivers to a public URL over HTTP instead
-//! of over the gateway.
+//! Receiving Discord's webhook events over HTTP: app authorizations,
+//! entitlements, lobby and game messages, delivered to a public URL
+//! instead of over the gateway.
 //!
-//! [`WebhookEvent`] is one event as Discord sent it; the typed events
-//! ([`ApplicationAuthorized`], [`ApplicationDeauthorized`],
-//! [`EntitlementCreate`], [`EntitlementUpdate`], [`EntitlementDelete`]) are
-//! read from it with [`FromWebhookEvent`]. Types without a typed form
-//! (`LOBBY_MESSAGE_*`, `GAME_DIRECT_MESSAGE_*`, `QUEST_USER_ENROLLMENT`)
-//! are handled as [`WebhookEvent`]s.
+//! Set the URL as the *Webhook Events URL* on the app's **Webhooks** page in
+//! the Developer Portal (or with `PATCH /applications/@me`), enable events
+//! there and choose the types to receive. Then serve [`WebhookEvents`] on
+//! that URL:
+//!
+//! ```no_run
+//! use rda::webhook_events::{ApplicationAuthorized, ApplicationDeauthorized, WebhookEvents};
+//! use rda_rt::crypto::PublicKey;
+//!
+//! # async fn run() -> rda::Result {
+//! let key: PublicKey = std::env::var("DISCORD_PUBLIC_KEY")?.parse()?;
+//! WebhookEvents::new(key)
+//!     .on(|event: ApplicationAuthorized| async move {
+//!         tracing::info!(user = event.user.id.get(), "installed");
+//!         Ok(())
+//!     })
+//!     .on(|event: ApplicationDeauthorized| async move {
+//!         // Forget what is stored about the user.
+//!         let _ = event.user.id;
+//!         Ok(())
+//!     })
+//!     .serve(([0, 0, 0, 0], 8080), async {
+//!         let _ = tokio::signal::ctrl_c().await;
+//!     })
+//!     .await
+//! # }
+//! ```
+//!
+//! # What happens to a request
+//!
+//! 1. The Ed25519 signature over `X-Signature-Timestamp` and the raw body is
+//!    checked with the app's public key, and the timestamp must be within
+//!    15 seconds of the local clock. Any failure is answered `401` without
+//!    parsing the body: Discord sends deliberately invalid signatures to
+//!    check this and removes the URL if one is accepted.
+//! 2. A body that is not JSON gets `400`.
+//! 3. A `PING` (type 0), sent when the URL is saved, gets `204`.
+//! 4. An event is checked against the events of the last 15 minutes: Discord
+//!    retries an event it thinks was not delivered, for up to 10 minutes,
+//!    and events carry no ID, so a repeat is recognized by its type,
+//!    timestamp and main entity (the entitlement, the authorizing user and
+//!    guild, the message). A repeat gets `204` and reaches no handler.
+//! 5. The event's handlers start in tasks of their own and the request gets
+//!    `204` at once: handlers never count against Discord's three seconds.
+//!
+//! Handlers therefore run after the answer. An event whose handler is still
+//! running when the process stops is lost, and the duplicate check lives in
+//! this process only: with several replicas, or after a restart, an event
+//! can reach a handler twice. Make handlers idempotent.
 
+use std::collections::HashMap;
+use std::fmt;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use rda_base::rt::BoxFuture;
+use rda_base::time::{Clock, Mono};
 use rda_model::application::ApplicationIntegrationType;
 use rda_model::id::{ApplicationId, GuildId};
+use rda_model::json::FromJson;
 use rda_model::monetization::Entitlement;
 use rda_model::raw::{RawError, RawValue};
 use rda_model::user::User;
+use rda_rt::crypto::{PublicKey, RequestVerifier, SIGNATURE_HEADER, TIMESTAMP_HEADER};
+use rda_rt::tokio::{RealClock, TaskTracker};
 
 use crate::error::{Error, Result};
+use crate::server::{Endpoint, Request, Response};
+use crate::unwind::CatchUnwind;
+
+/// How long an event is remembered to recognize Discord's retries of it:
+/// longer than the 10 minutes Discord retries for.
+pub const DEDUP_WINDOW: Duration = Duration::from_secs(15 * 60);
 
 /// One webhook event as Discord sent it: the `event` object of the
 /// envelope. Every event can be handled in this form; the typed events
@@ -85,6 +145,34 @@ impl WebhookEvent {
                 .to_owned(),
             data: event.get("data").filter(|data| !data.is_null()).cloned(),
         })
+    }
+
+    /// The key that recognizes a retry of this event: its type, timestamp
+    /// and main entity.
+    fn dedup_key(&self) -> String {
+        let field = |path: &[&str]| -> String {
+            let mut value = self.data.as_ref();
+            for key in path {
+                value = value.and_then(|value| value.get(key));
+            }
+            match value {
+                Some(RawValue::String(text)) => text.to_string(),
+                Some(RawValue::Int(number)) => number.to_string(),
+                _ => String::new(),
+            }
+        };
+        // Entitlements and messages have an ID; an authorization is told
+        // apart by who authorized, where and how.
+        let entity = match field(&["id"]) {
+            id if !id.is_empty() => id,
+            _ => format!(
+                "{}/{}/{}",
+                field(&["user", "id"]),
+                field(&["guild", "id"]),
+                field(&["integration_type"])
+            ),
+        };
+        format!("{}|{}|{}", self.kind, self.timestamp, entity)
     }
 
     /// The data, or `null` when there is none.
@@ -248,10 +336,289 @@ entitlement_events! {
     EntitlementDelete = "ENTITLEMENT_DELETE";
 }
 
+/// A registered handler, taking every event and running only for its type.
+type Handler = Arc<dyn Fn(&WebhookEvent) -> Option<BoxFuture<'static, Result>> + Send + Sync>;
+
+/// What happens to an error a handler returns (or a panic): the error and
+/// the event type.
+type ErrorHandler = Arc<dyn Fn(&Error, &str) + Send + Sync>;
+
+/// Receives webhook events and runs their handlers. See the
+/// [module docs](self) for the setup and what happens to each request.
+#[must_use]
+pub struct WebhookEvents {
+    key: PublicKey,
+    path: String,
+    clock: Option<Arc<dyn Clock>>,
+    window: Option<Duration>,
+    handlers: Vec<Handler>,
+    on_error: ErrorHandler,
+}
+
+impl fmt::Debug for WebhookEvents {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WebhookEvents")
+            .field("handlers", &self.handlers.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl WebhookEvents {
+    /// A receiver for events signed with `key`, the app's public key from
+    /// the Developer Portal's *General Information* page.
+    pub fn new(key: PublicKey) -> Self {
+        Self {
+            key,
+            path: "/".to_owned(),
+            clock: None,
+            window: None,
+            handlers: Vec::new(),
+            on_error: Arc::new(|error, kind| {
+                tracing::error!(event = kind, %error, "a webhook event handler failed");
+            }),
+        }
+    }
+
+    /// Runs `handler` for every event of the type it takes: a typed event
+    /// such as [`ApplicationAuthorized`], or [`WebhookEvent`] for every
+    /// event. Several handlers may take the same type; each runs in a task
+    /// of its own.
+    ///
+    /// An event of the handler's type whose data has an unexpected shape
+    /// goes to the [error handler](Self::on_error) instead.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::webhook_events::{EntitlementCreate, WebhookEvent, WebhookEvents};
+    ///
+    /// # fn setup(key: rda_rt::crypto::PublicKey) -> WebhookEvents {
+    /// WebhookEvents::new(key)
+    ///     .on(|event: EntitlementCreate| async move {
+    ///         tracing::info!(sku = event.entitlement.sku_id.get(), "granted");
+    ///         Ok(())
+    ///     })
+    ///     .on(|event: WebhookEvent| async move {
+    ///         tracing::debug!(kind = %event.kind, "webhook event");
+    ///         Ok(())
+    ///     })
+    /// # }
+    /// ```
+    pub fn on<E, F, Fut>(mut self, handler: F) -> Self
+    where
+        E: FromWebhookEvent,
+        F: Fn(E) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        let handler = Arc::new(handler);
+        self.handlers.push(Arc::new(move |event: &WebhookEvent| {
+            let typed = E::from_webhook_event(event)?;
+            let handler = Arc::clone(&handler);
+            Some(Box::pin(async move { handler(typed?).await }))
+        }));
+        self
+    }
+
+    /// Handles the errors handlers return, the panics of handlers, and
+    /// events whose data has an unexpected shape: `handler` gets the error
+    /// and the event type. Default: an error-level log line.
+    pub fn on_error(mut self, handler: impl Fn(&Error, &str) + Send + Sync + 'static) -> Self {
+        self.on_error = Arc::new(handler);
+        self
+    }
+
+    /// Judges timestamps and timeouts by `clock` instead of the system
+    /// clock; for tests.
+    pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = Some(clock);
+        self
+    }
+
+    /// Sets how far the signed timestamp may be from the local clock, in
+    /// either direction. Default 15 seconds; a wider window tolerates a
+    /// badly synchronised clock but lets captured requests be replayed for
+    /// longer.
+    pub fn timestamp_window(mut self, window: Duration) -> Self {
+        self.window = Some(window);
+        self
+    }
+
+    /// Sets the path [`serve`](Self::serve) answers on, such as
+    /// `/discord/events`: the path of the Webhook Events URL set in the
+    /// Developer Portal. Default `/`. Requests to other paths get `404`.
+    pub fn path(mut self, path: impl Into<String>) -> Self {
+        self.path = path.into();
+        self
+    }
+
+    /// Serves the events on `address`, at the [path](Self::path), until
+    /// `shutdown` resolves, then waits up to ten seconds for running
+    /// handlers.
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when `address` cannot be bound.
+    pub async fn serve(
+        self,
+        address: impl Into<SocketAddr>,
+        shutdown: impl Future<Output = ()>,
+    ) -> Result {
+        let address = address.into();
+        let listener = std::net::TcpListener::bind(address).map_err(|error| {
+            Error::internal(format!(
+                "the webhook event server could not listen on {address}: {error}; choose a \
+                 free port or another address"
+            ))
+        })?;
+        self.serve_listener(listener, shutdown).await
+    }
+
+    /// [`serve`](Self::serve) on a listener bound already, for example to
+    /// port 0 to let the system choose one.
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when the listener cannot be used.
+    pub async fn serve_listener(
+        self,
+        listener: std::net::TcpListener,
+        shutdown: impl Future<Output = ()>,
+    ) -> Result {
+        let clock = self.clock_or_default();
+        let tracker = TaskTracker::new();
+        let path = self.path.clone();
+        let routes = vec![(path, self.into_endpoint(tracker.clone()))];
+        crate::server::serve_until(listener, routes, clock, tracker, shutdown)
+            .await
+            .map_err(|error| Error::internal(format!("serving webhook events failed: {error}")))
+    }
+
+    fn clock_or_default(&self) -> Arc<dyn Clock> {
+        self.clock
+            .clone()
+            .unwrap_or_else(|| Arc::new(RealClock::new()))
+    }
+
+    /// The endpoint that answers webhook event requests; handlers run in
+    /// tasks of `tracker`.
+    pub(crate) fn into_endpoint(self, tracker: TaskTracker) -> Arc<dyn Endpoint> {
+        let clock = self.clock_or_default();
+        let mut verifier = RequestVerifier::new(self.key, Arc::clone(&clock));
+        if let Some(window) = self.window {
+            verifier = verifier.timestamp_window(window);
+        }
+        Arc::new(Receiver {
+            verifier,
+            handlers: self.handlers.into(),
+            on_error: self.on_error,
+            seen: Mutex::new(Seen::default()),
+            clock,
+            tracker,
+        })
+    }
+}
+
+/// The events of the last [`DEDUP_WINDOW`], by key.
+#[derive(Default)]
+struct Seen {
+    expiry: HashMap<String, Mono>,
+}
+
+impl Seen {
+    /// Records `key` at `now`; `false` if it was seen within the window.
+    fn insert(&mut self, key: String, now: Mono) -> bool {
+        // Pruned when the map has grown: cheap, and bounded by the events
+        // of one window.
+        if self.expiry.len() >= 1024 && self.expiry.len().is_power_of_two() {
+            self.expiry.retain(|_, expiry| *expiry > now);
+        }
+        match self.expiry.get(&key) {
+            Some(expiry) if *expiry > now => false,
+            _ => {
+                self.expiry.insert(key, now.saturating_add(DEDUP_WINDOW));
+                true
+            }
+        }
+    }
+}
+
+/// The endpoint behind [`WebhookEvents`].
+struct Receiver {
+    verifier: RequestVerifier,
+    handlers: Arc<[Handler]>,
+    on_error: ErrorHandler,
+    seen: Mutex<Seen>,
+    clock: Arc<dyn Clock>,
+    tracker: TaskTracker,
+}
+
+impl Receiver {
+    fn receive(&self, request: &Request) -> Response {
+        let signature = request.header(SIGNATURE_HEADER).unwrap_or_default();
+        let timestamp = request.header(TIMESTAMP_HEADER).unwrap_or_default();
+        if let Err(error) = self.verifier.verify(signature, timestamp, &request.body) {
+            tracing::debug!(%error, "refused a webhook event request");
+            return Response::text("401 Unauthorized", "invalid request signature");
+        }
+        let Ok(envelope) = RawValue::from_json(&mut request.body.clone()) else {
+            return Response::text("400 Bad Request", "the body is not JSON");
+        };
+        // discord: developers/events/webhook-events.mdx, "Webhook Types":
+        // 0 PING, 1 Event; both are acknowledged with 204 and no body.
+        match envelope.get("type").and_then(RawValue::as_i64) {
+            Some(0) => return Response::empty("204 No Content"),
+            Some(1) => {}
+            other => {
+                tracing::debug!(kind = ?other, "ignored a webhook of an unknown type");
+                return Response::empty("204 No Content");
+            }
+        }
+        let Some(event) = WebhookEvent::from_envelope(&envelope) else {
+            return Response::text("400 Bad Request", "the event is malformed");
+        };
+        let fresh = self
+            .seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(event.dedup_key(), self.clock.mono());
+        if fresh {
+            self.dispatch(&event);
+        } else {
+            tracing::debug!(event = %event.kind, "ignored a repeated webhook event");
+        }
+        Response::empty("204 No Content")
+    }
+
+    /// Starts each matching handler in a task of its own.
+    fn dispatch(&self, event: &WebhookEvent) {
+        for handler in self.handlers.iter() {
+            let Some(work) = handler(event) else {
+                continue;
+            };
+            let (on_error, kind) = (Arc::clone(&self.on_error), event.kind.clone());
+            drop(self.tracker.spawn(async move {
+                match CatchUnwind(work).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => on_error(&error, &kind),
+                    Err(()) => on_error(
+                        &Error::internal(format!("the handler for {kind} panicked")),
+                        &kind,
+                    ),
+                }
+            }));
+        }
+    }
+}
+
+impl Endpoint for Receiver {
+    fn handle(&self, request: Request) -> BoxFuture<'static, Response> {
+        let response = self.receive(&request);
+        Box::pin(std::future::ready(response))
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use rda_model::json::FromJson;
-
     use super::*;
 
     fn event(json: &str) -> WebhookEvent {
@@ -315,5 +682,25 @@ mod tests {
             .unwrap()
             .unwrap_err();
         assert!(error.to_string().contains("`user`"), "{error}");
+    }
+
+    #[test]
+    fn retries_have_the_same_key_and_other_events_another() {
+        let first = event(ENTITLEMENT);
+        assert_eq!(first.dedup_key(), event(ENTITLEMENT).dedup_key());
+        assert!(first.dedup_key().ends_with("|1234505980407808808"));
+        let authorized = event(AUTHORIZED);
+        assert!(
+            authorized
+                .dedup_key()
+                .ends_with("|80351110224678912/41771983423143937/0"),
+            "{}",
+            authorized.dedup_key()
+        );
+        let mut seen = Seen::default();
+        let now = Mono::from_nanos(0);
+        assert!(seen.insert(first.dedup_key(), now));
+        assert!(!seen.insert(first.dedup_key(), now.saturating_add(DEDUP_WINDOW / 2)));
+        assert!(seen.insert(first.dedup_key(), now.saturating_add(DEDUP_WINDOW)));
     }
 }

@@ -11,6 +11,8 @@ use rda_base as _;
 use rda_macros as _;
 use rda_rt as _;
 use rda_store as _;
+#[cfg(all(feature = "webhook-events", target_arch = "wasm32"))]
+use tokio as _;
 #[cfg(all(feature = "gateway", target_arch = "wasm32"))]
 use {rda_gateway as _, tokio as _};
 
@@ -38,11 +40,16 @@ pub mod members;
 pub mod middleware;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod plugin;
+#[cfg(all(feature = "webhook-events", not(target_arch = "wasm32")))]
+mod server;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod skew;
 #[cfg(feature = "telemetry")]
 pub mod telemetry;
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(all(
+    any(feature = "gateway", feature = "webhook-events"),
+    not(target_arch = "wasm32")
+))]
 mod unwind;
 #[cfg(all(feature = "webhook-events", not(target_arch = "wasm32")))]
 pub mod webhook_events;
