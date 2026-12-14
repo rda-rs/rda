@@ -16,6 +16,25 @@ All crates in the workspace share one version and one changelog.
   checkpoints like the other pagers.
 - Generated endpoints take ISO 8601 query parameters as `Timestamp`
   (`before` on the archived thread lists).
+- Feature `http-mode`: `rda::http_mode::HttpBot` receives interactions on
+  an Interactions Endpoint URL and routes them through the same `Router`
+  and interaction worker as the gateway client. Requests are verified
+  before parsing, `PING`s get a `PONG`, replays are refused, and the
+  first answer (reply, defer, update, modal, with files as multipart) is
+  the HTTP response body while later ones go over REST. Slow handlers
+  are deferred in the body before Discord's three seconds.
+  `HttpBotBuilder::webhook_events` serves webhook events on the same
+  port. `InteractionResponse::to_body` encodes a callback as an HTTP
+  body.
+
+- Feature `webhook-events`: typed webhook events in
+  `rda::webhook_events` (`ApplicationAuthorized`,
+  `ApplicationDeauthorized`, `EntitlementCreate`/`Update`/`Delete`), read
+  from the raw `WebhookEvent` with `FromWebhookEvent`.
+  `WebhookEvents` receives them over HTTP on a built-in server: requests
+  are verified (Ed25519 and a 15-second window, `401` otherwise), `PING`s
+  and events are acknowledged with `204` at once, Discord's retries are
+  recognized for 15 minutes, and handlers run in tasks of their own.
 
 - `#[command(requires_sku = ..)]` and `.requires_sku(..)` on command
   builders: users without an entitlement get a localized note with a

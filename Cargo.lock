@@ -1146,6 +1146,7 @@ dependencies = [
 name = "rda"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "bytes",
  "fluent-bundle",
  "rda-base",

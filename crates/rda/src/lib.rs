@@ -11,6 +11,8 @@ use rda_base as _;
 use rda_macros as _;
 use rda_rt as _;
 use rda_store as _;
+#[cfg(all(feature = "webhook-events", target_arch = "wasm32"))]
+use tokio as _;
 #[cfg(all(feature = "gateway", target_arch = "wasm32"))]
 use {rda_gateway as _, tokio as _};
 
@@ -27,6 +29,8 @@ pub mod ext;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod health;
 pub mod helpers;
+#[cfg(all(feature = "http-mode", not(target_arch = "wasm32")))]
+pub mod http_mode;
 #[cfg(feature = "i18n")]
 pub mod i18n;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
@@ -38,12 +42,22 @@ pub mod messages;
 pub mod middleware;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod plugin;
+#[cfg(all(
+    any(feature = "http-mode", feature = "webhook-events"),
+    not(target_arch = "wasm32")
+))]
+mod server;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod skew;
 #[cfg(feature = "telemetry")]
 pub mod telemetry;
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(all(
+    any(feature = "gateway", feature = "webhook-events"),
+    not(target_arch = "wasm32")
+))]
 mod unwind;
+#[cfg(all(feature = "webhook-events", not(target_arch = "wasm32")))]
+pub mod webhook_events;
 
 pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
 

@@ -47,6 +47,13 @@ pub const AUTOCOMPLETE_TIMEOUT: Duration = Duration::from_millis(2500);
 /// runs after this extra time.
 const ERROR_GRACE: Duration = Duration::from_secs(10);
 
+/// The responder of an interaction received over HTTP and the channel its
+/// initial response arrives on.
+pub(crate) type HttpBodyHandle = (
+    Responder,
+    tokio::sync::oneshot::Receiver<super::responder::InitialResponse>,
+);
+
 /// When an interaction's handler must be done, for handlers that stop
 /// their own work in time and report it (the router does).
 #[derive(Debug)]
@@ -406,6 +413,40 @@ impl InteractionWorker {
             inner.malformed.fetch_add(1, Ordering::Relaxed);
             return;
         };
+        let _ = self.start(shard, core, token, payload, received_at, false);
+    }
+
+    /// Starts the handler for an interaction received over HTTP, whose
+    /// initial response must be the HTTP response body: returns its
+    /// responder and the channel the initial response arrives on, or
+    /// `None` (counted) when the payload is not an interaction the worker
+    /// handles. Recorded as shard 0.
+    #[cfg(feature = "http-mode")]
+    pub(crate) fn accept_http(
+        &self,
+        payload: RawValue,
+        received_at: Mono,
+    ) -> Option<HttpBodyHandle> {
+        let Some((core, token)) = InteractionCore::parse(&payload) else {
+            self.inner.malformed.fetch_add(1, Ordering::Relaxed);
+            return None;
+        };
+        self.start(0, core, token, payload, received_at, true)
+    }
+
+    /// Builds the interaction, arms its automatic defer and starts its
+    /// handler. With `in_http_body`, the initial response goes to the
+    /// returned channel instead of a REST callback.
+    fn start(
+        &self,
+        shard: u32,
+        core: InteractionCore,
+        token: String,
+        payload: RawValue,
+        received_at: Mono,
+        in_http_body: bool,
+    ) -> Option<HttpBodyHandle> {
+        let inner = &self.inner;
         let kind = match core.kind {
             InteractionType::ApplicationCommand => InteractionKind::Command,
             InteractionType::MessageComponent => InteractionKind::Component,
@@ -413,7 +454,7 @@ impl InteractionWorker {
             InteractionType::ApplicationCommandAutocomplete => InteractionKind::Autocomplete,
             _ => {
                 inner.unknown_kind.fetch_add(1, Ordering::Relaxed);
-                return;
+                return None;
             }
         };
         let mut target =
@@ -435,6 +476,8 @@ impl InteractionWorker {
             Arc::clone(&inner.clock),
             inner.tracker.clone(),
         );
+        // Before anything can answer: the automatic defer is armed below.
+        let body = in_http_body.then(|| (responder.clone(), responder.initial_in_http_body()));
         let timeout = if kind == InteractionKind::Autocomplete {
             AUTOCOMPLETE_TIMEOUT
         } else {
@@ -489,7 +532,7 @@ impl InteractionWorker {
                 match waiters.feed_exclusive(&keys, interaction) {
                     Ok(()) => {
                         inner.claimed.fetch_add(1, Ordering::Relaxed);
-                        return;
+                        return body;
                     }
                     Err(interaction) => interaction,
                 }
@@ -551,5 +594,6 @@ impl InteractionWorker {
                 responder.answer_failure(&translator).await;
             }
         }));
+        body
     }
 }

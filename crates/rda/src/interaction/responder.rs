@@ -269,6 +269,13 @@ impl InteractionTarget {
 /// response whose outcome is unknown (a server error or a dropped
 /// connection) is sent once more if less than 2.8 s have passed since
 /// receipt; otherwise it is taken as sent.
+///
+/// For an interaction received over HTTP (see
+/// [`http_mode`](crate::http_mode)) the initial response is not a REST
+/// callback: it becomes the body of the HTTP response to Discord's request,
+/// and Discord does not return the message it creates, so the first
+/// `reply` returns `Ok(None)`. Every later call works exactly as above,
+/// over REST with the interaction token.
 #[derive(Clone)]
 pub struct Responder {
     inner: Arc<Inner>,
@@ -284,6 +291,30 @@ struct Inner {
     /// The outgoing middleware, set by the router; unset when there are
     /// none.
     outgoing: std::sync::OnceLock<Chain<point::Outgoing>>,
+    /// How the initial response travels.
+    path: std::sync::Mutex<InitialPath>,
+}
+
+/// How a [`Responder`] delivers the initial response.
+enum InitialPath {
+    /// `POST /interactions/{id}/{token}/callback`: the interaction came
+    /// over the gateway.
+    RestCallback,
+    /// The body of the HTTP response to the request that carried the
+    /// interaction: the HTTP endpoint waits on the receiving end. `None`
+    /// once the response was handed over.
+    HttpBody(Option<oneshot::Sender<InitialResponse>>),
+}
+
+/// An initial response to be written as an HTTP response body by an
+/// endpoint that receives interactions over HTTP.
+#[derive(Debug)]
+#[cfg_attr(not(feature = "http-mode"), allow(dead_code))]
+pub(crate) struct InitialResponse {
+    /// The callback object.
+    pub(crate) body: InteractionResponse,
+    /// The files sent with it; they make the body `multipart/form-data`.
+    pub(crate) files: Vec<Upload>,
 }
 
 impl fmt::Debug for Responder {
@@ -318,8 +349,28 @@ impl Responder {
                 state: Arc::new(Mutex::new(ResponseState::Pending)),
                 ephemeral: std::sync::atomic::AtomicBool::new(false),
                 outgoing: std::sync::OnceLock::new(),
+                path: std::sync::Mutex::new(InitialPath::RestCallback),
             }),
         }
+    }
+
+    /// Makes the initial response travel as the body of the HTTP response
+    /// to the request that carried the interaction, instead of as a REST
+    /// callback; the endpoint receives it from the returned channel. Every
+    /// later response still goes over REST with the interaction token.
+    ///
+    /// Call it before anything is sent. If the receiver is dropped before
+    /// the initial response is ready, that response fails with
+    /// [`ResponseError::Expired`]: Discord can no longer get it.
+    pub(crate) fn initial_in_http_body(&self) -> oneshot::Receiver<InitialResponse> {
+        let (sender, receiver) = oneshot::channel();
+        *self
+            .inner
+            .path
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            InitialPath::HttpBody(Some(sender));
+        receiver
     }
 
     /// Makes [`reply`](Self::reply) and [`followup`](Self::followup) send
@@ -944,6 +995,9 @@ impl Inner {
         want_message: bool,
         files: &[Upload],
     ) -> Result<Option<Message>, ResponseError> {
+        if let Some(delivered) = self.deliver_in_http_body(body, files) {
+            return delivered;
+        }
         let (id, token) = (self.target.id, self.target.token.as_str());
         let mut retried = false;
         loop {
@@ -994,6 +1048,40 @@ impl Inner {
             }
             retried = true;
         }
+    }
+}
+
+impl Inner {
+    /// Hands the initial response to the HTTP endpoint when it travels in
+    /// the HTTP response body; `None` when it goes over REST. Discord does
+    /// not return the message for a body response, so a delivered one
+    /// gives `Ok(None)`.
+    fn deliver_in_http_body(
+        &self,
+        body: &InteractionResponse,
+        files: &[Upload],
+    ) -> Option<Result<Option<Message>, ResponseError>> {
+        let mut path = self
+            .path
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let InitialPath::HttpBody(sender) = &mut *path else {
+            return None;
+        };
+        let response = InitialResponse {
+            body: body.clone(),
+            files: files.to_vec(),
+        };
+        // No sender left, or the endpoint stopped waiting (its budget ran
+        // out or the connection closed): Discord never gets this response.
+        let delivered = sender
+            .take()
+            .is_some_and(|sender| sender.send(response).is_ok());
+        Some(if delivered {
+            Ok(None)
+        } else {
+            Err(ResponseError::Expired)
+        })
     }
 }
 

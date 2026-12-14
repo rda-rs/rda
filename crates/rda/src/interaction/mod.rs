@@ -24,6 +24,8 @@ pub mod scope;
 pub mod view;
 mod worker;
 
+#[cfg(feature = "http-mode")]
+pub(crate) use self::responder::InitialResponse;
 pub use self::responder::{
     AUTO_DEFER_AFTER, InteractionKind, InteractionTarget, MIN_AUTO_DEFER_AFTER, Responder,
     ResponseError, ResponseState, auto_defer_after,
