@@ -281,7 +281,7 @@ impl Task {
             if message.is_binary() {
                 // DAVE MLS messages; only their sequence number matters
                 // without DAVE.
-                if let Some((seq, op)) = payload::parse_binary(message.as_payload()) {
+                if let Some((seq, op, _)) = payload::parse_binary(message.as_payload()) {
                     self.seq_ack = seq;
                     tracing::debug!(op, "ignored a binary voice gateway message");
                 }
@@ -375,12 +375,15 @@ impl Task {
                         return Outcome::Closed(None);
                     }
                 }
-                Incoming::DavePrepareTransition { .. } | Incoming::DavePrepareEpoch => {
+                Incoming::DavePrepareTransition { .. } | Incoming::DavePrepareEpoch { .. } => {
                     tracing::warn!(
                         "the voice server announced a DAVE transition, which this build cannot follow"
                     );
                 }
-                Incoming::DaveExecuteTransition { .. } | Incoming::Other { .. } => {}
+                Incoming::DaveExecuteTransition { .. }
+                | Incoming::ClientsConnect { .. }
+                | Incoming::ClientDisconnect { .. }
+                | Incoming::Other { .. } => {}
             }
         }
     }

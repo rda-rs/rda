@@ -25,6 +25,9 @@ use rustls as _;
 
 mod call;
 mod crypto;
+#[cfg(feature = "dave")]
+#[allow(dead_code)] // Not used by the voice connection yet.
+mod dave;
 pub mod error;
 mod gateway;
 pub mod input;

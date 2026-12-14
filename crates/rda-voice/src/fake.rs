@@ -259,3 +259,77 @@ pub(crate) fn answer(request: &[u8], from: SocketAddr) -> [u8; crate::udp::DISCO
     packet[72..].copy_from_slice(&from.port().to_be_bytes());
     packet
 }
+
+/// The voice gateway's side of DAVE: the MLS external sender that
+/// proposes members.
+#[cfg(feature = "dave")]
+pub(crate) mod dave {
+    use openmls::prelude::tls_codec::DeserializeBytes;
+    use openmls::prelude::tls_codec::Serialize;
+    use openmls::prelude::{
+        BasicCredential, Ciphersuite, ExternalProposal, ExternalSender, GroupEpoch, GroupId,
+        KeyPackageIn, OpenMlsProvider, ProtocolVersion, SenderExtensionIndex, VLBytes,
+    };
+    use openmls_basic_credential::SignatureKeyPair;
+    use openmls_rust_crypto::OpenMlsRustCrypto;
+
+    /// The external sender of the MLS group of one voice channel.
+    pub(crate) struct GatewaySender {
+        provider: OpenMlsRustCrypto,
+        group_id: GroupId,
+        signer: SignatureKeyPair,
+        sender: ExternalSender,
+    }
+
+    impl GatewaySender {
+        /// An external sender for the group of `channel_id`.
+        pub(crate) fn new(channel_id: u64) -> Self {
+            // discord: the DAVE protocol version 1 ciphersuite.
+            let ciphersuite = Ciphersuite::MLS_128_DHKEMP256_AES128GCM_SHA256_P256;
+            let signer = SignatureKeyPair::new(ciphersuite.signature_algorithm()).unwrap();
+            let sender = ExternalSender::new(
+                signer.public().into(),
+                BasicCredential::new(b"voice gateway".to_vec()).into(),
+            );
+            Self {
+                provider: OpenMlsRustCrypto::default(),
+                group_id: GroupId::from_slice(&channel_id.to_be_bytes()),
+                signer,
+                sender,
+            }
+        }
+
+        /// The payload of opcode 25.
+        pub(crate) fn package(&self) -> Vec<u8> {
+            self.sender.tls_serialize_detached().unwrap()
+        }
+
+        /// The payload of an appending opcode 27 (operation byte
+        /// included) that proposes to add the owner of `key_package` in
+        /// `epoch`.
+        pub(crate) fn propose_add(&self, epoch: u64, key_package: &[u8]) -> Vec<u8> {
+            let key_package = KeyPackageIn::tls_deserialize_exact_bytes(key_package)
+                .unwrap()
+                .validate(self.provider.crypto(), ProtocolVersion::Mls10)
+                .unwrap();
+            let message = ExternalProposal::new_add::<OpenMlsRustCrypto>(
+                key_package,
+                self.group_id.clone(),
+                GroupEpoch::from(epoch),
+                &self.signer,
+                SenderExtensionIndex::new(0),
+            )
+            .unwrap();
+            let proposals = VLBytes::new(message.tls_serialize_detached().unwrap());
+            let mut payload = vec![0];
+            payload.extend(proposals.tls_serialize_detached().unwrap());
+            payload
+        }
+    }
+
+    /// Splits the payload of opcode 28 into the commit and the welcome.
+    pub(crate) fn split_commit_welcome(data: &[u8]) -> (&[u8], &[u8]) {
+        let (_, welcome) = openmls::prelude::MlsMessageIn::tls_deserialize_bytes(data).unwrap();
+        data.split_at(data.len() - welcome.len())
+    }
+}
