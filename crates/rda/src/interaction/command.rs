@@ -37,6 +37,7 @@ use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;
 use rda_model::command::{CommandOption, CommandSpec, OptionKind};
 use rda_model::id::{AttachmentId, ChannelId, GenericId, Id, RoleId, SkuId, UserId};
+use rda_model::interaction::{CommandData, CommandDataOption, Parsed};
 use rda_model::permissions::Permissions;
 use rda_model::raw::RawValue;
 
@@ -959,8 +960,9 @@ impl<T: SlashOption> SlashOption for Option<T> {
 /// The options of a slash command use, with subcommands unwrapped.
 #[derive(Clone, Debug)]
 pub struct Options<'a> {
+    data: Option<&'a CommandData>,
     subcommand: Vec<&'a str>,
-    options: &'a [RawValue],
+    options: &'a [Parsed<CommandDataOption>],
     resolved: Resolved<'a>,
 }
 
@@ -969,7 +971,7 @@ impl<'a> Options<'a> {
     /// If a subcommand was used, these are the subcommand's options.
     pub fn of(interaction: &'a Interaction) -> Self {
         Self::from_data(
-            interaction.payload.get("data"),
+            interaction.data().as_command(),
             interaction.core.guild_id.is_some(),
         )
     }
@@ -980,25 +982,24 @@ impl<'a> Options<'a> {
         Self::from_data(None, false)
     }
 
-    fn from_data(data: Option<&'a RawValue>, in_guild: bool) -> Self {
-        let mut subcommand = Vec::new();
-        let mut options = list(data.and_then(|data| data.get("options")));
-        // A subcommand (type 1) or group (type 2) is the only option of its
-        // level; its own options are the real ones.
-        while let [only] = options
-            && let Some(1 | 2) = only.get("type").and_then(RawValue::as_i64)
-        {
-            subcommand.extend(only.get("name").and_then(RawValue::as_str));
-            options = list(only.get("options"));
-        }
+    /// The options of the command data `data`, used in a server when
+    /// `in_guild` is true.
+    pub fn from_data(data: Option<&'a CommandData>, in_guild: bool) -> Self {
         Self {
-            subcommand,
-            options,
+            data,
+            subcommand: data.map(CommandData::subcommand_path).unwrap_or_default(),
+            options: data.map_or(&[], CommandData::leaf_options),
             // discord: developers/interactions/receiving-and-responding.mdx,
             // "Application Command Data Structure": `resolved` sits next to
             // the top-level `options`, also when a subcommand was used.
-            resolved: Resolved::new(data.and_then(|data| data.get("resolved")), in_guild),
+            resolved: Resolved::new(data.map(|data| &data.resolved), in_guild),
         }
+    }
+
+    /// The typed command data the options come from; `None` for a prefix
+    /// command and for interactions that are not commands.
+    pub fn data(&self) -> Option<&'a CommandData> {
+        self.data
     }
 
     /// The objects Discord sent for the IDs in the options.
@@ -1012,12 +1013,17 @@ impl<'a> Options<'a> {
         &self.subcommand
     }
 
-    /// The raw value of option `name`, if given.
-    pub fn raw(&self, name: &str) -> Option<&'a RawValue> {
+    /// The option `name`, if given and readable.
+    fn find(&self, name: &str) -> Option<&'a CommandDataOption> {
         self.options
             .iter()
-            .find(|option| option.get("name").and_then(RawValue::as_str) == Some(name))?
-            .get("value")
+            .filter_map(Parsed::value)
+            .find(|option| option.name == name)
+    }
+
+    /// The raw value of option `name`, if given.
+    pub fn raw(&self, name: &str) -> Option<&'a RawValue> {
+        self.find(name)?.value.as_ref()
     }
 
     /// The option being typed, in an autocomplete request.
@@ -1025,15 +1031,17 @@ impl<'a> Options<'a> {
         let option = self
             .options
             .iter()
-            .find(|option| matches!(option.get("focused"), Some(RawValue::Bool(true))))?;
-        let raw = match option.get("value") {
+            .filter_map(Parsed::value)
+            .find(|option| option.focused)?;
+        let raw = match &option.value {
             Some(RawValue::String(text)) => text.to_string(),
             Some(RawValue::Int(number)) => number.to_string(),
+            Some(RawValue::UInt(number)) => number.to_string(),
             Some(RawValue::Float(number)) => number.to_string(),
             _ => String::new(),
         };
         Some(Focused {
-            name: option.get("name")?.as_str()?.to_owned(),
+            name: option.name.clone(),
             raw,
         })
     }
@@ -1061,25 +1069,6 @@ impl<'a> Options<'a> {
             error.name = name.to_owned();
             error.into_error()
         })
-    }
-}
-
-impl<'a> Options<'a> {
-    #[cfg(test)]
-    fn parse(data: &'a RawValue) -> Self {
-        Self::from_data(Some(data), false)
-    }
-
-    #[cfg(test)]
-    fn parse_in_guild(data: &'a RawValue) -> Self {
-        Self::from_data(Some(data), true)
-    }
-}
-
-fn list(value: Option<&RawValue>) -> &[RawValue] {
-    match value {
-        Some(RawValue::Array(items)) => items,
-        _ => &[],
     }
 }
 
@@ -1125,17 +1114,25 @@ mod tests {
 
     use super::*;
 
+    fn command(json: &str) -> CommandData {
+        let data = rda_model::interaction::InteractionData::parse(
+            rda_model::interaction::InteractionType::ApplicationCommand,
+            Some(data(json)),
+        );
+        data.as_command().unwrap().clone()
+    }
+
     fn data(json: &str) -> RawValue {
         RawValue::from_json(&mut json.as_bytes().to_vec()).unwrap()
     }
 
     #[test]
     fn options_read_typed_values_and_unwrap_subcommands() {
-        let plain = data(
+        let plain = command(
             r#"{"name": "roll", "options": [{"name": "sides", "type": 4, "value": 20},
             {"name": "label", "type": 3, "value": "d20"}, {"name": "who", "type": 6, "value": "42"}]}"#,
         );
-        let options = Options::parse(&plain);
+        let options = Options::from_data(Some(&plain), false);
         assert_eq!(options.get::<i64>("sides").unwrap(), 20);
         assert_eq!(options.get::<f64>("sides").unwrap(), 20.0);
         assert_eq!(options.get::<String>("label").unwrap(), "d20");
@@ -1153,22 +1150,22 @@ mod tests {
         );
         assert!(options.subcommand().is_empty());
 
-        let nested = data(
+        let nested = command(
             r#"{"name": "settings", "options": [{"name": "config", "type": 2, "options": [
             {"name": "set", "type": 1, "options": [{"name": "key", "type": 3, "value": "lang"}]}]}]}"#,
         );
-        let options = Options::parse(&nested);
+        let options = Options::from_data(Some(&nested), false);
         assert_eq!(options.subcommand(), ["config", "set"]);
         assert_eq!(options.get::<String>("key").unwrap(), "lang");
     }
 
     #[test]
     fn resolved_options_report_user_errors_by_kind() {
-        let payload = data(
+        let payload = command(
             r#"{"name": "info", "options": [{"name": "who", "type": 6, "value": "42"}],
             "resolved": {"users": {"42": {"id": "42", "username": "ada", "discriminator": "0"}}}}"#,
         );
-        let in_dm = Options::parse(&payload);
+        let in_dm = Options::from_data(Some(&payload), false);
         let user: rda_model::user::User = in_dm.get("who").unwrap();
         assert_eq!(user.username.as_str(), "ada");
         let error = in_dm
@@ -1183,7 +1180,7 @@ mod tests {
                 .is_none()
         );
 
-        let in_guild = Options::parse_in_guild(&payload);
+        let in_guild = Options::from_data(Some(&payload), true);
         let error = in_guild
             .get::<super::super::resolved::Member>("who")
             .unwrap_err();

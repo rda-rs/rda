@@ -1603,6 +1603,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- Slash command options, resolved objects and context-menu targets are
+  read from the typed interaction data. `Resolved::new` takes a
+  `ResolvedData`; `Resolved::get` is replaced by typed lookups (`user`,
+  `member`, `role`, `channel`, `message`, `attachment`) that return
+  `Parsed` entries. `ResolvedChannel` moved to `rda-model` (still
+  re-exported from `rda::interaction::resolved`), lost its `raw` field
+  and gained `app_permissions` and `last_pin_timestamp`. New
+  `Options::from_data`, `Options::data` and `Ctx::command_data`. A
+  resolved entry RDA cannot read gives the option error "could not be
+  read" while the other options still work.
 - **Breaking:** `oneOf` fields in generated request bodies are typed
   instead of `RawValue`. Message component lists (message create and
   edit, webhook and interaction message bodies, action rows, containers,

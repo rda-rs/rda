@@ -32,6 +32,7 @@ use std::sync::Arc;
 
 use rda_http::builders::Reply;
 use rda_model::id::{ChannelId, GenericId, GuildId, UserId};
+use rda_model::interaction::Parsed;
 use rda_model::message::Message;
 
 use super::Interaction;
@@ -426,12 +427,18 @@ impl Ctx {
     /// was opened on; `None` for other commands. Take a [`Target`]
     /// parameter for the user or message itself.
     pub fn target_id(&self) -> Option<GenericId> {
-        self.payload()?
-            .get("data")?
-            .get("target_id")?
-            .as_str()?
-            .parse()
-            .ok()
+        self.command_data()?.target_id
+    }
+
+    /// The typed command data of a slash or context-menu command, or an
+    /// autocomplete request: the name, the option tree, the target and
+    /// the resolved objects. `None` for a prefix command and for
+    /// components and modals.
+    pub fn command_data(&self) -> Option<&rda_model::interaction::CommandData> {
+        match &self.source {
+            Source::Interaction(interaction) => interaction.data().as_command(),
+            Source::Message(_) => None,
+        }
     }
 
     /// The command's options (see [`Options`]). A prefix command has
@@ -962,44 +969,40 @@ impl<T> Target<T> {
     }
 }
 
-/// Reads the menu target from `data.resolved.<kind>`, keyed by
-/// `data.target_id`.
+/// The menu target from `data.resolved`, keyed by `data.target_id`.
 // discord: developers/interactions/receiving-and-responding.mdx,
 // "Interaction Data": `target_id` with the target in `resolved` for user
 // and message commands.
-fn resolved_target(ctx: &Ctx, kind: &str, what: &str) -> Result<rda_model::raw::RawValue> {
-    let data = ctx.payload().and_then(|payload| payload.get("data"));
-    let target = data
-        .and_then(|data| data.get("target_id"))
-        .and_then(|id| id.as_str())
-        .and_then(|id| data?.get("resolved")?.get(kind)?.get(id));
-    let Some(target) = target else {
-        return Err(Error::internal(format!(
+fn resolved_target<'a, M: 'a, T: Clone + 'a>(
+    ctx: &'a Ctx,
+    map: impl FnOnce(
+        &'a rda_model::interaction::ResolvedData,
+    ) -> &'a std::collections::BTreeMap<rda_model::id::Id<M>, Parsed<T>>,
+    what: &str,
+) -> Result<T> {
+    let data = ctx.command_data();
+    let target = data.and_then(|data| map(&data.resolved).get(&data.target_id?.cast()));
+    match target {
+        Some(Parsed::Value(target)) => Ok(target.clone()),
+        Some(Parsed::Unparsed(_)) => Err(Error::internal(format!(
+            "the {what} target could not be read: Discord sent a shape this version of RDA \
+             does not know"
+        ))),
+        None => Err(Error::internal(format!(
             "`Target<{what}>` is only for {what} context-menu commands"
-        )));
-    };
-    Ok(target.clone())
-}
-
-fn unreadable(what: &str, error: rda_model::raw::RawError) -> Error {
-    Error::internal(format!("the {what} target could not be read: {error}"))
+        ))),
+    }
 }
 
 impl Extract for Target<rda_model::user::User> {
     async fn extract(ctx: &Ctx) -> Result<Self> {
-        let raw = resolved_target(ctx, "users", "user")?;
-        raw.into_typed()
-            .map(Target)
-            .map_err(|error| unreadable("user", error))
+        resolved_target(ctx, |resolved| &resolved.users, "user").map(Target)
     }
 }
 
 impl Extract for Target<Message> {
     async fn extract(ctx: &Ctx) -> Result<Self> {
-        let raw = resolved_target(ctx, "messages", "message")?;
-        raw.into_typed()
-            .map(Target)
-            .map_err(|error| unreadable("message", error))
+        resolved_target(ctx, |resolved| &resolved.messages, "message").map(Target)
     }
 }
 
