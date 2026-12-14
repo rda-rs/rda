@@ -1568,3 +1568,41 @@ fn thread_members_follow_updates_and_archived_threads_lose_them() {
     ));
     assert_eq!(off.stats().thread_members, 0);
 }
+
+const MESSAGE: &str = include_str!("../../rda-model/tests/fixtures/message.json");
+
+#[test]
+fn dm_channels_are_learned_from_messages_and_swept_when_idle() {
+    let channel = ChannelId::new(290_926_798_999_357_250).unwrap();
+    let author = UserId::new(53_908_099_506_183_680).unwrap();
+    let cache = Cache::with_policy(CachePolicy::default().dm_channels(true));
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+
+    // The bot writes first: the recipient is not known yet.
+    let from_bot = MESSAGE.replace(r#""id": "53908099506183680""#, &format!(r#""id": "{BOT}""#));
+    assert_ne!(from_bot, MESSAGE, "the fixture's author moved");
+    cache.apply(&event(EventKind::MessageCreate, &from_bot));
+    assert_eq!(cache.dm_channel(channel).unwrap().recipient_id, None);
+    cache.apply(&event(EventKind::MessageCreate, MESSAGE));
+    let dm = cache.dm_channel(channel).unwrap();
+    assert_eq!(dm.recipient_id, Some(author));
+    assert_eq!(cache.dm_channel_with(author), Some(dm));
+    assert_eq!(cache.stats().dm_channels, 1);
+
+    let idle = Sweeper::IdleDmChannels {
+        idle_for: std::time::Duration::from_secs(60 * 60),
+    };
+    assert!(cache.sweepers().iter().any(|(sweeper, _)| *sweeper == idle));
+    let sent = dm.last_message_id.created_at();
+    assert_eq!(cache.sweep(idle, sent), 0, "not idle yet");
+    assert_eq!(cache.sweep(idle, far_future()), 1);
+    assert_eq!(cache.dm_channel_count(), 0);
+
+    // Guild messages are not DMs; off by default.
+    let in_guild = MESSAGE.replacen('{', &format!(r#"{{"guild_id":"{GUILD}","#), 1);
+    cache.apply(&event(EventKind::MessageCreate, &in_guild));
+    assert_eq!(cache.dm_channel_count(), 0);
+    let off = Cache::new();
+    off.apply(&event(EventKind::MessageCreate, MESSAGE));
+    assert_eq!(off.dm_channel_count(), 0);
+}

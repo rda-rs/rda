@@ -35,6 +35,7 @@
 
 mod apply;
 mod command;
+mod dm;
 mod entitlement;
 mod event;
 mod guild;
@@ -54,6 +55,7 @@ use rda_model::permissions::{ChannelPermissions, MemberView, UnknownReason};
 pub use self::command::{
     COMMANDS_PER_RUN, CacheCommand, CacheEntity, GuildRefresh, MAILBOX_CAPACITY, SubmitError,
 };
+pub use self::dm::CachedDmChannel;
 pub use self::event::{CacheEvent, EventPosition, OldValue};
 pub use self::guild::{
     CachedChannel, GuildCache, GuildCacheState, GuildStructure, ObfuscatedChannel,
@@ -76,6 +78,8 @@ pub struct Cache {
     users: user::Users,
     /// Entitlements, shared by all shards.
     entitlements: entitlement::Entitlements,
+    /// DM channels, shared by all shards.
+    dm_channels: dm::DmChannels,
     policy: CachePolicy,
     /// Which guild a channel was last found in by `guild_of_channel`; a
     /// hint checked on every use, so a stale entry only costs a scan.

@@ -61,6 +61,11 @@ All crates in the workspace share one version and one changelog.
   `GuildCache::thread_members` / `thread_member`, `CachedThreadMember`,
   `CacheStats::thread_members`. `Sweeper::ArchivedThreadMembers` drops
   the lists of archived threads.
+- The cache can keep DM channels (`CachePolicy::dm_channels`, off by
+  default), learned from the messages in them: `Cache::dm_channel`,
+  `dm_channel_with`, `dm_channel_count`, `CachedDmChannel`,
+  `CacheStats::dm_channels`. `Sweeper::IdleDmChannels` drops channels
+  without a message for an hour.
 - `rda::monetization`: `EntitlementExt` (`is_active(now)` with the same
   rule as the `requires_sku` gate, `is_test`, `is_guild_subscription`,
   `consume(&via)`), `ApplicationIdExt` (`entitlements` pager,

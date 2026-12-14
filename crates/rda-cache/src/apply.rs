@@ -369,6 +369,7 @@ impl Cache {
                     });
                 }
             }
+            DispatchEvent::MessageCreate(message) => self.dm_message(message),
             DispatchEvent::EntitlementCreate(entitlement)
             | DispatchEvent::EntitlementUpdate(entitlement) => {
                 self.entitlement_upsert(entitlement);

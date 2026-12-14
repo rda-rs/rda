@@ -278,6 +278,12 @@ pub struct CachePolicy {
     /// [`Sweeper::ArchivedThreadMembers`](crate::Sweeper::ArchivedThreadMembers)
     /// to [`Cache::sweepers`](crate::Cache::sweepers).
     pub thread_members: bool,
+    /// Whether to keep the DM channels the bot receives messages in (see
+    /// [`Cache::dm_channel`](crate::Cache::dm_channel)). Off by default;
+    /// needs the `DIRECT_MESSAGES` intent. Turning it on adds
+    /// [`Sweeper::IdleDmChannels`](crate::Sweeper::IdleDmChannels) to
+    /// [`Cache::sweepers`](crate::Cache::sweepers).
+    pub dm_channels: bool,
     pub(crate) emoji_sweep: Option<SweepFilter<Emoji>>,
     pub(crate) sticker_sweep: Option<SweepFilter<GuildSticker>>,
     pub(crate) ban_sweep: Option<SweepFilter<User>>,
@@ -296,6 +302,7 @@ impl Default for CachePolicy {
             bans: false,
             invites: false,
             thread_members: false,
+            dm_channels: false,
             emoji_sweep: None,
             sticker_sweep: None,
             ban_sweep: None,
@@ -384,6 +391,14 @@ impl CachePolicy {
     #[must_use]
     pub fn thread_members(mut self, keep: bool) -> Self {
         self.thread_members = keep;
+        self
+    }
+
+    /// Keeps the DM channels the bot receives messages in (`true`) or not
+    /// (`false`, the default).
+    #[must_use]
+    pub fn dm_channels(mut self, keep: bool) -> Self {
+        self.dm_channels = keep;
         self
     }
 
