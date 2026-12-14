@@ -45,6 +45,25 @@
 //! # let _ = remindme;
 //! ```
 //!
+//! # Durable timers
+//!
+//! A job enqueued with [`after`](Schedule::after) or [`at`](Schedule::at)
+//! is RDA's durable timer: "remind me in three days", "close this poll
+//! on Friday", "retry the sync in an hour". Nothing is kept in memory
+//! while it waits; the time is saved in the store with the job, so it
+//! fires after restarts and deploys, and in a bot of several processes
+//! sharing a store, exactly one of them picks it up. There is no separate
+//! timer API: a timer that must survive a restart is a delayed job.
+//!
+//! Times are wall-clock times of the store. A [`Worker`] sleeps until the
+//! next job is due, so a timer fires about a second after its time while
+//! the worker is idle; it is late when every worker is busy or none runs
+//! (see [late jobs](#late-jobs)). A jump of the wall clock (a suspend, an
+//! NTP correction) makes the worker look again at once. For short,
+//! in-memory waits that may be lost on restart (a View timeout, a
+//! cooldown), use the client's clock and timers instead: they are
+//! cheaper and more precise.
+//!
 //! # Delivery
 //!
 //! A job runs **at least once**: a worker that stops in the middle of a
