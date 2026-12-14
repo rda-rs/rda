@@ -25,6 +25,11 @@ All crates in the workspace share one version and one changelog.
   thread or guild, and when their channel is hidden from the bot.
   `Cache::old_value` gives the cached message before a `MESSAGE_UPDATE`
   and the one a `MESSAGE_DELETE` removes (`OldValue::Message`).
+- `rda_cache`: `Sweeper::Messages` compacts the per-channel message
+  lists, dropping the IDs of messages the byte budget evicted and the
+  lists of idle channels; `Cache::sweepers` includes it when messages are
+  cached. `CacheStats` counts `messages`, their estimated
+  `message_bytes` and `message_channels`.
 
 - `rda_test::sim`: a deterministic simulation harness. `Sim::new(seed)`
   bundles a `TestClock`, a seeded `SimRng`, a `MockDiscord` behind a

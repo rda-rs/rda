@@ -401,3 +401,71 @@ fn old_value_gives_the_message_before_an_update_or_delete() {
     };
     assert_eq!(&*old.content, "Neu");
 }
+
+#[test]
+fn the_sweeper_drops_evicted_ids_and_idle_channel_rings() {
+    let cache = messages(Lru(10_000).max_bytes(32 * 1024));
+    assert!(
+        cache
+            .sweepers()
+            .contains(&(crate::Sweeper::Messages, rda_base::time::mins(10)))
+    );
+    // Channels with one message each and one busy channel: the budget
+    // evicts some of the lone messages, leaving their rings idle.
+    let text = "Lorem ipsum dolor sit amet ".repeat(8);
+    for message in 1..=1_000 {
+        let channel = if message % 2 == 0 {
+            TEXT
+        } else {
+            100_000 + message
+        };
+        cache.apply(&event(
+            EventKind::MessageCreate,
+            &message_json(message, channel, &text, ""),
+        ));
+    }
+    let before = cache.stats();
+    assert_eq!(before.message_channels, 501);
+    assert!(before.messages < 1_000 && before.message_bytes <= 32 * 1024);
+    let lone_left = (1..=1_000)
+        .step_by(2)
+        .filter(|&message| {
+            cache
+                .messages
+                .as_ref()
+                .unwrap()
+                .store
+                .contains_key(&id(message))
+        })
+        .count();
+
+    let now = rda_base::time::Wall::from_unix_millis(0);
+    assert_eq!(
+        cache.sweep(crate::Sweeper::Messages, now),
+        1_000 - before.messages
+    );
+    let after = cache.stats();
+    assert_eq!(after.message_channels, 1 + lone_left, "idle rings went");
+    assert_eq!(after.messages, before.messages);
+    assert_eq!(cache.sweep(crate::Sweeper::Messages, now), 0);
+
+    // A new message in a swept channel starts a new ring.
+    let swept = (1..=1_000)
+        .step_by(2)
+        .find(|&message| cache.message(id(message)).is_none())
+        .unwrap();
+    create(&cache, 2_000, 100_000 + swept);
+    assert_eq!(
+        ids(&cache.channel_messages(channel(100_000 + swept), 10)),
+        [2_000]
+    );
+
+    let off = Cache::new();
+    assert_eq!(off.sweep(crate::Sweeper::Messages, now), 0);
+    assert_eq!(off.stats().messages, 0);
+    assert!(
+        off.sweepers()
+            .iter()
+            .all(|(sweeper, _)| *sweeper != crate::Sweeper::Messages)
+    );
+}

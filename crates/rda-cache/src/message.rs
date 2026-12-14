@@ -622,6 +622,38 @@ impl Messages {
         }
     }
 
+    /// Drops the IDs of evicted messages from the rings, and rings left
+    /// empty; returns how many IDs.
+    fn sweep(&self) -> usize {
+        let rings = self.rings.pin();
+        let all: Vec<(ChannelId, Arc<Mutex<Ring>>)> = rings
+            .iter()
+            .map(|(channel, ring)| (*channel, Arc::clone(ring)))
+            .collect();
+        let mut dropped = 0;
+        for (channel, ring) in all {
+            let mut locked = ring.lock();
+            if locked.dead {
+                continue;
+            }
+            let before = locked.ids.len() + locked.kept.len();
+            locked.ids.retain(|id| self.store.contains_key(id));
+            locked.kept.retain(|id| self.store.contains_key(id));
+            let after = locked.ids.len() + locked.kept.len();
+            dropped += before - after;
+            if after == 0 {
+                // A writer that already holds this ring sees `dead` and
+                // starts a new one.
+                locked.dead = true;
+                drop(locked);
+                let _ = rings.remove_if(&channel, |_, current| Arc::ptr_eq(current, &ring));
+            } else if locked.ids.capacity() > 4 * locked.ids.len() {
+                locked.ids.shrink_to_fit();
+            }
+        }
+        dropped
+    }
+
     /// Removes messages `ids` of channel `channel`.
     fn remove(&self, channel: ChannelId, ids: &[MessageId]) {
         for id in ids {
@@ -814,6 +846,22 @@ impl Cache {
         if let Some(messages) = &self.messages {
             messages.forget_guild(guild);
         }
+    }
+
+    /// Runs [`Sweeper::Messages`](crate::Sweeper::Messages).
+    pub(crate) fn sweep_message_rings(&self) -> usize {
+        self.messages.as_ref().map_or(0, Messages::sweep)
+    }
+
+    /// The message count, their estimated bytes and the number of rings.
+    pub(crate) fn message_stats(&self) -> (usize, u64, usize) {
+        self.messages.as_ref().map_or((0, 0, 0), |messages| {
+            (
+                messages.store.len(),
+                messages.store.weight(),
+                messages.rings.len(),
+            )
+        })
     }
 
     /// The cached message an update or delete of message `id` replaces,
