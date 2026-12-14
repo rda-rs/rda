@@ -1309,10 +1309,20 @@ dependencies = [
 name = "rda-lavalink"
 version = "0.1.0"
 dependencies = [
+ "bytes",
+ "futures-core",
+ "futures-sink",
+ "http",
  "rda-base",
  "rda-http",
  "rda-model",
  "rda-rt",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-websockets",
+ "tracing",
 ]
 
 [[package]]

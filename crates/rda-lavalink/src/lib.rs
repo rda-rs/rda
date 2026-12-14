@@ -1,10 +1,14 @@
-//! A Lavalink v4 client that plugs into RDA's voice connection interface.
+//! A Lavalink v4 client for RDA bots: play music on a Lavalink server
+//! instead of running a voice stack in the bot.
 //!
-//! This crate is part of RDA and is in early development: it has no public API yet.
+//! [Lavalink](https://lavalink.dev) is a standalone audio server: it loads
+//! tracks from sources such as HTTP streams, decodes and encodes them and
+//! sends the audio to Discord. The bot only tells it what to play and hands
+//! it the voice connection details Discord gives the bot.
+//!
+//! This crate is in development; see the modules for what exists.
 
-// The skeleton links its planned dependencies so the crate graph is built and checked
-// from the start; these lines go away as real code uses the crates.
-use rda_base as _;
-use rda_http as _;
-use rda_model as _;
-use rda_rt as _;
+// Linked for their features only: the TLS crypto provider of the websocket.
+use rustls as _;
+
+pub mod model;
