@@ -392,6 +392,12 @@ mod tests {
     struct Warnings(Arc<AtomicUsize>);
 
     impl tracing::Subscriber for Warnings {
+        fn register_callsite(
+            &self,
+            _: &'static tracing::Metadata<'static>,
+        ) -> tracing::subscriber::Interest {
+            tracing::subscriber::Interest::always()
+        }
         fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
             true
         }
@@ -417,6 +423,10 @@ mod tests {
         store.run(|txn, _| queue::corrupt(txn, "q", id)).unwrap();
         let warnings = Arc::new(AtomicUsize::new(0));
         let _guard = tracing::subscriber::set_default(Warnings(Arc::clone(&warnings)));
+        // Another test may have registered the warning's callsite while no
+        // subscriber was interested, caching "never"; recompute it now that
+        // this thread has one.
+        tracing::callsite::rebuild_interest_cache();
         for _ in 0..2 {
             let claimed = store.claim("q", "w", 10, secs(10)).await.unwrap();
             assert!(claimed.is_empty());
