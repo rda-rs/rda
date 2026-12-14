@@ -2,9 +2,10 @@
 //! queues, shared by the features that keep state across restarts.
 //!
 //! A [`Store`] wraps a backend from [`rda_store`]: [`Memory`] for tests
-//! and single-process bots that can lose their state on restart, or
+//! and single-process bots that can lose their state on restart,
 //! `rda_store::LocalStore` (feature `local` of `rda-store`)
-//! for a file on disk. Give it to the client with
+//! for a file on disk, or Redis (`Store::redis`, feature `redis`) for a
+//! bot whose processes share their state. Give it to the client with
 //! [`ClientBuilder::store`](crate::client::ClientBuilder::store); the
 //! features that need one (such as [`GuildConfig`](crate::config::GuildConfig))
 //! find it there.
@@ -27,6 +28,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use rda_base::time::{Clock, Mono};
+use rda_store::identify::IdentifyQueue;
 use rda_store::{Kv, LeaseStore, Memory, QueueStore};
 
 /// How long a value read through the store's cache is trusted before it
@@ -57,11 +59,18 @@ struct Inner {
     kv: Arc<dyn Kv>,
     leases: Arc<dyn LeaseStore>,
     queues: Arc<dyn QueueStore>,
+    /// Makes the identify queue the backend shares between processes, if
+    /// it has one.
+    identify: Option<IdentifyQueues>,
     clock: Arc<dyn Clock>,
     /// The cache TTL in nanoseconds, shared by every clone.
     ttl: AtomicU64,
     cache: Mutex<Cache>,
 }
+
+/// Makes an identify queue for a bot's `max_concurrency`, timed by a
+/// clock; the shared queue of a backend such as Redis.
+type IdentifyQueues = Arc<dyn Fn(Arc<dyn Clock>, u16) -> Arc<dyn IdentifyQueue> + Send + Sync>;
 
 /// The cached values and the count of [`Store::forget`] calls.
 #[derive(Default)]
@@ -102,12 +111,21 @@ impl Store {
     where
         B: Kv + LeaseStore + QueueStore + Send + Sync,
     {
+        Self::with_identify(backend, clock, None)
+    }
+
+    /// A store on `backend` with the identify queue it shares, if any.
+    fn with_identify<B>(backend: B, clock: Arc<dyn Clock>, identify: Option<IdentifyQueues>) -> Self
+    where
+        B: Kv + LeaseStore + QueueStore + Send + Sync,
+    {
         let backend = Arc::new(backend);
         Self {
             inner: Arc::new(Inner {
                 kv: backend.clone(),
                 leases: backend.clone(),
                 queues: backend,
+                identify,
                 clock,
                 ttl: AtomicU64::new(nanos(DEFAULT_CACHE_TTL)),
                 cache: Mutex::default(),
@@ -119,6 +137,83 @@ impl Store {
     /// ends. For tests and for bots whose state may be lost.
     pub fn memory(clock: Arc<dyn Clock>) -> Self {
         Self::new(Memory::new(Arc::clone(&clock)), clock)
+    }
+
+    /// Connects to the Redis server at `url` and uses it as the store
+    /// (feature `redis`): every process of the bot that connects to the
+    /// same server shares its key-value state, leases and job queues, and
+    /// the client paces IDENTIFY through it, so shards in several
+    /// processes keep to Discord's identify limit between them.
+    ///
+    /// `url` is `redis://host:port/db`, with `user:password@` when the
+    /// server needs it; `rediss://` connects with TLS. Keys start with
+    /// `rda:`; use [`from_redis`](Self::from_redis) for another prefix.
+    /// Times (expiry, lease ownership) are the server's.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`](rda_store::StoreError) (`Unavailable`) when the URL
+    /// is invalid or the server cannot be reached. The message never
+    /// contains the URL.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    /// use rda::store::Store;
+    ///
+    /// # async fn run(token: rda::model::secret::Token) -> rda::Result {
+    /// let store = Store::redis(&std::env::var("REDIS_URL")?).await?;
+    /// Client::builder(token).store(store).run().await
+    /// # }
+    /// ```
+    #[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
+    pub async fn redis(url: &str) -> Result<Self, rda_store::StoreError> {
+        let store = rda_redis::RedisStore::connect(url).await?;
+        Ok(Self::from_redis(
+            store,
+            Arc::new(rda_rt::tokio::RealClock::new()),
+        ))
+    }
+
+    /// A store on a connected [`RedisStore`](rda_redis::RedisStore)
+    /// (feature `redis`), for settings [`redis`](Self::redis) does not
+    /// take, such as the key prefix; `clock` times the cache and the
+    /// waits of the identify queue.
+    ///
+    /// Like [`redis`](Self::redis), the client paces IDENTIFY through the
+    /// server ([`RedisIdentifyQueue`](rda_redis::RedisIdentifyQueue)).
+    /// [`Store::new`] on a `RedisStore` shares the state but not the
+    /// identify pacing.
+    #[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
+    pub fn from_redis(store: rda_redis::RedisStore, clock: Arc<dyn Clock>) -> Self {
+        let shared = store.clone();
+        let identify: IdentifyQueues = Arc::new(move |clock, max_concurrency| {
+            Arc::new(rda_redis::RedisIdentifyQueue::new(
+                shared.clone(),
+                clock,
+                max_concurrency,
+            ))
+        });
+        Self::with_identify(store, clock, Some(identify))
+    }
+
+    /// The identify queue the backend shares between processes, for a bot
+    /// with `max_concurrency` identify buckets; `None` when the backend has
+    /// none (the client then paces in memory).
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
+    pub(crate) fn identify_queue(
+        &self,
+        clock: Arc<dyn Clock>,
+        max_concurrency: u16,
+    ) -> Option<Arc<dyn IdentifyQueue>> {
+        self.inner
+            .identify
+            .as_ref()
+            .map(|make| make(clock, max_concurrency))
     }
 
     /// How long a cached value is trusted (default
@@ -367,5 +462,53 @@ mod tests {
         let after = store.ticket();
         store.remember("k", value(1), Some(10), after);
         assert_eq!(cached(&store, "k"), Some((1, Some(10))));
+    }
+
+    #[test]
+    fn a_memory_store_shares_no_identify_queue() {
+        let clock = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
+        assert!(store().identify_queue(clock, 1).is_none());
+    }
+
+    /// Runs only when `RDA_TEST_REDIS_URL` names a Redis server.
+    #[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
+    #[tokio::test]
+    async fn a_redis_store_shares_state_and_identify_pacing() {
+        use rda_store::Expect;
+
+        let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+            return;
+        };
+        let clock = Arc::new(rda_rt::tokio::RealClock::new());
+        let prefix = format!(
+            "rda-test:store:{}:{}:",
+            std::process::id(),
+            rda_base::time::Clock::wall(&clock).as_unix_millis()
+        );
+        let connect = || async {
+            Store::from_redis(
+                rda_redis::RedisStore::builder(&url)
+                    .prefix(&prefix)
+                    .connect()
+                    .await
+                    .unwrap(),
+                clock.clone(),
+            )
+        };
+        let (one, two) = (connect().await, connect().await);
+        one.kv()
+            .put("k", b"shared".to_vec(), None, Expect::Any)
+            .await
+            .unwrap();
+        let entry = two.kv().get("k").await.unwrap().unwrap();
+        assert_eq!(entry.value, b"shared");
+        let queue = one.identify_queue(clock.clone(), 1).unwrap();
+        queue.acquire(0).await.unwrap();
+        two.kv().delete("k", Expect::Any).await.unwrap();
+        // Connecting fails without showing the password.
+        let error = Store::redis("redis://:hunter2@127.0.0.1:1")
+            .await
+            .unwrap_err();
+        assert!(!error.to_string().contains("hunter2"), "{error}");
     }
 }

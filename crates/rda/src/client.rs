@@ -243,7 +243,14 @@ pub struct ClientBuilder {
     persistence: Option<crate::persist::Persistence>,
     /// The voice backend the bot's voice events go to.
     voice: Option<Arc<dyn crate::voice::VoiceConnector>>,
+    /// The shards this process runs, set in code (wins over `config`).
+    shards: Option<crate::config::ShardRange>,
+    /// Makes the identify queue, set in code (wins over the store's).
+    identify_queue: Option<IdentifyQueues>,
 }
+
+/// Makes the identify queue of a run from the bot's `max_concurrency`.
+type IdentifyQueues = Arc<dyn Fn(u16) -> Arc<dyn IdentifyQueue> + Send + Sync>;
 
 impl fmt::Debug for ClientBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -251,6 +258,7 @@ impl fmt::Debug for ClientBuilder {
             .field("router", &self.router)
             .field("intents", &self.intents)
             .field("dev_guild", &self.dev_guild)
+            .field("shards", &self.shards)
             .finish_non_exhaustive()
     }
 }
@@ -815,10 +823,11 @@ impl ClientBuilder {
     /// - the [dev guild](Self::dev_guild), unless one is set in code (the
     ///   code wins); with a configuration, `RDA_DEV_GUILD` is read only
     ///   through it,
-    /// - the shard count of a full [`ShardRange`](crate::config::ShardRange)
-    ///   such as `0..4/4`, instead of the count Discord recommends. Running
-    ///   only part of the shards needs several processes, which this
-    ///   version does not support: [`build`](Self::build) refuses it.
+    /// - the [`ShardRange`](crate::config::ShardRange) to run, unless one is
+    ///   set in code with [`shards`](Self::shards): a full range such as
+    ///   `0..4/4` fixes the shard count instead of the count Discord
+    ///   recommends, a partial one such as `0..2/4` runs part of the
+    ///   shards (see [`shards`](Self::shards)).
     ///
     /// The token is given to [`Client::builder`] (`config.token()?`).
     /// The token, the shards and RDA's other settings do not change while
@@ -843,6 +852,84 @@ impl ClientBuilder {
     /// ```
     pub fn config(mut self, config: crate::config::Config) -> Self {
         self.config = Some(config);
+        self
+    }
+
+    /// Runs only the shards in `range` (of `range.total()` shards), so that
+    /// several processes together run all of the bot's shards; a full
+    /// range runs every shard with a fixed shard count. Overrides the
+    /// shards of a [configuration](Self::config).
+    ///
+    /// The processes must pace IDENTIFY together: give them a
+    /// [store](Self::store) on Redis (`Store::redis`, feature `redis`),
+    /// which brings a shared identify queue, or a shared
+    /// [`identify_queue`](Self::identify_queue). Without either, each
+    /// process paces only its own shards and may exceed Discord's identify
+    /// limit when they start at the same time. With
+    /// [`persist_sessions`](Self::persist_sessions) on a shared store,
+    /// each shard's session lease also keeps two processes from running
+    /// the same shard: the second waits until the first releases it.
+    ///
+    /// When the client starts it checks the range against the bot's
+    /// `max_concurrency` and fails if it does not own whole identify
+    /// buckets ([`ShardRange::is_aligned`](crate::config::ShardRange::is_aligned)).
+    ///
+    /// Events without a guild (direct messages, entitlements) arrive on
+    /// shard 0 only, so only the process running shard 0 receives them.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::config::ShardRange;
+    /// use rda::prelude::*;
+    ///
+    /// # async fn run(token: rda::model::secret::Token, ordinal: u32) -> rda::Result {
+    /// // 64 shards, 16 per process: process 2 runs shards 32..48.
+    /// Client::builder(token)
+    ///     .shards(ShardRange::from_ordinal(ordinal, 16, 64)?)
+    ///     .run()
+    ///     .await
+    /// # }
+    /// ```
+    pub fn shards(mut self, range: crate::config::ShardRange) -> Self {
+        self.shards = Some(range);
+        self
+    }
+
+    /// Paces IDENTIFY with the queue `make` returns for the bot's
+    /// `max_concurrency` (from Discord, read when the client starts),
+    /// instead of the [store](Self::store)'s shared queue or the in-memory
+    /// one. Use it to share one queue between processes through a backend
+    /// of your own, or to give a [`RedisIdentifyQueue`] settings the store
+    /// does not use.
+    ///
+    /// The queue grants one identify per bucket (`shard % max_concurrency`)
+    /// every five seconds; resumes skip it.
+    ///
+    /// [`RedisIdentifyQueue`]: https://docs.rs/rda-redis/latest/rda_redis/struct.RedisIdentifyQueue.html
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use std::sync::Arc;
+    ///
+    /// use rda::prelude::*;
+    /// use rda_store::identify::MemoryIdentifyQueue;
+    /// use rda_rt::tokio::RealClock;
+    ///
+    /// # fn build(token: rda::model::secret::Token) {
+    /// let client = Client::builder(token)
+    ///     .identify_queue(|max_concurrency| {
+    ///         Arc::new(MemoryIdentifyQueue::new(Arc::new(RealClock::new()), max_concurrency))
+    ///     })
+    ///     .build();
+    /// # }
+    /// ```
+    pub fn identify_queue<F>(mut self, make: F) -> Self
+    where
+        F: Fn(u16) -> Arc<dyn IdentifyQueue> + Send + Sync + 'static,
+    {
+        self.identify_queue = Some(Arc::new(make));
         self
     }
 
@@ -890,15 +977,9 @@ impl ClientBuilder {
         #[cfg(feature = "flows")]
         crate::flow::check(&self.router.states(), &self.components, &mut problems);
         crate::plugin::check(&self.plugins, &mut problems);
-        let shards = self.config.as_ref().and_then(crate::config::Config::shards);
-        if let Some(range) = shards.filter(|range| !range.is_full()) {
-            problems.push(format!(
-                "the configuration runs the shards {range}, part of the bot's shards; this \
-                 version runs all shards in one process, so use a full range such as \
-                 0..{total}/{total}, or remove the setting",
-                total = range.total()
-            ));
-        }
+        let shards = self
+            .shards
+            .or_else(|| self.config.as_ref().and_then(crate::config::Config::shards));
         #[cfg(feature = "persist")]
         if self.persistence.is_some() && self.router.states().get::<crate::store::Store>().is_err()
         {
@@ -982,7 +1063,8 @@ impl ClientBuilder {
                 router: Arc::new(router),
                 intents,
                 dev_guild,
-                shard_total: shards.map(crate::config::ShardRange::total),
+                shard_range: shards,
+                identify_queue: self.identify_queue,
                 config,
                 allow_mass_delete: self.allow_mass_delete,
                 clear_commands_if_none: self.clear_commands_if_none,
@@ -1256,8 +1338,11 @@ struct Inner {
     reloads: tokio::sync::watch::Sender<u64>,
     /// The configuration from `ClientBuilder::config`, re-read on reload.
     config: Option<crate::config::LiveConfig>,
-    /// The shard count the configuration fixes, instead of Discord's.
-    shard_total: Option<u32>,
+    /// The shards to run, when set (else all of Discord's recommended
+    /// count).
+    shard_range: Option<crate::config::ShardRange>,
+    /// Makes the identify queue, when set in the builder.
+    identify_queue: Option<IdentifyQueues>,
     health: Arc<HealthMonitor>,
     health_address: Option<SocketAddr>,
     /// The owners for `owners_only` commands, filled at start-up.
@@ -1375,6 +1460,8 @@ impl Client {
             #[cfg(feature = "persist")]
             persistence: None,
             voice: None,
+            shards: None,
+            identify_queue: None,
         }
     }
 
@@ -1525,7 +1612,7 @@ impl Client {
             .is_some_and(|handle| handle.reconnect(how))
     }
 
-    /// Changes the bot's presence on every shard; see
+    /// Changes the bot's presence on every shard this process runs; see
     /// [`set_shard_presence`](Self::set_shard_presence) for how a shard
     /// sends it. Shards also identify with it from now on, so it survives
     /// reconnects.
@@ -1540,8 +1627,17 @@ impl Client {
         if shards.is_empty() {
             return Err(CommandError::ShardStopped.into());
         }
-        for shard in shards {
-            shard.set_presence(presence.clone()).await?;
+        // Only the shards this process runs; the others belong to other
+        // processes.
+        let owned = |number: usize| {
+            self.inner.shard_range.is_none_or(|range| {
+                u32::try_from(number).is_ok_and(|number| range.contains(number))
+            })
+        };
+        for (number, shard) in shards.into_iter().enumerate() {
+            if owned(number) {
+                shard.set_presence(presence.clone()).await?;
+            }
         }
         Ok(())
     }
@@ -1940,15 +2036,32 @@ impl Client {
         // discord: topics/gateway.mdx, "Sharding" and "Session Start
         // Limit": the recommended shard count, and identifies allowed at
         // once per 5 s.
-        let total = inner
-            .shard_total
-            .unwrap_or_else(|| u32::try_from(gateway.shards.max(1)).unwrap_or(1));
+        let range = match inner.shard_range {
+            Some(range) => range,
+            None => {
+                crate::config::ShardRange::full(u32::try_from(gateway.shards.max(1)).unwrap_or(1))
+                    .ok_or_else(|| Error::internal("Discord recommended zero shards"))?
+            }
+        };
+        let total = range.total();
+        let max_concurrency =
+            u32::try_from(gateway.session_start_limit.max_concurrency.max(1)).unwrap_or(1);
+        if !range.is_aligned(max_concurrency) {
+            // discord: topics/gateway.mdx, "Max Concurrency": the identify
+            // bucket of a shard is `shard_id % max_concurrency`.
+            return Err(Error::internal(format!(
+                "the shard range {range} does not own whole identify buckets: this bot's \
+                 max_concurrency is {max_concurrency}, so a range must start at a multiple of \
+                 it and end at one or at the total; for example run {max_concurrency} or a \
+                 multiple of it per process"
+            )));
+        }
         let mut signal = std::pin::pin!(signal);
         #[cfg(feature = "persist")]
         let mut persisted = match self.persister() {
             Some(persister) => {
                 let started = tokio::select! {
-                    started = persister.start(total, &cancel) => started,
+                    started = persister.start(range, &cancel) => started,
                     () = &mut signal => None,
                 };
                 match started {
@@ -2088,16 +2201,38 @@ impl Client {
 
         inner
             .health
-            .set_shards(total, inner.intents.contains(Intents::GUILDS));
-        let concurrency =
-            u16::try_from(gateway.session_start_limit.max_concurrency.max(1)).unwrap_or(1);
-        let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(
-            Arc::clone(&inner.clock),
-            concurrency,
-        ));
+            .set_shards(range.shards(), inner.intents.contains(Intents::GUILDS));
+        let concurrency = u16::try_from(max_concurrency).unwrap_or(u16::MAX);
+        // A queue set in the builder, else the one a store shared between
+        // processes (Redis) brings, paces IDENTIFY for every process;
+        // otherwise this process paces its own shards.
+        let queue: Arc<dyn IdentifyQueue> = inner
+            .identify_queue
+            .as_ref()
+            .map(|make| make(concurrency))
+            .or_else(|| {
+                inner
+                    .router
+                    .states()
+                    .get::<crate::store::Store>()
+                    .ok()
+                    .and_then(|store| store.identify_queue(Arc::clone(&inner.clock), concurrency))
+            })
+            .unwrap_or_else(|| {
+                Arc::new(MemoryIdentifyQueue::new(
+                    Arc::clone(&inner.clock),
+                    concurrency,
+                ))
+            });
         let (exits, mut exited) = mpsc::unbounded_channel();
+        // Indexed by shard number: shards of other processes get a handle
+        // whose shard never runs, so commands for them fail as stopped.
         let mut handles = Vec::new();
         for number in 0..total {
+            if !range.contains(number) {
+                handles.push(control::channel().0);
+                continue;
+            }
             let mut session = SessionConfig::new(
                 inner.token.clone(),
                 ShardId { number, total },
@@ -2108,8 +2243,9 @@ impl Client {
             options.interactions = Some(sender.clone());
             #[cfg(feature = "persist")]
             if let Some((_, started)) = &mut persisted {
-                options.resume = started.resume[number as usize].take();
-                options.park = Some(started.parks[number as usize].clone());
+                let index = (number - range.start()) as usize;
+                options.resume = started.resume[index].take();
+                options.park = Some(started.parks[index].clone());
             }
             let (handle, control) = control::channel();
             options.control = Some(control);

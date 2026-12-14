@@ -6,14 +6,17 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-keywords = ["discord", "bot", "discord-api"]
-categories = ["api-bindings"]
-# Not published until the crate has real content (no empty placeholder releases).
-publish = false
+readme.workspace = true
+documentation = "https://docs.rs/rda-redis"
+keywords = ["discord", "bot", "discord-api", "redis"]
+categories = ["api-bindings", "database"]
 
 [features]
 broker = ["dep:rda-gateway"]
 ratelimit = ["dep:rda-http"]
+# `rediss://` URLs: TLS through rustls with the aws-lc-rs provider and the
+# operating system's root certificates.
+tls = ["redis/tokio-rustls-comp", "dep:rustls"]
 
 [dependencies]
 rda-base = { workspace = true }
@@ -22,10 +25,15 @@ rda-http = { workspace = true, optional = true }
 rda-rt = { workspace = true }
 rda-store = { workspace = true }
 redis = { workspace = true }
+# Only for its `aws_lc_rs` feature: the crypto provider redis' TLS uses.
+rustls = { workspace = true, optional = true }
 
 [dev-dependencies]
 rda-rt = { path = "../rda-rt", features = ["test-util"] }
-tokio = { workspace = true, features = ["rt", "macros", "time"] }
+tokio = { workspace = true, features = ["rt", "macros", "time", "net"] }
 
 [lints]
 workspace = true
+
+[package.metadata.docs.rs]
+all-features = true

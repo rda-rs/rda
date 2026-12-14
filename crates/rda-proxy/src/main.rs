@@ -3,7 +3,8 @@
 //! `rda-proxy rest` forwards Discord REST requests of several bot
 //! processes and owns their rate limits: one rate limiter per bot token
 //! (buckets and the global limit) and one invalid request counter for the
-//! IP address. Clients point their `Http` at it with
+//! IP address, optionally shared in Redis with other processes behind the
+//! same address (`--redis`). Clients point their `Http` at it with
 //! `HttpBuilder::rest_proxy`. `rda-proxy gateway` follows in a later
 //! release.
 //!
@@ -31,12 +32,12 @@ use tracing_subscriber::EnvFilter;
 use crate::config::{ConfigError, OPTIONS, RestConfig, Sources};
 use crate::forward::Proxy;
 use crate::server::Management;
+use rda_redis::{RedisSharedCounters, RedisStore};
 
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.
 use rda_cache as _;
 use rda_gateway as _;
-use rda_redis as _;
 use rda_store as _;
 
 /// Serving failed after start-up.
@@ -192,6 +193,20 @@ async fn run(config: RestConfig) -> u8 {
         &limiters,
         clock.clone(),
     );
+    let proxy = match &config.shared {
+        Some(shared) => match RedisStore::connect(&shared.url).await {
+            Ok(store) => {
+                tracing::info!(counter = %shared.name, "sharing the invalid request count in Redis");
+                proxy.with_shared_counters(Arc::new(RedisSharedCounters::new(store, &shared.name)))
+            }
+            Err(error) => {
+                // The error never holds the URL, so never its password.
+                tracing::error!(%error, "cannot connect to Redis for the shared counter");
+                return EXIT_FAILED;
+            }
+        },
+        None => proxy,
+    };
     let proxy = Arc::new(proxy);
     let connections = TaskTracker::new();
     let stop = connections.cancellation().child();
@@ -217,11 +232,15 @@ async fn run(config: RestConfig) -> u8 {
         stop.clone(),
         clock.clone(),
     ));
+    let refreshing = tokio::spawn({
+        let (proxy, stop) = (proxy.clone(), stop.clone());
+        async move { proxy.refresh_shared(stop.cancelled()).await }
+    });
     server::shutdown_signal().await;
     tracing::info!("shutting down: finishing requests in flight");
     proxy.stop_accepting();
     let drained = connections.shutdown(&*clock, config.shutdown_grace).await;
-    let _ = (serving.await, managing.await);
+    let _ = (serving.await, managing.await, refreshing.await);
     match drained {
         Ok(()) => {
             tracing::info!("stopped");

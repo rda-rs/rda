@@ -59,6 +59,10 @@ struct Bot {
     limiter: RateLimiter,
 }
 
+/// How often the shared invalid request count is read: one small script
+/// call, so the count of the other processes is at most this old.
+pub(crate) const SHARED_REFRESH: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// The proxy's shared state.
 pub(crate) struct Proxy {
     bots: Vec<Bot>,
@@ -133,13 +137,30 @@ impl Proxy {
 
     /// Adds invalid requests to `shared` too, and brakes on the larger of
     /// the local and the shared count.
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "used once a store backend exists")
-    )]
     pub(crate) fn with_shared_counters(mut self, shared: Arc<dyn SharedCounters>) -> Self {
         self.shared = Some(shared);
         self
+    }
+
+    /// Reads the shared count every [`SHARED_REFRESH`] until `stop`
+    /// resolves, so invalid requests of the other processes slow this one
+    /// down even while it makes none itself. Returns at once without a
+    /// shared counter.
+    pub(crate) async fn refresh_shared(&self, stop: impl std::future::Future<Output = ()>) {
+        let Some(shared) = &self.shared else { return };
+        let refresh = async {
+            loop {
+                match shared.add_invalid(0).await {
+                    Ok(total) => self.shared_total.store(total, Ordering::Relaxed),
+                    Err(error) => tracing::warn!(%error),
+                }
+                self.clock.sleep(SHARED_REFRESH).await;
+            }
+        };
+        tokio::select! {
+            () = stop => {}
+            _ = refresh => {}
+        }
     }
 
     /// Refuses new requests from now on (shutdown).

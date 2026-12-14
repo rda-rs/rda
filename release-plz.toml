@@ -47,6 +47,7 @@ changelog_include = [
     "rda-http",
     "rda-cache",
     "rda-gateway",
+    "rda-redis",
     "rda-test",
 ]
 git_tag_enable = true
@@ -90,6 +91,10 @@ version_group = "rda"
 
 [[package]]
 name = "rda-lavalink"
+version_group = "rda"
+
+[[package]]
+name = "rda-redis"
 version_group = "rda"
 
 [[package]]

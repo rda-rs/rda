@@ -48,6 +48,10 @@ lavalink = ["gateway", "dep:rda-lavalink"]
 # Cron schedules for recurring tasks (`rda::tasks::Cron`,
 # `#[task(cron = .., tz = ..)]`), with IANA time zones.
 cron = ["gateway", "dep:croner", "dep:jiff"]
+# Redis as the bot's store (`Store::redis`, `rda::redis`): key-value
+# state, leases, queues and identify pacing shared by several processes;
+# `rediss://` URLs use TLS.
+redis = ["dep:rda-redis", "rda-redis/tls"]
 test-util = ["rda-rt/test-util", "tokio/rt", "tokio/time", "tokio/test-util"]
 
 [dependencies]
@@ -60,6 +64,7 @@ rda-gateway = { workspace = true, optional = true }
 rda-http = { workspace = true }
 rda-lavalink = { workspace = true, optional = true }
 rda-macros = { workspace = true }
+rda-redis = { workspace = true, optional = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }
 rda-store = { workspace = true }

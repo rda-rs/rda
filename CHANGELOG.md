@@ -19,6 +19,42 @@ All crates in the workspace share one version and one changelog.
   `None` when there is no entry. `AuditQuery` looks up other actions;
   `AuditSubject` lists the supported events. Needs the
   `GUILD_MODERATION` intent, which the error says when it is missing.
+- Shards across processes: `ClientBuilder::shards(range)` runs part of
+  the bot's shards (a `ShardRange` from `ShardRange::new`,
+  `ShardRange::from_ordinal(ordinal, per_process, total)` for StatefulSet
+  pods, `ShardRange::from_env()` for `RDA_SHARDS`, or the `shards`
+  setting of `Config`, which no longer has to be a full range). At start
+  the client refuses a range that does not own whole identify buckets
+  (`ShardRange::is_aligned(max_concurrency)`). `ClientBuilder::identify_queue`
+  sets the identify queue (for example one shared by several processes);
+  a Redis store brings one by itself. With `persist_sessions` on a shared
+  store, each shard's session lease keeps two processes from running the
+  same shard. `Health::first_shard` tells which shard `Health::shards()`
+  starts at, `Client::set_presence` changes only the shards this process
+  runs, and commands for other processes' shards (voice, member requests)
+  fail as `ShardStopped`.
+- Feature `redis` on `rda`: `Store::redis(url).await?` connects to a
+  Redis server and uses it as the bot's store, and `Store::from_redis`
+  takes a configured `RedisStore` (another key prefix). With such a store
+  the client paces IDENTIFY through Redis (`RedisIdentifyQueue`), so
+  shards in several processes keep to the identify limit between them.
+  `rda::redis` re-exports the `rda-redis` crate, which is now published.
+- `rda-redis` feature `tls`: `rediss://` URLs connect over TLS (rustls
+  with the aws-lc-rs provider, the same TLS stack as the gateway, and the
+  operating system's root certificates). The `rda` feature `redis`
+  turns it on.
+- `rda_redis::RedisSharedCounters` (feature `ratelimit`): a
+  `SharedCounters` on Redis, so processes sending from one IP address add
+  up their invalid requests. One sliding ten-minute window of ten-second
+  slots per counter name, timed by the server's clock and kept in one
+  hash (Redis Cluster safe); errors never show the connection URL.
+- `rda-proxy rest --redis <url>` (or `RDA_PROXY_REDIS_URL`, or
+  `--redis-file` / `RDA_PROXY_REDIS_URL_FILE` for a URL with a password)
+  shares the proxy's invalid request count with the other proxies
+  behind the same egress IP (`--redis-counter <name>`, one name per
+  address). The proxy brakes on the larger of its own and the shared
+  count and reads the shared count every five seconds, so the other
+  processes' invalid requests slow it down too.
 - `rda-proxy rest`: a REST proxy that owns the rate limits of every
   process using a bot token. It maps each request to its route with the
   same recognizer as the client (unknown paths, `..` segments and

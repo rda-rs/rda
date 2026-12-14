@@ -66,7 +66,38 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
         "RDA_PROXY_UPSTREAM",
         "Discord API base URL [default: https://discord.com/api/v10]",
     ),
+    (
+        "--redis",
+        "RDA_PROXY_REDIS_URL",
+        "Redis URL for the invalid request count shared with other processes on this IP",
+    ),
+    (
+        "--redis-file",
+        "RDA_PROXY_REDIS_URL_FILE",
+        "File with the Redis URL, when it holds a password (instead of --redis)",
+    ),
+    (
+        "--redis-counter",
+        "RDA_PROXY_REDIS_COUNTER",
+        "Name of the shared counter; one per egress IP address [default: default]",
+    ),
 ];
+
+/// Where the invalid request count is shared with other processes.
+pub(crate) struct SharedCounter {
+    /// The Redis URL; it may hold a password, so it is never shown.
+    pub(crate) url: String,
+    /// The counter's name: one per egress IP address.
+    pub(crate) name: String,
+}
+
+impl fmt::Debug for SharedCounter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SharedCounter")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
 
 /// The settings of a REST proxy.
 #[derive(Debug)]
@@ -89,6 +120,8 @@ pub(crate) struct RestConfig {
     pub(crate) shutdown_grace: Duration,
     /// Discord's API base URL, without a trailing slash.
     pub(crate) upstream: String,
+    /// The shared invalid request counter, if one is configured.
+    pub(crate) shared: Option<SharedCounter>,
 }
 
 /// Why the settings were refused. The message names options, variables
@@ -210,6 +243,7 @@ impl RestConfig {
                     .to_owned(),
             ));
         }
+        let shared = shared_counter(&value, &read)?;
         let config = Self {
             listen,
             metrics_listen,
@@ -226,6 +260,7 @@ impl RestConfig {
                 .saturating_mul(1024 * 1024),
             shutdown_grace: Duration::from_secs(parse("--shutdown-grace")?.unwrap_or(30)),
             upstream,
+            shared,
         };
         config.check_exposure()?;
         Ok(config)
@@ -243,6 +278,46 @@ impl RestConfig {
         }
         Ok(())
     }
+}
+
+/// The shared counter from `--redis` or `--redis-file` and
+/// `--redis-counter`, if a Redis URL is given.
+fn shared_counter(
+    value: &dyn Fn(&str) -> Option<(String, String)>,
+    read: &dyn Fn(&str, &str) -> Result<String, ConfigError>,
+) -> Result<Option<SharedCounter>, ConfigError> {
+    let url = match (value("--redis"), value("--redis-file")) {
+        (Some(_), Some(_)) => {
+            return Err(ConfigError::Invalid(
+                "give the Redis URL once: `--redis` or `--redis-file`, not both".to_owned(),
+            ));
+        }
+        (Some((_, url)), None) => url,
+        (None, Some((source, path))) => read(&source, &path)?,
+        (None, None) => {
+            if let Some((source, _)) = value("--redis-counter") {
+                return Err(ConfigError::Invalid(format!(
+                    "`{source}` needs a Redis URL; set `--redis` or `--redis-file`"
+                )));
+            }
+            return Ok(None);
+        }
+    };
+    let url = url.trim().to_owned();
+    // The URL is not quoted: it may hold a password.
+    if !(url.starts_with("redis://") || url.starts_with("rediss://")) {
+        return Err(ConfigError::Invalid(
+            "the Redis URL must start with redis:// or rediss://".to_owned(),
+        ));
+    }
+    let name = value("--redis-counter").map_or_else(|| "default".to_owned(), |(_, name)| name);
+    let name = name.trim().to_owned();
+    if name.is_empty() || name.contains(['{', '}']) {
+        return Err(ConfigError::Invalid(
+            "`--redis-counter` must not be empty or contain `{` or `}`".to_owned(),
+        ));
+    }
+    Ok(Some(SharedCounter { url, name }))
 }
 
 /// A positive number fitting `u32`, or `default` when not given.
@@ -330,6 +405,7 @@ mod tests {
         let read = |path: &str| match path {
             "secret.txt" => Ok("proxy-secret\n".to_owned()),
             "tokens.txt" => Ok("# bots\nbot-one.a\n\nBot bot-two.b\nbot-one.a\n".to_owned()),
+            "redis.txt" => Ok("redis://:hunter2@10.0.0.5:6379/2\n".to_owned()),
             _ => Err(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
                 "not found",
@@ -408,5 +484,49 @@ mod tests {
         let error = load(&[], &[("RDA_TOKEN", "has space")]).unwrap_err();
         assert!(!error.to_string().contains("has space"), "{error}");
         assert!(load(&[], &[]).is_err(), "a token is required");
+    }
+
+    #[test]
+    fn a_redis_url_shares_the_invalid_request_count() {
+        let base = ("RDA_TOKEN", "abc.def");
+        assert!(load(&[], &[base]).unwrap().shared.is_none());
+        let shared = load(&["--redis", "redis://127.0.0.1:6379/0"], &[base])
+            .unwrap()
+            .shared
+            .unwrap();
+        assert_eq!(shared.url, "redis://127.0.0.1:6379/0");
+        assert_eq!(shared.name, "default");
+        let shared = load(
+            &["--redis-counter", "egress-1"],
+            &[base, ("RDA_PROXY_REDIS_URL_FILE", "redis.txt")],
+        )
+        .unwrap()
+        .shared
+        .unwrap();
+        assert_eq!(shared.url, "redis://:hunter2@10.0.0.5:6379/2");
+        assert_eq!(shared.name, "egress-1");
+        assert!(!format!("{shared:?}").contains("hunter2"));
+    }
+
+    #[test]
+    fn wrong_redis_settings_are_refused_without_showing_the_url() {
+        let base = ("RDA_TOKEN", "abc.def");
+        let error = load(&["--redis", "http://:hunter2@host"], &[base]).unwrap_err();
+        assert!(!error.to_string().contains("hunter2"), "{error}");
+        assert!(load(&["--redis-counter", "x"], &[base]).is_err());
+        assert!(
+            load(
+                &["--redis", "redis://h", "--redis-counter", "a{b}"],
+                &[base]
+            )
+            .is_err()
+        );
+        assert!(
+            load(
+                &["--redis", "redis://h", "--redis-file", "redis.txt"],
+                &[base]
+            )
+            .is_err()
+        );
     }
 }

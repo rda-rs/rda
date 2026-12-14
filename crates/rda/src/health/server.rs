@@ -161,7 +161,7 @@ fn respond(request: &[u8], health: &Health, detailed: bool) -> Vec<u8> {
     let mut body = format!("{status}\n");
     if detailed {
         body.push_str(&format!("state: {}\n", health.state()));
-        for (number, shard) in health.shards().iter().enumerate() {
+        for (number, shard) in (health.first_shard()..).zip(health.shards()) {
             body.push_str(&format!("shard {number}: {shard}\n"));
         }
     }
@@ -197,6 +197,7 @@ mod tests {
         Health {
             live: !matches!(state, HealthState::Fatal(_) | HealthState::Stopped),
             state,
+            first_shard: 0,
             shards: vec![ShardReadiness::Ready, ShardReadiness::Resuming],
             ready,
         }

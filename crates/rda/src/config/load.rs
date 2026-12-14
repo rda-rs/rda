@@ -184,9 +184,18 @@ impl std::error::Error for ConfigError {}
 /// shards `start` up to but not including `end`, of `total` shards (as
 /// `RDA_SHARDS=0..16/16` or `shards = "0..16/16"` in `rda.toml`).
 ///
-/// This version runs every shard in one process, so a client accepts only
-/// a full range (`0..total/total`), which fixes the shard count instead of
-/// using the one Discord recommends.
+/// A full range (`0..total/total`) runs every shard in one process with a
+/// fixed shard count instead of the one Discord recommends. A partial
+/// range runs part of the bot's shards, so several processes together run
+/// all of them ([`ClientBuilder::shards`](crate::client::ClientBuilder::shards));
+/// they then share one identify queue, usually through
+/// a Redis store.
+///
+/// A range should start at a multiple of the bot's `max_concurrency` (and
+/// end at one, or at the total), so that each process owns whole identify
+/// buckets: Discord lets one shard per bucket identify every five
+/// seconds, and the shard's bucket is `shard % max_concurrency`. The
+/// client checks this when it starts and refuses an unaligned range.
 ///
 /// # Examples
 ///
@@ -234,6 +243,134 @@ impl ShardRange {
     pub fn is_full(self) -> bool {
         self.start == 0 && self.end == self.total
     }
+
+    /// The shards `start` up to but not including `end`, of `total`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ConfigError`] unless `start < end <= total`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::config::ShardRange;
+    ///
+    /// let range = ShardRange::new(16, 32, 64).unwrap();
+    /// assert_eq!(range.to_string(), "16..32/64");
+    /// assert!(ShardRange::new(8, 8, 64).is_err());
+    /// ```
+    pub fn new(start: u32, end: u32, total: u32) -> Result<Self, ConfigError> {
+        if start >= end || end > total {
+            return Err(ConfigError::new(
+                None,
+                Some(Key::Shards.name()),
+                format!("a shard range needs start < end <= total, found {start}..{end}/{total}"),
+            ));
+        }
+        Ok(Self { start, end, total })
+    }
+
+    /// The range of process number `ordinal` (counting from 0) when each
+    /// process runs `per_process` shards of `total`: shards
+    /// `ordinal × per_process` up to the next process's first, the last
+    /// process taking what remains. For a Kubernetes StatefulSet the
+    /// ordinal is the number at the end of the pod name.
+    ///
+    /// Choose `per_process` as a multiple of the bot's `max_concurrency`,
+    /// so every process owns whole identify buckets.
+    ///
+    /// # Errors
+    ///
+    /// A [`ConfigError`] when `per_process` is zero or the process would
+    /// get no shard (`ordinal × per_process >= total`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::config::ShardRange;
+    ///
+    /// assert_eq!(ShardRange::from_ordinal(1, 16, 40).unwrap().to_string(), "16..32/40");
+    /// assert_eq!(ShardRange::from_ordinal(2, 16, 40).unwrap().to_string(), "32..40/40");
+    /// assert!(ShardRange::from_ordinal(3, 16, 40).is_err());
+    /// ```
+    pub fn from_ordinal(ordinal: u32, per_process: u32, total: u32) -> Result<Self, ConfigError> {
+        let start = ordinal
+            .checked_mul(per_process)
+            .filter(|start| *start < total);
+        match start {
+            Some(start) if per_process > 0 => {
+                Self::new(start, start.saturating_add(per_process).min(total), total)
+            }
+            _ => Err(ConfigError::new(
+                None,
+                Some(Key::Shards.name()),
+                format!(
+                    "process {ordinal} with {per_process} shards each gets no shard of {total}; \
+                     run fewer processes or more shards per process"
+                ),
+            )),
+        }
+    }
+
+    /// The range in the environment variable `RDA_SHARDS`
+    /// (`start..end/total`, such as `RDA_SHARDS=0..16/64`), or `None`
+    /// when it is not set. [`Config::load`] reads the same variable.
+    ///
+    /// # Errors
+    ///
+    /// A [`ConfigError`] naming the variable when its value is not a
+    /// valid range.
+    pub fn from_env() -> Result<Option<Self>, ConfigError> {
+        let variable = Key::Shards.variable();
+        match std::env::var(variable) {
+            Ok(text) if !text.trim().is_empty() => {
+                text.parse().map(Some).map_err(|error| ConfigError {
+                    origin: Some(Origin::Variable(variable.to_owned())),
+                    ..error
+                })
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// The shard numbers of the range.
+    pub fn shards(self) -> std::ops::Range<u32> {
+        self.start..self.end
+    }
+
+    /// Whether shard `shard` is in the range.
+    pub fn contains(self, shard: u32) -> bool {
+        self.shards().contains(&shard)
+    }
+
+    /// How many shards the range holds (never zero).
+    pub fn len(self) -> u32 {
+        self.end - self.start
+    }
+
+    /// Always `false`: a range holds at least one shard. (For the
+    /// `len`/`is_empty` pair the standard library uses.)
+    pub fn is_empty(self) -> bool {
+        false
+    }
+
+    /// Whether the range owns whole identify buckets for a bot with
+    /// `max_concurrency` buckets: it starts at a multiple of
+    /// `max_concurrency` and ends at one or at the total. Always true for
+    /// a full range and for `max_concurrency` 1 (or 0, treated as 1).
+    ///
+    /// ```
+    /// use rda::config::ShardRange;
+    ///
+    /// let range = ShardRange::new(16, 32, 64).unwrap();
+    /// assert!(range.is_aligned(16));
+    /// assert!(!range.is_aligned(32));
+    /// ```
+    pub fn is_aligned(self, max_concurrency: u32) -> bool {
+        let buckets = max_concurrency.max(1);
+        self.start.is_multiple_of(buckets)
+            && (self.end.is_multiple_of(buckets) || self.end == self.total)
+    }
 }
 
 impl fmt::Display for ShardRange {
@@ -261,10 +398,7 @@ impl FromStr for ShardRange {
         let (start, end) = range.split_once("..").ok_or_else(invalid)?;
         let number = |text: &str| text.trim().parse::<u32>().map_err(|_| invalid());
         let (start, end, total) = (number(start)?, number(end)?, number(total)?);
-        if start >= end || end > total {
-            return Err(invalid());
-        }
-        Ok(Self { start, end, total })
+        Self::new(start, end, total).map_err(|_| invalid())
     }
 }
 

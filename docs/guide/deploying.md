@@ -160,9 +160,10 @@ copies. Remove them once with `Http::clear_commands`:
 http.clear_commands(application_id, Some(test_guild)).await?;
 ```
 
-Run only **one process per bot token**. Two processes with the same token
-can both receive the same interactions and events, and both try to
-answer them.
+Run only **one process per bot token**, unless the processes split the
+shards between them ([shard ranges](#shard-ranges)). Two processes that
+run the same shards both receive the same interactions and events, and
+both try to answer them.
 
 ## Graceful shutdown
 
@@ -257,20 +258,33 @@ Things to know:
 
 ## Several processes
 
-A bot can run as several processes (for redundancy, or so that a deploy
-never stops it) when they share one store. The `rda-redis` crate stores
-everything on a Redis server (6.2 or later) or Valkey:
+A bot can run as several processes (for redundancy, so that a deploy
+never stops it, or because it has more shards than one machine should
+run) when they share one store. With the `redis` feature the store lives
+on a Redis server (6.2 or later) or Valkey:
+
+```toml
+rda = { version = "0.1", features = ["redis"] }
+```
 
 ```rust
 use rda::store::Store;
-use rda_redis::RedisStore;
 
-let redis = RedisStore::builder("redis://redis.internal:6379")
-    .prefix("my-bot:")
-    .connect()
-    .await?;
-let store = Store::new(redis, clock.clone());
+let store = Store::redis("redis://redis.internal:6379").await?;
 let client = Client::builder(token).store(store.clone()) /* ... */;
+```
+
+`rediss://` URLs connect with TLS (rustls, checked against the system's
+root certificates). Put a password in the URL
+(`redis://user:password@host:6379/0`) and read it from a secret file,
+not from source code; error messages never show the URL. For another
+key prefix, connect the `RedisStore` yourself:
+
+```rust
+use rda::redis::RedisStore;
+
+let redis = RedisStore::builder(&url).prefix("my-bot:").connect().await?;
+let store = Store::from_redis(redis, clock.clone());
 ```
 
 With a shared store:
@@ -301,10 +315,53 @@ Things to know:
   matters. After a failover to a replica that missed the last writes, a
   lease can briefly have two holders; the fence of singleton tasks
   protects writes that check it.
-- **Each process still runs its own shards.** Splitting the shards of
-  one bot across processes is not supported by the client yet.
-  `rda_redis::RedisIdentifyQueue` already paces IDENTIFY across
-  processes for code that starts shards itself.
+
+### Shard ranges
+
+A bot with many shards can split them: each process runs a *shard range*
+and the processes together run all shards. Give every process the same
+total and its own part:
+
+```rust
+use rda::config::ShardRange;
+
+// 64 shards, 16 per process; `ordinal` is 0..4 (a StatefulSet pod's
+// number, for example).
+let client = Client::builder(token)
+    .store(Store::redis(&url).await?)
+    .shards(ShardRange::from_ordinal(ordinal, 16, 64)?)
+    // ...
+    .build()?;
+```
+
+`ShardRange::new(16, 32, 64)` names a range directly, and
+`RDA_SHARDS=16..32/64` (or `shards = "16..32/64"` in `rda.toml`, read by
+`Config::load`) sets it without code changes.
+
+- **Identify pacing is shared.** Discord lets a bot start one session
+  per *identify bucket* every five seconds; a shard's bucket is its
+  number modulo the bot's `max_concurrency` (1 for most bots, more for
+  large bots). With a Redis store the processes take turns through
+  Redis, so starting them all at once never exceeds the limit. Without
+  one, pass a shared queue with `ClientBuilder::identify_queue`, or start
+  the processes at least five seconds apart per bucket.
+- **Ranges must own whole buckets.** A range starts at a multiple of
+  `max_concurrency` and ends at one (or at the total); choose shards per
+  process as a multiple of it. The client checks this at start-up, once
+  it has read `max_concurrency` from Discord, and stops with an error
+  otherwise.
+- **One process per shard.** With
+  [`persist_sessions`](#zero-downtime-deploys) on the shared store, each
+  shard's session lease keeps a second process with an overlapping range
+  waiting until the first one stops, and a rolling restart resumes the
+  sessions instead of starting new ones. Without it, make sure the
+  ranges never overlap.
+- **Shard 0 is special.** Events without a server, such as direct
+  messages and entitlements, arrive on shard 0 only, so only the process
+  that runs shard 0 receives them.
+- **Commands sync from every process.** Each process syncs the commands
+  at start-up; the sync only writes what changed, so this is harmless,
+  but deploy the same commands everywhere.
 ## Several processes: the REST proxy
 
 Discord's rate limits are per bot and per IP address, not per process:
@@ -337,6 +394,9 @@ can also be set with its `RDA_PROXY_*` variable:
 | `--invalid-request-limit` | `RDA_PROXY_INVALID_REQUEST_LIMIT` | 10,000 per ten minutes |
 | `--max-body-mib` | `RDA_PROXY_MAX_BODY_MIB` | 100 |
 | `--shutdown-grace` | `RDA_PROXY_SHUTDOWN_GRACE` | 30 seconds |
+| `--redis` | `RDA_PROXY_REDIS_URL` | none: the invalid request count is not shared |
+| `--redis-file` | `RDA_PROXY_REDIS_URL_FILE` | none (a file with the Redis URL, for one with a password) |
+| `--redis-counter` | `RDA_PROXY_REDIS_COUNTER` | `default` |
 
 Security rules, all on by default:
 
@@ -393,10 +453,16 @@ period, and exits.
 
 Things to know:
 
-- **Run one proxy per IP address.** The invalid request limit is per
-  address. With several proxies behind one address, give each a share
-  with `--invalid-request-limit`. A shared counter in Redis is the next
-  step and not available yet.
+- **Share the invalid request count per IP address.** The invalid
+  request limit is per address. Proxies behind one address (for example
+  several proxies behind one NAT gateway) add up their counts in Redis
+  with `--redis` and the same `--redis-counter` name; proxies behind
+  different addresses use different names. Each proxy brakes on the
+  larger of its own and the shared count and re-reads the shared count
+  every five seconds. If Redis cannot be reached at start-up the proxy
+  exits with code 1; if it fails later, the proxy logs a warning and
+  goes on with its own count. Without Redis, give each proxy a share of
+  the limit with `--invalid-request-limit`.
 - **Plain HTTP carries the token.** Clients send the bot token to the
   proxy in each request; over plain `http://` it crosses that network
   unencrypted. Keep the proxy on loopback or a private network (the
@@ -460,10 +526,9 @@ WARN once and at DEBUG afterwards. Message contents and tokens are never
 logged; requests are named by their route (`GET /channels/{channel_id}`),
 not their path.
 
-## Not supported in v0.1
+## Current limits
 
-This first version is a reliable **single-process** core. Plan around
-these limits:
+Plan around these limits:
 
 - **Resume across restarts needs the `persist` feature.** While the
   process runs, a dropped gateway connection is resumed without losing
@@ -477,10 +542,15 @@ these limits:
   restart. Routed components and `#[modal]` handlers keep working because
   their data is in the custom ID; keep anything else that must last in
   your own database.
-- **One process.** All shards run in one process; splitting shards across
-  processes or machines is not supported yet. Several processes can
-  share their REST rate limits through the
-  [REST proxy](#several-processes-the-rest-proxy).
+- **Several processes need Redis.** Shards can be split across processes
+  with [shard ranges](#shard-ranges), sharing state and identify pacing
+  through a Redis store, and REST rate limits through the
+  [REST proxy](#several-processes-the-rest-proxy). There is no gateway
+  proxy or event broker yet: each process connects its own shards and
+  handles their events, and the cache of a process holds only the
+  servers of its shards. Without a REST proxy, each process has its own
+  rate limiter, so give each a share of the global limit
+  (`HttpBuilder::global_limit`).
 - **Interactions over HTTP are basic.** The `http-mode` feature receives
   interactions on an Interactions Endpoint URL (see
   [HTTP interactions and webhook events](http-interactions.md)), but

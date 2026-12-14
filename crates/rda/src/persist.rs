@@ -49,6 +49,7 @@ use rda_rt::tokio::Cancellation;
 use rda_store::Lease;
 use rda_store::session::SessionStore;
 
+use crate::config::ShardRange;
 use crate::store::Store;
 
 /// The settings of session persistence; see the [module docs](self).
@@ -130,7 +131,9 @@ pub(crate) struct Persister {
 /// The shards of one run: their leases (`None` once lost), the sessions
 /// to resume and where the shards leave theirs.
 pub(crate) struct Started {
-    total: u32,
+    /// The shards of the run; the vectors below are indexed from its
+    /// first shard.
+    range: ShardRange,
     leases: Leases,
     pub(crate) resume: Vec<Option<StoredSession>>,
     pub(crate) parks: Vec<SessionPark>,
@@ -160,13 +163,14 @@ impl Persister {
         }
     }
 
-    /// Takes the lease of every shard of `total` (waiting for leases held by
-    /// another process) and reads their saved sessions. `None` if `cancel`
-    /// fired first; the leases taken so far are released.
-    pub(crate) async fn start(&self, total: u32, cancel: &Cancellation) -> Option<Started> {
+    /// Takes the lease of every shard of `range` (waiting for leases held
+    /// by another process) and reads their saved sessions. `None` if
+    /// `cancel` fired first; the leases taken so far are released.
+    pub(crate) async fn start(&self, range: ShardRange, cancel: &Cancellation) -> Option<Started> {
+        let total = range.total();
         let mut leases = Vec::new();
         let mut resume = Vec::new();
-        for number in 0..total {
+        for number in range.shards() {
             let Some(lease) = self.acquire(number, cancel).await else {
                 for lease in &leases {
                     let _ = self.sessions.release(lease).await;
@@ -177,10 +181,10 @@ impl Persister {
             leases.push(lease);
         }
         Some(Started {
-            total,
+            range,
             leases: Arc::new(Mutex::new(leases.into_iter().map(Some).collect())),
             resume,
-            parks: (0..total).map(|_| SessionPark::new()).collect(),
+            parks: range.shards().map(|_| SessionPark::new()).collect(),
         })
     }
 
@@ -339,7 +343,7 @@ impl Persister {
         stop: Cancellation,
     ) -> impl std::future::Future<Output = ()> + Send + 'static {
         let this = Arc::clone(self);
-        let (leases, total) = (Arc::clone(&started.leases), started.total);
+        let (leases, range) = (Arc::clone(&started.leases), started.range);
         async move {
             let every = this.options.lease_ttl / 3;
             while stop
@@ -347,8 +351,8 @@ impl Persister {
                 .await
                 .is_some()
             {
-                for shard in 0..total {
-                    let Some(lease) = lease_of(&leases, shard) else {
+                for (index, shard) in range.shards().enumerate() {
+                    let Some(lease) = lease_of(&leases, index) else {
                         continue;
                     };
                     let renewed = this
@@ -363,7 +367,7 @@ impl Persister {
                             );
                         })
                         .ok();
-                    set_lease(&leases, shard, renewed);
+                    set_lease(&leases, index, renewed);
                 }
             }
         }
@@ -373,8 +377,8 @@ impl Persister {
     /// holds its lease (unless `save` is false), then releases the leases.
     pub(crate) async fn finish(&self, started: Started, save: bool) {
         let mut saved = 0;
-        for shard in 0..started.total {
-            let Some(lease) = lease_of(&started.leases, shard) else {
+        for (index, shard) in started.range.shards().enumerate() {
+            let Some(lease) = lease_of(&started.leases, index) else {
                 continue;
             };
             // The drain may have taken a while; the lease must still be ours.
@@ -385,11 +389,11 @@ impl Persister {
                     continue;
                 }
             };
-            let parked = started.parks[shard as usize].take();
+            let parked = started.parks[index].take();
             if let (true, Some(mut parked)) = (save, parked) {
                 let id = ShardId {
                     number: shard,
-                    total: started.total,
+                    total: started.range.total(),
                 };
                 let mut record = parked.record(
                     id,
@@ -432,23 +436,23 @@ impl Persister {
     }
 }
 
-/// The leases of a run's shards, by shard number; `None` once lost.
+/// The leases of a run's shards, from its first shard; `None` once lost.
 type Leases = Arc<Mutex<Vec<Option<Lease>>>>;
 
-fn lease_of(leases: &Leases, shard: u32) -> Option<Lease> {
+fn lease_of(leases: &Leases, index: usize) -> Option<Lease> {
     leases
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .get(shard as usize)
+        .get(index)
         .cloned()
         .flatten()
 }
 
-fn set_lease(leases: &Leases, shard: u32, lease: Option<Lease>) {
+fn set_lease(leases: &Leases, index: usize, lease: Option<Lease>) {
     if let Some(slot) = leases
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .get_mut(shard as usize)
+        .get_mut(index)
     {
         *slot = lease;
     }

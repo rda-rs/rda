@@ -157,6 +157,13 @@ pub use rda_cache as cache;
 #[cfg(all(feature = "lavalink", not(target_arch = "wasm32")))]
 pub use rda_lavalink as lavalink;
 
+/// Redis backends (feature `redis`): the store and the identify queue of
+/// bots that run in several processes (the `rda-redis` crate). Most bots
+/// only need
+/// [`Store::redis`](crate::store::Store::redis).
+#[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
+pub use rda_redis as redis;
+
 /// Message, component, embed and modal builders (from `rda-http`).
 pub use rda_http::builders;
 
