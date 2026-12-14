@@ -18,6 +18,10 @@
 //! 3. Exchange the code for a [`TokenGrant`] with [`OAuth::exchange`];
 //!    refresh it later with [`OAuth::refresh`].
 //!
+//! Linked roles use the same pieces: register the application's
+//! [`RoleConnectionMetadata`] with the bot token, then store each user's
+//! [`RoleConnection`] with their access token.
+//!
 //! The builder checks the parameters that Discord's documentation makes
 //! checkable before you send anyone to the link, such as bot-only parameters
 //! without the `bot` scope or a user-data scope without a `response_type`,
@@ -79,11 +83,13 @@ use rda_model::permissions::Permissions;
 use crate::request::encode;
 
 mod client;
+mod linked_roles;
 mod pkce;
 mod redirect;
 mod token;
 
 pub use client::{ExchangeCode, OAuth, OAuthBuilder, TokenError, TokenRequest};
+pub use linked_roles::{LinkedRolesError, RoleConnection, RoleConnectionMetadata};
 
 pub use pkce::{
     CODE_VERIFIER_RANDOM_BYTES, CodeVerifier, InvalidCodeVerifier, state_from_random_bytes,

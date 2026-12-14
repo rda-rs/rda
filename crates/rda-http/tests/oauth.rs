@@ -10,10 +10,11 @@ use rda_base::time::Wall;
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::oauth::{
-    AccessToken, AuthorizationCode, ClientSecret, CodeVerifier, OAuth, RefreshToken, TokenError,
+    AccessToken, AuthorizationCode, ClientSecret, CodeVerifier, OAuth, RefreshToken,
+    RoleConnectionMetadata, TokenError,
 };
 use rda_http::transport::{Transport, TransportError};
-use rda_model::application::OAuth2Scope;
+use rda_model::application::{MetadataItemType, OAuth2Scope};
 use rda_model::id::ApplicationId;
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
@@ -247,4 +248,46 @@ async fn revocation_names_the_token_type() {
     );
     assert_eq!(body(&seen[0]), "token=a&token_type_hint=access_token");
     assert_eq!(body(&seen[1]), "token=r&token_type_hint=refresh_token");
+}
+
+#[tokio::test(start_paused = true)]
+async fn metadata_records_are_registered_with_the_bot_token() {
+    let script = Script::new([response(
+        200,
+        r#"[{"type": 2, "key": "level", "name": "Level", "description": "Minimum level"}]"#,
+    )]);
+    let http = bot(&script);
+    let level = RoleConnectionMetadata::new(
+        MetadataItemType::IntegerGreaterThanEqual,
+        "level",
+        "Level",
+        "Minimum level",
+    );
+
+    let six = (0..6).map(|index| {
+        RoleConnectionMetadata::new(
+            MetadataItemType::BooleanEqual,
+            format!("k{index}"),
+            "N",
+            "D",
+        )
+    });
+    let error = http
+        .update_application_role_connections_metadata(app(), six)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("at most 5"), "{error}");
+    assert!(script.seen().is_empty());
+
+    let records = http
+        .update_application_role_connections_metadata(app(), [level])
+        .await
+        .unwrap();
+    assert_eq!(records.len(), 1);
+    let request = &script.seen()[0];
+    assert_eq!(header(request, "authorization"), Some("Bot bot.token"));
+    assert_eq!(
+        body(request),
+        r#"[{"type":2,"key":"level","name":"Level","description":"Minimum level"}]"#
+    );
 }

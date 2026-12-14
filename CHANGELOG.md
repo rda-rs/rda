@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Linked roles: `Http::update_application_role_connections_metadata`
+  registers `RoleConnectionMetadata` records, and `RoleConnection` builds a
+  user's values (`integer`, `boolean`, `datetime`); both are checked
+  against Discord's limits (new `rda_model::limits::ROLE_CONNECTION_*`)
+  before sending.
+
 - `rda_http::oauth::OAuth`: the OAuth2 token endpoints: `exchange(&code)`
   (with `code_verifier`), `refresh`, `client_credentials`,
   `revoke_access_token` and `revoke_refresh_token`, for confidential
