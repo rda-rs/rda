@@ -359,9 +359,21 @@ let client = Client::builder(token)
 - **Shard 0 is special.** Events without a server, such as direct
   messages and entitlements, arrive on shard 0 only, so only the process
   that runs shard 0 receives them.
-- **Commands sync from every process.** Each process syncs the commands
-  at start-up; the sync only writes what changed, so this is harmless,
-  but deploy the same commands everywhere.
+- **Only one process needs to sync the commands.** By default each
+  process syncs them at start-up; the sync only writes what changed, so
+  this is harmless, but it repeats the same requests. With
+  `.command_sync(CommandSyncPolicy::leader(store.lease("command-sync")))`
+  only the process that takes the lease syncs, and the others skip the
+  sync and read the command IDs the leader saved in the store. The lease
+  belongs to one set of commands, so a deploy that changes them syncs at
+  once; it is held for 10 minutes (`LeaderLease::ttl`). Deploy the same
+  commands everywhere.
+- **Large bot sharding.** Once Discord moves a bot to large bot
+  sharding, the total number of shards must be a multiple of the number
+  Discord assigned (it is in the message about the move); otherwise
+  every connection closes with code 4010. Declare it with
+  `.shard_multiple(16)` and `build()` refuses a range whose total does
+  not fit.
 ## Several processes: the REST proxy
 
 Discord's rate limits are per bot and per IP address, not per process:
