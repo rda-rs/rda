@@ -19,6 +19,10 @@ compress-zlib = ["dep:flate2"]
 # zstd-stream transport compression (compiles the C zstd library).
 compress-zstd = ["dep:zstd"]
 http = ["dep:rda-http"]
+# Events from an external source such as a broker (`rda_gateway::source`):
+# the envelope, its codec and MAC, partitioning and the router into the
+# pipeline. Unstable: may change in a minor release.
+unstable-event-source = ["rda-rt/crypto"]
 
 [dependencies]
 bytes = { workspace = true }

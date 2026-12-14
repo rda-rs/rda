@@ -1,0 +1,284 @@
+//! Feeds the deliveries of an [`EventSource`] into the processing pipeline.
+//!
+//! [`run`] reads deliveries and hands each to the processing task of the
+//! shard that received the event, as a
+//! [`ShardEvent::Dispatch`]
+//! carrying the delivery's token, exactly as a shard of this process
+//! would. Processing tasks are started on demand, one per shard, through
+//! [`Router::new`]'s `start` callback. `INTERACTION_CREATE` goes to the
+//! interaction channel instead, if one is given, like a shard's.
+//!
+//! Each frame is charged to a byte budget while it waits; when the budget
+//! is full, the router stops reading until it drains, which makes the
+//! source stop reading from the broker in turn.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use rda_base::time::Clock;
+use rda_rt::tokio::Cancellation;
+use tokio::sync::mpsc;
+
+use super::{Deliveries, Delivery, EventSource, SourceError};
+use crate::pipeline::budget::{self, ShardBudget};
+use crate::shard::interaction::{InteractionFrame, InteractionSender};
+use crate::shard::task::{DEFAULT_MAX_MESSAGE, ShardEvent};
+
+/// Deliveries read ahead of the processing tasks.
+const DELIVERY_SLOTS: usize = 256;
+
+/// Starts the processing task of a shard and returns its event channel.
+pub type StartShard = Box<dyn FnMut(u32) -> mpsc::Sender<ShardEvent> + Send>;
+
+/// Where the router sends deliveries.
+pub struct Router {
+    start: StartShard,
+    shards: HashMap<u32, mpsc::Sender<ShardEvent>>,
+    interactions: Option<InteractionSender>,
+    budget: ShardBudget,
+}
+
+impl std::fmt::Debug for Router {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Router")
+            .field("shards", &self.shards.len())
+            .field("interactions", &self.interactions.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Router {
+    /// A router that starts the processing task of a shard with `start`
+    /// the first time an event of that shard arrives, and sends the shard's
+    /// events to the channel `start` returns. Its byte budget is the
+    /// default shard cap (64 MiB).
+    pub fn new(start: StartShard) -> Self {
+        Self {
+            start,
+            shards: HashMap::new(),
+            interactions: None,
+            budget: budget::standalone(DEFAULT_MAX_MESSAGE),
+        }
+    }
+
+    /// Sends `INTERACTION_CREATE` to `interactions` instead of a processing
+    /// task.
+    #[must_use]
+    pub fn interactions(mut self, interactions: InteractionSender) -> Self {
+        self.interactions = Some(interactions);
+        self
+    }
+
+    /// Charges waiting frames to `budget` instead of a budget of the
+    /// router's own.
+    #[must_use]
+    pub fn budget(mut self, budget: ShardBudget) -> Self {
+        self.budget = budget;
+        self
+    }
+
+    /// Routes one delivery, waiting while its destination is full. A
+    /// delivery whose destination has stopped is dropped unfinished.
+    async fn route(&mut self, delivery: Delivery, clock: &dyn Clock) {
+        let Delivery { envelope, token } = delivery;
+        let received_at = clock.mono();
+        if &*envelope.t == "INTERACTION_CREATE"
+            && let Some(interactions) = &self.interactions
+            && !interactions.sender().is_closed()
+        {
+            let frame =
+                InteractionFrame::new(envelope.shard, envelope.raw, received_at, Some(token));
+            if let Err(error) = interactions.sender().send(frame).await
+                && let Some(token) = error.0.seq
+            {
+                token.leave_unfinished();
+            }
+            return;
+        }
+        let charge = loop {
+            match self.budget.try_charge(envelope.raw.len()) {
+                Ok(charge) => break charge,
+                // Read no further until the handlers caught up.
+                Err(_) => self.budget.drained().await,
+            }
+        };
+        let shard = envelope.shard;
+        let sender = self
+            .shards
+            .entry(shard)
+            .or_insert_with(|| (self.start)(shard));
+        let event = ShardEvent::Dispatch {
+            frame: envelope.raw,
+            charge,
+            seq: Some(token),
+            received_at,
+        };
+        if let Err(error) = sender.send(event).await {
+            error.0.leave_unfinished();
+        }
+    }
+}
+
+/// Runs `source` and routes its deliveries with `router` until `cancel`
+/// fires or the source stops.
+///
+/// When `cancel` fires, deliveries not yet handed to a processing task are
+/// dropped [unfinished](Delivery::leave_unfinished), so the source delivers
+/// them again later; the processing tasks do the same with the events they
+/// still hold when they are cancelled.
+///
+/// # Errors
+///
+/// The source's [`SourceError`] when it failed for good.
+pub async fn run(
+    source: Box<dyn EventSource>,
+    mut router: Router,
+    clock: Arc<dyn Clock>,
+    cancel: Cancellation,
+) -> Result<(), SourceError> {
+    let (deliveries, mut received) = Deliveries::channel(DELIVERY_SLOTS);
+    let mut running = source.run(deliveries, cancel.clone());
+    let mut result = None;
+    loop {
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => break,
+            ended = &mut running, if result.is_none() => result = Some(ended),
+            delivery = received.recv() => match delivery {
+                // Routing does not race the cancellation: dropping it
+                // midway would drop the token, which acknowledges the
+                // event. The destinations stop on the same cancellation
+                // and refuse the event, which leaves it unfinished.
+                Some(delivery) => {
+                    if cancel.is_cancelled() {
+                        delivery.leave_unfinished();
+                        break;
+                    }
+                    router.route(delivery, &*clock).await;
+                }
+                // The source returned and everything it sent was routed.
+                None => break,
+            },
+        }
+    }
+    received.close();
+    while let Ok(delivery) = received.try_recv() {
+        delivery.leave_unfinished();
+    }
+    match result {
+        Some(result) => result,
+        None => {
+            // Cancelled: let the source finish its own shutdown.
+            if cancel.is_cancelled() {
+                running.await
+            } else {
+                Ok(())
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use bytes::Bytes;
+    use rda_base::rt::BoxFuture;
+    use rda_base::time::Wall;
+    use rda_rt::tokio::RealClock;
+
+    use super::*;
+    use crate::pipeline::watermark::SeqToken;
+    use crate::shard::interaction;
+    use crate::source::EventEnvelope;
+
+    /// Delivers `events` (shard, name) and then waits for cancellation.
+    struct Scripted {
+        events: Vec<(u32, &'static str)>,
+        acked: Arc<AtomicUsize>,
+    }
+
+    impl EventSource for Scripted {
+        fn run(
+            self: Box<Self>,
+            deliveries: Deliveries,
+            cancel: Cancellation,
+        ) -> BoxFuture<'static, Result<(), SourceError>> {
+            Box::pin(async move {
+                for (seq, (shard, t)) in (1..).zip(self.events) {
+                    let raw = Bytes::from(format!(r#"{{"op":0,"s":{seq},"t":"{t}","d":{{}}}}"#));
+                    let envelope =
+                        EventEnvelope::new(shard, "s", 1, seq, 0, t, raw, Wall::UNIX_EPOCH);
+                    let acked = Arc::clone(&self.acked);
+                    let token = SeqToken::external(1, seq, move || {
+                        acked.fetch_add(1, Ordering::Relaxed);
+                    });
+                    if let Err(delivery) = deliveries.send(Delivery::new(envelope, token)).await {
+                        delivery.leave_unfinished();
+                    }
+                }
+                cancel.cancelled().await;
+                Ok(())
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn deliveries_reach_their_shards_and_interactions_their_channel() {
+        let acked = Arc::new(AtomicUsize::new(0));
+        let source = Scripted {
+            events: vec![
+                (0, "MESSAGE_CREATE"),
+                (2, "MESSAGE_CREATE"),
+                (0, "INTERACTION_CREATE"),
+                (0, "TYPING_START"),
+            ],
+            acked: Arc::clone(&acked),
+        };
+        let started = Arc::new(Mutex::new(Vec::new()));
+        let (seen, mut events) = mpsc::unbounded_channel();
+        let router = Router::new(Box::new({
+            let started = Arc::clone(&started);
+            move |shard| {
+                started.lock().unwrap().push(shard);
+                let (sender, mut received) = mpsc::channel::<ShardEvent>(8);
+                let seen = seen.clone();
+                tokio::spawn(async move {
+                    while let Some(event) = received.recv().await {
+                        if let ShardEvent::Dispatch { seq: Some(seq), .. } = event {
+                            let _ = seen.send((shard, seq.seq()));
+                        }
+                    }
+                });
+                sender
+            }
+        }));
+        let (sender, mut interactions) = interaction::channel(4);
+        let router = router.interactions(sender);
+        let cancel = Cancellation::new();
+        let running = tokio::spawn(run(
+            Box::new(source),
+            router,
+            Arc::new(RealClock::new()),
+            cancel.clone(),
+        ));
+        let mut got = Vec::new();
+        for _ in 0..3 {
+            got.push(events.recv().await.unwrap());
+        }
+        // Each shard's events in order; shards run side by side.
+        got.sort_unstable();
+        assert_eq!(got, [(0, 1), (0, 4), (2, 2)]);
+        let interaction = interactions.recv().await.unwrap();
+        assert_eq!(
+            (interaction.shard, interaction.seq.as_ref().unwrap().seq()),
+            (0, 3)
+        );
+        assert_eq!(*started.lock().unwrap(), [0, 2]);
+        drop(interaction);
+        assert_eq!(acked.load(Ordering::Relaxed), 4, "every token was dropped");
+        cancel.cancel();
+        running.await.unwrap().unwrap();
+    }
+}

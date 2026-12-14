@@ -163,7 +163,11 @@ impl Stages {
         }
         #[cfg(feature = "cache")]
         if let (Some(cache), Payload::Event(event)) = (&self.cache, &payload) {
-            let at = seq.map(|token| rda_cache::EventPosition::new(token.epoch(), token.seq()));
+            // Only a shard's own positions order its events; an external
+            // source's tokens carry positions another process counted.
+            let at = seq
+                .filter(|token| token.is_watermarked())
+                .map(|token| rda_cache::EventPosition::new(token.epoch(), token.seq()));
             // Read first: applying replaces it.
             let old = cache.old_value(event, at);
             // A guild's applied position makes a repeated event a no-op.
