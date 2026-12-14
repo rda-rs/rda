@@ -6,6 +6,7 @@ use std::hash::{BuildHasher, RandomState};
 use std::sync::Arc;
 use std::time::Duration;
 
+use rda_base::metrics;
 use rda_base::time::{Clock, Mono, Wall};
 use rda_http::client::Http;
 use rda_rt::tokio::Cancellation;
@@ -235,6 +236,7 @@ pub(super) async fn schedule(
         let handler = Arc::clone(&entry.handler);
         let (clock, jitter) = (Arc::clone(clock), jitter(entry.options.jitter, tick));
         let name = Arc::clone(&entry.name);
+        let http = common.http.clone();
         runs.spawn(async move {
             if !jitter.is_zero() {
                 tokio::select! {
@@ -242,9 +244,14 @@ pub(super) async fn schedule(
                     () = ctx.stopping() => return,
                 }
             }
-            if let Err(error) = handler.run(ctx).await {
-                tracing::error!(task = %name, %error, "task run failed");
-            }
+            let outcome = match handler.run(ctx).await {
+                Ok(()) => "ok",
+                Err(error) => {
+                    tracing::error!(task = %name, %error, "task run failed");
+                    "error"
+                }
+            };
+            record_run(http.as_ref(), &name, outcome);
         });
     };
     loop {
@@ -253,7 +260,7 @@ pub(super) async fn schedule(
             biased;
             () = stop.cancelled() => break,
             Some(done) = runs.join_next(), if !runs.is_empty() => {
-                report(&entry.name, done);
+                report(&entry.name, common.http.as_ref(), done);
                 if fixed_delay {
                     next = Some(clock.mono() + period);
                 } else if let Some(tick) = queued.take_if(|_| runs.is_empty()) {
@@ -280,13 +287,25 @@ pub(super) async fn schedule(
                     next = None;
                     continue;
                 }
+                if !runs.is_empty()
+                    && let Some(http) = &common.http
+                {
+                    crate::observe::count_with(
+                        http,
+                        metrics::TASK_OVERRUNS_TOTAL,
+                        &[&entry.name],
+                    );
+                }
                 match entry.options.overlap {
                     _ if runs.is_empty() => start(&mut runs, tick),
                     Overlap::Allow => start(&mut runs, tick),
                     Overlap::Queue1 => {
                         queued.get_or_insert(tick);
                     }
-                    _ => tracing::debug!(task = %entry.name, "skipping a tick: the last run is still going"),
+                    _ => {
+                        tracing::debug!(task = %entry.name, "skipping a tick: the last run is still going");
+                        record_run(common.http.as_ref(), &entry.name, "skipped");
+                    }
                 }
                 next = match wall_next {
                     // Times missed meanwhile are skipped, as with `every`.
@@ -299,7 +318,15 @@ pub(super) async fn schedule(
             }
         }
     }
-    finish(&entry.name, clock, common.grace, runs).await;
+    finish(&entry.name, common.http.as_ref(), clock, common.grace, runs).await;
+}
+
+/// Counts a run of the task `name` with `outcome` (`ok`, `error`,
+/// `panic` or `skipped`).
+fn record_run(http: Option<&Http>, name: &str, outcome: &str) {
+    if let Some(http) = http {
+        crate::observe::count_with(http, metrics::TASK_RUNS_TOTAL, &[name, outcome]);
+    }
 }
 
 /// The next tick after `after` of a schedule given in wall-clock times
@@ -345,12 +372,13 @@ async fn sleep_until(clock: &Arc<dyn Clock>, wake: Option<Mono>) {
     }
 }
 
-/// Logs a run that panicked.
-pub(super) fn report(name: &str, done: Result<(), JoinError>) {
+/// Logs and counts a run that panicked.
+pub(super) fn report(name: &str, http: Option<&Http>, done: Result<(), JoinError>) {
     if let Err(error) = done
         && error.is_panic()
     {
         tracing::error!(task = %name, "task run panicked");
+        record_run(http, name, "panic");
     }
 }
 
@@ -358,6 +386,7 @@ pub(super) fn report(name: &str, done: Result<(), JoinError>) {
 /// drops the rest.
 pub(super) async fn finish(
     name: &str,
+    http: Option<&Http>,
     clock: &Arc<dyn Clock>,
     grace: Duration,
     mut runs: JoinSet<()>,
@@ -367,7 +396,7 @@ pub(super) async fn finish(
     loop {
         tokio::select! {
             done = runs.join_next() => match done {
-                Some(done) => report(name, done),
+                Some(done) => report(name, http, done),
                 None => return,
             },
             () = &mut deadline => {

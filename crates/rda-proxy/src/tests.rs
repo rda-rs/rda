@@ -435,7 +435,9 @@ async fn two_clients_share_one_bucket_through_the_proxy() {
     );
     let metrics = reqwest_get(&format!("{management}/metrics")).await;
     assert!(
-        metrics.contains("route=\"/channels/{channel_id}/messages\",status=\"200\"} 2"),
+        metrics.contains(
+            "route=\"/channels/{channel_id}/messages\",method=\"POST\",status=\"200\"} 2"
+        ),
         "{metrics}"
     );
 }

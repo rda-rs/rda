@@ -805,10 +805,16 @@ impl Responder {
             if cancel.run_until_cancelled(sleep).await.is_some() {
                 // A failure here shows up again on the handler's next call.
                 match responder.auto_defer_as(ephemeral, reply).await {
-                    Ok(true) => tracing::debug!(
-                        interaction = responder.inner.target.id.get(),
-                        "deferred the interaction: the handler had not answered in time"
-                    ),
+                    Ok(true) => {
+                        crate::observe::count(
+                            &responder.inner.http,
+                            rda_base::metrics::INTERACTIONS_AUTODEFERRED_TOTAL,
+                        );
+                        tracing::debug!(
+                            interaction = responder.inner.target.id.get(),
+                            "deferred the interaction: the handler had not answered in time"
+                        );
+                    }
                     Ok(false) => {}
                     Err(error) => tracing::debug!(
                         interaction = responder.inner.target.id.get(),
@@ -973,6 +979,7 @@ impl Responder {
         let (sender, receiver) = oneshot::channel();
         drop(self.inner.tracker.spawn(async move {
             let result = inner.callback(&body, want_message, &files).await;
+            inner.record(&result);
             match &result {
                 Ok(_) => *state = next,
                 Err(ResponseError::Expired) => *state = ResponseState::Expired,
@@ -986,6 +993,28 @@ impl Responder {
 }
 
 impl Inner {
+    /// Reports the outcome of an initial response: how long after receipt
+    /// it was acknowledged, or that it came too late or failed.
+    fn record<T>(&self, result: &Result<T, ResponseError>) {
+        let http = &self.http;
+        match result {
+            Ok(_) => crate::observe::duration(
+                http,
+                rda_base::metrics::INTERACTION_ACK_LATENCY_SECONDS,
+                &[crate::observe::interaction_kind(self.target.kind)],
+                self.clock
+                    .mono()
+                    .saturating_duration_since(self.target.received_at),
+            ),
+            Err(ResponseError::Expired) => {
+                crate::observe::count(http, rda_base::metrics::INTERACTIONS_EXPIRED_TOTAL);
+            }
+            Err(_) => {
+                crate::observe::count(http, rda_base::metrics::INTERACTION_CALLBACK_FAILURES_TOTAL)
+            }
+        }
+    }
+
     /// Posts the initial response with `files`, once more if its outcome is
     /// unknown and there is time. A retry sends the same body, since the
     /// multipart encoding depends only on the message and the files.

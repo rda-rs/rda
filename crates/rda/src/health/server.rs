@@ -1,8 +1,9 @@
 //! The minimal HTTP/1.1 server behind
 //! [`ClientBuilder::health_server`](crate::client::ClientBuilder::health_server).
 //!
-//! It answers `GET` and `HEAD` for `/healthz` (liveness) and `/readyz`
-//! (readiness), one request per connection, and closes the connection after
+//! It answers `GET` and `HEAD` for `/healthz` (liveness), `/readyz`
+//! (readiness) and, when allowed, `/metrics` (the client's metrics in the
+//! Prometheus text format), one request per connection, and closes the connection after
 //! each response. Requests are read up to [`MAX_REQUEST`] bytes and must
 //! arrive within [`REQUEST_TIMEOUT`]; at most [`MAX_CONNECTIONS`] are served
 //! at once, and further connections are closed at once. Nothing a client
@@ -14,6 +15,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use rda_base::metrics::text::CONTENT_TYPE as METRICS_CONTENT_TYPE;
+use rda_base::rt::BoxFuture;
 use rda_base::time::Clock;
 use rda_rt::tokio::{Cancellation, TaskTracker};
 use tokio::net::{TcpListener, TcpStream};
@@ -33,6 +36,9 @@ const MAX_CONNECTIONS: usize = 64;
 /// ran out of file descriptors) before accepting again.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
+/// Renders the metrics for `/metrics`.
+pub(crate) type MetricsSource = Arc<dyn Fn() -> BoxFuture<'static, String> + Send + Sync>;
+
 /// Binds the server's socket.
 pub(crate) async fn bind(address: SocketAddr) -> io::Result<TcpListener> {
     TcpListener::bind(address).await
@@ -42,10 +48,12 @@ pub(crate) async fn bind(address: SocketAddr) -> io::Result<TcpListener> {
 ///
 /// The detailed body (state and shards) is sent only when the listener is
 /// bound to a loopback address; on any other address the body is the
-/// status word alone.
+/// status word alone. `/metrics` is served from `metrics` when given, and
+/// answered `404` otherwise.
 pub(crate) async fn run(
     listener: TcpListener,
     monitor: Arc<HealthMonitor>,
+    metrics: Option<MetricsSource>,
     clock: Arc<dyn Clock>,
     tracker: TaskTracker,
     cancel: Cancellation,
@@ -69,9 +77,10 @@ pub(crate) async fn run(
             open.fetch_sub(1, Ordering::AcqRel);
             continue;
         }
-        let (open, monitor, clock, cancel) = (
+        let (open, monitor, metrics, clock, cancel) = (
             Arc::clone(&open),
             Arc::clone(&monitor),
+            metrics.clone(),
             Arc::clone(&clock),
             cancel.clone(),
         );
@@ -81,7 +90,7 @@ pub(crate) async fn run(
             tokio::select! {
                 () = cancel.cancelled() => {}
                 () = timeout => {}
-                _ = serve(stream, &monitor, detailed) => {}
+                _ = serve(stream, &monitor, metrics.as_ref(), detailed) => {}
             }
             open.fetch_sub(1, Ordering::AcqRel);
         });
@@ -90,7 +99,12 @@ pub(crate) async fn run(
 }
 
 /// Reads one request from `stream` and writes the response.
-async fn serve(stream: TcpStream, monitor: &HealthMonitor, detailed: bool) -> io::Result<()> {
+async fn serve(
+    stream: TcpStream,
+    monitor: &HealthMonitor,
+    metrics: Option<&MetricsSource>,
+    detailed: bool,
+) -> io::Result<()> {
     let mut request = vec![0; MAX_REQUEST];
     let mut length = 0;
     while !head_complete(&request[..length]) && length < request.len() {
@@ -102,7 +116,13 @@ async fn serve(stream: TcpStream, monitor: &HealthMonitor, detailed: bool) -> io
             Err(error) => return Err(error),
         }
     }
-    let response = respond(&request[..length], &monitor.snapshot(), detailed);
+    let request = &request[..length];
+    // Rendered only when asked for: it reads the client's state.
+    let rendered = match metrics {
+        Some(render) if path(request) == Some("/metrics") => Some(render().await),
+        _ => None,
+    };
+    let response = respond(request, &monitor.snapshot(), rendered.as_deref(), detailed);
     let mut written = 0;
     while written < response.len() {
         stream.writable().await?;
@@ -121,8 +141,20 @@ fn head_complete(request: &[u8]) -> bool {
         || request.windows(2).any(|window| window == b"\n\n")
 }
 
-/// The whole HTTP response to `request`.
-fn respond(request: &[u8], health: &Health, detailed: bool) -> Vec<u8> {
+/// The path of a complete request head, without its query.
+fn path(request: &[u8]) -> Option<&str> {
+    if !head_complete(request) {
+        return None;
+    }
+    let line_end = request.iter().position(|&byte| byte == b'\n')?;
+    let line = std::str::from_utf8(&request[..line_end]).ok()?;
+    let target = line.split(' ').nth(1)?;
+    target.split('?').next()
+}
+
+/// The whole HTTP response to `request`; `metrics` is the rendered body
+/// of `/metrics`, `None` when it is not served.
+fn respond(request: &[u8], health: &Health, metrics: Option<&str>, detailed: bool) -> Vec<u8> {
     if !head_complete(request) {
         return response("400 Bad Request", "", b"bad request\n", true);
     }
@@ -153,6 +185,16 @@ fn respond(request: &[u8], health: &Health, detailed: bool) -> Vec<u8> {
         }
     };
     let path = target.split('?').next().unwrap_or(target);
+    if path == "/metrics"
+        && let Some(metrics) = metrics
+    {
+        return response_with_type(
+            "200 OK",
+            METRICS_CONTENT_TYPE,
+            metrics.as_bytes(),
+            with_body,
+        );
+    }
     let status = match path {
         "/healthz" => health.liveness(),
         "/readyz" => health.readiness(),
@@ -176,8 +218,23 @@ fn respond(request: &[u8], health: &Health, detailed: bool) -> Vec<u8> {
 /// A response with `status`, extra `headers` (each ending in CRLF) and
 /// `body`, which is left out (but still counted) for `HEAD`.
 fn response(status: &str, headers: &str, body: &[u8], with_body: bool) -> Vec<u8> {
+    head(
+        status,
+        "text/plain; charset=utf-8",
+        headers,
+        body,
+        with_body,
+    )
+}
+
+/// A `200`-style response with its own `Content-Type`.
+fn response_with_type(status: &str, content_type: &str, body: &[u8], with_body: bool) -> Vec<u8> {
+    head(status, content_type, "", body, with_body)
+}
+
+fn head(status: &str, content_type: &str, headers: &str, body: &[u8], with_body: bool) -> Vec<u8> {
     let mut response = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\n\
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
          Cache-Control: no-store\r\nConnection: close\r\n{headers}\r\n",
         body.len()
     )
@@ -213,6 +270,7 @@ mod tests {
         let answer = text(respond(
             b"GET /readyz HTTP/1.1\r\nHost: x\r\n\r\n",
             &ready,
+            None,
             false,
         ));
         assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"), "{answer}");
@@ -226,11 +284,17 @@ mod tests {
         let answer = text(respond(
             b"GET /readyz?x=1 HTTP/1.0\r\n\r\n",
             &degraded,
+            None,
             false,
         ));
         assert!(answer.starts_with("HTTP/1.1 503 "), "{answer}");
         assert!(answer.ends_with("\r\n\r\nunhealthy\n"), "{answer}");
-        let answer = text(respond(b"GET /healthz HTTP/1.1\n\n", &degraded, false));
+        let answer = text(respond(
+            b"GET /healthz HTTP/1.1\n\n",
+            &degraded,
+            None,
+            false,
+        ));
         assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
         assert!(answer.ends_with("\r\n\r\ndegraded\n"), "{answer}");
     }
@@ -241,7 +305,12 @@ mod tests {
             HealthState::Degraded(DegradedReasons::SHARDS_NOT_READY),
             true,
         );
-        let answer = text(respond(b"GET /readyz HTTP/1.1\r\n\r\n", &degraded, true));
+        let answer = text(respond(
+            b"GET /readyz HTTP/1.1\r\n\r\n",
+            &degraded,
+            None,
+            true,
+        ));
         assert!(
             answer.ends_with(
                 "\r\n\r\ndegraded\nstate: degraded (shards_not_ready)\nshard 0: ready\nshard 1: resuming\n"
@@ -253,23 +322,52 @@ mod tests {
     #[test]
     fn head_has_no_body_and_other_requests_are_refused() {
         let ready = health(HealthState::Ready, true);
-        let answer = text(respond(b"HEAD /healthz HTTP/1.1\r\n\r\n", &ready, false));
+        let answer = text(respond(
+            b"HEAD /healthz HTTP/1.1\r\n\r\n",
+            &ready,
+            None,
+            false,
+        ));
         assert!(answer.ends_with("Connection: close\r\n\r\n"), "{answer}");
         assert!(answer.contains("Content-Length: 3"), "{answer}");
 
-        let answer = text(respond(b"POST /healthz HTTP/1.1\r\n\r\n", &ready, false));
+        let answer = text(respond(
+            b"POST /healthz HTTP/1.1\r\n\r\n",
+            &ready,
+            None,
+            false,
+        ));
         assert!(answer.starts_with("HTTP/1.1 405 "), "{answer}");
         assert!(answer.contains("Allow: GET, HEAD\r\n"), "{answer}");
 
-        let answer = text(respond(b"GET /metrics HTTP/1.1\r\n\r\n", &ready, false));
-        assert!(answer.starts_with("HTTP/1.1 404 "), "{answer}");
+        let answer = text(respond(
+            b"GET /metrics HTTP/1.1\r\n\r\n",
+            &ready,
+            None,
+            false,
+        ));
+        assert!(answer.starts_with("HTTP/1.1 404 "), "not served: {answer}");
+        let answer = text(respond(
+            b"GET /metrics?x HTTP/1.1\r\n\r\n",
+            &ready,
+            Some("rda_x 1\n"),
+            false,
+        ));
+        assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"), "{answer}");
+        assert!(
+            answer.contains("Content-Type: text/plain; version=0.0.4; charset=utf-8\r\n"),
+            "{answer}"
+        );
+        assert!(answer.ends_with("\r\n\r\nrda_x 1\n"), "{answer}");
+        assert_eq!(path(b"GET /metrics?a=1 HTTP/1.1\r\n\r\n"), Some("/metrics"));
+        assert_eq!(path(b"GET /metrics HTTP/1.1"), None, "incomplete");
 
         for bad in [
             &b"GET /healthz\r\n\r\n"[..],
             b"GET /healthz SPDY/3\r\n\r\n",
             b"GET /healthz HTTP/1.1",
         ] {
-            let answer = text(respond(bad, &ready, false));
+            let answer = text(respond(bad, &ready, None, false));
             assert!(answer.starts_with("HTTP/1.1 400 "), "{answer}");
         }
     }

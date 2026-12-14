@@ -44,7 +44,9 @@
 //! Without the `GUILDS` intent no guilds are sent, so the shard is ready
 //! with `READY`.
 //!
-//! The client can serve these answers over HTTP for probes: see
+//! The client can serve these answers over HTTP for probes, together
+//! with its [metrics](crate::client::Client::metrics_text) for
+//! Prometheus: see
 //! [`ClientBuilder::health_server`](crate::client::ClientBuilder::health_server).
 
 use std::collections::HashSet;
@@ -119,6 +121,12 @@ impl DegradedReasons {
         (Self::MEMORY_PRESSURE, "memory_pressure"),
         (Self::PROXY_UNAVAILABLE, "proxy_unavailable"),
     ];
+
+    /// Every reason, including the reserved ones: the full set of values
+    /// of the `mode` label.
+    pub const fn all() -> Self {
+        Self(0xff)
+    }
 
     /// No reasons.
     pub const fn empty() -> Self {

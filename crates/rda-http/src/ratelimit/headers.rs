@@ -101,6 +101,22 @@ pub enum TooManyKind {
     Cloudflare,
 }
 
+impl TooManyKind {
+    /// The value of the `scope` label of the
+    /// [`REST_429_TOTAL`](rda_base::metrics::REST_429_TOTAL) metric:
+    /// `global`, `user` (a route bucket), `shared`, `sublimit` or
+    /// `cloudflare`.
+    pub const fn scope(self) -> &'static str {
+        match self {
+            Self::Global => "global",
+            Self::Bucket => "user",
+            Self::Shared => "shared",
+            Self::Sublimit => "sublimit",
+            Self::Cloudflare => "cloudflare",
+        }
+    }
+}
+
 /// A classified 429 response.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TooMany {

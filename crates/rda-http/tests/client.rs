@@ -292,3 +292,73 @@ async fn the_brake_stops_requests_near_the_invalid_request_limit() {
     );
     assert_eq!(http.brake_level(), rda_http::ratelimit::BrakeLevel::Brake);
 }
+
+#[tokio::test(start_paused = true)]
+async fn requests_429s_retries_and_bans_are_counted_by_route_template() {
+    use rda_base::metrics::{self, Registry};
+
+    let limited = [
+        ("x-ratelimit-bucket", "abc"),
+        ("x-ratelimit-limit", "5"),
+        ("x-ratelimit-remaining", "0"),
+        ("x-ratelimit-reset-after", "1"),
+        ("x-ratelimit-scope", "user"),
+        ("via", "1.1 google"),
+    ];
+    let script = Script::new([
+        response(429, &limited, r#"{"retry_after": 1}"#),
+        response(200, &[], "{}"),
+        response(404, &[], r#"{"code": 10003, "message": "Unknown Channel"}"#),
+        response(429, &[("retry-after", "60")], "error code: 1015"),
+    ]);
+    let (http, _clock) = client(&script);
+    assert!(http.metrics().is_none(), "no sink unless one is given");
+    let registry = Arc::new(Registry::new());
+    assert!(http.attach_metrics(registry.clone()));
+    assert!(
+        !http.attach_metrics(Arc::new(Registry::new())),
+        "the first sink stays"
+    );
+    let post = route(Method::Post, RouteKind::Standard);
+    http.request(&post, None, secs(5)).await.unwrap();
+    let get = route(Method::Get, RouteKind::Standard);
+    assert!(http.request(&get, None, secs(5)).await.is_err());
+    assert!(matches!(
+        http.request(&post, None, secs(5)).await,
+        Err(HttpError::CloudflareBan { .. })
+    ));
+
+    let template = "/channels/{channel_id}/messages";
+    let value = |name, labels: &[&str]| registry.value(name, labels).unwrap_or(0.0);
+    assert_eq!(
+        value(metrics::REST_REQUESTS_TOTAL, &[template, "POST", "429"]),
+        2.0
+    );
+    assert_eq!(
+        value(metrics::REST_REQUESTS_TOTAL, &[template, "POST", "200"]),
+        1.0
+    );
+    assert_eq!(
+        value(metrics::REST_REQUESTS_TOTAL, &[template, "GET", "404"]),
+        1.0
+    );
+    assert_eq!(value(metrics::REST_429_TOTAL, &["user"]), 1.0);
+    assert_eq!(value(metrics::REST_429_TOTAL, &["cloudflare"]), 1.0);
+    assert_eq!(value(metrics::CLOUDFLARE_BAN_TOTAL, &[]), 1.0);
+    assert_eq!(value(metrics::REST_RETRIES_TOTAL, &[]), 1.0);
+    assert_eq!(
+        value(metrics::REST_REQUEST_DURATION_SECONDS, &[template]),
+        4.0,
+        "one duration per response"
+    );
+    assert_eq!(
+        value(metrics::REST_RATELIMIT_WAIT_SECONDS, &["realtime"]),
+        4.0,
+        "one wait per attempt"
+    );
+    assert_eq!(
+        http.invalid_requests(),
+        2,
+        "the two 429s; a 404 is not an invalid request"
+    );
+}

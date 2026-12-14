@@ -14,8 +14,10 @@ use std::time::Duration;
 use bytes::Bytes;
 use futures_core::Stream;
 use futures_sink::Sink;
+use rda_base::metrics::{self, MetricsSink};
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, ClockJumps, JumpKind, Mono};
+use rda_model::gateway::EventKind;
 use rda_rt::tokio::Cancellation;
 use rda_store::identify::{IdentifyError, IdentifyQueue};
 use tokio::net::TcpStream;
@@ -92,6 +94,12 @@ pub struct ShardOptions {
     /// (see [`persist`](crate::persist)). `None` (the default) leaves
     /// nothing.
     pub park: Option<SessionPark>,
+    /// Where the shard reports its metrics: heartbeat latency
+    /// (`rda_gateway_latency_seconds`), reconnects by close code and kind
+    /// (`rda_gateway_reconnects_total`), zombie connections
+    /// (`rda_gateway_zombie_total`) and dispatches by event name
+    /// (`rda_gateway_events_total`). `None` (the default) reports nothing.
+    pub metrics: Option<Arc<dyn MetricsSink>>,
 }
 
 impl ShardOptions {
@@ -111,6 +119,7 @@ impl ShardOptions {
             control: None,
             resume: None,
             park: None,
+            metrics: None,
         }
     }
 }
@@ -174,6 +183,10 @@ pub async fn run(
     events: mpsc::Sender<ShardEvent>,
     cancel: Cancellation,
 ) -> ShardExit {
+    let metrics = options.metrics.map(|sink| ShardMetrics {
+        sink,
+        shard: options.session.shard.number.to_string(),
+    });
     let mut shard = Shard {
         #[cfg(any(feature = "compress-zlib", feature = "compress-zstd"))]
         compression: options.compression,
@@ -199,6 +212,7 @@ pub async fn run(
         clock,
         identify,
         events,
+        metrics,
     };
     if let Some(stored) = options.resume {
         shard.watermark.resume_at(stored.epoch, stored.seq);
@@ -241,6 +255,9 @@ async fn supervise(shard: &mut Shard, cancel: &Cancellation) -> ShardExit {
         }
         let will_reconnect = !matches!(plan.action, CloseAction::Fatal(_));
         log_disconnect(shard.number, failure, code, &plan, reconnects);
+        if let Some(metrics) = &shard.metrics {
+            metrics.disconnected(failure, code, plan.action);
+        }
         reconnects = reconnects.saturating_add(1);
         if shard
             .events
@@ -307,6 +324,73 @@ struct Shard {
     jumps: Option<ClockJumps>,
     identify: Arc<dyn IdentifyQueue>,
     events: mpsc::Sender<ShardEvent>,
+    metrics: Option<ShardMetrics>,
+}
+
+/// The metrics sink of a shard and the shard's label value.
+struct ShardMetrics {
+    sink: Arc<dyn MetricsSink>,
+    shard: String,
+}
+
+impl ShardMetrics {
+    /// A connection ended with `failure` (and Discord's close `code`), and
+    /// the shard goes on with `action`.
+    fn disconnected(&self, failure: Failure, code: Option<u16>, action: CloseAction) {
+        if failure == Failure::Zombie {
+            self.sink
+                .increment(metrics::GATEWAY_ZOMBIE_TOTAL, &[&self.shard]);
+        }
+        let Some(kind) = reconnect_kind(failure, action) else {
+            return;
+        };
+        let code = code.map_or_else(|| "none".to_owned(), |code| code.to_string());
+        self.sink.increment(
+            metrics::GATEWAY_RECONNECTS_TOTAL,
+            &[&self.shard, &code, kind],
+        );
+    }
+
+    /// A frame arrived: counts a dispatch by its event name, and records
+    /// the latency a heartbeat acknowledgement measured.
+    fn frame(&self, op: u8, event: Option<&[u8]>, session: &Session) {
+        match op {
+            0 => {
+                // Only names RDA knows: the label stays bounded whatever
+                // arrives. Unknown events are counted by the pipeline.
+                if let Some(kind) = event
+                    .and_then(|name| std::str::from_utf8(name).ok())
+                    .and_then(EventKind::from_name)
+                {
+                    self.sink
+                        .increment(metrics::GATEWAY_EVENTS_TOTAL, &[kind.name()]);
+                }
+            }
+            11 => {
+                if let Some(latency) = session.latency() {
+                    self.sink.observe_duration(
+                        metrics::GATEWAY_LATENCY_SECONDS,
+                        &[&self.shard],
+                        latency,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The `kind` label of a reconnect, or `None` when the shard stops for
+/// good instead of reconnecting.
+fn reconnect_kind(failure: Failure, action: CloseAction) -> Option<&'static str> {
+    match (failure, action) {
+        (_, CloseAction::Fatal(_)) => None,
+        (Failure::Zombie, _) => Some("zombie"),
+        (Failure::Backpressure, _) => Some("backpressure"),
+        (Failure::Connect | Failure::Tls | Failure::CloudflareBan, _) => Some("connect_fail"),
+        (_, CloseAction::Resume) => Some("resume"),
+        (_, CloseAction::Identify) => Some("identify"),
+    }
 }
 
 impl Shard {
@@ -618,6 +702,9 @@ impl Shard {
                 failure: Failure::Decompress,
             },
         };
+        if let Some(metrics) = &self.metrics {
+            metrics.frame(envelope.op, envelope.event_name(&frame), &self.session);
+        }
         let after = self.session.phase();
         if before != after {
             tracing::debug!(shard = self.number, phase = ?after, "the gateway session changed phase");
@@ -755,5 +842,39 @@ async fn timeout<F: Future>(clock: &dyn Clock, duration: Duration, future: F) ->
     tokio::select! {
         output = future => Some(output),
         () = clock.sleep(duration) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reconnects_are_labelled_by_cause_then_by_action() {
+        let kind = reconnect_kind;
+        assert_eq!(kind(Failure::Zombie, CloseAction::Resume), Some("zombie"));
+        assert_eq!(
+            kind(Failure::Backpressure, CloseAction::Resume),
+            Some("backpressure")
+        );
+        assert_eq!(
+            kind(Failure::Connect, CloseAction::Identify),
+            Some("connect_fail")
+        );
+        assert_eq!(
+            kind(Failure::Reconnect, CloseAction::Resume),
+            Some("resume")
+        );
+        assert_eq!(
+            kind(Failure::Closed(Some(4009)), CloseAction::Identify),
+            Some("identify")
+        );
+        assert_eq!(
+            kind(
+                Failure::Closed(Some(4004)),
+                CloseAction::Fatal(FatalReason::TokenInvalid)
+            ),
+            None
+        );
     }
 }

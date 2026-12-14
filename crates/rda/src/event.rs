@@ -1346,6 +1346,19 @@ impl EventHandler for Dispatcher {
         if let Payload::ParseError(failure) = &envelope.payload {
             self.log_parse_failure(envelope.shard, failure);
         }
+        if let Some(http) = &self.http {
+            match &envelope.payload {
+                Payload::Unknown(_) => {
+                    crate::observe::count(http, rda_base::metrics::EVENTS_UNKNOWN_TOTAL);
+                }
+                Payload::ParseError(failed) => crate::observe::count_with(
+                    http,
+                    rda_base::metrics::EVENTS_PARSE_FAILED_TOTAL,
+                    &[failed.kind.name()],
+                ),
+                _ => {}
+            }
+        }
         let name = match &envelope.payload {
             #[cfg(feature = "cache")]
             Payload::Cache(_) => Some(EventKind::ChannelUpdate.name().to_owned()),
@@ -1414,8 +1427,12 @@ impl Dispatcher {
     ) -> BoxFuture<'static, ()> {
         let on_error = self.on_error.clone();
         let middleware = self.middleware.clone();
+        let http = self.http.clone();
         Box::pin(async move {
             let report = move |error: Error| {
+                if let Some(http) = &http {
+                    crate::observe::handler_error(http, &name, &error);
+                }
                 if let Some(on_error) = &on_error {
                     on_error(&error, &name);
                 }

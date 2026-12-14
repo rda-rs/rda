@@ -27,6 +27,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 mod leader;
+mod metrics;
 mod tooling;
 
 pub use self::leader::CommandSyncPolicy;
@@ -34,6 +35,7 @@ pub use self::leader::CommandSyncPolicy;
 use crate::capabilities::Capabilities;
 use crate::interaction::mention::CommandIds;
 
+use rda_base::metrics::MetricsSink as _;
 use rda_base::time::Clock;
 use rda_gateway::pipeline::parse_pool::ParsePool;
 use rda_gateway::pipeline::process::{self, Stages};
@@ -226,6 +228,8 @@ pub struct ClientBuilder {
     on_event_error: Option<EventErrorHandler>,
     include_own_messages: bool,
     health_address: Option<SocketAddr>,
+    /// Whether `/metrics` is served on a non-loopback health server.
+    metrics_public: bool,
     /// The owners for `owners_only` commands.
     owners: crate::interaction::command::Owners,
     /// What the cache keeps; `None` turns it off.
@@ -754,6 +758,13 @@ impl ClientBuilder {
     /// on other addresses it is the word alone, so the server reveals
     /// nothing else. Other paths get `404`, other methods `405`.
     ///
+    /// - `/metrics`: the client's [metrics](Client::metrics_text) in the
+    ///   Prometheus text format, for a Prometheus server to scrape. Served
+    ///   on a loopback address only, unless
+    ///   [`metrics_public`](Self::metrics_public) allows it on others; a
+    ///   server on another address answers `404` and logs a warning at
+    ///   start-up.
+    ///
     /// Do not expose this port to the internet: bind it to loopback, or to
     /// a private interface only the orchestrator can reach (in a container,
     /// `0.0.0.0` with the port left unpublished). Port `0` picks a free
@@ -770,6 +781,20 @@ impl ClientBuilder {
     /// ```
     pub fn health_server(mut self, address: impl Into<SocketAddr>) -> Self {
         self.health_address = Some(address.into());
+        self
+    }
+
+    /// Serves `/metrics` on a [health server](Self::health_server) bound
+    /// to a non-loopback address too. Off by default.
+    ///
+    /// The metrics hold no secrets or user data (labels are route
+    /// templates, event and command names, never IDs), but they describe
+    /// the bot's traffic in detail, so they are not served beyond the
+    /// machine unless asked for. Turn this on when Prometheus scrapes the
+    /// bot over a private network, such as a pod IP in Kubernetes or a
+    /// container network, and keep the port unreachable from the internet.
+    pub fn metrics_public(mut self) -> Self {
+        self.metrics_public = true;
         self
     }
 
@@ -1133,6 +1158,7 @@ impl ClientBuilder {
                 strict_accessibility: self.strict_accessibility,
                 health,
                 health_address: self.health_address,
+                metrics: metrics::ClientMetrics::new(self.metrics_public),
                 owners: self.owners,
                 capabilities: std::sync::Mutex::new(None),
                 clock_skew,
@@ -1410,6 +1436,8 @@ struct Inner {
     identify_queue: Option<IdentifyQueues>,
     health: Arc<HealthMonitor>,
     health_address: Option<SocketAddr>,
+    /// The registry the subsystems report to, and the `/metrics` settings.
+    metrics: metrics::ClientMetrics,
     /// The owners for `owners_only` commands, filled at start-up.
     owners: crate::interaction::command::Owners,
     /// What the application is set up for, read when the client starts.
@@ -1513,6 +1541,7 @@ impl Client {
             on_event_error: None,
             include_own_messages: false,
             health_address: None,
+            metrics_public: false,
             owners: crate::interaction::command::Owners::default(),
             #[cfg(feature = "cache")]
             cache: Some(rda_cache::CachePolicy::default()),
@@ -1959,6 +1988,9 @@ impl Client {
         signal: impl Future<Output = ()>,
     ) -> Result {
         self.start_background_tasks(&tracker);
+        let registry: Arc<dyn rda_base::metrics::MetricsSink> = self.inner.metrics.registry.clone();
+        http.attach_metrics(registry);
+        self.inner.metrics.start(&http);
         let health = &self.inner.health;
         health.begin();
         // The health server stops with the other tasks on shutdown, or
@@ -1970,6 +2002,12 @@ impl Client {
         };
         stop_server.cancel();
         health.finish(&result);
+        // A shard that stopped for good recorded its reason already; any
+        // other error stopped the client before or while it started.
+        if result.is_err() && !self.inner.metrics.is_fatal() {
+            self.inner.metrics.fatal("startup");
+        }
+        self.inner.metrics.set_http(None);
         result
     }
 
@@ -2011,10 +2049,35 @@ impl Client {
                      port or another address in `health_server`"
                 ))
             })?;
+        let loopback = listener
+            .local_addr()
+            .is_ok_and(|address| address.ip().is_loopback());
+        let metrics = if loopback || inner.metrics.public {
+            let client = Arc::downgrade(inner);
+            let source: crate::health::server::MetricsSource = Arc::new(move || {
+                let client = client.upgrade().map(|inner| Client { inner });
+                Box::pin(async move {
+                    match client {
+                        Some(client) => client.metrics_text().await,
+                        None => String::new(),
+                    }
+                })
+            });
+            Some(source)
+        } else {
+            tracing::warn!(
+                %address,
+                "the health server does not serve /metrics on a non-loopback address; bind it \
+                 to loopback, or allow it with `metrics_public` if only a private network can \
+                 reach the port"
+            );
+            None
+        };
         // Tracked: shutdown waits for it.
         let _ = tracker.spawn(crate::health::server::run(
             listener,
             Arc::clone(&inner.health),
+            metrics,
             Arc::clone(&inner.clock),
             tracker.clone(),
             stop.clone(),
@@ -2151,6 +2214,12 @@ impl Client {
         {
             return Err(Error::internal(shard_multiple_problem(total, multiple)));
         }
+        #[allow(clippy::cast_precision_loss)]
+        inner.metrics.registry.set(
+            rda_base::metrics::GATEWAY_SESSION_STARTS_REMAINING,
+            &[],
+            gateway.session_start_limit.remaining as f64,
+        );
         let max_concurrency =
             u32::try_from(gateway.session_start_limit.max_concurrency.max(1)).unwrap_or(1);
         if !range.is_aligned(max_concurrency) {
@@ -2348,6 +2417,7 @@ impl Client {
             session.presence = inner.presence.clone();
             let mut options = ShardOptions::new(session, gateway.url.to_string());
             options.interactions = Some(sender.clone());
+            options.metrics = Some(inner.metrics.registry.clone());
             #[cfg(feature = "persist")]
             if let Some((_, started)) = &mut persisted {
                 let index = (number - range.start()) as usize;
@@ -2432,9 +2502,12 @@ impl Client {
             () = reloads => None,
         };
         match &fatal {
-            Some(reason) => inner
-                .health
-                .fatal(format!("a shard stopped for good: {reason}")),
+            Some(reason) => {
+                inner.metrics.fatal(metrics::fatal_reason(*reason));
+                inner
+                    .health
+                    .fatal(format!("a shard stopped for good: {reason}"));
+            }
             None => inner.health.draining(),
         }
         tracing::info!("shutting down: waiting for running handlers");

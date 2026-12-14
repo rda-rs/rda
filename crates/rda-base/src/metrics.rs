@@ -20,15 +20,22 @@
 //! the route template, such as `/channels/{channel_id}/messages`, never the
 //! path with real IDs in it.
 //!
-//! # What this module is for
+//! # Recording and exporting
 //!
-//! This module only names metrics; it does not record them. Use the names
-//! when you export RDA's statistics yourself (for example from
-//! `ExecutorStats` in the `rda` crate) so that your dashboards match the
-//! ones RDA's later exporters will produce, and use [`CATALOG`] to list or
-//! check them. Each metric below says which labels it carries; a label
-//! name in braces after a metric name, such as `{shard}`, means the
-//! metric has one series per value of that label.
+//! RDA's subsystems report to a [`MetricsSink`]: they add to counters, set
+//! gauges and observe histograms under the names of this module. The
+//! [`Registry`] is the sink a bot client owns; it keeps the values in
+//! memory, bounds how many series a metric may have, and
+//! [renders](Registry::render) them in the Prometheus text format, which
+//! the `rda` crate's health server serves on `/metrics`. Histograms use
+//! fixed buckets ([`DURATION_BUCKETS`] for durations, [`COUNT_BUCKETS`]
+//! otherwise), so no samples are kept between scrapes. The [`text`] module
+//! writes the format for values kept elsewhere.
+//!
+//! [`CATALOG`] lists every metric with its kind, labels and help text.
+//! Each metric below says which labels it carries; a label name in braces
+//! after a metric name, such as `{shard}`, means the metric has one series
+//! per value of that label.
 //!
 //! ```
 //! use rda_base::metrics::{self, MetricKind};
@@ -38,6 +45,13 @@
 //! assert_eq!(reconnects.kind, MetricKind::Counter);
 //! assert_eq!(reconnects.labels, &["shard", "code", "kind"]);
 //! ```
+
+mod histogram;
+mod registry;
+pub mod text;
+
+pub use self::histogram::{COUNT_BUCKETS, DURATION_BUCKETS, Histogram, HistogramSnapshot};
+pub use self::registry::{DEFAULT_SERIES_LIMIT, MetricsSink, OVERFLOW_LABEL, Registry};
 
 /// The prefix every RDA metric name starts with.
 pub const PREFIX: &str = "rda_";
@@ -127,6 +141,22 @@ pub struct MetricInfo {
     /// The label names, in the order they are documented (names from
     /// [`label`]).
     pub labels: &'static [&'static str],
+    /// What the metric measures: the `# HELP` text of the Prometheus
+    /// format, the same text as the constant's documentation.
+    pub help: &'static str,
+}
+
+impl MetricInfo {
+    /// The bucket bounds of a histogram: [`DURATION_BUCKETS`] for a
+    /// metric measured in seconds (its name ends in `_seconds`),
+    /// [`COUNT_BUCKETS`] otherwise. Meaningless for counters and gauges.
+    pub fn buckets(&self) -> &'static [f64] {
+        if self.name.ends_with("_seconds") {
+            DURATION_BUCKETS
+        } else {
+            COUNT_BUCKETS
+        }
+    }
 }
 
 /// The name of a metric kind in a doc comment.
@@ -171,6 +201,7 @@ macro_rules! metrics {
                 name: $name,
                 kind: MetricKind::$kind,
                 labels: &[$($label),*],
+                help: concat!($($doc),+),
             },
         )+];
     };

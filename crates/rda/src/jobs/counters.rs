@@ -10,8 +10,12 @@ use super::Jobs;
 /// it in this process.
 ///
 /// Each field is the value of a metric of [`metrics`](crate::metrics),
-/// summed over its `kind` label (all job names together); export them
-/// under those names. The `queue` label of a [`Jobs`] is `rda:jobs`.
+/// summed over its `kind` label (all job names together). A worker run by
+/// the bot client also records the claim and outcome metrics per job
+/// name in the client's [registry](crate::client::Client::metrics), served
+/// on the health server's `/metrics`; these sums cover enqueues and
+/// workers outside the client too. The `queue` label of a [`Jobs`] is
+/// `rda:jobs`.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct JobCounters {

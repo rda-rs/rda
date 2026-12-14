@@ -1,7 +1,7 @@
 {
   "uid": "rda-rest",
   "title": "RDA / REST",
-  "description": "REST requests, rate limits and the invalid request window, from rda-proxy or a bot that exports the same names.",
+  "description": "REST requests, rate limits and the invalid request window, as bots (health server /metrics) and rda-proxy export them. Behind a REST proxy both count each request; filter by the scrape job to see one of them.",
   "tags": [
     "rda"
   ],
@@ -259,6 +259,7 @@
       "id": 8,
       "type": "timeseries",
       "title": "Circuit state",
+      "description": "Reserved for REST circuit breakers (0 closed, 1 half-open, 2 open); this version of RDA has none, so the panel stays empty.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

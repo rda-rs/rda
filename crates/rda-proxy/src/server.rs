@@ -71,7 +71,7 @@ impl Handler for Management {
             ),
             "/metrics" => (
                 StatusCode::OK,
-                "text/plain; version=0.0.4",
+                rda_base::metrics::text::CONTENT_TYPE,
                 self.0.metrics.render(),
             ),
             _ => (

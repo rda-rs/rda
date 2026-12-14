@@ -11,7 +11,9 @@
 //!   [`MaybeSend`](rt::MaybeSend)/[`MaybeSync`](rt::MaybeSync) bounds.
 //! - [`error`]: the classification axes [`RetryClass`](error::RetryClass) and
 //!   [`Culprit`](error::Culprit) carried by every RDA error.
-//! - [`metrics`]: the stable names of the metrics RDA reports.
+//! - [`metrics`]: the stable names of the metrics RDA reports, the
+//!   [`MetricsSink`](metrics::MetricsSink) they are reported to and the
+//!   [`Registry`](metrics::Registry) that renders them for Prometheus.
 //! - [`skew`]: the [`SkewEstimator`](skew::SkewEstimator), which estimates how
 //!   far the local clock is from Discord's.
 //!
