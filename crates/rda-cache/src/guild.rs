@@ -7,11 +7,13 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use arc_swap::ArcSwap;
 use parking_lot::RwLock;
 use rda_base::time::Wall;
+use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{ChannelType, StageInstance, Thread};
+use rda_model::gateway::GatewayIntegration;
 use rda_model::guild::{Emoji, Guild, GuildChannel, GuildRole, GuildSticker, SoundboardSound};
 use rda_model::id::{
-    ChannelId, EmojiId, GuildId, RoleId, ScheduledEventId, SoundboardSoundId, StageInstanceId,
-    StickerId, UserId,
+    AutoModerationRuleId, ChannelId, EmojiId, GuildId, IntegrationId, RoleId, ScheduledEventId,
+    SoundboardSoundId, StageInstanceId, StickerId, UserId,
 };
 use rda_model::permissions::{
     ChannelPermissions, ChannelView, GuildView, MemberView, Permissions, RoleView, UnknownReason,
@@ -158,7 +160,7 @@ impl CachedChannel {
 /// The rarely changing part of a cached guild, as one consistent version:
 /// metadata, roles, channels, emojis, stickers, stage instances, scheduled
 /// events and, if the [`CachePolicy`](crate::CachePolicy) asks for them,
-/// soundboard sounds.
+/// soundboard sounds, auto moderation rules and integrations.
 ///
 /// A [`GuildCache`] swaps in a new version on every change, so a structure a
 /// reader holds never changes under it, and a permission computed from it
@@ -176,6 +178,8 @@ pub struct GuildStructure {
     pub(crate) stage_instances: HashMap<StageInstanceId, Arc<StageInstance>>,
     pub(crate) scheduled_events: HashMap<ScheduledEventId, Arc<AnyScheduledEvent>>,
     pub(crate) soundboard_sounds: HashMap<SoundboardSoundId, Arc<SoundboardSound>>,
+    pub(crate) automod_rules: HashMap<AutoModerationRuleId, Arc<AutoModerationRule>>,
+    pub(crate) integrations: HashMap<IntegrationId, Arc<GatewayIntegration>>,
 }
 
 impl GuildStructure {
@@ -191,6 +195,8 @@ impl GuildStructure {
             stage_instances: HashMap::new(),
             scheduled_events: HashMap::new(),
             soundboard_sounds: HashMap::new(),
+            automod_rules: HashMap::new(),
+            integrations: HashMap::new(),
         }
     }
 
@@ -284,6 +290,43 @@ impl GuildStructure {
     /// is on).
     pub fn soundboard_sounds(&self) -> impl Iterator<Item = &Arc<SoundboardSound>> {
         self.soundboard_sounds.values()
+    }
+
+    /// Auto moderation rule `id` of the guild, if cached.
+    ///
+    /// Rules are cached only with
+    /// [`CachePolicy::automod_rules`](crate::CachePolicy::automod_rules)
+    /// on, and only from their create and update events: `GUILD_CREATE`
+    /// does not list them, so a rule that has not changed since the bot
+    /// connected is not here. List them over REST for a complete answer.
+    /// Rules with a trigger type this version of RDA does not know are not
+    /// cached.
+    pub fn automod_rule(&self, id: AutoModerationRuleId) -> Option<&Arc<AutoModerationRule>> {
+        self.automod_rules.get(&id)
+    }
+
+    /// The guild's cached auto moderation rules, in no particular order.
+    /// See [`automod_rule`](Self::automod_rule) for which ones are here.
+    pub fn automod_rules(&self) -> impl Iterator<Item = &Arc<AutoModerationRule>> {
+        self.automod_rules.values()
+    }
+
+    /// Integration `id` of the guild, if cached.
+    ///
+    /// Integrations are cached only with
+    /// [`CachePolicy::integrations`](crate::CachePolicy::integrations) on,
+    /// and only from `INTEGRATION_CREATE` and `INTEGRATION_UPDATE`:
+    /// `GUILD_CREATE` does not list them, so an integration that has not
+    /// changed since the bot connected is not here. Integrations of a type
+    /// this version of RDA does not know are not cached.
+    pub fn integration(&self, id: IntegrationId) -> Option<&Arc<GatewayIntegration>> {
+        self.integrations.get(&id)
+    }
+
+    /// The guild's cached integrations, in no particular order. See
+    /// [`integration`](Self::integration) for which ones are here.
+    pub fn integrations(&self) -> impl Iterator<Item = &Arc<GatewayIntegration>> {
+        self.integrations.values()
     }
 
     /// Role `id`, if the guild has it.

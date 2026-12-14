@@ -1189,3 +1189,65 @@ fn soundboard_sounds_are_kept_only_when_the_policy_asks() {
         .collect();
     assert_eq!(names, ["Pfeife"]);
 }
+
+fn automod_rule_json(id: u64, name: &str) -> String {
+    format!(
+        r#"{{"id":"{id}","guild_id":"{GUILD}","name":"{name}","creator_id":"5","event_type":1,"trigger_type":1,"trigger_metadata":{{"keyword_filter":["Beispiel"],"regex_patterns":[],"allow_list":[]}},"actions":[{{"type":1,"metadata":{{}}}}],"enabled":true,"exempt_roles":[],"exempt_channels":[]}}"#
+    )
+}
+
+fn integration_json(id: u64, name: &str) -> String {
+    format!(
+        r#"{{"id":"{id}","guild_id":"{GUILD}","name":"{name}","type":"discord","enabled":true,"account":{{"id":"8","name":"{name}"}},"application":{{"id":"8","name":"{name}","icon":null,"description":"","flags":0,"flags_new":"0"}},"scopes":["bot"]}}"#
+    )
+}
+
+#[test]
+fn automod_rules_and_integrations_are_kept_only_when_the_policy_asks() {
+    use rda_model::id::{AutoModerationRuleId, IntegrationId};
+    let rule = AutoModerationRuleId::new(11).unwrap();
+    let integration = IntegrationId::new(12).unwrap();
+    let send = |cache: &Cache| {
+        cache.apply(&event(
+            EventKind::AutoModerationRuleCreate,
+            &automod_rule_json(11, "Filter"),
+        ));
+        cache.apply(&event(
+            EventKind::IntegrationCreate,
+            &integration_json(12, "Helfer"),
+        ));
+    };
+
+    let off = cache();
+    send(&off);
+    let stats = off.stats();
+    assert_eq!((stats.automod_rules, stats.integrations), (0, 0));
+
+    let on = Cache::with_policy(
+        CachePolicy::default()
+            .automod_rules(true)
+            .integrations(true),
+    );
+    on.apply(&event(EventKind::GuildCreate, FIXTURE));
+    send(&on);
+    assert!(structure(&on).automod_rule(rule).is_some());
+    assert!(structure(&on).integration(integration).is_some());
+    on.apply(&event(
+        EventKind::AutoModerationRuleUpdate,
+        &automod_rule_json(11, "Wortfilter"),
+    ));
+    let updated = structure(&on).automod_rule(rule).cloned().unwrap();
+    assert!(
+        matches!(&*updated, rda_model::automod::AutoModerationRule::Keyword(rule) if &*rule.name == "Wortfilter")
+    );
+    on.apply(&event(
+        EventKind::AutoModerationRuleDelete,
+        &automod_rule_json(11, "Wortfilter"),
+    ));
+    on.apply(&event(
+        EventKind::IntegrationDelete,
+        &format!(r#"{{"id":"12","guild_id":"{GUILD}"}}"#),
+    ));
+    let stats = on.stats();
+    assert_eq!((stats.automod_rules, stats.integrations), (0, 0));
+}

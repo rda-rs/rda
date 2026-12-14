@@ -218,6 +218,14 @@ pub struct CacheStats {
     /// [`CachePolicy::soundboard_sounds`](crate::CachePolicy::soundboard_sounds)
     /// is on).
     pub soundboard_sounds: usize,
+    /// Auto moderation rules (0 unless
+    /// [`CachePolicy::automod_rules`](crate::CachePolicy::automod_rules)
+    /// is on).
+    pub automod_rules: usize,
+    /// Integrations (0 unless
+    /// [`CachePolicy::integrations`](crate::CachePolicy::integrations) is
+    /// on).
+    pub integrations: usize,
 }
 
 impl Cache {
@@ -244,6 +252,8 @@ impl Cache {
             stats.stage_instances += structure.stage_instances.len();
             stats.scheduled_events += structure.scheduled_events.len();
             stats.soundboard_sounds += structure.soundboard_sounds.len();
+            stats.automod_rules += structure.automod_rules.len();
+            stats.integrations += structure.integrations.len();
             stats.threads += cache.threads.read().threads.len();
             stats.members += cache.members.read().len();
             stats.voice_states += cache.voice_states.read().len();

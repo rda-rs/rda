@@ -4,10 +4,16 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{Channel, StageInstance, Thread};
-use rda_model::gateway::{DispatchEvent, GuildCreate, Ready, ThreadListSync, ThreadMembersUpdate};
+use rda_model::gateway::{
+    DispatchEvent, GatewayIntegration, GuildCreate, Ready, ThreadListSync, ThreadMembersUpdate,
+};
 use rda_model::guild::{Guild, GuildChannel, SoundboardSound};
-use rda_model::id::{ChannelId, GuildId, ScheduledEventId, SoundboardSoundId, UserId};
+use rda_model::id::{
+    AutoModerationRuleId, ChannelId, GuildId, IntegrationId, ScheduledEventId, SoundboardSoundId,
+    UserId,
+};
 use rda_model::scheduled_event::AnyScheduledEvent;
 use rda_model::user::User;
 use rda_model::voice::VoiceState;
@@ -267,6 +273,54 @@ impl Cache {
                     cache.update(|structure| {
                         structure.soundboard_sounds = sound_map(&list.soundboard_sounds);
                     });
+                });
+            }
+            DispatchEvent::AutoModerationRuleCreate(rule)
+            | DispatchEvent::AutoModerationRuleUpdate(rule)
+                if self.policy.automod_rules =>
+            {
+                if let Some((guild, id)) = automod_rule_ids(rule) {
+                    self.with_guild(guild, |cache| {
+                        cache.update(|structure| {
+                            structure
+                                .automod_rules
+                                .insert(id, Arc::new(AutoModerationRule::clone(rule)));
+                        });
+                    });
+                }
+            }
+            DispatchEvent::AutoModerationRuleDelete(rule) => {
+                if let Some((guild, id)) = automod_rule_ids(rule) {
+                    self.with_guild(guild, |cache| {
+                        if cache.structure().automod_rule(id).is_some() {
+                            cache.update(|structure| {
+                                structure.automod_rules.remove(&id);
+                            });
+                        }
+                    });
+                }
+            }
+            DispatchEvent::IntegrationCreate(integration)
+            | DispatchEvent::IntegrationUpdate(integration)
+                if self.policy.integrations =>
+            {
+                if let Some((guild, id)) = integration_ids(integration) {
+                    self.with_guild(guild, |cache| {
+                        cache.update(|structure| {
+                            structure
+                                .integrations
+                                .insert(id, Arc::new(GatewayIntegration::clone(integration)));
+                        });
+                    });
+                }
+            }
+            DispatchEvent::IntegrationDelete(integration) => {
+                self.with_guild(integration.guild_id, |cache| {
+                    if cache.structure().integration(integration.id).is_some() {
+                        cache.update(|structure| {
+                            structure.integrations.remove(&integration.id);
+                        });
+                    }
                 });
             }
             DispatchEvent::EntitlementCreate(entitlement)
@@ -728,6 +782,37 @@ fn thread_members_update(
     } else if removed {
         threads.joined.remove(&update.id);
     }
+}
+
+/// The guild and ID of an auto moderation rule of a known trigger type.
+fn automod_rule_ids(rule: &AutoModerationRule) -> Option<(GuildId, AutoModerationRuleId)> {
+    Some(match rule {
+        AutoModerationRule::DefaultKeywordList(rule) => (rule.guild_id, rule.id),
+        AutoModerationRule::Keyword(rule) => (rule.guild_id, rule.id),
+        AutoModerationRule::MlSpam(rule) => (rule.guild_id, rule.id),
+        AutoModerationRule::MentionSpam(rule) => (rule.guild_id, rule.id),
+        // The API description types this ID loosely; it is a rule ID.
+        AutoModerationRule::UserProfile(rule) => (rule.guild_id, rule.id.cast()),
+        _ => return None,
+    })
+}
+
+/// The guild and ID of an integration of a known type.
+fn integration_ids(integration: &GatewayIntegration) -> Option<(GuildId, IntegrationId)> {
+    Some(match integration {
+        GatewayIntegration::Discord(integration) => (integration.guild_id, integration.id),
+        GatewayIntegration::GuildSubscription(integration) => {
+            (integration.guild_id, integration.id)
+        }
+        // discord: developers/resources/guild.mdx, "Integration Object":
+        // the ID is a snowflake, though the API description types it as a
+        // string for Twitch and YouTube connections.
+        GatewayIntegration::ExternalConnection(integration) => (
+            integration.guild_id,
+            IntegrationId::new(integration.id.parse().ok()?)?,
+        ),
+        _ => return None,
+    })
 }
 
 /// Soundboard sounds keyed by their IDs.

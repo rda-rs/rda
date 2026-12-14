@@ -226,6 +226,14 @@ pub struct CachePolicy {
     /// with the `GUILD_EXPRESSIONS` intent; the `SOUNDBOARD_SOUNDS` reply to
     /// a soundboard request replaces a guild's list.
     pub soundboard_sounds: bool,
+    /// Whether to keep the guilds' auto moderation rules (see
+    /// [`GuildStructure::automod_rule`](crate::GuildStructure::automod_rule)).
+    /// Off by default; needs the `AUTO_MODERATION_CONFIGURATION` intent.
+    pub automod_rules: bool,
+    /// Whether to keep the guilds' integrations (see
+    /// [`GuildStructure::integration`](crate::GuildStructure::integration)).
+    /// Off by default; needs the `GUILD_INTEGRATIONS` intent.
+    pub integrations: bool,
 }
 
 impl Default for CachePolicy {
@@ -235,6 +243,8 @@ impl Default for CachePolicy {
             voice_states: false,
             entitlements: true,
             soundboard_sounds: false,
+            automod_rules: false,
+            integrations: false,
         }
     }
 }
@@ -268,6 +278,22 @@ impl CachePolicy {
     #[must_use]
     pub fn soundboard_sounds(mut self, keep: bool) -> Self {
         self.soundboard_sounds = keep;
+        self
+    }
+
+    /// Keeps the guilds' auto moderation rules (`true`) or ignores them
+    /// (`false`, the default).
+    #[must_use]
+    pub fn automod_rules(mut self, keep: bool) -> Self {
+        self.automod_rules = keep;
+        self
+    }
+
+    /// Keeps the guilds' integrations (`true`) or ignores them (`false`,
+    /// the default).
+    #[must_use]
+    pub fn integrations(mut self, keep: bool) -> Self {
+        self.integrations = keep;
         self
     }
 }

@@ -34,6 +34,11 @@ All crates in the workspace share one version and one changelog.
   the `GUILD_SOUNDBOARD_SOUND*` events and the `SOUNDBOARD_SOUNDS` reply:
   `GuildStructure::soundboard_sound` / `soundboard_sounds`,
   `CacheStats::soundboard_sounds`.
+- The cache can keep auto moderation rules and integrations from their
+  create, update and delete events (`CachePolicy::automod_rules`,
+  `CachePolicy::integrations`, both off by default):
+  `GuildStructure::automod_rule(s)`, `integration(s)`,
+  `CacheStats::automod_rules` / `integrations`.
 - `rda::monetization`: `EntitlementExt` (`is_active(now)` with the same
   rule as the `requires_sku` gate, `is_test`, `is_guild_subscription`,
   `consume(&via)`), `ApplicationIdExt` (`entitlements` pager,
