@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_model::interaction::InteractionData`: the typed `data` of an
+  incoming interaction. `CommandData` with the option tree
+  (`CommandDataOption`, `subcommand_path`, `leaf_options`, `focused`),
+  `ComponentData` (custom ID, component type, select values, resolved
+  objects) and `ModalSubmitData` with every submitted `ModalComponent`
+  (text inputs, selects, file uploads, radio and checkbox groups,
+  checkboxes, labels and rows). Parsing never fails: an option or
+  component that cannot be read is kept as `Parsed::Unparsed`, and
+  `unparsed_fields` counts what was skipped.
 - `rda_model::interaction::ResolvedData`: the resolved objects of an
   incoming interaction (users, members, roles, channels, messages,
   attachments), read entry by entry. An entry RDA cannot read is kept as

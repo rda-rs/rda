@@ -125,6 +125,26 @@ impl Reader {
         Parsed::Unparsed(raw)
     }
 
+    /// The items of an array; empty when absent, counted when not an array.
+    pub(super) fn list(&mut self, value: Option<RawValue>) -> Vec<RawValue> {
+        match value {
+            None => Vec::new(),
+            Some(RawValue::Array(items)) => items,
+            Some(_) => {
+                self.skip();
+                Vec::new()
+            }
+        }
+    }
+
+    /// The strings of an array; other items are counted and left out.
+    pub(super) fn strings(&mut self, value: Option<RawValue>) -> Vec<String> {
+        self.list(value)
+            .into_iter()
+            .filter_map(|item| self.string(Some(item)))
+            .collect()
+    }
+
     /// A map from snowflake strings to objects, each read with `read`.
     /// Entries whose key is not an ID are counted and left out: there is
     /// nothing to find them by.
