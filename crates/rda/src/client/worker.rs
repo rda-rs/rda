@@ -49,7 +49,9 @@ impl ClientBuilder {
     /// and they fail as "shard not running" until the worker learned the
     /// shard count from the broker (moments after it starts). The answers
     /// arrive as events: the chunks of a member request come to the worker
-    /// that asked, voice events to the worker that holds the guild. A
+    /// that asked, voice events to the worker that holds the guild (so
+    /// voice is driven from the worker that holds the guild: it is the one
+    /// that receives the guild's interactions and commands anyway). A
     /// presence set with [`presence`](Self::presence) is not used, as the
     /// gateway processes identify. [`shards`](Self::shards) cannot be
     /// combined with a source. Each run takes a fresh clone of `source`.
@@ -78,10 +80,12 @@ impl ClientBuilder {
 /// per shard the events come from, each handing its events to `executor`
 /// (or dropping them when there is none) and running `stages`. When the
 /// source carries gateway commands, `install` gets the shard handles once
-/// the shard count is known. Returns the source's result once it stops.
+/// the shard count is known. The source gets `cache`, the client's cache,
+/// if any. Returns the source's result once it stops.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn start(
     make: &SourceFactory,
+    #[cfg(feature = "cache")] cache: Option<Arc<rda_cache::Cache>>,
     executor: Option<Arc<dyn Dispatch>>,
     stages: impl Fn() -> Stages + Send + 'static,
     interactions: InteractionSender,
@@ -90,7 +94,12 @@ pub(crate) fn start(
     tracker: &TaskTracker,
     cancel: &Cancellation,
 ) -> oneshot::Receiver<Result<(), SourceError>> {
-    let source = make();
+    #[cfg_attr(not(feature = "cache"), allow(unused_mut))]
+    let mut source = make();
+    #[cfg(feature = "cache")]
+    if let Some(cache) = cache {
+        source.cache(cache);
+    }
     if let Some(sink) = source.commands() {
         // Tracked: shutdown waits for it.
         let _ = tracker.spawn(forward_commands(

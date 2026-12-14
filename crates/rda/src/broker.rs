@@ -22,7 +22,23 @@
 //! Gateway commands (presence updates, member requests, voice joins) go the
 //! other way, through each shard's command stream to the gateway proxy.
 //! Every worker and the gateway proxy must use the same Redis prefix,
-//! partition count and envelope keys. See
+//! partition count and envelope keys.
+//!
+//! # Warming the cache
+//!
+//! A worker that takes over a partition (at start, or when another worker
+//! joins, leaves or crashes) did not see the `GUILD_CREATE`s of its guilds.
+//! With the cache on, it first loads the partition's guilds from each
+//! gateway proxy's snapshot endpoint ([`RedisSource::snapshots`]) and only
+//! then reads the partition. Every cached guild carries the stream position
+//! of the last event applied to it, so the events the worker reads next are
+//! applied only if the snapshot does not reflect them already; handlers
+//! receive every event once either way. The snapshot holds the guild
+//! structure (metadata, roles, channels, threads, emojis, stickers) and the
+//! bot's own member; other members refill from events and member requests.
+//! A partition the worker gives up is dropped from its cache.
+//!
+//! See
 //! [`rda_redis::broker`](crate::redis::broker) for how delivery, failover
 //! and deduplication work, and for the lower-level types this wraps.
 
@@ -37,6 +53,7 @@ use rda_base::time::Clock;
 use rda_gateway::shard::outbound::CommandError;
 use rda_gateway::source::command::{CommandSink, ShardCommand};
 use rda_gateway::source::{Deliveries, EventSource, SourceError};
+use rda_http::proxy::ProxySecret;
 use rda_redis::RedisStore;
 use rda_redis::broker::{DEFAULT_PARTITIONS, EnvelopeKeys, RedisBroker, RedisCommands};
 use rda_rt::tokio::{Cancellation, RealClock};
@@ -67,6 +84,10 @@ impl Broker {
             lease_ttl: None,
             clock: None,
             commands: Arc::default(),
+            snapshots: Vec::new(),
+            snapshot_secret: None,
+            #[cfg(feature = "cache")]
+            cache: None,
         }
     }
 }
@@ -84,6 +105,13 @@ pub struct RedisSource {
     clock: Option<Arc<dyn Clock>>,
     /// The command sink of the running consumer, once connected.
     commands: Arc<Mutex<Option<RedisCommands>>>,
+    /// The management URLs of the gateway proxies to load partition
+    /// snapshots from.
+    snapshots: Vec<String>,
+    snapshot_secret: Option<ProxySecret>,
+    /// The client's cache, given by the client before the run.
+    #[cfg(feature = "cache")]
+    cache: Option<Arc<rda_cache::Cache>>,
 }
 
 impl RedisSource {
@@ -152,6 +180,30 @@ impl RedisSource {
         self.clock = Some(clock);
         self
     }
+
+    /// Loads the guilds of each partition the worker takes over from the
+    /// gateway proxy whose management port is at `url` (its
+    /// `--metrics-listen` address, such as `http://gateway-0.gateway:9091`),
+    /// before it reads the partition; see [Warming the cache](self#warming-the-cache).
+    ///
+    /// Call it once per gateway proxy: a partition holds guilds of every
+    /// shard, so the worker asks each proxy for its part. A proxy that
+    /// cannot be reached is asked three times over about two seconds; then
+    /// the worker reads the partition without that proxy's guilds and logs
+    /// a warning. Needs the cache (it is ignored without).
+    pub fn snapshots(mut self, url: &str) -> Self {
+        self.snapshots.push(url.trim_end_matches('/').to_owned());
+        self
+    }
+
+    /// Sends `secret` with snapshot requests (the gateway proxy's
+    /// `--snapshot-secret-file`), as `Proxy-Authorization: Bearer`.
+    /// Required when a proxy's management port is not on a loopback
+    /// address.
+    pub fn snapshot_secret(mut self, secret: ProxySecret) -> Self {
+        self.snapshot_secret = Some(secret);
+        self
+    }
 }
 
 impl fmt::Debug for RedisSource {
@@ -162,6 +214,7 @@ impl fmt::Debug for RedisSource {
             .field("group", &self.group)
             .field("partitions", &self.partitions)
             .field("signed", &self.keys.is_some())
+            .field("snapshots", &self.snapshots.len())
             .finish_non_exhaustive()
     }
 }
@@ -199,10 +252,31 @@ impl EventSource for RedisSource {
             if let Some(keys) = self.keys {
                 broker = broker.keys(keys);
             }
-            let mut consumer = broker.consumer(&self.group).clock(clock);
+            let partitions = self.partitions;
+            let mut consumer = broker.consumer(&self.group).clock(Arc::clone(&clock));
             if let Some(ttl) = self.lease_ttl {
                 consumer = consumer.lease_ttl(ttl);
             }
+            #[cfg(feature = "cache")]
+            if let Some(cache) = self.cache.clone() {
+                match warm::Warmup::new(
+                    cache,
+                    self.snapshots.clone(),
+                    self.snapshot_secret.clone(),
+                    partitions,
+                    clock,
+                ) {
+                    Ok(warmup) => consumer = consumer.hooks(Arc::new(warmup)),
+                    Err(error) => {
+                        return Err(SourceError::new(
+                            "cannot set up the HTTP client for the gateway proxies' snapshots",
+                        )
+                        .with_source(error));
+                    }
+                }
+            }
+            #[cfg(not(feature = "cache"))]
+            let _ = (partitions, clock);
             *self.commands.lock().unwrap_or_else(PoisonError::into_inner) =
                 Some(consumer.commands());
             let result = Box::new(consumer).run(deliveries, cancel).await;
@@ -218,6 +292,182 @@ impl EventSource for RedisSource {
         // The consumer exists only once `run` connected; until then, and
         // after it stopped, commands fail as "shard not running".
         Some(Arc::new(LazyCommands(Arc::clone(&self.commands))))
+    }
+
+    #[cfg(feature = "cache")]
+    fn cache(&mut self, cache: Arc<rda_cache::Cache>) {
+        self.cache = Some(cache);
+    }
+}
+
+#[cfg(feature = "cache")]
+mod warm {
+    //! Loading a partition's guilds from the gateway proxies' snapshots.
+
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use rda_base::rt::BoxFuture;
+    use rda_base::time::Clock;
+    use rda_cache::Cache;
+    use rda_gateway::source::PartitionHooks;
+    use rda_gateway::source::partition::PartitionKey;
+    use rda_http::proxy::ProxySecret;
+    use rda_http::transport::{ReqwestTransport, Transport, TransportConfig, TransportError};
+
+    /// Requests per proxy and partition before giving up.
+    const ATTEMPTS: u32 = 3;
+    /// The wait after the first failed request; it doubles.
+    const BACKOFF: Duration = Duration::from_millis(500);
+    /// The largest snapshot accepted.
+    const BODY_LIMIT: usize = 512 * 1024 * 1024;
+
+    /// The partition hooks of a worker with a cache.
+    pub(super) struct Warmup {
+        cache: Arc<Cache>,
+        urls: Arc<[String]>,
+        secret: Option<ProxySecret>,
+        partitions: u32,
+        clock: Arc<dyn Clock>,
+        transport: Arc<dyn Transport>,
+    }
+
+    impl Warmup {
+        pub(super) fn new(
+            cache: Arc<Cache>,
+            urls: Vec<String>,
+            secret: Option<ProxySecret>,
+            partitions: u32,
+            clock: Arc<dyn Clock>,
+        ) -> Result<Self, TransportError> {
+            let mut config = TransportConfig::default();
+            config.body_limit = BODY_LIMIT;
+            config.timeout = Duration::from_secs(60);
+            Ok(Self {
+                cache,
+                urls: urls.into(),
+                secret,
+                partitions,
+                clock,
+                transport: Arc::new(ReqwestTransport::new(&config)?),
+            })
+        }
+    }
+
+    impl PartitionHooks for Warmup {
+        fn acquired(&self, partition: u32, partitions: u32) -> BoxFuture<'static, ()> {
+            // What this worker cached of the partition before is stale.
+            let removed = self.cache.remove_guilds(|guild| {
+                PartitionKey::Guild(guild.get()).partition(partitions) == partition
+            });
+            if removed > 0 {
+                tracing::debug!(
+                    partition,
+                    removed,
+                    "dropped stale guilds of a partition taken over"
+                );
+            }
+            let (cache, urls, secret, clock, transport) = (
+                Arc::clone(&self.cache),
+                Arc::clone(&self.urls),
+                self.secret.clone(),
+                Arc::clone(&self.clock),
+                Arc::clone(&self.transport),
+            );
+            let expected = self.partitions;
+            Box::pin(async move {
+                for url in urls.iter() {
+                    let bytes = fetch(&*transport, &*clock, url, partition, secret.as_ref()).await;
+                    let Some(bytes) = bytes else { continue };
+                    let cache = Arc::clone(&cache);
+                    let restored = tokio::task::spawn_blocking(move || {
+                        cache.restore_partition(&bytes, partition, expected)
+                    })
+                    .await;
+                    match restored {
+                        Ok(Ok(report)) => tracing::debug!(
+                            partition,
+                            guilds = report.guilds,
+                            "loaded a partition's guilds from a gateway proxy"
+                        ),
+                        Ok(Err(error)) => tracing::warn!(
+                            partition,
+                            %error,
+                            "a gateway proxy's snapshot was refused; check that the workers and \
+                             the proxies use the same partition count and version"
+                        ),
+                        Err(error) => {
+                            tracing::warn!(partition, %error, "loading a snapshot failed")
+                        }
+                    }
+                }
+            })
+        }
+
+        fn released(&self, partition: u32, partitions: u32) {
+            self.cache.remove_guilds(|guild| {
+                PartitionKey::Guild(guild.get()).partition(partitions) == partition
+            });
+        }
+    }
+
+    /// Downloads the snapshot of `partition` from the proxy at `url`,
+    /// retrying a few times; `None` when it did not work.
+    async fn fetch(
+        transport: &dyn Transport,
+        clock: &dyn Clock,
+        url: &str,
+        partition: u32,
+        secret: Option<&ProxySecret>,
+    ) -> Option<Vec<u8>> {
+        let mut backoff = BACKOFF;
+        for attempt in 1..=ATTEMPTS {
+            let mut request = http::Request::get(format!("{url}/snapshot/{partition}"));
+            if let Some(secret) = secret {
+                request = request.header(
+                    http::header::PROXY_AUTHORIZATION,
+                    format!("Bearer {}", secret.expose_secret()),
+                );
+            }
+            let Ok(request) = request.body(bytes::Bytes::new()) else {
+                tracing::warn!("a gateway proxy's snapshot URL is invalid; check `snapshots(..)`");
+                return None;
+            };
+            match transport.send(request).await {
+                Ok(response) if response.status() == http::StatusCode::OK => {
+                    return Some(response.into_body().to_vec());
+                }
+                Ok(response)
+                    if response.status() == http::StatusCode::PROXY_AUTHENTICATION_REQUIRED =>
+                {
+                    tracing::warn!(
+                        partition,
+                        "a gateway proxy refused the snapshot secret; set `snapshot_secret(..)` to \
+                         its `--snapshot-secret-file`"
+                    );
+                    return None;
+                }
+                Ok(response) => tracing::warn!(
+                    partition,
+                    attempt,
+                    status = response.status().as_u16(),
+                    "a gateway proxy did not serve a snapshot"
+                ),
+                // The error never holds the URL.
+                Err(error) => {
+                    tracing::warn!(partition, attempt, %error, "cannot reach a gateway proxy for a snapshot")
+                }
+            }
+            if attempt < ATTEMPTS {
+                clock.sleep(backoff).await;
+                backoff *= 2;
+            }
+        }
+        tracing::warn!(
+            partition,
+            "reading the partition without a gateway proxy's guilds; they fill in as their events arrive"
+        );
+        None
     }
 }
 
