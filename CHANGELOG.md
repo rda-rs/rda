@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Feature `persistent-views`: `rda::interaction::persistent`, Views whose
+  components keep working after a restart. A `PersistentView` keeps its
+  state in signed custom IDs with an expiry (in the store when it does
+  not fit), is registered with `ClientBuilder::view::<T>()` /
+  `Router::view::<T>()` and signed by `ClientBuilder::custom_id_signer`.
+  `Ctx::reply_persistent_view`, `Ctx::persistent_views` and
+  `PersistentViews::edit_message` (re-render by message ID). Expired
+  clicks get the `rda-view-expired` note, altered IDs the new
+  `rda-component-invalid` note; key rotation accepts the previous key.
 - `rda::store::Store` (one backend for key-value data, leases and queues,
   with a small decoded-value cache) and `ClientBuilder::store`.
 - `rda::config::GuildConfig<T>`: per-guild settings of a `ConfigSection`

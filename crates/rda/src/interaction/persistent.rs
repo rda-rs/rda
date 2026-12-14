@@ -1,0 +1,831 @@
+//! Persistent Views: Views whose components keep working after a restart.
+//!
+//! An in-memory [`View`](super::view::View) lives in the process that
+//! opened it. A [`PersistentView`] keeps its whole state in the message
+//! instead: every component's custom ID carries the View's type, the
+//! action and the serialized state, signed by the bot with an expiry. A
+//! click after a restart (or on another process of the same bot) finds the
+//! View's type by its tag, checks the signature, rebuilds the state from
+//! the ID and runs the action. State too large for Discord's 100-character
+//! custom IDs is kept in the [`Store`]'s key-value role, and the ID carries
+//! only the record's key.
+//!
+//! A persistent View needs:
+//!
+//! - a [`CustomIdSigner`] on the client
+//!   ([`ClientBuilder::custom_id_signer`](crate::client::ClientBuilder::custom_id_signer)):
+//!   keep its key secret and the same across restarts, or every open View
+//!   stops working;
+//! - its type registered with
+//!   [`ClientBuilder::view`](crate::client::ClientBuilder::view) (or
+//!   [`Router::view`]), so clicks find it;
+//! - a [`Store`] on the client if a state can grow past the custom ID
+//!   budget (about 50 bytes of JSON) or the type sets
+//!   [`STATE_IN_KV`](PersistentView::STATE_IN_KV).
+//!
+//! ```no_run
+//! use std::sync::Arc;
+//! use rda::interaction::Interaction;
+//! use rda::interaction::persistent::PersistentView;
+//! use rda::interaction::view::Ui;
+//! use rda::prelude::*;
+//! use rda_base::rt::BoxFuture;
+//! use rda_rt::crypto::{CustomIdSigner, SigningKey};
+//!
+//! #[derive(serde::Serialize, serde::Deserialize)]
+//! struct Counter {
+//!     count: i64,
+//! }
+//!
+//! impl PersistentView for Counter {
+//!     const NAME: &'static str = "counter";
+//!
+//!     fn render(&self, ui: &mut Ui) {
+//!         ui.content(format!("Count: **{}**", self.count));
+//!         ui.buttons([("+1", "inc"), ("-1", "dec")]);
+//!     }
+//!
+//!     fn on_action<'a>(
+//!         &'a mut self,
+//!         action: &'a str,
+//!         _interaction: &'a Interaction,
+//!     ) -> BoxFuture<'a, rda::Result> {
+//!         match action {
+//!             "inc" => self.count += 1,
+//!             "dec" => self.count -= 1,
+//!             _ => {}
+//!         }
+//!         Box::pin(async { Ok(()) })
+//!     }
+//! }
+//!
+//! /// A counter that survives restarts
+//! #[command]
+//! async fn counter(ctx: Ctx) -> Result {
+//!     ctx.reply_persistent_view(Counter { count: 0 }).await?;
+//!     Ok(())
+//! }
+//!
+//! # fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
+//! let secret = std::env::var("VIEW_SIGNING_SECRET")?;
+//! let clock: Arc<dyn rda_base::time::Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+//! let signer = CustomIdSigner::new(SigningKey::new('A', secret.as_bytes())?, clock);
+//! let client = Client::builder(rda_model::secret::Token::from_env()?)
+//!     .commands(counter)
+//!     .view::<Counter>()
+//!     .custom_id_signer(signer)
+//!     .build()?;
+//! # let _ = client;
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Expiry
+//!
+//! Every render signs its IDs with an expiry [`ttl`](PersistentView::ttl)
+//! from now (default [`DEFAULT_PERSISTENT_VIEW_TTL`]); a click renders
+//! again, so the time restarts with every click. A click after the expiry
+//! runs nothing and gets an ephemeral "This menu expired." (key
+//! `rda-view-expired`); a custom ID that does not verify, because it was
+//! altered or its key was retired, gets "This button is no longer valid."
+//! (`rda-component-invalid`). See [`messages`] to
+//! translate both.
+//!
+//! # Concurrency
+//!
+//! Clicks on one message run one at a time in a process. A state kept in
+//! the store is written with a compare-and-set, so two processes never
+//! lose each other's change (the later click fails instead). A state kept
+//! in the custom ID is the state the clicked message showed: a click that
+//! raced another one on the same message works on the older state. Set
+//! [`STATE_IN_KV`](PersistentView::STATE_IN_KV) where that matters.
+//!
+//! # Changing a View type
+//!
+//! The type tag in the custom IDs is a digest of
+//! [`NAME`](PersistentView::NAME) and [`VERSION`](PersistentView::VERSION).
+//! Keep new fields `#[serde(default)]` to stay compatible; for a change
+//! old states cannot be read as, raise `VERSION`: clicks on the old
+//! messages then get the expired note.
+
+use std::collections::HashMap;
+use std::hash::BuildHasher;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use rda_base::rt::BoxFuture;
+use rda_http::builders::Reply;
+use rda_http::client::Http;
+use rda_model::id::{ApplicationId, ChannelId, GuildId, MessageId, UserId};
+use rda_model::json::{DeserializeOwned, Serialize};
+use rda_model::message::Message;
+use rda_rt::crypto::{CustomIdSigner, SignError, SignedIdError};
+use rda_store::Expect;
+
+use super::Interaction;
+use super::ctx::{Ctx, States};
+use super::router::Router;
+use super::view::Ui;
+use crate::error::{Error, Result};
+use crate::messages::{self, Translator};
+use crate::store::Store;
+
+/// The prefix of the custom IDs of persistent View components.
+pub const PERSISTENT_VIEW_PREFIX: &str = "P:";
+
+/// How long a persistent View's components stay valid after its last
+/// render, unless [`PersistentView::ttl`] says otherwise: 30 days.
+pub const DEFAULT_PERSISTENT_VIEW_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// How much longer than its custom IDs a state record is kept, so that a
+/// small clock difference between the bot and the store never loses a
+/// record whose IDs are still valid.
+const RECORD_GRACE: Duration = Duration::from_secs(60 * 60);
+
+/// Characters of the type tag: 24 bits.
+const TAG_LEN: usize = 4;
+
+/// Characters of an encoded user ID or record ID (64 bits).
+const ID_LEN: usize = 11;
+
+const EXPIRED: &str = "This menu expired.";
+const INVALID: &str = "This button is no longer valid.";
+const NOT_YOURS: &str = "This menu isn't yours.";
+
+/// A View whose state lives in its message, so that it keeps working
+/// after a restart. See the [module docs](self).
+///
+/// The state is the type itself, serialized with serde; keep it small.
+pub trait PersistentView: Serialize + DeserializeOwned + Send + Sync + 'static {
+    /// The type's name in custom IDs, unique among the bot's persistent
+    /// Views (for example `"ticket"`). Changing it ends every open View of
+    /// the type.
+    const NAME: &'static str;
+
+    /// The version of the state's form. Raise it when old states can no
+    /// longer be read as this type: their clicks get the expired note.
+    const VERSION: u32 = 1;
+
+    /// Whether the state is always kept in the [`Store`], even when it
+    /// fits the custom ID. Use it for a state that concurrent clicks must
+    /// not lose a change of (see [Concurrency](self#concurrency)).
+    const STATE_IN_KV: bool = false;
+
+    /// Builds the message for the current state. Name each interactive
+    /// component's action through `ui`; action names must not contain
+    /// `:`.
+    fn render(&self, ui: &mut Ui);
+
+    /// Handles a click on the component with `action`, then the message
+    /// is updated to the new render. Answer through
+    /// `interaction.responder` only to send something besides it.
+    ///
+    /// # Errors
+    ///
+    /// An error goes to the router's error handlers as a handler's would,
+    /// and the message keeps its old render.
+    fn on_action<'a>(
+        &'a mut self,
+        action: &'a str,
+        interaction: &'a Interaction,
+    ) -> BoxFuture<'a, Result>;
+
+    /// How long the components of a render stay valid. Default
+    /// [`DEFAULT_PERSISTENT_VIEW_TTL`].
+    fn ttl(&self) -> Duration {
+        DEFAULT_PERSISTENT_VIEW_TTL
+    }
+}
+
+/// The type tag of `T` in custom IDs: four characters derived from its
+/// name and version.
+pub fn type_tag<T: PersistentView>() -> String {
+    // FNV-1a: a fixed function, so the tag is the same in every build.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let version = T::VERSION.to_le_bytes();
+    for byte in T::NAME.bytes().chain([0]).chain(version) {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    let mut tag = encode(&hash.to_be_bytes()[..3]);
+    tag.truncate(TAG_LEN);
+    tag
+}
+
+/// Renders persistent Views with signed custom IDs, and edits their
+/// messages. Cheap to clone.
+///
+/// In a handler, get one from [`Ctx::persistent_views`]; elsewhere (a
+/// task, an event handler) build it from the client's signer.
+#[derive(Clone, Debug)]
+pub struct PersistentViews {
+    signer: CustomIdSigner,
+    store: Option<Store>,
+    application: ApplicationId,
+    guild: Option<GuildId>,
+}
+
+impl PersistentViews {
+    /// Views of the application `application`, signed with `signer` (the
+    /// client's, or clicks fail to verify), for messages outside guilds
+    /// until [`guild`](Self::guild) says otherwise.
+    pub fn new(signer: CustomIdSigner, application: ApplicationId) -> Self {
+        Self {
+            signer,
+            store: None,
+            application,
+            guild: None,
+        }
+    }
+
+    /// Keeps states too large for a custom ID in `store`.
+    #[must_use]
+    pub fn store(mut self, store: Store) -> Self {
+        self.store = Some(store);
+        self
+    }
+
+    /// The guild the messages are sent in (`None` for DMs). The signature
+    /// covers it, so a View's components only work in that guild.
+    #[must_use]
+    pub fn guild(mut self, guild: Option<GuildId>) -> Self {
+        self.guild = guild;
+        self
+    }
+
+    /// The handle for clicks and replies of an interaction.
+    fn from_interaction(states: &States, interaction: &Interaction) -> Result<Self> {
+        let signer = states.get::<CustomIdSigner>().map_err(|_| {
+            Error::internal(
+                "persistent Views need a custom ID signer: give the client one with \
+                 `ClientBuilder::custom_id_signer`",
+            )
+        })?;
+        let store = states
+            .get::<Store>()
+            .ok()
+            .map(|store| store.0.as_ref().clone());
+        Ok(Self {
+            signer: signer.0.as_ref().clone(),
+            store,
+            application: interaction.core.application_id,
+            guild: interaction.core.guild_id,
+        })
+    }
+
+    /// Renders `view` with signed custom IDs, owned by `owner` if given
+    /// (others' clicks get "This menu isn't yours."), ready to send.
+    ///
+    /// # Errors
+    ///
+    /// An error when the state does not serialize, when it does not fit a
+    /// custom ID and there is no store (or the store fails), or when an
+    /// action name is too long or contains `:`.
+    pub async fn render<T: PersistentView>(
+        &self,
+        view: &T,
+        owner: Option<UserId>,
+    ) -> Result<Reply> {
+        self.render_with(view, owner, None).await
+    }
+
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Interaction tokens are valid for 15 minutes": later edits go through
+    // the channel's message endpoint, which ephemeral messages lack.
+    /// Updates message `message` in `channel` to a new render of `view`,
+    /// owned by `owner` if given, with the bot token: for changes that do
+    /// not come from a click, at any time after the message was sent.
+    ///
+    /// A state kept in the store gets a new record; the old one expires
+    /// with its custom IDs.
+    ///
+    /// # Errors
+    ///
+    /// As for [`render`](Self::render), and the request's error (an
+    /// ephemeral message cannot be edited this way).
+    pub async fn edit_message<T: PersistentView>(
+        &self,
+        http: &Http,
+        channel: ChannelId,
+        message: MessageId,
+        view: &T,
+        owner: Option<UserId>,
+    ) -> Result<Message> {
+        let mut reply = self.render(view, owner).await?;
+        reply.validate_edit()?;
+        let files = reply.take_files();
+        Ok(http
+            .update_message(channel, message, reply.into())
+            .files(&files)
+            .await?)
+    }
+
+    /// The bytes the signatures cover besides the body: the application
+    /// and the guild (0 in DMs).
+    fn context(&self) -> [u8; 16] {
+        let mut context = [0; 16];
+        context[..8].copy_from_slice(&self.application.get().to_be_bytes());
+        let guild = self.guild.map_or(0, GuildId::get);
+        context[8..].copy_from_slice(&guild.to_be_bytes());
+        context
+    }
+
+    /// Renders `view`, with its state in the custom IDs if it fits and
+    /// otherwise in a store record: `record` (its ID and version) when the
+    /// state already has one, a new one when not.
+    async fn render_with<T: PersistentView>(
+        &self,
+        view: &T,
+        owner: Option<UserId>,
+        record: Option<(String, u64)>,
+    ) -> Result<Reply> {
+        if !T::STATE_IN_KV && record.is_none() {
+            let state = encode(&rda_model::json::to_vec(view)?);
+            let payload = match owner {
+                Some(owner) => format!("o{}{state}", encode(&owner.get().to_be_bytes())),
+                None => format!("n{state}"),
+            };
+            match self.sign_render(view, &payload) {
+                Err(Failure::TooLong) => {}
+                other => return other.map_err(Failure::into_error),
+            }
+        }
+        let store = self.store.as_ref().ok_or_else(|| {
+            Error::internal(format!(
+                "the state of the persistent View `{}` does not fit a custom ID; give the \
+                 client a store (`ClientBuilder::store`) to keep it there",
+                T::NAME
+            ))
+        })?;
+        let (id, expect) = match record {
+            Some((id, version)) => (id, Expect::Version(version)),
+            None => (new_record_id(), Expect::Absent),
+        };
+        let mut value = owner.map_or(0, UserId::get).to_be_bytes().to_vec();
+        value.extend(rda_model::json::to_vec(view)?);
+        let ttl = view.ttl().saturating_add(RECORD_GRACE);
+        store
+            .kv()
+            .put(&record_key::<T>(&id), value, Some(ttl), expect)
+            .await?;
+        self.sign_render(view, &format!("k{id}"))
+            .map_err(Failure::into_error)
+    }
+
+    /// Renders `view` with custom IDs carrying `payload`.
+    fn sign_render<T: PersistentView>(
+        &self,
+        view: &T,
+        payload: &str,
+    ) -> std::result::Result<Reply, Failure> {
+        let failure = Arc::new(Mutex::new(None));
+        let signer = self.signer.clone();
+        let context = self.context();
+        let prefix = format!("{PERSISTENT_VIEW_PREFIX}{}:", type_tag::<T>());
+        let payload = payload.to_owned();
+        let ttl = view.ttl();
+        let failed = Arc::clone(&failure);
+        let mut ui = Ui::with_ids(move |action| {
+            let result = if action.is_empty() || action.contains(':') {
+                Err(Failure::Action(action.to_owned()))
+            } else {
+                let body = format!("{prefix}{action}:{payload}");
+                signer
+                    .sign(&body, &context, Some(ttl))
+                    .map_err(|error| match error {
+                        SignError::TooLong { .. } => Failure::TooLong,
+                        other => Failure::Sign(other.to_string()),
+                    })
+            };
+            result.unwrap_or_else(|error| {
+                failed
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .get_or_insert(error);
+                String::new()
+            })
+        });
+        view.render(&mut ui);
+        let failure = failure
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        match failure {
+            Some(failure) => Err(failure),
+            None => Ok(ui.into_reply()),
+        }
+    }
+}
+
+/// Why a render's custom IDs could not be made.
+enum Failure {
+    /// The body does not fit the custom ID budget.
+    TooLong,
+    /// An action name is empty or contains `:`.
+    Action(String),
+    /// Another signing error (an expiry out of range).
+    Sign(String),
+}
+
+impl Failure {
+    fn into_error(self) -> Error {
+        Error::internal(match self {
+            Self::TooLong => "a persistent View's action name is too long for a custom ID; \
+                              shorten it"
+                .to_owned(),
+            Self::Action(action) => format!(
+                "`{action}` cannot name a persistent View action: names must be non-empty \
+                 and must not contain `:`"
+            ),
+            Self::Sign(error) => format!("a persistent View's custom ID cannot be signed: {error}"),
+        })
+    }
+}
+
+/// The store key of record `id` of `T`.
+fn record_key<T: PersistentView>(id: &str) -> String {
+    format!("rda:view:{}:{id}", type_tag::<T>())
+}
+
+/// A fresh, unguessable-enough record ID: 64 bits from the standard
+/// library's randomly keyed hasher.
+fn new_record_id() -> String {
+    let random = std::collections::hash_map::RandomState::new().hash_one(());
+    encode(&random.to_be_bytes())
+}
+
+/// Where a clicked custom ID keeps the View's state.
+#[derive(Debug, PartialEq, Eq)]
+enum Payload<'a> {
+    /// In the ID: the owner and the encoded state.
+    Inline {
+        owner: Option<UserId>,
+        state: &'a str,
+    },
+    /// In store record `id`.
+    Record { id: &'a str },
+}
+
+/// Splits a verified body `P:{tag}:{action}:{payload}` of tag `tag`.
+fn parse_body<'a>(body: &'a str, tag: &str) -> Option<(&'a str, Payload<'a>)> {
+    let rest = body
+        .strip_prefix(PERSISTENT_VIEW_PREFIX)?
+        .strip_prefix(tag)?
+        .strip_prefix(':')?;
+    let (action, payload) = rest.split_once(':')?;
+    let payload = match payload.split_at_checked(1)? {
+        ("n", state) => Payload::Inline { owner: None, state },
+        ("o", rest) => {
+            let (owner, state) = rest.split_at_checked(ID_LEN)?;
+            let owner = u64::from_be_bytes(decode(owner)?.try_into().ok()?);
+            Payload::Inline {
+                owner: Some(UserId::new(owner)?),
+                state,
+            }
+        }
+        ("k", id) if id.len() == ID_LEN => Payload::Record { id },
+        _ => return None,
+    };
+    Some((action, payload))
+}
+
+impl Router {
+    /// Registers the persistent View type `T`: clicks on its components
+    /// reach it, also after a restart. See
+    /// [`persistent`](super::persistent).
+    ///
+    /// Clicks on persistent Views of a type that is not registered (or no
+    /// longer, such as an old [`VERSION`](PersistentView::VERSION)) get the
+    /// expired note. Registering a type twice changes nothing.
+    ///
+    /// # Panics
+    ///
+    /// When another registered type has the same type tag (the same
+    /// [`NAME`](PersistentView::NAME) and version, or, very rarely, a
+    /// digest collision): rename one of them.
+    pub fn view<T: PersistentView>(self) -> Self {
+        let tag = type_tag::<T>();
+        let mut tags = self
+            .states()
+            .get::<ViewTags>()
+            .map(|tags| tags.0.as_ref().clone())
+            .unwrap_or_default();
+        let name = std::any::type_name::<T>();
+        match tags.0.get(&tag) {
+            Some(other) if *other == name => return self,
+            Some(other) => panic!(
+                "the persistent Views `{other}` and `{name}` have the same type tag `{tag}`; \
+                 give them different `NAME`s"
+            ),
+            None => {}
+        }
+        let first = tags.0.is_empty();
+        tags.0.insert(tag.clone(), name);
+        let mut router = self.state(tags);
+        if first {
+            router = router.component(
+                PERSISTENT_VIEW_PREFIX,
+                |interaction: Interaction| async move {
+                    note(&interaction, messages::VIEW_EXPIRED, EXPIRED).await;
+                    Ok(())
+                },
+            );
+        }
+        let locks = Arc::new(MessageLocks::default());
+        router.component(
+            format!("{PERSISTENT_VIEW_PREFIX}{tag}:"),
+            move |interaction: Interaction| click::<T>(interaction, Arc::clone(&locks)),
+        )
+    }
+}
+
+/// The type tags of the registered persistent Views, with their types'
+/// names.
+#[derive(Clone, Default)]
+pub(crate) struct ViewTags(HashMap<String, &'static str>);
+
+/// Checks the persistent View setup for `ClientBuilder::build`: a signer
+/// is there, and no routed component's prefix overlaps theirs.
+pub(crate) fn check(router: &Router, components: &[&'static str], problems: &mut Vec<String>) {
+    let states = router.states();
+    if states.get::<ViewTags>().is_err() {
+        return;
+    }
+    if states.get::<CustomIdSigner>().is_err() {
+        problems.push(
+            "persistent Views are registered but there is no custom ID signer to sign their \
+             components; give the client one with `ClientBuilder::custom_id_signer`"
+                .to_owned(),
+        );
+    }
+    for prefix in components {
+        if prefix.starts_with(PERSISTENT_VIEW_PREFIX) || PERSISTENT_VIEW_PREFIX.starts_with(prefix)
+        {
+            problems.push(format!(
+                "the component template starting `{prefix}` overlaps the custom IDs of \
+                 persistent Views (`{PERSISTENT_VIEW_PREFIX}`); give it another prefix"
+            ));
+        }
+    }
+}
+
+/// Answers `interaction` with the ephemeral framework text `key`.
+async fn note(interaction: &Interaction, key: &'static str, english: &str) {
+    let text = Translator::new(&interaction.states, &interaction.payload).show_key(key, english);
+    let _ = interaction
+        .responder
+        .reply(Reply::new().content(text).ephemeral())
+        .await;
+}
+
+/// Handles a click on a component of a `T` View.
+async fn click<T: PersistentView>(interaction: Interaction, locks: Arc<MessageLocks>) -> Result {
+    let views = PersistentViews::from_interaction(&interaction.states, &interaction)?;
+    let custom_id = interaction.core.custom_id.clone().unwrap_or_default();
+    let body = match views.signer.verify(&custom_id, &views.context()) {
+        Ok(verified) => verified.body,
+        Err(SignedIdError::Expired { .. }) => {
+            note(&interaction, messages::VIEW_EXPIRED, EXPIRED).await;
+            return Ok(());
+        }
+        Err(error) => {
+            tracing::warn!(view = T::NAME, %error, "refused a persistent View click");
+            note(&interaction, messages::COMPONENT_INVALID, INVALID).await;
+            return Ok(());
+        }
+    };
+    let Some((action, payload)) = parse_body(body, &type_tag::<T>()) else {
+        note(&interaction, messages::COMPONENT_INVALID, INVALID).await;
+        return Ok(());
+    };
+    let _guard = locks.lock(interaction.core.message_id).await;
+    let loaded = match payload {
+        Payload::Inline { owner, state } => decode(state)
+            .and_then(|mut json| rda_model::json::from_slice::<T>(&mut json).ok())
+            .map(|view| (view, owner, None)),
+        Payload::Record { id } => load_record::<T>(&views, id).await?,
+    };
+    let Some((mut view, owner, record)) = loaded else {
+        // A record past its time, or a state of an older form.
+        note(&interaction, messages::VIEW_EXPIRED, EXPIRED).await;
+        return Ok(());
+    };
+    if owner.is_some() && owner != interaction.core.user_id {
+        note(&interaction, messages::NOT_YOURS, NOT_YOURS).await;
+        return Ok(());
+    }
+    view.on_action(action, &interaction).await?;
+    let reply = views.render_with(&view, owner, record).await?;
+    // If the action answered already, the responder edits the View's
+    // message by its ID instead.
+    interaction.responder.update(reply).await?;
+    Ok(())
+}
+
+/// Reads the state record `id` of a `T` View: the View, its owner and the
+/// record's ID and version, or `None` when it is gone or unreadable.
+async fn load_record<T: PersistentView>(
+    views: &PersistentViews,
+    id: &str,
+) -> Result<Option<(T, Option<UserId>, Option<(String, u64)>)>> {
+    let Some(store) = &views.store else {
+        return Err(Error::internal(
+            "a persistent View keeps its state in the store, but the client has none; give \
+             it the same store it had when the View was opened",
+        ));
+    };
+    let Some(mut entry) = store.kv().get(&record_key::<T>(id)).await? else {
+        return Ok(None);
+    };
+    if entry.value.len() < 8 {
+        return Ok(None);
+    }
+    let (owner, json) = entry.value.split_at_mut(8);
+    let owner = UserId::new(u64::from_be_bytes(owner.try_into().unwrap_or_default()));
+    let Ok(view) = rda_model::json::from_slice::<T>(json) else {
+        return Ok(None);
+    };
+    Ok(Some((view, owner, Some((id.to_owned(), entry.version)))))
+}
+
+/// One lock per message, so that clicks on one View run one at a time.
+#[derive(Default)]
+struct MessageLocks(Mutex<HashMap<u64, Arc<tokio::sync::Mutex<()>>>>);
+
+/// Holds a message's lock; removes it from the map when nobody else
+/// waits for it.
+struct MessageGuard<'a> {
+    locks: &'a MessageLocks,
+    message: u64,
+    guard: Option<tokio::sync::OwnedMutexGuard<()>>,
+}
+
+impl MessageLocks {
+    async fn lock(&self, message: Option<MessageId>) -> MessageGuard<'_> {
+        let message = message.map_or(0, MessageId::get);
+        let lock = Arc::clone(
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(message)
+                .or_default(),
+        );
+        MessageGuard {
+            locks: self,
+            message,
+            guard: Some(lock.lock_owned().await),
+        }
+    }
+}
+
+impl Drop for MessageGuard<'_> {
+    fn drop(&mut self) {
+        drop(self.guard.take());
+        let mut locks = self.locks.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if locks
+            .get(&self.message)
+            .is_some_and(|lock| Arc::strong_count(lock) == 1)
+        {
+            locks.remove(&self.message);
+        }
+    }
+}
+
+impl Ctx {
+    /// The persistent View renderer for this interaction's guild, with the
+    /// client's signer and store.
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when the client has no custom ID signer.
+    pub fn persistent_views(&self) -> Result<PersistentViews> {
+        PersistentViews::from_interaction(&self.interaction().states, self.interaction())
+    }
+
+    /// Renders `view` as a persistent View owned by the invoking user, to
+    /// send: change it before sending if needed, then pass it to
+    /// [`reply`](Self::reply). For a View anyone may click, use
+    /// `ctx.persistent_views()?.render(&view, None)`.
+    ///
+    /// # Errors
+    ///
+    /// As for [`persistent_views`](Self::persistent_views) and
+    /// [`PersistentViews::render`].
+    pub async fn open_persistent_view<T: PersistentView>(&self, view: &T) -> Result<Reply> {
+        self.persistent_views()?
+            .render(view, Some(self.user_id()))
+            .await
+    }
+
+    /// Answers with a persistent View owned by the invoking user. Its
+    /// components keep working after a restart, until they expire.
+    ///
+    /// # Errors
+    ///
+    /// As for [`open_persistent_view`](Self::open_persistent_view) and
+    /// [`reply`](Self::reply).
+    pub async fn reply_persistent_view<T: PersistentView>(
+        &self,
+        view: T,
+    ) -> Result<Option<Message>> {
+        let reply = self.open_persistent_view(&view).await?;
+        self.reply(reply).await
+    }
+}
+
+const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+/// `bytes` in unpadded base64url.
+fn encode(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let mut group = [0; 3];
+        group[..chunk.len()].copy_from_slice(chunk);
+        let value = u32::from_be_bytes([0, group[0], group[1], group[2]]);
+        for index in 0..=chunk.len() {
+            let sextet = (value >> (18 - 6 * index)) & 63;
+            out.push(char::from(ALPHABET[sextet as usize]));
+        }
+    }
+    out
+}
+
+/// The bytes of unpadded base64url `text`, or `None` when it is not.
+fn decode(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    for chunk in text.as_bytes().chunks(4) {
+        if chunk.len() == 1 {
+            return None;
+        }
+        let mut value = 0_u32;
+        for (index, &byte) in chunk.iter().enumerate() {
+            let sextet = ALPHABET.iter().position(|&letter| letter == byte)?;
+            value |= (sextet as u32) << (18 - 6 * index);
+        }
+        let bytes = value.to_be_bytes();
+        out.extend_from_slice(&bytes[1..chunk.len()]);
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64url_round_trips() {
+        for bytes in [
+            &b""[..],
+            b"a",
+            b"ab",
+            b"abc",
+            b"abcd",
+            &[0xff, 0xfe, 0x00, 0x7f],
+        ] {
+            assert_eq!(decode(&encode(bytes)).as_deref(), Some(bytes));
+        }
+        assert_eq!(encode(b"\xfb\xff"), "-_8");
+        assert_eq!(decode("a"), None);
+        assert_eq!(decode("a*"), None);
+    }
+
+    #[test]
+    fn bodies_parse_into_action_and_payload() {
+        let owner = encode(&42_u64.to_be_bytes());
+        assert_eq!(
+            parse_body("P:abcd:inc:neyJ9", "abcd"),
+            Some((
+                "inc",
+                Payload::Inline {
+                    owner: None,
+                    state: "eyJ9"
+                }
+            ))
+        );
+        assert_eq!(
+            parse_body(&format!("P:abcd:inc:o{owner}eyJ9"), "abcd"),
+            Some((
+                "inc",
+                Payload::Inline {
+                    owner: UserId::new(42),
+                    state: "eyJ9"
+                }
+            ))
+        );
+        assert_eq!(
+            parse_body("P:abcd:x:kAAAAAAAAAAA", "abcd"),
+            Some(("x", Payload::Record { id: "AAAAAAAAAAA" }))
+        );
+        assert_eq!(parse_body("P:abcd:x:kshort", "abcd"), None);
+        assert_eq!(parse_body("P:wxyz:inc:neyJ9", "abcd"), None);
+        assert_eq!(parse_body("P:abcd:inc", "abcd"), None);
+        assert_eq!(parse_body("P:abcd:inc:zeyJ9", "abcd"), None);
+    }
+
+    #[test]
+    fn record_ids_are_fresh() {
+        let first = new_record_id();
+        assert_eq!(first.len(), ID_LEN);
+        assert_ne!(first, new_record_id());
+    }
+}

@@ -267,6 +267,27 @@ impl ClientBuilder {
         self
     }
 
+    /// Registers the persistent View type `T`, so clicks on its components
+    /// reach it, also after a restart; see [`Router::view`] and
+    /// [`persistent`](crate::interaction::persistent). Needs a
+    /// [`custom_id_signer`](Self::custom_id_signer).
+    #[cfg(feature = "persistent-views")]
+    pub fn view<T: crate::interaction::persistent::PersistentView>(mut self) -> Self {
+        self.change_router(Router::view::<T>);
+        self
+    }
+
+    /// Signs the custom IDs of persistent Views with `signer` and checks
+    /// their clicks against it. Keep its key the same across restarts
+    /// (rotate with [`CustomIdSigner::with_previous`]), or open Views stop
+    /// working. Handlers can also take it as `State<CustomIdSigner>`.
+    ///
+    /// [`CustomIdSigner::with_previous`]: rda_rt::crypto::CustomIdSigner::with_previous
+    #[cfg(feature = "persistent-views")]
+    pub fn custom_id_signer(self, signer: rda_rt::crypto::CustomIdSigner) -> Self {
+        self.state(signer)
+    }
+
     /// Adds `plugin`: runs its [`build`](crate::plugin::Plugin::build) at
     /// once, which registers the plugin's commands, handlers, middleware,
     /// state and intents on this builder. Plugins set up in the order they
@@ -680,6 +701,8 @@ impl ClientBuilder {
         check_commands(self.router.specs(), &mut problems);
         check_prefixes("component", &self.components, &mut problems);
         check_prefixes("modal", &self.modals, &mut problems);
+        #[cfg(feature = "persistent-views")]
+        crate::interaction::persistent::check(&self.router, &self.components, &mut problems);
         crate::plugin::check(&self.plugins, &mut problems);
         if !problems.is_empty() {
             return Err(BuildError { problems });

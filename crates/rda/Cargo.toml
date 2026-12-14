@@ -28,6 +28,9 @@ telemetry = ["dep:tracing-subscriber"]
 http-mode = ["gateway", "rda-rt/crypto"]
 # Discord's webhook events (`rda::webhook_events`), received over HTTP.
 webhook-events = ["dep:tokio", "rda-rt/crypto"]
+# Persistent Views (`rda::interaction::persistent`): Views whose state
+# lives in signed custom IDs (or the store), so they survive restarts.
+persistent-views = ["gateway", "rda-rt/crypto"]
 test-util = ["rda-rt/test-util", "tokio/rt", "tokio/time", "tokio/test-util"]
 
 [dependencies]

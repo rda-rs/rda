@@ -17,6 +17,8 @@
 //! | `rda-something-went-wrong` | `$reference` | Something went wrong (ref `1a2b3c`). |
 //! | `rda-not-available` | | This isn't available right now. |
 //! | `rda-temporarily-unavailable` | | This is temporarily unavailable. Please try again later. |
+//! | `rda-view-expired` | | This menu expired. |
+//! | `rda-component-invalid` | | This button is no longer valid. |
 //!
 //! A user error's text is shown after `❌ `, which is not part of the
 //! translation. Permission names stay in English in every language.
@@ -70,6 +72,9 @@ pub const NOTHING_TO_SHOW: &str = "rda-nothing-to-show";
 pub const NOT_YOURS: &str = "rda-not-yours";
 /// The key of the text for a click on a View that no longer exists.
 pub const VIEW_EXPIRED: &str = "rda-view-expired";
+/// The key of the text for a click on a component whose signed custom ID
+/// does not verify (altered, made up, or signed with a retired key).
+pub const COMPONENT_INVALID: &str = "rda-component-invalid";
 
 /// A value for a variable of a framework text.
 #[derive(Clone, Debug, PartialEq)]
@@ -305,6 +310,7 @@ fn german(text: &Text) -> Option<String> {
         NOTHING_TO_SHOW => "Erledigt, aber es gab nichts anzuzeigen.".to_owned(),
         NOT_YOURS => "Dieses Menü gehört nicht dir.".to_owned(),
         VIEW_EXPIRED => "Dieses Menü ist abgelaufen.".to_owned(),
+        COMPONENT_INVALID => "Diese Schaltfläche ist nicht mehr gültig.".to_owned(),
         ALREADY_RUNNING => {
             "Das läuft hier schon. Versuche es noch einmal, wenn es fertig ist.".to_owned()
         }
