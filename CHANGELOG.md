@@ -26,6 +26,30 @@ All crates in the workspace share one version and one changelog.
 - `#[component(defer = update | reply | off)]` (and on `#[modal]`):
   choose how a slow click is deferred; `Defer::Reply` defers with a new
   message even for components. `Component::settings` carries it.
+- `Http::bulk_update_guild_roles` and `Http::bulk_update_guild_channels`
+  reorder roles and channels in one request, with the entry types
+  `RolePosition` and `ChannelPosition` in `rda_http::positions`.
+
+- `GuildIdExt::set_role_position` and `ChannelIdExt::set_position` move
+  a role or channel above or below another, to an index or by an
+  offset. They send only the entries whose position changes, keep
+  channels within their category and group (obfuscated channels
+  included when read from the cache), and refuse locally a role move
+  that would touch a role at or above the bot's highest role. The pure
+  planners are `rda::helpers::positions::{plan_role_move,
+  plan_channel_move}`.
+
+- `ChannelIdExt::edit_overwrite(&via, target, |p| p.allow(..).deny(..)
+  .inherit(..))` merges an edit into a role's or member's permission
+  overwrite instead of replacing it, removes the overwrite when it ends
+  up empty and sends nothing when it does not change. The merge itself
+  is `rda::helpers::overwrites::OverwriteEdit`.
+
+- `RoleColors` (in `rda_model::guild`) builds validated role colors:
+  `solid`, `gradient` and the `HOLOGRAPHIC` preset, with
+  `allowed_in(&features)` to check the guild's `ENHANCED_ROLE_COLORS`
+  feature. It converts into the `colors` of role create and edit
+  requests; `GuildRole::role_colors` reads a role's colors back.
 
 - Duration helpers `days(n)` and `ms(n)` (next to `millis`, `secs`,
   `mins`, `hours`), also in the prelude.

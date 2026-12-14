@@ -12,6 +12,9 @@
 //!   roles.
 //! - [`paginate`]: lazy pagers over lists Discord returns a page at a time,
 //!   such as [`AnswerVoters`](paginate::AnswerVoters) for poll voters.
+//! - [`positions`]: reordering a guild's roles and channels in bulk
+//!   ([`Http::bulk_update_guild_roles`](client::Http::bulk_update_guild_roles),
+//!   [`Http::bulk_update_guild_channels`](client::Http::bulk_update_guild_channels)).
 //! - [`route`]: [`Route`](route::Route), the method, template, major parameter
 //!   and secret path of one request.
 //! - [`ratelimit`]: the [`RateLimiter`](ratelimit::RateLimiter), rate limit
@@ -42,6 +45,7 @@ pub mod error;
 pub mod interaction;
 pub mod oauth;
 pub mod paginate;
+pub mod positions;
 pub mod ratelimit;
 pub mod request;
 pub mod route;

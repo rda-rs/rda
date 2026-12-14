@@ -3,12 +3,14 @@
 //! [`Reply`] is one message that converts into each body an interaction
 //! response can take (initial response, followup, edit, and component
 //! update); [`component`] has the components it can carry, [`poll`] the
-//! poll it can carry, and [`modal`] the popup forms.
+//! poll it can carry, [`modal`] the popup forms, and [`role`] the role
+//! colors of role create and edit requests.
 
 pub mod accessibility;
 pub mod component;
 pub mod modal;
 pub mod poll;
+pub mod role;
 pub mod upload;
 
 use std::fmt;
