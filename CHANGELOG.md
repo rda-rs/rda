@@ -10,6 +10,17 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-voice`: voice connections without Lavalink. `Voice` implements
+  `VoiceConnector` (add it with `ClientBuilder::voice_connector`), joins,
+  moves and leaves voice channels and keeps one `Call` per guild.
+  Calls play already-encoded Opus audio (`OpusSource`, `input::frames`,
+  `OggOpus` for Ogg Opus files) on 20 ms deadlines over voice gateway
+  version 8 with heartbeats, resume and reconnects, UDP IP discovery and
+  `aead_aes256_gcm_rtpsize` / `aead_xchacha20_poly1305_rtpsize`
+  encryption. End-to-end encryption (DAVE), encoding, receiving and
+  mixing are not supported yet; channels that require DAVE end the
+  join with `DisconnectReason::DaveRequired`. The guide has a new
+  chapter, "Voice without Lavalink".
 - The `rda` command-line tool (crate `rda-cli`) gains `rda new` (a bot
   project from the `standard` or `minimal` template, never overwriting
   files), `rda dev` (rebuilds on every change, keeps the running bot when
