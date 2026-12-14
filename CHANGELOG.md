@@ -1668,6 +1668,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The `Debug` output of `TokenGrant` and `TokenResponse` printed the
+  token and URL of the incoming webhook created by the
+  `webhook.incoming` scope. They now show only its ID and channel.
+
 - `HttpBot` with a `timestamp_window` wider than 15 seconds ran a
   replayed interaction request again once 30 seconds had passed, though
   its signature still verified. Interaction IDs are now remembered for

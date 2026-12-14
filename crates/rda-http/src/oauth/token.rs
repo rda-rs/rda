@@ -164,8 +164,9 @@ impl fmt::Display for ScopeSet {
 /// [`OAuth::client_credentials`](super::OAuth::client_credentials). Store
 /// the tokens, the scopes and [`expires_at`](Self::expires_at) to use them
 /// later, and restore them with [`new`](Self::new). `Debug` hides the
-/// tokens.
-#[derive(Clone, Debug, PartialEq)]
+/// tokens, and shows only the ID and channel of the incoming webhook: its
+/// token and URL are credentials that let anyone post with it.
+#[derive(Clone, PartialEq)]
 pub struct TokenGrant {
     access_token: AccessToken,
     refresh_token: Option<RefreshToken>,
@@ -268,6 +269,37 @@ impl TokenGrant {
     }
 }
 
+impl fmt::Debug for TokenGrant {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TokenGrant")
+            .field("access_token", &self.access_token)
+            .field("refresh_token", &self.refresh_token)
+            .field("scopes", &self.scopes)
+            .field("expires_at", &self.expires_at)
+            .field("webhook", &self.webhook.as_ref().map(RedactedWebhook))
+            .field("guild_id", &self.guild_id)
+            .finish()
+    }
+}
+
+/// Prints a webhook's ID and channel, never its token or URL.
+struct RedactedWebhook<'a>(&'a Webhook);
+
+impl fmt::Debug for RedactedWebhook<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (id, channel_id) = match self.0 {
+            Webhook::GuildIncoming(webhook) => (Some(webhook.id), webhook.channel_id),
+            Webhook::ApplicationIncoming(webhook) => (Some(webhook.id), webhook.channel_id),
+            Webhook::ChannelFollower(webhook) => (Some(webhook.id), webhook.channel_id),
+            _ => (None, None),
+        };
+        f.debug_struct("Webhook")
+            .field("id", &id)
+            .field("channel_id", &channel_id)
+            .finish_non_exhaustive()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,6 +337,16 @@ mod tests {
         let response = TokenResponse::from_json(&mut body).unwrap();
         let grant = TokenGrant::from_response(response, Wall::UNIX_EPOCH);
         assert!(grant.webhook().is_some());
+        // The webhook's token and URL let anyone post with it.
+        let debug = format!("{grant:?}");
+        assert!(!debug.contains("kKDdjXa1g9tKNs0"), "{debug}");
+        assert!(!debug.contains("discord.com/api/webhooks"), "{debug}");
+        assert!(
+            !debug.contains("GNaVzEtATqdh173tNHEXY9ZYAuhiYxvy"),
+            "{debug}"
+        );
+        assert!(debug.contains("347114750880120863"), "{debug}");
+        assert!(debug.contains("345626669224982402"), "{debug}");
     }
 
     #[test]
