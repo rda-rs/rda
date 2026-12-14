@@ -1,0 +1,252 @@
+//! The top-level fields of an incoming interaction besides its `data`:
+//! languages, the app's permissions, the context and the installations
+//! that authorized it.
+
+use super::read::Reader;
+use crate::application::ApplicationIntegrationType;
+use crate::generated::interaction::InteractionContextType;
+use crate::id::{GuildId, UserId};
+use crate::permissions::Permissions;
+use crate::raw::RawValue;
+use crate::user::Locale;
+
+/// The top-level fields of an incoming interaction that describe where it
+/// came from and what the app may do there, read in the second stage like
+/// [`InteractionData`](super::InteractionData).
+///
+/// Read with [`parse`](Self::parse), which never fails: a field that is
+/// absent or `null` is `None`, and a field that does not have the shape
+/// RDA expects is `None` as well and counted in
+/// [`unparsed_fields`](Self::unparsed_fields), so one odd field never
+/// stops a command. The interaction's `entitlements` are read by the
+/// `rda` crate, which knows the monetization types.
+///
+/// # Examples
+///
+/// ```
+/// use rda_model::interaction::{InteractionContextType, InteractionDetails};
+/// use rda_model::permissions::Permissions;
+/// use rda_model::user::Locale;
+///
+/// let payload = serde_json::from_str(
+///     r#"{"locale": "de", "guild_locale": "en-US", "app_permissions": "2048",
+///         "context": 0, "authorizing_integration_owners": {"0": "81"},
+///         "attachment_size_limit": 10485760}"#,
+/// )
+/// .unwrap();
+/// let details = InteractionDetails::parse(&payload);
+/// assert_eq!(details.locale, Some(Locale::De));
+/// assert_eq!(details.app_permissions, Some(Permissions::SEND_MESSAGES));
+/// assert_eq!(details.context, Some(InteractionContextType::Guild));
+/// assert_eq!(details.authorizing_integration_owners.guild_id.unwrap().get(), 81);
+/// assert_eq!(details.unparsed_fields(), 0);
+/// ```
+// discord: developers/interactions/receiving-and-responding.mdx,
+// "Interaction Structure"
+#[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct InteractionDetails {
+    /// The language the user has Discord set to. Discord sends it with
+    /// every interaction but a PING; a tag RDA does not know is kept in
+    /// [`Locale::Unknown`].
+    pub locale: Option<Locale>,
+    /// The server's preferred language, when the interaction came from a
+    /// server.
+    pub guild_locale: Option<Locale>,
+    /// The permissions the app has where the interaction came from: in the
+    /// channel of a server, or the fixed set Discord grants in DMs and
+    /// group DMs (`ATTACH_FILES`, `EMBED_LINKS` and `MENTION_EVERYONE`,
+    /// plus `USE_EXTERNAL_EMOJIS` in a DM with the bot).
+    pub app_permissions: Option<Permissions>,
+    /// Where the interaction was triggered: a server, a DM with the bot,
+    /// or another DM or group DM.
+    pub context: Option<InteractionContextType>,
+    /// The installations of the app that authorized the interaction.
+    pub authorizing_integration_owners: AuthorizingIntegrationOwners,
+    /// The largest attachment, in bytes, a response may carry.
+    pub attachment_size_limit: Option<u64>,
+    unparsed: usize,
+}
+
+impl InteractionDetails {
+    /// Reads the fields from `payload`, a whole interaction.
+    ///
+    /// Never fails: see the [type docs](Self).
+    pub fn parse(payload: &RawValue) -> Self {
+        let field = |key: &str| payload.get(key).filter(|value| !value.is_null()).cloned();
+        let mut reader = Reader::default();
+        let r = &mut reader;
+        let attachment_size_limit = r.int(field("attachment_size_limit"));
+        let mut details = Self {
+            locale: r.typed(field("locale")),
+            guild_locale: r.typed(field("guild_locale")),
+            app_permissions: r.permissions(field("app_permissions")),
+            context: r.typed(field("context")),
+            authorizing_integration_owners: AuthorizingIntegrationOwners::read(
+                r,
+                field("authorizing_integration_owners"),
+            ),
+            attachment_size_limit: attachment_size_limit.and_then(|limit| {
+                let limit = u64::try_from(limit).ok();
+                if limit.is_none() {
+                    r.skip();
+                }
+                limit
+            }),
+            unparsed: 0,
+        };
+        details.unparsed = reader.unparsed;
+        details
+    }
+
+    /// The number of fields (and owner entries) that could not be read:
+    /// `0` when everything Discord sent was read.
+    pub fn unparsed_fields(&self) -> usize {
+        self.unparsed
+    }
+}
+
+/// The installations of the app that authorized an interaction, from its
+/// `authorizing_integration_owners`.
+///
+/// An installation is listed only when the app is installed that way, the
+/// interaction's context supports it and, for a command, the command is
+/// available for that installation type. With a user installation, the
+/// [`user_install`](Self::user_install) is the user who installed the app,
+/// who may differ from the user who clicked a button.
+// discord: developers/interactions/receiving-and-responding.mdx,
+// "Authorizing Integration Owners Object"
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct AuthorizingIntegrationOwners {
+    /// Whether the app's server installation authorized the interaction.
+    pub guild_install: bool,
+    /// The server of that installation. `None` when the interaction came
+    /// from a DM with the bot (Discord sends `"0"` then) or the server
+    /// installation did not authorize it.
+    pub guild_id: Option<GuildId>,
+    /// The user whose installation of the app authorized the interaction.
+    pub user_install: Option<UserId>,
+}
+
+impl AuthorizingIntegrationOwners {
+    /// Whether the installation of type `kind` authorized the interaction.
+    pub fn includes(&self, kind: ApplicationIntegrationType) -> bool {
+        match kind {
+            ApplicationIntegrationType::GuildInstall => self.guild_install,
+            ApplicationIntegrationType::UserInstall => self.user_install.is_some(),
+            _ => false,
+        }
+    }
+
+    /// Reads the map of installation types (`"0"`, `"1"`) to IDs. Keys of
+    /// installation types RDA does not know are left out; entries that
+    /// cannot be read are counted.
+    fn read(r: &mut Reader, value: Option<RawValue>) -> Self {
+        let mut owners = Self::default();
+        let entries = match value {
+            None => return owners,
+            Some(RawValue::Object(entries)) => entries,
+            Some(_) => {
+                r.skip();
+                return owners;
+            }
+        };
+        for (key, value) in entries {
+            let kind = key
+                .parse::<i64>()
+                .map(ApplicationIntegrationType::from_value);
+            match kind {
+                Ok(ApplicationIntegrationType::GuildInstall) => {
+                    owners.guild_install = true;
+                    // `"0"` means a DM with the bot, not a malformed ID.
+                    if value.as_str() != Some("0") {
+                        owners.guild_id = r.id(Some(value));
+                    }
+                }
+                Ok(ApplicationIntegrationType::UserInstall) => {
+                    owners.user_install = r.id(Some(value));
+                }
+                Ok(_) => {}
+                Err(_) => r.skip(),
+            }
+        }
+        owners
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(json: &str) -> InteractionDetails {
+        InteractionDetails::parse(&serde_json::from_str(json).unwrap())
+    }
+
+    #[test]
+    fn a_user_installed_command_in_a_dm() {
+        // A user-installed app used in a group DM: no guild, the fixed
+        // DM permissions, and the user who installed it.
+        let details = parse(
+            r#"{"id": "1", "application_id": "2", "type": 2, "token": "t", "version": 1,
+                "locale": "en-GB", "app_permissions": "180224", "context": 2,
+                "authorizing_integration_owners": {"1": "42"},
+                "attachment_size_limit": 10485760, "entitlements": []}"#,
+        );
+        assert_eq!(details.locale, Some(Locale::EnGb));
+        assert_eq!(details.guild_locale, None);
+        assert_eq!(
+            details.app_permissions,
+            Some(
+                Permissions::ATTACH_FILES
+                    | Permissions::EMBED_LINKS
+                    | Permissions::MENTION_EVERYONE
+            )
+        );
+        assert_eq!(
+            details.context,
+            Some(InteractionContextType::PrivateChannel)
+        );
+        let owners = details.authorizing_integration_owners;
+        assert_eq!(owners.user_install.map(UserId::get), Some(42));
+        assert!(owners.includes(ApplicationIntegrationType::UserInstall));
+        assert!(!owners.includes(ApplicationIntegrationType::GuildInstall));
+        assert_eq!(details.attachment_size_limit, Some(10_485_760));
+        assert_eq!(details.unparsed_fields(), 0);
+    }
+
+    #[test]
+    fn a_guild_install_used_in_a_dm_with_the_bot_has_no_guild() {
+        let details =
+            parse(r#"{"context": 1, "authorizing_integration_owners": {"0": "0", "7": "5"}}"#);
+        let owners = details.authorizing_integration_owners;
+        assert!(owners.guild_install && owners.guild_id.is_none());
+        // An installation type RDA does not know is not an error.
+        assert_eq!(details.unparsed_fields(), 0);
+        assert_eq!(details.context, Some(InteractionContextType::BotDm));
+    }
+
+    #[test]
+    fn malformed_fields_are_none_and_counted() {
+        let details = parse(
+            r#"{"locale": 5, "guild_locale": "xx-NEW", "app_permissions": "lots",
+                "context": "guild", "authorizing_integration_owners": {"0": 81, "x": "1"},
+                "attachment_size_limit": -1}"#,
+        );
+        assert_eq!(details.locale, None);
+        // A tag RDA does not know is kept, not counted.
+        assert_eq!(
+            details.guild_locale.as_ref().map(Locale::value),
+            Some("xx-NEW")
+        );
+        assert_eq!(details.app_permissions, None);
+        assert_eq!(details.context, None);
+        assert!(details.authorizing_integration_owners.guild_install);
+        assert_eq!(details.authorizing_integration_owners.guild_id, None);
+        assert_eq!(details.attachment_size_limit, None);
+        assert_eq!(details.unparsed_fields(), 6);
+        // Absent and null fields are simply `None`.
+        let empty = parse(r#"{"locale": null}"#);
+        assert_eq!(empty, InteractionDetails::default());
+    }
+}

@@ -88,6 +88,73 @@ async fn a_command_reaches_the_handler_with_its_core_and_a_slow_one_is_deferred(
     run.await.unwrap();
 }
 
+// discord: developers/interactions/receiving-and-responding.mdx,
+// "Interaction Structure" (a command used in a server by a guild install).
+const DETAILED: &str = r#"{"id":"7","application_id":"3","type":2,"token":"tok","guild_id":"5",
+    "channel_id":"6","data":{"id":"1","name":"ping","type":1},"version":1,
+    "locale":"de","guild_locale":"en-US","app_permissions":"2048","context":0,
+    "authorizing_integration_owners":{"0":"5"},"attachment_size_limit":10485760,
+    "entitlements":[{"id":"20","sku_id":"21","application_id":"3","user_id":"42","type":8,
+    "deleted":false,"starts_at":null,"ends_at":null,"consumed":false}]}"#;
+
+/// Runs one interaction through a worker and returns it as the handler
+/// saw it, with the worker's counters.
+async fn received(payload: &str) -> (Interaction, rda::interaction::WorkerStats) {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+    let seen = Arc::new(Mutex::new(None));
+    let (worker, clock) = worker(&discord, {
+        let seen = Arc::clone(&seen);
+        move |interaction: Interaction| {
+            *seen.lock().unwrap() = Some(interaction);
+            Box::pin(async {})
+        }
+    });
+    worker.accept(frame(&*clock, payload));
+    RealClock::new().sleep(Duration::from_millis(10)).await;
+    let interaction = seen.lock().unwrap().take().expect("the handler ran");
+    (interaction, worker.stats())
+}
+
+#[tokio::test(start_paused = true)]
+async fn top_level_fields_are_typed_in_the_second_stage() {
+    use rda_model::interaction::{InteractionContextType, Parsed};
+    use rda_model::permissions::Permissions;
+    use rda_model::user::Locale;
+
+    let (interaction, stats) = received(DETAILED).await;
+    let details = interaction.details();
+    assert_eq!(details.locale, Some(Locale::De));
+    assert_eq!(details.guild_locale, Some(Locale::EnUs));
+    assert_eq!(details.app_permissions, Some(Permissions::SEND_MESSAGES));
+    assert_eq!(details.context, Some(InteractionContextType::Guild));
+    let owners = details.authorizing_integration_owners;
+    assert_eq!(owners.guild_id.map(|id| id.get()), Some(5));
+    assert_eq!(details.attachment_size_limit, Some(10_485_760));
+    let [Parsed::Value(entitlement)] = interaction.entitlements() else {
+        panic!("one readable entitlement: {:?}", interaction.entitlements());
+    };
+    assert_eq!(entitlement.sku_id.get(), 21);
+    assert_eq!(stats.parse_partial, 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_malformed_top_level_field_never_stops_the_command() {
+    use rda_model::interaction::Parsed;
+
+    let odd = DETAILED
+        .replace(r#""app_permissions":"2048""#, r#""app_permissions":2048"#)
+        .replace(r#""sku_id":"21""#, r#""sku_id":true"#);
+    let (interaction, stats) = received(&odd).await;
+    // The handler ran; the odd parts are `None` or unparsed, the rest is read.
+    assert_eq!(interaction.details().app_permissions, None);
+    assert_eq!(interaction.details().unparsed_fields(), 1);
+    assert!(interaction.details().locale.is_some());
+    assert!(matches!(interaction.entitlements(), [Parsed::Unparsed(_)]));
+    assert_eq!(interaction.data().as_command().unwrap().name, "ping");
+    assert_eq!((stats.handled, stats.parse_partial), (1, 1));
+}
+
 #[tokio::test(start_paused = true)]
 async fn malformed_and_unknown_interactions_are_counted_not_handled() {
     let discord = MockDiscord::new();

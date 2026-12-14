@@ -32,8 +32,10 @@ use std::sync::Arc;
 
 use rda_http::builders::Reply;
 use rda_model::id::{ChannelId, GenericId, GuildId, UserId};
-use rda_model::interaction::Parsed;
+use rda_model::interaction::{InteractionDetails, Parsed};
 use rda_model::message::Message;
+use rda_model::permissions::Permissions;
+use rda_model::user::Locale;
 
 use super::Interaction;
 use super::command::Options;
@@ -388,30 +390,43 @@ impl Ctx {
         }
     }
 
-    /// The interaction's payload, if the context answers one.
-    fn payload(&self) -> Option<&rda_model::raw::RawValue> {
+    /// The interaction's typed top-level fields (see
+    /// [`Interaction::details`]): languages, the app's permissions, the
+    /// context and the authorizing installations. `None` for a prefix
+    /// command, which has no interaction.
+    pub fn details(&self) -> Option<&InteractionDetails> {
         match &self.source {
-            Source::Interaction(interaction) => Some(&interaction.payload),
+            Source::Interaction(interaction) => Some(interaction.details()),
             Source::Message(_) => None,
         }
     }
 
     // discord: developers/interactions/receiving-and-responding.mdx,
-    // "Interaction Object": `locale` (the user's selected language, on
+    // "Interaction Structure": `locale` (the user's selected language, on
     // every interaction but PING) and `guild_locale` (in a guild).
-    /// The language the user has Discord set to, as a Discord locale tag
-    /// (`en-US`, `de`, `pt-BR`, ...); `None` if Discord sent none, which is
-    /// always the case for a prefix command (messages carry no locale).
-    pub fn locale(&self) -> Option<&str> {
-        self.payload()?.get("locale")?.as_str()
+    /// The language the user has Discord set to (`Locale::EnUs`,
+    /// `Locale::De`, ...; [`Locale::value`] gives the tag such as `"de"`).
+    /// `None` if Discord sent none or sent something that is not a
+    /// locale, which never stops the command, and always for a prefix
+    /// command (messages carry no locale).
+    pub fn locale(&self) -> Option<&Locale> {
+        self.details()?.locale.as_ref()
     }
 
-    /// The guild's preferred language, as a Discord locale tag; `None`
-    /// outside a guild and for prefix commands. Use it for messages the
-    /// whole server sees, and [`locale`](Self::locale) for messages only
-    /// the user sees.
-    pub fn guild_locale(&self) -> Option<&str> {
-        self.payload()?.get("guild_locale")?.as_str()
+    /// The guild's preferred language; `None` outside a guild and for
+    /// prefix commands. Use it for messages the whole server sees, and
+    /// [`locale`](Self::locale) for messages only the user sees.
+    pub fn guild_locale(&self) -> Option<&Locale> {
+        self.details()?.guild_locale.as_ref()
+    }
+
+    /// The permissions the app has where the command was used: in the
+    /// channel of a server, or the fixed set Discord grants in DMs. Check
+    /// it before an action the bot may not be allowed to take there.
+    /// `None` when Discord sent none or an unreadable value, and for
+    /// prefix commands.
+    pub fn app_permissions(&self) -> Option<Permissions> {
+        self.details()?.app_permissions
     }
 
     /// The typed `message` from the client's translations
@@ -450,7 +465,7 @@ impl Ctx {
     #[cfg(feature = "i18n")]
     pub fn t_key(&self, key: &str, args: &[(&str, crate::i18n::Arg<'_>)]) -> String {
         match self.state::<crate::i18n::Locales>() {
-            Ok(locales) => locales.message(self.locale(), key, args),
+            Ok(locales) => locales.message(self.locale().map(Locale::value), key, args),
             Err(_) => key.to_owned(),
         }
     }

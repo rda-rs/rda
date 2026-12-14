@@ -1,6 +1,6 @@
 //! Gateway dispatch events: parsing, kinds, ordering keys and intents.
 
-use rda_model::gateway::{DispatchEvent, EventKind, Intents, Key};
+use rda_model::gateway::{DispatchEvent, EventKind, Intents, Key, ReadyApplication};
 use rda_model::id::{ChannelId, GuildId, UserId};
 
 fn parse(name: &str, json: &str) -> DispatchEvent {
@@ -110,6 +110,54 @@ fn constant_keys_and_empty_payloads() {
     assert_eq!(interaction.key(), Key::Interaction);
     let deleted = parse("GUILD_DELETE", r#"{"id": "3", "unavailable": true}"#);
     assert_eq!(deleted.key(), Key::Barrier(GuildId::new(3).unwrap()));
+}
+
+// discord: developers/events/gateway-events.mdx, "Ready" (the application
+// has `id`, `flags` and `flags_new`; the user includes `email` and
+// `verified`)
+#[test]
+fn ready_reads_the_documented_application_and_user_fields() {
+    let ready = parse(
+        "READY",
+        r#"{
+            "v": 10,
+            "user": {"id": "2", "username": "bot", "discriminator": "0", "global_name": null,
+                     "avatar": null, "bot": true, "flags": 0, "public_flags": 0,
+                     "email": null, "verified": true, "mfa_enabled": true},
+            "guilds": [{"id": "3", "unavailable": true}],
+            "session_id": "abc",
+            "resume_gateway_url": "wss://gateway.discord.gg",
+            "shard": [0, 1],
+            "application": {"id": "1", "flags": 8192, "flags_new": "4294975488"}
+        }"#,
+    );
+    let DispatchEvent::Ready(ready) = ready else {
+        panic!("a READY payload");
+    };
+    assert_eq!(ready.user.email, None);
+    assert_eq!(ready.user.verified, Some(true));
+    assert_eq!(ready.application.flags_new.as_deref(), Some("4294975488"));
+    // Bit 32 only arrives in `flags_new`.
+    assert_eq!(ready.application.all_flags(), (1 << 32) | 8192);
+}
+
+#[test]
+fn application_flags_tolerate_a_missing_or_malformed_flags_new() {
+    let read = |json: &str| -> ReadyApplication {
+        rda_model::json::from_slice(&mut json.as_bytes().to_vec()).unwrap()
+    };
+    assert_eq!(read(r#"{"id": "1", "flags": 8192}"#).all_flags(), 8192);
+    assert_eq!(
+        read(r#"{"id": "1", "flags": 8192, "flags_new": "many"}"#).all_flags(),
+        8192
+    );
+    let user: rda_model::user::User = rda_model::json::from_slice(
+        &mut br#"{"id": "2", "username": "u", "discriminator": "0", "email": "a@example.com"}"#
+            .to_vec(),
+    )
+    .unwrap();
+    assert_eq!(user.email.as_deref(), Some("a@example.com"));
+    assert_eq!(user.verified, None);
 }
 
 #[test]

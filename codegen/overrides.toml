@@ -121,6 +121,31 @@ value = "identify.premium"
 description = "Allows your app to read a user's Nitro subscription type as defined by premium_type on the User object; only available to approved partners"
 source = "discord-api-docs developers/topics/oauth2.mdx, OAuth2 Scopes"
 
+# Object fields Discord documents that the schema is missing. Each becomes an
+# optional field; `type` uses the short form of events.toml. Generation fails
+# if the schema is unknown or already has the field, so entries are removed
+# once Discord fixes the schema.
+[[extra_field]]
+schema = "ReadyApplication"
+field = "flags_new"
+type = "string"
+description = "The application's full flag set as a decimal string, including bits above bit 30 that `flags` never carries; read both with [`all_flags`](Self::all_flags)"
+source = "discord-api-docs developers/events/gateway-events.mdx, Ready; developers/resources/application.mdx, Application Object"
+
+[[extra_field]]
+schema = "UserResponse"
+field = "email"
+type = "string | null"
+description = "The email address of the account; sent only with the `email` OAuth2 scope (and in `READY`) and may be `null`"
+source = "discord-api-docs developers/resources/user.mdx, User Object"
+
+[[extra_field]]
+schema = "UserResponse"
+field = "verified"
+type = "boolean"
+description = "Whether the email address of the account is verified; sent only with the `email` OAuth2 scope"
+source = "discord-api-docs developers/resources/user.mdx, User Object"
+
 # Names of property unions (a `oneOf` of objects, told apart by a field such as
 # `type`), keyed by one `Schema.field` that uses them. Other fields with the
 # same variants share the type. Operation IDs name unions that are a whole

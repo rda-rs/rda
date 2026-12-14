@@ -159,6 +159,37 @@ fn fill_raw(entries: &mut [(crate::str::Str, RawValue)], id: &RawValue) {
     }
 }
 
+impl ReadyApplication {
+    /// Every flag of the application, from both `flags` and `flags_new`.
+    ///
+    /// Discord stops `flags` at 31 bits; flags above bit 30 arrive only in
+    /// the `flags_new` string, which carries the full set. This reads the
+    /// string and adds the bits of `flags`, so the result is right whether
+    /// or not Discord sent `flags_new`. A `flags_new` that is not a decimal
+    /// number is ignored, and so is a negative `flags`: neither stops a
+    /// session from starting.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::gateway::ReadyApplication;
+    ///
+    /// let mut json = br#"{"id": "1", "flags": 8192, "flags_new": "4294975488"}"#.to_vec();
+    /// let application: ReadyApplication = rda_model::json::from_slice(&mut json).unwrap();
+    /// assert_eq!(application.all_flags(), (1 << 32) | 8192);
+    /// ```
+    // discord: developers/resources/application.mdx, "Application Flags"
+    // (`flags` never grows beyond 31 bits; `flags_new` holds the full set)
+    pub fn all_flags(&self) -> u64 {
+        let full = self
+            .flags_new
+            .as_deref()
+            .and_then(|text| text.parse::<u64>().ok())
+            .unwrap_or(0);
+        full | u64::try_from(self.flags).unwrap_or(0)
+    }
+}
+
 impl From<&ThreadCreate> for crate::channel::Thread {
     /// The thread of a `THREAD_CREATE`, without the event-only
     /// `newly_created` flag: the shape `THREAD_UPDATE` and the thread lists
