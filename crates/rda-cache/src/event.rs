@@ -54,33 +54,57 @@ impl CacheEvent {
     }
 }
 
-/// The cached value an update event replaces, read by
-/// [`Cache::old_value`](crate::Cache::old_value) just before the event is
-/// applied. It is the cache's own `Arc`, not a copy.
+/// The cached value an update event replaces or a delete event removes,
+/// read by [`Cache::old_value`](crate::Cache::old_value) just before the
+/// event is applied. It is the cache's own `Arc`, not a copy.
+///
+/// Each variant names the events that produce it and the cache resource
+/// that must be kept for it to be found; with the resource off, or for a
+/// value the cache never had, there is no old value.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum OldValue {
-    /// The guild before a `GUILD_UPDATE`.
+    /// The guild before a `GUILD_UPDATE`, or the guild a `GUILD_DELETE`
+    /// is about (the bot left it, or it went unavailable in an outage).
     Guild(Arc<rda_model::guild::Guild>),
-    /// The channel before a `CHANNEL_UPDATE`, if the bot could see it.
+    /// The channel before a `CHANNEL_UPDATE`, or the channel a
+    /// `CHANNEL_DELETE` removes, if the bot could see it. DM channels have
+    /// none.
     Channel(Arc<GuildChannel>),
-    /// The thread before a `THREAD_UPDATE`.
+    /// The thread before a `THREAD_UPDATE`, or the thread a
+    /// `THREAD_DELETE` removes.
     Thread(Arc<rda_model::channel::Thread>),
-    /// The stage instance before a `STAGE_INSTANCE_UPDATE`.
+    /// The role a `GUILD_ROLE_DELETE` removes.
+    Role(Arc<rda_model::guild::GuildRole>),
+    /// The member a `GUILD_MEMBER_REMOVE` removes, if the member policy
+    /// kept them (see [`CachePolicy::members`](crate::CachePolicy::members);
+    /// by default only the bot's own membership is kept).
+    Member(Arc<crate::CachedMember>),
+    /// The stage instance before a `STAGE_INSTANCE_UPDATE`, or the one a
+    /// `STAGE_INSTANCE_DELETE` removes.
     StageInstance(Arc<rda_model::channel::StageInstance>),
-    /// The scheduled event before a `GUILD_SCHEDULED_EVENT_UPDATE`.
+    /// The scheduled event before a `GUILD_SCHEDULED_EVENT_UPDATE`, or the
+    /// one a `GUILD_SCHEDULED_EVENT_DELETE` removes.
     ScheduledEvent(Arc<rda_model::scheduled_event::AnyScheduledEvent>),
     /// The message before a `MESSAGE_UPDATE`, or the message a
     /// `MESSAGE_DELETE` removes, if the message cache had it (see
     /// [`CachePolicy::messages`](crate::CachePolicy::messages)).
     Message(Arc<crate::CachedMessage>),
-    /// The soundboard sound before a `GUILD_SOUNDBOARD_SOUND_UPDATE`, if
+    /// The messages a `MESSAGE_DELETE_BULK` removes that the message cache
+    /// had, in the order of the event's IDs. Never empty: with none of
+    /// them cached there is no old value. Shared behind one `Arc` so the
+    /// value stays as small as the others.
+    Messages(Arc<Vec<Arc<crate::CachedMessage>>>),
+    /// The soundboard sound before a `GUILD_SOUNDBOARD_SOUND_UPDATE`, or
+    /// the one a `GUILD_SOUNDBOARD_SOUND_DELETE` removes, if
     /// [kept](crate::CachePolicy::soundboard_sounds).
     SoundboardSound(Arc<rda_model::guild::SoundboardSound>),
     /// The auto moderation rule before an `AUTO_MODERATION_RULE_UPDATE`,
-    /// if [kept](crate::CachePolicy::automod_rules).
+    /// or the one an `AUTO_MODERATION_RULE_DELETE` removes, if
+    /// [kept](crate::CachePolicy::automod_rules).
     AutoModerationRule(Arc<rda_model::automod::AutoModerationRule>),
-    /// The integration before an `INTEGRATION_UPDATE`, if
+    /// The integration before an `INTEGRATION_UPDATE`, or the one an
+    /// `INTEGRATION_DELETE` removes, if
     /// [kept](crate::CachePolicy::integrations).
     Integration(Arc<rda_model::gateway::GatewayIntegration>),
     /// The member's presence before a `PRESENCE_UPDATE`, if
@@ -90,10 +114,12 @@ pub enum OldValue {
     /// The invite an `INVITE_DELETE` removes, if
     /// [kept](crate::CachePolicy::invites).
     Invite(Arc<rda_model::gateway::InviteCreate>),
-    /// The entitlement before an `ENTITLEMENT_UPDATE`, if
+    /// The entitlement before an `ENTITLEMENT_UPDATE`, or the one an
+    /// `ENTITLEMENT_DELETE` removes, if
     /// [kept](crate::CachePolicy::entitlements).
     Entitlement(Arc<rda_model::monetization::Entitlement>),
-    /// The subscription before a `SUBSCRIPTION_UPDATE`, if
+    /// The subscription before a `SUBSCRIPTION_UPDATE`, or the one a
+    /// `SUBSCRIPTION_DELETE` removes, if
     /// [kept](crate::CachePolicy::subscriptions).
     Subscription(Arc<rda_model::monetization::Subscription>),
 }

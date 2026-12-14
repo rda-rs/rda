@@ -154,7 +154,8 @@ impl Stages {
     }
 
     /// Runs `payload`, whose sequence token is `seq`, through the stages;
-    /// returns what to dispatch and, for an update, the value it replaced.
+    /// returns what to dispatch and the cached value the event replaces or
+    /// removes.
     fn run(&self, payload: Payload, seq: Option<&SeqToken>) -> (Payload, Old) {
         #[cfg(test)]
         if let Some(probe) = &self.probe {
@@ -187,7 +188,8 @@ impl Stages {
     }
 }
 
-/// The value an update replaced: carried only with the cache.
+/// The value an update replaced or a delete removed: carried only with
+/// the cache.
 #[cfg(feature = "cache")]
 type Old = Option<rda_cache::OldValue>;
 #[cfg(not(feature = "cache"))]

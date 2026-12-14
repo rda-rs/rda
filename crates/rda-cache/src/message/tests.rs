@@ -469,3 +469,25 @@ fn the_sweeper_drops_evicted_ids_and_idle_channel_rings() {
             .all(|(sweeper, _)| *sweeper != crate::Sweeper::Messages)
     );
 }
+
+#[test]
+fn old_value_gives_the_cached_messages_of_a_bulk_delete() {
+    let cache = messages(Lru(10));
+    create(&cache, 1, TEXT);
+    create(&cache, 3, TEXT);
+    let bulk = |ids: &str| {
+        event(
+            EventKind::MessageDeleteBulk,
+            &format!(r#"{{"ids":[{ids}],"channel_id":"{TEXT}","guild_id":"{GUILD}"}}"#),
+        )
+    };
+    let Some(crate::OldValue::Messages(old)) = cache.old_value(&bulk(r#""3","2","1""#), None)
+    else {
+        panic!("no deleted messages");
+    };
+    let ids: Vec<u64> = old.iter().map(|message| message.id.get()).collect();
+    assert_eq!(ids, [3, 1], "the cached ones, in the event's order");
+    assert!(cache.old_value(&bulk(r#""2","4""#), None).is_none());
+    cache.apply(&bulk(r#""3","2","1""#));
+    assert!(cache.old_value(&bulk(r#""3","1""#), None).is_none());
+}
