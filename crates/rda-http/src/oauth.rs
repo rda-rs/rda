@@ -17,6 +17,8 @@
 //!    [`AuthorizationCode`].
 //! 3. Exchange the code for a [`TokenGrant`] with [`OAuth::exchange`];
 //!    refresh it later with [`OAuth::refresh`].
+//! 4. Act as the user with [`OAuthHttp`], which sends the access token and
+//!    checks the granted scopes before each request.
 //!
 //! Linked roles use the same pieces: register the application's
 //! [`RoleConnectionMetadata`] with the bot token, then store each user's
@@ -82,12 +84,14 @@ use rda_model::permissions::Permissions;
 
 use crate::request::encode;
 
+mod bearer;
 mod client;
 mod linked_roles;
 mod pkce;
 mod redirect;
 mod token;
 
+pub use bearer::{BearerRequest, ListMyGuilds, OAuthHttp};
 pub use client::{ExchangeCode, OAuth, OAuthBuilder, TokenError, TokenRequest};
 pub use linked_roles::{LinkedRolesError, RoleConnection, RoleConnectionMetadata};
 

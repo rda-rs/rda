@@ -10,12 +10,12 @@ use rda_base::time::Wall;
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::oauth::{
-    AccessToken, AuthorizationCode, ClientSecret, CodeVerifier, OAuth, RefreshToken,
-    RoleConnectionMetadata, TokenError,
+    AccessToken, AuthorizationCode, ClientSecret, CodeVerifier, OAuth, OAuthHttp, RefreshToken,
+    RoleConnection, RoleConnectionMetadata, ScopeSet, TokenError, TokenGrant,
 };
 use rda_http::transport::{Transport, TransportError};
 use rda_model::application::{MetadataItemType, OAuth2Scope};
-use rda_model::id::ApplicationId;
+use rda_model::id::{ApplicationId, GuildId};
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
@@ -66,6 +66,10 @@ const APP: u64 = 157730590492196864;
 const TOKEN_RESPONSE: &str = r#"{"access_token": "user-access", "token_type": "Bearer",
     "expires_in": 604800, "refresh_token": "user-refresh",
     "scope": "identify guilds role_connections.write"}"#;
+const USER: &str = r#"{"id": "80351110224678912", "username": "Nelly", "discriminator": "0",
+    "global_name": null, "avatar": null, "flags": 0, "public_flags": 0,
+    "mfa_enabled": false, "locale": "en-US"}"#;
+
 fn app() -> ApplicationId {
     ApplicationId::new(APP).unwrap()
 }
@@ -248,6 +252,134 @@ async fn revocation_names_the_token_type() {
     );
     assert_eq!(body(&seen[0]), "token=a&token_type_hint=access_token");
     assert_eq!(body(&seen[1]), "token=r&token_type_hint=refresh_token");
+}
+
+fn grant(scopes: &str) -> TokenGrant {
+    TokenGrant::new(
+        AccessToken::new("user-access"),
+        None,
+        ScopeSet::parse(scopes),
+        Wall::from_unix_millis(i64::MAX),
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn bearer_requests_carry_the_user_token_not_the_bot_token() {
+    let script = Script::new([response(200, USER), response(200, "[]")]);
+    let http = bot(&script);
+    let user = OAuthHttp::from_grant(&http, &grant("identify guilds"));
+
+    let me = user.get_my_user().await.unwrap();
+    assert_eq!(&*me.username, "Nelly");
+    user.list_my_guilds()
+        .after(GuildId::new(5).unwrap())
+        .limit(50)
+        .with_counts()
+        .await
+        .unwrap();
+
+    let seen = script.seen();
+    assert_eq!(
+        header(&seen[0], "authorization"),
+        Some("Bearer user-access")
+    );
+    assert!(seen[0].headers()["authorization"].is_sensitive());
+    assert_eq!(
+        seen[1].uri(),
+        "https://discord.test/api/v10/users/@me/guilds?after=5&limit=50&with_counts=true"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn missing_scopes_and_bad_limits_fail_without_sending() {
+    let script = Script::new([]);
+    let user = OAuthHttp::from_grant(&bot(&script), &grant("identify"));
+
+    let error = user.list_my_guilds().await.unwrap_err();
+    assert!(
+        matches!(&error, HttpError::MissingScope { scope, .. } if scope == "guilds"),
+        "{error}"
+    );
+    let error = user
+        .get_application_user_role_connection(app())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&error, HttpError::MissingScope { scope, .. } if scope == "role_connections.write"),
+        "{error}"
+    );
+    let unchecked = OAuthHttp::with_http(&bot(&script), &AccessToken::new("t"));
+    assert!(unchecked.scopes().is_none());
+    let error = unchecked.list_my_guilds().limit(0).await.unwrap_err();
+    assert!(matches!(error, HttpError::InvalidBody { .. }), "{error}");
+    assert!(script.seen().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_rejected_token_stops_the_client_but_not_the_bot() {
+    let script = Script::new([
+        response(401, r#"{"message": "401: Unauthorized", "code": 0}"#),
+        response(200, USER),
+    ]);
+    let http = bot(&script);
+    let user = OAuthHttp::from_grant(&http, &grant("identify"));
+
+    let error = user.get_my_user().await.unwrap_err();
+    assert!(matches!(error, HttpError::Reauthorize { .. }), "{error}");
+    assert!(user.is_rejected());
+    let error = user.get_my_user().await.unwrap_err();
+    assert!(matches!(error, HttpError::Reauthorize { .. }), "{error}");
+    // Only one request went out: no bot token check followed the 401, and
+    // the second call was not sent.
+    assert_eq!(script.seen().len(), 1);
+    // The bot's own requests still work.
+    http.get_my_user().await.unwrap();
+    assert_eq!(
+        header(&script.seen()[1], "authorization"),
+        Some("Bot bot.token")
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn role_connections_are_validated_and_sent_as_json() {
+    let script = Script::new([response(
+        200,
+        r#"{"platform_name": "Example Game", "platform_username": null,
+            "metadata": {"level": "42"}}"#,
+    )]);
+    let user = OAuthHttp::from_grant(&bot(&script), &grant("role_connections.write"));
+
+    let invalid = RoleConnection::new().integer("Level", 1);
+    let error = user
+        .update_application_user_role_connection(app(), &invalid)
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("invalid role connection metadata key"),
+        "{error}"
+    );
+    assert!(script.seen().is_empty());
+
+    let connection = RoleConnection::new()
+        .platform_name("Example Game")
+        .integer("level", 42);
+    let stored = user
+        .update_application_user_role_connection(app(), &connection)
+        .await
+        .unwrap();
+    assert_eq!(stored.platform_name.as_deref(), Some("Example Game"));
+    let request = &script.seen()[0];
+    assert_eq!(request.method(), http::Method::PUT);
+    assert_eq!(
+        request.uri().to_string(),
+        format!("https://discord.test/api/v10/users/@me/applications/{APP}/role-connection")
+    );
+    assert_eq!(
+        body(request),
+        r#"{"platform_name":"Example Game","metadata":{"level":"42"}}"#
+    );
 }
 
 #[tokio::test(start_paused = true)]

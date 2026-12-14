@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_http::oauth::OAuthHttp`: requests with a user's access token:
+  `get_my_user`, `list_my_guilds`, `list_my_connections`,
+  `get_my_oauth2_authorization` and the user's application role connection
+  (get, update, delete). A missing scope fails locally with
+  `HttpError::MissingScope`; a rejected token stops that client with
+  `HttpError::Reauthorize` and leaves the bot token alone. Each token is
+  rate limited on its own (`Major::Bearer`, `RouteKind::OAuth`) and does
+  not count against the bot's global limit.
+
 - Linked roles: `Http::update_application_role_connections_metadata`
   registers `RoleConnectionMetadata` records, and `RoleConnection` builds a
   user's values (`integer`, `boolean`, `datetime`); both are checked

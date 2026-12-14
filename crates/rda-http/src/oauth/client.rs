@@ -93,7 +93,7 @@ impl OAuthBuilder {
     ///
     /// Returns the client and the rate limiter task's handle. The client's
     /// [`http`](OAuth::http) carries no bot token; share it with
-    /// `OAuthHttp::with_http` for requests
+    /// [`OAuthHttp::with_http`](super::OAuthHttp::with_http) for requests
     /// made with users' access tokens.
     ///
     /// # Errors
@@ -140,7 +140,7 @@ impl OAuthBuilder {
 /// ```no_run
 /// # async fn run(http: rda_http::client::Http, query: &str, state: &str,
 /// #     verifier: rda_http::oauth::CodeVerifier) -> Result<(), Box<dyn std::error::Error>> {
-/// use rda_http::oauth::{ClientSecret, OAuth, Redirect};
+/// use rda_http::oauth::{ClientSecret, OAuth, OAuthHttp, Redirect};
 /// use rda_model::id::ApplicationId;
 ///
 /// let oauth = OAuth::new(&http, ApplicationId::new(157730590492196864).unwrap())
@@ -150,7 +150,8 @@ impl OAuthBuilder {
 /// // In the handler of the redirect URI:
 /// let code = Redirect::from_query(query).verify(state)?;
 /// let grant = oauth.exchange(&code).code_verifier(&verifier).await?;
-/// # let _ = grant; Ok(()) }
+/// let user = OAuthHttp::from_grant(&http, &grant).get_my_user().await?;
+/// # let _ = user; Ok(()) }
 /// ```
 #[derive(Clone)]
 pub struct OAuth {

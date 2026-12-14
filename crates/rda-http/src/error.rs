@@ -115,6 +115,23 @@ pub enum HttpError {
         /// The route, as `METHOD /template`.
         route: String,
     },
+    /// The request needs an OAuth2 scope the user's access token was not
+    /// granted, so it was not sent (Discord would answer 401 or 403, which
+    /// count as invalid requests). Ask the user to authorize the scope.
+    MissingScope {
+        /// The route, as `METHOD /template`.
+        route: String,
+        /// The missing scope, such as `role_connections.write`.
+        scope: String,
+    },
+    /// Discord rejected the user's access token (a 401): it expired or the
+    /// user revoked the authorization. The
+    /// [`OAuthHttp`](crate::oauth::OAuthHttp) client sends nothing more with
+    /// it; refresh the token or have the user authorize again.
+    Reauthorize {
+        /// The route, as `METHOD /template`.
+        route: String,
+    },
     /// Discord answered with an error status.
     Status {
         /// The route, as `METHOD /template`.
@@ -182,6 +199,16 @@ impl fmt::Display for HttpError {
                 f,
                 "{route}: the webhook was deleted or its token is invalid, so the request was \
                  not sent; create a new webhook and use its URL"
+            ),
+            Self::MissingScope { route, scope } => write!(
+                f,
+                "{route} needs the OAuth2 scope `{scope}`, which the access token was not \
+                 granted; the request was not sent. Ask the user to authorize it"
+            ),
+            Self::Reauthorize { route } => write!(
+                f,
+                "{route}: Discord rejected the access token (expired or revoked); refresh it \
+                 or have the user authorize again"
             ),
             Self::Status {
                 route,

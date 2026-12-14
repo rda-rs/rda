@@ -75,6 +75,10 @@ pub enum Major {
     /// `webhook_id`, plus a keyed hash of the webhook or interaction token (the
     /// token itself never appears in a key). Build it with [`Major::webhook`].
     Webhook(u64, u64),
+    /// A keyed hash of the OAuth2 access token a request is sent with, so
+    /// that the requests of different users never share a bucket. Build it
+    /// with [`Major::bearer`].
+    Bearer(u64),
 }
 
 impl Major {
@@ -84,10 +88,24 @@ impl Major {
     /// The token is reduced to a hash keyed with a random per-process key, so
     /// keys and dumps of the rate limiter's state never reveal it.
     pub fn webhook(id: u64, token: Option<&str>) -> Self {
-        static KEY: OnceLock<RandomState> = OnceLock::new();
-        let tag = token.map_or(0, |token| KEY.get_or_init(RandomState::new).hash_one(token));
-        Self::Webhook(id, tag)
+        Self::Webhook(id, token.map_or(0, token_tag))
     }
+
+    /// The major parameter of a route sent with the OAuth2 access token
+    /// `token`: Discord limits each user's token on its own.
+    ///
+    /// As with [`webhook`](Self::webhook), only a keyed hash of the token is
+    /// kept.
+    pub fn bearer(token: &str) -> Self {
+        Self::Bearer(token_tag(token))
+    }
+}
+
+/// A hash of `token` keyed with a random per-process key, for rate limit
+/// keys that must tell tokens apart without holding them.
+fn token_tag(token: &str) -> u64 {
+    static KEY: OnceLock<RandomState> = OnceLock::new();
+    KEY.get_or_init(RandomState::new).hash_one(token)
 }
 
 /// The identity of a route for rate limiting: method, template and major
@@ -324,6 +342,14 @@ mod tests {
         assert_ne!(a, Major::webhook(1, Some("token-b")));
         assert_eq!(Major::webhook(1, None), Major::Webhook(1, 0));
         assert!(!format!("{a:?}").contains("token-a"));
+    }
+
+    #[test]
+    fn bearer_tokens_split_keys_without_appearing_in_them() {
+        let a = Major::bearer("user-a");
+        assert_eq!(a, Major::bearer("user-a"));
+        assert_ne!(a, Major::bearer("user-b"));
+        assert!(!format!("{a:?}").contains("user-a"));
     }
 
     #[test]

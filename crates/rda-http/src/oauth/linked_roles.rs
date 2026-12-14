@@ -6,7 +6,7 @@
 //! [`RoleConnectionMetadata`] records, registered once with the bot token
 //! ([`Http::update_application_role_connections_metadata`]); it then stores
 //! each user's values as a [`RoleConnection`] with the user's access token
-//! (`OAuthHttp::update_application_user_role_connection`).
+//! ([`OAuthHttp::update_application_user_role_connection`](super::OAuthHttp::update_application_user_role_connection)).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;

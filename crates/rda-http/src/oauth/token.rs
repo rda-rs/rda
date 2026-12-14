@@ -59,7 +59,7 @@ secret_type! {
 
 secret_type! {
     /// A user's OAuth2 access token: sent as `Authorization: Bearer
-    /// <token>` by `OAuthHttp` to act on the user's
+    /// <token>` by [`OAuthHttp`](super::OAuthHttp) to act on the user's
     /// behalf, within the scopes the user granted.
     ///
     /// Access tokens expire (see [`TokenGrant::expires_at`]); get a new one
@@ -82,7 +82,7 @@ secret_type! {
 /// The OAuth2 scopes an access token was granted.
 ///
 /// Parsed from the space-separated `scope` of a token response; see
-/// [`TokenGrant::scopes`]. `OAuthHttp` checks it before
+/// [`TokenGrant::scopes`]. [`OAuthHttp`](super::OAuthHttp) checks it before
 /// sending a request that needs a scope.
 ///
 /// # Examples
@@ -224,7 +224,7 @@ impl TokenGrant {
         }
     }
 
-    /// The access token, for `OAuthHttp`.
+    /// The access token, for [`OAuthHttp`](super::OAuthHttp).
     pub fn access_token(&self) -> &AccessToken {
         &self.access_token
     }
