@@ -153,6 +153,12 @@ impl TestBot {
         &self.discord
     }
 
+    /// The interaction worker's counters: handled, claimed, malformed and
+    /// partly parsed interactions, panics and timeouts.
+    pub fn stats(&self) -> rda::interaction::WorkerStats {
+        self.worker.stats()
+    }
+
     /// Starts a slash command `name`; add options, then
     /// [`send`](Invocation::send) it.
     pub fn slash(&self, name: &str) -> Invocation<'_> {

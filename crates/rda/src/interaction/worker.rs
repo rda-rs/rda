@@ -15,7 +15,7 @@ use rda_gateway::shard::peek::peek;
 use rda_gateway::waiter::{Registry, WaitKey};
 use rda_http::client::Http;
 use rda_model::id::{ApplicationId, ChannelId, GuildId, InteractionId, MessageId, UserId};
-use rda_model::interaction::InteractionType;
+use rda_model::interaction::{InteractionData, InteractionType};
 use rda_model::json::FromJson;
 use rda_model::raw::RawValue;
 use rda_rt::tokio::{Cancellation, TaskTracker};
@@ -142,6 +142,13 @@ impl InteractionCore {
 
 /// One received interaction, handed to an [`InteractionHandler`].
 ///
+/// It is read in two stages. The [`core`](Self::core) is read strictly
+/// first and is all routing needs; the [`data`](Self::data) is read
+/// afterwards part by part, and a part RDA cannot read is kept as
+/// [`Parsed::Unparsed`](rda_model::interaction::Parsed::Unparsed) (and
+/// counted in [`WorkerStats::parse_partial`]) instead of failing the
+/// interaction, so the handler always runs and can answer in time.
+///
 /// Cloning it shares the [`Responder`]: every clone answers the same
 /// interaction.
 #[derive(Clone, Debug)]
@@ -153,6 +160,8 @@ pub struct Interaction {
     pub core: InteractionCore,
     /// The whole payload.
     pub payload: RawValue,
+    /// The typed `data`, read in the second stage.
+    pub(crate) data: Arc<InteractionData>,
     /// Answers it.
     pub responder: Responder,
     /// Shared values from the router.
@@ -167,6 +176,15 @@ pub struct Interaction {
 }
 
 impl Interaction {
+    /// The typed data of the interaction: the command and its options,
+    /// the component and the values chosen, or the submitted modal, with
+    /// the resolved objects. Parts RDA could not read are
+    /// [`Parsed::Unparsed`](rda_model::interaction::Parsed::Unparsed);
+    /// the raw [`payload`](Self::payload) still holds them as sent.
+    pub fn data(&self) -> &InteractionData {
+        &self.data
+    }
+
     /// The shared value of type `T`, provided with
     /// [`Router::state`](super::router::Router::state).
     ///
@@ -290,6 +308,12 @@ pub struct WorkerStats {
     /// Handlers cancelled after their timeout, by the router or by the
     /// worker.
     pub timeouts: u64,
+    /// Interactions with a part of their data RDA could not read: the
+    /// `interaction_parse_partial_total` metric. Their handlers ran with
+    /// that part [`Unparsed`](rda_model::interaction::Parsed::Unparsed).
+    /// A count that keeps rising means Discord changed a payload this
+    /// version does not handle; update RDA.
+    pub parse_partial: u64,
 }
 
 /// Takes interaction frames and runs a handler for each. See the
@@ -313,6 +337,7 @@ struct Inner {
     unknown_kind: AtomicU64,
     panics: AtomicU64,
     timeouts: AtomicU64,
+    parse_partial: AtomicU64,
 }
 
 impl fmt::Debug for InteractionWorker {
@@ -359,6 +384,7 @@ impl InteractionWorker {
                 unknown_kind: AtomicU64::new(0),
                 panics: AtomicU64::new(0),
                 timeouts: AtomicU64::new(0),
+                parse_partial: AtomicU64::new(0),
             }),
         }
     }
@@ -373,6 +399,7 @@ impl InteractionWorker {
             unknown_kind: inner.unknown_kind.load(Ordering::Relaxed),
             panics: inner.panics.load(Ordering::Relaxed),
             timeouts: inner.timeouts.load(Ordering::Relaxed),
+            parse_partial: inner.parse_partial.load(Ordering::Relaxed),
         }
     }
 
@@ -484,10 +511,22 @@ impl InteractionWorker {
             inner.config.timeout
         };
         let deadline = received_at.saturating_add(timeout);
+        // The second stage: never fails, keeps what it cannot read raw.
+        let data = InteractionData::parse(core.kind, payload.get("data").cloned());
+        if data.unparsed_fields() > 0 {
+            inner.parse_partial.fetch_add(1, Ordering::Relaxed);
+            tracing::debug!(
+                kind = ?core.kind,
+                name = core.name.as_deref(),
+                unparsed = data.unparsed_fields(),
+                "parts of the interaction data could not be read",
+            );
+        }
         let interaction = Interaction {
             shard,
             core,
             payload,
+            data: Arc::new(data),
             responder,
             states: States::default(),
             waiters: inner.config.waiters.clone(),

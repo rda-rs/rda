@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Interactions are read in two stages: the strict core that routing
+  needs, then the typed data, available as `Interaction::data`. A part
+  of the data RDA cannot read no longer keeps the handler from running;
+  it is kept unparsed and counted in `WorkerStats::parse_partial` (the
+  new `interaction_parse_partial_total` metric). `TestBot::stats` shows
+  the worker's counters in tests.
 - `rda_model::interaction::InteractionData`: the typed `data` of an
   incoming interaction. `CommandData` with the option tree
   (`CommandDataOption`, `subcommand_path`, `leaf_options`, `focused`),

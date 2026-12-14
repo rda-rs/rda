@@ -321,6 +321,9 @@ metrics! {
     INTERACTIONS_EXPIRED_TOTAL = "interactions_expired_total", Counter, [];
     /// Interaction callbacks Discord rejected.
     INTERACTION_CALLBACK_FAILURES_TOTAL = "interaction_callback_failures_total", Counter, [];
+    /// Interactions with a part of their data RDA could not read; their
+    /// handlers ran with that part left unparsed.
+    INTERACTION_PARSE_PARTIAL_TOTAL = "interaction_parse_partial_total", Counter, [];
     /// Message edits skipped, by reason.
     EDITS_SKIPPED_TOTAL = "edits_skipped_total", Counter, ["reason"];
     /// Collectors waiting for events.
