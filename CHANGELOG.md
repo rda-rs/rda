@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda::store::Store` (one backend for key-value data, leases and queues,
+  with a small decoded-value cache) and `ClientBuilder::store`.
+- `rda::config::GuildConfig<T>`: per-guild settings of a `ConfigSection`
+  type, as a command parameter or loaded directly, saved with a
+  compare-and-set that retries on concurrent changes.
+- `rda_model::json::{to_vec, from_slice}` for any serde type.
+
 - Pagers `Http::guild_members`, `guild_bans`, `channel_messages` (newest
   first, or `.oldest_first()`) and `public_archived_threads` /
   `private_archived_threads`, with limits, page sizes and resumable

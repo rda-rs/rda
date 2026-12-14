@@ -27,6 +27,8 @@ can run.
 7. [HTTP interactions and webhook events](http-interactions.md): receive
    interactions on an Interactions Endpoint URL instead of the gateway,
    and Discord's webhook events.
+8. [Per-guild settings](settings.md): a store, typed settings per
+   server, and safe concurrent updates.
 
 Reference:
 

@@ -19,6 +19,8 @@ use {rda_gateway as _, tokio as _};
 pub mod capabilities;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod client;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub mod config;
 pub mod error;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod event;
@@ -49,6 +51,7 @@ pub mod plugin;
 mod server;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod skew;
+pub mod store;
 #[cfg(feature = "telemetry")]
 pub mod telemetry;
 #[cfg(all(

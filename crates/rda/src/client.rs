@@ -370,6 +370,14 @@ impl ClientBuilder {
         self
     }
 
+    /// Gives the bot a durable [`Store`](crate::store::Store), which
+    /// features that keep state use, such as
+    /// [`GuildConfig`](crate::config::GuildConfig) and plugin toggles.
+    /// Handlers can also take it as `State<Store>`.
+    pub fn store(self, store: crate::store::Store) -> Self {
+        self.state(store)
+    }
+
     /// Registers an event handler: an async function or closure taking an
     /// event type such as [`MessageCreate`](crate::event::MessageCreate),
     /// then up to six values such as [`EventCtx`](crate::event::EventCtx)

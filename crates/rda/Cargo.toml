@@ -45,6 +45,7 @@ tracing-subscriber = { workspace = true, optional = true, features = ["std", "fm
 tokio = { workspace = true, optional = true, features = ["macros", "net", "rt", "signal", "sync"] }
 
 [dev-dependencies]
+serde = { workspace = true }
 serde_json = { workspace = true }
 bytes = { workspace = true }
 rda-test = { path = "../rda-test" }

@@ -48,6 +48,7 @@ rda-rt = { path = "../rda-rt", features = ["test-util"] }
 tokio = { workspace = true, features = ["rt", "time", "macros", "test-util", "sync", "net"] }
 rda-gateway = { path = "../rda-gateway", default-features = false, features = ["compress-zlib"] }
 rda-store = { path = "../rda-store" }
+serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 

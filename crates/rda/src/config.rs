@@ -1,0 +1,246 @@
+//! Per-guild settings kept in the bot's [`Store`].
+//!
+//! A settings type implements [`ConfigSection`]: a serde-serializable
+//! struct with a `Default` (what a guild that never changed anything
+//! gets) and a [`NAME`](ConfigSection::NAME) that keys it in the store.
+//! Commands take it as a [`GuildConfig<T>`] parameter, which reads the
+//! current value for the guild the command was used in:
+//!
+//! ```
+//! use rda::config::{ConfigSection, GuildConfig};
+//! use rda::prelude::*;
+//!
+//! #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+//! struct Welcome {
+//!     enabled: bool,
+//!     text: String,
+//! }
+//!
+//! impl ConfigSection for Welcome {
+//!     const NAME: &'static str = "welcome";
+//! }
+//!
+//! /// Sets the welcome message
+//! #[command(guild_only, default_permissions = MANAGE_GUILD)]
+//! async fn set_welcome(ctx: Ctx, mut welcome: GuildConfig<Welcome>, text: String) -> Result {
+//!     welcome.update(|welcome| {
+//!         welcome.enabled = true;
+//!         welcome.text = text.clone();
+//!     }).await?;
+//!     ctx.reply("Saved.").await?;
+//!     Ok(())
+//! }
+//! ```
+//!
+//! # Consistency
+//!
+//! [`update`](GuildConfig::update) is a compare-and-set on the stored
+//! version: two concurrent updates (from two commands, or two processes
+//! sharing a backend) never lose each other's change; the later one is
+//! retried on the newer value. Reads are served from the store's cache
+//! for up to [`Store::cache_for`]; a change made through this process is
+//! seen at once, one made by another process within that time.
+
+use std::any::Any;
+use std::fmt;
+use std::ops::Deref;
+use std::sync::Arc;
+
+use rda_model::id::GuildId;
+use rda_model::json::{DeserializeOwned, Serialize};
+use rda_store::{Expect, StoreError};
+
+use crate::error::{Error, Result};
+use crate::interaction::ctx::{Ctx, Extract};
+use crate::store::Store;
+
+/// How often [`GuildConfig::update`] retries after losing a race to
+/// another writer before it gives up.
+const UPDATE_ATTEMPTS: usize = 8;
+
+/// A per-guild settings type. See the [module docs](self).
+///
+/// `Default` is the value of a guild that has not saved one; `Clone` lets
+/// [`GuildConfig::update`] retry a change on a newer value. Keep the
+/// serialized form backward compatible (give new fields
+/// `#[serde(default)]`): a stored value that no longer parses makes
+/// reading it fail rather than silently resetting a guild's settings.
+pub trait ConfigSection:
+    Serialize + DeserializeOwned + Default + Clone + Send + Sync + 'static
+{
+    /// The section's name in the store, unique among the bot's sections
+    /// (for example `"welcome"`). Changing it orphans the stored values.
+    const NAME: &'static str;
+}
+
+/// The settings of type `T` for one guild, read from the [`Store`]. Derefs
+/// to `T`. See the [module docs](self).
+///
+/// As a command parameter it reads the settings of the guild the command
+/// was used in; outside a guild the command answers that it only works in
+/// a server. It needs a store on the client
+/// ([`ClientBuilder::store`](crate::client::ClientBuilder::store)).
+pub struct GuildConfig<T> {
+    store: Store,
+    guild: GuildId,
+    value: Arc<T>,
+    version: Option<u64>,
+}
+
+impl<T: ConfigSection> GuildConfig<T> {
+    /// Reads the settings of `guild` from `store` (its cache first),
+    /// giving `T::default()` when the guild has none.
+    ///
+    /// # Errors
+    ///
+    /// The store's error when it cannot be read, or an error naming the
+    /// section when the stored value does not parse as `T`.
+    pub async fn load(store: &Store, guild: GuildId) -> Result<Self> {
+        let key = key::<T>(guild);
+        if let Some(cached) = store.cached(&key)
+            && let Ok(value) = Arc::downcast::<T>(cached.value)
+        {
+            return Ok(Self {
+                store: store.clone(),
+                guild,
+                value,
+                version: cached.version,
+            });
+        }
+        let (value, version) = read::<T>(store, &key).await?;
+        store.remember(
+            &key,
+            Arc::clone(&value) as Arc<dyn Any + Send + Sync>,
+            version,
+        );
+        Ok(Self {
+            store: store.clone(),
+            guild,
+            value,
+            version,
+        })
+    }
+
+    /// The guild these settings belong to.
+    pub fn guild(&self) -> GuildId {
+        self.guild
+    }
+
+    /// The settings as read (or as last written through this value).
+    pub fn get(&self) -> &T {
+        &self.value
+    }
+
+    /// Changes the settings with `change` and saves them, returning what
+    /// `change` returned.
+    ///
+    /// The save is a compare-and-set: if another writer saved first,
+    /// the newer value is read and `change` runs again on it, so it may
+    /// run more than once and should only change the value it is given.
+    ///
+    /// # Errors
+    ///
+    /// The store's error, an error when the value cannot be serialized,
+    /// or a conflict error after repeated lost races (heavy contention).
+    pub async fn update<R>(&mut self, mut change: impl FnMut(&mut T) -> R) -> Result<R> {
+        let key = key::<T>(self.guild);
+        for _ in 0..UPDATE_ATTEMPTS {
+            let mut next = T::clone(&self.value);
+            let result = change(&mut next);
+            let bytes = rda_model::json::to_vec(&next)?;
+            let expect = self.version.map_or(Expect::Absent, Expect::Version);
+            match self.store.kv().put(&key, bytes, None, expect).await {
+                Ok(version) => {
+                    let value = Arc::new(next);
+                    self.store.remember(
+                        &key,
+                        Arc::clone(&value) as Arc<dyn Any + Send + Sync>,
+                        Some(version),
+                    );
+                    self.value = value;
+                    self.version = Some(version);
+                    return Ok(result);
+                }
+                Err(error) if error.is_conflict() => {
+                    // Someone else saved first: start over from their value.
+                    self.store.forget(&key);
+                    let (value, version) = read::<T>(&self.store, &key).await?;
+                    self.value = value;
+                    self.version = version;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Err(Error::from(StoreError::conflict(format!(
+            "the `{}` settings of guild {} kept changing while they were saved",
+            T::NAME,
+            self.guild
+        ))))
+    }
+
+    /// Deletes the guild's saved settings, so it gets `T::default()` again.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn reset(&mut self) -> Result<()> {
+        let key = key::<T>(self.guild);
+        self.store.kv().delete(&key, Expect::Any).await?;
+        self.store.forget(&key);
+        self.value = Arc::new(T::default());
+        self.version = None;
+        Ok(())
+    }
+}
+
+impl<T> Deref for GuildConfig<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.value
+    }
+}
+
+impl<T: fmt::Debug> fmt::Debug for GuildConfig<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GuildConfig")
+            .field("guild", &self.guild)
+            .field("value", &self.value)
+            .field("version", &self.version)
+            .finish()
+    }
+}
+
+impl<T: ConfigSection> Extract for GuildConfig<T> {
+    async fn extract(ctx: &Ctx) -> Result<Self> {
+        let guild = ctx.guild_id()?;
+        let store = ctx.state::<Store>().map_err(|_| {
+            Error::internal(format!(
+                "`GuildConfig<{}>` needs a store: give the client one with `ClientBuilder::store`",
+                std::any::type_name::<T>()
+            ))
+        })?;
+        Self::load(&store.0, guild).await
+    }
+}
+
+/// The store key of section `T` for `guild`.
+fn key<T: ConfigSection>(guild: GuildId) -> String {
+    format!("rda:config:{}:{}", T::NAME, guild.get())
+}
+
+/// Reads and decodes `key` from the backend, bypassing the cache.
+async fn read<T: ConfigSection>(store: &Store, key: &str) -> Result<(Arc<T>, Option<u64>)> {
+    match store.kv().get(key).await? {
+        None => Ok((Arc::new(T::default()), None)),
+        Some(mut entry) => {
+            let value: T = rda_model::json::from_slice(&mut entry.value).map_err(|error| {
+                Error::internal(format!(
+                    "the stored `{}` settings ({key}) no longer match their type: {error}",
+                    T::NAME
+                ))
+            })?;
+            Ok((Arc::new(value), Some(entry.version)))
+        }
+    }
+}

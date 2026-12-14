@@ -134,6 +134,54 @@ impl fmt::Display for JsonError {
 
 impl std::error::Error for JsonError {}
 
+/// The serde traits a value needs for [`to_vec`] and [`from_slice`],
+/// re-exported so that callers need no direct `serde` dependency for the
+/// bounds. Derive them with `serde`'s derive macros as usual.
+pub use serde_core::{Serialize, de::DeserializeOwned};
+
+/// Serializes `value` as compact JSON, for values RDA stores on your
+/// behalf (such as per-guild settings).
+///
+/// # Errors
+///
+/// A [`JsonError`] when `value`'s `Serialize` impl fails, for example a
+/// map with non-string keys.
+///
+/// # Examples
+///
+/// ```
+/// let bytes = rda_model::json::to_vec(&vec![1, 2, 3])?;
+/// assert_eq!(bytes, b"[1,2,3]");
+/// # Ok::<(), rda_model::json::JsonError>(())
+/// ```
+pub fn to_vec<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, JsonError> {
+    serde_json::to_vec(value).map_err(|e| JsonError {
+        target: std::any::type_name::<T>(),
+        message: Str::from(e.to_string()),
+    })
+}
+
+/// Parses `json` as any `T: DeserializeOwned` with the selected backend,
+/// the counterpart of [`to_vec`]. Model types implement [`FromJson`]
+/// instead, which shares one parser per type.
+///
+/// # Errors
+///
+/// A [`JsonError`] naming `T` when the buffer is not valid JSON or does
+/// not match `T`.
+///
+/// # Examples
+///
+/// ```
+/// let mut bytes = b"[1,2,3]".to_vec();
+/// let numbers: Vec<u8> = rda_model::json::from_slice(&mut bytes)?;
+/// assert_eq!(numbers, [1, 2, 3]);
+/// # Ok::<(), rda_model::json::JsonError>(())
+/// ```
+pub fn from_slice<T: DeserializeOwned>(json: &mut [u8]) -> Result<T, JsonError> {
+    parse(json, std::any::type_name::<T>())
+}
+
 /// Parses `json` as `T` with the selected backend. Generated [`FromJson`]
 /// impls call this, so each type's parser is instantiated here once.
 pub(crate) fn parse<T: serde_core::de::DeserializeOwned>(
