@@ -509,6 +509,47 @@ fn apply_at_applies_each_guild_event_once_and_orders_by_epoch() {
     assert_eq!(guild.applied(), Some(at(2, 1)));
 }
 
+#[test]
+fn apply_at_keeps_shard_zero_entitlements_out_of_guild_ordering() {
+    // The guild lives on another shard; its entitlements come on shard 0,
+    // whose positions are a different stream.
+    let cache = Cache::new();
+    let at = EventPosition::new;
+    cache.apply_at(
+        &event(
+            EventKind::GuildCreate,
+            &format!(r#"{{"id":"{GUILD}","unavailable":true}}"#),
+        ),
+        at(1, 50),
+    );
+    let guild = cache.guild(guild_id()).unwrap();
+    let owner = format!(r#""guild_id":"{GUILD}""#);
+    let create = event(
+        EventKind::EntitlementCreate,
+        &entitlement_json(1, &owner, "null", false),
+    );
+    // Behind the guild's own position, but not a repeat: still applied.
+    cache.apply_at(&create, at(1, 10));
+    assert_eq!(cache.guild_entitlements(guild_id()).len(), 1);
+    assert_eq!(guild.applied(), Some(at(1, 50)));
+    // Ahead of it: must not move the guild's position, or the guild's own
+    // next event would be dropped as a repeat.
+    let update = event(
+        EventKind::EntitlementUpdate,
+        &entitlement_json(1, &owner, r#""2026-02-01T00:00:00+00:00""#, false),
+    );
+    assert!(cache.old_value(&update, Some(at(1, 10))).is_some());
+    cache.apply_at(&update, at(9, 999));
+    assert_eq!(guild.applied(), Some(at(1, 50)));
+    let role_create = event(
+        EventKind::GuildRoleCreate,
+        &format!(r#"{{"guild_id":"{GUILD}","role":{}}}"#, role(7, 0)),
+    );
+    cache.apply_at(&role_create, at(1, 51));
+    assert!(guild.structure().role(RoleId::new(7).unwrap()).is_some());
+    assert_eq!(guild.applied(), Some(at(1, 51)));
+}
+
 fn guild_channel(json: &str) -> rda_model::guild::GuildChannel {
     let DispatchEvent::ChannelCreate(channel) = event(EventKind::ChannelCreate, json) else {
         unreachable!()

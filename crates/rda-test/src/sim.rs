@@ -345,7 +345,15 @@ impl Sim {
     /// pair, or whatever orders the events in the bot under test). Call
     /// it at the start of each handler; [`check_all`](Self::check_all)
     /// then checks that no dispatch was lost and that each key's events
-    /// arrived in order.
+    /// arrived in order. A scenario that sends events with
+    /// [`dispatch`](Self::dispatch) must report every one of them (with
+    /// this or [`filtered`](Self::filtered)), or the lost-events oracle
+    /// fails; see [`Trace::check_no_lost_events`].
+    ///
+    /// Only the sequence number is reported, not the connection: each
+    /// report is matched with the earliest unreported dispatch of that
+    /// number, which gives it the dispatch's
+    /// [epoch](crate::gateway::Connection::epoch).
     ///
     /// `key` must not contain spaces.
     pub fn handled(&self, seq: u64, key: impl fmt::Display) {
@@ -357,6 +365,17 @@ impl Sim {
     /// not count it as lost.
     pub fn filtered(&self, seq: u64) {
         self.record(TraceKind::Handled, format!("seq {seq} filtered"));
+    }
+
+    /// Tells the lost-events oracle that the scenario's handlers report
+    /// interactions too, so an `INTERACTION_CREATE` sent with
+    /// [`dispatch`](Self::dispatch) and never reported counts as lost.
+    ///
+    /// Without it interactions need no report: the interactions oracle
+    /// already fails when one is not answered. Call it once, anywhere in
+    /// the scenario; it applies to the whole trace.
+    pub fn expect_interaction_reports(&self) {
+        self.record(TraceKind::Handled, oracle::INTERACTIONS_REPORTED.to_owned());
     }
 
     /// Records that the bot finished shutting down: from here on no REST
@@ -383,6 +402,11 @@ impl Sim {
     /// was dropped; accept the shard's reconnect on the
     /// [`FakeGateway`](crate::gateway::FakeGateway) then.
     ///
+    /// The trace entry, `dispatch <event> seq <n> epoch <e>`, carries the
+    /// connection's [epoch](crate::gateway::Connection::epoch), as sequence
+    /// numbers start again on every new session. It is recorded before the
+    /// frame is sent, so a handler's report always comes after it.
+    ///
     /// # Errors
     ///
     /// When the connection is gone.
@@ -408,18 +432,23 @@ impl Sim {
             connection.close(4000, "simulated connection drop").await?;
             return Ok(None);
         }
-        let seq = connection.dispatch(event, data).await?;
+        let seq = connection.seq() + 1;
+        let epoch = connection.epoch();
         // An interaction's ID lets the oracle check that it was answered.
         let interaction = (event == "INTERACTION_CREATE")
             .then(|| serde_json::from_str::<serde_json::Value>(data).ok())
             .flatten()
             .and_then(|data| data.get("id")?.as_str().map(str::to_owned));
-        let text = match interaction {
-            Some(id) => format!("dispatch {event} seq {seq} interaction {id}"),
-            None => format!("dispatch {event} seq {seq}"),
-        };
+        let mut text = format!("dispatch {event} seq {seq} epoch {epoch}");
+        if let Some(id) = interaction {
+            text.push_str(&format!(" interaction {id}"));
+        }
+        // Recorded first: the bot may handle the event while the send is
+        // still being flushed.
         self.record(TraceKind::Gateway, text);
-        Ok(Some(seq))
+        let sent = connection.dispatch(event, data).await?;
+        debug_assert_eq!(sent, seq, "the connection numbers dispatches by one");
+        Ok(Some(sent))
     }
 
     /// Runs `scenario` with this simulation and returns the trace.

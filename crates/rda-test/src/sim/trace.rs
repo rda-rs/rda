@@ -17,7 +17,9 @@ pub enum TraceKind {
     Note,
     /// A dispatch that reached a handler, or was filtered on purpose,
     /// recorded with [`Sim::handled`](super::Sim::handled) or
-    /// [`Sim::filtered`](super::Sim::filtered).
+    /// [`Sim::filtered`](super::Sim::filtered); also the marker
+    /// [`Sim::expect_interaction_reports`](super::Sim::expect_interaction_reports)
+    /// records.
     Handled,
     /// The bot finished shutting down, recorded with
     /// [`Sim::shutdown_complete`](super::Sim::shutdown_complete).

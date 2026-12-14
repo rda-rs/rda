@@ -2047,3 +2047,38 @@ All crates in the workspace share one version and one changelog.
   with a webhook token in the path) no longer send the bot token and no
   longer count against the bot's global rate limit; the token in the path
   authorizes them.
+
+- `rda_cache`: `Cache::apply_at` and `Cache::old_value` no longer compare
+  the position of an entitlement or subscription event with the position
+  of a guild, and no longer store it on the guild. These events come on
+  shard 0 only, so a guild-owned entitlement of a guild on another shard
+  could be dropped as a repeat, or move that guild's position so far
+  ahead that its own events were dropped.
+
+- `rda_test::sim`: `check_per_key_ordering` failed valid runs with a
+  reconnect, since sequence numbers start again in a new session.
+  `Sim::dispatch` now records the connection's epoch (the new
+  `Connection::epoch`) with each dispatch, and reports are ordered by
+  epoch and sequence number. The dispatch is recorded before it is sent,
+  so a report never comes before it.
+
+- `rda_test::sim`: `check_no_lost_events` passed when events were
+  dispatched but no handler reported any, which is also what a bot whose
+  handlers never run looks like; it now fails. `INTERACTION_CREATE`
+  dispatches need no report (the interactions oracle covers them) unless
+  the scenario calls the new `Sim::expect_interaction_reports`.
+
+- `rda_test::gateway`: `FakeGateway::accept` skipped failed handshakes
+  silently and without limit, so a client that always sent a bad
+  upgrade request only showed up as a test timeout, and a connection
+  that never sent its request blocked the valid one behind it. Each
+  handshake now has a timeout (`DEFAULT_HANDSHAKE_TIMEOUT`, 5 seconds,
+  changed with `FakeGateway::handshake_timeout`), every skipped one is
+  logged at debug level, and after `MAX_FAILED_HANDSHAKES` (3) failures
+  in a row the last error is returned.
+
+- The warning about a cache policy that needs a privileged intent the
+  client does not ask for said the data "stays empty", but the bot's own
+  member, members in voice channels and the bot's own thread memberships
+  still arrive. It now comes once per missing intent and says which data
+  is incomplete and why.

@@ -7,7 +7,9 @@
 //! [`Sim::filtered`](super::Sim::filtered) and
 //! [`Sim::shutdown_complete`](super::Sim::shutdown_complete). A check
 //! whose input is missing from the trace passes: a scenario without
-//! interactions trivially answers each one once.
+//! interactions trivially answers each one once. The one exception is
+//! [`Trace::check_no_lost_events`]: events dispatched with no report at
+//! all fail it, since that is also what handlers that never run look like.
 
 use std::collections::HashMap;
 use std::error::Error;
@@ -141,6 +143,44 @@ fn callback_of<'a>(request: &Request<'a>) -> Option<&'a str> {
     (parts.next()? == "callback" && parts.next().is_none()).then_some(id)
 }
 
+/// The text [`Sim::expect_interaction_reports`](super::Sim::expect_interaction_reports)
+/// records.
+pub(super) const INTERACTIONS_REPORTED: &str = "interactions reported";
+
+/// A dispatch sent with [`Sim::dispatch`](super::Sim::dispatch).
+struct Dispatch<'a> {
+    epoch: u64,
+    seq: u64,
+    interaction: bool,
+    entry: &'a TraceEntry,
+}
+
+/// A [`Sim::handled`](super::Sim::handled) or
+/// [`Sim::filtered`](super::Sim::filtered) report, with the position of the
+/// dispatch it answers.
+struct Report<'a> {
+    /// The epoch and sequence number.
+    position: (u64, u64),
+    /// The key; `None` for a filtered event.
+    key: Option<&'a str>,
+    entry: &'a TraceEntry,
+}
+
+/// The reports of a trace matched with the dispatches.
+struct Reports<'a> {
+    /// Every report, in order.
+    matched: Vec<Report<'a>>,
+    /// The dispatches no report answered, in order.
+    unreported: Vec<Dispatch<'a>>,
+    /// Whether the scenario reports its interactions too.
+    interactions_reported: bool,
+}
+
+/// A number after `word ` in a space-separated text.
+fn number(text: &str, word: &str) -> Option<u64> {
+    field(text, word)?.parse().ok()
+}
+
 /// A value after `word ` in a space-separated text.
 fn field<'a>(text: &'a str, word: &str) -> Option<&'a str> {
     let mut words = text.split(' ');
@@ -257,35 +297,46 @@ impl Trace {
     }
 
     /// Events with the same key reach their handlers in the order they
-    /// were dispatched: the sequence numbers reported with
-    /// [`Sim::handled`](super::Sim::handled) for one key never go down.
-    /// A repeat of the same number is allowed, as delivery is at least
+    /// were dispatched: the positions of the events reported with
+    /// [`Sim::handled`](super::Sim::handled) for one key never go down. A
+    /// repeat of the same position is allowed, as delivery is at least
     /// once.
+    ///
+    /// A position is the dispatch's connection epoch and sequence number
+    /// (see [`Connection::epoch`](crate::gateway::Connection::epoch)), so
+    /// numbers that start again on a new connection or after a new READY
+    /// are ordered after the old ones. A report is matched with the
+    /// earliest unreported dispatch of its sequence number; a repeat or a
+    /// report of a dispatch not sent with
+    /// [`Sim::dispatch`](super::Sim::dispatch) takes the epoch of the last
+    /// dispatch with that number, or else of the last dispatch before it
+    /// (`0` when there is none, which compares plain sequence numbers).
     ///
     /// # Errors
     ///
     /// The first event handled after a later one of its key.
     pub fn check_per_key_ordering(&self) -> Result<(), OracleFailure> {
-        let mut last: HashMap<&str, (u64, &TraceEntry)> = HashMap::new();
-        for entry in self.of_kind(TraceKind::Handled) {
-            let (Some(seq), Some(key)) = (
-                field(entry.text(), "seq").and_then(|seq| seq.parse::<u64>().ok()),
-                field(entry.text(), "key"),
-            ) else {
+        let mut last: HashMap<&str, ((u64, u64), &TraceEntry)> = HashMap::new();
+        for report in self.reports().matched {
+            let Some(key) = report.key else {
                 continue;
             };
+            let position = report.position;
             if let Some(&(previous, earlier)) = last.get(key)
-                && seq < previous
+                && position < previous
             {
+                let (epoch, seq) = position;
+                let (previous_epoch, previous_seq) = previous;
                 return Err(OracleFailure::new(
                     "per-key ordering",
-                    Some(entry),
+                    Some(report.entry),
                     format!(
-                        "seq {seq} of key {key} was handled after seq {previous} (`{earlier}`)"
+                        "seq {seq} (epoch {epoch}) of key {key} was handled after seq \
+                         {previous_seq} (epoch {previous_epoch}) (`{earlier}`)"
                     ),
                 ));
             }
-            last.insert(key, (seq, entry));
+            last.insert(key, (position, report.entry));
         }
         Ok(())
     }
@@ -293,40 +344,100 @@ impl Trace {
     /// No event is lost silently: every dispatch sent with
     /// [`Sim::dispatch`](super::Sim::dispatch) is later reported as
     /// handled or filtered with the same sequence number. Each report
-    /// answers one dispatch, in order, so a session that starts its
-    /// numbers again is matched correctly.
+    /// answers the earliest unreported dispatch of its number, so a
+    /// session that starts its numbers again is matched correctly.
     ///
-    /// Only use it in scenarios whose handlers report every event; a
-    /// trace without any [`Handled`](TraceKind::Handled) entry passes.
+    /// The scenario's handlers must report every event: a run that
+    /// dispatched events but reported none fails, as that is what a bot
+    /// whose handlers never run looks like. `INTERACTION_CREATE`
+    /// dispatches are left out, since
+    /// [`check_interactions_answered_once`](Self::check_interactions_answered_once)
+    /// already sees whether they arrived, unless the scenario called
+    /// [`Sim::expect_interaction_reports`](super::Sim::expect_interaction_reports).
     ///
     /// # Errors
     ///
     /// The first dispatch nobody reported.
     pub fn check_no_lost_events(&self) -> Result<(), OracleFailure> {
-        if self.of_kind(TraceKind::Handled).next().is_none() {
-            return Ok(());
+        let reports = self.reports();
+        let lost = reports
+            .unreported
+            .iter()
+            .find(|dispatch| !dispatch.interaction || reports.interactions_reported);
+        match lost {
+            Some(dispatch) => {
+                let seq = dispatch.seq;
+                let message = if reports.matched.is_empty() {
+                    format!(
+                        "seq {seq} was dispatched but no event was reported at all; \
+                         call Sim::handled or Sim::filtered in every handler"
+                    )
+                } else {
+                    format!("seq {seq} was dispatched but never handled or filtered")
+                };
+                Err(OracleFailure::new(
+                    "no lost events",
+                    Some(dispatch.entry),
+                    message,
+                ))
+            }
+            None => Ok(()),
         }
-        let mut pending: Vec<(u64, &TraceEntry)> = Vec::new();
+    }
+
+    /// Matches each report in the trace with the dispatch it answers.
+    fn reports(&self) -> Reports<'_> {
+        let mut reports = Reports {
+            matched: Vec::new(),
+            unreported: Vec::new(),
+            interactions_reported: false,
+        };
+        // The epoch of the last dispatch of each sequence number, and of
+        // the last dispatch at all.
+        let mut epoch_of: HashMap<u64, u64> = HashMap::new();
+        let mut last_epoch = 0;
         for entry in self.entries() {
-            let seq = field(entry.text(), "seq").and_then(|seq| seq.parse::<u64>().ok());
-            match (entry.kind(), seq) {
-                (TraceKind::Gateway, Some(seq)) => pending.push((seq, entry)),
-                (TraceKind::Handled, Some(seq)) => {
-                    if let Some(index) = pending.iter().position(|(sent, _)| *sent == seq) {
-                        pending.remove(index);
-                    }
+            let text = entry.text();
+            match entry.kind() {
+                TraceKind::Gateway => {
+                    let Some(seq) = number(text, "seq") else {
+                        continue;
+                    };
+                    let epoch = number(text, "epoch").unwrap_or(0);
+                    epoch_of.insert(seq, epoch);
+                    last_epoch = epoch;
+                    reports.unreported.push(Dispatch {
+                        epoch,
+                        seq,
+                        interaction: field(text, "interaction").is_some(),
+                        entry,
+                    });
+                }
+                TraceKind::Handled if text == INTERACTIONS_REPORTED => {
+                    reports.interactions_reported = true;
+                }
+                TraceKind::Handled => {
+                    let Some(seq) = number(text, "seq") else {
+                        continue;
+                    };
+                    let answered = reports
+                        .unreported
+                        .iter()
+                        .position(|dispatch| dispatch.seq == seq);
+                    let epoch = match answered {
+                        Some(index) => reports.unreported.remove(index).epoch,
+                        None => epoch_of.get(&seq).copied().unwrap_or(last_epoch),
+                    };
+                    reports.matched.push(Report {
+                        position: (epoch, seq),
+                        key: field(text, "key"),
+                        entry,
+                    });
                 }
                 _ => {}
             }
         }
-        match pending.first() {
-            Some(&(seq, entry)) => Err(OracleFailure::new(
-                "no lost events",
-                Some(entry),
-                format!("seq {seq} was dispatched but never handled or filtered"),
-            )),
-            None => Ok(()),
-        }
+        reports
     }
 
     /// Runs every oracle: [interactions answered

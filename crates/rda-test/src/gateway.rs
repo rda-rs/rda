@@ -8,8 +8,9 @@
 //! `compress=zlib-stream`, everything sent to it is zlib-compressed the way
 //! Discord does it (one stream per connection, a sync flush per message).
 //!
-//! The fake has no timeouts of its own; wrap the calls in your test's
-//! timeout.
+//! Apart from a short limit on each WebSocket handshake (see
+//! [`FakeGateway::accept`]), the fake has no timeouts of its own; wrap the
+//! calls in your test's timeout.
 //!
 //! # Examples
 //!
@@ -32,6 +33,9 @@
 use std::future::poll_fn;
 use std::io::{self, Write as _};
 use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use flate2::write::ZlibEncoder;
 use futures_core::Stream;
@@ -40,11 +44,24 @@ use rda_gateway::shard::peek::peek;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_websockets::{CloseCode, Message, ServerBuilder, WebSocketStream};
 
+/// How long [`FakeGateway::accept`] waits for one WebSocket handshake by
+/// default. A local client sends its upgrade request right after
+/// connecting; this only has to outlast a stalled test machine, and stays
+/// below the shard's own connect timeout so its retry is not kept waiting.
+pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How many handshakes in a row [`FakeGateway::accept`] skips before it
+/// returns the last failure.
+pub const MAX_FAILED_HANDSHAKES: u32 = 3;
+
 /// A fake Discord gateway listening on a local port.
 #[derive(Debug)]
 pub struct FakeGateway {
     listener: TcpListener,
     url: String,
+    handshake_timeout: Duration,
+    /// The last epoch handed out, shared with the connections.
+    epochs: Arc<AtomicU64>,
 }
 
 impl FakeGateway {
@@ -56,7 +73,22 @@ impl FakeGateway {
     pub async fn start() -> io::Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let url = format!("ws://{}", listener.local_addr()?);
-        Ok(Self { listener, url })
+        Ok(Self {
+            listener,
+            url,
+            handshake_timeout: DEFAULT_HANDSHAKE_TIMEOUT,
+            epochs: Arc::new(AtomicU64::new(0)),
+        })
+    }
+
+    /// Sets how long [`accept`](Self::accept) waits for each WebSocket
+    /// handshake ([`DEFAULT_HANDSHAKE_TIMEOUT`] unless changed). The time
+    /// is tokio's: under paused time it passes as soon as the runtime is
+    /// idle, so keep tests that accept connections on real time.
+    #[must_use]
+    pub fn handshake_timeout(mut self, timeout: Duration) -> Self {
+        self.handshake_timeout = timeout;
+        self
     }
 
     /// The URL to give the shard as its gateway URL.
@@ -67,22 +99,49 @@ impl FakeGateway {
     /// Waits for the next shard connection and completes the WebSocket
     /// handshake.
     ///
-    /// A connection whose handshake fails is skipped and the next one is
-    /// awaited, as a real gateway would. This matters on a busy machine: a
-    /// shard whose connect attempt timed out drops it mid-handshake, and
-    /// that abandoned connection sits in the listener queue ahead of the
-    /// shard's retry.
+    /// A connection whose handshake fails, or does not finish within the
+    /// [handshake timeout](Self::handshake_timeout), is skipped (and logged
+    /// at debug level) and the next one is awaited, as a real gateway
+    /// would. This matters on a busy machine: a shard whose connect
+    /// attempt timed out drops it mid-handshake, and that abandoned
+    /// connection sits in the listener queue ahead of the shard's retry. A
+    /// connection that never sends its request holds up the ones behind it
+    /// only until the timeout.
+    ///
+    /// After [`MAX_FAILED_HANDSHAKES`] failures in a row the last one is
+    /// returned, so a client that always sends a bad upgrade request fails
+    /// the test with the reason instead of running into its timeout.
     ///
     /// # Errors
     ///
-    /// When the listener itself fails to accept a connection.
+    /// When the listener itself fails to accept a connection, or after
+    /// [`MAX_FAILED_HANDSHAKES`] failed handshakes in a row (with
+    /// [`io::ErrorKind::TimedOut`] if the last one ran out of time).
+    ///
+    /// # Panics
+    ///
+    /// When the tokio runtime has no time driver (`#[tokio::test]` and
+    /// `#[tokio::main]` enable it).
     pub async fn accept(&self) -> io::Result<Connection> {
+        let mut failures = 0;
         let (request, socket) = loop {
-            let (stream, _) = self.listener.accept().await?;
-            // A failed handshake is an attempt the client already gave up
-            // on; its retry arrives on a new connection.
-            if let Ok(accepted) = ServerBuilder::new().accept(stream).await {
-                break accepted;
+            let (stream, peer) = self.listener.accept().await?;
+            let builder = ServerBuilder::new();
+            let handshake = builder.accept(stream);
+            let error = match tokio::time::timeout(self.handshake_timeout, handshake).await {
+                Ok(Ok(accepted)) => break accepted,
+                Ok(Err(error)) => io::Error::other(error),
+                Err(_) => io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("no WebSocket handshake within {:?}", self.handshake_timeout),
+                ),
+            };
+            failures += 1;
+            // Usually an attempt the client already gave up on; its retry
+            // arrives on a new connection.
+            tracing::debug!(%peer, %error, failures, "skipping a failed fake gateway handshake");
+            if failures >= MAX_FAILED_HANDSHAKES {
+                return Err(error);
             }
         };
         let query = request.uri().query().unwrap_or_default();
@@ -92,6 +151,8 @@ impl FakeGateway {
             zlib: zlib.then(|| ZlibEncoder::new(Vec::new(), flate2::Compression::default())),
             query: query.to_owned(),
             seq: 0,
+            epoch: next_epoch(&self.epochs),
+            epochs: Arc::clone(&self.epochs),
         })
     }
 }
@@ -102,6 +163,8 @@ pub struct Connection {
     zlib: Option<ZlibEncoder<Vec<u8>>>,
     query: String,
     seq: u64,
+    epoch: u64,
+    epochs: Arc<AtomicU64>,
 }
 
 impl std::fmt::Debug for Connection {
@@ -109,6 +172,7 @@ impl std::fmt::Debug for Connection {
         f.debug_struct("Connection")
             .field("query", &self.query)
             .field("seq", &self.seq)
+            .field("epoch", &self.epoch)
             .finish_non_exhaustive()
     }
 }
@@ -145,6 +209,20 @@ impl Connection {
         self.seq
     }
 
+    /// The connection's epoch: a number from `1` that grows with every
+    /// connection this gateway accepts and with every
+    /// [`ready`](Self::ready) sent, so it changes whenever the sequence
+    /// numbers may start again. Positions `(epoch, seq)` of the dispatches
+    /// sent through one gateway order the way they were sent on each
+    /// shard; plain sequence numbers do not once a shard reconnects.
+    ///
+    /// A resumed session gets a new epoch too, as it comes on a new
+    /// connection; its numbers continue (see [`set_seq`](Self::set_seq)),
+    /// so its positions still order after the old ones.
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
     /// Sets the sequence number the next dispatch follows, for example to
     /// continue a session on a resumed connection.
     pub fn set_seq(&mut self, seq: u64) {
@@ -165,12 +243,14 @@ impl Connection {
 
     /// Sends READY for `session_id` with `resume_url` as the resume gateway
     /// URL, as the first dispatch of a new session (sequence number 1).
+    /// It starts a new [epoch](Self::epoch).
     ///
     /// # Errors
     ///
     /// When the connection is gone.
     pub async fn ready(&mut self, session_id: &str, resume_url: &str) -> io::Result<u64> {
         self.seq = 0;
+        self.epoch = next_epoch(&self.epochs);
         let d = format!(
             r#"{{"v":10,"session_id":"{session_id}","resume_gateway_url":"{resume_url}","guilds":[],"user":{{"id":"1","username":"bot","discriminator":"0","global_name":null,"avatar":null}},"application":{{"id":"1","flags":0}},"shard":[0,1]}}"#
         );
@@ -308,6 +388,11 @@ impl Connection {
             .await
             .map_err(io::Error::other)
     }
+}
+
+/// Hands out the next epoch of a gateway.
+fn next_epoch(epochs: &AtomicU64) -> u64 {
+    epochs.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 /// Compresses one message on the connection's zlib stream, ending it with a
