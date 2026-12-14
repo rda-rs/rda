@@ -93,8 +93,9 @@ pub mod prelude {
     };
     pub use crate::interaction::autocomplete::AutocompleteCtx;
     pub use crate::interaction::component::ComponentCtx;
-    pub use crate::interaction::ctx::{Ctx, State, Target};
+    pub use crate::interaction::ctx::{Ctx, Origin, State, Target};
     pub use crate::interaction::modal::{Modal, ModalCtx};
+    pub use crate::interaction::prefix::{EphemeralFallback, PrefixConfig};
     pub use crate::interaction::resolved::Member;
     // The derive; the trait of the same name comes from `interaction::modal`.
     pub use crate::Modal;
@@ -565,8 +566,12 @@ pub mod __private {
     pub use crate::interaction::component::{
         Component, ComponentId, IdSegment, parse_segment, split_custom_id,
     };
-    pub use crate::interaction::ctx::{Ctx, Entry, Extract};
+    pub use crate::interaction::ctx::{Ctx, Entry, Extract, HybridExtract};
     pub use crate::interaction::modal::{Modal, optional_text, required_text};
+    pub use crate::interaction::prefix::PrefixSpec;
+    pub use crate::interaction::prefix::param::{
+        PrefixParam, PrefixRest, check_bounds, prefix_args, prefix_finish, prefix_text,
+    };
     pub use crate::interaction::resolved::FileTypes;
     pub use crate::interaction::scope::Scope;
     pub use crate::middleware::command as command_middleware;

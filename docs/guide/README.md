@@ -29,6 +29,8 @@ can run.
    and Discord's webhook events.
 8. [Per-guild settings](settings.md): a store, typed settings per
    server, and safe concurrent updates.
+9. [Prefix commands](prefix-commands.md): hybrid commands that also run
+   from messages like `!roll 20`, and why new bots should not need them.
 
 Reference:
 

@@ -466,6 +466,29 @@ pub trait Command: Send + Sync + 'static {
         vec![self.scope()]
     }
 
+    /// How the command is invoked from messages, if it is a prefix
+    /// command too (`#[command(prefix)]`); see
+    /// [`prefix`](super::prefix). Default: `None`, slash only.
+    fn prefix(&self) -> Option<super::prefix::PrefixSpec> {
+        None
+    }
+
+    /// Handles one use from a message. `ctx` answers the invoking message
+    /// ([`Origin::Message`](super::ctx::Origin::Message)); the text after
+    /// the command name is [`prefix_arguments`](super::prefix::prefix_arguments).
+    /// Called only when [`prefix`](Self::prefix) returns `Some`, after the
+    /// [`permissions`](Self::permissions) were checked.
+    ///
+    /// The default fails with an internal error.
+    fn call_prefix(&self, ctx: super::ctx::Ctx) -> BoxFuture<'static, Result> {
+        let _ = ctx;
+        Box::pin(async {
+            Err(Error::internal(
+                "the command declares a prefix form but does not implement `call_prefix`",
+            ))
+        })
+    }
+
     /// Every permission the bot may need for some use of the command: its
     /// own [`bot`](RequiredPermissions::bot) requirement and, for a group,
     /// each subcommand's. Used for a least-privilege invite link (see
@@ -949,6 +972,12 @@ impl<'a> Options<'a> {
             interaction.payload.get("data"),
             interaction.core.guild_id.is_some(),
         )
+    }
+
+    /// No options, for a use without interaction data (a prefix
+    /// command).
+    pub(crate) fn empty() -> Self {
+        Self::from_data(None, false)
     }
 
     fn from_data(data: Option<&'a RawValue>, in_guild: bool) -> Self {

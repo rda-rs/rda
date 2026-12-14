@@ -83,7 +83,7 @@ pub struct LogCommands;
 impl Middleware<point::Command> for LogCommands {
     async fn call(&self, ctx: Ctx, next: Next<point::Command>) -> Result {
         let clock = std::sync::Arc::clone(ctx.http().clock());
-        let command = ctx.interaction().core.name.clone().unwrap_or_default();
+        let command = ctx.command_name().unwrap_or_default().to_owned();
         let user = ctx.user_id().get();
         let guild = ctx.guild_id().ok().map(|guild| guild.get());
         let start = clock.mono();

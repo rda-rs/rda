@@ -232,6 +232,8 @@ pub struct ClientBuilder {
     locales: Option<crate::i18n::Locales>,
     /// The presence every shard identifies with.
     presence: Option<BotPresence>,
+    /// How messages invoke prefix commands.
+    prefix: Option<crate::interaction::prefix::PrefixConfig>,
 }
 
 impl fmt::Debug for ClientBuilder {
@@ -448,6 +450,36 @@ impl ClientBuilder {
         middleware: impl crate::middleware::Middleware<I>,
     ) -> Self {
         self.add_middleware(middleware);
+        self
+    }
+
+    /// Sets how messages invoke prefix commands (`#[command(prefix)]`):
+    /// the prefixes, the bot mention and what ephemeral answers do; see
+    /// [`prefix`](crate::interaction::prefix). Without it, prefix commands
+    /// use [`PrefixConfig::new`](crate::interaction::prefix::PrefixConfig::new):
+    /// only the bot mention invokes them.
+    ///
+    /// Prefixes need the privileged
+    /// [`Intents::MESSAGE_CONTENT`] intent, added with
+    /// [`intents`](Self::intents); without it Discord hides the text of
+    /// most messages, and [`build`](Self::build) logs a warning. The
+    /// message intents themselves are added by the client.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::interaction::prefix::PrefixConfig;
+    /// use rda::prelude::*;
+    ///
+    /// let client = Client::builder(Token::new("token").unwrap())
+    ///     .prefix(PrefixConfig::new().prefix("!"))
+    ///     .intents(Intents::GUILDS | Intents::MESSAGE_CONTENT)
+    ///     .build()
+    ///     .unwrap();
+    /// # let _ = client;
+    /// ```
+    pub fn prefix(mut self, config: crate::interaction::prefix::PrefixConfig) -> Self {
+        self.prefix = Some(config);
         self
     }
 
@@ -709,6 +741,12 @@ impl ClientBuilder {
             }
             _ => router,
         };
+        add_prefix_dispatch(
+            &mut self.events,
+            self.prefix.take(),
+            self.intents | self.listened,
+            &router,
+        )?;
         let health = Arc::new(HealthMonitor::new(Arc::clone(&self.clock)));
         let clock_skew = ClockSkewTracker::new(Arc::clone(&self.clock));
         Ok(Client {
@@ -750,6 +788,53 @@ impl ClientBuilder {
             }),
         })
     }
+}
+
+/// Routes messages to the prefix commands of `router`, if it has any: a
+/// `MESSAGE_CREATE` handler, and a `READY` handler for the bot's ID (for
+/// mentions and to skip its own messages).
+fn add_prefix_dispatch(
+    events: &mut Handlers,
+    config: Option<crate::interaction::prefix::PrefixConfig>,
+    intents: Intents,
+    router: &Router,
+) -> Result<(), BuildError> {
+    if router.prefix_routes().is_empty() {
+        return Ok(());
+    }
+    let config = config.unwrap_or_default();
+    let mut problems = Vec::new();
+    let dispatch = crate::interaction::prefix::PrefixDispatch::new(
+        config,
+        router.prefix_routes(),
+        router.middleware_chain(),
+        &mut problems,
+    );
+    if !problems.is_empty() {
+        return Err(BuildError { problems });
+    }
+    if dispatch.uses_prefixes() && !intents.contains(Intents::MESSAGE_CONTENT) {
+        // discord: developers/events/gateway.mdx, "Message Content
+        // Intent": without it, message text is empty except in DMs,
+        // in messages that mention the app and in its own messages.
+        tracing::warn!(
+            "prefix commands have prefixes, but the MESSAGE_CONTENT intent is off: Discord \
+                 hides the text of most messages, so only DMs and mentions of the bot will \
+                 invoke them; add `Intents::MESSAGE_CONTENT` (privileged) or use slash commands"
+        );
+    }
+    let bot_id = dispatch.bot_id();
+    events.add(move |ready: crate::event::Ready| {
+        bot_id.store(ready.user.id.get(), std::sync::atomic::Ordering::Relaxed);
+        async { Ok(()) }
+    });
+    let dispatch = Arc::new(dispatch);
+    events.add(
+        move |message: crate::event::MessageCreate, ctx: crate::event::EventCtx| {
+            dispatch.handle(message, &ctx)
+        },
+    );
+    Ok(())
 }
 
 /// The registration steps the builder's methods and a plugin's
@@ -1001,6 +1086,7 @@ impl Client {
             #[cfg(feature = "i18n")]
             locales: None,
             presence: None,
+            prefix: None,
         }
     }
 

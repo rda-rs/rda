@@ -1,0 +1,458 @@
+//! Prefix commands: commands invoked by a message such as `!roll 20`.
+//!
+//! A `#[command]` with the `prefix` key is a *hybrid* command: the same
+//! handler serves the slash command and invocations from messages. Its
+//! parameters are read from the message text with
+//! [`FromArg`](rda_model::utils::args::FromArg) (see
+//! [`rda_model::utils::args`] for the quoting rules), and its [`Ctx`]
+//! reports [`Origin::Message`](super::ctx::Origin::Message):
+//!
+//! ```no_run
+//! use rda::prelude::*;
+//!
+//! /// Rolls a die
+//! #[command(prefix, aliases = ["r"])]
+//! async fn roll(ctx: Ctx, sides: Option<i64>) -> Result {
+//!     let sides = sides.unwrap_or(6);
+//!     ctx.reply(format!("You rolled a {}.", sides / 2)).await?;
+//!     Ok(())
+//! }
+//!
+//! # async fn run(token: rda::model::secret::Token) -> Result {
+//! Client::builder(token)
+//!     .commands(roll)
+//!     .prefix(PrefixConfig::new().prefix("!"))
+//!     .intents(Intents::GUILDS | Intents::MESSAGE_CONTENT)
+//!     .run()
+//!     .await
+//! # }
+//! ```
+//!
+//! `/roll 20`, `!roll 20`, `!r 20` and `@Bot roll 20` all run the handler.
+//!
+//! # The Message Content intent
+//!
+//! Without the privileged `MESSAGE_CONTENT` intent Discord sends messages
+//! with empty text, except in DMs with the bot and in messages that
+//! mention it. So without the intent only DMs and the bot mention
+//! ([`PrefixConfig::mention`], on by default) work as triggers; the client
+//! warns at start-up when prefixes are set but the intent is not. Once a
+//! bot can reach 10,000 users the intent needs Discord's approval, renewed
+//! every year; slash commands need nothing and are the recommended way for
+//! new bots.
+//!
+//! # Differences from slash commands
+//!
+//! - Answers are channel messages: see [`Ctx::reply`],
+//!   [`Ctx::defer`] and [`PrefixConfig::ephemeral`].
+//! - Modals, Views, waits for components and Activities need an
+//!   interaction and fail with
+//!   [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction).
+//! - Permissions come from the cache, since a message carries none: see
+//!   [`RequiredPermissions`](super::command::RequiredPermissions).
+//! - A prefix command runs like an event handler: in its channel's turn,
+//!   with the event handler time limit (60 s by default). Spawn longer
+//!   work.
+//! - Messages from bots (the bot itself included), webhooks and system
+//!   messages never invoke a command.
+
+mod dispatch;
+#[doc(hidden)]
+pub mod param;
+
+use std::fmt;
+use std::sync::Arc;
+
+use rda_http::builders::Reply;
+use rda_http::client::Http;
+use rda_model::gateway::MessageCreate;
+use rda_model::message::Message;
+use rda_model::permissions::Permissions;
+
+pub(crate) use self::dispatch::{PrefixDispatch, PrefixRoute};
+
+use super::ctx::{Ctx, States};
+use crate::error::{Error, Result};
+use crate::ext::UserIdExt as _;
+use crate::middleware::{Chain, OutgoingKind, point};
+
+/// The prefixes a message may start with, from
+/// [`PrefixConfig::prefix`], [`PrefixConfig::prefixes`] or a
+/// [dynamic prefix](PrefixConfig::dynamic) function.
+///
+/// Matching is exact and case-sensitive; when several prefixes match, the
+/// longest wins. Empty prefixes are ignored, since they would make every
+/// message a command.
+///
+/// # Examples
+///
+/// ```
+/// use rda::interaction::prefix::Prefixes;
+///
+/// let prefixes = Prefixes::from(["!", "?"]);
+/// assert_eq!(prefixes.as_slice(), ["!", "?"]);
+/// assert!(Prefixes::none().as_slice().is_empty());
+/// ```
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Prefixes(Vec<String>);
+
+impl Prefixes {
+    /// No prefixes: only the bot mention (if on) triggers commands.
+    pub fn none() -> Self {
+        Self(Vec::new())
+    }
+
+    /// Adds `prefix`.
+    #[must_use]
+    pub fn with(mut self, prefix: impl Into<String>) -> Self {
+        self.0.push(prefix.into());
+        self
+    }
+
+    /// The prefixes, in the order they were added.
+    pub fn as_slice(&self) -> &[String] {
+        &self.0
+    }
+}
+
+impl<S: Into<String>> FromIterator<S> for Prefixes {
+    fn from_iter<I: IntoIterator<Item = S>>(prefixes: I) -> Self {
+        Self(prefixes.into_iter().map(Into::into).collect())
+    }
+}
+
+impl<S: Into<String>, const N: usize> From<[S; N]> for Prefixes {
+    fn from(prefixes: [S; N]) -> Self {
+        prefixes.into_iter().collect()
+    }
+}
+
+impl From<Vec<String>> for Prefixes {
+    fn from(prefixes: Vec<String>) -> Self {
+        Self(prefixes)
+    }
+}
+
+impl From<&str> for Prefixes {
+    fn from(prefix: &str) -> Self {
+        Self(vec![prefix.to_owned()])
+    }
+}
+
+impl From<String> for Prefixes {
+    fn from(prefix: String) -> Self {
+        Self(vec![prefix])
+    }
+}
+
+/// How a command is invoked from messages: its name, its aliases and the
+/// rules the framework enforces itself, since Discord only enforces them
+/// for slash commands. Returned by
+/// [`Command::prefix`](super::command::Command::prefix); `#[command(prefix)]`
+/// fills it from the command's keys.
+///
+/// # Examples
+///
+/// ```
+/// use rda::interaction::prefix::PrefixSpec;
+///
+/// let spec = PrefixSpec::new("roll").alias("r").alias("dice").guild_only();
+/// assert_eq!(spec.name, "roll");
+/// assert_eq!(spec.aliases, ["r", "dice"]);
+/// assert!(spec.guild_only);
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PrefixSpec {
+    /// The name typed after the prefix, normally the slash command's name.
+    pub name: String,
+    /// Other names that invoke the command.
+    pub aliases: Vec<String>,
+    /// Whether DMs are refused with "This only works in a server."
+    /// (`guild_only`, or `contexts` without a DM context).
+    pub guild_only: bool,
+    /// Whether the command is age-restricted (`nsfw`). Such a command is
+    /// refused from messages with
+    /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction):
+    /// only Discord knows reliably whether a channel is age-restricted for
+    /// the user.
+    pub nsfw: bool,
+    /// The command's `default_permissions`. Discord hides a slash command
+    /// from members without them; from messages the framework requires
+    /// them like `user_permissions` (an empty set, `admins_only`, requires
+    /// Administrator).
+    pub default_permissions: Option<Permissions>,
+}
+
+impl PrefixSpec {
+    /// A command invoked as `name`, with no aliases and no restrictions.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            aliases: Vec::new(),
+            guild_only: false,
+            nsfw: false,
+            default_permissions: None,
+        }
+    }
+
+    /// Adds the alias `alias`.
+    #[must_use]
+    pub fn alias(mut self, alias: impl Into<String>) -> Self {
+        self.aliases.push(alias.into());
+        self
+    }
+
+    /// Adds every alias in `aliases`.
+    #[must_use]
+    pub fn aliases<S: Into<String>>(mut self, aliases: impl IntoIterator<Item = S>) -> Self {
+        self.aliases.extend(aliases.into_iter().map(Into::into));
+        self
+    }
+
+    /// Refuses uses in DMs.
+    #[must_use]
+    pub fn guild_only(mut self) -> Self {
+        self.guild_only = true;
+        self
+    }
+
+    /// Marks the command as age-restricted; see [`nsfw`](Self#structfield.nsfw).
+    #[must_use]
+    pub fn nsfw(mut self) -> Self {
+        self.nsfw = true;
+        self
+    }
+
+    /// Sets the command's default permissions; see
+    /// [`default_permissions`](Self#structfield.default_permissions).
+    #[must_use]
+    pub fn default_permissions(mut self, permissions: Permissions) -> Self {
+        self.default_permissions = Some(permissions);
+        self
+    }
+}
+
+/// What an ephemeral answer of a prefix command does; see
+/// [`PrefixConfig::ephemeral`]. A message cannot be visible to one user
+/// only, so the bot has to choose.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum EphemeralFallback {
+    /// The answer is not sent; it fails with the user error
+    /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
+    /// ("This only works with the slash command."). The default: what is
+    /// meant to be private is never posted.
+    #[default]
+    Error,
+    /// The answer is sent to the user in a DM. It fails when the user does
+    /// not accept DMs from the bot.
+    Dm,
+    /// The answer is posted in the channel like any other.
+    Public,
+}
+
+/// The dynamic prefix function of [`PrefixConfig::dynamic`].
+type DynamicPrefixes = Arc<dyn Fn(&MessageCreate) -> Prefixes + Send + Sync>;
+
+/// How messages invoke prefix commands: the prefixes, the bot mention and
+/// what ephemeral answers do. Set it with
+/// [`ClientBuilder::prefix`](crate::client::ClientBuilder::prefix).
+///
+/// Without it, a client with prefix commands uses the default: no
+/// prefixes, the bot mention as the trigger (`@Bot roll 20`), command names
+/// matched case-insensitively and [`EphemeralFallback::Error`].
+///
+/// # Examples
+///
+/// ```
+/// use rda::interaction::prefix::{EphemeralFallback, PrefixConfig, Prefixes};
+///
+/// // `!` everywhere, and `?` in one server, besides the mention.
+/// let config = PrefixConfig::new()
+///     .prefix("!")
+///     .dynamic(|message| match message.guild_id.map(|guild| guild.get()) {
+///         Some(80351110224678912) => Prefixes::from("?"),
+///         _ => Prefixes::none(),
+///     })
+///     .ephemeral(EphemeralFallback::Dm);
+/// # let _ = config;
+/// ```
+#[derive(Clone)]
+pub struct PrefixConfig {
+    pub(crate) prefixes: Prefixes,
+    pub(crate) dynamic: Option<DynamicPrefixes>,
+    pub(crate) mention: bool,
+    pub(crate) case_insensitive: bool,
+    pub(crate) ephemeral: EphemeralFallback,
+}
+
+impl Default for PrefixConfig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl fmt::Debug for PrefixConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PrefixConfig")
+            .field("prefixes", &self.prefixes)
+            .field("dynamic", &self.dynamic.is_some())
+            .field("mention", &self.mention)
+            .field("case_insensitive", &self.case_insensitive)
+            .field("ephemeral", &self.ephemeral)
+            .finish()
+    }
+}
+
+impl PrefixConfig {
+    /// The default: no prefixes, the bot mention as the trigger, names
+    /// matched case-insensitively, ephemeral answers refused.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            prefixes: Prefixes::none(),
+            dynamic: None,
+            mention: true,
+            case_insensitive: true,
+            ephemeral: EphemeralFallback::Error,
+        }
+    }
+
+    /// Adds a static prefix such as `"!"`. Prefixes may be longer than one
+    /// character (`"bot "`); matching is case-sensitive.
+    #[must_use]
+    pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.prefixes = self.prefixes.with(prefix);
+        self
+    }
+
+    /// Adds several static prefixes.
+    #[must_use]
+    pub fn prefixes(mut self, prefixes: impl Into<Prefixes>) -> Self {
+        self.prefixes.0.extend(prefixes.into().0);
+        self
+    }
+
+    /// Sets a function that picks more prefixes for each message, such as
+    /// a prefix per server from your own settings. It runs for every
+    /// message the bot receives (not from bots), so keep it fast: read
+    /// from memory, never from the network. Its prefixes are tried
+    /// together with the static ones.
+    #[must_use]
+    pub fn dynamic(
+        mut self,
+        prefixes: impl Fn(&MessageCreate) -> Prefixes + Send + Sync + 'static,
+    ) -> Self {
+        self.dynamic = Some(Arc::new(prefixes));
+        self
+    }
+
+    /// Whether mentioning the bot at the start of a message
+    /// (`@Bot roll 20`) invokes commands. On by default. Discord sends the
+    /// text of messages that mention the bot even without the Message
+    /// Content intent, so this trigger always works.
+    #[must_use]
+    pub fn mention(mut self, on: bool) -> Self {
+        self.mention = on;
+        self
+    }
+
+    /// Whether command names and aliases match regardless of case
+    /// (`!Roll` runs `roll`). On by default; prefixes stay case-sensitive.
+    #[must_use]
+    pub fn case_insensitive(mut self, on: bool) -> Self {
+        self.case_insensitive = on;
+        self
+    }
+
+    /// What an ephemeral answer of a prefix command does: `.ephemeral()`
+    /// replies and the replies of commands with the `ephemeral` key.
+    /// Default [`EphemeralFallback::Error`]. Error messages of the
+    /// framework are always posted as a reply to the invocation.
+    #[must_use]
+    pub fn ephemeral(mut self, fallback: EphemeralFallback) -> Self {
+        self.ephemeral = fallback;
+        self
+    }
+}
+
+/// The text after the command name of a prefix command, as typed (`20`
+/// for `!roll 20`); `None` when `ctx` answers an interaction. For hand-
+/// written [`Command::call_prefix`](super::command::Command::call_prefix)
+/// implementations: read it with [`Args`](rda_model::utils::args::Args).
+pub fn prefix_arguments(ctx: &Ctx) -> Option<&str> {
+    ctx.message_source().map(|source| source.arguments.as_str())
+}
+
+/// One prefix invocation: the message, and what answering it needs.
+pub(crate) struct MessageSource {
+    /// The invoking message.
+    pub(crate) message: Arc<MessageCreate>,
+    pub(crate) http: Http,
+    pub(crate) states: States,
+    /// The client's outgoing middleware; `None` when there are none.
+    pub(crate) outgoing: Option<Chain<point::Outgoing>>,
+    /// The command's registered name.
+    pub(crate) command: String,
+    /// The text after the command name.
+    pub(crate) arguments: String,
+    /// What ephemeral answers do.
+    pub(crate) ephemeral: EphemeralFallback,
+    /// Whether the command answers ephemerally by default (its
+    /// `ephemeral` key).
+    pub(crate) ephemeral_by_default: bool,
+}
+
+impl MessageSource {
+    /// Sends `reply` in the message's channel, as a reply to the message
+    /// when `as_reply`; an ephemeral answer goes as [`EphemeralFallback`]
+    /// says.
+    pub(crate) async fn send(&self, ctx: &Ctx, reply: Reply, as_reply: bool) -> Result<Message> {
+        if reply.is_ephemeral() || self.ephemeral_by_default {
+            match self.ephemeral {
+                EphemeralFallback::Error => return Err(Error::needs_interaction()),
+                EphemeralFallback::Dm => return self.message.author.id.send(ctx, reply).await,
+                EphemeralFallback::Public => {}
+            }
+        }
+        self.post(reply, as_reply).await
+    }
+
+    /// Posts `reply` in the message's channel through the outgoing
+    /// middleware, whatever its visibility.
+    pub(crate) async fn post(&self, reply: Reply, as_reply: bool) -> Result<Message> {
+        let mut reply =
+            crate::ext::run_outgoing(self.outgoing.as_ref(), OutgoingKind::ChannelMessage, reply)
+                .await?;
+        reply.validate_for(&self.http)?;
+        let files = reply.take_files();
+        // discord: developers/resources/message.mdx, "Message Reference
+        // Structure": `fail_if_not_exists: false` still sends the message
+        // when the invocation was deleted meanwhile.
+        let reference = as_reply.then(|| {
+            rda_http::api::MessageReferenceRequest::new(self.message.id).fail_if_not_exists(false)
+        });
+        let body = reply.into_message(reference, false);
+        Ok(self
+            .http
+            .create_message(self.message.channel_id, body)
+            .files(&files)
+            .await?)
+    }
+
+    /// Shows the typing indicator in the message's channel; a failure is
+    /// logged, since it is only a hint.
+    // discord: developers/resources/channel.mdx, "Trigger Typing
+    // Indicator": expires after 10 seconds, meant for a command that takes
+    // a few seconds.
+    pub(crate) async fn typing(&self) {
+        if let Err(error) = self
+            .http
+            .trigger_typing_indicator(self.message.channel_id)
+            .await
+        {
+            tracing::debug!(%error, "the typing indicator could not be shown");
+        }
+    }
+}

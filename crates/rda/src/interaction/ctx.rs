@@ -115,15 +115,91 @@ impl<T: ?Sized + fmt::Debug> fmt::Debug for State<T> {
     }
 }
 
-/// The context of a command: the interaction it answers, with shortcuts for
-/// replying, the invoking user and guild, and shared state.
+/// Where a command use came from: see [`Ctx::origin`].
+///
+/// A command registered with `#[command(prefix)]` runs both as a slash
+/// command and from a message such as `!roll 20`; the handler gets the
+/// same [`Ctx`] either way and can tell the two apart here.
+///
+/// # Examples
+///
+/// ```
+/// use rda::interaction::ctx::{Ctx, Origin};
+///
+/// fn source(ctx: &Ctx) -> &'static str {
+///     match ctx.origin() {
+///         Origin::Interaction(_) => "a slash command",
+///         Origin::Message(_) => "a message",
+///         _ => "something else",
+///     }
+/// }
+/// ```
+#[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
+pub enum Origin<'a> {
+    /// An interaction: a slash command, a context-menu command, or a
+    /// component or modal (through their contexts).
+    Interaction(&'a Interaction),
+    /// A message that invoked a prefix command (`#[command(prefix)]`),
+    /// as Discord sent it in `MESSAGE_CREATE`.
+    Message(&'a rda_model::gateway::MessageCreate),
+}
+
+impl<'a> Origin<'a> {
+    /// Whether the use came from an interaction.
+    pub fn is_interaction(&self) -> bool {
+        matches!(self, Self::Interaction(_))
+    }
+
+    /// Whether the use came from a message (a prefix command).
+    pub fn is_message(&self) -> bool {
+        matches!(self, Self::Message(_))
+    }
+
+    /// The interaction, if the use came from one.
+    pub fn interaction(&self) -> Option<&'a Interaction> {
+        match self {
+            Self::Interaction(interaction) => Some(interaction),
+            Self::Message(_) => None,
+        }
+    }
+
+    /// The invoking message, if the use came from a prefix command.
+    pub fn message(&self) -> Option<&'a rda_model::gateway::MessageCreate> {
+        match self {
+            Self::Message(message) => Some(message),
+            Self::Interaction(_) => None,
+        }
+    }
+}
+
+/// The context of a command: the interaction it answers (or, for a prefix
+/// command, the message that invoked it), with shortcuts for replying, the
+/// invoking user and guild, and shared state.
 ///
 /// A `Ctx` is cheap to clone (an `Arc` inside) and `'static`, so it can be
-/// moved into a spawned task. Every clone answers the same interaction.
+/// moved into a spawned task. Every clone answers the same use.
+///
+/// For a prefix command ([`origin`](Self::origin) is
+/// [`Origin::Message`]) the answers become channel messages:
+/// [`reply`](Self::reply) replies to the invoking message,
+/// [`followup`](Self::followup) posts in its channel,
+/// [`defer`](Self::defer) shows the typing indicator, ephemeral answers
+/// follow [`PrefixConfig::ephemeral`](super::prefix::PrefixConfig::ephemeral),
+/// and what needs an interaction (modals, Views, waiting for a component,
+/// Activities) fails with
+/// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction).
 #[derive(Clone)]
 pub struct Ctx {
-    interaction: Arc<Interaction>,
+    source: Source,
     user_id: UserId,
+}
+
+/// What a [`Ctx`] answers.
+#[derive(Clone)]
+enum Source {
+    Interaction(Arc<Interaction>),
+    Message(Arc<super::prefix::MessageSource>),
 }
 
 impl Ctx {
@@ -142,14 +218,78 @@ impl Ctx {
             .user_id
             .ok_or_else(|| Error::internal("the interaction has no user"))?;
         Ok(Self {
-            interaction: Arc::new(interaction),
+            source: Source::Interaction(Arc::new(interaction)),
             user_id,
         })
     }
 
+    /// The context of a prefix command invoked by `source`'s message.
+    pub(crate) fn from_message(source: super::prefix::MessageSource) -> Self {
+        Self {
+            user_id: source.message.author.id,
+            source: Source::Message(Arc::new(source)),
+        }
+    }
+
+    /// Where this use came from: an interaction, or a message that invoked
+    /// a prefix command. See [`Origin`].
+    pub fn origin(&self) -> Origin<'_> {
+        match &self.source {
+            Source::Interaction(interaction) => Origin::Interaction(interaction),
+            Source::Message(source) => Origin::Message(&source.message),
+        }
+    }
+
     /// The interaction this context answers.
+    ///
+    /// # Panics
+    ///
+    /// When the context answers a prefix command
+    /// ([`Origin::Message`]), which has no interaction. In a command that
+    /// also runs as a prefix command, use [`origin`](Self::origin)
+    /// instead.
     pub fn interaction(&self) -> &Interaction {
-        &self.interaction
+        match &self.source {
+            Source::Interaction(interaction) => interaction,
+            Source::Message(_) => panic!(
+                "`Ctx::interaction` was called for a prefix command, which has no interaction; \
+                 use `Ctx::origin` in commands that also run from messages"
+            ),
+        }
+    }
+
+    /// The message source, for a prefix command.
+    pub(crate) fn message_source(&self) -> Option<&super::prefix::MessageSource> {
+        match &self.source {
+            Source::Message(source) => Some(source),
+            Source::Interaction(_) => None,
+        }
+    }
+
+    /// The shared values.
+    pub(crate) fn states(&self) -> &States {
+        match &self.source {
+            Source::Interaction(interaction) => &interaction.states,
+            Source::Message(source) => &source.states,
+        }
+    }
+
+    /// The client's outgoing middleware; `None` when there are none.
+    pub(crate) fn outgoing_chain(
+        &self,
+    ) -> Option<&crate::middleware::Chain<crate::middleware::point::Outgoing>> {
+        match &self.source {
+            Source::Interaction(interaction) => interaction.responder.outgoing_chain(),
+            Source::Message(source) => source.outgoing.as_ref(),
+        }
+    }
+
+    /// The name of the command, as registered (not an alias).
+    pub fn command_name(&self) -> Option<&str> {
+        match &self.source {
+            Source::Interaction(interaction) => interaction.core.name.as_deref(),
+            Source::Message(source) => Some(&source.command),
+        }
     }
 
     /// The REST client, for Discord calls the context has no helper for.
@@ -157,12 +297,28 @@ impl Ctx {
     /// pass the context to the message helpers instead
     /// (`channel.send(&ctx, ..)`, see [`ext`](crate::ext)).
     pub fn http(&self) -> &rda_http::client::Http {
-        self.interaction.responder.http()
+        match &self.source {
+            Source::Interaction(interaction) => interaction.responder.http(),
+            Source::Message(source) => &source.http,
+        }
     }
 
     /// The interaction itself: without copying if this is the only clone.
+    ///
+    /// # Panics
+    ///
+    /// As for [`interaction`](Self::interaction): when the context answers
+    /// a prefix command.
     pub fn into_interaction(self) -> Interaction {
-        Arc::try_unwrap(self.interaction).unwrap_or_else(|shared| (*shared).clone())
+        match self.source {
+            Source::Interaction(interaction) => {
+                Arc::try_unwrap(interaction).unwrap_or_else(|shared| (*shared).clone())
+            }
+            Source::Message(_) => panic!(
+                "`Ctx::into_interaction` was called for a prefix command, which has no \
+                 interaction"
+            ),
+        }
     }
 
     /// The user who used the command.
@@ -178,31 +334,51 @@ impl Ctx {
     /// so `?` answers the user. Make the whole command guild-only with
     /// `#[command(guild_only)]` to hide it from DMs instead.
     pub fn guild_id(&self) -> Result<GuildId> {
-        self.interaction
-            .core
-            .guild_id
+        self.guild()
             .ok_or_else(|| Error::user_text(super::messages::GUILD_ONLY, GUILD_ONLY))
     }
 
-    /// The channel the command was used in, if Discord named one.
+    /// The guild, if the command was used in one.
+    fn guild(&self) -> Option<GuildId> {
+        match &self.source {
+            Source::Interaction(interaction) => interaction.core.guild_id,
+            Source::Message(source) => source.message.guild_id,
+        }
+    }
+
+    /// The channel the command was used in, if Discord named one. A
+    /// prefix command always has its message's channel.
     pub fn channel_id(&self) -> Option<ChannelId> {
-        self.interaction.core.channel_id
+        match &self.source {
+            Source::Interaction(interaction) => interaction.core.channel_id,
+            Source::Message(source) => Some(source.message.channel_id),
+        }
+    }
+
+    /// The interaction's payload, if the context answers one.
+    fn payload(&self) -> Option<&rda_model::raw::RawValue> {
+        match &self.source {
+            Source::Interaction(interaction) => Some(&interaction.payload),
+            Source::Message(_) => None,
+        }
     }
 
     // discord: developers/interactions/receiving-and-responding.mdx,
     // "Interaction Object": `locale` (the user's selected language, on
     // every interaction but PING) and `guild_locale` (in a guild).
     /// The language the user has Discord set to, as a Discord locale tag
-    /// (`en-US`, `de`, `pt-BR`, ...); `None` if Discord sent none.
+    /// (`en-US`, `de`, `pt-BR`, ...); `None` if Discord sent none, which is
+    /// always the case for a prefix command (messages carry no locale).
     pub fn locale(&self) -> Option<&str> {
-        self.interaction.payload.get("locale")?.as_str()
+        self.payload()?.get("locale")?.as_str()
     }
 
     /// The guild's preferred language, as a Discord locale tag; `None`
-    /// outside a guild. Use it for messages the whole server sees, and
-    /// [`locale`](Self::locale) for messages only the user sees.
+    /// outside a guild and for prefix commands. Use it for messages the
+    /// whole server sees, and [`locale`](Self::locale) for messages only
+    /// the user sees.
     pub fn guild_locale(&self) -> Option<&str> {
-        self.interaction.payload.get("guild_locale")?.as_str()
+        self.payload()?.get("guild_locale")?.as_str()
     }
 
     /// The typed `message` from the client's translations
@@ -250,8 +426,7 @@ impl Ctx {
     /// was opened on; `None` for other commands. Take a [`Target`]
     /// parameter for the user or message itself.
     pub fn target_id(&self) -> Option<GenericId> {
-        self.interaction
-            .payload
+        self.payload()?
             .get("data")?
             .get("target_id")?
             .as_str()?
@@ -259,9 +434,13 @@ impl Ctx {
             .ok()
     }
 
-    /// The command's options (see [`Options`]).
+    /// The command's options (see [`Options`]). A prefix command has
+    /// none here: its parameters are read from the message text.
     pub fn options(&self) -> Options<'_> {
-        Options::of(&self.interaction)
+        match &self.source {
+            Source::Interaction(interaction) => Options::of(interaction),
+            Source::Message(_) => Options::empty(),
+        }
     }
 
     /// The option `name` as a `T`: `Option<T>` for an optional option
@@ -286,7 +465,7 @@ impl Ctx {
         E: crate::event::Event,
         F: Fn(&E) -> bool + Send + 'static,
     {
-        crate::event::wait_for(&self.interaction.states, filter)
+        crate::event::wait_for(self.states(), filter)
     }
 
     /// Collects every gateway event of type `E` that `filter` accepts
@@ -297,7 +476,7 @@ impl Ctx {
         E: crate::event::Event,
         F: Fn(&E) -> bool + Send + 'static,
     {
-        crate::event::collect(&self.interaction.states, filter)
+        crate::event::collect(self.states(), filter)
     }
 
     /// Waits for the next click (or select choice) on `source`: a sent
@@ -402,9 +581,14 @@ impl Ctx {
     ///
     /// An internal [`Error`] when the interaction did not come through an
     /// interaction worker (every [`Client`](crate::client::Client) has
-    /// one).
+    /// one); [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
+    /// for a prefix command, since View clicks answer the View's own
+    /// interaction.
     pub fn views(&self) -> Result<super::view::Views> {
-        self.interaction.views.clone().ok_or_else(|| {
+        let Source::Interaction(interaction) = &self.source else {
+            return Err(Error::needs_interaction());
+        };
+        interaction.views.clone().ok_or_else(|| {
             Error::internal(
                 "Views need the interaction worker's View store; run the bot with `Client`",
             )
@@ -426,11 +610,7 @@ impl Ctx {
     /// As for [`views`](Self::views).
     pub fn open_view(&self, view: impl super::view::View) -> Result<Reply> {
         let views = self.views()?;
-        Ok(views.open_with_states(
-            view,
-            Some(self.user_id),
-            Some(self.interaction.states.clone()),
-        ))
+        Ok(views.open_with_states(view, Some(self.user_id), Some(self.states().clone())))
     }
 
     /// Opens `view` as with [`open_view`](Self::open_view) and answers
@@ -454,10 +634,9 @@ impl Ctx {
     /// [`ErrorKind::Cooldown`](crate::error::ErrorKind::Cooldown) when the
     /// allowance is used up.
     pub fn check_cooldown(&self, cooldown: &super::cooldown::Cooldown) -> Result {
-        let core = &self.interaction.core;
-        let key = cooldown.key(self.user_id(), core.guild_id, core.channel_id);
+        let key = cooldown.key(self.user_id(), self.guild(), self.channel_id());
         cooldown
-            .check(key, self.interaction.responder.now())
+            .check(key, self.http().clock().mono())
             .map_err(Error::cooldown)
     }
 
@@ -473,8 +652,7 @@ impl Ctx {
         &self,
         limit: &super::concurrency::Concurrency,
     ) -> Result<super::concurrency::ConcurrencyPermit> {
-        let core = &self.interaction.core;
-        let key = limit.key(self.user_id(), core.guild_id, core.channel_id);
+        let key = limit.key(self.user_id(), self.guild(), self.channel_id());
         limit.acquire(key).await.ok_or_else(|| {
             Error::user_text(
                 super::messages::ALREADY_RUNNING,
@@ -492,8 +670,7 @@ impl Ctx {
         make: impl FnOnce() -> super::concurrency::Concurrency,
     ) -> Result<super::concurrency::ConcurrencyPermit> {
         let limits = self
-            .interaction
-            .states
+            .states()
             .get::<super::concurrency::CommandConcurrency>()?;
         let limit = limits.get(id, make);
         self.acquire(&limit).await
@@ -507,10 +684,7 @@ impl Ctx {
         id: std::any::TypeId,
         make: impl FnOnce() -> super::cooldown::Cooldown,
     ) -> Result {
-        let cooldowns = self
-            .interaction
-            .states
-            .get::<super::cooldown::CommandCooldowns>()?;
+        let cooldowns = self.states().get::<super::cooldown::CommandCooldowns>()?;
         self.check_cooldown(&cooldowns.get(id, make))
     }
 
@@ -523,39 +697,75 @@ impl Ctx {
     ///
     /// An internal [`Error`] when no value of type `T` was provided.
     pub fn state<T: Send + Sync + 'static>(&self) -> Result<State<T>> {
-        self.interaction.states.get()
+        self.states().get()
     }
 
     /// Answers the command, whatever its state: the first answer, the
     /// deferred placeholder, or a followup message once answered. Returns
     /// the message when Discord sends it back.
     ///
+    /// For a prefix command it sends a message replying to the invoking
+    /// one (without pinging its author), every time. An ephemeral answer
+    /// (`.ephemeral()`, or a command with the `ephemeral` key) follows
+    /// [`PrefixConfig::ephemeral`](super::prefix::PrefixConfig::ephemeral).
+    ///
     /// # Errors
     ///
-    /// As for [`Responder::reply`](super::Responder::reply).
+    /// As for [`Responder::reply`](super::Responder::reply); for a prefix
+    /// command, as for [`ChannelIdExt::send`](crate::ext::ChannelIdExt::send),
+    /// and [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
+    /// for an ephemeral answer under
+    /// [`EphemeralFallback::Error`](super::prefix::EphemeralFallback::Error).
     pub async fn reply(&self, reply: impl Into<Reply>) -> Result<Option<Message>> {
-        Ok(self.interaction.responder.reply(reply.into()).await?)
+        match &self.source {
+            Source::Interaction(interaction) => {
+                Ok(interaction.responder.reply(reply.into()).await?)
+            }
+            Source::Message(source) => source.send(self, reply.into(), true).await.map(Some),
+        }
     }
 
-    /// Sends an additional message after the first answer.
+    /// Sends an additional message after the first answer. For a prefix
+    /// command, a message in the invoking message's channel that is not a
+    /// reply.
     ///
     /// # Errors
     ///
-    /// As for [`Responder::followup`](super::Responder::followup).
+    /// As for [`Responder::followup`](super::Responder::followup), or for
+    /// a prefix command as for [`reply`](Self::reply).
     pub async fn followup(&self, reply: impl Into<Reply>) -> Result<Option<Message>> {
-        Ok(self.interaction.responder.followup(reply.into()).await?)
+        match &self.source {
+            Source::Interaction(interaction) => {
+                Ok(interaction.responder.followup(reply.into()).await?)
+            }
+            Source::Message(source) => source.send(self, reply.into(), false).await.map(Some),
+        }
     }
 
     /// Shows "thinking…" before long work; the next [`reply`](Self::reply)
     /// replaces it. Usually unnecessary: an unanswered command is deferred
     /// after 2.5 s. The placeholder is ephemeral when the command is.
     ///
+    /// For a prefix command it shows the typing indicator in the channel
+    /// instead, which Discord shows for up to 10 seconds or until the bot
+    /// sends a message. A prefix command is never deferred automatically.
+    ///
     /// # Errors
     ///
-    /// As for [`Responder::defer`](super::Responder::defer).
+    /// As for [`Responder::defer`](super::Responder::defer). For a prefix
+    /// command it does not fail: the typing indicator is only a hint, so
+    /// a failure to show it is logged and ignored.
     pub async fn defer(&self) -> Result {
-        let responder = &self.interaction.responder;
-        Ok(responder.defer(responder.is_ephemeral_by_default()).await?)
+        match &self.source {
+            Source::Interaction(interaction) => {
+                let responder = &interaction.responder;
+                Ok(responder.defer(responder.is_ephemeral_by_default()).await?)
+            }
+            Source::Message(source) => {
+                source.typing().await;
+                Ok(())
+            }
+        }
     }
 
     /// Opens `form` (usually `MyModal::form(handler::id(..))`, see
@@ -565,9 +775,14 @@ impl Ctx {
     /// # Errors
     ///
     /// As for [`Responder::modal`](super::Responder::modal), including when
-    /// the command was already answered or deferred.
+    /// the command was already answered or deferred;
+    /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
+    /// for a prefix command, since only an interaction can open a modal.
     pub async fn show_modal(&self, form: rda_http::builders::modal::Modal) -> Result {
-        Ok(self.interaction.responder.modal(form).await?)
+        match &self.source {
+            Source::Interaction(interaction) => Ok(interaction.responder.modal(form).await?),
+            Source::Message(_) => Err(Error::needs_interaction()),
+        }
     }
 
     /// A clickable mention of the slash command `command`, such as
@@ -597,8 +812,7 @@ impl Ctx {
 
     /// The command ID registry the client provides.
     fn command_ids(&self) -> Result<State<super::mention::CommandIds>> {
-        self.interaction
-            .states
+        self.states()
             .get::<super::mention::CommandIds>()
             .map_err(|_| {
                 Error::internal("command mentions need a client: the commands are not synced")
@@ -611,25 +825,35 @@ impl Ctx {
     ///
     /// # Errors
     ///
-    /// As for [`Responder::launch_activity`](super::Responder::launch_activity).
+    /// As for [`Responder::launch_activity`](super::Responder::launch_activity);
+    /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
+    /// for a prefix command.
     pub async fn launch_activity(&self) -> Result {
-        Ok(self.interaction.responder.launch_activity().await?)
+        match &self.source {
+            Source::Interaction(interaction) => Ok(interaction.responder.launch_activity().await?),
+            Source::Message(_) => Err(Error::needs_interaction()),
+        }
     }
 
-    /// [`defer`](Self::defer), with an answer only the user sees.
+    /// [`defer`](Self::defer), with an answer only the user sees. For a
+    /// prefix command it is the same as [`defer`](Self::defer).
     ///
     /// # Errors
     ///
     /// As for [`Responder::defer`](super::Responder::defer).
     pub async fn defer_ephemeral(&self) -> Result {
-        Ok(self.interaction.responder.defer(true).await?)
+        match &self.source {
+            Source::Interaction(interaction) => Ok(interaction.responder.defer(true).await?),
+            Source::Message(_) => self.defer().await,
+        }
     }
 }
 
 impl fmt::Debug for Ctx {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Ctx")
-            .field("name", &self.interaction.core.name)
+            .field("name", &self.command_name())
+            .field("from_message", &self.origin().is_message())
             .field("user_id", &self.user_id)
             .finish_non_exhaustive()
     }
@@ -675,7 +899,7 @@ impl<T: Send + Sync + 'static> Extract for State<T> {
 #[cfg(feature = "cache")]
 impl Extract for Arc<rda_cache::Cache> {
     async fn extract(ctx: &Ctx) -> Result<Self> {
-        cache_from(&ctx.interaction.states)
+        cache_from(ctx.states())
     }
 }
 
@@ -744,7 +968,7 @@ impl<T> Target<T> {
 // "Interaction Data": `target_id` with the target in `resolved` for user
 // and message commands.
 fn resolved_target(ctx: &Ctx, kind: &str, what: &str) -> Result<rda_model::raw::RawValue> {
-    let data = ctx.interaction.payload.get("data");
+    let data = ctx.payload().and_then(|payload| payload.get("data"));
     let target = data
         .and_then(|data| data.get("target_id"))
         .and_then(|id| id.as_str())
@@ -784,6 +1008,61 @@ impl<E: Extract> Extract for Option<E> {
         Ok(E::extract(ctx).await.ok())
     }
 }
+
+/// An [`Extract`]or that works for prefix commands too, not only for
+/// interactions: it reads nothing an interaction alone has (options,
+/// resolved data, a context-menu target, a modal).
+///
+/// A command with the `prefix` key (`#[command(prefix)]`) runs from
+/// messages as well, so each of its extractor parameters must implement
+/// this; an interaction-only extractor such as [`Target`] does not
+/// compile there:
+///
+/// ```compile_fail
+/// use rda::interaction::ctx::{Ctx, Target};
+/// use rda::model::user::User;
+///
+/// /// Shows a name
+/// #[rda::command(prefix)]
+/// async fn name(ctx: Ctx, target: Target<User>) -> rda::Result {
+///     Ok(())
+/// }
+/// ```
+///
+/// Implement it for your own extractor when its
+/// [`extract`](Extract::extract) only uses what every [`Ctx`] has (the
+/// user, guild and channel IDs, shared state, the REST client):
+///
+/// ```
+/// use rda::interaction::ctx::{Ctx, Extract, HybridExtract};
+///
+/// /// The invoking user's guild, or a user error in DMs.
+/// struct InGuild(rda_model::id::GuildId);
+///
+/// impl Extract for InGuild {
+///     async fn extract(ctx: &Ctx) -> rda::Result<Self> {
+///         Ok(Self(ctx.guild_id()?))
+///     }
+/// }
+///
+/// impl HybridExtract for InGuild {}
+/// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` only works for interactions, so a `prefix` command can't take it",
+    label = "not usable in a prefix command",
+    note = "remove `prefix` from the command, or implement `HybridExtract` for an extractor \
+            that only uses what every `Ctx` has"
+)]
+pub trait HybridExtract: Extract {}
+
+impl<T: Send + Sync + 'static> HybridExtract for State<T> {}
+
+#[cfg(feature = "cache")]
+impl HybridExtract for Arc<rda_cache::Cache> {}
+
+impl HybridExtract for rda_http::client::Http {}
+
+impl<E: HybridExtract> HybridExtract for Option<E> {}
 
 /// A command's first parameter: [`Ctx`] or the raw [`Interaction`].
 #[doc(hidden)]

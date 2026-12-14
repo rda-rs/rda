@@ -185,12 +185,12 @@ impl AsHttp for Ctx {
     }
 
     fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
-        self.interaction().responder.outgoing_chain()
+        self.outgoing_chain()
     }
 
     #[cfg(feature = "cache")]
     fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
-        preflighter_in(&self.interaction().states)
+        preflighter_in(self.states())
     }
 }
 

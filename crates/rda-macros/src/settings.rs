@@ -340,6 +340,31 @@ impl TopLevel {
     }
 }
 
+impl TopLevel {
+    /// The `PrefixSpec` builder calls for the rules the framework enforces
+    /// for prefix uses: DMs refused unless a DM context is allowed, the
+    /// age restriction and the default permissions.
+    pub(crate) fn prefix_rules(&self, private: &TokenStream) -> TokenStream {
+        let mut tokens = TokenStream::new();
+        let dm_allowed = self.contexts.as_ref().is_none_or(|contexts| {
+            contexts
+                .iter()
+                .any(|context| context == "BotDm" || context == "PrivateChannel")
+        });
+        if self.guild_only || !dm_allowed {
+            tokens.extend(quote!(.guild_only()));
+        }
+        if self.nsfw {
+            tokens.extend(quote!(.nsfw()));
+        }
+        if let Some(expr) = &self.permissions {
+            let flags = permissions(expr, private).unwrap_or_default();
+            tokens.extend(quote!(.default_permissions(#flags)));
+        }
+        tokens
+    }
+}
+
 /// Whether `expr` is a call like `per_user(..)`, possibly followed by
 /// method calls: the macro puts `Cooldown::` in front of it.
 fn starts_with_call(expr: &Expr) -> bool {
