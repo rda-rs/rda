@@ -2,9 +2,8 @@
 //!
 //! This crate is part of RDA and is in early development.
 
-// Linked so the crate graph is built and checked from the start; these
-// lines go away as real code uses the crates.
-use rda_rt as _;
+// Linked for its features only: the TLS crypto provider of the websocket.
+use rustls as _;
 
 // The protocol pieces are used by the connection driver.
 #[allow(dead_code)]
@@ -18,5 +17,8 @@ mod pacer;
 mod rtp;
 #[allow(dead_code)]
 mod udp;
+
+#[cfg(test)]
+mod fake;
 
 pub use error::{DisconnectReason, VoiceError};

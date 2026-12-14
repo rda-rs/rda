@@ -101,18 +101,7 @@ pub(crate) async fn discover(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The answer a voice server gives to `request` from `from`.
-    pub(crate) fn answer(request: &[u8], from: SocketAddr) -> [u8; DISCOVERY_LEN] {
-        let mut packet = [0; DISCOVERY_LEN];
-        packet[..2].copy_from_slice(&RESPONSE.to_be_bytes());
-        packet[2..4].copy_from_slice(&BODY_LEN.to_be_bytes());
-        packet[4..8].copy_from_slice(&request[4..8]);
-        let address = from.ip().to_string();
-        packet[8..8 + address.len()].copy_from_slice(address.as_bytes());
-        packet[72..].copy_from_slice(&from.port().to_be_bytes());
-        packet
-    }
+    use crate::fake::answer;
 
     #[test]
     fn requests_and_responses_follow_the_layout() {

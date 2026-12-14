@@ -1587,12 +1587,17 @@ name = "rda-voice"
 version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
+ "futures-core",
+ "futures-sink",
  "rda-base",
  "rda-model",
  "rda-rt",
+ "rustls",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-websockets",
+ "tracing",
 ]
 
 [[package]]
