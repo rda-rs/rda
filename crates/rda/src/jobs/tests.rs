@@ -192,6 +192,24 @@ async fn a_forward_clock_jump_fires_due_timers_at_once() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_job_enqueued_by_another_process_wakes_the_worker() {
+    let s = setup(Act::Succeed, fast());
+    // A long poll interval: only the store's signal can wake the worker.
+    let (_stop, _worker) = spawn(s.jobs.worker().poll_interval(hours(2)));
+    s.clock.sleep(secs(1)).await;
+    // Another process: a `Jobs` of its own on the same store.
+    let other = Jobs::new(s.jobs.store().clone()).register(Probe {
+        clock: s.clock.clone(),
+        log: Arc::clone(&s.log),
+        act: Act::Succeed,
+        options: fast(),
+    });
+    other.enqueue_as::<Probe>("elsewhere".into()).await.unwrap();
+    s.clock.sleep(secs(1)).await;
+    assert_eq!(s.runs(), [(1, 1)]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn failures_retry_with_backoff_then_succeed() {
     let s = setup(Act::FailUntil(4), fast());
     let (_stop, _worker) = spawn(s.jobs.worker());

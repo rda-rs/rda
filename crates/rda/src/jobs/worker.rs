@@ -11,7 +11,7 @@ use rda_base::metrics::{self, MetricsSink};
 use rda_base::time::{Clock, Mono};
 use rda_http::client::Http;
 use rda_rt::tokio::Cancellation;
-use rda_store::queue::{ClaimedJob, Retry};
+use rda_store::queue::{ClaimedJob, QueueListener, Retry};
 use rda_store::{QueueStore, StoreError};
 use tokio::task::{AbortHandle, JoinError, JoinSet};
 
@@ -61,8 +61,10 @@ const UNKNOWN_TRACKED: usize = 65_536;
 /// The worker sleeps until the store's next due job
 /// ([`QueueStore::next_due`]) or until a job is enqueued through the same
 /// [`Jobs`], whichever is first, and at most a
-/// [`poll interval`](Self::poll_interval) (30 seconds by default), which
-/// bounds how late it sees jobs enqueued by other processes. When the
+/// [`poll interval`](Self::poll_interval) (30 seconds by default). Jobs
+/// enqueued by other processes wake it at once when the store signals
+/// them ([`QueueStore::listen`]); otherwise the poll interval bounds how
+/// late it sees them. When the
 /// clock reports a jump of the wall clock (a system suspend, an NTP
 /// step), it renews its claims and looks at the store at once, since run
 /// times are wall-clock times and its sleep is not. It renews
@@ -229,6 +231,9 @@ impl Worker {
         // let the claims of running jobs lapse: look at the store again at
         // once, renewing first.
         let mut jumps = clock.subscribe_jumps();
+        // Jobs enqueued by other processes wake the worker at once when the
+        // store signals them; otherwise it sees them at its next poll.
+        let mut signals = pool.queues.listen(QUEUE);
         loop {
             // Renew before claiming: a running job whose claim lapsed must
             // get it back now, before `claim` could hand it out again.
@@ -276,6 +281,7 @@ impl Worker {
                 () = &mut stop => break,
                 Some(done) = pool.tasks.join_next() => pool.finish(done).await,
                 () = self.jobs.shared.wake.notified() => {}
+                () = signalled(signals.as_mut()) => {}
                 Some(jump) = jumps.next() => {
                     tracing::debug!(kind = ?jump.kind, by = ?jump.by, "clock jumped; polling the job queue");
                     next_beat = clock.mono();
@@ -284,6 +290,14 @@ impl Worker {
             }
         }
         pool.drain(beat).await;
+    }
+}
+
+/// Completes when `listener` is signalled; never without one.
+async fn signalled(listener: Option<&mut QueueListener>) {
+    match listener {
+        Some(listener) => listener.notified().await,
+        None => std::future::pending().await,
     }
 }
 

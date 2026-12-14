@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Queue wake-up signals: `QueueStore::listen(queue)` gives a
+  `QueueListener` that completes when jobs were added to the queue, also
+  by another process sharing the store. The default returns `None`, so
+  existing backends keep compiling and rely on polling. `Memory` and
+  `LocalStore` signal `enqueue` and `retry_dead`; backends build theirs
+  on `QueueSignals`, and `conformance::signals` (part of
+  `conformance::all`) checks them. The job worker wakes on these
+  signals, so jobs enqueued elsewhere run at once instead of at the
+  next poll.
 - Postgres store: the new `rda-postgres` crate implements the key-value,
   lease and queue capabilities of `rda-store` (with dead jobs, paging
   and queue statistics) on PostgreSQL 13 or later, and passes the same
