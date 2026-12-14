@@ -5,8 +5,9 @@
 //! a generic "something went wrong". Each text has a Fluent message key
 //! starting with `rda-`. Define a key in your translation files (see
 //! [`ClientBuilder::locales`](crate::client::ClientBuilder::locales),
-//! feature `i18n`) and RDA shows your text in the user's language;
-//! without it, the built-in English text is shown.
+//! feature `i18n`) and RDA shows your text in the user's language.
+//! Without it, RDA's built-in text is shown: German for users with the
+//! `de` locale, English for everyone else.
 //!
 //! | Key | Variables | Built-in English |
 //! |---|---|---|
@@ -18,8 +19,7 @@
 //! | `rda-temporarily-unavailable` | | This is temporarily unavailable. Please try again later. |
 //!
 //! A user error's text is shown after `❌ `, which is not part of the
-//! translation. Permission names stay in English: they are the names
-//! Discord's English client shows.
+//! translation. Permission names stay in English in every language.
 //!
 //! ```ftl
 //! # locales/de/rda.ftl
@@ -71,7 +71,6 @@ pub(crate) struct Text {
 pub(crate) struct Translator {
     #[cfg(feature = "i18n")]
     locales: Option<std::sync::Arc<crate::i18n::Locales>>,
-    #[cfg(feature = "i18n")]
     locale: Option<String>,
 }
 
@@ -79,23 +78,18 @@ impl Translator {
     /// The translator for an interaction with `payload`, using the
     /// translations in `states` (absent without `ClientBuilder::locales`).
     pub(crate) fn new(states: &States, payload: &RawValue) -> Self {
-        #[cfg(feature = "i18n")]
-        {
-            Self {
-                locales: states
-                    .get::<crate::i18n::Locales>()
-                    .ok()
-                    .map(super::ctx::State::into_inner),
-                locale: payload
-                    .get("locale")
-                    .and_then(RawValue::as_str)
-                    .map(str::to_owned),
-            }
-        }
         #[cfg(not(feature = "i18n"))]
-        {
-            let _ = (states, payload);
-            Self::default()
+        let _ = states;
+        Self {
+            #[cfg(feature = "i18n")]
+            locales: states
+                .get::<crate::i18n::Locales>()
+                .ok()
+                .map(super::ctx::State::into_inner),
+            locale: payload
+                .get("locale")
+                .and_then(RawValue::as_str)
+                .map(str::to_owned),
         }
     }
 
@@ -120,8 +114,13 @@ impl Translator {
                 return translated;
             }
         }
-        #[cfg(not(feature = "i18n"))]
-        let _ = text;
+        if let Some(builtin) = self
+            .locale
+            .as_deref()
+            .and_then(|locale| builtin(locale, text))
+        {
+            return builtin;
+        }
         english()
     }
 
@@ -134,5 +133,132 @@ impl Translator {
             },
             || english.to_owned(),
         )
+    }
+}
+
+/// RDA's built-in translation of `text` for `locale`, if it has one.
+fn builtin(locale: &str, text: &Text) -> Option<String> {
+    match locale {
+        "de" => german(text),
+        _ => None,
+    }
+}
+
+fn number(text: &Text, name: &str) -> u64 {
+    text.args
+        .iter()
+        .find_map(|(key, value)| match value {
+            Value::Number(number) if *key == name => Some(*number),
+            _ => None,
+        })
+        .unwrap_or(0)
+}
+
+fn words<'t>(text: &'t Text, name: &str) -> &'t str {
+    text.args
+        .iter()
+        .find_map(|(key, value)| match value {
+            Value::Text(words) if *key == name => Some(words.as_str()),
+            _ => None,
+        })
+        .unwrap_or("")
+}
+
+/// The German texts.
+fn german(text: &Text) -> Option<String> {
+    Some(match text.key {
+        COOLDOWN => {
+            let seconds = number(text, "seconds");
+            if seconds <= 1 {
+                "Langsam! Du kannst das in einer Sekunde wieder benutzen.".to_owned()
+            } else if seconds < 120 {
+                format!("Langsam! Du kannst das in {seconds} Sekunden wieder benutzen.")
+            } else {
+                format!(
+                    "Langsam! Du kannst das in {} Minuten wieder benutzen.",
+                    number(text, "minutes")
+                )
+            }
+        }
+        MISSING_USER_PERMISSIONS => {
+            let noun = if number(text, "count") == 1 {
+                "die Berechtigung"
+            } else {
+                "die Berechtigungen"
+            };
+            format!(
+                "Du brauchst {noun} {}, um diesen Befehl zu benutzen.",
+                words(text, "permissions")
+            )
+        }
+        MISSING_BOT_PERMISSIONS => {
+            let (verb, noun) = if number(text, "count") == 1 {
+                ("fehlt", "die Berechtigung")
+            } else {
+                ("fehlen", "die Berechtigungen")
+            };
+            format!("Mir {verb} hier {noun} {}.", words(text, "permissions"))
+        }
+        SOMETHING_WENT_WRONG => format!(
+            "Etwas ist schiefgelaufen (Referenz `{}`).",
+            words(text, "reference")
+        ),
+        NOT_AVAILABLE => "Das ist gerade nicht verfügbar.".to_owned(),
+        TEMPORARILY_UNAVAILABLE => {
+            "Das ist vorübergehend nicht verfügbar. Bitte versuche es später noch einmal."
+                .to_owned()
+        }
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(key: &'static str, args: Vec<(&'static str, Value)>) -> Text {
+        Text { key, args }
+    }
+
+    #[test]
+    fn german_texts_follow_the_counts() {
+        let cooldown = |seconds| {
+            german(&text(
+                COOLDOWN,
+                vec![
+                    ("seconds", Value::Number(seconds)),
+                    ("minutes", Value::Number(seconds.div_ceil(60))),
+                ],
+            ))
+            .unwrap()
+        };
+        assert!(cooldown(1).contains("einer Sekunde"));
+        assert!(cooldown(5).contains("5 Sekunden"));
+        assert!(cooldown(300).contains("5 Minuten"));
+        let bot = |count, names: &str| {
+            german(&text(
+                MISSING_BOT_PERMISSIONS,
+                vec![
+                    ("permissions", Value::Text(names.to_owned())),
+                    ("count", Value::Number(count)),
+                ],
+            ))
+            .unwrap()
+        };
+        assert_eq!(
+            bot(1, "Pin Messages"),
+            "Mir fehlt hier die Berechtigung Pin Messages."
+        );
+        assert_eq!(
+            bot(2, "Manage Roles, Pin Messages"),
+            "Mir fehlen hier die Berechtigungen Manage Roles, Pin Messages."
+        );
+    }
+
+    #[test]
+    fn other_locales_have_no_builtin_text() {
+        assert_eq!(builtin("fr", &text(NOT_AVAILABLE, Vec::new())), None);
+        assert!(builtin("de", &text(NOT_AVAILABLE, Vec::new())).is_some());
+        assert_eq!(builtin("de", &text("rda-unknown", Vec::new())), None);
     }
 }

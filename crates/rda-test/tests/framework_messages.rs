@@ -103,12 +103,24 @@ async fn without_a_translation_the_english_text_is_shown() {
         Some("❌ I need the Manage Roles, Pin Messages permissions here to do that.")
     );
 
-    // A client without translations shows English too.
+    // A client without translations shows RDA's built-in German to `de`
+    // users and English to the rest.
     let plain_bot = TestBot::new(|router| router.register(promote));
     let out = plain_bot
         .slash("promote")
         .guild(5)
         .locale("de")
+        .app_permissions(Permissions::SEND_MESSAGES)
+        .send()
+        .await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ Mir fehlen hier die Berechtigungen Manage Roles, Pin Messages.")
+    );
+    let out = plain_bot
+        .slash("promote")
+        .guild(5)
+        .locale("fr")
         .app_permissions(Permissions::SEND_MESSAGES)
         .send()
         .await;

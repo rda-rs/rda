@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- RDA's own texts (cooldown, missing permissions, generic errors) ship in
+  German as well as English: users with the `de` locale see them in
+  German when the client has no translation of its own.
+
 - Feature `telemetry`: `rda::telemetry::init()` installs a log subscriber
   in one call (filter from `RUST_LOG`, format from `RDA_LOG_FORMAT`), and
   `init_with(Telemetry::json().filter(..))` sets them in code. Text,
