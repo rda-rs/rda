@@ -55,6 +55,23 @@
 //! With the `http-mode` feature, [`HttpBotBuilder::webhook_events`] serves
 //! webhook events next to interactions on one port.
 //!
+//! # Run it behind a reverse proxy
+//!
+//! The built-in server is made to sit behind an HTTPS reverse proxy or load
+//! balancer, not to face the internet on its own: Discord only calls
+//! `https://` URLs, and the server speaks plain HTTP. It also serves at
+//! most 256 connections at once and closes any further one at once. A
+//! client that opens many connections and sends nothing holds those slots
+//! for up to 5 seconds each, and by reopening them can hold them for as
+//! long as it likes. Discord's own requests are then refused: interactions
+//! fail for their users, and Discord stops sending webhook events to an
+//! endpoint that fails to respond too often.
+// discord: developers/events/webhook-events.mdx, "Responding to Events"
+//! Configure the proxy to limit
+//! connections and requests per client address, to time out slow clients,
+//! and to keep a few connections to RDA open for reuse, and do not expose
+//! RDA's port to anyone but the proxy.
+//!
 //! [`HttpBotBuilder::webhook_events`]: crate::http_mode::HttpBotBuilder::webhook_events
 
 use std::collections::HashMap;

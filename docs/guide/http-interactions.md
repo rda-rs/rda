@@ -15,6 +15,26 @@ over the gateway:
 RDA serves both with a small built-in HTTP/1.1 server. Put it behind your
 HTTPS reverse proxy or load balancer; Discord only calls `https://` URLs.
 
+### Why the reverse proxy matters
+
+The built-in server speaks plain HTTP and serves at most 256 connections
+at once; further connections are closed right away. That bound protects
+memory, but it is shared by everyone who can reach the port: a client
+that opens many connections and sends nothing holds each slot for up to
+5 seconds, and by reopening them can keep all slots busy. Discord's own
+requests are then refused: interactions fail for their users, and Discord
+stops sending webhook events to an endpoint that fails to respond too
+often.
+
+So, in production:
+
+- terminate TLS in the proxy (nginx, Caddy, HAProxy or a cloud load
+  balancer) and forward to RDA over a private network or loopback;
+- limit connections and requests per client address, and time out
+  clients that send their request slowly;
+- let the proxy keep a few connections to RDA open and reuse them;
+- do not expose RDA's port to anyone but the proxy.
+
 ## Interactions over HTTP
 
 Enable the `http-mode` feature:
