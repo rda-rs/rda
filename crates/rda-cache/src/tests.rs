@@ -932,7 +932,7 @@ fn sweeps_remove_only_what_still_qualifies_when_the_writer_runs() {
     assert_eq!(cache.sweep(Sweeper::OrphanVoiceStates, far_future()), 1);
     cache.run_commands(0);
     assert!(guild.voice_state(UserId::new(BOT).unwrap()).is_none());
-    assert_eq!(Sweeper::defaults().len(), 6);
+    assert_eq!(Sweeper::defaults().len(), 7);
 }
 
 #[test]
@@ -1391,4 +1391,100 @@ fn bans_and_invites_follow_their_events_and_expired_invites_are_swept() {
     ));
     let stats = off.stats();
     assert_eq!((stats.bans, stats.invites), (0, 0), "off by default");
+}
+
+#[test]
+fn filter_sweepers_remove_what_their_filter_selects() {
+    use rda_model::id::{EmojiId, StickerId};
+    let emoji = |id: u64, available: bool| {
+        format!(
+            r#"{{"id":"{id}","name":"e{id}","roles":[],"require_colons":true,"managed":false,"animated":false,"available":{available}}}"#
+        )
+    };
+    let sticker = |id: u64| {
+        format!(
+            r#"{{"id":"{id}","name":"s{id}","tags":"x","type":2,"format_type":1,"description":null,"available":true,"guild_id":"{GUILD}"}}"#
+        )
+    };
+    let policy = CachePolicy::default()
+        .bans(true)
+        .sweep_emojis(|emoji| !emoji.available)
+        .sweep_stickers(|sticker| sticker.id.get() == 22)
+        .sweep_bans(|user| user.bot == Some(true));
+    let cache = Cache::with_policy(policy);
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    cache.apply(&event(
+        EventKind::GuildEmojisUpdate,
+        &format!(
+            r#"{{"guild_id":"{GUILD}","emojis":[{},{}]}}"#,
+            emoji(11, true),
+            emoji(12, false)
+        ),
+    ));
+    cache.apply(&event(
+        EventKind::GuildStickersUpdate,
+        &format!(
+            r#"{{"guild_id":"{GUILD}","stickers":[{},{}]}}"#,
+            sticker(21),
+            sticker(22)
+        ),
+    ));
+    for (id, bot) in [(31, true), (32, false)] {
+        cache.apply(&event(
+            EventKind::GuildBanAdd,
+            &format!(
+                r#"{{"guild_id":"{GUILD}","user":{{"id":"{id}","username":"u","discriminator":"0","global_name":null,"avatar":null,"bot":{bot}}}}}"#
+            ),
+        ));
+    }
+    let sweepers: Vec<_> = cache
+        .sweepers()
+        .into_iter()
+        .map(|(sweeper, _)| sweeper)
+        .collect();
+    for sweeper in [Sweeper::Emojis, Sweeper::Stickers, Sweeper::Bans] {
+        assert!(sweepers.contains(&sweeper), "{sweeper:?}");
+        assert_eq!(cache.sweep(sweeper, far_future()), 1, "{sweeper:?}");
+    }
+    cache.run_commands(0);
+    let structure = structure(&cache);
+    assert!(structure.emoji(EmojiId::new(11).unwrap()).is_some());
+    assert!(structure.emoji(EmojiId::new(12).unwrap()).is_none());
+    assert!(structure.sticker(StickerId::new(21).unwrap()).is_some());
+    assert!(structure.sticker(StickerId::new(22).unwrap()).is_none());
+    let guild = cache.guild(guild_id()).unwrap();
+    assert!(guild.ban(UserId::new(32).unwrap()).is_some());
+    assert!(guild.ban(UserId::new(31).unwrap()).is_none());
+
+    // Without filters they are not run, and would remove nothing.
+    let plain = bot_cache();
+    assert!(
+        !plain
+            .sweepers()
+            .iter()
+            .any(|(sweeper, _)| *sweeper == Sweeper::Emojis)
+    );
+    assert_eq!(plain.sweep(Sweeper::Emojis, far_future()), 0);
+}
+
+#[test]
+fn the_users_sweeper_collects_only_unreferenced_users() {
+    let cache = bot_cache();
+    let stray: rda_model::user::User = rda_model::json::from_slice(
+        &mut br#"{"id":"99","username":"stray","discriminator":"0","global_name":null,"avatar":null}"#
+            .to_vec(),
+    )
+    .unwrap();
+    cache
+        .users
+        .pin()
+        .insert(stray.id, crate::user::UserEntry::detached(&stray));
+    assert_eq!(cache.user_count(), 2);
+    assert_eq!(cache.sweep(Sweeper::UnusedUsers, far_future()), 1);
+    assert!(
+        cache.user(UserId::new(BOT).unwrap()).is_some(),
+        "still a member"
+    );
+    assert!(cache.user(stray.id).is_none());
 }

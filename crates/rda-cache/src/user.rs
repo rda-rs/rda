@@ -133,3 +133,28 @@ pub(crate) fn merge_presence_user(users: &Users, partial: &PresenceUser) {
         entry.user.store(Arc::new(merged));
     }
 }
+
+/// Removes the users no membership references; returns how many. An
+/// entry is marked dead before it is removed, so an `acquire` racing with
+/// this starts over with a fresh entry instead of using a removed one.
+pub(crate) fn sweep_unused(users: &Users) -> usize {
+    let users = users.pin();
+    let unused: Vec<(UserId, Arc<UserEntry>)> = users
+        .iter()
+        .filter(|(_, entry)| entry.refs.load(Ordering::Acquire) == 0)
+        .map(|(id, entry)| (*id, Arc::clone(entry)))
+        .collect();
+    unused
+        .into_iter()
+        .filter(|(id, entry)| {
+            entry
+                .refs
+                .compare_exchange(0, DEAD, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+                && matches!(
+                    users.remove_if(id, |_, current| Arc::ptr_eq(current, entry)),
+                    Ok(Some(_))
+                )
+        })
+        .count()
+}

@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
+use rda_model::guild::{Emoji, GuildSticker};
 use rda_model::id::UserId;
+use rda_model::user::User;
 
 use crate::member::CachedMember;
 
@@ -196,6 +198,26 @@ pub(crate) struct MemberFacts {
     pub(crate) in_voice: bool,
 }
 
+/// A predicate a filter sweeper removes the entries it returns `true` for.
+#[derive(Clone)]
+pub(crate) struct SweepFilter<T>(Arc<dyn Fn(&T) -> bool + Send + Sync>);
+
+impl<T> SweepFilter<T> {
+    fn new(remove: impl Fn(&T) -> bool + Send + Sync + 'static) -> Self {
+        Self(Arc::new(remove))
+    }
+
+    pub(crate) fn removes(&self, value: &T) -> bool {
+        (self.0)(value)
+    }
+}
+
+impl<T> std::fmt::Debug for SweepFilter<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SweepFilter")
+    }
+}
+
 /// What the cache keeps. Start from [`CachePolicy::default`] and change
 /// what you need.
 ///
@@ -248,6 +270,9 @@ pub struct CachePolicy {
     /// `INVITE_DELETE` (see [`GuildCache::invite`](crate::GuildCache::invite)).
     /// Off by default; needs the `GUILD_INVITES` intent.
     pub invites: bool,
+    pub(crate) emoji_sweep: Option<SweepFilter<Emoji>>,
+    pub(crate) sticker_sweep: Option<SweepFilter<GuildSticker>>,
+    pub(crate) ban_sweep: Option<SweepFilter<User>>,
 }
 
 impl Default for CachePolicy {
@@ -262,6 +287,9 @@ impl Default for CachePolicy {
             presences: false,
             bans: false,
             invites: false,
+            emoji_sweep: None,
+            sticker_sweep: None,
+            ban_sweep: None,
         }
     }
 }
@@ -339,6 +367,57 @@ impl CachePolicy {
     #[must_use]
     pub fn invites(mut self, keep: bool) -> Self {
         self.invites = keep;
+        self
+    }
+
+    /// Removes the cached emojis `remove` returns `true` for, every time
+    /// [`Sweeper::Emojis`](crate::Sweeper::Emojis) runs; setting it adds
+    /// that sweeper to [`Cache::sweepers`](crate::Cache::sweepers). Off by
+    /// default: emojis are few and kept current by their events.
+    ///
+    /// Use it to save memory on emojis the bot never reads. An emoji
+    /// removed this way comes back with the guild's next emoji update or
+    /// `GUILD_CREATE`. `remove` runs on the guild's processing task, never
+    /// under a cache lock; keep it cheap.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::CachePolicy;
+    ///
+    /// // Keep only the emojis the bot may use.
+    /// let policy = CachePolicy::default().sweep_emojis(|emoji| !emoji.available);
+    /// # let _ = policy;
+    /// ```
+    #[must_use]
+    pub fn sweep_emojis(mut self, remove: impl Fn(&Emoji) -> bool + Send + Sync + 'static) -> Self {
+        self.emoji_sweep = Some(SweepFilter::new(remove));
+        self
+    }
+
+    /// Removes the cached stickers `remove` returns `true` for, every time
+    /// [`Sweeper::Stickers`](crate::Sweeper::Stickers) runs; setting it
+    /// adds that sweeper to [`Cache::sweepers`](crate::Cache::sweepers).
+    /// Off by default. Works like [`sweep_emojis`](Self::sweep_emojis).
+    #[must_use]
+    pub fn sweep_stickers(
+        mut self,
+        remove: impl Fn(&GuildSticker) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.sticker_sweep = Some(SweepFilter::new(remove));
+        self
+    }
+
+    /// Removes the cached bans whose user `remove` returns `true` for,
+    /// every time [`Sweeper::Bans`](crate::Sweeper::Bans) runs; setting it
+    /// adds that sweeper to [`Cache::sweepers`](crate::Cache::sweepers)
+    /// when [`bans`](Self::bans) are kept. Off by default. Discord sends no
+    /// ban time, so a ban cannot be swept by age; sweep, for example, bans
+    /// of bot accounts. `remove` runs like the one of
+    /// [`sweep_emojis`](Self::sweep_emojis).
+    #[must_use]
+    pub fn sweep_bans(mut self, remove: impl Fn(&User) -> bool + Send + Sync + 'static) -> Self {
+        self.ban_sweep = Some(SweepFilter::new(remove));
         self
     }
 }

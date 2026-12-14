@@ -52,6 +52,10 @@ All crates in the workspace share one version and one changelog.
   events: `GuildCache::ban(s)`, `invite(s)`, `CacheStats::bans` /
   `invites`. Invites of a deleted channel are dropped with it, and the
   new `Sweeper::ExpiredInvites` drops expired ones.
+- Filter sweepers `Sweeper::Emojis`, `Stickers` and `Bans`, set up with
+  `CachePolicy::sweep_emojis`, `sweep_stickers` and `sweep_bans` (off by
+  default), and the default `Sweeper::UnusedUsers`, which collects users
+  no cached member references.
 - `rda::monetization`: `EntitlementExt` (`is_active(now)` with the same
   rule as the `requires_sku` gate, `is_test`, `is_guild_subscription`,
   `consume(&via)`), `ApplicationIdExt` (`entitlements` pager,
