@@ -47,7 +47,7 @@ use rda_model::secret::Token;
 use rda_rt::tokio::{Cancellation, RealClock, TaskTracker, TokioRuntime};
 use rda_store::identify::{IdentifyQueue, MemoryIdentifyQueue};
 
-use crate::event::{Dispatcher, Event, EventErrorHandler, EventFn, Handlers};
+use crate::event::{ClientSignal, Dispatcher, Event, EventErrorHandler, EventFn, Handlers};
 use crate::executor::{Executor, ExecutorConfig};
 use crate::health::{Health, HealthMonitor};
 use crate::skew::ClockSkewTracker;
@@ -661,6 +661,7 @@ impl ClientBuilder {
                 command_ids,
                 shards: std::sync::Mutex::new(Vec::new()),
                 shutdown: Cancellation::new(),
+                reloads: tokio::sync::watch::Sender::new(0),
                 #[cfg(feature = "cache")]
                 cache,
             }),
@@ -805,6 +806,9 @@ struct Inner {
     clear_commands_if_none: bool,
     strict_accessibility: bool,
     shutdown: Cancellation,
+    /// Wakes the running client to send [`Reload`](crate::event::Reload).
+    /// Counts reload requests; each running client watches it.
+    reloads: tokio::sync::watch::Sender<u64>,
     health: Arc<HealthMonitor>,
     health_address: Option<SocketAddr>,
     /// The owners for `owners_only` commands, filled at start-up.
@@ -986,6 +990,16 @@ impl Client {
         self.inner.shutdown.cancel();
     }
 
+    /// Sends the [`Reload`](crate::event::Reload) event to its handlers,
+    /// as `SIGHUP` does under [`run`](Self::run) on Unix. Does nothing
+    /// while the client is not running. Several reloads asked for before
+    /// the client gets to them run the handlers once.
+    pub fn reload(&self) {
+        self.inner
+            .reloads
+            .send_modify(|count| *count = count.wrapping_add(1));
+    }
+
     /// How many gateway events RDA knew but could not parse since the
     /// client was built: the value of the `events_parse_failed_total`
     /// metric, summed over event types. Each failure is also delivered as
@@ -1055,7 +1069,21 @@ impl Client {
     /// enabled in the developer portal, command sync fails, or a shard
     /// stops for good (for example an invalid token or disallowed intents).
     pub async fn run(&self) -> Result {
-        self.run_until(shutdown_signal()).await
+        let reloads = async {
+            #[cfg(unix)]
+            if let Ok(mut hangups) =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())
+            {
+                while hangups.recv().await.is_some() {
+                    self.reload();
+                }
+            }
+            std::future::pending::<()>().await;
+        };
+        tokio::select! {
+            result = self.run_until(shutdown_signal()) => result,
+            () = reloads => Ok(()),
+        }
     }
 
     /// [`run`](Self::run), stopping when `signal` completes instead of on
@@ -1292,6 +1320,9 @@ impl Client {
             .map_err(|error| Error::from(error).context("reading the gateway URL"))?;
 
         let cancel = inner.shutdown.child();
+        // Runs the handlers of the client's own signals, answering with
+        // this run's REST client.
+        let signals = inner.events.with_http(http.clone());
         let (sender, frames) = interaction::channel(INTERACTION_SLOTS);
         let executor: Option<Arc<dyn rda_gateway::dispatch::Dispatch>> =
             Some(Arc::new(crate::event::WaitingDispatch {
@@ -1412,6 +1443,19 @@ impl Client {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = handles;
 
+        // Subscribed now: reloads asked for before this run are not seen.
+        let mut requested = inner.reloads.subscribe();
+        let reloads = async {
+            while requested.changed().await.is_ok() {
+                if let Some(work) = signals.signal(ClientSignal::Reload) {
+                    // Tracked: shutdown waits for it.
+                    let _ = tracker.spawn(work);
+                }
+            }
+            // The client holds the sender, so this is not reached; never
+            // end the run because of it.
+            std::future::pending::<()>().await;
+        };
         let fatal = tokio::select! {
             () = signal => None,
             () = cancel.cancelled() => None,
@@ -1419,6 +1463,7 @@ impl Client {
                 Some(ShardExit::Fatal(reason)) => Some(reason),
                 _ => None,
             },
+            () = reloads => None,
         };
         match &fatal {
             Some(reason) => inner
@@ -1427,6 +1472,13 @@ impl Client {
             None => inner.health.draining(),
         }
         tracing::info!("shutting down: waiting for running handlers");
+        if let Some(work) = signals.signal(ClientSignal::Shutdown) {
+            // Tracked: shutdown waits for it.
+            let _ = tracker.spawn(work);
+        }
+        // Like the executor, it holds the REST client, whose task shutdown
+        // waits for.
+        drop(signals);
         cancel.cancel();
         inner
             .shards

@@ -80,6 +80,14 @@ pub trait Event: Sized + Send + 'static {
         }
     }
 
+    /// The event for a signal of the client itself ([`Shutdown`],
+    /// [`Reload`]); the default is `None`.
+    #[doc(hidden)]
+    fn from_client(signal: ClientSignal) -> Option<Self> {
+        let _ = signal;
+        None
+    }
+
     /// Gives an update event the cached value it replaced. The default
     /// ignores it.
     #[cfg(feature = "cache")]
@@ -96,6 +104,90 @@ pub trait Event: Sized + Send + 'static {
     fn with_http(self, http: &Http, outgoing: &Chain<point::Outgoing>) -> Self {
         let _ = (http, outgoing);
         self
+    }
+}
+
+/// A signal of the client itself, made into [`Shutdown`] or [`Reload`].
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClientSignal {
+    /// The client began to shut down.
+    Shutdown,
+    /// The client was asked to reload.
+    Reload,
+}
+
+impl ClientSignal {
+    /// The name event errors report for it.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Shutdown => "SHUTDOWN",
+            Self::Reload => "RELOAD",
+        }
+    }
+}
+
+/// The client began a graceful shutdown: `SIGTERM` or Ctrl-C under
+/// [`Client::run`](crate::client::Client::run), the end of the signal
+/// given to [`run_until`](crate::client::Client::run_until), or
+/// [`Client::shutdown`](crate::client::Client::shutdown).
+///
+/// Its handlers run once, at the start of the graceful phase, while the
+/// REST client still works: flush buffers, save state, say goodbye. They
+/// count against the shutdown allowance like every other running handler,
+/// so keep them short. A shard that stops for good also shuts the client
+/// down, and sends this event too.
+///
+/// ```ignore
+/// .on(async |_: Shutdown, State(db): State<Db>| db.flush().await)
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Shutdown;
+
+impl Event for Shutdown {
+    const KINDS: &'static [EventKind] = &[];
+    const DISPATCH: bool = false;
+
+    fn from_dispatch(_: &DispatchEvent) -> Option<Self> {
+        None
+    }
+
+    fn from_payload(_: &Payload) -> Option<Self> {
+        None
+    }
+
+    fn from_client(signal: ClientSignal) -> Option<Self> {
+        (signal == ClientSignal::Shutdown).then_some(Self)
+    }
+}
+
+/// The client was asked to reload its configuration: `SIGHUP` under
+/// [`Client::run`](crate::client::Client::run) on Unix, or
+/// [`Client::reload`](crate::client::Client::reload) on any platform.
+///
+/// RDA itself changes nothing on a reload; re-read your configuration
+/// files in a handler. The token and the shards cannot change while the
+/// client runs. Reloads that come while handlers of an earlier one still
+/// run are not merged: each runs its handlers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Reload;
+
+impl Event for Reload {
+    const KINDS: &'static [EventKind] = &[];
+    const DISPATCH: bool = false;
+
+    fn from_dispatch(_: &DispatchEvent) -> Option<Self> {
+        None
+    }
+
+    fn from_payload(_: &Payload) -> Option<Self> {
+        None
+    }
+
+    fn from_client(signal: ClientSignal) -> Option<Self> {
+        (signal == ClientSignal::Reload).then_some(Self)
     }
 }
 
@@ -987,8 +1079,13 @@ pub(crate) struct Handlers {
     /// Handlers of events made from other payloads (cache events,
     /// unknown dispatches).
     other: Vec<ErasedPayload>,
+    /// Handlers of the client's own signals.
+    signals: Vec<ErasedSignal>,
     intents: Intents,
 }
+
+type ErasedSignal =
+    Arc<dyn Fn(ClientSignal, EventCtx) -> Option<BoxFuture<'static, Result>> + Send + Sync>;
 
 type ErasedPayload =
     Arc<dyn Fn(&Payload, EventCtx) -> Option<BoxFuture<'static, Result>> + Send + Sync>;
@@ -997,6 +1094,11 @@ impl Handlers {
     pub(crate) fn add<E: Event, M>(&mut self, handler: impl EventFn<E, M>) {
         let handler = Arc::new(handler);
         if !E::DISPATCH {
+            let for_signals = Arc::clone(&handler);
+            self.signals.push(Arc::new(move |signal, ctx| {
+                let event = E::from_client(signal)?.with_http(&ctx.http, &ctx.outgoing);
+                Some(Arc::clone(&for_signals).call(event, ctx))
+            }));
             self.other.push(Arc::new(move |payload, ctx| {
                 let event = E::from_payload(payload)?.with_http(&ctx.http, &ctx.outgoing);
                 Some(Arc::clone(&handler).call(event, ctx))
@@ -1150,6 +1252,39 @@ impl Dispatcher {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(sink);
         EventStream { receiver, dropped }
+    }
+
+    /// Runs the handlers of `signal` in registration order, outside the
+    /// event middleware; `None` when it has none or the client is not
+    /// running.
+    pub(crate) fn signal(&self, signal: ClientSignal) -> Option<BoxFuture<'static, ()>> {
+        let http = self.http.as_ref()?;
+        let ctx = EventCtx {
+            http: http.clone(),
+            states: self.states.clone(),
+            shard: 0,
+            outgoing: self.outgoing.clone(),
+        };
+        let work: Vec<_> = self
+            .handlers
+            .signals
+            .iter()
+            .filter_map(|handler| handler(signal, ctx.clone()))
+            .collect();
+        if work.is_empty() {
+            return None;
+        }
+        let on_error = self.on_error.clone();
+        Some(Box::pin(async move {
+            for future in work {
+                if let Err(error) = future.await {
+                    match &on_error {
+                        Some(on_error) => on_error(&error, signal.name()),
+                        None => tracing::warn!(event = signal.name(), %error, "a handler failed"),
+                    }
+                }
+            }
+        }))
     }
 
     /// How many known dispatches failed to parse, over every run.

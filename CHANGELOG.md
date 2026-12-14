@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Lifecycle events `Shutdown` (once, at the start of a graceful
+  shutdown) and `Reload` (`SIGHUP` under `Client::run` on Unix, or
+  `Client::reload`).
+
 - `ClientBuilder::build` reports plugins that depend on each other in a
   circle, naming the plugins along it.
 

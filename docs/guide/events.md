@@ -74,6 +74,26 @@ The bot's own messages never reach `MessageCreate` handlers, so a bot that
 answers messages cannot answer itself in a loop. Turn this off with
 `.include_own_messages()` if you need them.
 
+## Lifecycle events
+
+Two events come from the client itself rather than from Discord, and are
+handled like any other:
+
+```rust,ignore
+.on(async |_: Shutdown, State(db): State<Db>| db.flush().await)
+.on(async |_: Reload, State(config): State<Config>| config.reread().await)
+```
+
+- `Shutdown` arrives once when a running client begins to stop (Ctrl-C,
+  `SIGTERM`, `client.shutdown()`, or a shard that stopped for good). The
+  REST client still works; the handlers count against the shutdown
+  allowance like every other running handler, so keep them short.
+- `Reload` arrives on `SIGHUP` under `client.run()` on Unix, and on
+  `client.reload()` anywhere. RDA changes nothing by itself; re-read your
+  configuration in the handler.
+
+Plugins listen to them with `app.on(..)`, the same way.
+
 ## Intents
 
 Intents tell Discord which events to send. RDA adds the intents your
