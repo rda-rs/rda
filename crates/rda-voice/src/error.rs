@@ -9,13 +9,13 @@ use rda_model::id::GuildId;
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DisconnectReason {
-    /// The bot left: `Call::leave`,
-    /// `Voice::leave`, or its voice state says it is
-    /// in no channel.
+    /// The bot left: [`Call::leave`](crate::Call::leave) or
+    /// [`Voice::leave`](crate::Voice::leave).
     Left,
     /// The bot was disconnected from the channel (by a member, or because
-    /// its main gateway session dropped): close code 4014 with no channel
-    /// in the bot's latest voice state.
+    /// its main gateway session dropped): its voice state shows no channel
+    /// although it did not leave, or the voice server closed with 4014 and
+    /// no new voice server followed.
     Kicked,
     /// The call was terminated, for example because the channel was
     /// deleted: close code 4022 with no new voice server.
@@ -83,8 +83,8 @@ impl fmt::Display for DisconnectReason {
     }
 }
 
-/// An error of `Voice::join` and
-/// `Voice::leave`.
+/// An error of [`Voice::join`](crate::Voice::join) and
+/// [`Voice::leave`](crate::Voice::leave).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum VoiceError {

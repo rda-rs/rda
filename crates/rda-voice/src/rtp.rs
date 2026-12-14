@@ -22,12 +22,6 @@ pub(crate) const SILENCE_FRAME: [u8; 3] = [0xF8, 0xFF, 0xFE];
 /// How many silence frames end a stretch of audio.
 pub(crate) const SILENCE_FRAMES: u8 = 5;
 
-/// The largest packet [`RtpState::write`] produces for an Opus frame of
-/// `opus_len` bytes.
-pub(crate) const fn packet_len(opus_len: usize) -> usize {
-    HEADER_LEN + opus_len + crate::crypto::TAG_LEN + crate::crypto::NONCE_SUFFIX_LEN
-}
-
 /// The counters of one voice session's outgoing stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RtpState {
@@ -48,11 +42,6 @@ impl RtpState {
             timestamp: u32::from_be_bytes([seed[2], seed[3], seed[4], seed[5]]),
             nonce: 0,
         }
-    }
-
-    /// The SSRC.
-    pub(crate) fn ssrc(&self) -> u32 {
-        self.ssrc
     }
 
     /// Writes the encrypted packet for `opus` into `out` (cleared first)
@@ -95,7 +84,7 @@ mod tests {
         let mut rtp = RtpState::new(0x0a0b_0c0d, [0xff, 0xff, 0xff, 0xff, 0xfc, 0x40]);
         let mut packet = Vec::new();
         rtp.write(&cipher, b"frame", &mut packet).unwrap();
-        assert_eq!(packet.len(), packet_len(5));
+        assert_eq!(packet.len(), HEADER_LEN + 5 + 16 + 4);
         assert_eq!(
             &packet[..HEADER_LEN],
             &[
@@ -116,6 +105,5 @@ mod tests {
         rtp.write(&cipher, b"x", &mut packet).unwrap();
         assert_eq!(&packet[2..4], &[0, 1]);
         assert_eq!(&packet[4..8], &(2 * FRAME_SAMPLES).to_be_bytes());
-        assert_eq!(rtp.ssrc(), 0x0a0b_0c0d);
     }
 }
