@@ -32,6 +32,13 @@ All crates in the workspace share one version and one changelog.
   extra connection, reconnects with backoff when it is lost (workers
   poll meanwhile) and wakes its listeners once when it is back. ACL
   users need `PUBLISH`, `SUBSCRIBE` and the channel.
+- `PostgresIdentifyQueue`: IDENTIFY pacing shared through Postgres
+  (schema migration 5): one row per identify bucket, locked for one
+  statement per turn and timed by the server's clock, with waiters
+  served in the order they asked and dropped after five seconds of
+  silence. `Store::postgres` and `Store::from_postgres` now bring it, so
+  shard ranges on a Postgres store keep to Discord's identify limit
+  without Redis.
 - Postgres store: the new `rda-postgres` crate implements the key-value,
   lease and queue capabilities of `rda-store` (with dead jobs, paging
   and queue statistics) on PostgreSQL 13 or later, and passes the same

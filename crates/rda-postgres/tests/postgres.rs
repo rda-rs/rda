@@ -440,3 +440,44 @@ async fn workers_hear_of_jobs_from_other_processes() {
     drop((listener, worker, other));
     drop_schema(&url, &schema).await;
 }
+
+#[tokio::test]
+async fn identify_permits_are_paced_per_bucket_in_order() {
+    use rda_postgres::PostgresIdentifyQueue;
+    use rda_store::identify::IdentifyQueue;
+
+    let Some(url) = url() else { return };
+    let schema = schema("identify");
+    let connect = || PostgresStore::builder(&url).schema(&schema).connect();
+    let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
+    // Two processes, two buckets.
+    let one = PostgresIdentifyQueue::new(connect().await.unwrap(), clock.clone(), 2);
+    let two = PostgresIdentifyQueue::new(connect().await.unwrap(), clock.clone(), 2);
+    let start = tokio::time::Instant::now();
+    // Shards 0 and 1 are in different buckets: both go at once.
+    one.acquire(0).await.unwrap();
+    two.acquire(1).await.unwrap();
+    assert!(start.elapsed() < Duration::from_secs(2));
+    // Shards 2 and 4 share bucket 0 with shard 0: they go five and ten
+    // seconds later, in the order they asked.
+    let first = async {
+        two.acquire(2).await.unwrap();
+        start.elapsed()
+    };
+    let second = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        one.acquire(4).await.unwrap();
+        start.elapsed()
+    };
+    let (first, second) = tokio::join!(first, second);
+    assert!(
+        first >= Duration::from_millis(4500) && first < Duration::from_secs(8),
+        "a bucket opens once per five seconds: {first:?}"
+    );
+    assert!(
+        second >= first + Duration::from_millis(4500) && second < first + secs(8),
+        "the next waiter follows five seconds later: {first:?}, {second:?}"
+    );
+    drop((one, two));
+    drop_schema(&url, &schema).await;
+}

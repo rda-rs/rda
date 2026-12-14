@@ -11,6 +11,8 @@
 //! settings, singleton leases, durable jobs and cluster task occurrences.
 //! [`enqueue_statement`](PostgresStore::enqueue_statement) adds a job in a
 //! transaction of your own, together with your other writes.
+//! [`PostgresIdentifyQueue`] paces IDENTIFY for shards spread over several
+//! processes.
 //!
 //! ```no_run
 //! # async fn demo() -> Result<(), rda_store::StoreError> {
@@ -80,12 +82,15 @@
 //! Without the feature such a URL fails to connect with an error that
 //! says so.
 
+mod identify;
 mod kv;
 mod lease;
 mod listen;
 mod pool;
 mod queue;
 mod schema;
+
+pub use identify::PostgresIdentifyQueue;
 
 use std::fmt;
 use std::sync::Arc;

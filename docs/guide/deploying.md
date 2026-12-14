@@ -267,7 +267,7 @@ the bot runs and what you already operate:
 |---|---|---|---|
 | `Store::memory` | one | no | tests, and bots whose jobs and settings may be lost |
 | `rda_store::LocalStore` (feature `local` of `rda-store`) | one, on one machine | yes | a single process with a disk; no server to run |
-| `Store::redis` (feature `redis`) | several | as durable as the Redis server | you run Redis already, or need shared identify pacing for [shard ranges](#shard-ranges) |
+| `Store::redis` (feature `redis`) | several | as durable as the Redis server | you run Redis already |
 | `Store::postgres` (feature `postgres`) | several | yes | you run PostgreSQL already, or want jobs added in the same transaction as your own data |
 
 All of them pass the same conformance tests, so a bot can move from one
@@ -391,9 +391,9 @@ Things to know about Postgres:
   (PgBouncer's default) drops `LISTEN`, so point the store at the server
   or at a session-mode pool. While it is down the workers poll (every
   30 seconds by default) and it reconnects by itself.
-- **IDENTIFY pacing is per process.** Bots that split their shards over
-  several processes on a Postgres store give each process a shared
-  `ClientBuilder::identify_queue`, or pace through Redis.
+- **IDENTIFY pacing is shared.** `Store::postgres` and
+  `Store::from_postgres` pace IDENTIFY through the database (a row per
+  identify bucket, timed by the server's clock), like Redis.
 - **Failover.** After a failover to a replica that missed the last
   commits (asynchronous replication), a lease can briefly have two
   holders, as with Redis.
@@ -423,9 +423,9 @@ let client = Client::builder(token)
 - **Identify pacing is shared.** Discord lets a bot start one session
   per *identify bucket* every five seconds; a shard's bucket is its
   number modulo the bot's `max_concurrency` (1 for most bots, more for
-  large bots). With a Redis store the processes take turns through
-  Redis, so starting them all at once never exceeds the limit. Without
-  one, pass a shared queue with `ClientBuilder::identify_queue`, or start
+  large bots). With a Redis or Postgres store the processes take turns
+  through the store, so starting them all at once never exceeds the
+  limit. Without one, pass a shared queue with `ClientBuilder::identify_queue`, or start
   the processes at least five seconds apart per bucket.
 - **Ranges must own whole buckets.** A range starts at a multiple of
   `max_concurrency` and ends at one (or at the total); choose shards per
@@ -756,7 +756,7 @@ Plan around these limits:
   your own database.
 - **Several processes need Redis or Postgres.** Shards can be split
   across processes with [shard ranges](#shard-ranges), sharing state
-  through a Redis or Postgres store and identify pacing through Redis, and REST rate limits through the
+  and identify pacing through a Redis or Postgres store, and REST rate limits through the
   [REST proxy](#several-processes-the-rest-proxy). There is no gateway
   proxy or event broker yet: each process connects its own shards and
   handles their events, and the cache of a process holds only the
