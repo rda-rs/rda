@@ -172,6 +172,32 @@ impl Session {
         self.seq.last()
     }
 
+    /// The ID of the session to resume, if there is one.
+    pub fn session_id(&self) -> Option<&str> {
+        self.resumable.as_ref().map(|session| session.id.as_str())
+    }
+
+    /// The resume URL of the session, if there is a session and its URL
+    /// was not dropped after a failed connection.
+    pub fn resume_url(&self) -> Option<&str> {
+        self.resumable.as_ref()?.url.as_deref()
+    }
+
+    /// Takes over session `session_id` from an earlier connection or
+    /// process: the next connection goes to `resume_url` (the base URL if
+    /// `None`) and sends RESUME with `seq`, so Discord replays every event
+    /// after it. If Discord refuses, the session identifies as usual.
+    ///
+    /// Only call it while disconnected, before the first connection.
+    pub fn restore(&mut self, session_id: String, resume_url: Option<String>, seq: u64) {
+        self.resumable = Some(Resumable {
+            id: session_id,
+            url: resume_url,
+        });
+        self.seq.reset();
+        let _ = self.seq.observe(seq);
+    }
+
     /// The heartbeat round trip, once measured on this connection.
     pub fn latency(&self) -> Option<Duration> {
         self.heartbeat.as_ref().and_then(Heartbeat::latency)
@@ -569,6 +595,31 @@ mod tests {
             at(2020),
         );
         assert_eq!(session.phase(), Phase::Connected);
+    }
+
+    #[test]
+    fn a_restored_session_resumes_from_its_sequence_number() {
+        let mut session = session();
+        session.restore("old".into(), Some("wss://resume.example".into()), 40);
+        assert_eq!(
+            session.url("wss://gateway.example", None),
+            "wss://resume.example/?v=10&encoding=json"
+        );
+        session.on_open(at(0));
+        let resume = text(&feed(&mut session, HELLO, at(0)));
+        assert!(
+            resume.contains(r#""session_id":"old""#) && resume.contains(r#""seq":40"#),
+            "{resume}"
+        );
+        assert_eq!(
+            feed(&mut session, r#"{"op":0,"s":40,"t":"X","d":{}}"#, at(1)),
+            Step::None,
+            "up to the watermark: not replayed twice"
+        );
+        assert_eq!(
+            feed(&mut session, r#"{"op":0,"s":41,"t":"X","d":{}}"#, at(1)),
+            Step::Dispatch
+        );
     }
 
     #[test]

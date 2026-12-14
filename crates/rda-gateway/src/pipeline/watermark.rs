@@ -129,6 +129,26 @@ impl Watermark {
         self.gaps.clear();
     }
 
+    /// Continues a session from an earlier process: the session epoch
+    /// becomes `epoch` and every sequence number up to `seq` counts as done,
+    /// so the events Discord replays after `seq` are issued as usual.
+    ///
+    /// Call it before issuing any token. Restoring the epoch keeps event
+    /// positions comparable with the ones the earlier process recorded (for
+    /// example in a cache snapshot), so a replayed event the snapshot
+    /// already contains is recognized as a repeat.
+    pub fn resume_at(&mut self, epoch: u64, seq: u64) {
+        self.epoch = epoch;
+        self.done = seq.min(SEQ_MASK);
+        self.issued = self.done;
+        self.gaps.clear();
+    }
+
+    /// The highest sequence number issued in the current session.
+    pub fn issued(&self) -> u64 {
+        self.issued
+    }
+
     /// The current session epoch.
     pub fn epoch(&self) -> u64 {
         self.epoch
@@ -234,6 +254,18 @@ mod tests {
             watermark.issue(4, at(1)).is_none(),
             "duplicates get no token"
         );
+    }
+
+    #[test]
+    fn a_resumed_session_continues_after_its_watermark() {
+        let mut watermark = Watermark::new(64);
+        watermark.resume_at(3, 40);
+        assert_eq!((watermark.epoch(), watermark.watermark()), (3, 40));
+        assert!(watermark.issue(40, at(0)).is_none(), "already done");
+        let next = watermark.issue(41, at(0)).unwrap();
+        assert_eq!((next.epoch(), next.seq()), (3, 41));
+        drop(next);
+        assert_eq!(watermark.advance(at(0)), 41, "no gap before 41");
     }
 
     #[test]

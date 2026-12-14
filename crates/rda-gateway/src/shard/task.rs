@@ -34,6 +34,7 @@ use super::outbound::CommandError;
 use super::outbox::{Next, Outbox, Reply};
 use super::peek::peek;
 use super::session::{Phase, Session, SessionConfig, Step};
+use crate::persist::{ParkedSession, SessionPark, StoredSession};
 use crate::pipeline::budget::{self, Charge, ShardBudget};
 use crate::pipeline::watermark::{DEFAULT_RING_SLOTS, SeqToken, Watermark};
 
@@ -81,6 +82,16 @@ pub struct ShardOptions {
     /// [`control::channel`]. `None` (the default)
     /// takes no requests.
     pub control: Option<ShardControl>,
+    /// A session from an earlier process to resume instead of
+    /// identifying (see [`persist`](crate::persist)). `None` (the
+    /// default) identifies. If Discord no longer knows the session, the
+    /// shard identifies after all.
+    pub resume: Option<StoredSession>,
+    /// Where the shard leaves its session when it is cancelled while the
+    /// session is resumable, so it can be stored for the next process
+    /// (see [`persist`](crate::persist)). `None` (the default) leaves
+    /// nothing.
+    pub park: Option<SessionPark>,
 }
 
 impl ShardOptions {
@@ -98,6 +109,8 @@ impl ShardOptions {
             budget: budget::standalone(DEFAULT_MAX_MESSAGE),
             interactions: None,
             control: None,
+            resume: None,
+            park: None,
         }
     }
 }
@@ -176,17 +189,33 @@ pub async fn run(
         identify,
         events,
     };
+    if let Some(stored) = options.resume {
+        shard.watermark.resume_at(stored.epoch, stored.seq);
+        shard
+            .session
+            .restore(stored.session_id, stored.resume_url, stored.seq);
+    }
+    let exit = supervise(&mut shard, &cancel).await;
+    if exit == ShardExit::Cancelled
+        && let Some(park) = options.park
+    {
+        shard.park(&park);
+    }
+    exit
+}
+
+/// Runs connections one after another until the shard is cancelled or
+/// stops for good.
+async fn supervise(shard: &mut Shard, cancel: &Cancellation) -> ShardExit {
     // The first reconnect is logged at INFO, later ones at DEBUG, so a
     // flapping connection does not flood the log.
     let mut reconnects: u64 = 0;
     loop {
-        let (failure, code) = tokio::select! {
-            biased;
-            () = cancel.cancelled() => return ShardExit::Cancelled,
-            ended = shard.connection(&cancel) => match ended {
-                Ok(ended) => ended,
-                Err(exit) => return exit,
-            },
+        // The connection watches the cancellation itself, so that it can
+        // close with 4000 and leave the session resumable.
+        let (failure, code) = match shard.connection(cancel).await {
+            Ok(ended) => ended,
+            Err(exit) => return exit,
         };
         // Commands queued for the connection that ended are not resent on
         // the next one; their senders decide.
@@ -270,6 +299,21 @@ struct Shard {
 }
 
 impl Shard {
+    /// Leaves the session in `park`, if it can still be resumed. The shard
+    /// closed its connection with 4000 (or was between connections), so
+    /// Discord keeps the session for a while.
+    fn park(self, park: &SessionPark) {
+        let (Some(id), Some(seq)) = (self.session.session_id(), self.session.sequence()) else {
+            return;
+        };
+        park.park(ParkedSession::new(
+            id.to_owned(),
+            self.session.resume_url().map(str::to_owned),
+            seq,
+            self.watermark,
+        ));
+    }
+
     /// A request while the shard is offline and about to reconnect. A
     /// reconnect request can only turn the coming resume into an identify;
     /// it does not cut a backoff short. Commands other than the presence
@@ -316,13 +360,17 @@ impl Shard {
         let compress = None;
         let url = self.session.url(&self.options_url, compress);
         tracing::debug!(shard = self.number, "connecting to the gateway");
-        let mut socket = match timeout(
+        let connecting = timeout(
             &*self.clock,
             CONNECT_TIMEOUT,
             connect(&url, self.max_message),
-        )
-        .await
-        {
+        );
+        let connected = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(ShardExit::Cancelled),
+            connected = connecting => connected,
+        };
+        let mut socket = match connected {
             Some(Ok(socket)) => socket,
             Some(Err(failure)) => return Ok((failure, None)),
             None => {
