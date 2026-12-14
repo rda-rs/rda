@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_http::paginate::Paginator`: the shared pagination engine (limit,
+  page size, boundary de-duplication, end detection, far bound) with a
+  resumable `Cursor` (text form `start`, `end`, `id:<n>`, `time:<RFC
+  3339>`; serializes with serde as that string), `Key`, `Order` and
+  `Bound`, which turns a `Timestamp` into the snowflake bounding
+  everything created before or after it.
+
 - Built-in middleware: `IgnoreBots` (skips events caused by other
   bots), `LogCommands` (one INFO line per command use with its duration
   and outcome) and `Timeout(Duration)` (stops slower commands with

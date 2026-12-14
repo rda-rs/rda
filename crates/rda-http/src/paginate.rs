@@ -15,8 +15,10 @@ use crate::client::{Http, Priority};
 use crate::error::HttpError;
 
 mod cursor;
+mod engine;
 
 pub use cursor::{Bound, Cursor, CursorError, Key};
+pub use engine::{Order, PageRequest, Paginator};
 
 // discord: developers/resources/poll.mdx, "Get Answer Voters": `limit` is
 // 1 to 100 (default 25) and `after` is a user ID.
