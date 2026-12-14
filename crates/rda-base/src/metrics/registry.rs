@@ -18,8 +18,9 @@ use super::{Histogram, MetricInfo, MetricKind, find, text};
 /// wrong length, so a recording point can never fail.
 ///
 /// [`Registry`] is the implementation RDA uses; implement the trait to send
-/// RDA's metrics to another system instead.
-pub trait MetricsSink: Send + Sync + 'static {
+/// RDA's metrics to another system instead. `Debug` is required so the
+/// options that hold a sink can be printed.
+pub trait MetricsSink: fmt::Debug + Send + Sync + 'static {
     /// Adds `by` to the counter `name`.
     fn add(&self, name: &'static str, labels: &[&str], by: u64);
 
