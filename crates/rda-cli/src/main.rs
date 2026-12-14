@@ -14,6 +14,10 @@
 //!   [`dev`]).
 //! - `rda commands diff|sync`: compares the bot's commands with the
 //!   registered ones and syncs them (see [`commands`]).
+//! - `rda perms calc|explain`: converts between permission names and
+//!   values (see [`perms`]).
+//! - `rda invite`: prints the bot's invite link, optionally with the
+//!   permissions its commands declare (see [`invite`]).
 //! - `rda i18n check [DIR]`: checks Fluent translation files (see
 //!   [`i18n`]).
 
@@ -22,7 +26,9 @@ mod commands;
 mod config;
 mod dev;
 mod i18n;
+mod invite;
 mod new;
+mod perms;
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -50,6 +56,9 @@ Commands:
   dev                Run the bot, rebuilding and restarting it on changes
   commands diff      Compare the bot's commands with the registered ones
   commands sync      Sync them (a dry run unless --apply)
+  perms calc <NAME>  Add up permissions by name
+  perms explain <N>  List the permissions in a value
+  invite             Print the bot's invite link
   i18n check [DIR]   Check Fluent translation files (DIR defaults to locales)
   help               Show this help
 
@@ -89,6 +98,8 @@ fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         Some("new") => new::run(&args[1..], streams),
         Some("dev") => dev::run(&args[1..], streams),
         Some("commands") => commands::run(&args[1..], streams),
+        Some("perms") => perms::run(&args[1..], streams),
+        Some("invite") => invite::run(&args[1..], streams),
         Some("i18n") => i18n::run(&args[1..], streams),
         Some("help" | "-h" | "--help") => {
             let _ = writeln!(streams.out, "{USAGE}");
