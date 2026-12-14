@@ -17,6 +17,7 @@ pub mod ctx;
 pub mod mention;
 pub mod messages;
 pub mod modal;
+pub mod resolved;
 mod responder;
 pub mod router;
 pub mod scope;

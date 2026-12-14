@@ -8,7 +8,7 @@ use syn::{Data, DeriveInput, Fields, Path};
 
 use crate::command::{
     Errors, OptionParam, check_description, check_slash_name, completer_arms, doc_description,
-    option_spec, parse_option_attr,
+    file_type_check, option_spec, parse_option_attr,
 };
 use crate::limits::COMMAND_OPTIONS;
 
@@ -102,7 +102,14 @@ fn generate(input: &DeriveInput, errors: &mut Errors) -> TokenStream {
         let OptionParam {
             binding, ty, name, ..
         } = option;
-        quote!(#binding: options.get::<#ty>(#name)?)
+        match file_type_check(option, &krate) {
+            Some(check) => quote!(#binding: {
+                let #binding = options.get::<#ty>(#name)?;
+                #check
+                #binding
+            }),
+            None => quote!(#binding: options.get::<#ty>(#name)?),
+        }
     });
     let arms = completer_arms(&options, &krate);
     let names: Vec<_> = options

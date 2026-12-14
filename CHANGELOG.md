@@ -108,6 +108,36 @@ All crates in the workspace share one version and one changelog.
   `ErrorKind::Timeout { limit }`, goes to `on_error` like any other, so
   a bot can answer "this took too long" its own way. Error handlers get
   ten more seconds before the worker's final cutoff.
+- Slash command options that name a Discord object read as the object:
+  `#[command]` parameters (and `Options::get`) of type `User`, `Member`,
+  `GuildRole`, `Mentionable` and `Attachment` come from the
+  interaction's resolved data, with the matching option type, and
+  `Option<T>` of each is an optional option. `Member` joins the user
+  with their server membership; outside a server it is the user error
+  "This only works in a server." (`None` as `Option<Member>`).
+  `SlashOption::from_resolved` lets your own option types read the
+  resolved data, and `OptionError` now has a kind that tells internal
+  errors from errors shown to the user.
+
+- Channel options: a `ResolvedChannel` parameter is a CHANNEL option
+  read as the partial channel Discord sends (with the user's permissions
+  in it), and `TextChannel`, `VoiceChannel`, `Thread` and `ForumChannel`
+  offer only that kind of channel by setting `channel_types`
+  themselves. `#[option(channel_types = [text, voice])]` sets the types
+  explicitly.
+
+- Attachment file types: `#[option(types = ["image", ".zip"])]` on an
+  `Attachment` parameter sends Discord's `file_types` filter (groups
+  `image`, `video`, `audio` or dot-prefixed extensions, checked at
+  compile time) and rejects other files with a user error naming the
+  allowed types, since Discord only filters by extension in its client.
+  `CommandOption::file_types` and `resolved::check_file_types` do the
+  same without the macro; `CommandSpec::validate` checks the values.
+
+- `rda-test`: `Invocation::user_option`, `member_option`, `role_option`,
+  `channel_option` and `attachment_option` add an option together with
+  the object Discord would send in the resolved data;
+  `Invocation::resolved` and `typed_option` cover any other case.
 
 - RDA's own texts (cooldown, missing permissions, the generic error, an
   unknown or switched-off command) can be translated: with
