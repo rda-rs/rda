@@ -55,6 +55,11 @@
 //! cooldown and concurrency limit, so they also see the uses those
 //! reject.
 //!
+//! Middleware can also be registered on one command, group or plugin;
+//! they then run only for the interactions it owns, inside the global
+//! ones: global, then plugin, then group, then command. See
+//! [`scope`](crate::interaction::scope) for the full order.
+//!
 //! # Stopping a call
 //!
 //! A middleware that returns without calling [`Next::run`] stops the call:
@@ -259,6 +264,16 @@ impl Invocation for point::Outgoing {
     type Output = Reply;
 }
 
+/// A point whose middleware can be limited to one command, group or
+/// plugin (see [`Scope`](crate::interaction::scope::Scope)):
+/// [`point::Command`], [`point::Component`] and [`point::Outgoing`].
+/// Event middleware always apply to the whole bot.
+pub trait ScopedInvocation: Invocation {}
+
+impl ScopedInvocation for point::Command {}
+impl ScopedInvocation for point::Component {}
+impl ScopedInvocation for point::Outgoing {}
+
 /// Code that runs around the calls of one point `I` (see [`point`]).
 ///
 /// Most middleware are closures made into one with [`event`], [`command`],
@@ -415,6 +430,22 @@ impl<I: Invocation> Chain<I> {
     /// Whether no middleware is registered (callers skip the chain then).
     pub(crate) fn is_empty(&self) -> bool {
         self.layers.is_empty()
+    }
+
+    /// `chains` one after the other: the middleware of the first chain
+    /// outermost.
+    pub(crate) fn concat(chains: impl IntoIterator<Item = Self>) -> Self {
+        let mut chains = chains.into_iter().filter(|chain| !chain.is_empty());
+        let Some(first) = chains.next() else {
+            return Self::default();
+        };
+        let mut layers = first.layers.to_vec();
+        for chain in chains {
+            layers.extend(chain.layers.iter().cloned());
+        }
+        Self {
+            layers: layers.into(),
+        }
     }
 
     /// Runs the chain with `input`, ending in `end`, for points that carry

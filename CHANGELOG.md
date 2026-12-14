@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Scopes (`rda::interaction::scope::Scope`): an error handler and
+  middleware that apply only to the interactions one command, group or
+  plugin owns. Middleware run global → plugin → group → command, inside
+  the global ones; errors go command → group → plugin → global → default
+  presentation. `Router::scoped` registers routes inside a scope, and
+  `Command::scope` / `Command::scopes_at` give a command's own.
+
 - Error handlers form a chain: an error handler hands an error to the
   next one with `ErrorCtx::propagate` (or `ErrorCtx::into_error`), and
   the first one that returns `Ok` ends it. An error handler that panics

@@ -19,6 +19,7 @@ pub mod messages;
 pub mod modal;
 mod responder;
 pub mod router;
+pub mod scope;
 pub mod view;
 mod worker;
 
