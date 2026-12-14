@@ -16,6 +16,7 @@ use crate::error;
 const MIGRATIONS: &[(i32, &str)] = &[
     (1, include_str!("../migrations/0001_kv.sql")),
     (2, include_str!("../migrations/0002_leases.sql")),
+    (3, include_str!("../migrations/0003_queues.sql")),
 ];
 
 /// The schema version this build of the crate creates and expects.

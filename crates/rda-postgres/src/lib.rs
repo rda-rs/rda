@@ -3,10 +3,14 @@
 //! leases and job queues, and a bot that keeps its own data in Postgres
 //! needs no second database.
 //!
-//! [`PostgresStore`] implements [`Kv`](rda_store::Kv) and
-//! [`LeaseStore`](rda_store::LeaseStore). Give it to the bot as its store;
-//! every process that connects to the same database (and
-//! [schema](PostgresStoreBuilder::schema)) shares its state and leases.
+//! [`PostgresStore`] implements [`Kv`](rda_store::Kv),
+//! [`LeaseStore`](rda_store::LeaseStore) and
+//! [`QueueStore`](rda_store::queue::QueueStore) with a dead set. Give it
+//! to the bot as its store; every process that connects to the same
+//! database (and [schema](PostgresStoreBuilder::schema)) shares guild
+//! settings, singleton leases, durable jobs and cluster task occurrences.
+//! [`enqueue_statement`](PostgresStore::enqueue_statement) adds a job in a
+//! transaction of your own, together with your other writes.
 //!
 //! ```no_run
 //! # async fn demo() -> Result<(), rda_store::StoreError> {
@@ -31,6 +35,14 @@
 //!   never goes back. Taking a lease is one `INSERT .. ON CONFLICT DO
 //!   UPDATE`, which the server serializes per key: of several processes
 //!   that race for a free key, exactly one wins.
+//! - Workers claim due jobs with `FOR UPDATE SKIP LOCKED`, so they never
+//!   wait for each other or get the same job; a partial unique index on
+//!   the queue and unique key deduplicates jobs. Every later call matches
+//!   the claim token, so a worker whose claim was taken over changes
+//!   nothing. Payloads and checkpoints are `bytea`, errors `jsonb`.
+//! - Workers find out when to look for jobs by
+//!   [`next_due`](rda_store::queue::QueueStore::next_due); the store sends
+//!   no notifications.
 //! - A store keeps a few connections (4 by default) and replaces one that
 //!   failed on its next use. Calls made while the server is unreachable
 //!   fail with `Unavailable`.
@@ -62,6 +74,7 @@
 mod kv;
 mod lease;
 mod pool;
+mod queue;
 mod schema;
 
 use std::fmt;
@@ -131,6 +144,62 @@ impl PostgresStore {
     /// The name of the schema the store's tables are in.
     pub fn schema(&self) -> &str {
         &self.inner.schema
+    }
+
+    /// The statement that adds a job to a queue inside a transaction of
+    /// your own, for a job that must exist exactly when your other writes
+    /// do: the job becomes visible to workers when your transaction
+    /// commits, and is never added if it rolls back.
+    ///
+    /// Run it on your own connection to the same database with these
+    /// parameters, like [`QueueStore::enqueue`](rda_store::queue::QueueStore::enqueue)
+    /// does with a [`NewJob`](rda_store::queue::NewJob):
+    ///
+    /// | | Type | Value |
+    /// |---|---|---|
+    /// | `$1` | `text` | the queue |
+    /// | `$2` | `bytea` | the payload |
+    /// | `$3` | `bigint` | the run time in Unix milliseconds ([`Wall::as_unix_millis`]), or `NULL` for the start of the transaction |
+    /// | `$4` | `text` | the unique key, or `NULL` |
+    /// | `$5` | `smallint` | the [priority level](rda_store::queue::JobPriority::level) |
+    ///
+    /// It returns one row `(created boolean, id bigint)`:
+    /// [`Enqueued::Created`](rda_store::queue::Enqueued::Created) with the
+    /// new job's ID when `created`, else
+    /// [`Existing`](rda_store::queue::Enqueued::Existing) with the job that
+    /// holds the unique key. While another open transaction has added a
+    /// job with the same unique key, the statement waits for it to end.
+    ///
+    /// The statement calls a function in the store's schema; it works with
+    /// any Postgres client.
+    ///
+    /// # Examples
+    ///
+    /// With `tokio-postgres` (any client works the same way):
+    ///
+    /// ```no_run
+    /// # async fn demo(
+    /// #     store: &rda_postgres::PostgresStore,
+    /// #     client: &mut tokio_postgres::Client,
+    /// # ) -> Result<(), tokio_postgres::Error> {
+    /// let transaction = client.transaction().await?;
+    /// transaction
+    ///     .execute("INSERT INTO orders (id) VALUES (42)", &[])
+    ///     .await?;
+    /// let payload = b"send receipt 42".to_vec();
+    /// let row = transaction
+    ///     .query_one(
+    ///         &store.enqueue_statement(),
+    ///         &[&"receipts", &payload, &None::<i64>, &Some("order:42"), &1i16],
+    ///     )
+    ///     .await?;
+    /// let (created, id): (bool, i64) = (row.get(0), row.get(1));
+    /// transaction.commit().await?;
+    /// # let _ = (created, id);
+    /// # Ok(()) }
+    /// ```
+    pub fn enqueue_statement(&self) -> String {
+        self.sql("SELECT created, id FROM {s}.enqueue($1, $2, $3, $4, $5)")
     }
 
     /// The test clock's time in milliseconds, or `None` for the server's.

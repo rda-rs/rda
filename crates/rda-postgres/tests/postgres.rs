@@ -15,6 +15,7 @@ use std::time::Duration;
 use rda_base::time::{Boot, Clock, ClockEpoch, ClockJumps, Mono, Sleep, Wall, secs};
 use rda_postgres::PostgresStore;
 use rda_rt::test::TestClock;
+use rda_store::queue::{Enqueued, JobId, NewJob, QueueStore};
 use rda_store::{Expect, Kv, LeaseStore, StoreErrorKind, conformance};
 
 /// A clock whose wall time stands still unless moved, so store times in
@@ -72,12 +73,18 @@ fn schema(test: &str) -> String {
     format!("rda_test_{test}_{nanos}")
 }
 
-async fn drop_schema(url: &str, schema: &str) {
+/// A plain connection of the test's own.
+async fn client(url: &str) -> tokio_postgres::Client {
     let (client, connection) = tokio_postgres::connect(url, tokio_postgres::NoTls)
         .await
         .unwrap();
     tokio::spawn(connection);
     client
+}
+
+async fn drop_schema(url: &str, schema: &str) {
+    client(url)
+        .await
         .batch_execute(&format!("DROP SCHEMA \"{schema}\" CASCADE"))
         .await
         .unwrap();
@@ -96,24 +103,11 @@ async fn frozen_store(url: &str, schema: &str) -> (PostgresStore, Arc<Frozen>) {
 }
 
 #[tokio::test]
-async fn passes_the_kv_conformance_suite() {
+async fn passes_the_conformance_suite() {
     let Some(url) = url() else { return };
-    let schema = schema("kv");
+    let schema = schema("conformance");
     let (store, clock) = frozen_store(&url, &schema).await;
-    conformance::kv(&store, |by| {
-        clock.advance(by);
-        std::future::ready(())
-    })
-    .await;
-    drop_schema(&url, &schema).await;
-}
-
-#[tokio::test]
-async fn passes_the_lease_conformance_suite() {
-    let Some(url) = url() else { return };
-    let schema = schema("lease");
-    let (store, clock) = frozen_store(&url, &schema).await;
-    conformance::lease(&store, |by| {
+    conformance::all(&store, |by| {
         clock.advance(by);
         std::future::ready(())
     })
@@ -184,6 +178,11 @@ async fn uses_the_server_time() {
         .unwrap();
     assert!(lease.expires_at > now);
     LeaseStore::release(&store, &lease).await.unwrap();
+    let id = store.enqueue("q", NewJob::new(vec![1])).await.unwrap().id();
+    let jobs = store.claim("q", "w", 10, secs(10)).await.unwrap();
+    assert_eq!(jobs.iter().map(|j| j.id).collect::<Vec<_>>(), [id]);
+    assert!(jobs[0].due_at <= jobs[0].locked_until);
+    store.complete(&jobs[0]).await.unwrap();
     drop_schema(&url, &schema).await;
 }
 
@@ -250,4 +249,111 @@ async fn a_wrong_password_fails_without_showing_it() {
         .unwrap_err();
     assert_eq!(error.kind(), StoreErrorKind::Unavailable);
     assert!(!error.to_string().contains("hunter2"), "{error}");
+}
+
+#[tokio::test]
+async fn workers_in_several_processes_claim_each_job_once() {
+    let Some(url) = url() else { return };
+    let schema = schema("claims");
+    let mut stores = Vec::new();
+    for _ in 0..4 {
+        let store = PostgresStore::builder(&url)
+            .schema(&schema)
+            .connect()
+            .await
+            .unwrap();
+        stores.push(store);
+    }
+    let mut ids = Vec::new();
+    for n in 0..200u32 {
+        let job = NewJob::new(n.to_be_bytes().to_vec());
+        ids.push(stores[0].enqueue("work", job).await.unwrap().id());
+    }
+    let workers = stores.iter().enumerate().map(|(n, store)| {
+        let store = store.clone();
+        tokio::spawn(async move {
+            let mut done = Vec::new();
+            loop {
+                let jobs = store
+                    .claim("work", &format!("w{n}"), 7, secs(60))
+                    .await
+                    .unwrap();
+                if jobs.is_empty() {
+                    return done;
+                }
+                for job in jobs {
+                    store.complete(&job).await.unwrap();
+                    done.push(job.id);
+                }
+            }
+        })
+    });
+    let mut done: Vec<JobId> = Vec::new();
+    for worker in workers.collect::<Vec<_>>() {
+        done.extend(worker.await.unwrap());
+    }
+    done.sort();
+    assert_eq!(done, ids, "every job is claimed and completed exactly once");
+    drop_schema(&url, &schema).await;
+}
+
+#[tokio::test]
+async fn enqueues_in_the_callers_transaction() {
+    let Some(url) = url() else { return };
+    let schema = schema("transactional");
+    let store = PostgresStore::builder(&url)
+        .schema(&schema)
+        .connect()
+        .await
+        .unwrap();
+    let statement = store.enqueue_statement();
+    let mut client = client(&url).await;
+    let enqueue = async |transaction: &tokio_postgres::Transaction<'_>, key: &str| {
+        let row = transaction
+            .query_one(
+                &statement,
+                &[&"mail", &b"hello".to_vec(), &None::<i64>, &Some(key), &1i16],
+            )
+            .await
+            .unwrap();
+        (row.get::<_, bool>(0), row.get::<_, i64>(1))
+    };
+
+    // Rolled back: the job never existed.
+    let transaction = client.transaction().await.unwrap();
+    let (created, _) = enqueue(&transaction, "a").await;
+    assert!(created);
+    transaction.rollback().await.unwrap();
+    assert!(store.list("mail", 10).await.unwrap().is_empty());
+
+    // Not visible to workers until the transaction commits.
+    let transaction = client.transaction().await.unwrap();
+    let (created, id) = enqueue(&transaction, "a").await;
+    assert!(created);
+    assert!(
+        store
+            .claim("mail", "w", 10, secs(10))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    transaction.commit().await.unwrap();
+    let duplicate = store
+        .enqueue("mail", NewJob::new(vec![]).unique("a"))
+        .await
+        .unwrap();
+    let id = JobId(u64::try_from(id).unwrap());
+    assert_eq!(duplicate, Enqueued::Existing(id));
+    let jobs = store.claim("mail", "w", 10, secs(10)).await.unwrap();
+    assert_eq!(jobs.iter().map(|j| j.id).collect::<Vec<_>>(), [id]);
+    assert_eq!(jobs[0].payload, b"hello");
+
+    // A unique key the store holds is found from inside the transaction.
+    let transaction = client.transaction().await.unwrap();
+    assert_eq!(
+        enqueue(&transaction, "a").await,
+        (false, i64::try_from(id.0).unwrap())
+    );
+    transaction.commit().await.unwrap();
+    drop_schema(&url, &schema).await;
 }
