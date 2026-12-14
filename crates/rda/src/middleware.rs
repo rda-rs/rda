@@ -16,9 +16,9 @@
 //! use rda_model::secret::Token;
 //!
 //! let client = Client::builder(Token::new("token").unwrap())
-//!     // Runs around every slash and context-menu command.
+//!     // Runs around every command: slash, context menu and prefix.
 //!     .middleware(middleware::command(async |ctx: Ctx, next| {
-//!         let name = ctx.interaction().core.name.clone();
+//!         let name = ctx.command_name().map(str::to_owned);
 //!         let result = next.run(ctx).await;
 //!         if result.is_err() {
 //!             // log `name` here
@@ -43,7 +43,7 @@
 //! | Point | Constructor | Input | Runs around |
 //! |---|---|---|---|
 //! | [`point::Event`] | [`event`] | [`AnyEvent`] and [`EventCtx`] | the handlers of one gateway event |
-//! | [`point::Command`] | [`command`] | [`Ctx`] | a slash or context-menu command |
+//! | [`point::Command`] | [`command`] | [`Ctx`] | a slash, context-menu or prefix command |
 //! | [`point::Component`] | [`component`] | [`ComponentCtx`] | a routed component click |
 //! | [`point::Outgoing`] | [`outgoing`] | [`Reply`] | each message the bot sends or edits, before it is sent |
 //!
@@ -121,11 +121,20 @@ pub mod point {
     #[derive(Debug)]
     pub enum Event {}
 
-    /// Around each slash or context-menu command. Input: the command's
+    /// Around each slash or context-menu command, and each use of a
+    /// prefix command from a message. Input: the command's
     /// [`Ctx`](crate::interaction::ctx::Ctx); output: nothing.
     ///
     /// Runs outside the command's checks, cooldown and concurrency limit.
     /// Does not run for autocomplete requests.
+    ///
+    /// A prefix use has no interaction: read the input through methods
+    /// that work for both, such as
+    /// [`Ctx::command_name`](crate::interaction::ctx::Ctx::command_name)
+    /// and [`Ctx::user_id`](crate::interaction::ctx::Ctx::user_id), or
+    /// [`Ctx::origin`](crate::interaction::ctx::Ctx::origin), not
+    /// [`Ctx::interaction`](crate::interaction::ctx::Ctx::interaction),
+    /// which panics for a prefix use.
     #[derive(Debug)]
     pub enum Command {}
 

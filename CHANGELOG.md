@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Ctx::try_interaction`: the interaction a context answers, or `None`
+  for a prefix use, for code such as command middleware that runs for
+  both. The middleware docs no longer read `Ctx::interaction` in a
+  command middleware, which panics for prefix uses.
+
 - `rda_test::sim`: a deterministic simulation harness. `Sim::new(seed)`
   bundles a `TestClock`, a seeded `SimRng`, a `MockDiscord` behind a
   transport that injects seeded latency, `429`s with `retry_after`, `5xx`

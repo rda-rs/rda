@@ -5,7 +5,9 @@
 
 mod support;
 
-use rda::client::Client;
+use std::sync::{Arc, Mutex};
+
+use rda::client::{Client, ClientBuilder};
 use rda::interaction::prefix::{EphemeralFallback, PrefixConfig, Prefixes};
 use rda::prelude::*;
 use rda_base::time::Clock as _;
@@ -94,6 +96,11 @@ async fn notes(ctx: Ctx) -> Result {
 }
 
 fn client(config: PrefixConfig) -> Client {
+    builder(config).build().unwrap()
+}
+
+/// The client of [`client`], to add to before building.
+fn builder(config: PrefixConfig) -> ClientBuilder {
     Client::builder(Token::new("test.token").unwrap())
         .commands((roll, echo, secret, slow, form, purge, shutdown, server, notes))
         .state(7_u32)
@@ -102,8 +109,6 @@ fn client(config: PrefixConfig) -> Client {
         // fake gateway sends message text anyway.
         .intents(Intents::GUILDS)
         .dev_guild(GuildId::new(5).unwrap())
-        .build()
-        .unwrap()
 }
 
 /// A message `id` with `content`, by `author`, in the fixture's text
@@ -165,7 +170,10 @@ async fn posted(running: &Running, count: usize) -> Vec<serde_json::Value> {
 }
 
 async fn start(config: PrefixConfig) -> Running {
-    let client = client(config);
+    start_client(client(config)).await
+}
+
+async fn start_client(client: Client) -> Running {
     let running = connected(&client).await;
     running.discord.respond_always(
         Method::Post,
@@ -372,6 +380,34 @@ async fn permissions_and_owners_are_checked_for_messages() {
     assert_eq!(content(2), "❌ Only the bot's owners can use this.");
     assert_eq!(content(3), "❌ This only works in a server.");
     assert_eq!(content(4), format!("server {GUILD}"));
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn command_middleware_reads_prefix_uses_without_an_interaction() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let record = Arc::clone(&seen);
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .middleware(rda::middleware::command(move |ctx: Ctx, next| {
+            let record = Arc::clone(&record);
+            async move {
+                let name = ctx.command_name().unwrap_or("?").to_owned();
+                let from_interaction = ctx.try_interaction().is_some();
+                record
+                    .lock()
+                    .unwrap()
+                    .push(format!("{name}:{from_interaction}"));
+                next.run(ctx).await
+            }
+        }))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "!r 4", "").await;
+    posted(&running, 1).await;
+    running.interaction(&slash(50, 40, "roll")).await;
+    running.callbacks(1).await;
+    assert_eq!(*seen.lock().unwrap(), ["roll:false", "roll:true"]);
     running.stop_within(LIMIT).await;
 }
 
