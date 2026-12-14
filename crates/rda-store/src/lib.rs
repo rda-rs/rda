@@ -13,17 +13,25 @@
 //! | [`LeaseStore`] | acquire, renew, release, fence token | shard sessions, singletons, partitions |
 //! | [`QueueStore`] | enqueue, claim, heartbeat, checkpoint, complete, release | durable jobs, cluster cron, the outbox |
 //!
+//! # Backends
+//!
+//! - [`Memory`]: in-process, nothing survives a restart. For tests and bots
+//!   that need no persistence.
+//!
 //! # Domain stores
 //!
 //! - [`identify`]: the identify queue that paces new gateway sessions.
 
+mod engine;
 mod error;
 pub mod identify;
 pub mod kv;
 pub mod lease;
+mod memory;
 pub mod queue;
 
 pub use error::{StoreError, StoreErrorKind};
 pub use kv::{Expect, Kv, KvEntry};
 pub use lease::{Lease, LeaseStore};
+pub use memory::Memory;
 pub use queue::QueueStore;
