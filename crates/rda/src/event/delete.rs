@@ -1,0 +1,238 @@
+//! Delete events: Discord's payload, which always has the IDs, and the
+//! deleted value as the cache last had it.
+
+use std::ops::Deref;
+use std::sync::Arc;
+
+use rda_model::gateway::{DispatchEvent, EventKind};
+
+use super::Event;
+
+/// Defines delete events that deref to their payload and carry the
+/// deleted value in `old`. Attributes before `old` (a `cfg` for values of
+/// cache types) apply to the field.
+macro_rules! deletes {
+    ($(
+        $(#[$doc:meta])* $name:ident => $variant:ident($payload:ty),
+        $(#[$old_meta:meta])* old $old_variant:ident($old:ty);
+    )*) => {$(
+        $(#[$doc])*
+        ///
+        /// `old` is the deleted value as the cache last had it (with the
+        /// `cache` feature). It is `None` when the cache is off, does not
+        /// keep this kind of value or never had this one, when the event
+        /// was a repeat, and when the event came through a stream or a
+        /// wait rather than a handler. The payload's IDs are always there.
+        #[derive(Clone, Debug)]
+        #[non_exhaustive]
+        pub struct $name {
+            payload: Arc<$payload>,
+            $(#[$old_meta])*
+            /// The deleted value as the cache last had it, if it had it.
+            pub old: Option<Arc<$old>>,
+        }
+
+        impl $name {
+            /// Discord's payload.
+            pub fn payload(&self) -> &$payload {
+                &self.payload
+            }
+
+            /// Discord's payload, shared.
+            pub fn into_payload(self) -> Arc<$payload> {
+                self.payload
+            }
+        }
+
+        impl Deref for $name {
+            type Target = $payload;
+
+            /// Discord's payload.
+            fn deref(&self) -> &$payload {
+                &self.payload
+            }
+        }
+
+        impl Event for $name {
+            const KINDS: &'static [EventKind] = &[EventKind::$variant];
+
+            fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self> {
+                match dispatch {
+                    DispatchEvent::$variant(payload) => Some(Self {
+                        payload: Arc::new((**payload).clone()),
+                        $(#[$old_meta])*
+                        old: None,
+                    }),
+                    _ => None,
+                }
+            }
+
+            #[cfg(feature = "cache")]
+            fn with_old(mut self, old: &rda_cache::OldValue) -> Self {
+                if let rda_cache::OldValue::$old_variant(old) = old {
+                    self.old = Some(Arc::clone(old));
+                }
+                self
+            }
+        }
+    )*};
+}
+
+deletes! {
+    /// A message was deleted (`MESSAGE_DELETE`). `old` needs the message
+    /// cache ([`CachePolicy::messages`](crate::cache::CachePolicy::messages),
+    /// off by default) and is only there with the `cache` feature.
+    MessageDelete => MessageDelete(rda_model::gateway::MessageDelete),
+        #[cfg(feature = "cache")] old Message(rda_cache::CachedMessage);
+    /// A guild became unavailable, or the bot left it (`GUILD_DELETE`); see
+    /// [`is_unavailable`](Self::is_unavailable). `old` is the guild's last
+    /// known state (guilds are always cached).
+    GuildDelete => GuildDelete(rda_model::gateway::UnavailableGuild),
+        old Guild(rda_model::guild::Guild);
+    /// A user left or was removed from a guild (`GUILD_MEMBER_REMOVE`;
+    /// privileged intent `GUILD_MEMBERS`). `old` needs the member kept by
+    /// [`CachePolicy::members`](crate::cache::CachePolicy::members) (by
+    /// default only the bot's own membership is) and is only there with
+    /// the `cache` feature.
+    GuildMemberRemove => GuildMemberRemove(rda_model::gateway::GuildMemberRemove),
+        #[cfg(feature = "cache")] old Member(rda_cache::CachedMember);
+    /// A channel was deleted (`CHANNEL_DELETE`). `old` is the guild channel
+    /// as the cache had it (channels are always cached); `None` for a
+    /// channel the bot could not see and for DM channels.
+    ChannelDelete => ChannelDelete(rda_model::channel::Channel),
+        old Channel(rda_model::guild::GuildChannel);
+    /// A thread was deleted (`THREAD_DELETE`). The payload has only the
+    /// IDs and the type; `old` is the thread as the cache had it (active
+    /// threads are always cached; archived ones may have been swept).
+    ThreadDelete => ThreadDelete(rda_model::gateway::ThreadDelete),
+        old Thread(rda_model::channel::Thread);
+    /// A role was deleted (`GUILD_ROLE_DELETE`). The payload has only the
+    /// IDs; `old` is the role as the cache had it (roles are always
+    /// cached).
+    GuildRoleDelete => GuildRoleDelete(rda_model::gateway::GuildRoleDelete),
+        old Role(rda_model::guild::GuildRole);
+    /// An invite was deleted (`INVITE_DELETE`). `old` needs
+    /// [`CachePolicy::invites`](crate::cache::CachePolicy::invites) (off by
+    /// default).
+    InviteDelete => InviteDelete(rda_model::gateway::InviteDelete),
+        old Invite(rda_model::gateway::InviteCreate);
+    /// A scheduled event was deleted (`GUILD_SCHEDULED_EVENT_DELETE`). `old`
+    /// is the event as the cache had it (scheduled events are always
+    /// cached).
+    GuildScheduledEventDelete => GuildScheduledEventDelete(rda_model::scheduled_event::AnyScheduledEvent),
+        old ScheduledEvent(rda_model::scheduled_event::AnyScheduledEvent);
+    /// A stage instance was deleted (a stage ended) (`STAGE_INSTANCE_DELETE`).
+    /// `old` is the instance as the cache had it (stage instances are
+    /// always cached).
+    StageInstanceDelete => StageInstanceDelete(rda_model::channel::StageInstance),
+        old StageInstance(rda_model::channel::StageInstance);
+    /// A soundboard sound was deleted (`GUILD_SOUNDBOARD_SOUND_DELETE`). The
+    /// payload has only the IDs; `old` needs
+    /// [`CachePolicy::soundboard_sounds`](crate::cache::CachePolicy::soundboard_sounds)
+    /// (off by default).
+    GuildSoundboardSoundDelete => GuildSoundboardSoundDelete(rda_model::gateway::GuildSoundboardSoundDelete),
+        old SoundboardSound(rda_model::guild::SoundboardSound);
+    /// An auto moderation rule was deleted (`AUTO_MODERATION_RULE_DELETE`).
+    /// `old` needs
+    /// [`CachePolicy::automod_rules`](crate::cache::CachePolicy::automod_rules)
+    /// (off by default).
+    AutoModerationRuleDelete => AutoModerationRuleDelete(rda_model::automod::AutoModerationRule),
+        old AutoModerationRule(rda_model::automod::AutoModerationRule);
+    /// An integration was removed from a guild (`INTEGRATION_DELETE`). The
+    /// payload has only the IDs; `old` needs
+    /// [`CachePolicy::integrations`](crate::cache::CachePolicy::integrations)
+    /// (off by default).
+    IntegrationDelete => IntegrationDelete(rda_model::gateway::IntegrationDelete),
+        old Integration(rda_model::gateway::GatewayIntegration);
+    /// An entitlement was deleted (`ENTITLEMENT_DELETE`). `old` needs
+    /// [`CachePolicy::entitlements`](crate::cache::CachePolicy::entitlements)
+    /// (on by default).
+    EntitlementDelete => EntitlementDelete(rda_model::monetization::Entitlement),
+        old Entitlement(rda_model::monetization::Entitlement);
+    /// A subscription was deleted (`SUBSCRIPTION_DELETE`). `old` needs
+    /// [`CachePolicy::subscriptions`](crate::cache::CachePolicy::subscriptions)
+    /// (on by default).
+    SubscriptionDelete => SubscriptionDelete(rda_model::monetization::Subscription),
+        old Subscription(rda_model::monetization::Subscription);
+}
+
+impl GuildDelete {
+    /// Whether the guild is only unavailable, because of an outage: the bot
+    /// is still in it, and a `GUILD_CREATE` follows when it is back. The
+    /// cache keeps its data meanwhile.
+    pub fn is_unavailable(&self) -> bool {
+        // discord: developers/events/gateway-events.mdx, "Guild Delete":
+        // `unavailable` set means an outage; unset means the bot left or
+        // was removed.
+        self.payload.unavailable == Some(true)
+    }
+
+    /// Whether the bot left the guild or was removed from it (kicked, or
+    /// the guild was deleted). The cache drops the guild's data.
+    pub fn is_removed(&self) -> bool {
+        !self.is_unavailable()
+    }
+}
+
+/// Several messages were deleted at once (`MESSAGE_DELETE_BULK`), for
+/// example by a moderation bot clearing a channel.
+///
+/// `old` holds the deleted messages the message cache had, in the order of
+/// the payload's `ids`; messages it did not have are missing from it, so
+/// compare the two to find them. It needs the message cache
+/// ([`CachePolicy::messages`](crate::cache::CachePolicy::messages), off by
+/// default) and the `cache` feature, and is empty when the cache had none
+/// of them, the event was a repeat, or the event came through a stream or
+/// a wait rather than a handler.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct MessageDeleteBulk {
+    payload: Arc<rda_model::gateway::MessageDeleteBulk>,
+    /// The deleted messages the cache had, in the order of the IDs.
+    #[cfg(feature = "cache")]
+    pub old: Vec<Arc<rda_cache::CachedMessage>>,
+}
+
+impl MessageDeleteBulk {
+    /// Discord's payload.
+    pub fn payload(&self) -> &rda_model::gateway::MessageDeleteBulk {
+        &self.payload
+    }
+
+    /// Discord's payload, shared.
+    pub fn into_payload(self) -> Arc<rda_model::gateway::MessageDeleteBulk> {
+        self.payload
+    }
+}
+
+impl Deref for MessageDeleteBulk {
+    type Target = rda_model::gateway::MessageDeleteBulk;
+
+    /// Discord's payload.
+    fn deref(&self) -> &rda_model::gateway::MessageDeleteBulk {
+        &self.payload
+    }
+}
+
+impl Event for MessageDeleteBulk {
+    const KINDS: &'static [EventKind] = &[EventKind::MessageDeleteBulk];
+
+    fn from_dispatch(dispatch: &DispatchEvent) -> Option<Self> {
+        match dispatch {
+            DispatchEvent::MessageDeleteBulk(payload) => Some(Self {
+                payload: Arc::new((**payload).clone()),
+                #[cfg(feature = "cache")]
+                old: Vec::new(),
+            }),
+            _ => None,
+        }
+    }
+
+    #[cfg(feature = "cache")]
+    fn with_old(mut self, old: &rda_cache::OldValue) -> Self {
+        if let rda_cache::OldValue::Messages(old) = old {
+            self.old = Vec::clone(old);
+        }
+        self
+    }
+}

@@ -31,8 +31,15 @@
 //! [`include_own_messages`](crate::client::ClientBuilder::include_own_messages)
 //! is set, so a bot that answers messages cannot answer itself in a loop.
 
+mod delete;
 mod poll;
 
+pub use self::delete::{
+    AutoModerationRuleDelete, ChannelDelete, EntitlementDelete, GuildDelete, GuildMemberRemove,
+    GuildRoleDelete, GuildScheduledEventDelete, GuildSoundboardSoundDelete, IntegrationDelete,
+    InviteDelete, MessageDelete, MessageDeleteBulk, StageInstanceDelete, SubscriptionDelete,
+    ThreadDelete,
+};
 pub use self::poll::{PollEnded, PollWinner};
 use std::collections::HashMap;
 use std::fmt;
@@ -88,8 +95,8 @@ pub trait Event: Sized + Send + 'static {
         None
     }
 
-    /// Gives an update event the cached value it replaced. The default
-    /// ignores it.
+    /// Gives an update event the cached value it replaced, and a delete
+    /// event the cached value it removed. The default ignores it.
     #[cfg(feature = "cache")]
     #[doc(hidden)]
     fn with_old(self, old: &rda_cache::OldValue) -> Self {
@@ -701,28 +708,19 @@ macro_rules! updates {
 events! {
     /// The shard connected and identified (`READY`).
     Ready => Ready(rda_model::gateway::Ready);
-    /// A message was deleted (`MESSAGE_DELETE`).
-    MessageDelete => MessageDelete(rda_model::gateway::MessageDelete);
     /// A reaction was added to a message (`MESSAGE_REACTION_ADD`).
     ReactionAdd => MessageReactionAdd(rda_model::gateway::MessageReactionAdd);
     /// A reaction was removed from a message (`MESSAGE_REACTION_REMOVE`).
     ReactionRemove => MessageReactionRemove(rda_model::gateway::MessageReactionRemove);
     /// A guild became available, or the bot joined one (`GUILD_CREATE`).
     GuildCreate => GuildCreate(rda_model::gateway::GuildCreate);
-    /// A guild became unavailable, or the bot left it (`GUILD_DELETE`).
-    GuildDelete => GuildDelete(rda_model::gateway::UnavailableGuild);
     /// A user joined a guild (`GUILD_MEMBER_ADD`; privileged intent
     /// `GUILD_MEMBERS`).
     GuildMemberAdd => GuildMemberAdd(rda_model::gateway::GuildMemberAdd);
-    /// A user left or was removed from a guild (`GUILD_MEMBER_REMOVE`;
-    /// privileged intent `GUILD_MEMBERS`).
-    GuildMemberRemove => GuildMemberRemove(rda_model::gateway::GuildMemberRemove);
     /// A guild member changed (`GUILD_MEMBER_UPDATE`).
     GuildMemberUpdate => GuildMemberUpdate(rda_model::gateway::GuildMemberUpdate);
     /// A channel was created (`CHANNEL_CREATE`).
     ChannelCreate => ChannelCreate(rda_model::channel::Channel);
-    /// A channel was deleted (`CHANNEL_DELETE`).
-    ChannelDelete => ChannelDelete(rda_model::channel::Channel);
     /// A thread was created, or the bot was added to one (`THREAD_CREATE`).
     ThreadCreate => ThreadCreate(rda_model::gateway::ThreadCreate);
     /// A user started typing (`TYPING_START`).
@@ -736,8 +734,6 @@ events! {
     AutoModerationActionExecution => AutoModerationActionExecution(rda_model::gateway::AutoModerationActionExecution);
     /// An auto moderation rule was created (`AUTO_MODERATION_RULE_CREATE`).
     AutoModerationRuleCreate => AutoModerationRuleCreate(rda_model::automod::AutoModerationRule);
-    /// An auto moderation rule was deleted (`AUTO_MODERATION_RULE_DELETE`).
-    AutoModerationRuleDelete => AutoModerationRuleDelete(rda_model::automod::AutoModerationRule);
     /// The answer to a request for the status and start time of a guild's voice channels
     /// (`CHANNEL_INFO`).
     ChannelInfo => ChannelInfo(rda_model::gateway::ChannelInfo);
@@ -745,8 +741,6 @@ events! {
     ChannelPinsUpdate => ChannelPinsUpdate(rda_model::gateway::ChannelPinsUpdate);
     /// A user or guild got an entitlement (subscribed or bought something) (`ENTITLEMENT_CREATE`).
     EntitlementCreate => EntitlementCreate(rda_model::monetization::Entitlement);
-    /// An entitlement was deleted (`ENTITLEMENT_DELETE`).
-    EntitlementDelete => EntitlementDelete(rda_model::monetization::Entitlement);
     /// An audit log entry was created (`GUILD_AUDIT_LOG_ENTRY_CREATE`).
     GuildAuditLogEntryCreate => GuildAuditLogEntryCreate(rda_model::gateway::GuildAuditLogEntryCreate);
     /// A user was banned from a guild (`GUILD_BAN_ADD`).
@@ -761,14 +755,10 @@ events! {
     GuildMembersChunk => GuildMembersChunk(rda_model::gateway::GuildMembersChunk);
     /// A role was created (`GUILD_ROLE_CREATE`).
     GuildRoleCreate => GuildRoleCreate(rda_model::gateway::GuildRoleEvent);
-    /// A role was deleted (`GUILD_ROLE_DELETE`).
-    GuildRoleDelete => GuildRoleDelete(rda_model::gateway::GuildRoleDelete);
     /// A role was changed (`GUILD_ROLE_UPDATE`).
     GuildRoleUpdate => GuildRoleUpdate(rda_model::gateway::GuildRoleEvent);
     /// A scheduled event was created (`GUILD_SCHEDULED_EVENT_CREATE`).
     GuildScheduledEventCreate => GuildScheduledEventCreate(rda_model::scheduled_event::AnyScheduledEvent);
-    /// A scheduled event was deleted (`GUILD_SCHEDULED_EVENT_DELETE`).
-    GuildScheduledEventDelete => GuildScheduledEventDelete(rda_model::scheduled_event::AnyScheduledEvent);
     /// A user subscribed to a scheduled event (`GUILD_SCHEDULED_EVENT_USER_ADD`).
     GuildScheduledEventUserAdd => GuildScheduledEventUserAdd(rda_model::gateway::GuildScheduledEventUser);
     /// A user unsubscribed from a scheduled event (`GUILD_SCHEDULED_EVENT_USER_REMOVE`).
@@ -777,20 +767,12 @@ events! {
     GuildSoundboardSoundsUpdate => GuildSoundboardSoundsUpdate(rda_model::gateway::GuildSoundboardSounds);
     /// A soundboard sound was created (`GUILD_SOUNDBOARD_SOUND_CREATE`).
     GuildSoundboardSoundCreate => GuildSoundboardSoundCreate(rda_model::guild::SoundboardSound);
-    /// A soundboard sound was deleted (`GUILD_SOUNDBOARD_SOUND_DELETE`).
-    GuildSoundboardSoundDelete => GuildSoundboardSoundDelete(rda_model::gateway::GuildSoundboardSoundDelete);
     /// A guild's stickers changed; the payload has the whole new list (`GUILD_STICKERS_UPDATE`).
     GuildStickersUpdate => GuildStickersUpdate(rda_model::gateway::GuildStickersUpdate);
     /// An integration was added to a guild (`INTEGRATION_CREATE`).
     IntegrationCreate => IntegrationCreate(rda_model::gateway::GatewayIntegration);
-    /// An integration was removed from a guild (`INTEGRATION_DELETE`).
-    IntegrationDelete => IntegrationDelete(rda_model::gateway::IntegrationDelete);
     /// An invite was created (`INVITE_CREATE`).
     InviteCreate => InviteCreate(rda_model::gateway::InviteCreate);
-    /// An invite was deleted (`INVITE_DELETE`).
-    InviteDelete => InviteDelete(rda_model::gateway::InviteDelete);
-    /// Several messages were deleted at once (`MESSAGE_DELETE_BULK`).
-    MessageDeleteBulk => MessageDeleteBulk(rda_model::gateway::MessageDeleteBulk);
     /// A user voted on a poll (`MESSAGE_POLL_VOTE_ADD`).
     MessagePollVoteAdd => MessagePollVoteAdd(rda_model::gateway::MessagePollVote);
     /// A user removed a poll vote (`MESSAGE_POLL_VOTE_REMOVE`).
@@ -805,14 +787,8 @@ events! {
     SoundboardSounds => SoundboardSounds(rda_model::gateway::GuildSoundboardSounds);
     /// A stage instance was created (a stage went live) (`STAGE_INSTANCE_CREATE`).
     StageInstanceCreate => StageInstanceCreate(rda_model::channel::StageInstance);
-    /// A stage instance was deleted (a stage ended) (`STAGE_INSTANCE_DELETE`).
-    StageInstanceDelete => StageInstanceDelete(rda_model::channel::StageInstance);
     /// A user subscribed to an SKU (`SUBSCRIPTION_CREATE`).
     SubscriptionCreate => SubscriptionCreate(rda_model::monetization::Subscription);
-    /// A subscription was deleted (`SUBSCRIPTION_DELETE`).
-    SubscriptionDelete => SubscriptionDelete(rda_model::monetization::Subscription);
-    /// A thread was deleted (`THREAD_DELETE`).
-    ThreadDelete => ThreadDelete(rda_model::gateway::ThreadDelete);
     /// The active threads of channels the bot gained access to (`THREAD_LIST_SYNC`).
     ThreadListSync => ThreadListSync(rda_model::gateway::ThreadListSync);
     /// Users were added to or removed from a thread. Changes of other users need the
@@ -1832,11 +1808,44 @@ mod tests {
             )
             .unwrap(),
         ));
-        assert!(GuildDelete::from_dispatch(&deleted).is_some());
+        let delete = GuildDelete::from_dispatch(&deleted).unwrap();
+        assert!(delete.is_unavailable() && !delete.is_removed());
+        assert!(delete.old.is_none(), "filled from the cache only");
         assert!(GuildCreate::from_dispatch(&deleted).is_none());
         assert_eq!(
             AnyEvent::from_dispatch(&deleted).unwrap().kind(),
             EventKind::GuildDelete
         );
+    }
+
+    #[cfg(feature = "cache")]
+    #[test]
+    fn delete_events_take_only_their_own_old_value() {
+        let dispatch = |kind, json: &str| {
+            DispatchEvent::from_json(kind, &mut json.as_bytes().to_vec()).unwrap()
+        };
+        let role = dispatch(
+            EventKind::GuildRoleDelete,
+            r#"{"guild_id":"1","role_id":"2"}"#,
+        );
+        let thread = dispatch(
+            EventKind::ThreadCreate,
+            r#"{"id":"3","guild_id":"1","type":11,"name":"t","parent_id":"4","owner_id":"1","message_count":0,"member_count":1,"flags":0,"total_message_sent":0,"thread_metadata":{"archived":false,"auto_archive_duration":60,"locked":false}}"#,
+        );
+        let DispatchEvent::ThreadCreate(thread) = thread else {
+            unreachable!()
+        };
+        let old = rda_cache::OldValue::Thread(Arc::new(rda_model::channel::Thread::from(&*thread)));
+        let event = GuildRoleDelete::from_dispatch(&role)
+            .unwrap()
+            .with_old(&old);
+        assert!(event.old.is_none(), "a value of another kind is ignored");
+        let bulk = dispatch(
+            EventKind::MessageDeleteBulk,
+            r#"{"ids":["5","6"],"channel_id":"4"}"#,
+        );
+        let event = MessageDeleteBulk::from_dispatch(&bulk).unwrap();
+        assert!(event.old.is_empty());
+        assert_eq!(event.ids.len(), 2);
     }
 }

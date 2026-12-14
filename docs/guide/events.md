@@ -33,6 +33,15 @@ Client::builder(Token::from_env()?)
   entitlements and subscriptions by default, and soundboard sounds, auto
   moderation rules, integrations and presences when the cache policy
   keeps them.
+- Delete events (`MessageDelete`, `GuildMemberRemove`, `ChannelDelete`,
+  `GuildRoleDelete`, ...) always have the IDs from Discord, and `old`:
+  the deleted value as the cache last had it, or `None` when the cache
+  did not have it. Guilds, channels, threads, roles, stage instances,
+  scheduled events, entitlements and subscriptions are cached by default;
+  messages, members besides the bot, invites, soundboard sounds, auto
+  moderation rules and integrations only when the cache policy keeps
+  them. `MessageDeleteBulk` has the cached ones among its IDs in a list.
+  `GuildDelete::is_unavailable()` tells an outage from the bot leaving.
 - A handler returns `rda::Result`. Errors are dropped by default; log them
   with `.on_event_error(|error, event| ...)`.
 - `MessageCreate` has helpers: `message.reply(..)`, `message.react("👋")`
@@ -49,6 +58,20 @@ context: `EventCtx`, `State<T>`, `Arc<Cache>` and `Http`.
     channel
         .send(&http, format!("Welcome, <@{}>!", member.user.id))
         .await?;
+    Ok(())
+})
+```
+
+A delete handler can log what was deleted when the cache had it, and
+fall back to the IDs otherwise (messages need `.messages(Lru(..))` in the
+cache policy):
+
+```rust
+.on(async |deleted: MessageDelete| {
+    match &deleted.old {
+        Some(message) => println!("deleted: {}", message.content),
+        None => println!("deleted message {} (not cached)", deleted.id),
+    }
     Ok(())
 })
 ```

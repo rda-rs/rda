@@ -22,8 +22,9 @@ use tokio::sync::oneshot;
 use tokio::time::timeout;
 
 const LIMIT: Duration = Duration::from_secs(10);
-const APPLICATION: &str = r#"{"id": "3", "name": "Bot", "description": "", "flags": 0,
-    "flags_new": "0", "interactions_endpoint_url": "", "verify_key": "k", "redirect_uris": [],
+// The flags enable the (limited) Server Members intent, for member events.
+const APPLICATION: &str = r#"{"id": "3", "name": "Bot", "description": "", "flags": 32768,
+    "flags_new": "32768", "interactions_endpoint_url": "", "verify_key": "k", "redirect_uris": [],
     "owner": {"id": "1", "username": "o", "discriminator": "0"},
     "approximate_guild_count": 1, "approximate_user_install_count": 0,
     "approximate_user_authorization_count": 0, "explicit_content_filter": 0,
@@ -1417,4 +1418,112 @@ async fn dev_mode_clear_global_removes_the_global_commands() {
     };
     assert!(run(None).await.is_empty(), "the default leaves them alone");
     assert_eq!(run(Some(DevMode::ClearGlobal)).await, ["[]"]);
+}
+
+#[tokio::test]
+async fn delete_handlers_get_the_deleted_value_from_the_cache() {
+    use rda::cache::{CachePolicy, Lru, MemberPolicy};
+    use rda::event::{ChannelDelete, GuildMemberRemove, MessageDelete, MessageDeleteBulk};
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .cache(
+            CachePolicy::default()
+                .messages(Lru(10))
+                .members(MemberPolicy::all()),
+        )
+        .on({
+            let seen = seen.clone();
+            move |delete: MessageDelete| {
+                let old = delete.old.as_ref().map(|old| old.content.to_string());
+                let _ = seen.send(format!("message {} {old:?}", delete.id));
+                async { Ok(()) }
+            }
+        })
+        .on({
+            let seen = seen.clone();
+            move |bulk: MessageDeleteBulk| {
+                let old: Vec<_> = bulk.old.iter().map(|old| old.content.to_string()).collect();
+                let _ = seen.send(format!("bulk {} {old:?}", bulk.ids.len()));
+                async { Ok(()) }
+            }
+        })
+        .on({
+            let seen = seen.clone();
+            move |remove: GuildMemberRemove| {
+                let old = remove
+                    .old
+                    .as_ref()
+                    .map(|old| old.nick.as_deref().map(str::to_owned));
+                let _ = seen.send(format!("member {} {old:?}", remove.user.id));
+                async { Ok(()) }
+            }
+        })
+        .on(move |delete: ChannelDelete| {
+            let old = delete.old.as_ref().map(|old| old.name.to_string());
+            let _ = seen.send(format!("channel {old:?}"));
+            async { Ok(()) }
+        })
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    let member = r#"{"guild_id": "30", "roles": [], "nick": "Mia", "avatar": null,
+        "user": {"id": "41", "username": "mia", "discriminator": "0", "avatar": null, "global_name": null},
+        "joined_at": "2026-01-02T03:04:05.678+00:00", "premium_since": null, "pending": false,
+        "deaf": false, "mute": false, "flags": 0}"#;
+    let removed = r#"{"guild_id": "30", "user": {"id": "41", "username": "mia",
+        "discriminator": "0", "avatar": null, "global_name": null}}"#;
+    let channel = r#"{"id": "20", "guild_id": "30", "type": 0, "name": "general", "position": 0, "flags": 0}"#;
+    for (kind, data) in [
+        (
+            "GUILD_CREATE",
+            r#"{"id": "30", "unavailable": true}"#.to_owned(),
+        ),
+        ("CHANNEL_CREATE", channel.to_owned()),
+        ("MESSAGE_CREATE", message(1, 41, "first")),
+        ("MESSAGE_CREATE", message(2, 41, "second")),
+        ("MESSAGE_CREATE", message(3, 41, "third")),
+        (
+            "MESSAGE_DELETE",
+            r#"{"id": "1", "channel_id": "20", "guild_id": "30"}"#.to_owned(),
+        ),
+        (
+            "MESSAGE_DELETE_BULK",
+            r#"{"ids": ["3", "9", "2"], "channel_id": "20", "guild_id": "30"}"#.to_owned(),
+        ),
+        (
+            "MESSAGE_DELETE",
+            r#"{"id": "8", "channel_id": "20", "guild_id": "30"}"#.to_owned(),
+        ),
+        ("GUILD_MEMBER_ADD", member.to_owned()),
+        ("GUILD_MEMBER_REMOVE", removed.to_owned()),
+        ("GUILD_MEMBER_REMOVE", removed.to_owned()),
+        ("CHANNEL_DELETE", channel.to_owned()),
+    ] {
+        connection.dispatch(kind, &data).await.unwrap();
+    }
+    let mut seen = Vec::new();
+    for _ in 0..6 {
+        seen.push(timeout(LIMIT, received.recv()).await.unwrap().unwrap());
+    }
+    seen.sort();
+    assert_eq!(
+        seen,
+        [
+            r#"bulk 3 ["third", "second"]"#,
+            r#"channel Some("general")"#,
+            r#"member 41 None"#,
+            r#"member 41 Some(Some("Mia"))"#,
+            r#"message 1 Some("first")"#,
+            r#"message 8 None"#,
+        ]
+    );
+    stop.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(
+        result.is_ok(),
+        "{:?}",
+        result.err().map(|error| error.to_string())
+    );
 }
