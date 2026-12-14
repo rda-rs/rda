@@ -15,8 +15,9 @@ use rda_gateway::shard::peek::peek;
 use rda_gateway::waiter::{Registry, WaitKey};
 use rda_http::client::Http;
 use rda_model::id::{ApplicationId, ChannelId, GuildId, InteractionId, MessageId, UserId};
-use rda_model::interaction::{InteractionData, InteractionType};
+use rda_model::interaction::{InteractionData, InteractionDetails, InteractionType, Parsed};
 use rda_model::json::FromJson;
+use rda_model::monetization::Entitlement;
 use rda_model::raw::RawValue;
 use rda_rt::tokio::{Cancellation, TaskTracker};
 use tokio::sync::{Semaphore, mpsc};
@@ -144,11 +145,14 @@ impl InteractionCore {
 /// One received interaction, handed to an [`InteractionHandler`].
 ///
 /// It is read in two stages. The [`core`](Self::core) is read strictly
-/// first and is all routing needs; the [`data`](Self::data) is read
-/// afterwards part by part, and a part RDA cannot read is kept as
-/// [`Parsed::Unparsed`](rda_model::interaction::Parsed::Unparsed) (and
-/// counted in [`WorkerStats::parse_partial`]) instead of failing the
-/// interaction, so the handler always runs and can answer in time.
+/// first and is all routing needs; the [`data`](Self::data), the
+/// [`details`](Self::details) and the
+/// [`entitlements`](Self::entitlements) are read afterwards part by part,
+/// and a part RDA cannot read is kept as
+/// [`Parsed::Unparsed`](rda_model::interaction::Parsed::Unparsed) or left
+/// `None` (and counted in [`WorkerStats::parse_partial`]) instead of
+/// failing the interaction, so the handler always runs and can answer in
+/// time.
 ///
 /// Cloning it shares the [`Responder`]: every clone answers the same
 /// interaction.
@@ -161,8 +165,8 @@ pub struct Interaction {
     pub core: InteractionCore,
     /// The whole payload.
     pub payload: RawValue,
-    /// The typed `data`, read in the second stage.
-    pub(crate) data: Arc<InteractionData>,
+    /// What the second stage read; one allocation shared by the clones.
+    pub(crate) parts: Arc<Parts>,
     /// Answers it.
     pub responder: Responder,
     /// Shared values from the router.
@@ -183,7 +187,24 @@ impl Interaction {
     /// [`Parsed::Unparsed`](rda_model::interaction::Parsed::Unparsed);
     /// the raw [`payload`](Self::payload) still holds them as sent.
     pub fn data(&self) -> &InteractionData {
-        &self.data
+        &self.parts.data
+    }
+
+    /// The typed top-level fields besides the core and the data: the
+    /// user's and the server's language, the app's permissions where the
+    /// interaction came from, its context and the installations that
+    /// authorized it. A field RDA could not read is `None` there; the raw
+    /// [`payload`](Self::payload) still holds it as sent.
+    pub fn details(&self) -> &InteractionDetails {
+        &self.parts.details
+    }
+
+    /// The invoking user's entitlements to the app's SKUs, as Discord
+    /// listed them with the interaction (for monetized apps); empty when
+    /// Discord sent none. An entitlement RDA could not read is
+    /// [`Parsed::Unparsed`].
+    pub fn entitlements(&self) -> &[Parsed<Entitlement>] {
+        &self.parts.entitlements
     }
 
     /// The shared value of type `T`, provided with
@@ -196,6 +217,43 @@ impl Interaction {
     pub fn state<T: Send + Sync + 'static>(&self) -> crate::error::Result<State<T>> {
         self.states.get()
     }
+}
+
+/// The parts of an interaction read in the second stage.
+#[derive(Debug)]
+pub(crate) struct Parts {
+    /// The typed `data`.
+    pub(crate) data: InteractionData,
+    /// The typed top-level fields.
+    pub(crate) details: InteractionDetails,
+    /// The typed `entitlements`.
+    pub(crate) entitlements: Vec<Parsed<Entitlement>>,
+}
+
+// discord: developers/interactions/receiving-and-responding.mdx,
+// "Interaction Structure": `entitlements` is an array of entitlement
+// objects.
+/// Reads an interaction's `entitlements` one by one, keeping those RDA
+/// cannot read as [`Parsed::Unparsed`]; returns them and how many parts
+/// could not be read (one for a value that is not a list).
+fn read_entitlements(value: Option<&RawValue>) -> (Vec<Parsed<Entitlement>>, usize) {
+    let items = match value {
+        None | Some(RawValue::Null) => return (Vec::new(), 0),
+        Some(RawValue::Array(items)) => items,
+        Some(_) => return (Vec::new(), 1),
+    };
+    let mut unparsed = 0;
+    let entitlements = items
+        .iter()
+        .map(|item| match item.clone().into_typed() {
+            Ok(entitlement) => Parsed::Value(entitlement),
+            Err(_) => {
+                unparsed += 1;
+                Parsed::Unparsed(item.clone())
+            }
+        })
+        .collect();
+    (entitlements, unparsed)
 }
 
 /// Runs the handler for one interaction.
@@ -309,9 +367,11 @@ pub struct WorkerStats {
     /// Handlers cancelled after their timeout, by the router or by the
     /// worker.
     pub timeouts: u64,
-    /// Interactions with a part of their data RDA could not read: the
+    /// Interactions with a part RDA could not read (in the data, the
+    /// details or the entitlements): the
     /// `interaction_parse_partial_total` metric. Their handlers ran with
-    /// that part [`Unparsed`](rda_model::interaction::Parsed::Unparsed).
+    /// that part [`Unparsed`](rda_model::interaction::Parsed::Unparsed) or
+    /// `None`.
     /// A count that keeps rising means Discord changed a payload this
     /// version does not handle; update RDA.
     pub parse_partial: u64,
@@ -522,20 +582,27 @@ impl InteractionWorker {
         };
         // The second stage: never fails, keeps what it cannot read raw.
         let data = InteractionData::parse(core.kind, payload.get("data").cloned());
-        if data.unparsed_fields() > 0 {
+        let details = InteractionDetails::parse(&payload);
+        let (entitlements, odd_entitlements) = read_entitlements(payload.get("entitlements"));
+        let unparsed = data.unparsed_fields() + details.unparsed_fields() + odd_entitlements;
+        if unparsed > 0 {
             inner.parse_partial.fetch_add(1, Ordering::Relaxed);
             tracing::debug!(
                 kind = ?core.kind,
                 name = core.name.as_deref(),
-                unparsed = data.unparsed_fields(),
-                "parts of the interaction data could not be read",
+                unparsed,
+                "parts of the interaction could not be read",
             );
         }
         let interaction = Interaction {
             shard,
             core,
             payload,
-            data: Arc::new(data),
+            parts: Arc::new(Parts {
+                data,
+                details,
+                entitlements,
+            }),
             responder,
             states: States::default(),
             waiters: inner.config.waiters.clone(),

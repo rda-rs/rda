@@ -5,14 +5,17 @@
 //! [`InteractionData`] (with [`CommandData`], [`ComponentData`] and
 //! [`ModalSubmitData`]) and [`ResolvedData`], whose parts that cannot be
 //! read are kept as [`Parsed::Unparsed`] instead of failing the whole
-//! payload.
+//! payload, and [`InteractionDetails`], the other top-level fields (locales,
+//! the app's permissions, the context and the authorizing installations).
 
 mod data;
+mod details;
 mod read;
 mod resolved;
 
 pub use self::data::{
     CommandData, CommandDataOption, ComponentData, InteractionData, ModalComponent, ModalSubmitData,
 };
+pub use self::details::{AuthorizingIntegrationOwners, InteractionDetails};
 pub use self::resolved::{Parsed, ResolvedChannel, ResolvedData, ResolvedMember};
 pub use crate::generated::interaction::*;

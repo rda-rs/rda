@@ -10,6 +10,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_model::interaction::InteractionDetails` reads the top-level fields
+  of an incoming interaction besides its data (`locale`, `guild_locale`,
+  `app_permissions`, `context`, `authorizing_integration_owners` as
+  `AuthorizingIntegrationOwners`, `attachment_size_limit`) with the same
+  tolerance as `InteractionData`: a malformed field is `None` and counted,
+  never an error. `rda::interaction::Interaction::details` and
+  `Interaction::entitlements` (each entry a `Parsed<Entitlement>`) expose
+  them, read in the second stage; unreadable parts count in
+  `WorkerStats::parse_partial`. `Ctx` gains `details()` and
+  `app_permissions()`.
 - `rda_model::gateway::ReadyApplication` gains `flags_new` (the full flag
   set as a decimal string) and `all_flags()`, which combines it with
   `flags` so flags above bit 30 are not lost. `rda_model::user::User` (and
@@ -1836,6 +1846,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `Ctx::locale` and `Ctx::guild_locale` return
+  `Option<&Locale>` instead of the raw tag; `Locale::value()` gives the
+  tag. An unknown tag is kept in `Locale::Unknown`, and a value that is
+  not a string is `None`.
 - **Breaking:** `LocalStore` files use format version 3 (dead jobs and job
   priorities). A file written by an earlier version is refused when opened,
   with an error naming both versions; nothing in it is changed. There is

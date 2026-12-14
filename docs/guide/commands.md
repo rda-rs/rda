@@ -387,6 +387,40 @@ let invite = AuthorizationUrl::bot(application_id)
 commands' `bot_permissions`, subcommands included. Permissions a handler
 needs but does not declare are not in it, so declare them.
 
+### Where it was used
+
+Besides the options, every interaction says where it came from and what
+the app may do there. `ctx.details()` (or `interaction.details()`) has
+them typed:
+
+| Field | What it is |
+|---|---|
+| `locale`, `guild_locale` | The user's and the server's language (`ctx.locale()`, `ctx.guild_locale()`) |
+| `app_permissions` | The bot's permissions in that channel, overwrites applied (`ctx.app_permissions()`) |
+| `context` | `Guild`, `BotDm` or `PrivateChannel` |
+| `authorizing_integration_owners` | The server install (`guild_id`) and the user install (`user_install`) that authorized it |
+| `attachment_size_limit` | The largest file a reply may attach, in bytes |
+
+```rust
+/// Pins the last message
+#[command(guild_only)]
+async fn pin(ctx: Ctx) -> Result {
+    let allowed = ctx
+        .app_permissions()
+        .is_some_and(|granted| granted.contains(Permissions::PIN_MESSAGES));
+    rda::ensure!(allowed, "I may not pin messages here.");
+    ctx.reply("Pinned.").await?;
+    Ok(())
+}
+```
+
+These fields are read like the options: a field Discord sends in a shape
+RDA does not expect is `None` and never stops the command, and it counts
+in the worker's `parse_partial` statistic. `interaction.entitlements()`
+has the entitlements typed the same way (an unreadable one is
+`Parsed::Unparsed`), and the raw `interaction.payload` keeps everything as
+sent.
+
 ### Owner-only commands
 
 `#[command(owners_only)]` (or `.owners_only()` on a builder) limits a
@@ -525,7 +559,8 @@ let client = Client::builder(token)
   matches, so a gap shows in the reply. `ctx.t_key("rolled", &[..])`
   takes a key known only at run time. `ctx.locale()` is the user's
   language and `ctx.guild_locale()` the server's, for messages everyone in
-  a channel reads.
+  a channel reads; both are a `Locale` (`Locale::De`, ...), and
+  `Locale::value()` gives the tag (`"de"`).
 
 Every key must exist in the default locale (`en-US`, or
 `i18n!("locales", default = "en-GB")`); a key only some translation has is
