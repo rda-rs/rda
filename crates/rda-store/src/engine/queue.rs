@@ -293,6 +293,7 @@ pub(crate) fn claim(
                 attempt: record.attempt,
                 claim: record.claim,
                 locked_until: record.locked_until,
+                due_at: old_due,
                 checkpoint: record.checkpoint,
                 payload: record.payload,
             });

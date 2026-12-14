@@ -15,10 +15,11 @@ struct Args {
     max_attempts: Option<LitInt>,
     timeout: Option<Expr>,
     backoff: Option<Expr>,
+    misfire: Option<Expr>,
     krate: Path,
 }
 
-const KEYS: &str = "name, max_attempts, timeout, backoff or crate";
+const KEYS: &str = "name, max_attempts, timeout, backoff, misfire or crate";
 
 pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut errors = Errors::default();
@@ -27,6 +28,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         max_attempts: None,
         timeout: None,
         backoff: None,
+        misfire: None,
         krate: syn::parse_quote!(::rda),
     };
     let parser = syn::meta::parser(|meta| {
@@ -36,6 +38,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             Some("max_attempts") => args.max_attempts = Some(meta.value()?.parse()?),
             Some("timeout") => args.timeout = Some(meta.value()?.parse()?),
             Some("backoff") => args.backoff = Some(meta.value()?.parse()?),
+            Some("misfire") => args.misfire = Some(meta.value()?.parse()?),
             Some("crate") => args.krate = meta.value()?.parse()?,
             _ => return Err(meta.error(format!("unknown `#[job]` key; expected {KEYS}"))),
         }
@@ -112,6 +115,9 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
     }
     if let Some(backoff) = &args.backoff {
         options = quote!(#options.backoff(#private::Backoff::#backoff));
+    }
+    if let Some(misfire) = &args.misfire {
+        options = quote!(#options.misfire(#private::Misfire::#misfire));
     }
 
     let vis = function.vis.clone();

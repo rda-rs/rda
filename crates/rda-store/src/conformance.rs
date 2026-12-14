@@ -345,12 +345,10 @@ where
     }
     assert!(ids.windows(2).all(|w| w[0] < w[1]), "job IDs must increase");
     let now = due_now(store, q).await;
+    let delayed_at = now.saturating_add(secs(60));
     let delayed = ok(
         store
-            .enqueue(
-                q,
-                NewJob::new(b"later".to_vec()).run_at(now.saturating_add(secs(60))),
-            )
+            .enqueue(q, NewJob::new(b"later".to_vec()).run_at(delayed_at))
             .await,
         "enqueue",
     )
@@ -372,6 +370,10 @@ where
         first
             .iter()
             .all(|j| j.attempt == 1 && j.checkpoint.is_none() && &*j.queue == q)
+    );
+    assert!(
+        first.iter().all(|j| j.due_at == now),
+        "a job is due from its run time"
     );
     assert_eq!(first[0].payload, [0]);
     let third = ok(store.claim(q, "w", 10, secs(10)).await, "claim");
@@ -409,6 +411,10 @@ where
         "a lapsed claim is recovered"
     );
     assert_ne!(recovered[0].claim, third[0].claim);
+    assert_eq!(
+        recovered[0].due_at, third[0].locked_until,
+        "a recovered job is due from its claim's lapse"
+    );
     conflict(
         store.heartbeat(&third[0], secs(10)).await,
         "heartbeat on a lost claim",
@@ -463,6 +469,8 @@ where
         [ids[1], delayed]
     );
     assert_eq!(late[0].attempt, 2);
+    assert_eq!(late[0].due_at, now.saturating_add(secs(30)));
+    assert_eq!(late[1].due_at, delayed_at, "the delayed job");
     for job in &late {
         ok(store.complete(job).await, "complete");
     }

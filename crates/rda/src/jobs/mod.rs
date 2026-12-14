@@ -64,6 +64,17 @@
 //! while), it keeps the running attempt under the new claim instead of
 //! starting a second one.
 //!
+//! # Late jobs
+//!
+//! A job can be picked up long after it was due: the bot was down, or
+//! every worker was busy. [`JobCtx::late_by`] tells the run how late it
+//! is, and the job's [`Misfire`] policy decides whether a late job still
+//! runs: by default it does, however late; a reminder that makes no sense
+//! an hour late uses [`Misfire::fire_within`], a job that only matters on
+//! time uses [`Misfire::skip`]. A job that is too late *expires*: it is
+//! removed without running (it is not a failure, so it does not move to
+//! the dead jobs) and the expiry is logged.
+//!
 //! # Shutdown
 //!
 //! When a worker stops, it signals its running jobs
@@ -313,6 +324,96 @@ impl DeadJob {
     }
 }
 
+/// What a worker does with a job it picks up later than it was due; see
+/// the [module docs](self#late-jobs). The lateness is the time between the
+/// moment the job became due (its run time, or its retry time) and the
+/// moment a worker claimed it.
+///
+/// One-off jobs know two policies: run anyway ([`fire_now`](Self::fire_now),
+/// the default, or [`fire_within`](Self::fire_within) a limit), or
+/// [`skip`](Self::skip) the job once it is late at all.
+///
+/// # Examples
+///
+/// ```
+/// use rda::jobs::{Job, JobCtx};
+/// use rda::prelude::*;
+///
+/// /// Reminds a channel of something; pointless when more than an hour late.
+/// #[rda::job(misfire = fire_within(hours(1)))]
+/// async fn remind(ctx: JobCtx, Job((channel, text)): Job<(ChannelId, String)>) -> Result {
+///     let text = if ctx.late_by() > mins(5) {
+///         format!("{text} (sorry, this reminder is late)")
+///     } else {
+///         text
+///     };
+///     channel.send(ctx.http()?, text).await?;
+///     Ok(())
+/// }
+/// # let _ = remind;
+/// ```
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Misfire {
+    /// Runs the job however late it is, unless it is later than
+    /// `max_late`: then it expires without running.
+    FireNow {
+        /// The latest a run still makes sense, or `None` for no limit.
+        max_late: Option<Duration>,
+    },
+    /// Expires the job without running it when it is later than
+    /// `threshold`.
+    Skip {
+        /// How late a job may be before it counts as missed.
+        threshold: Duration,
+    },
+}
+
+impl Misfire {
+    /// How late a job may be before [`skip`](Self::skip) counts it as
+    /// missed, and before a late run is logged: 60 seconds, so ordinary
+    /// delays (a busy worker, a short restart) do not count.
+    pub const THRESHOLD: Duration = Duration::from_secs(60);
+
+    /// Runs the job however late it is (the default).
+    pub const fn fire_now() -> Self {
+        Self::FireNow { max_late: None }
+    }
+
+    /// Runs the job if it is at most `max_late` late; otherwise it expires.
+    /// For work that is pointless after a while, like a reminder.
+    pub const fn fire_within(max_late: Duration) -> Self {
+        Self::FireNow {
+            max_late: Some(max_late),
+        }
+    }
+
+    /// Expires the job when it is more than [`THRESHOLD`](Self::THRESHOLD)
+    /// late. For work that only matters on time.
+    pub const fn skip() -> Self {
+        Self::skip_after(Self::THRESHOLD)
+    }
+
+    /// Expires the job when it is more than `threshold` late.
+    pub const fn skip_after(threshold: Duration) -> Self {
+        Self::Skip { threshold }
+    }
+
+    /// Whether a job that is `late` expires instead of running.
+    pub fn expires(&self, late: Duration) -> bool {
+        match *self {
+            Self::FireNow { max_late } => max_late.is_some_and(|max| late > max),
+            Self::Skip { threshold } => late > threshold,
+        }
+    }
+}
+
+impl Default for Misfire {
+    fn default() -> Self {
+        Self::fire_now()
+    }
+}
+
 /// How long to wait before retrying a failed job.
 ///
 /// The wait after the `n`th failed attempt is `base · 2^(n−1)`, at most
@@ -375,13 +476,14 @@ impl Backoff {
 /// # Examples
 ///
 /// ```
-/// use rda::jobs::{Backoff, JobOptions};
+/// use rda::jobs::{Backoff, JobOptions, Misfire};
 /// use rda::prelude::*;
 ///
 /// let options = JobOptions::new()
 ///     .max_attempts(3)
 ///     .backoff(Backoff::exponential(secs(1), mins(1)))
-///     .timeout(secs(30));
+///     .timeout(secs(30))
+///     .misfire(Misfire::fire_within(mins(10)));
 /// assert_eq!(options.max_attempts, 3);
 /// ```
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -396,6 +498,9 @@ pub struct JobOptions {
     /// How long one attempt may run before it is stopped and counted as
     /// failed. Default 5 minutes.
     pub timeout: Duration,
+    /// What happens when the job is picked up late. Default
+    /// [`Misfire::fire_now`]: it runs however late.
+    pub misfire: Misfire,
 }
 
 impl JobOptions {
@@ -405,6 +510,7 @@ impl JobOptions {
             max_attempts: 8,
             backoff: Backoff::exponential(Duration::from_secs(5), Duration::from_secs(3600)),
             timeout: Duration::from_secs(300),
+            misfire: Misfire::fire_now(),
         }
     }
 
@@ -426,6 +532,13 @@ impl JobOptions {
     #[must_use]
     pub const fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self
+    }
+
+    /// Sets [`misfire`](Self::misfire).
+    #[must_use]
+    pub const fn misfire(mut self, misfire: Misfire) -> Self {
+        self.misfire = misfire;
         self
     }
 }

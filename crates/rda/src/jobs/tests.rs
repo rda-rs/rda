@@ -11,8 +11,8 @@ use crate::store::Store;
 
 const START: i64 = 1_800_000_000_000;
 
-/// What a test job did: one entry per attempt.
-type Log = Arc<Mutex<Vec<(String, u32, Wall)>>>;
+/// What a test job did: one entry per attempt, with how late it ran.
+type Log = Arc<Mutex<Vec<(String, u32, Wall, Duration)>>>;
 
 /// How a [`Probe`] attempt behaves.
 #[derive(Clone, Copy)]
@@ -54,7 +54,7 @@ impl JobHandler for Probe {
         Box::pin(async move {
             let runs = {
                 let mut log = log.lock().unwrap();
-                log.push((payload, ctx.attempt(), clock.wall()));
+                log.push((payload, ctx.attempt(), clock.wall(), ctx.late_by()));
                 log.len()
             };
             match act {
@@ -84,7 +84,7 @@ impl JobHandler for Probe {
                 Act::BigCheckpoint => {
                     let error = ctx.checkpoint(&"x".repeat(MAX_PAYLOAD)).await.unwrap_err();
                     let mut log = log.lock().unwrap();
-                    log.push((error.to_string(), 0, clock.wall()));
+                    log.push((error.to_string(), 0, clock.wall(), Duration::ZERO));
                     Ok(())
                 }
             }
@@ -129,7 +129,7 @@ impl Setup {
     fn runs(&self) -> Vec<(u32, i64)> {
         let log = self.log.lock().unwrap();
         log.iter()
-            .map(|(_, attempt, at)| (*attempt, (at.as_unix_millis() - START) / 1000))
+            .map(|(_, attempt, at, _)| (*attempt, (at.as_unix_millis() - START) / 1000))
             .collect()
     }
 
@@ -214,6 +214,59 @@ async fn give_up_ends_a_job_without_retrying() {
     let dead = s.jobs.dead(10).await.unwrap();
     assert_eq!(dead[0].reason, DeadReason::GaveUp);
     assert!(dead[0].errors[0].message.contains("no use"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn late_jobs_run_and_know_how_late_they_are() {
+    let s = setup(Act::Succeed, fast());
+    s.jobs
+        .enqueue_as::<Probe>("x".into())
+        .after(secs(10))
+        .await
+        .unwrap();
+    s.clock.sleep(secs(7200)).await;
+    let (_stop, _worker) = spawn(s.jobs.worker());
+    s.clock.sleep(secs(1)).await;
+    let log = s.log.lock().unwrap();
+    assert_eq!(log.len(), 1, "fire_now runs a job however late");
+    assert_eq!(log[0].3, secs(7190));
+}
+
+#[tokio::test(start_paused = true)]
+async fn misfire_policies_expire_jobs_that_are_too_late() {
+    let cases = [
+        (Misfire::skip(), secs(30), true),
+        (Misfire::skip(), secs(120), false),
+        (Misfire::skip_after(secs(300)), secs(120), true),
+        (Misfire::fire_within(secs(60)), secs(30), true),
+        (Misfire::fire_within(secs(60)), secs(120), false),
+    ];
+    for (misfire, late, runs) in cases {
+        let s = setup(Act::Succeed, fast().misfire(misfire));
+        s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+        s.clock.sleep(late).await;
+        let (_stop, _worker) = spawn(s.jobs.worker());
+        s.clock.sleep(secs(1)).await;
+        assert_eq!(
+            s.log.lock().unwrap().len(),
+            usize::from(runs),
+            "{misfire:?} {late:?}"
+        );
+        assert!(s.queued().await.is_empty(), "the job is done or expired");
+        assert!(
+            s.jobs.dead(10).await.unwrap().is_empty(),
+            "expired is not dead"
+        );
+    }
+}
+
+#[test]
+fn misfire_policies_compare_lateness() {
+    assert!(!Misfire::default().expires(secs(1_000_000)));
+    assert!(Misfire::fire_within(secs(5)).expires(secs(6)));
+    assert!(!Misfire::fire_within(secs(5)).expires(secs(5)));
+    assert!(Misfire::skip().expires(Misfire::THRESHOLD + secs(1)));
+    assert!(!Misfire::skip().expires(Misfire::THRESHOLD));
 }
 
 #[tokio::test(start_paused = true)]

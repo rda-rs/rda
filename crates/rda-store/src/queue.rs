@@ -113,6 +113,10 @@ pub struct ClaimedJob {
     pub claim: u64,
     /// When the claim lapses unless renewed (store time).
     pub locked_until: Wall,
+    /// When the job became due (store time): its run time, or for a job
+    /// whose earlier claim lapsed, the time the claim lapsed. The claim
+    /// time minus this is how late the job was picked up.
+    pub due_at: Wall,
 }
 
 /// Where a job is in its life, as reported by [`QueueStore::list`].

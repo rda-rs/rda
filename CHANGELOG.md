@@ -1733,6 +1733,12 @@ All crates in the workspace share one version and one changelog.
   backends without a dead set, and the `conformance::dead_jobs` suite.
   `Memory` and `LocalStore` implement them; `LocalStore` files now use
   format version 2.
+- `rda::jobs`: misfire policies for jobs picked up late. `Misfire`
+  (`fire_now`, the default, `fire_within(max_late)`, `skip` and
+  `skip_after(threshold)`) is set with `JobOptions::misfire` or
+  `#[job(misfire = ..)]`; a job that is too late expires without running.
+  `JobCtx::late_by` tells a run how late it is, and
+  `rda_store::queue::ClaimedJob::due_at` when the claimed job became due.
 
 ### Changed
 

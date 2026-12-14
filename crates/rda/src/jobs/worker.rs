@@ -15,7 +15,8 @@ use rda_store::{QueueStore, StoreError};
 use tokio::task::{AbortHandle, JoinError, JoinSet};
 
 use super::{
-    DeadReason, GiveUp, Interrupted, JobCtx, JobId, JobOptions, Jobs, QUEUE, envelope, random,
+    DeadReason, GiveUp, Interrupted, JobCtx, JobId, JobOptions, Jobs, Misfire, QUEUE, envelope,
+    random,
 };
 use crate::error::Error;
 use crate::interaction::ctx::States;
@@ -360,6 +361,19 @@ impl Pool<'_> {
                 .await;
             return;
         }
+        let late_by = self
+            .clock
+            .wall()
+            .checked_duration_since(claim.due_at)
+            .unwrap_or_default();
+        if options.misfire.expires(late_by) {
+            tracing::warn!(job = %claim.id, name, ?late_by, misfire = ?options.misfire, "job expired: it was picked up too late for its misfire policy and does not run");
+            self.write(&claim, Write::Complete).await;
+            return;
+        }
+        if late_by > Misfire::THRESHOLD {
+            tracing::info!(job = %claim.id, name, ?late_by, "job runs late");
+        }
         let stop = Cancellation::new();
         let token = Arc::new(AtomicU64::new(claim.claim));
         let ctx = JobCtx::new(
@@ -367,6 +381,7 @@ impl Pool<'_> {
             Arc::clone(&token),
             name,
             options.max_attempts,
+            late_by,
             jobs.clone(),
             stop.clone(),
             self.worker.http.clone(),

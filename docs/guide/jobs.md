@@ -94,6 +94,34 @@ for example by checking whether the work is already done. A long job can
 save its progress with `ctx.checkpoint(&progress)` and read it back on
 the next attempt with `ctx.saved()`.
 
+## Late jobs
+
+A job can be picked up long after its time, for example when the bot
+was offline. `ctx.late_by()` says how late the run is. The `misfire`
+setting decides whether a late job still runs:
+
+- `misfire = fire_now()` (the default) runs it however late.
+- `misfire = fire_within(hours(1))` runs it only if it is at most an
+  hour late.
+- `misfire = skip()` runs it only if it is at most a minute late
+  (`skip_after(duration)` sets another limit).
+
+A job that is too late expires: it is removed without running and the
+expiry is logged. It does not count as a failure.
+
+```rust
+/// Reminds a channel of something; pointless when more than an hour late.
+#[rda::job(misfire = fire_within(hours(1)))]
+async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
+    let mut text = reminder.text;
+    if ctx.late_by() > mins(5) {
+        text.push_str(" (sorry, this reminder is late)");
+    }
+    reminder.channel.send(ctx.http()?, text).await?;
+    Ok(())
+}
+```
+
 ## Dead jobs
 
 A job that cannot succeed is not thrown away. When its attempts are used
