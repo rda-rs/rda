@@ -6,6 +6,12 @@
 //! key survive a resume). Any other close is reported as a
 //! [`CloseAction`] and ends the task; the driver decides what follows.
 //!
+//! With the `dave` feature the task also runs the session's DAVE state:
+//! it feeds it the DAVE opcodes, sends its replies, and reports the
+//! session as ready once end-to-end encryption can send audio, or after
+//! [`DAVE_READY_WAIT`] without a key (a bot alone in a call gets none
+//! until someone joins; its frames are dropped until then).
+//!
 //! discord: discord-api-docs developers/topics/voice-connections.mdx,
 //! "Establishing a Voice Websocket Connection", "Heartbeating",
 //! "Establishing a Voice UDP Connection", "Resuming Voice Connection".
@@ -14,6 +20,8 @@ use std::future::poll_fn;
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
+#[cfg(feature = "dave")]
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use futures_core::Stream;
@@ -25,8 +33,10 @@ use tokio::sync::mpsc;
 use tokio_websockets::{ClientBuilder, CloseCode, MaybeTlsStream, Message, WebSocketStream};
 
 use super::close::{CloseAction, classify};
-use super::payload::{self, Credentials, Incoming};
+use super::payload::{self, Credentials, Incoming, Reply};
 use crate::crypto::{Cipher, Mode};
+#[cfg(feature = "dave")]
+use crate::dave::Dave;
 use crate::error::DisconnectReason;
 use crate::udp;
 
@@ -34,6 +44,13 @@ type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// How long a new websocket may take to reach Ready or Resumed.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a described session waits for a DAVE key before it is
+/// reported as ready anyway. Joining a call with other members takes a
+/// round trip through one of them (proposal, commit, welcome); a bot alone
+/// in a call has nobody to get a key from.
+// An estimate: long enough for the welcome from a member, short enough
+// for a join into an empty channel.
+const DAVE_READY_WAIT: Duration = Duration::from_secs(2);
 /// Consecutive failed connection attempts before the call gives up.
 const MAX_FAILURES: u32 = 5;
 
@@ -43,6 +60,9 @@ pub(crate) struct Target {
     /// `host:port` from `VOICE_SERVER_UPDATE` (no scheme).
     pub(crate) endpoint: String,
     pub(crate) credentials: Credentials,
+    /// The voice channel: the ID of the session's DAVE group.
+    #[cfg_attr(not(feature = "dave"), allow(dead_code))]
+    pub(crate) channel_id: u64,
     /// Use `ws://` instead of `wss://` (the tests' fake server).
     pub(crate) plain: bool,
 }
@@ -66,6 +86,10 @@ pub(crate) struct Session {
     pub(crate) ssrc: u32,
     pub(crate) udp: Arc<UdpSocket>,
     pub(crate) cipher: Arc<Cipher>,
+    /// The DAVE state, shared with the connection task, which applies the
+    /// MLS messages; the driver encrypts frames with it.
+    #[cfg(feature = "dave")]
+    pub(crate) dave: Arc<Mutex<Dave>>,
 }
 
 /// What the connection tells its driver.
@@ -108,7 +132,15 @@ pub(crate) fn start(target: Target, clock: Arc<dyn Clock>) -> Connection {
     let (commands, command_receiver) = mpsc::unbounded_channel();
     let (event_sender, events) = mpsc::unbounded_channel();
     let cancel = Cancellation::new();
+    #[cfg(feature = "dave")]
+    let dave = {
+        let user_id = target.credentials.user_id.parse().unwrap_or(0);
+        Arc::new(Mutex::new(Dave::new(user_id, target.channel_id)))
+    };
     let task = Task {
+        #[cfg(feature = "dave")]
+        dave,
+        waiting: None,
         target,
         clock,
         events: event_sender,
@@ -147,6 +179,10 @@ struct Task {
     /// The last sequence number received, -1 for none.
     seq_ack: i64,
     failures: u32,
+    #[cfg(feature = "dave")]
+    dave: Arc<Mutex<Dave>>,
+    /// A described session waiting for DAVE to be able to send audio.
+    waiting: Option<Session>,
 }
 
 impl Task {
@@ -231,6 +267,15 @@ impl Task {
                 () = self.clock.sleep_until(deadline) => {
                     let now = self.clock.mono();
                     if handshake.is_some_and(|at| now >= at) {
+                        if let Some(session) = self.waiting.take() {
+                            // Frames are dropped until a key arrives.
+                            tracing::debug!(
+                                "no DAVE key yet; audio is held back until there is one"
+                            );
+                            handshake = None;
+                            let _ = self.events.send(Event::Ready(session));
+                            continue;
+                        }
                         tracing::debug!("the voice handshake timed out");
                         return Outcome::Closed(None);
                     }
@@ -281,9 +326,20 @@ impl Task {
             if message.is_binary() {
                 // DAVE MLS messages; only their sequence number matters
                 // without DAVE.
-                if let Some((seq, op, _)) = payload::parse_binary(message.as_payload()) {
+                if let Some((seq, op, data)) = payload::parse_binary(message.as_payload()) {
                     self.seq_ack = seq;
-                    tracing::debug!(op, "ignored a binary voice gateway message");
+                    #[cfg(feature = "dave")]
+                    {
+                        let replies = self.dave(|dave, replies| dave.on_binary(op, data, replies));
+                        if self.answer(socket, replies, &mut handshake).await.is_err() {
+                            return Outcome::Closed(None);
+                        }
+                    }
+                    #[cfg(not(feature = "dave"))]
+                    {
+                        let _ = data;
+                        tracing::debug!(op, "ignored a binary voice gateway message");
+                    }
                 }
                 continue;
             }
@@ -300,7 +356,19 @@ impl Task {
             if let Some(seq) = parsed.seq {
                 self.seq_ack = seq;
             }
-            match parsed.incoming {
+            #[cfg(feature = "dave")]
+            let incoming = match self.on_dave(parsed.incoming) {
+                Ok(replies) => {
+                    if self.answer(socket, replies, &mut handshake).await.is_err() {
+                        return Outcome::Closed(None);
+                    }
+                    continue;
+                }
+                Err(incoming) => incoming,
+            };
+            #[cfg(not(feature = "dave"))]
+            let incoming = parsed.incoming;
+            match incoming {
                 Incoming::Hello { heartbeat_interval } => {
                     let interval = Duration::from_secs_f64(heartbeat_interval.max(1.0) / 1000.0);
                     heartbeat = Some((interval, self.clock.mono() + interval));
@@ -349,18 +417,35 @@ impl Task {
                     };
                     self.ssrc = Some(ssrc);
                     self.failures = 0;
-                    handshake = None;
-                    let session = Session {
+                    self.waiting = Some(Session {
                         ssrc,
                         udp,
                         cipher: Arc::new(cipher),
-                    };
-                    let _ = self.events.send(Event::Ready(session));
+                        #[cfg(feature = "dave")]
+                        dave: Arc::clone(&self.dave),
+                    });
+                    #[cfg(feature = "dave")]
+                    let replies = self.dave(|dave, replies| {
+                        dave.start(description.dave_protocol_version, replies);
+                    });
+                    #[cfg(not(feature = "dave"))]
+                    let replies = Vec::new();
+                    if self.answer(socket, replies, &mut handshake).await.is_err() {
+                        return Outcome::Closed(None);
+                    }
+                    if self.waiting.is_some() {
+                        handshake = Some(self.clock.mono() + DAVE_READY_WAIT);
+                    }
                 }
                 Incoming::Resumed => {
                     self.failures = 0;
-                    handshake = None;
-                    let _ = self.events.send(Event::Resumed);
+                    if self.waiting.is_some() {
+                        // Still waiting for a DAVE key.
+                        handshake = Some(self.clock.mono() + DAVE_READY_WAIT);
+                    } else {
+                        handshake = None;
+                        let _ = self.events.send(Event::Resumed);
+                    }
                 }
                 Incoming::DavePrepareTransition {
                     transition_id,
@@ -389,10 +474,91 @@ impl Task {
     }
 }
 
+impl Task {
+    /// Runs `apply` on the DAVE state and returns the replies it made.
+    #[cfg(feature = "dave")]
+    fn dave(&self, apply: impl FnOnce(&mut Dave, &mut Vec<Reply>)) -> Vec<Reply> {
+        let mut replies = Vec::new();
+        // A poisoned lock (a panic while encrypting a frame) leaves the
+        // MLS state intact; carry on with it.
+        apply(
+            &mut self.dave.lock().unwrap_or_else(PoisonError::into_inner),
+            &mut replies,
+        );
+        replies
+    }
+
+    /// Hands a DAVE message to the DAVE state; other messages come back.
+    #[cfg(feature = "dave")]
+    fn on_dave(&self, incoming: Incoming) -> Result<Vec<Reply>, Incoming> {
+        Ok(match incoming {
+            Incoming::ClientsConnect { user_ids } => {
+                self.dave(|dave, _| dave.clients_connected(&user_ids))
+            }
+            Incoming::ClientDisconnect { user_id } => {
+                self.dave(|dave, _| dave.client_disconnected(user_id))
+            }
+            Incoming::DavePrepareTransition {
+                transition_id,
+                protocol_version,
+            } => self.dave(|dave, replies| {
+                dave.prepare_transition(transition_id, protocol_version, replies);
+            }),
+            Incoming::DaveExecuteTransition { transition_id } => {
+                self.dave(|dave, _| dave.execute_transition(transition_id))
+            }
+            Incoming::DavePrepareEpoch {
+                protocol_version,
+                epoch,
+                ..
+            } => self.dave(|dave, replies| dave.prepare_epoch(protocol_version, epoch, replies)),
+            other => return Err(other),
+        })
+    }
+
+    /// Sends DAVE's replies, then reports a waiting session as ready once
+    /// audio can be sent (at once without DAVE).
+    async fn answer(
+        &mut self,
+        socket: &mut Socket,
+        replies: Vec<Reply>,
+        handshake: &mut Option<Mono>,
+    ) -> Result<(), tokio_websockets::Error> {
+        for reply in replies {
+            let message = match reply {
+                Reply::Text(text) => Message::text(text),
+                Reply::Binary(data) => Message::binary(data),
+            };
+            send_message(socket, message).await?;
+        }
+        #[cfg(feature = "dave")]
+        let ready = self
+            .dave
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .ready_to_send();
+        #[cfg(not(feature = "dave"))]
+        let ready = true;
+        if ready && let Some(session) = self.waiting.take() {
+            *handshake = None;
+            let _ = self.events.send(Event::Ready(session));
+        }
+        Ok(())
+    }
+}
+
 /// Sends a text message.
 async fn send(socket: &mut Socket, text: String) -> Result<(), tokio_websockets::Error> {
+    send_message(socket, Message::text(text)).await
+}
+
+/// Sends a message.
+async fn send_message(
+    socket: &mut Socket,
+    message: Message,
+) -> Result<(), tokio_websockets::Error> {
     poll_fn(|cx| Pin::new(&mut *socket).poll_ready(cx)).await?;
-    Pin::new(&mut *socket).start_send(Message::text(text))?;
+    Pin::new(&mut *socket).start_send(message)?;
     poll_fn(|cx| Pin::new(&mut *socket).poll_flush(cx)).await
 }
 
@@ -425,6 +591,7 @@ mod tests {
                 session_id: "session".into(),
                 token: "token".into(),
             },
+            channel_id: 9,
             plain: true,
         }
     }
@@ -454,7 +621,10 @@ mod tests {
         assert_eq!(session.udp.peer_addr().unwrap(), fake.udp);
 
         let identify = &fake.sent(0)[0]["d"];
-        assert_eq!(identify["max_dave_protocol_version"], 0);
+        assert_eq!(
+            identify["max_dave_protocol_version"],
+            payload::MAX_DAVE_PROTOCOL_VERSION
+        );
         assert_eq!(identify["session_id"], "session");
         let select = &fake.sent(1)[0]["d"]["data"];
         assert_eq!(select["mode"], "aead_aes256_gcm_rtpsize");
@@ -543,6 +713,66 @@ mod tests {
         ));
     }
 
+    #[cfg(feature = "dave")]
+    #[tokio::test]
+    async fn a_dave_session_is_ready_once_the_welcome_is_executed() {
+        use crate::dave::Frame;
+        use crate::fake::dave::Peer;
+        use crate::fake::{DAVE_CHANNEL, WELCOME_TRANSITION};
+
+        let fake = FakeVoice::start().await;
+        fake.state().dave = Some(Peer::new());
+        let mut target = target(&fake);
+        target.channel_id = DAVE_CHANNEL;
+        let mut connection = start(target, Arc::new(RealClock::new()));
+        let Event::Ready(session) = next(&mut connection).await else {
+            panic!("expected Ready");
+        };
+        // Key package, then Transition Ready for the welcome; the execution
+        // came before Ready.
+        assert_eq!(fake.state().binary[0][0], 26);
+        assert_eq!(fake.sent(23)[0]["d"]["transition_id"], WELCOME_TRANSITION);
+        {
+            let mut dave = session.dave.lock().unwrap();
+            assert!(dave.is_encrypting());
+            let mut frame = Vec::new();
+            assert_eq!(dave.encrypt(b"opus", &mut frame), Frame::Encrypted);
+            assert_eq!(fake.state().dave.as_mut().unwrap().decrypt(&frame), b"opus");
+        }
+
+        // A resume keeps the DAVE session.
+        fake.close(4015);
+        assert!(matches!(next(&mut connection).await, Event::Resuming));
+        assert!(matches!(next(&mut connection).await, Event::Resumed));
+        assert!(session.dave.lock().unwrap().ready_to_send());
+    }
+
+    #[cfg(feature = "dave")]
+    #[tokio::test]
+    async fn a_dave_session_without_a_key_is_ready_after_a_short_wait() {
+        use crate::dave::Frame;
+        use crate::fake::DAVE_CHANNEL;
+        use crate::fake::dave::Peer;
+
+        let fake = FakeVoice::start().await;
+        let mut peer = Peer::new();
+        // Nobody welcomes the bot: it is alone in the call.
+        peer.welcomes = false;
+        fake.state().dave = Some(peer);
+        let mut target = target(&fake);
+        target.channel_id = DAVE_CHANNEL;
+        let clock = RealClock::new();
+        let started = clock.mono();
+        let mut connection = start(target, Arc::new(RealClock::new()));
+        let Event::Ready(session) = next(&mut connection).await else {
+            panic!("expected Ready");
+        };
+        assert!(clock.mono().saturating_duration_since(started) >= DAVE_READY_WAIT);
+        let mut dave = session.dave.lock().unwrap();
+        assert!(!dave.ready_to_send());
+        assert_eq!(dave.encrypt(b"opus", &mut Vec::new()), Frame::Drop);
+    }
+
     #[test]
     fn urls_carry_the_version() {
         let mut target = Target {
@@ -553,6 +783,7 @@ mod tests {
                 session_id: "s".into(),
                 token: "t".into(),
             },
+            channel_id: 3,
             plain: false,
         };
         assert_eq!(

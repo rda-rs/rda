@@ -15,6 +15,8 @@ use rda_model::gateway::voice::VoiceShardSender;
 use rda_model::id::{ChannelId, GuildId, UserId};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
+#[cfg(feature = "dave")]
+use crate::dave::Frame;
 use crate::error::DisconnectReason;
 use crate::gateway::close::CloseAction;
 use crate::gateway::connection::{self, Command, Connection, Event, Session, Target};
@@ -76,7 +78,10 @@ pub struct CallStats {
     /// Frames dropped because the sender was more than 40 ms late.
     pub frames_late: u64,
     /// Packets the UDP socket did not take (its buffer was full, or the
-    /// network failed).
+    /// network failed), and frames of an end-to-end encrypted call that
+    /// could not be encrypted (no key yet, for example while the voice
+    /// server re-adds the bot to the group). Such frames are never sent
+    /// unencrypted.
     pub frames_dropped: u64,
 }
 
@@ -274,6 +279,8 @@ pub(crate) fn spawn(settings: Settings) -> Call {
         pacer: None,
         silence_left: 0,
         frame: Vec::with_capacity(1500),
+        #[cfg(feature = "dave")]
+        encrypted: Vec::with_capacity(1500),
         packet: Vec::with_capacity(1500),
     };
     tokio::spawn(driver.run());
@@ -303,6 +310,9 @@ struct Driver {
     pacer: Option<Pacer>,
     silence_left: u8,
     frame: Vec<u8>,
+    /// The end-to-end encrypted frame.
+    #[cfg(feature = "dave")]
+    encrypted: Vec<u8>,
     packet: Vec<u8>,
 }
 
@@ -458,6 +468,7 @@ impl Driver {
                 session_id: session_id.clone(),
                 token: token.clone(),
             },
+            channel_id: self.channel.map_or(0, ChannelId::get),
             plain: self.settings.plain,
         };
         self.fresh_server = false;
@@ -593,6 +604,26 @@ impl Driver {
     fn send_packet(&mut self, opus: &[u8]) {
         let Some((session, rtp)) = &mut self.transport else {
             return;
+        };
+        // End-to-end encryption first; transport encryption wraps the
+        // result.
+        // discord: voice-connections.mdx, "Transport Encryption and
+        // Sending Voice": transport encryption is still used in E2EE calls.
+        #[cfg(feature = "dave")]
+        let opus = {
+            let frame = session
+                .dave
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .encrypt(opus, &mut self.encrypted);
+            match frame {
+                Frame::Plain => opus,
+                Frame::Encrypted => &self.encrypted[..],
+                Frame::Drop => {
+                    self.counters.dropped.fetch_add(1, Ordering::Relaxed);
+                    return;
+                }
+            }
         };
         if rtp.write(&session.cipher, opus, &mut self.packet).is_err() {
             self.counters.dropped.fetch_add(1, Ordering::Relaxed);

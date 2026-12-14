@@ -27,7 +27,8 @@ pub enum DisconnectReason {
     /// credentials from the main gateway.
     AuthenticationFailed,
     /// The channel requires end-to-end encryption with the DAVE protocol
-    /// (4017), which this build does not support yet.
+    /// (4017). Builds with the `dave` feature (the default) support DAVE
+    /// and do not see this reason; without the feature, enable it.
     DaveRequired,
     /// The voice server was not found (4011) and no new one was assigned in
     /// time.
@@ -63,8 +64,8 @@ impl fmt::Display for DisconnectReason {
                 "the voice server refused the session token; join again for fresh credentials",
             ),
             Self::DaveRequired => f.write_str(
-                "the channel requires end-to-end encryption (DAVE), which this version of \
-                 rda-voice does not support yet",
+                "the channel requires end-to-end encryption (DAVE); enable the `dave` feature \
+                 of rda-voice",
             ),
             Self::ServerNotFound => {
                 f.write_str("no voice server was assigned to the guild in time")

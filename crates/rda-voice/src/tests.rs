@@ -378,3 +378,47 @@ async fn a_new_gateway_session_rejoins() {
         CallEvent::Disconnected(DisconnectReason::ShardClosed)
     );
 }
+
+#[cfg(feature = "dave")]
+#[tokio::test]
+async fn plays_end_to_end_encrypted_frames_in_a_dave_call() {
+    use crate::fake::dave::Peer;
+    use crate::fake::{DAVE_CHANNEL, WELCOME_TRANSITION};
+
+    let Setup { fake, voice, .. } = setup(Duration::from_secs(5)).await;
+    fake.state().dave = Some(Peer::new());
+    // The join completes once the bot is in the MLS group and the
+    // welcome's transition was executed.
+    let call = voice.join(guild(), channel(DAVE_CHANNEL)).await.unwrap();
+    assert_eq!(call.state(), CallState::Connected);
+    assert_eq!(fake.sent(0)[0]["d"]["max_dave_protocol_version"], 1);
+    assert_eq!(fake.sent(23)[0]["d"]["transition_id"], WELCOME_TRANSITION);
+    let key_packages = fake.state().binary.clone();
+    assert_eq!(key_packages.len(), 1);
+    assert_eq!(key_packages[0][0], 26);
+
+    let mut events = call.events();
+    let frames: Vec<Vec<u8>> = (0..3u8).map(|n| vec![n + 1; 20]).collect();
+    call.play_opus(input::frames(frames.clone()));
+    assert_eq!(
+        next(&mut events).await,
+        CallEvent::TrackEnd(TrackEnd::Finished)
+    );
+    until("audio and silence", || fake.state().packets.len() == 8).await;
+    let cipher = Cipher::new(Mode::Aes256Gcm, &KEY).unwrap();
+    let packets = fake.state().packets.clone();
+    for (index, packet) in packets.iter().enumerate() {
+        let mut copy = packet.clone();
+        let frame = cipher.open(&mut copy, HEADER_LEN).unwrap().to_vec();
+        match frames.get(index) {
+            Some(expected) => {
+                assert_eq!(&frame[frame.len() - 2..], &[0xFA, 0xFA], "packet {index}");
+                let plain = fake.state().dave.as_mut().unwrap().decrypt(&frame);
+                assert_eq!(&plain, expected, "packet {index}");
+            }
+            // Opus silence frames are sent as they are.
+            None => assert_eq!(frame, [0xF8, 0xFF, 0xFE], "packet {index}"),
+        }
+    }
+    assert_eq!(call.stats().frames_sent, 8);
+}

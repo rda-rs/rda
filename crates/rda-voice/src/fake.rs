@@ -20,6 +20,15 @@ use tokio_websockets::{CloseCode, Message, ServerBuilder};
 pub(crate) const KEY: [u8; 32] = [9; 32];
 /// The SSRC it assigns.
 pub(crate) const SSRC: u32 = 4242;
+/// The voice channel of DAVE calls: the MLS group ID.
+#[cfg(feature = "dave")]
+pub(crate) const DAVE_CHANNEL: u64 = 9;
+/// The other member of DAVE calls.
+#[cfg(feature = "dave")]
+pub(crate) const PEER: u64 = 77;
+/// The transition that welcomes the client into the group.
+#[cfg(feature = "dave")]
+pub(crate) const WELCOME_TRANSITION: u16 = 5;
 
 /// What the fake server does with a Resume.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +52,13 @@ pub(crate) struct State {
     pub(crate) connections: u32,
     /// The audio packets received over UDP.
     pub(crate) packets: Vec<Vec<u8>>,
+    /// Every binary message clients sent.
+    pub(crate) binary: Vec<Vec<u8>>,
+    /// Makes calls end-to-end encrypted: Session Description selects DAVE
+    /// version 1, and a peer in the channel welcomes the client into its
+    /// MLS group.
+    #[cfg(feature = "dave")]
+    pub(crate) dave: Option<dave::Peer>,
     /// Sends to the connected client; `Close` ends the connection.
     outbox: Option<mpsc::UnboundedSender<Push>>,
 }
@@ -50,6 +66,16 @@ pub(crate) struct State {
 enum Push {
     Text(String),
     Close(u16),
+}
+
+/// A binary server message: sequence number, opcode, payload.
+#[cfg(feature = "dave")]
+fn binary(seq: &mut u16, op: u8, payload: &[u8]) -> Message {
+    *seq += 1;
+    let mut data = seq.to_be_bytes().to_vec();
+    data.push(op);
+    data.extend_from_slice(payload);
+    Message::binary(data)
 }
 
 /// The fake server.
@@ -74,6 +100,9 @@ impl FakeVoice {
                 received: Vec::new(),
                 connections: 0,
                 packets: Vec::new(),
+                binary: Vec::new(),
+                #[cfg(feature = "dave")]
+                dave: None,
                 outbox: None,
             }),
             endpoint: listener.local_addr().unwrap().to_string(),
@@ -144,18 +173,18 @@ impl FakeVoice {
             state.outbox = Some(outbox);
             json!({"op": 8, "d": {"heartbeat_interval": state.heartbeat_ms, "v": 8}})
         };
-        let mut seq = 0;
-        let mut out = vec![hello.to_string()];
+        let mut seq: u16 = 0;
+        let mut out = vec![Message::text(hello.to_string())];
         loop {
-            for text in out.drain(..) {
-                if send(&mut socket, Message::text(text)).await.is_err() {
+            for message in out.drain(..) {
+                if send(&mut socket, message).await.is_err() {
                     return;
                 }
             }
             let message = tokio::select! {
                 push = pushes.recv() => match push {
                     Some(Push::Text(text)) => {
-                        out.push(text);
+                        out.push(Message::text(text));
                         continue;
                     }
                     Some(Push::Close(code)) => {
@@ -170,6 +199,23 @@ impl FakeVoice {
             let Some(Ok(message)) = message else {
                 return;
             };
+            if message.is_binary() {
+                let data = message.as_payload().to_vec();
+                let mut state = self.state();
+                #[cfg(feature = "dave")]
+                if let Some(peer) = state.dave.as_mut().filter(|peer| peer.welcomes)
+                    && data.first() == Some(&crate::gateway::payload::op::DAVE_MLS_KEY_PACKAGE)
+                {
+                    let welcome = peer.welcome(&data[1..]);
+                    out.push(binary(
+                        &mut seq,
+                        crate::gateway::payload::op::DAVE_MLS_WELCOME,
+                        &welcome,
+                    ));
+                }
+                state.binary.push(data);
+                continue;
+            }
             let Some(text) = message.as_text() else {
                 if message.is_close() {
                     return;
@@ -185,34 +231,68 @@ impl FakeVoice {
                     0 => match state.on_identify {
                         Some(code) => Some(code),
                         None => {
-                            out.push(
+                            out.push(Message::text(
                                 json!({"op": 2, "d": {"ssrc": SSRC, "ip": "127.0.0.1",
                                 "port": self.udp.port(), "modes": state.modes}})
                                 .to_string(),
-                            );
+                            ));
                             None
                         }
                     },
                     1 => {
                         seq += 1;
-                        out.push(
+                        #[cfg(feature = "dave")]
+                        let version = u8::from(state.dave.is_some());
+                        #[cfg(not(feature = "dave"))]
+                        let version = 0;
+                        out.push(Message::text(
                             json!({"op": 4, "seq": seq, "d": {"mode": d["data"]["mode"],
-                            "secret_key": KEY, "dave_protocol_version": 0}})
+                            "secret_key": KEY, "dave_protocol_version": version}})
                             .to_string(),
-                        );
+                        ));
+                        #[cfg(feature = "dave")]
+                        if let Some(peer) = &state.dave {
+                            seq += 1;
+                            out.push(Message::text(
+                                json!({"op": 11, "seq": seq,
+                                "d": {"user_ids": [PEER.to_string()]}})
+                                .to_string(),
+                            ));
+                            out.push(binary(
+                                &mut seq,
+                                crate::gateway::payload::op::DAVE_MLS_EXTERNAL_SENDER,
+                                &peer.gateway.package(),
+                            ));
+                        }
                         None
                     }
                     3 => {
-                        out.push(json!({"op": 6, "d": {"t": d["t"]}}).to_string());
+                        out.push(Message::text(
+                            json!({"op": 6, "d": {"t": d["t"]}}).to_string(),
+                        ));
                         None
                     }
                     7 => match state.on_resume {
                         OnResume::Accept => {
-                            out.push(json!({"op": 9, "d": null}).to_string());
+                            out.push(Message::text(json!({"op": 9, "d": null}).to_string()));
                             None
                         }
                         OnResume::Close(code) => Some(code),
                     },
+                    #[cfg(feature = "dave")]
+                    23 => {
+                        if let Some(peer) = &mut state.dave {
+                            let transition = d["transition_id"].as_u64().unwrap();
+                            peer.execute(u16::try_from(transition).unwrap());
+                            seq += 1;
+                            out.push(Message::text(
+                                json!({"op": 22, "seq": seq,
+                                "d": {"transition_id": transition}})
+                                .to_string(),
+                            ));
+                        }
+                        None
+                    }
                     _ => None,
                 }
             };
@@ -272,6 +352,68 @@ pub(crate) mod dave {
     };
     use openmls_basic_credential::SignatureKeyPair;
     use openmls_rust_crypto::OpenMlsRustCrypto;
+
+    use davey::{DaveSession, MediaType, ProposalsOperationType};
+
+    use super::{DAVE_CHANNEL, PEER, WELCOME_TRANSITION};
+
+    /// The other member of a DAVE call, and the voice gateway's external
+    /// sender of its group.
+    pub(crate) struct Peer {
+        pub(crate) gateway: GatewaySender,
+        session: DaveSession,
+        /// The user the peer welcomed.
+        joined: Option<u64>,
+        /// Whether the peer welcomes clients that send a key package.
+        pub(crate) welcomes: bool,
+    }
+
+    impl Peer {
+        /// A peer alone in the call so far.
+        pub(crate) fn new() -> Self {
+            let gateway = GatewaySender::new(DAVE_CHANNEL);
+            let version = std::num::NonZeroU16::MIN;
+            let mut session = DaveSession::new(version, PEER, DAVE_CHANNEL, None).unwrap();
+            session.set_external_sender(&gateway.package()).unwrap();
+            Self {
+                gateway,
+                session,
+                joined: None,
+                welcomes: true,
+            }
+        }
+
+        /// Adds the owner of `key_package` to the group (creating it) and
+        /// returns the payload of the welcome (opcode 30) for it.
+        pub(crate) fn welcome(&mut self, key_package: &[u8]) -> Vec<u8> {
+            let proposals = self.gateway.propose_add(0, key_package);
+            let commit = self
+                .session
+                .process_proposals(ProposalsOperationType::APPEND, &proposals[1..], None)
+                .unwrap()
+                .unwrap();
+            assert!(self.session.process_commit(&commit.commit).unwrap());
+            self.session
+                .prepare_transition(WELCOME_TRANSITION, 1)
+                .unwrap();
+            let users = self.session.get_user_ids().unwrap();
+            self.joined = users.into_iter().find(|user| *user != PEER);
+            let mut payload = WELCOME_TRANSITION.to_be_bytes().to_vec();
+            payload.extend(commit.welcome.unwrap());
+            payload
+        }
+
+        /// Executes a transition the client is ready for.
+        pub(crate) fn execute(&mut self, transition_id: u16) {
+            self.session.execute_transition(transition_id).unwrap();
+        }
+
+        /// Decrypts an end-to-end encrypted frame of the welcomed user.
+        pub(crate) fn decrypt(&mut self, frame: &[u8]) -> Vec<u8> {
+            let user = self.joined.expect("nobody was welcomed");
+            self.session.decrypt(user, MediaType::AUDIO, frame).unwrap()
+        }
+    }
 
     /// The external sender of the MLS group of one voice channel.
     pub(crate) struct GatewaySender {

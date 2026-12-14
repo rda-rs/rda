@@ -40,9 +40,13 @@ pub(crate) mod op {
     pub(crate) const DAVE_MLS_INVALID_COMMIT_WELCOME: u8 = 31;
 }
 
-/// The highest DAVE protocol version this build supports: none.
+/// The highest DAVE protocol version this build supports: the version
+/// the DAVE implementation speaks, or none without the `dave` feature.
 // discord: voice-connections.mdx, "Indicating DAVE Protocol Support":
 // sending version 0 indicates no DAVE protocol support.
+#[cfg(feature = "dave")]
+pub(crate) const MAX_DAVE_PROTOCOL_VERSION: u16 = crate::dave::MAX_PROTOCOL_VERSION;
+#[cfg(not(feature = "dave"))]
 pub(crate) const MAX_DAVE_PROTOCOL_VERSION: u16 = 0;
 
 /// The speaking flag for normal voice audio.
@@ -351,12 +355,13 @@ mod tests {
     }
 
     #[test]
-    fn identify_announces_no_dave_support() {
+    fn identify_announces_the_supported_dave_version() {
+        let expected = if cfg!(feature = "dave") { 1 } else { 0 };
         assert_eq!(
             value(&identify(&credentials())),
             json!({"op": 0, "d": {"server_id": "41771983423143937",
                 "user_id": "104694319306248192", "session_id": "my_session_id",
-                "token": "my_token", "max_dave_protocol_version": 0}})
+                "token": "my_token", "max_dave_protocol_version": expected}})
         );
     }
 

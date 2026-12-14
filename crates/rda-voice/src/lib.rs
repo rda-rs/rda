@@ -11,12 +11,28 @@
 //! `seq_ack`, discovers the external UDP address, and encrypts packets
 //! with `aead_aes256_gcm_rtpsize` or `aead_xchacha20_poly1305_rtpsize`.
 //!
+//! # End-to-end encryption (DAVE)
+//!
+//! Discord requires end-to-end encryption with its DAVE protocol in voice
+//! channels. With the `dave` feature (on by default) the bot announces
+//! DAVE protocol version 1, joins the call's MLS group, and encrypts every
+//! Opus frame for the other members before the transport encryption.
+//! [`Voice::join`] returns once audio can be sent encrypted, or after about
+//! two seconds without a key (a bot alone in a call gets one only when
+//! someone joins); frames without a key are dropped, never sent in the
+//! clear. Calls without end-to-end encryption, and downgrades to them,
+//! send frames as they are.
+//!
+//! Without the `dave` feature the bot announces no DAVE support; channels
+//! that require DAVE then refuse the connection and the join fails with
+//! [`DisconnectReason::DaveRequired`].
+//!
+//! # Features
+//!
+//! - `dave` (default): DAVE end-to-end encryption.
+//!
 //! # Not supported yet
 //!
-//! - **End-to-end encryption (DAVE).** The bot announces no DAVE support.
-//!   Discord requires DAVE for calls in voice channels, so the voice
-//!   server may refuse the connection, and the call ends with
-//!   [`DisconnectReason::DaveRequired`].
 //! - Encoding and decoding: sources must deliver Opus frames.
 //! - Receiving audio and mixing several sources.
 
@@ -26,7 +42,6 @@ use rustls as _;
 mod call;
 mod crypto;
 #[cfg(feature = "dave")]
-#[allow(dead_code)] // Not used by the voice connection yet.
 mod dave;
 pub mod error;
 mod gateway;
