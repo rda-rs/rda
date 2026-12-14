@@ -37,6 +37,22 @@ All crates in the workspace share one version and one changelog.
   `ClientBuilder::owners`) may use it. `Capabilities::owners`,
   `rda::interaction::command::Owners`, `Error::owners_only` (translated
   as `rda-owners-only`, German built in).
+- `rda_model::utils::args`: a runtime-free reader for the arguments of
+  text commands. `Args` splits text into arguments with ASCII and
+  typographic quotes, backslash escapes and whole code spans, reports
+  unclosed quotes, hands out the raw rest of the input and reads code
+  blocks (`CodeBlock`, with the language). Input is capped at 4000 bytes
+  and 64 arguments; `ArgError` names the failing argument and the reason.
+- Typed argument reads: `Args::parse`, `optional`, `greedy` and
+  `rest_as` through the `FromArg` trait, implemented for integers (with
+  out-of-range errors), floats, `bool` (`yes`/`no`, `on`/`off`, ...),
+  `String`, `Duration` (`1h30m`, `2 days`), user, channel and role IDs
+  from mentions or raw IDs, other raw IDs, `Mention` and `CustomEmoji`
+  (`<:name:id>`, `<a:name:id>`).
+- Text command triggers: `find_trigger`, `strip_prefix` (longest
+  matching prefix wins, empty prefixes are ignored) and `strip_mention`
+  (`<@id>`/`<@!id>` of the bot at the start of the message, followed by
+  whitespace), returning a `Trigger` that splits off the command name.
 
 - `#[rda::test]`: an async test on a single-threaded runtime with a
   paused clock (feature `test-util`, enabled by `rda-test`; a clear
