@@ -1716,6 +1716,13 @@ impl Client {
             .map_err(|error| Error::from(error).context("reading the gateway URL"))?;
 
         let cancel = inner.shutdown.child();
+        if let Ok(events) = inner
+            .router
+            .states()
+            .get::<crate::monetization::EntitlementEvents>()
+        {
+            events.attach(http.clone());
+        }
         if let Ok(jobs) = inner.router.states().get::<crate::jobs::Jobs>() {
             let worker = jobs
                 .worker()

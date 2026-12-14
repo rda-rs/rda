@@ -163,6 +163,14 @@ All crates in the workspace share one version and one changelog.
   `redeem` reports what happened (`Redemption`); a purchase interrupted
   by a crash is finished by its next delivery, and a consumed
   entitlement the ledger never credited is not credited.
+- `rda::monetization::EntitlementEvents`: one stream of entitlement
+  changes from the gateway (`ClientBuilder::entitlement_events`) and
+  webhook events (`WebhookEvents::entitlement_events`), delivered once
+  per change. Changes are recognized by entitlement ID and state
+  (`starts_at`, `ends_at`, `deleted`, `consumed`) kept in the `Store`;
+  repeats and late, out-of-order changes are suppressed and counted
+  (`rda_entitlement_duplicates_total`). A change whose handlers failed,
+  or whose process stopped, can be delivered again.
 - `rda_model::monetization::{Sku, SkuKind, SkuFlags}` and
   `Http::list_skus`, the application's SKUs (an endpoint missing from
   Discord's OpenAPI description).

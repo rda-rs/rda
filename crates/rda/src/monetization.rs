@@ -20,7 +20,8 @@
 //! creates and deletes test entitlements. Entitlement changes arrive as
 //! the `EntitlementCreate`, `EntitlementUpdate` and `EntitlementDelete`
 //! gateway events (and as webhook events with the `webhook-events`
-//! feature).
+//! feature); [`EntitlementEvents`] merges both into one stream that
+//! delivers each change once.
 //!
 //! # Consumables
 //!
@@ -35,8 +36,12 @@
 //! were credited and runs the credit for the first sighting only, across
 //! processes and restarts, then consumes the entitlement.
 
+mod events;
 mod ledger;
 
+pub use self::events::{
+    DELIVERY_CLAIM, EntitlementChange, EntitlementEvent, EntitlementEvents, EntitlementSource,
+};
 pub use self::ledger::{ConsumableLedger, DEFAULT_CLAIM_TTL, LedgerStatus, Redemption};
 
 use rda_base::rt::BoxFuture;

@@ -1,0 +1,521 @@
+//! [`EntitlementEvents`]: one stream of entitlement changes from the
+//! gateway, webhook events and reconciliation, each change delivered once.
+
+use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use rda_base::rt::BoxFuture;
+use rda_base::time::Wall;
+use rda_http::client::Http;
+use rda_model::id::EntitlementId;
+use rda_model::monetization::Entitlement;
+use rda_store::{Expect, StoreError};
+
+use crate::error::{Error, Result};
+use crate::ext::AsHttp;
+use crate::store::Store;
+
+/// How long a delivery whose handlers are running holds back the same
+/// change from other sources. A claim older than this is taken to be left
+/// by a stopped process, and the change is delivered again.
+pub const DELIVERY_CLAIM: Duration = Duration::from_secs(10 * 60);
+
+/// How many states of one entitlement are remembered.
+const STATES_KEPT: usize = 8;
+
+/// What happened to an entitlement.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum EntitlementChange {
+    /// A user or guild got the entitlement: bought the SKU, was given it,
+    /// or a test entitlement was created (`ENTITLEMENT_CREATE`).
+    Created,
+    /// The entitlement changed: a subscription renewed or got an end date,
+    /// or it was consumed (`ENTITLEMENT_UPDATE`).
+    Updated,
+    /// Discord deleted the entitlement: a refund, removal by Discord, or a
+    /// deleted test entitlement (`ENTITLEMENT_DELETE`). Ended entitlements
+    /// are not deleted.
+    Deleted,
+}
+
+/// Where a change was seen first.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum EntitlementSource {
+    /// A gateway event.
+    Gateway,
+    /// A webhook event.
+    Webhook,
+    /// The periodic reconciliation, which lists entitlements from Discord
+    /// and found a change no event reported.
+    Reconciliation,
+}
+
+/// One change of an entitlement, delivered once whatever the number of
+/// sources that report it. Passes as `via` to REST helpers
+/// ([`AsHttp`]), for example to redeem it with a
+/// [`ConsumableLedger`](super::ConsumableLedger).
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct EntitlementEvent {
+    /// What happened.
+    pub change: EntitlementChange,
+    /// The entitlement as the source reported it.
+    pub entitlement: Entitlement,
+    /// Where the change was seen first.
+    pub source: EntitlementSource,
+    http: Http,
+}
+
+impl AsHttp for EntitlementEvent {
+    fn as_http(&self) -> &Http {
+        &self.http
+    }
+}
+
+impl fmt::Debug for EntitlementEvent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EntitlementEvent")
+            .field("change", &self.change)
+            .field("entitlement", &self.entitlement)
+            .field("source", &self.source)
+            .finish_non_exhaustive()
+    }
+}
+
+type Handler = Arc<dyn Fn(EntitlementEvent) -> BoxFuture<'static, Result> + Send + Sync>;
+
+/// The entitlement stream: merges the changes reported by the gateway,
+/// by webhook events and by reconciliation, and runs its handlers once
+/// per change. Cheap to clone; register the handlers before cloning.
+///
+/// Discord reports an entitlement change on the gateway and, when webhook
+/// events are set up, over HTTP as well, and retries webhook events it
+/// thinks were lost. Neither carries an event ID, so a change is
+/// recognized by the entitlement's ID and its state: `starts_at`,
+/// `ends_at`, `deleted` and `consumed`. The states each entitlement went
+/// through are kept in the [`Store`] (key `rda:entitlement:{id}`), so the
+/// processes sharing it, and a restarted process, recognize them too.
+///
+/// - A state seen before is a **duplicate**: its handlers do not run
+///   ([`duplicates`](Self::duplicates) counts them).
+/// - A **create** for an entitlement whose later states were seen, and
+///   any change after a delete, arrive out of order and are dropped as
+///   stale.
+/// - A change is marked delivered only after every handler returned
+///   `Ok`. While its handlers run, the same change from another source is
+///   held back for [`DELIVERY_CLAIM`]. If a handler fails, or the process
+///   stops, the change can be delivered again: by a webhook retry, or by
+///   the next reconciliation. Handlers therefore run **at least once**
+///   per change and, barring failures, exactly once.
+///
+/// Feed it with
+/// [`ClientBuilder::entitlement_events`](crate::client::ClientBuilder::entitlement_events)
+/// (gateway; also gives it the client's REST client) and
+/// `WebhookEvents::entitlement_events` (webhook events), or call
+/// [`deliver`](Self::deliver) from your own receiver.
+///
+/// # Examples
+///
+/// ```no_run
+/// # fn setup(store: rda::store::Store, coins: rda::model::id::SkuId) {
+/// use rda::monetization::{ConsumableLedger, EntitlementChange, EntitlementEvents};
+///
+/// let ledger = ConsumableLedger::new(store.clone());
+/// let events = EntitlementEvents::new(store).on(move |event| {
+///     let ledger = ledger.clone();
+///     async move {
+///         if event.change == EntitlementChange::Created && event.entitlement.sku_id == coins {
+///             ledger
+///                 .redeem(&event, &event.entitlement, async |_| Ok(/* add coins */ ()))
+///                 .await?;
+///         }
+///         Ok(())
+///     }
+/// });
+/// # let _ = events;
+/// # }
+/// ```
+#[derive(Clone)]
+pub struct EntitlementEvents {
+    store: Store,
+    handlers: Arc<Vec<Handler>>,
+    shared: Arc<Shared>,
+}
+
+/// What every clone shares.
+#[derive(Default)]
+struct Shared {
+    http: Mutex<Option<Http>>,
+    duplicates: AtomicU64,
+}
+
+impl fmt::Debug for EntitlementEvents {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EntitlementEvents")
+            .field("handlers", &self.handlers.len())
+            .field("duplicates", &self.duplicates())
+            .finish_non_exhaustive()
+    }
+}
+
+impl EntitlementEvents {
+    /// A stream keeping its merge state in `store`. A [`Store::memory`]
+    /// recognizes duplicates within this process only.
+    pub fn new(store: Store) -> Self {
+        Self {
+            store,
+            handlers: Arc::default(),
+            shared: Arc::default(),
+        }
+    }
+
+    /// Runs `handler` for every change. Handlers run one after the other,
+    /// in registration order; an error stops nothing, but marks the change
+    /// undelivered (see the [type docs](Self)).
+    pub fn on<F, Fut>(mut self, handler: F) -> Self
+    where
+        F: Fn(EntitlementEvent) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        Arc::make_mut(&mut self.handlers).push(Arc::new(move |event| Box::pin(handler(event))));
+        self
+    }
+
+    /// Gives the stream the REST client its events carry. The client sets
+    /// it when it runs; a bot that receives only webhook events sets it
+    /// here. It applies to every clone.
+    #[must_use]
+    pub fn http(self, http: Http) -> Self {
+        self.attach(http);
+        self
+    }
+
+    /// Sets the REST client for every clone.
+    pub(crate) fn attach(&self, http: Http) {
+        *self
+            .shared
+            .http
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(http);
+    }
+
+    /// The store the stream keeps its state in.
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+
+    /// How many deliveries were recognized as duplicates (or stale) and
+    /// suppressed, by every clone: the value of the
+    /// [`ENTITLEMENT_DUPLICATES_TOTAL`](crate::metrics::ENTITLEMENT_DUPLICATES_TOTAL)
+    /// metric.
+    pub fn duplicates(&self) -> u64 {
+        self.shared.duplicates.load(Ordering::Relaxed)
+    }
+
+    /// Delivers `change` of `entitlement`, seen in `source`, to the
+    /// handlers unless it is a duplicate. Returns whether the handlers ran.
+    ///
+    /// # Errors
+    ///
+    /// The store's error, an error when the stream has no REST client
+    /// yet ([`http`](Self::http)), or the first error a handler returned
+    /// (the change then stays undelivered).
+    pub async fn deliver(
+        &self,
+        change: EntitlementChange,
+        entitlement: Entitlement,
+        source: EntitlementSource,
+    ) -> Result<bool> {
+        let http = self
+            .shared
+            .http
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let http = http.ok_or_else(|| {
+            Error::internal(
+                "the entitlement stream has no REST client; run it with a client or give it one \
+                 with `EntitlementEvents::http`",
+            )
+        })?;
+        self.deliver_via(http, change, entitlement, source).await
+    }
+
+    /// [`deliver`](Self::deliver) with the REST client to give the event.
+    pub(crate) async fn deliver_via(
+        &self,
+        http: Http,
+        change: EntitlementChange,
+        entitlement: Entitlement,
+        source: EntitlementSource,
+    ) -> Result<bool> {
+        let state = fingerprint(change, &entitlement);
+        let key = key(entitlement.id);
+        if !self.claim(&key, &state, change).await? {
+            self.shared.duplicates.fetch_add(1, Ordering::Relaxed);
+            tracing::debug!(
+                entitlement = entitlement.id.get(),
+                ?source,
+                "suppressed a repeated entitlement change"
+            );
+            return Ok(false);
+        }
+        let event = EntitlementEvent {
+            change,
+            entitlement,
+            source,
+            http,
+        };
+        let mut failure = None;
+        for handler in self.handlers.iter() {
+            if let Err(error) = handler(event.clone()).await {
+                failure.get_or_insert(error);
+            }
+        }
+        self.finish(&key, &state, failure.is_none()).await?;
+        failure.map_or(Ok(true), Err)
+    }
+
+    /// Records a claim on `state`; `false` when it is a duplicate or
+    /// stale.
+    async fn claim(&self, key: &str, state: &str, change: EntitlementChange) -> Result<bool> {
+        let kv = self.store.kv();
+        let now = kv.now().await?;
+        for _ in 0..4 {
+            let (mut states, expect) = self.read(key).await?;
+            let stale = states.iter().any(|seen| seen.deleted())
+                || (change == EntitlementChange::Created
+                    && states.iter().any(|seen| seen.state != state));
+            match states.iter().find(|seen| seen.state == state) {
+                Some(seen) if seen.claimed_at.is_none_or(|at| !lapsed(at, now)) => {
+                    return Ok(false);
+                }
+                None if stale => return Ok(false),
+                _ => {}
+            }
+            states.retain(|seen| seen.state != state);
+            states.push(Seen {
+                state: state.to_owned(),
+                claimed_at: Some(now),
+            });
+            let excess = states.len().saturating_sub(STATES_KEPT);
+            states.drain(..excess);
+            match kv.put(key, encode(&states), None, expect).await {
+                Ok(_) => return Ok(true),
+                Err(error) if error.is_conflict() => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Err(Error::from(StoreError::conflict(format!(
+            "the merge state `{key}` kept changing while a change was claimed"
+        ))))
+    }
+
+    /// Marks the claim on `state` delivered, or removes it after a failure
+    /// so the change can be delivered again.
+    async fn finish(&self, key: &str, state: &str, delivered: bool) -> Result {
+        for _ in 0..4 {
+            let (mut states, expect) = self.read(key).await?;
+            if delivered {
+                for seen in states.iter_mut().filter(|seen| seen.state == state) {
+                    seen.claimed_at = None;
+                }
+            } else {
+                states.retain(|seen| seen.state != state);
+            }
+            let written = if states.is_empty() {
+                self.store.kv().delete(key, expect).await.map(drop)
+            } else {
+                self.store
+                    .kv()
+                    .put(key, encode(&states), None, expect)
+                    .await
+                    .map(drop)
+            };
+            match written {
+                Ok(()) => return Ok(()),
+                Err(error) if error.is_conflict() => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Err(Error::from(StoreError::conflict(format!(
+            "the merge state `{key}` kept changing while a delivery was recorded"
+        ))))
+    }
+
+    /// The states recorded under `key` and the precondition to replace
+    /// them.
+    async fn read(&self, key: &str) -> Result<(Vec<Seen>, Expect)> {
+        Ok(match self.store.kv().get(key).await? {
+            Some(entry) => (decode(&entry.value), Expect::Version(entry.version)),
+            None => (Vec::new(), Expect::Absent),
+        })
+    }
+}
+
+impl crate::client::ClientBuilder {
+    /// Feeds `events` with the gateway's `ENTITLEMENT_CREATE`, `_UPDATE`
+    /// and `_DELETE` events, gives it the client's REST client when the
+    /// client runs, and makes it available to handlers as
+    /// `State<EntitlementEvents>`. Share a clone with
+    /// `WebhookEvents::entitlement_events` to merge webhook events into
+    /// the same stream.
+    ///
+    /// The plain `EntitlementCreate`, `EntitlementUpdate` and
+    /// `EntitlementDelete` gateway handlers still see every gateway event;
+    /// use the stream's handlers to see each change once.
+    pub fn entitlement_events(self, events: EntitlementEvents) -> Self {
+        use crate::event::{EntitlementCreate, EntitlementDelete, EntitlementUpdate, EventCtx};
+        let (create, update, delete) = (events.clone(), events.clone(), events.clone());
+        self.state(events)
+            .on(move |event: EntitlementCreate, ctx: EventCtx| {
+                let events = create.clone();
+                let entitlement = Entitlement::clone(&event);
+                async move {
+                    events
+                        .gateway(ctx, EntitlementChange::Created, entitlement)
+                        .await
+                }
+            })
+            .on(move |event: EntitlementUpdate, ctx: EventCtx| {
+                let events = update.clone();
+                let entitlement = Entitlement::clone(&event);
+                async move {
+                    events
+                        .gateway(ctx, EntitlementChange::Updated, entitlement)
+                        .await
+                }
+            })
+            .on(move |event: EntitlementDelete, ctx: EventCtx| {
+                let events = delete.clone();
+                let entitlement = Entitlement::clone(&event);
+                async move {
+                    events
+                        .gateway(ctx, EntitlementChange::Deleted, entitlement)
+                        .await
+                }
+            })
+    }
+}
+
+impl EntitlementEvents {
+    /// Delivers a gateway event with the handler context's REST client.
+    async fn gateway(
+        &self,
+        ctx: crate::event::EventCtx,
+        change: EntitlementChange,
+        entitlement: Entitlement,
+    ) -> Result {
+        let http = ctx.http().clone();
+        self.deliver_via(http, change, entitlement, EntitlementSource::Gateway)
+            .await
+            .map(drop)
+    }
+}
+
+/// One state of an entitlement that was delivered (`claimed_at` unset) or
+/// is being delivered.
+#[derive(Debug, PartialEq)]
+struct Seen {
+    state: String,
+    claimed_at: Option<Wall>,
+}
+
+impl Seen {
+    fn deleted(&self) -> bool {
+        self.state.ends_with("/d-") || self.state.ends_with("/dc")
+    }
+}
+
+/// Whether a claim made at `at` is older than [`DELIVERY_CLAIM`] at `now`.
+fn lapsed(at: Wall, now: Wall) -> bool {
+    let claim = i64::try_from(DELIVERY_CLAIM.as_millis()).unwrap_or(i64::MAX);
+    now.as_unix_millis().saturating_sub(at.as_unix_millis()) >= claim
+}
+
+/// The state of `entitlement` after `change`: start, end, deleted and
+/// consumed, such as `1700000000000/-/--`.
+// discord: developers/resources/entitlement.mdx, "Entitlement Object":
+// the fields that change over an entitlement's life.
+pub(crate) fn fingerprint(change: EntitlementChange, entitlement: &Entitlement) -> String {
+    let time = |at: Option<rda_model::timestamp::Timestamp>| {
+        at.map_or_else(|| "-".to_owned(), |at| at.as_unix_millis().to_string())
+    };
+    let deleted = entitlement.deleted || change == EntitlementChange::Deleted;
+    format!(
+        "{}/{}/{}{}",
+        time(entitlement.starts_at),
+        time(entitlement.ends_at),
+        if deleted { 'd' } else { '-' },
+        if entitlement.consumed == Some(true) {
+            'c'
+        } else {
+            '-'
+        },
+    )
+}
+
+/// The store key of `entitlement`'s merge state.
+fn key(entitlement: EntitlementId) -> String {
+    format!("rda:entitlement:{}", entitlement.get())
+}
+
+/// One line per state: the state, then `done` or the claim time.
+fn encode(states: &[Seen]) -> Vec<u8> {
+    let mut text = String::new();
+    for seen in states {
+        text.push_str(&seen.state);
+        match seen.claimed_at {
+            Some(at) => text.push_str(&format!(" {}\n", at.as_unix_millis())),
+            None => text.push_str(" done\n"),
+        }
+    }
+    text.into_bytes()
+}
+
+/// Reads [`encode`]'s format; lines it does not understand are skipped.
+fn decode(bytes: &[u8]) -> Vec<Seen> {
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .filter_map(|line| {
+            let (state, mark) = line.split_once(' ')?;
+            let claimed_at = match mark {
+                "done" => None,
+                millis => Some(Wall::from_unix_millis(millis.parse().ok()?)),
+            };
+            Some(Seen {
+                state: state.to_owned(),
+                claimed_at,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn states_round_trip_and_name_deletion() {
+        let states = vec![
+            Seen {
+                state: "1/-/--".to_owned(),
+                claimed_at: None,
+            },
+            Seen {
+                state: "1/-/d-".to_owned(),
+                claimed_at: Some(Wall::from_unix_millis(5)),
+            },
+        ];
+        let decoded = decode(&encode(&states));
+        assert_eq!(decoded, states);
+        assert!(!decoded[0].deleted() && decoded[1].deleted());
+        assert!(decode(b"garbage\n").is_empty());
+        let now = Wall::from_unix_millis(1_000_000_000);
+        assert!(!lapsed(now, now) && lapsed(Wall::from_unix_millis(0), now));
+    }
+}

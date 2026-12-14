@@ -203,6 +203,50 @@ arrive on shard 0. Bots that receive interactions over HTTP get the same
 events as webhook events (feature `webhook-events`, see the HTTP
 interactions chapter).
 
+### One stream for the gateway and webhook events
+
+A bot that receives entitlement events both on the gateway and as
+webhook events sees each change twice, and Discord retries webhook
+events it thinks were lost. `EntitlementEvents` merges the sources and
+runs its handlers once per change:
+
+```rust
+use rda::monetization::{EntitlementChange, EntitlementEvents};
+
+let entitlements = EntitlementEvents::new(store.clone()).on(async |event| {
+    if event.change == EntitlementChange::Created {
+        println!("{:?} bought SKU {}", event.entitlement.user_id, event.entitlement.sku_id);
+    }
+    Ok(())
+});
+
+let webhooks = WebhookEvents::new(public_key).entitlement_events(entitlements.clone());
+Client::builder(token)
+    .store(store)
+    .entitlement_events(entitlements)
+    .run()
+    .await?;
+```
+
+A change is recognized by the entitlement's ID and its state: start,
+end, deleted and consumed. Events carry no ID of their own. The states
+seen are kept in the store, so several processes sharing it, and a
+restarted process, recognize them too. A repeat does not reach the
+handlers, and neither does a change that arrives after a later one (a
+webhook's create after the gateway's update, anything after a delete).
+`event.source` says where the change was seen first.
+
+A change counts as delivered once every handler returned `Ok`. While
+its handlers run, other sources' copies wait for up to 10 minutes; after
+a failure, or if the process stopped, the next copy is delivered again.
+Handlers therefore run at least once per change and, barring failures,
+exactly once. An event passes as `via` to REST helpers, so a consumable
+can be redeemed right in the handler:
+`ledger.redeem(&event, &event.entitlement, ..)`.
+
+The plain `EntitlementCreate`, `EntitlementUpdate` and
+`EntitlementDelete` handlers still see every gateway event.
+
 The cache keeps the entitlements it has seen in these events:
 `cache.entitlement(id)`, `cache.user_entitlements(user)` and
 `cache.guild_entitlements(guild)`. It starts empty and only learns from
