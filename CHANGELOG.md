@@ -1717,6 +1717,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The webhook event receiver now remembers events for at least twice its
+  signature timestamp window, so a widened `timestamp_window` no longer
+  lets a replayed event reach the handlers twice.
+
 - The `Debug` output of `TokenGrant` and `TokenResponse` printed the
   token and URL of the incoming webhook created by the
   `webhook.incoming` scope. They now show only its ID and channel.

@@ -459,7 +459,9 @@ impl WebhookEvents {
     /// Sets how far the signed timestamp may be from the local clock, in
     /// either direction. Default 15 seconds; a wider window tolerates a
     /// badly synchronised clock but lets captured requests be replayed for
-    /// longer.
+    /// longer. Event keys are remembered for at least twice this window
+    /// (and at least [`DEDUP_WINDOW`]), so a replayed request that still
+    /// verifies is never delivered twice.
     pub fn timestamp_window(mut self, window: Duration) -> Self {
         self.window = Some(window);
         self
@@ -532,27 +534,40 @@ impl WebhookEvents {
     pub(crate) fn into_endpoint(self, tracker: TaskTracker) -> Arc<dyn Endpoint> {
         let clock = self.clock_or_default();
         let mut verifier = RequestVerifier::new(self.key, Arc::clone(&clock));
+        let mut signature_window = Duration::ZERO;
         if let Some(window) = self.window {
             verifier = verifier.timestamp_window(window);
+            signature_window = window;
         }
         Arc::new(Receiver {
             verifier,
             handlers: self.handlers.into(),
             on_error: self.on_error,
-            seen: Mutex::new(Seen::default()),
+            seen: Mutex::new(Seen::new(signature_window)),
             clock,
             tracker,
         })
     }
 }
 
-/// The events of the last [`DEDUP_WINDOW`], by key.
-#[derive(Default)]
+/// The events of the last replay window, by key.
 struct Seen {
+    /// How long a key is remembered: at least [`DEDUP_WINDOW`], and at
+    /// least twice the signature window, since a signed timestamp verifies
+    /// for the window on either side of it.
+    window: Duration,
     expiry: HashMap<String, Mono>,
 }
 
 impl Seen {
+    /// Remembers keys for `max(DEDUP_WINDOW, 2 × signature_window)`.
+    fn new(signature_window: Duration) -> Self {
+        Self {
+            window: DEDUP_WINDOW.max(signature_window.saturating_mul(2)),
+            expiry: HashMap::new(),
+        }
+    }
+
     /// Records `key` at `now`; `false` if it was seen within the window.
     fn insert(&mut self, key: String, now: Mono) -> bool {
         // Pruned when the map has grown: cheap, and bounded by the events
@@ -563,7 +578,7 @@ impl Seen {
         match self.expiry.get(&key) {
             Some(expiry) if *expiry > now => false,
             _ => {
-                self.expiry.insert(key, now.saturating_add(DEDUP_WINDOW));
+                self.expiry.insert(key, now.saturating_add(self.window));
                 true
             }
         }
@@ -725,10 +740,23 @@ mod tests {
             "{}",
             authorized.dedup_key()
         );
-        let mut seen = Seen::default();
+        let mut seen = Seen::new(Duration::ZERO);
         let now = Mono::from_nanos(0);
         assert!(seen.insert(first.dedup_key(), now));
         assert!(!seen.insert(first.dedup_key(), now.saturating_add(DEDUP_WINDOW / 2)));
         assert!(seen.insert(first.dedup_key(), now.saturating_add(DEDUP_WINDOW)));
+    }
+
+    #[test]
+    fn a_wide_signature_window_widens_the_replay_window() {
+        let key = event(ENTITLEMENT).dedup_key();
+        // A 10 minute signature window lets a request verify for 20
+        // minutes, longer than the default 15.
+        let mut seen = Seen::new(Duration::from_secs(10 * 60));
+        let now = Mono::from_nanos(0);
+        assert!(seen.insert(key.clone(), now));
+        let replay = now.saturating_add(Duration::from_secs(19 * 60));
+        assert!(!seen.insert(key.clone(), replay));
+        assert!(seen.insert(key, now.saturating_add(Duration::from_secs(41 * 60))));
     }
 }
