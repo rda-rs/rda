@@ -67,13 +67,42 @@ where
     }
 }
 
-/// What an error handler gets: the error and a way to answer.
-#[derive(Debug)]
+/// What an error handler gets: the error, the interaction it happened
+/// for and a way to answer.
+///
+/// An error handler ends the chain of error handlers by returning `Ok`, usually after answering through
+/// [`responder`](Self::responder) or [`reply_default`](Self::reply_default),
+/// or hands the error to the next one by returning
+/// [`propagate`](Self::propagate).
 pub struct ErrorCtx {
     error: Error,
+    /// Whether the error was taken out by `propagate` or `into_error`.
+    taken: bool,
+    /// Where the error goes back when the context is dropped without
+    /// being taken, so the chain can go on after a failing or panicking
+    /// error handler.
+    returned: Arc<Mutex<Option<Error>>>,
     core: InteractionCore,
     responder: Responder,
     translator: Translator,
+}
+
+impl fmt::Debug for ErrorCtx {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ErrorCtx")
+            .field("error", &self.error)
+            .field("interaction", &self.core)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for ErrorCtx {
+    fn drop(&mut self) {
+        if !self.taken {
+            let error = std::mem::replace(&mut self.error, Error::internal("taken"));
+            *self.returned.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
+        }
+    }
 }
 
 impl ErrorCtx {
@@ -98,23 +127,41 @@ impl ErrorCtx {
         present(&self.responder, &self.error, &self.translator).await;
     }
 
-    /// Hands the error on: return this from the error handler to have the
-    /// default presentation answer it.
+    /// Hands the error to the next error handler of the chain, or to the
+    /// default presentation after the last one: return this from the
+    /// error handler.
     ///
     /// # Errors
     ///
-    /// Always: the error itself.
+    /// Always: the error itself, marked as handed on.
     pub fn propagate(self) -> Result {
-        Err(self.error)
+        Err(self.into_error())
+    }
+
+    /// Takes the error out, marked as handed on: an `Err` made from it
+    /// (for example with more [`context`](crate::error::ResultExt)) goes
+    /// to the next error handler as if [`propagate`](Self::propagate)
+    /// had been returned.
+    pub fn into_error(mut self) -> Error {
+        self.taken = true;
+        std::mem::replace(&mut self.error, Error::internal("taken"))
     }
 }
 
-/// An error handler of a [`Router`]. Implemented for async closures taking
-/// an [`ErrorCtx`] and returning [`Result`]. When it returns an error
-/// (such as through [`ErrorCtx::propagate`]), that error gets the default
-/// presentation.
+/// An error handler of a [`Router`]. Implemented for async closures and
+/// functions taking an [`ErrorCtx`] and returning [`Result`].
+///
+/// Returning `Ok` ends the error chain. Returning
+/// [`ErrorCtx::propagate`] hands the error to the next error handler, and
+/// after the last one to the default presentation. Any other error, and a
+/// panic, is logged as a failure of the error handler, and the original
+/// error goes on to the next one.
 pub trait ErrorHandler: Send + Sync + 'static {
     /// Handles the error in `ctx`.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCtx::propagate`] to hand the error on; see the trait docs.
     fn call(&self, ctx: ErrorCtx) -> BoxFuture<'static, Result>;
 }
 
@@ -565,25 +612,62 @@ impl InteractionHandler for Router {
                 Ok(()) => responder.answer_missing().await,
                 Err(error) => {
                     log_handler_error(core.name.as_deref().or(core.custom_id.as_deref()), &error);
-                    let handled = match on_error {
-                        Some(on_error) => {
-                            let ctx = ErrorCtx {
-                                error,
-                                core,
-                                responder: responder.clone(),
-                                translator: translator.clone(),
-                            };
-                            on_error.call(ctx).await
-                        }
-                        None => Err(error),
-                    };
-                    if let Err(error) = handled {
+                    let handlers: Vec<_> = on_error.into_iter().collect();
+                    let unhandled =
+                        run_error_handlers(&handlers, error, &core, &responder, &translator).await;
+                    if let Some(error) = unhandled {
                         present(&responder, &error, &translator).await;
                     }
                 }
             }
         })
     }
+}
+
+/// Passes `error` along `handlers` until one handles it; the error none
+/// handled, for the default presentation.
+async fn run_error_handlers(
+    handlers: &[Arc<dyn ErrorHandler>],
+    mut error: Error,
+    core: &InteractionCore,
+    responder: &Responder,
+    translator: &Translator,
+) -> Option<Error> {
+    for handler in handlers {
+        let returned = Arc::new(Mutex::new(None));
+        let ctx = ErrorCtx {
+            error,
+            taken: false,
+            returned: Arc::clone(&returned),
+            core: core.clone(),
+            responder: responder.clone(),
+            translator: translator.clone(),
+        };
+        let outcome = CatchUnwind(handler.call(ctx)).await;
+        // The context is gone by now (the handler's future is finished or
+        // dropped), so an error it did not hand on is back in `returned`.
+        let original = returned
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        error = match (outcome, original) {
+            (Ok(Ok(())), _) => return None,
+            (Ok(Err(propagated)), None) => propagated,
+            (Ok(Err(own)), Some(original)) => {
+                tracing::warn!(
+                    reference = %original.reference(),
+                    error = ?own,
+                    "an error handler failed; the error goes to the next one"
+                );
+                original
+            }
+            (Err(()), original) => {
+                tracing::error!("an error handler panicked; the error goes to the next one");
+                original.unwrap_or_else(|| Error::internal("an error handler panicked"))
+            }
+        };
+    }
+    Some(error)
 }
 
 /// `work`'s output, or `None` if `deadline` fires first.

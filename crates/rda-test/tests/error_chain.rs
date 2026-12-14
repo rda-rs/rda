@@ -3,10 +3,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use rda::Result;
 use rda::error::ErrorKind;
 use rda::interaction::Interaction;
 use rda::interaction::router::ErrorCtx;
+use rda::{Error, Result};
 use rda_http::builders::Reply;
 use rda_test::bot::TestBot;
 
@@ -62,4 +62,41 @@ async fn a_timeout_without_an_error_handler_gets_the_default_answer() {
         "{:?}",
         last.content()
     );
+}
+
+async fn failing(_: Interaction) -> Result {
+    Err(Error::user("Not now."))
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_panicking_error_handler_falls_back_to_the_default_answer() {
+    let bot = TestBot::new(|router| {
+        router
+            .command("report", failing)
+            .command("ping", async |interaction: Interaction| {
+                interaction
+                    .responder
+                    .reply(Reply::new().content("Pong!"))
+                    .await?;
+                Ok(())
+            })
+            .on_error(async |_: ErrorCtx| -> Result { panic!("error handler bug") })
+    });
+
+    let out = bot.slash("report").send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("❌ Not now."));
+    let out = bot.slash("ping").send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Pong!"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_error_handler_failing_by_itself_leaves_the_original_error() {
+    let bot = TestBot::new(|router| {
+        router
+            .command("report", failing)
+            .on_error(async |_: ErrorCtx| Err(Error::internal("the log store is down")))
+    });
+
+    let out = bot.slash("report").send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("❌ Not now."));
 }

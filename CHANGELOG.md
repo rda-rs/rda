@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Error handlers form a chain: an error handler hands an error to the
+  next one with `ErrorCtx::propagate` (or `ErrorCtx::into_error`), and
+  the first one that returns `Ok` ends it. An error handler that panics
+  or fails with an error of its own is logged and the original error goes
+  on, so a bug in an error handler no longer leaves the user without an
+  answer.
+
 - Handler timeouts reach the error handler: a router handler that runs
   past its time limit is cancelled and its error, of the new kind
   `ErrorKind::Timeout { limit }`, goes to `on_error` like any other, so
