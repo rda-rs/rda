@@ -93,10 +93,46 @@ option type, and `Option<T>` makes it optional:
 | `i64`, `i32`, `u8`, ... | Integer (narrow types are limited to their range) |
 | `f64` | Number |
 | `bool` | True/false |
-| `UserId`, `ChannelId`, `RoleId` | A user, channel or role picker |
-| `rda::model::id::GenericId` | A user or role (mentionable) |
-| `rda::model::id::AttachmentId` | A file upload |
+| `User` | A user picker, read as the user |
+| `Member` | A user picker, read as the user and their server membership |
+| `GuildRole` | A role picker, read as the role |
+| `ResolvedChannel` | A channel picker, read as the channel |
+| `TextChannel`, `VoiceChannel`, `Thread`, `ForumChannel` | A channel picker offering only that kind |
+| `Mentionable` | A user or role picker, read as a member, user or role |
+| `Attachment` | A file upload, read as the file's name, size, type and URL |
+| `UserId`, `ChannelId`, `RoleId` | A user, channel or role picker, read as the ID |
+| `rda::model::id::GenericId` | A user or role (mentionable), read as the ID |
+| `rda::model::id::AttachmentId` | A file upload, read as the ID |
 | a `#[derive(Choice)]` enum | A fixed list of choices |
+
+`Member` (also in the prelude) and the channel types live in
+`rda::interaction::resolved`,
+`User` in `rda::model::user`, `GuildRole` in `rda::model::guild` and
+`Attachment` in `rda::model::message`. Discord sends the users, members,
+roles, channels and files an option names together with the command, so
+reading them makes no request and needs no cache.
+
+A `Member` exists only in a server. Used outside one, a required `Member`
+answers the user "This only works in a server." and the handler does not
+run; an `Option<Member>` is `None`, so the command can fall back to a
+`User`. A user who is not a member of the server is treated the same way
+(with its own message).
+
+```rust
+use rda::interaction::resolved::TextChannel;
+
+/// Announces a member in a channel
+#[command(guild_only)]
+async fn welcome(
+    ctx: Ctx,
+    #[option(desc = "Who to welcome")] member: Member,
+    #[option(desc = "Where to post")] channel: TextChannel,
+) -> Result {
+    ctx.reply(format!("Welcome {} in #{}!", member.display_name(), channel.name))
+        .await?;
+    Ok(())
+}
+```
 
 Describe and limit an option with `#[option(..)]`:
 
@@ -116,9 +152,41 @@ async fn roll(
 ```
 
 Keys: `name`, `desc`, `min`, `max` (numbers), `min_length`, `max_length`
-(text), and `autocomplete` (see below). Discord enforces the limits in its
-client, so the handler only sees valid values. Required options must come
-before optional ones; the macro tells you if they do not.
+(text), `channel_types` (channels), `types` (files), and `autocomplete`
+(see below). Discord enforces the limits in its client, so the handler
+only sees valid values. Required options must come before optional ones;
+the macro tells you if they do not.
+
+`channel_types = [text, announcement]` limits the channels a
+`ResolvedChannel` or `ChannelId` option offers. The names are Discord's
+channel types in lowercase without `GUILD_`: `text`, `dm`, `voice`,
+`group_dm`, `category`, `announcement`, `announcement_thread`,
+`public_thread`, `private_thread`, `stage_voice`, `directory`, `forum`,
+`media`. `TextChannel` (text and announcement), `VoiceChannel` (voice and
+stage), `Thread` (all threads) and `ForumChannel` (forum and media) set it
+for you.
+
+`types = ["image", ".zip"]` limits the files an `Attachment` option
+accepts: the groups `image`, `video` and `audio`, or extensions starting
+with a dot, at most 10. Discord filters the file picker, but only by file
+name and only in clients that support it, so RDA checks the file again
+and answers the user "`file` must be an image or a .zip file." when it
+does not match. Still check the file's contents before trusting them.
+
+```rust
+use rda::model::message::Attachment;
+
+/// Sets the server banner
+#[command(guild_only)]
+async fn banner(
+    ctx: Ctx,
+    #[option(desc = "The new banner", types = ["image"])] image: Attachment,
+) -> Result {
+    ctx.reply(format!("Got {} ({} bytes).", image.filename, image.size))
+        .await?;
+    Ok(())
+}
+```
 
 ### Choices
 

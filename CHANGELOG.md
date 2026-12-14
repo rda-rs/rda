@@ -36,6 +36,11 @@ All crates in the workspace share one version and one changelog.
   `CommandOption::file_types` and `resolved::check_file_types` do the
   same without the macro; `CommandSpec::validate` checks the values.
 
+- `rda-test`: `Invocation::user_option`, `member_option`, `role_option`,
+  `channel_option` and `attachment_option` add an option together with
+  the object Discord would send in the resolved data;
+  `Invocation::resolved` and `typed_option` cover any other case.
+
 - RDA's own texts (cooldown, missing permissions, the generic error, an
   unknown or switched-off command) can be translated: with
   `ClientBuilder::locales`, a locale that defines the text's `rda-` key

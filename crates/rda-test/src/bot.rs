@@ -189,7 +189,7 @@ impl TestBot {
     /// `user-<target>`).
     pub fn user_menu(&self, name: &str, target: u64) -> Invocation<'_> {
         let id = target.to_string();
-        let user = json!({"id": id, "username": format!("user-{target}"), "discriminator": "0", "avatar": null, "global_name": null});
+        let user = sample_user(target);
         Invocation::new(
             self,
             2,
@@ -291,6 +291,14 @@ impl TestBot {
     }
 }
 
+/// The user `id` as Discord sends it in resolved data.
+fn sample_user(id: u64) -> Value {
+    json!({
+        "id": id.to_string(), "username": format!("user-{id}"), "discriminator": "0",
+        "avatar": null, "global_name": null
+    })
+}
+
 /// An interaction being put together; [`send`](Self::send) delivers it.
 #[derive(Debug)]
 #[must_use]
@@ -347,6 +355,112 @@ impl<'a> Invocation<'a> {
             options.push(json!({"name": name, "type": kind, "value": value}));
         }
         self
+    }
+
+    /// Adds an option of type `kind` (Discord's option type number, such
+    /// as 9 for MENTIONABLE) with `value`, for option types the other
+    /// helpers do not cover. Add the objects it names with
+    /// [`resolved`](Self::resolved).
+    pub fn typed_option(mut self, name: &str, kind: u8, value: impl Into<Value>) -> Self {
+        if let Some(Value::Array(options)) = self.payload.pointer_mut(&self.leaf) {
+            options.push(json!({"name": name, "type": kind, "value": value.into()}));
+        }
+        self
+    }
+
+    /// Puts `object` into the interaction's resolved data under `kind`
+    /// (`"users"`, `"members"`, `"roles"`, `"channels"` or
+    /// `"attachments"`) with the ID `id`, replacing what is there. Use it
+    /// for objects with fields the typed helpers below do not set; Discord
+    /// sends a member without `user`, so add the user as well.
+    pub fn resolved(mut self, kind: &str, id: u64, object: Value) -> Self {
+        self.payload["data"]["resolved"][kind][id.to_string()] = object;
+        self
+    }
+
+    /// Adds a USER option naming `user`, with the user (username
+    /// `user-<user>`) in the resolved data. For a server member, use
+    /// [`member_option`](Self::member_option).
+    pub fn user_option(self, name: &str, user: u64) -> Self {
+        self.typed_option(name, 6, user.to_string())
+            .resolved("users", user, sample_user(user))
+    }
+
+    /// Adds a USER option naming `user` as a member of the server: the
+    /// user (username `user-<user>`) and a membership without nickname
+    /// or roles, joined on 2026-01-01, in the resolved data. Discord sends
+    /// members only in servers; use it with [`guild`](Self::guild).
+    pub fn member_option(self, name: &str, user: u64) -> Self {
+        let member = json!({
+            "nick": null, "roles": [], "joined_at": "2026-01-01T00:00:00Z",
+            "flags": 0, "pending": false, "permissions": "0"
+        });
+        self.user_option(name, user)
+            .resolved("members", user, member)
+    }
+
+    /// Adds a ROLE option naming `role`, with the role (named
+    /// `role-<role>`, no permissions) in the resolved data.
+    pub fn role_option(self, name: &str, role: u64) -> Self {
+        let object = json!({
+            "id": role.to_string(), "name": format!("role-{role}"), "color": 0,
+            "colors": {"primary_color": 0, "secondary_color": null, "tertiary_color": null},
+            "hoist": false, "icon": null, "unicode_emoji": null, "position": 1,
+            "permissions": "0", "managed": false, "mentionable": true, "flags": 0
+        });
+        self.typed_option(name, 8, role.to_string())
+            .resolved("roles", role, object)
+    }
+
+    /// Adds a CHANNEL option naming `channel` of type `kind`, with the
+    /// partial channel (named `channel-<channel>`, in guild 1) Discord
+    /// sends in the resolved data. Threads get thread metadata.
+    pub fn channel_option(
+        self,
+        name: &str,
+        channel: u64,
+        kind: rda_model::channel::ChannelType,
+    ) -> Self {
+        use rda_model::channel::ChannelType;
+        let mut object = json!({
+            "id": channel.to_string(), "name": format!("channel-{channel}"),
+            "type": kind.value(), "guild_id": "1", "parent_id": null, "permissions": "0",
+            "nsfw": false, "flags": 0, "rate_limit_per_user": 0, "topic": null,
+            "position": 0, "last_message_id": null
+        });
+        if matches!(
+            kind,
+            ChannelType::PublicThread
+                | ChannelType::PrivateThread
+                | ChannelType::AnnouncementThread
+        ) {
+            object["thread_metadata"] = json!({
+                "archived": false, "auto_archive_duration": 1440,
+                "archive_timestamp": "2026-01-01T00:00:00Z", "locked": false
+            });
+        }
+        self.typed_option(name, 7, channel.to_string())
+            .resolved("channels", channel, object)
+    }
+
+    /// Adds an ATTACHMENT option naming the upload `attachment`, with the
+    /// file `filename` of media type `content_type` (such as `image/png`)
+    /// and 1024 bytes in the resolved data.
+    pub fn attachment_option(
+        self,
+        name: &str,
+        attachment: u64,
+        filename: &str,
+        content_type: &str,
+    ) -> Self {
+        let object = json!({
+            "id": attachment.to_string(), "filename": filename, "size": 1024,
+            "url": format!("https://cdn.discordapp.com/attachments/1/{attachment}/{filename}"),
+            "proxy_url": format!("https://media.discordapp.net/attachments/1/{attachment}/{filename}"),
+            "content_type": content_type
+        });
+        self.typed_option(name, 11, attachment.to_string())
+            .resolved("attachments", attachment, object)
     }
 
     /// Marks option `name` as the one being typed, with `typed` so far (an
