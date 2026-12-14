@@ -14,6 +14,9 @@
 //!   [`dev`]).
 //! - `rda commands diff|sync`: compares the bot's commands with the
 //!   registered ones and syncs them (see [`commands`]).
+//! - `rda commands check` (or `rda lock check`): fails while the bot's
+//!   commands differ from `commands.lock`, for CI (see
+//!   [`commands::check`]).
 //! - `rda perms calc|explain`: converts between permission names and
 //!   values (see [`perms`]).
 //! - `rda invite`: prints the bot's invite link, optionally with the
@@ -56,6 +59,8 @@ Commands:
   dev                Run the bot, rebuilding and restarting it on changes
   commands diff      Compare the bot's commands with the registered ones
   commands sync      Sync them (a dry run unless --apply)
+  commands check     Compare them with commands.lock, for CI
+  lock check         The same as commands check
   perms calc <NAME>  Add up permissions by name
   perms explain <N>  List the permissions in a value
   invite             Print the bot's invite link
@@ -98,6 +103,7 @@ fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         Some("new") => new::run(&args[1..], streams),
         Some("dev") => dev::run(&args[1..], streams),
         Some("commands") => commands::run(&args[1..], streams),
+        Some("lock") => lock(&args[1..], streams),
         Some("perms") => perms::run(&args[1..], streams),
         Some("invite") => invite::run(&args[1..], streams),
         Some("i18n") => i18n::run(&args[1..], streams),
@@ -117,6 +123,28 @@ fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
             let _ = writeln!(streams.err, "error: missing command\n\n{USAGE}");
             EXIT_USAGE
         }
+    }
+}
+
+/// Runs `rda lock <args>`: only `check`, the same as
+/// `rda commands check`.
+fn lock(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
+    match args.first().map(|arg| arg.to_string_lossy()).as_deref() {
+        Some("check") => commands::check::run(&args[1..], streams),
+        Some("-h" | "--help") => {
+            let _ = writeln!(streams.out, "{}", commands::check::USAGE);
+            EXIT_OK
+        }
+        Some(other) => usage_error(
+            streams,
+            commands::check::USAGE,
+            &format!("unknown lock command `{other}`"),
+        ),
+        None => usage_error(
+            streams,
+            commands::check::USAGE,
+            "missing the lock command: check",
+        ),
     }
 }
 
@@ -176,6 +204,9 @@ mod tests {
             &["i18n", "check", "--format", "yaml"],
             &["i18n", "check", "--default"],
             &["i18n", "check", "one", "two"],
+            &["lock"],
+            &["lock", "fix"],
+            &["commands", "check", "--apply"],
         ] {
             let (code, out, err) = run_with(args);
             assert_eq!(code, EXIT_USAGE, "{args:?}");

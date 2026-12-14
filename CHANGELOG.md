@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda commands check` (also `rda lock check`): fails with exit code 1
+  while the bot's commands differ from the committed `commands.lock`,
+  listing the changes as breaking for users, additions, settings and
+  cosmetic; `--update` rewrites the lock. It needs no token. The commands
+  come from the bot's export or `--from`, the lock from `--lock`
+  (default `commands.lock`).
+- `rda_model::command_lock::{render_normalized, compare_normalized}` for
+  commands that are already normalized, such as an exported manifest.
 - `ClientBuilder::shard_multiple(n)` for bots on large bot sharding:
   `build()` refuses a shard range whose total is not a multiple of the
   shard number Discord assigned, and the client refuses to start when

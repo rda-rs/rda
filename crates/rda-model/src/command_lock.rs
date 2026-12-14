@@ -38,7 +38,7 @@ use std::fmt;
 
 use serde_json::Value;
 
-use crate::command::CommandSpec;
+use crate::command::{CommandSpec, NormalizedCommand};
 
 /// The keys that only carry text shown to users.
 const COSMETIC_KEYS: [&str; 3] = [
@@ -52,9 +52,16 @@ const COSMETIC_KEYS: [&str; 3] = [
 /// one value per line, ending in a newline. The output depends only on
 /// the definitions, not on registration order.
 pub fn render(specs: &[CommandSpec]) -> String {
-    let mut commands: Vec<Value> = specs
+    let commands: Vec<NormalizedCommand> = specs.iter().map(CommandSpec::normalized).collect();
+    render_normalized(&commands)
+}
+
+/// [`render`] for commands that are already normalized, such as the
+/// commands of a bot's exported manifest.
+pub fn render_normalized(commands: &[NormalizedCommand]) -> String {
+    let mut commands: Vec<Value> = commands
         .iter()
-        .map(|spec| spec.normalized().as_value().clone())
+        .map(|command| command.as_value().clone())
         .collect();
     commands.sort_by_key(key);
     let mut text = serde_json::to_string_pretty(&Value::Array(commands))
@@ -131,6 +138,20 @@ impl std::error::Error for LockError {}
 ///
 /// [`LockError`] when `lock` is not a JSON array of command objects.
 pub fn compare(lock: &str, specs: &[CommandSpec]) -> Result<LockDiff, LockError> {
+    let commands: Vec<NormalizedCommand> = specs.iter().map(CommandSpec::normalized).collect();
+    compare_normalized(lock, &commands)
+}
+
+/// [`compare`] for commands that are already normalized, such as the
+/// commands of a bot's exported manifest.
+///
+/// # Errors
+///
+/// [`LockError`] when `lock` is not a JSON array of command objects.
+pub fn compare_normalized(
+    lock: &str,
+    commands: &[NormalizedCommand],
+) -> Result<LockDiff, LockError> {
     let Ok(Value::Array(saved)) = serde_json::from_str::<Value>(lock) else {
         return Err(LockError);
     };
@@ -139,10 +160,10 @@ pub fn compare(lock: &str, specs: &[CommandSpec]) -> Result<LockDiff, LockError>
         .filter(Value::is_object)
         .map(|value| (key(&value), value))
         .collect();
-    let new: BTreeMap<(u64, String), Value> = specs
+    let new: BTreeMap<(u64, String), Value> = commands
         .iter()
-        .map(|spec| {
-            let value = spec.normalized().as_value().clone();
+        .map(|command| {
+            let value = command.as_value().clone();
             (key(&value), value)
         })
         .collect();
@@ -322,6 +343,21 @@ mod tests {
                     .choice("Spam", ChoiceValue::String("spam".into()))
                     .choice("Abuse", ChoiceValue::String("abuse".into())),
             )
+    }
+
+    #[test]
+    fn normalized_commands_render_and_compare_the_same() {
+        let specs = [ban(), CommandSpec::user("Report user")];
+        let normalized: Vec<NormalizedCommand> =
+            specs.iter().map(CommandSpec::normalized).collect();
+        let lock = render(&specs);
+        assert_eq!(render_normalized(&normalized), lock);
+        assert!(compare_normalized(&lock, &normalized).unwrap().is_empty());
+        let fewer = &normalized[..1];
+        assert_eq!(
+            compare_normalized(&lock, fewer).unwrap(),
+            compare(&lock, &specs[..1]).unwrap()
+        );
     }
 
     #[test]

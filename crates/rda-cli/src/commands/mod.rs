@@ -1,5 +1,6 @@
 //! `rda commands diff|sync`: compares the bot's commands with the ones
-//! registered on Discord, and syncs them.
+//! registered on Discord, and syncs them. `rda commands check` compares
+//! them with the committed `commands.lock` instead ([`check`]).
 //!
 //! The commands come from the bot itself ([`manifest`]). The target is
 //! the development guild (`RDA_DEV_GUILD`) unless `--guild` or `--global`
@@ -8,6 +9,7 @@
 //! tree with uncommitted changes is refused (`--allow-dirty` overrides),
 //! so the commands users see always match a commit.
 
+pub(crate) mod check;
 mod diff;
 pub(crate) mod manifest;
 
@@ -33,9 +35,11 @@ use self::manifest::Manifest;
 /// The help text of `rda commands`.
 pub(crate) const USAGE: &str = "\
 Usage: rda commands <diff|sync> [OPTIONS]
+       rda commands check [OPTIONS]
 
   diff   Show how the bot's commands differ from the registered ones
   sync   The same, then apply the changes with --apply (a dry run without)
+  check  Compare them with commands.lock, for CI (see `check --help`)
 
 The commands are read from the bot: it is built and run with
 RDA_EXPORT_COMMANDS set, which makes it write its commands and exit
@@ -80,6 +84,9 @@ struct Options {
 
 /// Runs `rda commands <args>` and returns the exit code.
 pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
+    if args.first().is_some_and(|arg| arg == "check") {
+        return check::run(&args[1..], streams);
+    }
     let options = match parse(args) {
         Ok(Some(options)) => options,
         Ok(None) => {
