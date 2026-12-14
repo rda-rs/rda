@@ -24,6 +24,8 @@ can run.
 6. [OAuth2 and linked roles](oauth2.md): act on a user's behalf with the
    authorization code grant and PKCE, keep tokens fresh, and set up
    linked roles.
+7. [Prefix commands](prefix-commands.md): hybrid commands that also run
+   from messages like `!roll 20`, and why new bots should not need them.
 
 Reference:
 

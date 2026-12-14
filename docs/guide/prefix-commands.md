@@ -1,0 +1,161 @@
+# Prefix commands
+
+Before slash commands, bots read commands from ordinary messages:
+`!roll 20`. RDA supports this for bots that need it, as **hybrid
+commands**: one `#[command]` that runs both as a slash command and from
+messages, with the same handler and the same `Ctx`.
+
+> **Not recommended for new bots.** Reading commands from messages needs
+> the privileged **Message Content** intent. Once your bot can reach
+> 10,000 users you must apply for it, and reapply every year to keep it.
+> Without it, Discord hides the
+> text of almost every message from your bot. Slash commands need no
+> intent, show users what options exist, validate input before your code
+> runs and work in DMs and servers alike. Use prefix commands to keep an
+> existing bot's commands working, not as the default.
+
+## A hybrid command
+
+Add `prefix` (and optionally `aliases`) to a slash command:
+
+```rust
+use rda::prelude::*;
+
+/// Rolls a die
+#[command(prefix, aliases = ["r"])]
+async fn roll(ctx: Ctx, #[option(min = 2, max = 100)] sides: Option<i64>) -> Result {
+    let sides = sides.unwrap_or(6);
+    ctx.reply(format!("You rolled a {}.", sides / 2)).await?;
+    Ok(())
+}
+```
+
+Then tell the client which prefixes to accept:
+
+```rust
+use rda::prelude::*;
+
+Client::builder(token)
+    .commands(roll)
+    .prefix(PrefixConfig::new().prefix("!"))
+    .intents(Intents::GUILDS | Intents::MESSAGE_CONTENT)
+    .run()
+    .await?;
+```
+
+Now `/roll 20`, `!roll 20`, `!r 20` and `@YourBot roll 20` all run the
+same handler. Command names and aliases match regardless of case
+(`!Roll`); prefixes are matched exactly.
+
+## Triggers
+
+`PrefixConfig` decides what starts a command:
+
+| Method | Meaning |
+|---|---|
+| `.prefix("!")`, `.prefixes(["!", "?"])` | Static prefixes. The longest match wins, so `!` and `!!` can coexist |
+| `.dynamic(\|message\| ..)` | A function returning more `Prefixes` per message, for example a prefix per server from your settings. It runs for every message, so read from memory only |
+| `.mention(true)` | Mentioning the bot first (`@YourBot roll`). On by default |
+| `.case_insensitive(true)` | Whether command names ignore case. On by default |
+
+Without `.prefix(..)` on the builder, prefix commands still answer a
+mention of the bot. Discord sends the text of messages that mention the
+bot, and of DMs, **even without the Message Content intent**, so the
+mention trigger is the one that always works. When you set prefixes but
+not the intent, the client logs a warning at start-up.
+
+Messages from bots (your own bot included), webhooks and system messages
+never invoke a command.
+
+## Options from text
+
+The options of a hybrid command are read from the message text, in order,
+with RDA's argument reader (`rda_model::utils::args`):
+
+- Words are separated by spaces; quotes group them: `!tag "release notes"`.
+- `Option<T>` options may be left out; when the next word does not parse
+  as `T`, it is left for the next option.
+- `#[option(rest)]` on the last option takes the rest of the text as typed:
+
+  ```rust
+  /// Repeats a text
+  #[command(prefix)]
+  async fn echo(ctx: Ctx, times: u8, #[option(rest)] text: String) -> Result {
+      ctx.reply(text.repeat(usize::from(times))).await?;
+      Ok(())
+  }
+  ```
+
+- `min`, `max`, `min_length` and `max_length` are checked by the framework
+  for messages, as Discord checks them for slash commands.
+- Text that does not fit gets a reply explaining what is wrong, such as
+  "Argument 1: expected an integer, got `abc`."
+
+Option types must work both ways: strings, integers, `f64`, `bool`,
+`UserId`, `ChannelId` and `RoleId` (a mention or an ID). Types that need
+the objects Discord resolves for interactions (`User`, `Member`,
+`Attachment`, ...) and `#[derive(Args)]` groups don't compile in a
+`prefix` command. Extractors must implement `HybridExtract` (`State<T>`,
+`Http` and the cache do); an interaction-only extractor such as
+`Target<User>` is a compile error, and the first parameter must be `Ctx`.
+
+## Answering
+
+Check where a use came from with `ctx.origin()`:
+
+```rust
+match ctx.origin() {
+    Origin::Interaction(_) => { /* a slash command */ }
+    Origin::Message(message) => { /* message.content, message.author, .. */ }
+    _ => {}
+}
+```
+
+For a message, the answers become channel messages:
+
+| Call | From a message |
+|---|---|
+| `ctx.reply(..)` | A reply to the invoking message (without pinging its author) |
+| `ctx.followup(..)` | A plain message in the channel |
+| `ctx.defer()` | The typing indicator (up to 10 seconds, or until the bot sends a message) |
+| `.ephemeral()` / `#[command(ephemeral)]` | Follows `PrefixConfig::ephemeral`: `EphemeralFallback::Error` (the default) refuses with "This only works with the slash command.", `Dm` sends it as a DM, `Public` posts it normally |
+| `ctx.show_modal(..)`, Views, `wait_for_component`, Activities | Fail with `ErrorKind::NeedsInteraction` |
+
+Errors are answered as a reply to the invoking message: `❌` and the
+message for user errors, the generic text with a reference for internal
+ones.
+
+A prefix command runs like an event handler: in its channel's turn and
+with the event handler time limit (60 seconds by default). Spawn work that
+takes longer.
+
+## Permissions and checks
+
+Discord enforces a slash command's settings itself; for messages RDA
+enforces them:
+
+- `guild_only` (or `contexts` without a DM context) refuses DMs.
+- `default_permissions` is required like `user_permissions`
+  (`admins_only` means Administrator).
+- `user_permissions` are computed from the roles in the message and the
+  roles and channel overwrites in the **cache**. When the cache cannot
+  tell (the server is still loading, or the cache is off), the use is
+  refused with "This is temporarily unavailable." Authority is never
+  assumed.
+- `bot_permissions` are checked against the cache when it knows them;
+  otherwise the request goes to Discord, which refuses what the bot may
+  not do.
+- `owners_only`, `check`, `cooldown` and `concurrency` work as for slash
+  commands.
+- `nsfw` and `requires_sku` commands are refused from messages: only an
+  interaction tells reliably whether a channel is age-restricted for the
+  user and what they are entitled to.
+
+The global command middleware run for prefix uses too. Error handlers
+(`on_error`) and command-scoped middleware do not run for prefix uses yet.
+
+## Limits
+
+- Only top-level commands can be hybrid; groups and subcommands are
+  slash-only.
+- Edited messages do not re-run commands.
