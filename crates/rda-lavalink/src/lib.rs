@@ -3,10 +3,58 @@
 //!
 //! [Lavalink](https://lavalink.dev) is a standalone audio server: it loads
 //! tracks from sources such as HTTP streams, decodes and encodes them and
-//! sends the audio to Discord. The bot only tells it what to play and hands
+//! sends the audio to Discord. The bot only tells it what to play, and hands
 //! it the voice connection details Discord gives the bot.
 //!
-//! This crate is in development; see the modules for what exists.
+//! # Parts
+//!
+//! - [`Lavalink`]: the client. It keeps a pool of [nodes](node), one
+//!   [`Player`] per guild, and implements
+//!   [`VoiceConnector`](rda_model::gateway::voice::VoiceConnector), through
+//!   which it receives the bot's voice events.
+//! - [`Player`]: play, pause, seek, volume, [filters](model::filters), stop.
+//! - [`queue::Queue`]: what plays next, with repeat modes.
+//! - [`model`]: the protocol types; [`rest::Rest`]: one node's REST API.
+//!
+//! # With the `rda` client
+//!
+//! Enable the `lavalink` feature of `rda` and add the client with
+//! `ClientBuilder::lavalink`: the bot's voice events reach it before any
+//! handler queue, it sends voice states on the right shard, and handlers
+//! take it as `State<Lavalink>`. Nodes connect once the first shard is
+//! ready (Lavalink needs the bot's user ID).
+//!
+//! ```no_run
+//! # async fn example(
+//! #     guild: rda_model::id::GuildId,
+//! #     channel: rda_model::id::ChannelId,
+//! # ) -> Result<(), rda_lavalink::Error> {
+//! use rda_lavalink::Lavalink;
+//! use rda_lavalink::node::NodeConfig;
+//!
+//! let lavalink = Lavalink::builder()
+//!     .node(NodeConfig::new("main", "localhost:2333", "youshallnotpass"))
+//!     .build()?;
+//! // `Client::builder(token).lavalink(lavalink.clone())...run()`, then in a
+//! // command:
+//! let player = lavalink.join(guild, channel).await?;
+//! if let Some(track) = lavalink.load("https://example.com/song.mp3").await?.first() {
+//!     player.play(track).await?;
+//! }
+//! # Ok(()) }
+//! ```
+//!
+//! # Reliability
+//!
+//! - Each node session is made resumable: after a short disconnect the
+//!   node keeps playing and the client resumes the session.
+//! - When a node goes down, its players move to the least loaded other
+//!   node and continue at the estimated position; a node that restarted
+//!   without its session gets its players back.
+//! - New players go to the node with the lowest load
+//!   ([`node::penalty`]).
+//! - Parsing tolerates newer servers and plugins: unknown fields, load
+//!   types, messages and events never cause errors.
 
 // Linked for their features only: the TLS crypto provider of the websocket.
 use rustls as _;
@@ -16,6 +64,7 @@ pub mod error;
 pub mod model;
 pub mod node;
 pub mod player;
+pub mod queue;
 pub mod rest;
 
 #[cfg(test)]
