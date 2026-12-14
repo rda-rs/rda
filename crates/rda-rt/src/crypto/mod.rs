@@ -9,6 +9,10 @@
 //!   HTTP interaction and every webhook event, together with a replay window
 //!   on the signed timestamp. An HTTP endpoint calls it before it parses the
 //!   body and answers `401 Unauthorized` when it fails.
+//! - [`CustomIdSigner`] signs component custom IDs with HMAC-SHA256 and an
+//!   optional expiry, so a click can prove the ID came from the bot and is
+//!   still valid. It supports key rotation and fits Discord's 100-character
+//!   limit.
 //! - [`hmac_sha256`] and [`constant_time_eq`] are the building blocks for
 //!   message authentication codes (MACs) elsewhere in RDA.
 //!
@@ -17,10 +21,17 @@
 
 mod ed25519;
 mod hex;
+mod signed_id;
 
 pub use ed25519::{
     DEFAULT_TIMESTAMP_WINDOW, PublicKey, PublicKeyError, RequestVerifier, SIGNATURE_HEADER,
     TIMESTAMP_HEADER, VerifyError,
+};
+
+pub use signed_id::{
+    CustomIdSigner, EXPIRY_LEN, MAX_BODY_LEN, MAX_BODY_LEN_WITH_EXPIRY, MAX_CUSTOM_ID_LEN,
+    MIN_SECRET_LEN, SIGNATURE_LEN, SignError, SignedIdError, SigningKey, SigningKeyError,
+    VerifiedId,
 };
 
 use aws_lc_rs::{constant_time, hmac};
