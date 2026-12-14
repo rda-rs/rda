@@ -2,8 +2,10 @@
 //! gateway, webhook events and reconciliation, each change delivered once.
 
 use std::fmt;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+#[cfg(feature = "cache")]
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
@@ -21,6 +23,10 @@ use crate::store::Store;
 /// change from other sources. A claim older than this is taken to be left
 /// by a stopped process, and the change is delivered again.
 pub const DELIVERY_CLAIM: Duration = Duration::from_secs(10 * 60);
+
+/// How long [`EntitlementEvents::deliver`] waits for a REST client: a
+/// webhook event can arrive while the client is still starting.
+pub const REST_CLIENT_WAIT: Duration = Duration::from_secs(2 * 60);
 
 /// How many states of one entitlement are remembered.
 const STATES_KEPT: usize = 8;
@@ -174,14 +180,26 @@ pub struct EntitlementEvents {
 }
 
 /// What every clone shares.
-#[derive(Default)]
 pub(super) struct Shared {
-    http: Mutex<Option<Http>>,
+    /// The REST client; a channel, so deliveries can wait for it.
+    http: tokio::sync::watch::Sender<Option<Http>>,
     duplicates: AtomicU64,
     pub(super) reconciled: AtomicU64,
     /// The client's cache, repaired with the changes the gateway missed.
     #[cfg(feature = "cache")]
     cache: Mutex<Option<Arc<rda_cache::Cache>>>,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        Self {
+            http: tokio::sync::watch::Sender::new(None),
+            duplicates: AtomicU64::default(),
+            reconciled: AtomicU64::default(),
+            #[cfg(feature = "cache")]
+            cache: Mutex::default(),
+        }
+    }
 }
 
 impl fmt::Debug for EntitlementEvents {
@@ -201,7 +219,7 @@ impl EntitlementEvents {
             store,
             handlers: Arc::default(),
             shared: Arc::default(),
-            reconcile_every: None,
+            reconcile_every: Some(super::DEFAULT_RECONCILE_INTERVAL),
         }
     }
 
@@ -228,11 +246,7 @@ impl EntitlementEvents {
 
     /// Sets the REST client for every clone.
     pub(crate) fn attach(&self, http: Http) {
-        *self
-            .shared
-            .http
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(http);
+        self.shared.http.send_replace(Some(http));
     }
 
     /// The store the stream keeps its state in.
@@ -253,33 +267,39 @@ impl EntitlementEvents {
     ///
     /// # Errors
     ///
-    /// The store's error, an error when the stream has no REST client
-    /// yet ([`http`](Self::http)), or the first error a handler returned
-    /// (the change then stays undelivered).
+    /// The store's error, an error when the stream got no REST client
+    /// within [`REST_CLIENT_WAIT`] ([`http`](Self::http)), or the first
+    /// error a handler returned (the change then stays undelivered).
+    ///
+    /// Without a REST client yet (a webhook event that arrived while the
+    /// client is starting), it waits up to [`REST_CLIENT_WAIT`] for one.
     pub async fn deliver(
         &self,
         change: EntitlementChange,
         entitlement: Entitlement,
         source: EntitlementSource,
     ) -> Result<bool> {
-        let http = self.attached_http()?;
+        let http = self.wait_for_http().await?;
         self.deliver_via(http, change, entitlement, source).await
     }
 
     /// The REST client given with [`http`](Self::http) or by the client.
     pub(super) fn attached_http(&self) -> Result<Http> {
-        let http = self
-            .shared
-            .http
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        http.ok_or_else(|| {
-            Error::internal(
-                "the entitlement stream has no REST client; run it with a client or give it one \
-                 with `EntitlementEvents::http`",
-            )
-        })
+        self.shared.http.borrow().clone().ok_or_else(no_rest_client)
+    }
+
+    /// [`attached_http`](Self::attached_http), waiting up to
+    /// [`REST_CLIENT_WAIT`] for it.
+    async fn wait_for_http(&self) -> Result<Http> {
+        let mut attached = self.shared.http.subscribe();
+        let timeout = self.store.clock().sleep(REST_CLIENT_WAIT);
+        tokio::select! {
+            http = attached.wait_for(Option::is_some) => {
+                // The sender lives in `self`, so the wait ends with a value.
+                http.ok().and_then(|http| http.clone()).ok_or_else(no_rest_client)
+            }
+            () = timeout => Err(no_rest_client()),
+        }
     }
 
     /// Gives the stream the client's cache, which it then repairs with
@@ -547,6 +567,14 @@ impl EntitlementEvents {
             .await
             .map(drop)
     }
+}
+
+/// The error of a stream that has no REST client.
+fn no_rest_client() -> Error {
+    Error::internal(
+        "the entitlement stream has no REST client; run it with a client or give it one with \
+         `EntitlementEvents::http`",
+    )
 }
 
 /// One state of an entitlement that was delivered (`claimed_at` unset) or

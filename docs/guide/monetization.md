@@ -290,10 +290,17 @@ a subscription reported only by a webhook event therefore looks like
 its creation; it reaches the handlers through reconciliation.
 
 A change counts as delivered once every handler returned `Ok`. While
-its handlers run, other sources' copies wait for up to 10 minutes; after
-a failure, or if the process stopped, the next copy is delivered again.
-Handlers therefore run at least once per change and, barring failures,
-exactly once. An event passes as `via` to REST helpers, so a consumable
+its handlers run, copies from other sources are dropped (a claim older
+than 10 minutes counts as left by a stopped process). After a failure,
+or if the process stopped, the change stays undelivered, and only a
+later copy delivers it. The gateway never sends an event twice, and the
+webhook receiver answers Discord before the handlers run, so Discord
+does not retry it either: the copy that comes for sure is the next
+reconciliation pass, which runs hourly by default (see below). With it,
+handlers run at least once per change still visible in Discord's
+listing and, barring failures, exactly once. A webhook event that
+arrives while the client is still starting waits up to two minutes for
+its REST client. An event passes as `via` to REST helpers, so a consumable
 can be redeemed right in the handler with
 `ledger.redeem_event(&event, ..)`.
 
@@ -306,13 +313,14 @@ Events can be missed: the bot was offline, the gateway connection
 dropped, Discord disabled the webhook endpoint, or a handler failed.
 Reconciliation lists the app's entitlements from Discord and delivers
 every change the stream has not seen, with
-`EntitlementSource::Reconciliation`:
+`EntitlementSource::Reconciliation`. A stream attached to a client runs
+it hourly by default; change the interval or turn it off:
 
 ```rust
-use rda::monetization::DEFAULT_RECONCILE_INTERVAL;
+use std::time::Duration;
 
 let entitlements = EntitlementEvents::new(store.clone())
-    .reconcile_every(DEFAULT_RECONCILE_INTERVAL) // hourly, while the client runs
+    .reconcile_every(Duration::from_secs(15 * 60)) // or .no_reconciliation()
     .on(handler);
 ```
 
@@ -322,7 +330,13 @@ seen already consumed or deleted are recorded without running the
 handlers. Unconsumed purchases whose credit failed are delivered again,
 so a handler that redeems them with a `ConsumableLedger` finishes the
 job. Several processes sharing a store take turns: only one runs each
-pass. The listed entitlements also go into the client's cache, which
+pass.
+
+Ended entitlements are not listed, so the end of a subscription is
+noticed by its absence: an entitlement the previous pass listed and
+this one does not is fetched and delivered as `Updated` with its end
+date. A subscription that started and ended between two passes, with
+all its events missed, is not recovered. The listed entitlements also go into the client's cache, which
 then knows purchases made before the bot connected.
 
 On a store that knows nothing yet (the first deployment, or

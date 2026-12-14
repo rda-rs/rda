@@ -490,3 +490,82 @@ async fn a_delivery_that_outlived_its_claim_leaves_the_new_claim_alone() {
         "the other delivery's claim stays: {text}"
     );
 }
+
+const GET: &str = "/applications/{application_id}/entitlements/{entitlement_id}";
+
+#[tokio::test(start_paused = true)]
+async fn a_subscription_end_no_event_reported_is_found_by_its_absence() {
+    let setup = setup();
+    let events = setup.stream();
+    let listed = |fields: &str| {
+        format!(
+            r#"[{{"id": "1019653849998299136", "sku_id": "9", "application_id": "7",
+            "user_id": "2", "type": 8, "deleted": false,
+            "starts_at": "2026-12-01T00:00:00+00:00"{fields}}}]"#
+        )
+    };
+    use rda_http::route::Method::Get;
+    // The pager reads until an empty page.
+    setup
+        .discord
+        .respond_always(Get, LIST, MockResponse::json(200, "[]"));
+    setup
+        .discord
+        .respond(Get, LIST, MockResponse::json(200, listed("")));
+    let first = events.reconcile(application()).await.unwrap();
+    assert_eq!((first.delivered, first.vanished), (1, 0));
+    // The subscription ended; its ENTITLEMENT_UPDATE was missed, and the
+    // listing (without ended entitlements) no longer has it.
+    let ended = listed(CANCELLED);
+    setup.discord.respond(
+        Get,
+        GET,
+        MockResponse::json(200, ended[1..ended.len() - 1].to_owned()),
+    );
+    let second = events.reconcile(application()).await.unwrap();
+    assert_eq!((second.delivered, second.vanished), (1, 1));
+    use EntitlementSource::Reconciliation;
+    assert_eq!(
+        setup.log(),
+        [(Created, Reconciliation), (Updated, Reconciliation)]
+    );
+    // Reported once: the next pass no longer looks for it.
+    let third = events.reconcile(application()).await.unwrap();
+    assert_eq!((third.delivered, third.vanished), (0, 0));
+    assert_eq!(setup.discord.calls_to(Get, GET).len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn reconciliation_is_on_by_default() {
+    let setup = setup();
+    let events = EntitlementEvents::new(setup.store.clone());
+    assert_eq!(
+        events.reconcile_interval(),
+        Some(rda::monetization::DEFAULT_RECONCILE_INTERVAL)
+    );
+    assert_eq!(events.no_reconciliation().reconcile_interval(), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_delivery_before_the_rest_client_waits_for_it() {
+    let setup = setup();
+    let log = Arc::clone(&setup.log);
+    let events = EntitlementEvents::new(setup.store.clone()).on(move |event| {
+        let log = Arc::clone(&log);
+        async move {
+            log.lock().unwrap().push((event.change, event.source));
+            Ok(())
+        }
+    });
+    let early = events.clone();
+    let delivery =
+        tokio::spawn(async move { early.deliver(Created, subscription(""), Webhook).await });
+    setup
+        .clock
+        .advance(std::time::Duration::from_secs(30))
+        .await;
+    assert!(!delivery.is_finished());
+    let _attached = events.http(setup.http.clone());
+    assert!(delivery.await.unwrap().unwrap());
+    assert_eq!(setup.log(), [(Created, Webhook)]);
+}
