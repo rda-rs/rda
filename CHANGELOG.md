@@ -30,6 +30,10 @@ All crates in the workspace share one version and one changelog.
   lists of idle channels; `Cache::sweepers` includes it when messages are
   cached. `CacheStats` counts `messages`, their estimated
   `message_bytes` and `message_channels`.
+- `JobCtx::interrupted`: the error a long job returns after saving a
+  checkpoint when it is asked to stop. The job is put back without
+  using up an attempt; `Ok(())` always completes it, also during a
+  shutdown.
 
 - `rda_test::sim`: a deterministic simulation harness. `Sim::new(seed)`
   bundles a `TestClock`, a seeded `SimRng`, a `MockDiscord` behind a
@@ -1795,6 +1799,42 @@ All crates in the workspace share one version and one changelog.
   thread member lists until the next `GUILD_CREATE`. A ban also removes
   the cached member, since without the `GUILD_MEMBERS` intent no member
   remove event follows it.
+- Expired key-value entries (such as the state of persistent views
+  that are never used again) are now purged: the jobs worker calls the
+  new `Store::purge_expired` every hour, and bots without a worker can
+  call it themselves. `Kv::purge_expired` is a new provided trait
+  method, implemented by `Memory` and `LocalStore`.
+
+- The jobs worker no longer runs a job twice at the same time when it
+  claims a job it is still running (its claim lapsed after a wall clock
+  jump or failed heartbeats). It keeps the running attempt under the
+  new claim, renews claims before claiming new jobs, and records the
+  run's result under the claim it holds.
+- A job whose runs keep taking the process down (abort, stack overflow,
+  kill) now stops after `max_attempts`, as documented: once it is
+  claimed with more attempts counted than it has, it is dropped without
+  running.
+- `JobCtx::checkpoint` refuses progress larger than `MAX_PAYLOAD`.
+
+- A slow read of a guild setting (`GuildConfig::load`) or a plugin
+  toggle (`PluginToggles::is_enabled`) no longer overwrites a newer
+  value in the store's cache: a value is only cached when no newer one
+  was cached meanwhile, and a read that started before a delete or a
+  reset no longer puts the deleted value back.
+- `Store::cache_for` now works on a store that was already cloned and
+  applies to every clone; it silently did nothing before.
+
+- A job record that cannot be decoded no longer makes every
+  `QueueStore::claim` and `list` of its queue fail. Both backends skip
+  it: `claim` quarantines it (it stays stored but is never due again,
+  and its unique key can be reused), `list` leaves it out, and `remove`
+  deletes it.
+
+- `LocalStore` reads the store time once an operation holds the write
+  lock, not when it is queued. An operation that waited behind others
+  no longer acts at an earlier time than one applied before it (a claim
+  could see a just-renewed job as lapsed, and a TTL could start before
+  its write). `Memory` reads the time under its lock as well.
 
 - A failed attempt to fill a deferred "thinking..." placeholder no
   longer marks it filled: a retry fills it, instead of sending a

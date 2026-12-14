@@ -154,7 +154,6 @@ impl LocalStore {
         F: FnOnce(&mut dyn Txn, Wall) -> Result<T, StoreError> + Send + 'static,
     {
         let inner = Arc::clone(&self.0);
-        let now = inner.clock.wall();
         let (sender, receiver) = oneshot();
         let work = move || {
             let result = (|| {
@@ -162,6 +161,13 @@ impl LocalStore {
                     .db
                     .begin_write()
                     .map_err(|error| backend(error, &inner.path))?;
+                // Read the time only once this transaction holds the write
+                // lock: an operation queued behind others (or behind a slow
+                // fsync) then acts at the time it applies, never at a time
+                // earlier than an operation applied before it. Otherwise a
+                // claim could see a heartbeat's renewal as already lapsed,
+                // or a TTL would start before the write happened.
+                let now = inner.clock.wall();
                 let mut tables = RedbTxn::new(&txn);
                 let result = op(&mut tables, now);
                 let dirty = tables.dirty;
@@ -422,6 +428,10 @@ impl Kv for LocalStore {
         let key = key.to_owned();
         self.run(move |txn, now| engine::kv_delete(txn, &key, expect, now))
     }
+
+    fn purge_expired(&self) -> BoxFuture<'_, Result<u64, StoreError>> {
+        self.run(engine::kv_purge_expired)
+    }
 }
 
 impl LeaseStore for LocalStore {
@@ -525,5 +535,44 @@ impl QueueStore for LocalStore {
     fn next_due<'a>(&'a self, queue: &'a str) -> BoxFuture<'a, Result<Option<Wall>, StoreError>> {
         let queue = queue.to_owned();
         self.run(move |txn, _| engine::queue::next_due(txn, &queue))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use rda_base::time::Wall;
+    use rda_rt::test::TestClock;
+    use rda_rt::tokio::{TaskTracker, TokioRuntime};
+
+    use super::LocalStore;
+    use crate::engine::queue;
+
+    #[tokio::test(start_paused = true)]
+    async fn corrupt_job_records_are_quarantined() {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "rda-store-local-unit-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
+        let runtime = Arc::new(TokioRuntime::new(TaskTracker::new()));
+        let store = LocalStore::open(dir.join("store.redb"), Arc::new(clock), runtime).unwrap();
+        queue::check_corrupt_records(&store, |id| {
+            let store = store.clone();
+            async move {
+                store
+                    .run(move |txn, _| queue::corrupt(txn, "corrupt", id))
+                    .await
+                    .unwrap();
+            }
+        })
+        .await;
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

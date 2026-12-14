@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
-use rda_base::time::{Clock, Wall, secs};
+use rda_base::time::{Clock, JumpKind, Wall, secs};
 use rda_rt::test::TestClock;
 use tokio::sync::oneshot;
 
@@ -24,6 +24,12 @@ enum Act {
     GiveUp,
     /// Runs this long (on the clock), stopping early when asked.
     Work(Duration, bool),
+    /// Runs this long; when asked to stop, saves a checkpoint and returns
+    /// `interrupted` (or `Ok` when the flag is false).
+    Interruptible(Duration, bool),
+    /// Tries to save a checkpoint over the size limit, notes the error and
+    /// succeeds.
+    BigCheckpoint,
 }
 
 struct Probe {
@@ -59,6 +65,21 @@ impl JobHandler for Probe {
                         () = clock.sleep(time) => Ok(()),
                         () = ctx.stopping(), if listens => Err(Error::internal("stopped")),
                     }
+                }
+                Act::Interruptible(time, interrupt) => {
+                    tokio::select! {
+                        () = clock.sleep(time) => Ok(()),
+                        () = ctx.stopping() => {
+                            ctx.checkpoint(&"halfway").await?;
+                            if interrupt { Err(ctx.interrupted()) } else { Ok(()) }
+                        }
+                    }
+                }
+                Act::BigCheckpoint => {
+                    let error = ctx.checkpoint(&"x".repeat(MAX_PAYLOAD)).await.unwrap_err();
+                    let mut log = log.lock().unwrap();
+                    log.push((error.to_string(), 0, clock.wall()));
+                    Ok(())
                 }
             }
         })
@@ -280,6 +301,108 @@ async fn shutdown_puts_back_unfinished_jobs_without_using_an_attempt() {
             rda_store::queue::JobState::Waiting { .. }
         ));
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_job_claimed_again_while_it_runs_is_not_started_twice() {
+    let s = setup(Act::Work(secs(30), false), fast());
+    let (_stop, _worker) = spawn(s.jobs.worker().visibility(secs(9)).concurrency(4));
+    s.jobs.enqueue_as::<Probe>("long".into()).await.unwrap();
+    s.clock.sleep(secs(1)).await;
+    // The wall clock jumps past the claim, and a new job wakes the worker
+    // before its next heartbeat: its claim returns the running job too.
+    s.clock.jump_wall(JumpKind::Forward, secs(60));
+    s.jobs.enqueue_as::<Probe>("short".into()).await.unwrap();
+    s.clock.sleep(secs(60)).await;
+    let names: Vec<String> = s.log.lock().unwrap().iter().map(|e| e.0.clone()).collect();
+    assert_eq!(
+        names,
+        ["long", "short"],
+        "the running job was not started again"
+    );
+    // The run finished under the adopted claim, so the job completed.
+    assert!(s.queued().await.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_job_whose_runs_never_finished_uses_up_its_attempts() {
+    let s = setup(Act::Succeed, fast().max_attempts(2));
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    // Two runs that took their process down: claimed, never settled.
+    let queues = s.jobs.store().queues();
+    for _ in 0..2 {
+        assert_eq!(
+            queues
+                .claim(QUEUE, "crashed", 1, secs(10))
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        s.clock.sleep(secs(11)).await;
+    }
+    let (_stop, _worker) = spawn(s.jobs.worker());
+    s.clock.sleep(secs(5)).await;
+    assert!(s.runs().is_empty(), "a third attempt did not run");
+    assert!(s.queued().await.is_empty(), "the job was dropped");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_interrupted_job_is_put_back_with_its_checkpoint() {
+    let s = setup(Act::Interruptible(secs(60), true), fast());
+    let (stop, worker) = spawn(s.jobs.worker());
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(secs(1)).await;
+    stop.send(()).unwrap();
+    worker.await.unwrap();
+    let queued = s.queued().await;
+    assert_eq!(queued.len(), 1);
+    assert_eq!(queued[0].attempt, 0, "the attempt was refunded");
+    let claimed = s
+        .jobs
+        .store()
+        .queues()
+        .claim(QUEUE, "next", 1, secs(10))
+        .await
+        .unwrap();
+    assert_eq!(claimed[0].checkpoint.as_deref(), Some(&br#""halfway""#[..]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_job_that_returns_ok_at_shutdown_is_done() {
+    let s = setup(Act::Interruptible(secs(60), false), fast());
+    let (stop, worker) = spawn(s.jobs.worker());
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(secs(1)).await;
+    stop.send(()).unwrap();
+    worker.await.unwrap();
+    assert!(s.queued().await.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn oversized_checkpoints_are_refused() {
+    let s = setup(Act::BigCheckpoint, fast());
+    let (_stop, _worker) = spawn(s.jobs.worker());
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(secs(1)).await;
+    let log = s.log.lock().unwrap();
+    assert!(log[1].0.contains("allowed"), "{}", log[1].0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_worker_purges_expired_store_entries() {
+    use rda_store::{Expect, Kv, Memory};
+
+    let clock = TestClock::new(Wall::from_unix_millis(START));
+    let memory = Memory::new(Arc::new(clock.clone()));
+    let jobs = Jobs::new(Store::new(memory.clone(), Arc::new(clock.clone())));
+    memory
+        .put("old", b"x".to_vec(), Some(secs(60)), Expect::Any)
+        .await
+        .unwrap();
+    let (_stop, _worker) = spawn(jobs.worker());
+    clock.sleep(secs(3601)).await;
+    assert_eq!(memory.purge_expired(), 0, "the worker purged it already");
 }
 
 #[tokio::test(start_paused = true)]

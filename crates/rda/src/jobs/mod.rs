@@ -53,7 +53,26 @@
 //! backoff ([`Backoff`]) until [`max_attempts`](JobOptions::max_attempts)
 //! runs have failed; then the job is dropped and the error logged. The
 //! attempt is counted when a run starts, so a job that crashes the process
-//! still uses up its attempts. A panic counts as a failed run.
+//! (an abort, a stack overflow, the process being killed) still uses up
+//! its attempts: once a job is claimed with more attempts counted than it
+//! has, it is dropped without running. A panic counts as a failed run.
+//!
+//! A worker runs a job at most once at a time: if it claims a job it is
+//! still running (its claim lapsed while the run went on, for example
+//! after the wall clock jumped forward or the store was unreachable for a
+//! while), it keeps the running attempt under the new claim instead of
+//! starting a second one.
+//!
+//! # Shutdown
+//!
+//! When a worker stops, it signals its running jobs
+//! ([`JobCtx::stopping`]). `Ok(())` always means the job is done and
+//! completes it. A long job that cannot finish in time saves a
+//! [checkpoint](JobCtx::checkpoint) and returns
+//! [`JobCtx::interrupted`]; it is put back without using up an attempt and
+//! continues from the checkpoint. Runs still going after the
+//! [grace period](Worker::shutdown_grace) are dropped and put back the
+//! same way.
 //!
 //! Jobs are kept by the store: with [`Store::memory`] they are lost when
 //! the process ends; a durable backend keeps them across restarts.
@@ -83,7 +102,8 @@ use crate::store::Store;
 /// The store queue that holds every job of a [`Jobs`].
 const QUEUE: &str = "rda:jobs";
 
-/// The largest encoded payload [`Schedule`] accepts.
+/// The largest encoded payload [`Schedule`] accepts, in bytes, and the
+/// largest progress [`JobCtx::checkpoint`] saves.
 pub const MAX_PAYLOAD: usize = 64 * 1024;
 
 /// A typed job: what runs, with which payload, under which name. Usually
@@ -162,6 +182,19 @@ impl fmt::Display for GiveUp {
 }
 
 impl std::error::Error for GiveUp {}
+
+/// The error of [`JobCtx::interrupted`]: the run stopped early and the job
+/// continues later without using up an attempt.
+#[derive(Clone, Copy, Debug)]
+struct Interrupted;
+
+impl fmt::Display for Interrupted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the job was interrupted and continues later")
+    }
+}
+
+impl std::error::Error for Interrupted {}
 
 /// How long to wait before retrying a failed job.
 ///
