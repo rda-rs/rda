@@ -188,6 +188,33 @@ async fn union_bodies_are_sent_as_their_variant() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn list_bodies_are_sent_as_json_arrays() {
+    use rda_http::api::UpdateRolePositionsRequest;
+    use rda_model::id::Id;
+
+    let (http, transport) = client(200, "[]");
+    let positions = vec![
+        UpdateRolePositionsRequest::new()
+            .id(Id::new(5).unwrap())
+            .position(1),
+        UpdateRolePositionsRequest::new()
+            .id(Id::new(6).unwrap())
+            .position(2),
+    ];
+    let roles = http
+        .bulk_update_guild_roles(GuildId::new(1).unwrap(), positions)
+        .await
+        .unwrap();
+    assert!(roles.is_empty());
+    let seen = transport.seen.lock().unwrap();
+    assert_eq!(seen[0].0, "PATCH");
+    assert_eq!(
+        seen[0].2.as_ref(),
+        br#"[{"id":"5","position":1},{"id":"6","position":2}]"#
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn edit_bodies_tell_cleared_fields_from_untouched_ones() {
     let (http, transport) = client(
         200,

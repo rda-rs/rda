@@ -3338,6 +3338,102 @@ impl serde_core::Serialize for BulkRemoveInviteTargetUsersRequest {
         state.end()
     }
 }
+///One entry of the `bulk_update_guild_channels` request body, which is a list.
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub struct BulkUpdateGuildChannelsRequestItem {
+    id: rda_model::patch::Patch<rda_model::id::Id<rda_model::id::marker::GenericMarker>>,
+    lock_permissions: rda_model::patch::Patch<bool>,
+    parent_id: rda_model::patch::Patch<
+        rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+    >,
+    position: rda_model::patch::Patch<i64>,
+}
+impl BulkUpdateGuildChannelsRequestItem {
+    /// An empty body; set fields with the setters.
+    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
+    pub fn new() -> Self {
+        Self {
+            id: rda_model::patch::Patch::Absent,
+            lock_permissions: rda_model::patch::Patch::Absent,
+            parent_id: rda_model::patch::Patch::Absent,
+            position: rda_model::patch::Patch::Absent,
+        }
+    }
+    /// The `id` field.
+    pub fn id(
+        mut self,
+        id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+    ) -> Self {
+        self.id = rda_model::patch::Patch::Set(id);
+        self
+    }
+    /// Sends `id` as `null`, which clears it.
+    pub fn clear_id(mut self) -> Self {
+        self.id = rda_model::patch::Patch::Null;
+        self
+    }
+    /// The `lock_permissions` field.
+    pub fn lock_permissions(mut self, lock_permissions: bool) -> Self {
+        self.lock_permissions = rda_model::patch::Patch::Set(lock_permissions);
+        self
+    }
+    /// Sends `lock_permissions` as `null`, which clears it.
+    pub fn clear_lock_permissions(mut self) -> Self {
+        self.lock_permissions = rda_model::patch::Patch::Null;
+        self
+    }
+    /// The `parent_id` field.
+    pub fn parent_id(
+        mut self,
+        parent_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+    ) -> Self {
+        self.parent_id = rda_model::patch::Patch::Set(parent_id);
+        self
+    }
+    /// Sends `parent_id` as `null`, which clears it.
+    pub fn clear_parent_id(mut self) -> Self {
+        self.parent_id = rda_model::patch::Patch::Null;
+        self
+    }
+    /// The `position` field.
+    pub fn position(mut self, position: i64) -> Self {
+        self.position = rda_model::patch::Patch::Set(position);
+        self
+    }
+    /// Sends `position` as `null`, which clears it.
+    pub fn clear_position(mut self) -> Self {
+        self.position = rda_model::patch::Patch::Null;
+        self
+    }
+}
+impl Default for BulkUpdateGuildChannelsRequestItem {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl serde_core::Serialize for BulkUpdateGuildChannelsRequestItem {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        use serde_core::ser::SerializeMap as _;
+        let mut state = serializer.serialize_map(None)?;
+        if !self.id.is_absent() {
+            state.serialize_entry("id", &self.id)?;
+        }
+        if !self.lock_permissions.is_absent() {
+            state.serialize_entry("lock_permissions", &self.lock_permissions)?;
+        }
+        if !self.parent_id.is_absent() {
+            state.serialize_entry("parent_id", &self.parent_id)?;
+        }
+        if !self.position.is_absent() {
+            state.serialize_entry("position", &self.position)?;
+        }
+        state.end()
+    }
+}
 ///The `ButtonComponentForMessageRequest` request body.
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]

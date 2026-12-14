@@ -205,7 +205,45 @@ pub fn collect(
                 BodyType::Typed(path)
             }
             Schema::Object { properties, .. } if properties.is_empty() => BodyType::Empty,
-            _ => BodyType::Unsupported("the body is not an object".to_owned()),
+            other => match array_items(other) {
+                // A list of objects: bulk edits such as role positions.
+                Some(Schema::Ref(name)) => match locations.get(name) {
+                    Some(location) => {
+                        let item = type_path(location);
+                        BodyType::Typed(quote! { Vec<#item> })
+                    }
+                    None => BodyType::Unsupported(format!("list item `{name}` is not an object")),
+                },
+                Some(Schema::Object {
+                    properties,
+                    required,
+                    ..
+                }) if !properties.is_empty() => {
+                    let rust = format!("{}RequestItem", naming::pascal_case(&operation.id));
+                    let item = type_path(&Location {
+                        module: MODULE.to_owned(),
+                        name: rust.clone(),
+                    });
+                    add(
+                        rust.clone(),
+                        RequestDef {
+                            name: rust,
+                            source: operation.id.clone(),
+                            description: Some(format!(
+                                "One entry of the `{}` request body, which is a list",
+                                operation.id
+                            )),
+                            properties: properties.clone(),
+                            required: required.clone(),
+                            patch: operation.method == "PATCH",
+                        },
+                        &mut defs,
+                        &mut names,
+                    )?;
+                    BodyType::Typed(quote! { Vec<#item> })
+                }
+                _ => BodyType::Unsupported("the body is not an object".to_owned()),
+            },
         };
         bodies.insert(operation.id.clone(), body);
     }
@@ -244,6 +282,24 @@ pub fn collect(
         unions,
         locations,
     })
+}
+
+/// The item schema of an array, or of a nullable array (which reads as
+/// `anyOf: [array, null]`).
+fn array_items(schema: &Schema) -> Option<&Schema> {
+    match schema {
+        Schema::Array(items) => Some(items),
+        Schema::AnyOf(items) | Schema::OneOf(items) => match items.as_slice() {
+            [Schema::Array(items), Schema::Primitive { types, .. }]
+            | [Schema::Primitive { types, .. }, Schema::Array(items)]
+                if types == &["null"] =>
+            {
+                Some(items)
+            }
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// The JSON request body schema of an operation, if it accepts JSON.

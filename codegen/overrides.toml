@@ -41,8 +41,12 @@ tolerant = [
 ]
 
 # Operations rda-http implements by hand: the interaction callback takes the
-# hand-written `InteractionResponse` and also has a `with_response` form.
-hand_written_endpoints = ["create_interaction_response"]
+# hand-written `InteractionResponse` and also has a `with_response` form; the
+# role connection metadata update validates the records before sending.
+hand_written_endpoints = [
+    "create_interaction_response",
+    "update_application_role_connections_metadata",
+]
 
 # Type names the automatic cleanup gets wrong. The cleanup strips a `Response` or
 # `Enum` suffix, turns a `Types` suffix into `Type` and writes acronyms as words

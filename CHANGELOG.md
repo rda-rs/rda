@@ -16,6 +16,11 @@ All crates in the workspace share one version and one changelog.
   `create_guild_scheduled_event`, `update_guild_scheduled_event` and
   `execute_webhook`. Each takes a body enum in `rda_http::api` (such as
   `UpdateChannelRequest`) built from its variant with `From`.
+- Generated `Http` methods for endpoints whose body is a list:
+  `bulk_update_guild_roles` and `bulk_update_guild_channels` (positions),
+  `bulk_set_application_commands`, `bulk_set_guild_application_commands`
+  and `bulk_update_lobby_members`. They take a `Vec` of the entry type
+  (`api::BulkUpdateGuildChannelsRequestItem` for channel positions).
 
 - `#[command(requires_sku = ..)]` and `.requires_sku(..)` on command
   builders: users without an entitlement get a localized note with a

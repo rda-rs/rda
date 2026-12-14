@@ -132,6 +132,14 @@ impl crate::request::FromResponse for Vec<rda_model::invite::Invite> {
         crate::request::parse_json(route, response)
     }
 }
+impl crate::request::FromResponse for Vec<rda_model::lobby::LobbyMember> {
+    fn from_response(
+        route: &crate::route::Route,
+        response: crate::client::RawResponse,
+    ) -> Result<Self, crate::error::HttpError> {
+        crate::request::parse_json(route, response)
+    }
+}
 impl crate::request::FromResponse for Vec<rda_model::lobby::LobbyMessage> {
     fn from_response(
         route: &crate::route::Route,
@@ -1301,6 +1309,26 @@ impl crate::client::Http {
             ),
         )
     }
+    /// `PUT /applications/{application_id}/commands` (`bulk_set_application_commands`).
+    pub fn bulk_set_application_commands(
+        &self,
+        application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
+        body: Vec<crate::api::ApplicationCommandUpdateRequest>,
+    ) -> crate::request::Request<'_, Vec<rda_model::interaction::ApplicationCommand>> {
+        crate::request::Request::new(
+                self,
+                crate::route::Route::new(
+                    crate::route::Method::Put,
+                    "/applications/{application_id}/commands",
+                    crate::route::Major::None,
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(
+                        &[&"/applications/", &application_id.get(), &"/commands"],
+                    ),
+                ),
+            )
+            .json(&body)
+    }
     /// `POST /applications/{application_id}/commands` (`create_application_command`).
     pub fn create_application_command(
         &self,
@@ -1646,6 +1674,33 @@ impl crate::client::Http {
                 ),
             ),
         )
+    }
+    /// `PUT /applications/{application_id}/guilds/{guild_id}/commands` (`bulk_set_guild_application_commands`).
+    pub fn bulk_set_guild_application_commands(
+        &self,
+        application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
+        guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
+        body: Vec<crate::api::ApplicationCommandUpdateRequest>,
+    ) -> crate::request::Request<'_, Vec<rda_model::interaction::ApplicationCommand>> {
+        crate::request::Request::new(
+                self,
+                crate::route::Route::new(
+                    crate::route::Method::Put,
+                    "/applications/{application_id}/guilds/{guild_id}/commands",
+                    crate::route::Major::Guild(guild_id.get()),
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(
+                        &[
+                            &"/applications/",
+                            &application_id.get(),
+                            &"/guilds/",
+                            &guild_id.get(),
+                            &"/commands",
+                        ],
+                    ),
+                ),
+            )
+            .json(&body)
     }
     /// `POST /applications/{application_id}/guilds/{guild_id}/commands` (`create_guild_application_command`).
     pub fn create_guild_application_command(
@@ -3306,6 +3361,24 @@ impl crate::client::Http {
             )
             .json(&body)
     }
+    /// `PATCH /guilds/{guild_id}/channels` (`bulk_update_guild_channels`).
+    pub fn bulk_update_guild_channels(
+        &self,
+        guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
+        body: Vec<crate::api::BulkUpdateGuildChannelsRequestItem>,
+    ) -> crate::request::Request<'_, ()> {
+        crate::request::Request::new(
+                self,
+                crate::route::Route::new(
+                    crate::route::Method::Patch,
+                    "/guilds/{guild_id}/channels",
+                    crate::route::Major::Guild(guild_id.get()),
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(&[&"/guilds/", &guild_id.get(), &"/channels"]),
+                ),
+            )
+            .json(&body)
+    }
     /// `GET /guilds/{guild_id}/emojis` (`list_guild_emojis`).
     pub fn list_guild_emojis(
         &self,
@@ -3922,6 +3995,24 @@ impl crate::client::Http {
                 self,
                 crate::route::Route::new(
                     crate::route::Method::Post,
+                    "/guilds/{guild_id}/roles",
+                    crate::route::Major::Guild(guild_id.get()),
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(&[&"/guilds/", &guild_id.get(), &"/roles"]),
+                ),
+            )
+            .json(&body)
+    }
+    /// `PATCH /guilds/{guild_id}/roles` (`bulk_update_guild_roles`).
+    pub fn bulk_update_guild_roles(
+        &self,
+        guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
+        body: Vec<crate::api::UpdateRolePositionsRequest>,
+    ) -> crate::request::Request<'_, Vec<rda_model::guild::GuildRole>> {
+        crate::request::Request::new(
+                self,
+                crate::route::Route::new(
+                    crate::route::Method::Patch,
                     "/guilds/{guild_id}/roles",
                     crate::route::Major::Guild(guild_id.get()),
                     crate::route::RouteKind::Standard,
@@ -5149,6 +5240,26 @@ impl crate::client::Http {
                 ),
             ),
         )
+    }
+    /// `POST /lobbies/{lobby_id}/members/bulk` (`bulk_update_lobby_members`).
+    pub fn bulk_update_lobby_members(
+        &self,
+        lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
+        body: Vec<crate::api::BulkLobbyMemberRequest>,
+    ) -> crate::request::Request<'_, Vec<rda_model::lobby::LobbyMember>> {
+        crate::request::Request::new(
+                self,
+                crate::route::Route::new(
+                    crate::route::Method::Post,
+                    "/lobbies/{lobby_id}/members/bulk",
+                    crate::route::Major::None,
+                    crate::route::RouteKind::Standard,
+                    crate::request::join(
+                        &[&"/lobbies/", &lobby_id.get(), &"/members/bulk"],
+                    ),
+                ),
+            )
+            .json(&body)
     }
     /// `PUT /lobbies/{lobby_id}/members/{user_id}` (`add_lobby_member`).
     pub fn add_lobby_member(
