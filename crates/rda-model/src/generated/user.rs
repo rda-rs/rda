@@ -1135,6 +1135,10 @@ pub struct User {
     pub system: Option<bool>,
     /// The `username` field.
     pub username: crate::str::Str,
+    /// The email address of the account; sent only with the `email` OAuth2 scope (and in `READY`) and may be `null` (source: discord-api-docs developers/resources/user.mdx, User Object).
+    pub email: Option<crate::str::Str>,
+    /// Whether the email address of the account is verified; sent only with the `email` OAuth2 scope (source: discord-api-docs developers/resources/user.mdx, User Object).
+    pub verified: Option<bool>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -1180,6 +1184,12 @@ impl serde_core::Serialize for User {
             state.serialize_entry("system", value)?;
         }
         state.serialize_entry("username", &self.username)?;
+        if let Some(value) = &self.email {
+            state.serialize_entry("email", value)?;
+        }
+        if let Some(value) = &self.verified {
+            state.serialize_entry("verified", value)?;
+        }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
                 state.serialize_entry(key, value)?;
@@ -1208,6 +1218,8 @@ impl<'de> serde_core::Deserialize<'de> for User {
                 "public_flags" => 11u16,
                 "system" => 12u16,
                 "username" => 13u16,
+                "email" => 14u16,
+                "verified" => 15u16,
                 _ => crate::de::OTHER_FIELD,
             }
         }
@@ -1235,6 +1247,8 @@ impl<'de> serde_core::Deserialize<'de> for User {
                 let mut field_11: Option<i64> = None;
                 let mut field_12: Option<bool> = None;
                 let mut field_13: Option<crate::str::Str> = None;
+                let mut field_14: Option<crate::str::Str> = None;
+                let mut field_15: Option<bool> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?
@@ -1269,6 +1283,8 @@ impl<'de> serde_core::Deserialize<'de> for User {
                         11u16 => field_11 = Some(map.next_value()?),
                         12u16 => field_12 = map.next_value::<Option<bool>>()?,
                         13u16 => field_13 = Some(map.next_value()?),
+                        14u16 => field_14 = map.next_value::<Option<crate::str::Str>>()?,
+                        15u16 => field_15 = map.next_value::<Option<bool>>()?,
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -1288,6 +1304,8 @@ impl<'de> serde_core::Deserialize<'de> for User {
                     public_flags: field_11.unwrap_or_default(),
                     system: field_12,
                     username: field_13.unwrap_or_default(),
+                    email: field_14,
+                    verified: field_15,
                     extra: extra.finish(),
                 })
             }

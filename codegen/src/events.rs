@@ -171,6 +171,14 @@ impl Events {
 /// Fails on an unknown type, a union that is not named in overrides.toml, a
 /// schema that cannot be extended, or an event naming an unknown intent.
 pub fn inject(events: &Events, spec: &mut Spec, overrides: &mut Overrides) -> Result<(), String> {
+    // Fields of OpenAPI schemas first, so gateway shapes that extend them
+    // inherit the fields; fields of gateway shapes once those exist.
+    let pending = add_extra_fields(spec, overrides, 0..overrides.extra_field.len())?;
+    for entry in &overrides.extra_field {
+        overrides
+            .field_doc
+            .insert(format!("{}.{}", entry.schema, entry.field), entry.doc());
+    }
     for (name, def) in &events.enums {
         let variants = def
             .values
@@ -260,6 +268,14 @@ pub fn inject(events: &Events, spec: &mut Spec, overrides: &mut Overrides) -> Re
         }
     }
 
+    if let Some(&index) = add_extra_fields(spec, overrides, pending)?.first() {
+        let entry = &overrides.extra_field[index];
+        return Err(format!(
+            "[extra_field] `{}.{}`: `{}` is not a schema",
+            entry.schema, entry.field, entry.schema
+        ));
+    }
+
     let mut payloads = BTreeSet::new();
     for event in &events.event {
         for intent in &event.intents {
@@ -312,6 +328,41 @@ pub fn inject(events: &Events, spec: &mut Spec, overrides: &mut Overrides) -> Re
     Ok(())
 }
 
+/// Adds the `[[extra_field]]` entries of overrides.toml (by index) whose
+/// schema is in `spec` as optional fields, and returns the indices of the
+/// entries whose schema does not exist yet.
+fn add_extra_fields(
+    spec: &mut Spec,
+    overrides: &Overrides,
+    entries: impl IntoIterator<Item = usize>,
+) -> Result<Vec<usize>, String> {
+    let mut pending = Vec::new();
+    for index in entries {
+        let entry = &overrides.extra_field[index];
+        let key = format!("{}.{}", entry.schema, entry.field);
+        if !spec.schemas.contains_key(&entry.schema) {
+            pending.push(index);
+            continue;
+        }
+        let schema = field_type(spec, overrides, &BTreeMap::new(), &entry.ty)
+            .map_err(|e| format!("[extra_field] `{key}`: {e}"))?;
+        let Some(Schema::Object { properties, .. }) = spec.schemas.get_mut(&entry.schema) else {
+            return Err(format!(
+                "[extra_field] `{key}`: `{}` is not an object schema",
+                entry.schema
+            ));
+        };
+        if properties.iter().any(|(name, _)| name == &entry.field) {
+            return Err(format!(
+                "[extra_field] `{key}`: the schema already has this field; remove the entry"
+            ));
+        }
+        // Not added to `required`: the field is optional.
+        properties.push((entry.field.clone(), schema));
+    }
+    Ok(pending)
+}
+
 /// Adds one schema in the gateway module.
 fn insert(
     spec: &mut Spec,
@@ -336,6 +387,18 @@ fn insert(
 fn inherit_markers(overrides: &mut Overrides, name: &str, base: Option<&str>, def: &SchemaDef) {
     if base.is_some_and(|base| overrides.tolerant.iter().any(|t| t == base)) {
         overrides.tolerant.push(name.to_owned());
+    }
+    if let Some(base) = base {
+        let prefix = format!("{base}.");
+        let docs: Vec<(String, String)> = overrides
+            .field_doc
+            .iter()
+            .filter_map(|(key, doc)| {
+                key.strip_prefix(&prefix)
+                    .map(|field| (format!("{name}.{field}"), doc.clone()))
+            })
+            .collect();
+        overrides.field_doc.extend(docs);
     }
     let markers = &mut overrides.id_marker.owner_field;
     if let Some(base) = base {
@@ -538,6 +601,103 @@ mod tests {
         );
         assert!(field_type(&spec, &overrides, &none, "float").is_err());
         assert!(field_type(&spec, &overrides, &none, "union:Missing").is_err());
+    }
+
+    fn object(fields: &[&str]) -> Schema {
+        Schema::Object {
+            properties: fields
+                .iter()
+                .map(|f| ((*f).to_owned(), Schema::Any))
+                .collect(),
+            required: fields.iter().map(|f| (*f).to_owned()).collect(),
+            additional: None,
+        }
+    }
+
+    fn extra(entries: &[(&str, &str, &str)]) -> Overrides {
+        let mut overrides = Overrides::default();
+        for (schema, field, ty) in entries {
+            overrides.extra_field.push(crate::overrides::ExtraField {
+                schema: (*schema).to_owned(),
+                field: (*field).to_owned(),
+                ty: (*ty).to_owned(),
+                description: "a field".to_owned(),
+                source: "docs".to_owned(),
+            });
+        }
+        overrides
+    }
+
+    #[test]
+    fn extra_fields_reach_openapi_and_gateway_schemas() {
+        let mut spec = Spec::default();
+        spec.schemas
+            .insert("UserResponse".to_owned(), object(&["id"]));
+        let events: Events = toml::from_str(
+            "event = []\n[intents]\n[schema.Shape]\ndoc = \"a shape\"\nfields.id = \"snowflake\"\n\
+             [schema.Copy]\ndoc = \"a copy\"\nextends = \"UserResponse\"\n",
+        )
+        .unwrap();
+        let mut overrides = extra(&[
+            ("UserResponse", "verified", "boolean"),
+            ("Shape", "flags_new", "string"),
+        ]);
+        inject(&events, &mut spec, &mut overrides).unwrap();
+        let fields = |name: &str| match &spec.schemas[name] {
+            Schema::Object {
+                properties,
+                required,
+                ..
+            } => (
+                properties
+                    .iter()
+                    .map(|(f, _)| f.clone())
+                    .collect::<Vec<_>>(),
+                required.clone(),
+            ),
+            _ => panic!("{name} is not an object"),
+        };
+        assert_eq!(
+            fields("UserResponse"),
+            (vec!["id".into(), "verified".into()], vec!["id".into()])
+        );
+        // A gateway shape extending the schema inherits the field and its doc.
+        assert_eq!(fields("Copy").0, ["id", "verified"]);
+        assert_eq!(
+            overrides.field_doc["Copy.verified"],
+            "a field (source: docs)"
+        );
+        assert!(overrides.field_doc.contains_key("Shape.flags_new"));
+        assert_eq!(
+            fields("Shape"),
+            (vec!["id".into(), "flags_new".into()], vec!["id".into()])
+        );
+    }
+
+    #[test]
+    fn extra_fields_are_validated() {
+        let events = Events::default();
+        let run = |overrides: &mut Overrides| {
+            let mut spec = Spec::default();
+            spec.schemas
+                .insert("UserResponse".to_owned(), object(&["id"]));
+            spec.schemas.insert(
+                "Kind".to_owned(),
+                Schema::Enum {
+                    base: "integer".to_owned(),
+                    variants: Vec::new(),
+                },
+            );
+            inject(&events, &mut spec, overrides).unwrap_err()
+        };
+        let unknown = run(&mut extra(&[("Missing", "email", "string")]));
+        assert!(unknown.contains("`Missing` is not a schema"), "{unknown}");
+        let present = run(&mut extra(&[("UserResponse", "id", "string")]));
+        assert!(present.contains("already has this field"), "{present}");
+        let not_object = run(&mut extra(&[("Kind", "email", "string")]));
+        assert!(not_object.contains("not an object schema"), "{not_object}");
+        let bad_type = run(&mut extra(&[("UserResponse", "email", "float")]));
+        assert!(bad_type.contains("unknown type"), "{bad_type}");
     }
 
     #[test]

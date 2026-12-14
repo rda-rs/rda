@@ -72,9 +72,17 @@ pub struct Overrides {
     /// Enum constants missing from the schema.
     #[serde(default)]
     pub extra_variant: Vec<ExtraVariant>,
+    /// Object fields missing from the schema; each becomes an optional field.
+    #[serde(default)]
+    pub extra_field: Vec<ExtraField>,
     /// Which public module each schema belongs to.
     #[serde(default)]
     pub domain: Domains,
+    /// Docs of the fields added by [`extra_field`](Self::extra_field), by
+    /// `Schema.field`, including gateway shapes that inherit such a field.
+    /// Not part of overrides.toml: filled by [`crate::events::inject`].
+    #[serde(skip)]
+    pub field_doc: BTreeMap<String, String>,
     /// The Rust type names pinned in `names.lock`, by schema name. Not part of
     /// overrides.toml: loaded from the lock file with [`Overrides::load_lock`].
     #[serde(skip)]
@@ -121,6 +129,35 @@ pub struct ExtraVariant {
     pub description: String,
     /// Where the constant is documented.
     pub source: String,
+}
+
+/// An object field the schema is missing, added as an optional field.
+///
+/// Generation fails when the schema is unknown, is not an object, or already
+/// has the field, so an entry is removed once Discord fixes the schema.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExtraField {
+    /// The object schema that gets the field (an OpenAPI schema or one from
+    /// `events.toml`).
+    pub schema: String,
+    /// The JSON key.
+    pub field: String,
+    /// The type, in the short form of `events.toml` (`string`, `boolean`,
+    /// `snowflake`, `[integer]`, `string | null`, a schema name, ...).
+    #[serde(rename = "type")]
+    pub ty: String,
+    /// The description from the documentation; becomes the field's doc.
+    pub description: String,
+    /// Where the field is documented.
+    pub source: String,
+}
+
+impl ExtraField {
+    /// The doc text of the generated field.
+    pub fn doc(&self) -> String {
+        format!("{} (source: {})", self.description, self.source)
+    }
 }
 
 /// Placement rules for generated types.
@@ -232,6 +269,29 @@ mod tests {
         let contains: Overrides =
             toml::from_str("[[domain.rule]]\ncontains = \"Emoji\"\nmodule = \"guild\"\n").unwrap();
         assert_eq!(contains.domain_of("SettingsEmojiResponse"), Some("guild"));
+    }
+
+    #[test]
+    fn reads_extra_fields() {
+        let overrides: Overrides = toml::from_str(
+            "[[extra_field]]\nschema = \"UserResponse\"\nfield = \"email\"\n\
+             type = \"string | null\"\ndescription = \"the user's email\"\n\
+             source = \"user.mdx\"\n",
+        )
+        .unwrap();
+        let [field] = overrides.extra_field.as_slice() else {
+            panic!("one entry expected");
+        };
+        assert_eq!(
+            (field.schema.as_str(), field.ty.as_str()),
+            ("UserResponse", "string | null")
+        );
+        assert_eq!(field.doc(), "the user's email (source: user.mdx)");
+        // Every key is required.
+        assert!(
+            toml::from_str::<Overrides>("[[extra_field]]\nschema = \"A\"\nfield = \"b\"\n")
+                .is_err()
+        );
     }
 
     #[test]

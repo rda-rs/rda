@@ -64,9 +64,9 @@ the key, and the key). A listed key is reported under "Known fields" as
 information and does not fail the run; a key that is not listed is drift
 and fails it, and `report.md` prints the lines that would accept it. Before
 adding a line, check the Discord documentation: a documented field belongs
-in the model, not in the list. The file's last section holds fields that
-are documented but missing from the API description, until the model has
-them. Only unknown fields are matched: unknown enum values, union shapes and
+in the model, not in the list; when the API description lacks it, add it
+with an `[[extra_field]]` entry in `codegen/overrides.toml`. Only unknown
+fields are matched: unknown enum values, union shapes and
 events, and parse failures always fail.
 
 Missing optional fields cannot be seen (they parse as absent). A missing

@@ -96,12 +96,3 @@ UserPii.banner_color
 UserPii.bio
 UserPii.clan
 UserPii.display_name_styles
-
-# Documented by Discord but missing from the published API description, so
-# the generated model has no field for them yet. Remove each line once the
-# model gains the field.
-# discord: developers/events/gateway-events.mdx (Ready: application has
-# `flags_new`), developers/resources/user.mdx (User: `email`, `verified`)
-ReadyApplication.flags_new
-User.email
-User.verified

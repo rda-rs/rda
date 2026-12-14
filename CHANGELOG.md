@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_model::gateway::ReadyApplication` gains `flags_new` (the full flag
+  set as a decimal string) and `all_flags()`, which combines it with
+  `flags` so flags above bit 30 are not lost. `rda_model::user::User` (and
+  the gateway's `UserWithMember`) gain the optional `email` and `verified`
+  fields that `READY` and the `email` OAuth2 scope send.
 - `rda_cache`: `CacheResource` names each kind of cached data.
   `CachePolicy::resource(resource, keep)` turns one on or off (the
   boolean switches such as `bans(true)` are now shorthands for it), and
