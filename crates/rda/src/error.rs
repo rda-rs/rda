@@ -105,6 +105,30 @@ impl Error {
         Self::new(ErrorKind::User, Some(message.into()), None)
     }
 
+    /// A user error with one of your typed messages (see
+    /// [`i18n!`](crate::i18n!)), shown in the user's language: the message
+    /// in the interaction's locale, else in the client's default locale.
+    /// [`bail!`](crate::bail!) and [`ensure!`](crate::ensure!) accept a
+    /// typed message too: `bail!(msg::NotInVoice)`.
+    ///
+    /// Outside an interaction (or without `ClientBuilder::locales`),
+    /// [`user_message`](Self::user_message) is the message's key.
+    ///
+    /// # Examples
+    ///
+    /// ```ignore
+    /// rda::i18n!("locales"); // queue-full = The queue already has { $count } songs.
+    ///
+    /// return Err(Error::user_t(msg::QueueFull { count: 50 }));
+    /// ```
+    #[cfg(feature = "i18n")]
+    pub fn user_t<M: crate::i18n::Message>(message: M) -> Self {
+        let text = crate::interaction::messages::Text::from_message(&message);
+        let mut error = Self::new(ErrorKind::User, Some(text.key.to_owned()), None);
+        error.inner.text = Some(text);
+        error
+    }
+
     /// The user error for a use rejected by a cooldown with `remaining`
     /// time left.
     pub fn cooldown(remaining: Duration) -> Self {
@@ -205,6 +229,12 @@ impl Error {
         Self::new(ErrorKind::CapacityExceeded, Some(message.into()), None)
     }
 
+    /// A user error with a framework text that has no variables: shown
+    /// as `english`, or translated under `key`.
+    pub(crate) fn user_text(key: &'static str, english: &str) -> Self {
+        Self::user(english).with_text(key, Vec::new())
+    }
+
     /// An internal error described by `message` (for the log only).
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::Internal, Some(message.into()), None)
@@ -239,6 +269,8 @@ impl Error {
     ) -> Option<String> {
         let message = self.user_message()?;
         Some(match &self.inner.text {
+            // The app's own messages have no built-in English text.
+            Some(text) if !text.key.starts_with("rda-") => translator.show_app(text),
             Some(text) => translator.show(text, || message.to_owned()),
             None => message.to_owned(),
         })
@@ -465,6 +497,9 @@ impl<T, E: Into<Error>> ResultExt<T> for core::result::Result<T, E> {
 /// Returns early with a user error: `bail!("Unknown song `{q}`")`.
 ///
 /// The text is shown to the user as is; do not put internal details in it.
+/// With the `i18n` feature, a typed message from [`i18n!`](crate::i18n!)
+/// works too and is shown in the user's language (see
+/// [`Error::user_t`]): `bail!(msg::QueueFull { count: 50 })`.
 #[macro_export]
 macro_rules! bail {
     ($message:literal $(,)?) => {
@@ -473,9 +508,53 @@ macro_rules! bail {
     ($format:literal, $($argument:tt)+) => {
         return ::core::result::Result::Err($crate::Error::user(::std::format!($format, $($argument)+)))
     };
-    ($message:expr $(,)?) => {
-        return ::core::result::Result::Err($crate::Error::user($message))
-    };
+    ($message:expr $(,)?) => {{
+        #[allow(unused_imports)]
+        use $crate::__private::{UserErrorFromMessage as _, UserErrorFromText as _};
+        return ::core::result::Result::Err(
+            (&&$crate::__private::UserError::new($message)).to_user_error(),
+        );
+    }};
+}
+
+/// Picks [`Error::user_t`] for a typed message and [`Error::user`] for
+/// anything else in `bail!(expr)`, by method resolution order: the
+/// message impl is on `&UserError`, so it is found first.
+#[doc(hidden)]
+pub struct UserError<T>(core::cell::Cell<Option<T>>);
+
+impl<T> UserError<T> {
+    #[doc(hidden)]
+    pub fn new(value: T) -> Self {
+        Self(core::cell::Cell::new(Some(value)))
+    }
+
+    fn take(&self) -> T {
+        self.0.take().expect("a `bail!` value is converted once")
+    }
+}
+
+#[doc(hidden)]
+pub trait UserErrorFromText {
+    fn to_user_error(&self) -> Error;
+}
+
+impl<T: Into<String>> UserErrorFromText for UserError<T> {
+    fn to_user_error(&self) -> Error {
+        Error::user(self.take())
+    }
+}
+
+#[doc(hidden)]
+pub trait UserErrorFromMessage {
+    fn to_user_error(&self) -> Error;
+}
+
+#[cfg(feature = "i18n")]
+impl<M: crate::i18n::Message> UserErrorFromMessage for &UserError<M> {
+    fn to_user_error(&self) -> Error {
+        Error::user_t(self.take())
+    }
 }
 
 /// Returns early with a user error unless `condition` holds:

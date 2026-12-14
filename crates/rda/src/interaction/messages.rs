@@ -49,12 +49,19 @@ pub const SOMETHING_WENT_WRONG: &str = "rda-something-went-wrong";
 pub const NOT_AVAILABLE: &str = "rda-not-available";
 /// The key of the text for a handler switched off after repeated panics.
 pub const TEMPORARILY_UNAVAILABLE: &str = "rda-temporarily-unavailable";
+/// The key of the text for a server-only feature used outside a server.
+pub const GUILD_ONLY: &str = "rda-guild-only";
+/// The key of the text for a command whose concurrency limit is reached.
+pub const ALREADY_RUNNING: &str = "rda-already-running";
 
 /// A value for a variable of a framework text.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Value {
     Text(String),
     Number(u64),
+    /// A number that is not a whole count (from an app's own message).
+    #[cfg_attr(not(feature = "i18n"), allow(dead_code))]
+    Float(f64),
 }
 
 /// A framework text: its key and variables, translated when shown.
@@ -62,6 +69,42 @@ pub(crate) enum Value {
 pub(crate) struct Text {
     pub(crate) key: &'static str,
     pub(crate) args: Vec<(&'static str, Value)>,
+}
+
+impl Text {
+    /// The text of `message`, an app's own typed message.
+    #[cfg(feature = "i18n")]
+    pub(crate) fn from_message<M: crate::i18n::Message>(message: &M) -> Self {
+        let args = message
+            .args()
+            .into_iter()
+            .map(|(name, arg)| {
+                let value = match arg {
+                    crate::i18n::Arg::Text(text) => Value::Text(text.into_owned()),
+                    crate::i18n::Arg::Number(number) => Value::Float(number),
+                };
+                (name, value)
+            })
+            .collect();
+        Self { key: M::KEY, args }
+    }
+
+    /// The variables as Fluent arguments.
+    #[cfg(feature = "i18n")]
+    fn fluent_args(&self) -> Vec<(&'static str, crate::i18n::Arg<'_>)> {
+        self.args
+            .iter()
+            .map(|(name, value)| {
+                let value = match value {
+                    Value::Text(text) => crate::i18n::Arg::from(text.as_str()),
+                    #[allow(clippy::cast_precision_loss)]
+                    Value::Number(number) => crate::i18n::Arg::Number(*number as f64),
+                    Value::Float(number) => crate::i18n::Arg::Number(*number),
+                };
+                (*name, value)
+            })
+            .collect()
+    }
 }
 
 /// Picks the text to show one interaction's user: the translation of a
@@ -93,6 +136,18 @@ impl Translator {
         }
     }
 
+    /// The text of an app's own message (see `Error::user_t`): its
+    /// translation in the user's language, else in the default locale,
+    /// else its key.
+    pub(crate) fn show_app(&self, text: &Text) -> String {
+        #[cfg(feature = "i18n")]
+        if let Some(locales) = &self.locales {
+            let args = text.fluent_args();
+            return locales.message(self.locale.as_deref(), text.key, &args);
+        }
+        text.key.to_owned()
+    }
+
     /// The translation of `text`, or `english` when there is none.
     pub(crate) fn show(&self, text: &Text, english: impl FnOnce() -> String) -> String {
         #[cfg(feature = "i18n")]
@@ -106,6 +161,7 @@ impl Translator {
                         // Counts stay far below 2^53; as f64 they are exact.
                         #[allow(clippy::cast_precision_loss)]
                         Value::Number(number) => crate::i18n::Arg::Number(*number as f64),
+                        Value::Float(number) => crate::i18n::Arg::Number(*number),
                     };
                     (*name, value)
                 })
@@ -204,6 +260,10 @@ fn german(text: &Text) -> Option<String> {
             words(text, "reference")
         ),
         NOT_AVAILABLE => "Das ist gerade nicht verfügbar.".to_owned(),
+        GUILD_ONLY => "Das funktioniert nur auf einem Server.".to_owned(),
+        ALREADY_RUNNING => {
+            "Das läuft hier schon. Versuche es noch einmal, wenn es fertig ist.".to_owned()
+        }
         TEMPORARILY_UNAVAILABLE => {
             "Das ist vorübergehend nicht verfügbar. Bitte versuche es später noch einmal."
                 .to_owned()

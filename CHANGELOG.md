@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Error::user_t(msg::X)` and `bail!(msg::X)` / `ensure!(cond, msg::X)`
+  with a typed message from `i18n!`: the user sees it in their language,
+  falling back to the client's default locale.
+- The "only works in a server" and "already running" texts are
+  translatable (`rda-guild-only`, `rda-already-running`) and ship in
+  German.
+- `rda_model::format::isolate` wraps a user-chosen name in Unicode
+  direction isolates, so right-to-left names cannot reorder a sentence.
+
 - RDA's own texts (cooldown, missing permissions, generic errors) ship in
   German as well as English: users with the `de` locale see them in
   German when the client has no translation of its own.

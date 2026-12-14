@@ -93,3 +93,46 @@ async fn run_time_keys_and_unit_messages_work_too() {
     let outcome = bot.slash("greet").locale("de").send().await;
     assert_eq!(outcome.reply().unwrap().content(), Some("Hello!"));
 }
+
+/// Adds a song
+#[rda::command]
+async fn enqueue(_ctx: Ctx) -> rda::Result {
+    rda::bail!(msg::QueueFull { count: 50 });
+}
+
+#[tokio::test(start_paused = true)]
+async fn typed_user_errors_follow_the_user_language() {
+    let bot = TestBot::new(|router| router.state(locales()).register(enqueue));
+    let shown = |locale: &'static str| {
+        let bot = &bot;
+        async move {
+            let out = bot.slash("enqueue").locale(locale).send().await;
+            out.reply()
+                .unwrap()
+                .content()
+                .unwrap()
+                .replace(['\u{2068}', '\u{2069}'], "")
+        }
+    };
+    assert_eq!(
+        shown("de").await,
+        "❌ Die Warteschlange hat schon 50 Lieder."
+    );
+    // No French translation: the client's default locale.
+    assert_eq!(shown("fr").await, "❌ The queue already has 50 songs.");
+}
+
+#[test]
+fn plain_text_still_works_in_bail() {
+    fn check(full: bool) -> rda::Result<()> {
+        rda::ensure!(!full, String::from("The queue is full."));
+        rda::bail!("Not full");
+    }
+    assert_eq!(
+        check(true).unwrap_err().user_message(),
+        Some("The queue is full.")
+    );
+    let typed = rda::Error::user_t(msg::QueueFull { count: 2 });
+    assert!(typed.is_user());
+    assert_eq!(typed.user_message(), Some("queue-full"));
+}

@@ -181,7 +181,7 @@ impl Ctx {
         self.interaction
             .core
             .guild_id
-            .ok_or_else(|| Error::user(GUILD_ONLY))
+            .ok_or_else(|| Error::user_text(super::messages::GUILD_ONLY, GUILD_ONLY))
     }
 
     /// The channel the command was used in, if Discord named one.
@@ -475,10 +475,12 @@ impl Ctx {
     ) -> Result<super::concurrency::ConcurrencyPermit> {
         let core = &self.interaction.core;
         let key = limit.key(self.user_id(), core.guild_id, core.channel_id);
-        limit
-            .acquire(key)
-            .await
-            .ok_or_else(|| Error::user(super::concurrency::ALREADY_RUNNING))
+        limit.acquire(key).await.ok_or_else(|| {
+            Error::user_text(
+                super::messages::ALREADY_RUNNING,
+                super::concurrency::ALREADY_RUNNING,
+            )
+        })
     }
 
     /// [`acquire`](Self::acquire) for the limit a command declared with

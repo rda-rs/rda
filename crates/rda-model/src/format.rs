@@ -286,6 +286,29 @@ pub fn escape_mentions(text: &str) -> String {
     text.replace('@', "@\u{200b}")
 }
 
+/// `text` between the Unicode marks FIRST STRONG ISOLATE (U+2068) and POP
+/// DIRECTIONAL ISOLATE (U+2069), so a user name written right to left
+/// (Arabic, Hebrew) cannot reorder the text around it.
+///
+/// Use it for user-chosen names (user names, nicknames, server and
+/// channel names) put into a sentence. Mentions, IDs and command names
+/// need no isolation, and the placeholders of a Fluent translation are
+/// isolated already. Marks that are already present are not doubled when
+/// the whole text is isolated.
+///
+/// ```
+/// use rda_model::format::isolate;
+///
+/// assert_eq!(isolate("Ana"), "\u{2068}Ana\u{2069}");
+/// assert_eq!(format!("{} joined", isolate("שרה")), "\u{2068}שרה\u{2069} joined");
+/// ```
+pub fn isolate(text: &str) -> String {
+    if text.starts_with('\u{2068}') && text.ends_with('\u{2069}') && text.chars().count() >= 2 {
+        return text.to_owned();
+    }
+    format!("\u{2068}{text}\u{2069}")
+}
+
 /// The smallest limit [`split_message`] accepts: room for a reopened code
 /// block fence, its closing fence and some text.
 pub const MIN_SPLIT_LIMIT: usize = 32;
@@ -387,6 +410,13 @@ fn longest_run(text: &str, target: char) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn isolation_wraps_once() {
+        assert_eq!(isolate(""), "\u{2068}\u{2069}");
+        assert_eq!(isolate(&isolate("Ana")), isolate("Ana"));
+        assert_eq!(isolate("\u{2068}"), "\u{2068}\u{2068}\u{2069}");
+    }
 
     #[test]
     fn split_prefers_line_breaks_then_spaces() {
