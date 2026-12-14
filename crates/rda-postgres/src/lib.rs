@@ -1,9 +1,388 @@
-//! Postgres implementations of the RDA store traits.
+//! Postgres backends for RDA: the store traits of `rda-store` on a
+//! PostgreSQL server, so several processes of a bot share key-value state,
+//! leases and job queues, and a bot that keeps its own data in Postgres
+//! needs no second database.
 //!
-//! This crate is part of RDA and is in early development: it has no public API yet.
+//! [`PostgresStore`] implements [`Kv`](rda_store::Kv). Give it to the bot
+//! as its store; every process that connects to the same database (and
+//! [schema](PostgresStoreBuilder::schema)) shares its state.
+//!
+//! ```no_run
+//! # async fn demo() -> Result<(), rda_store::StoreError> {
+//! use rda_postgres::PostgresStore;
+//!
+//! let store = PostgresStore::connect("postgres://bot:secret@db.internal/bot").await?;
+//! # let _ = store;
+//! # Ok(()) }
+//! ```
+//!
+//! # How it works
+//!
+//! - Every operation is one SQL statement (or one function call), so it
+//!   is atomic and needs no transaction held between calls.
+//! - Time is the server's (`now()` at the start of the statement), so
+//!   processes with skewed clocks agree on expiry. Times are stored as Unix
+//!   milliseconds in `bigint` columns.
+//! - The tables live in one schema (`rda` by default), created and
+//!   upgraded at connect by embedded, numbered migrations; the schema
+//!   records its version in `<schema>.migrations`.
+//! - A store keeps a few connections (4 by default) and replaces one that
+//!   failed on its next use. Calls made while the server is unreachable
+//!   fail with `Unavailable`.
+//!
+//! # Requirements
+//!
+//! PostgreSQL 13 or later. The account needs `CREATE` on the database the
+//! first time (to create the schema) or on the schema (for upgrades); with
+//! [`migrate(false)`](PostgresStoreBuilder::migrate) the tables must exist
+//! already and plain read and write rights on them are enough.
+//!
+//! Keys, owners, queue names and workers are `text`: they cannot contain
+//! NUL characters, and an operation with one fails with `Corrupt`.
+//!
+//! # TLS
+//!
+//! With the feature `tls`, a URL with `sslmode=require` connects with TLS
+//! (rustls with the aws-lc-rs provider) and checks the server's
+//! certificate with the operating system's verifier, like `verify-full`
+//! in libpq. Without `sslmode=require` the connection is not encrypted.
+//! Without the feature such a URL fails to connect with an error that
+//! says so.
 
-// The skeleton links its planned dependencies so the crate graph is built and checked
-// from the start; these lines go away as real code uses the crates.
-use rda_base as _;
+mod kv;
+mod pool;
+mod schema;
+
+use std::fmt;
+use std::sync::Arc;
+use std::time::Duration;
+
+use rda_base::time::{Clock, Wall};
+use rda_store::StoreError;
+use tokio_postgres::Row;
+use tokio_postgres::config::SslMode;
+use tokio_postgres::types::{ToSql, Type};
+
+use crate::pool::{Pool, Tls};
+
+// Linked for the crate graph; the store needs no runtime of its own.
 use rda_rt as _;
-use rda_store as _;
+
+/// A parameter of a statement with its Postgres type.
+type Param<'a> = (&'a (dyn ToSql + Sync), Type);
+
+/// A connection to a Postgres database that serves as the bot's store;
+/// see the [crate docs](crate). Cheap to clone: clones share the
+/// connections.
+#[derive(Clone)]
+pub struct PostgresStore {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    pool: Pool,
+    /// The schema's name.
+    schema: Box<str>,
+    /// The schema's name, quoted for SQL.
+    quoted: Box<str>,
+    clock: Option<Arc<dyn Clock>>,
+}
+
+impl PostgresStore {
+    /// Connects to the database at `url` with the default settings and
+    /// creates or upgrades the store's tables in the schema `rda`.
+    ///
+    /// `url` is a libpq-style URL (`postgres://user:password@host:port/db`
+    /// with options such as `?sslmode=require`) or a key-value string
+    /// (`host=.. user=.. dbname=..`).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] (`Unavailable`) when the URL is invalid, the server
+    /// cannot be reached or refuses the login, or the tables cannot be
+    /// created. The message never contains the password.
+    pub async fn connect(url: &str) -> Result<Self, StoreError> {
+        Self::builder(url).connect().await
+    }
+
+    /// A builder for a connection to `url`, to change the schema and other
+    /// settings.
+    pub fn builder(url: &str) -> PostgresStoreBuilder {
+        PostgresStoreBuilder {
+            url: url.into(),
+            schema: "rda".into(),
+            connections: 4,
+            migrate: true,
+            clock: None,
+        }
+    }
+
+    /// The name of the schema the store's tables are in.
+    pub fn schema(&self) -> &str {
+        &self.inner.schema
+    }
+
+    /// The test clock's time in milliseconds, or `None` for the server's.
+    fn now_param(&self) -> Option<i64> {
+        self.inner
+            .clock
+            .as_ref()
+            .map(|clock| clock.wall().as_unix_millis())
+    }
+
+    /// `template` with `{s}` replaced by the quoted schema.
+    fn sql(&self, template: &str) -> String {
+        template.replace("{s}", &self.inner.quoted)
+    }
+
+    /// Runs the statement `template` (see [`sql`](Self::sql)) with
+    /// `params` and returns its rows.
+    async fn query(&self, template: &str, params: &[Param<'_>]) -> Result<Vec<Row>, StoreError> {
+        let client = self.inner.pool.get().await?;
+        client
+            .query_typed(&self.sql(template), params)
+            .await
+            .map_err(error)
+    }
+
+    /// Like [`query`](Self::query), for a statement that returns at most
+    /// one row.
+    async fn query_opt(
+        &self,
+        template: &str,
+        params: &[Param<'_>],
+    ) -> Result<Option<Row>, StoreError> {
+        Ok(self.query(template, params).await?.into_iter().next())
+    }
+
+    /// The store's current time.
+    async fn now(&self) -> Result<Wall, StoreError> {
+        if let Some(clock) = &self.inner.clock {
+            return Ok(clock.wall());
+        }
+        let row = self.query_opt("SELECT {s}.now_ms()", &[]).await?;
+        let millis: i64 = column(row.as_ref(), 0, "now")?;
+        Ok(Wall::from_unix_millis(millis))
+    }
+}
+
+impl fmt::Debug for PostgresStore {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PostgresStore")
+            .field("schema", &self.inner.schema)
+            .field("server_time", &self.inner.clock.is_none())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Settings of a [`PostgresStore`], from [`PostgresStore::builder`].
+#[must_use = "a builder does nothing until `connect` is awaited"]
+pub struct PostgresStoreBuilder {
+    url: String,
+    schema: Box<str>,
+    connections: usize,
+    migrate: bool,
+    clock: Option<Arc<dyn Clock>>,
+}
+
+impl PostgresStoreBuilder {
+    /// The schema the store's tables are in (default `rda`). Bots or
+    /// environments that share a database use different schemas; the
+    /// processes of one bot use the same.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `schema` is not a plain lowercase identifier: a letter
+    /// `a`–`z` or `_`, then letters, digits or `_`, at most 63 bytes.
+    pub fn schema(mut self, schema: &str) -> Self {
+        assert!(
+            schema::valid_name(schema),
+            "a Postgres schema name for the store must be a lowercase identifier \
+             (`a`-`z`, `0`-`9`, `_`, not starting with a digit, at most 63 bytes); got `{schema}`"
+        );
+        self.schema = schema.into();
+        self
+    }
+
+    /// How many connections the store opens (default 4, at least 1).
+    /// Statements are pipelined on each connection; more connections let
+    /// the server work on more of them at once.
+    pub fn connections(mut self, connections: usize) -> Self {
+        self.connections = connections.max(1);
+        self
+    }
+
+    /// Whether `connect` creates and upgrades the tables (default `true`).
+    /// With `false` it only checks that the schema has the version this
+    /// crate needs and fails otherwise: for accounts that may not create
+    /// tables, when the schema is managed separately.
+    pub fn migrate(mut self, migrate: bool) -> Self {
+        self.migrate = migrate;
+        self
+    }
+
+    /// Takes the store's time from `clock` instead of the server's
+    /// `now()`.
+    ///
+    /// For tests, which move a test clock to make entries expire and jobs
+    /// come due. Never use it in processes that share the store: their
+    /// clocks disagree, and expiry and lease ownership would too.
+    pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = Some(clock);
+        self
+    }
+
+    /// Connects, and creates or upgrades the tables (see
+    /// [`migrate`](Self::migrate)). A connection attempt gives up after
+    /// 5 seconds unless the URL sets `connect_timeout`.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] (`Unavailable`) when the URL is invalid, the server
+    /// cannot be reached or refuses the login, or the tables cannot be
+    /// created or do not have the needed version; (`Corrupt`) when the
+    /// schema was written by a newer version of this crate. The message
+    /// never contains the password.
+    pub async fn connect(self) -> Result<PostgresStore, StoreError> {
+        let mut config: tokio_postgres::Config = self.url.parse().map_err(|source| {
+            StoreError::unavailable(format!("postgres: the URL is invalid: {source}"))
+        })?;
+        if config.get_connect_timeout().is_none() {
+            config.connect_timeout(Duration::from_secs(5));
+        }
+        if config.get_application_name().is_none() {
+            config.application_name("rda");
+        }
+        let tls = tls(&mut config)?;
+        let mut first = pool::connect(&config, &tls).await?;
+        let quoted = format!("\"{}\"", self.schema);
+        schema::migrate(&mut first, &self.schema, &quoted, self.migrate).await?;
+        Ok(PostgresStore {
+            inner: Arc::new(Inner {
+                pool: Pool::new(config, tls, self.connections, first),
+                schema: self.schema,
+                quoted: quoted.into(),
+                clock: self.clock,
+            }),
+        })
+    }
+}
+
+impl fmt::Debug for PostgresStoreBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The URL may hold a password.
+        f.debug_struct("PostgresStoreBuilder")
+            .field("schema", &self.schema)
+            .field("connections", &self.connections)
+            .field("migrate", &self.migrate)
+            .finish_non_exhaustive()
+    }
+}
+
+/// How to secure connections with `config`: TLS for `sslmode=require`
+/// (feature `tls`), else plain connections.
+fn tls(config: &mut tokio_postgres::Config) -> Result<Tls, StoreError> {
+    if config.get_ssl_mode() != SslMode::Require {
+        // `prefer` would try TLS and fail on a certificate that cannot be
+        // verified; only an explicit `require` asks for TLS.
+        config.ssl_mode(SslMode::Disable);
+        return Ok(Tls::None);
+    }
+    #[cfg(feature = "tls")]
+    {
+        use rustls_platform_verifier::BuilderVerifierExt;
+
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let client = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .and_then(|builder| builder.with_platform_verifier())
+            .map_err(|source| {
+                StoreError::unavailable(format!("postgres: cannot set up TLS: {source}"))
+                    .with_source(source)
+            })?
+            .with_no_client_auth();
+        Ok(Tls::Rustls(tokio_postgres_rustls::MakeRustlsConnect::new(
+            client,
+        )))
+    }
+    #[cfg(not(feature = "tls"))]
+    Err(StoreError::unavailable(
+        "postgres: the URL asks for TLS (`sslmode=require`), which needs the feature `tls` of \
+         rda-postgres",
+    ))
+}
+
+/// What went wrong in `error`: the server's message when it sent one.
+fn describe(error: &tokio_postgres::Error) -> String {
+    match error.as_db_error() {
+        Some(db) => format!("{} ({})", db.message(), db.code().code()),
+        None => error.to_string(),
+    }
+}
+
+/// A Postgres error as a store error: `Corrupt` for data the server
+/// rejects (SQLSTATE class 22, such as a NUL character in a key),
+/// `Unavailable` otherwise.
+fn error(source: tokio_postgres::Error) -> StoreError {
+    let message = format!("postgres: {}", describe(&source));
+    let data = source
+        .code()
+        .is_some_and(|code| code.code().starts_with("22"));
+    if data {
+        StoreError::corrupt(message).with_source(source)
+    } else {
+        StoreError::unavailable(message).with_source(source)
+    }
+}
+
+/// Column `index` of `row`, which a statement that always returns a row
+/// returned.
+fn column<'a, T: tokio_postgres::types::FromSql<'a>>(
+    row: Option<&'a Row>,
+    index: usize,
+    what: &str,
+) -> Result<T, StoreError> {
+    row.ok_or_else(|| StoreError::corrupt(format!("postgres: no reply to {what}")))?
+        .try_get(index)
+        .map_err(error)
+}
+
+/// The milliseconds of a duration, for statement parameters.
+fn millis(duration: Duration) -> i64 {
+    i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[should_panic(expected = "lowercase identifier")]
+    fn rejects_schema_names_that_need_quoting() {
+        let _ = PostgresStore::builder("postgres://localhost/db").schema("my-bot");
+    }
+
+    #[test]
+    fn the_builder_hides_the_url() {
+        let builder = PostgresStore::builder("postgres://user:hunter2@localhost/db");
+        assert!(!format!("{builder:?}").contains("hunter2"));
+    }
+
+    #[tokio::test]
+    async fn invalid_urls_fail_without_the_password() {
+        let error = PostgresStore::connect("postgres://user:hunter2@localhost:notaport/db")
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), rda_store::StoreErrorKind::Unavailable);
+        assert!(!error.to_string().contains("hunter2"), "{error}");
+    }
+
+    #[cfg(not(feature = "tls"))]
+    #[tokio::test]
+    async fn tls_needs_the_feature() {
+        let error = PostgresStore::connect("postgres://localhost/db?sslmode=require")
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("feature `tls`"), "{error}");
+    }
+}
