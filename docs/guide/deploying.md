@@ -38,7 +38,11 @@ cost nothing, and commands that stay keep their IDs.
 
 - **Debug builds with `dev_guild(..)`** (or the `RDA_DEV_GUILD`
   environment variable) sync to that one server, where changes show at
-  once. Use a private test server.
+  once. Use a private test server. A server shows both its own and the
+  global commands, so if the bot also has global commands they appear
+  twice there: RDA warns about it, and `.dev_mode(DevMode::ClearGlobal)`
+  removes the global ones (only for a development application nobody
+  else uses).
 - **Release builds** (and debug builds without `dev_guild`) sync
   globally, to every server and DM where the bot is available.
 

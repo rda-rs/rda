@@ -202,6 +202,8 @@ pub struct ClientBuilder {
     dev_guild: Option<GuildId>,
     allow_mass_delete: bool,
     clear_commands_if_none: bool,
+    /// What a dev guild sync does with the global commands.
+    dev_mode: DevMode,
     strict_accessibility: bool,
     components: Vec<&'static str>,
     modals: Vec<&'static str>,
@@ -477,6 +479,15 @@ impl ClientBuilder {
         self
     }
 
+    /// Chooses what a debug build that syncs to the
+    /// [dev guild](Self::dev_guild) does with the global commands; see
+    /// [`DevMode`]. The default is [`DevMode::GuildOnly`]. Release builds
+    /// sync globally and ignore it.
+    pub fn dev_mode(mut self, mode: DevMode) -> Self {
+        self.dev_mode = mode;
+        self
+    }
+
     /// Lets the startup command sync remove more than 20% (and more than
     /// three) of the registered commands. Without it, such a sync stops
     /// startup with an error, which protects against a deployment that
@@ -651,6 +662,7 @@ impl ClientBuilder {
                 dev_guild: self.dev_guild.or_else(dev_guild_from_env),
                 allow_mass_delete: self.allow_mass_delete,
                 clear_commands_if_none: self.clear_commands_if_none,
+                dev_mode: self.dev_mode,
                 strict_accessibility: self.strict_accessibility,
                 health,
                 health_address: self.health_address,
@@ -804,6 +816,8 @@ struct Inner {
     dev_guild: Option<GuildId>,
     allow_mass_delete: bool,
     clear_commands_if_none: bool,
+    /// What a dev guild sync does with the global commands.
+    dev_mode: DevMode,
     strict_accessibility: bool,
     shutdown: Cancellation,
     /// Wakes the running client to send [`Reload`](crate::event::Reload).
@@ -896,6 +910,7 @@ impl Client {
             dev_guild: None,
             allow_mass_delete: false,
             clear_commands_if_none: false,
+            dev_mode: DevMode::GuildOnly,
             strict_accessibility: false,
             components: Vec::new(),
             modals: Vec::new(),
@@ -1311,6 +1326,9 @@ impl Client {
                 guild = ?sync_guild(inner),
                 "synced the commands"
             );
+            if sync_guild(inner).is_some() {
+                dev_guild_globals(inner, &http, capabilities.application_id).await?;
+            }
         } else {
             tracing::info!("no commands are registered; the commands on Discord stay as they are");
         }
@@ -1499,6 +1517,66 @@ impl Client {
             ))
         })
     }
+}
+
+/// After a sync to the dev guild: warns about global commands, which the
+/// guild shows next to its own ([`DevMode::GuildOnly`]), or removes them
+/// ([`DevMode::ClearGlobal`]).
+async fn dev_guild_globals(
+    inner: &Inner,
+    http: &Http,
+    application: rda_model::id::ApplicationId,
+) -> Result {
+    match inner.dev_mode {
+        DevMode::GuildOnly => {
+            // Only a hint: a failed read must not stop startup.
+            if let Ok(globals) = http.list_application_commands(application).await
+                && !globals.is_empty()
+            {
+                tracing::warn!(
+                    global = globals.len(),
+                    "the dev guild also shows the bot's {} global command(s) next to its own; \
+                     remove them with `.dev_mode(DevMode::ClearGlobal)` or \
+                     `Http::clear_commands`",
+                    globals.len()
+                );
+            }
+        }
+        DevMode::ClearGlobal => {
+            // Keeps an Activity's entry point command, which Discord
+            // refuses to remove in an overwrite.
+            let entry_points: Vec<_> = inner
+                .commands
+                .iter()
+                .filter(|spec| spec.kind() == CommandKind::EntryPoint)
+                .cloned()
+                .collect();
+            let sync = CommandSync::global().force().allow_mass_delete();
+            http.sync_commands(application, &sync, &entry_points)
+                .await
+                .map_err(|error| Error::from(error).context("clearing the global commands"))?;
+            tracing::info!("cleared the global commands (dev mode `ClearGlobal`)");
+        }
+    }
+    Ok(())
+}
+
+/// What a debug build that syncs its commands to the
+/// [dev guild](ClientBuilder::dev_guild) does with the bot's global
+/// commands. A guild shows both its own and the global commands, so a dev
+/// guild of a bot that also has global commands lists each twice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum DevMode {
+    /// Syncs to the dev guild and leaves the global commands alone,
+    /// logging a warning when there are any. The default: the global
+    /// commands may be what the bot's users use.
+    #[default]
+    GuildOnly,
+    /// Syncs to the dev guild and removes every global command (except an
+    /// Activity's entry point command). Only for a development
+    /// application that no one else uses.
+    ClearGlobal,
 }
 
 /// The guild commands are synced to, or `None` for global commands.

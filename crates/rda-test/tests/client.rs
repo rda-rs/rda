@@ -1371,3 +1371,50 @@ fn listening_adds_the_intents_of_an_event_without_a_handler() {
         .unwrap();
     assert!(!plain.intents().contains(Intents::GUILD_MEMBERS));
 }
+
+#[tokio::test]
+async fn dev_mode_clear_global_removes_the_global_commands() {
+    use rda::client::DevMode;
+
+    const GLOBAL: &str = "/applications/{application_id}/commands";
+    let run = async |mode: Option<DevMode>| {
+        let discord = MockDiscord::new();
+        discord.respond_always(
+            Method::Get,
+            "/applications/@me",
+            MockResponse::json(200, APPLICATION),
+        );
+        discord.respond_always(Method::Get, GUILD_COMMANDS, MockResponse::json(200, "[]"));
+        discord.respond_always(Method::Put, GUILD_COMMANDS, MockResponse::json(200, "[]"));
+        let old = r#"[{"id": "12", "application_id": "3", "version": "1", "type": 1,
+            "name": "old", "description": "An old command"}]"#;
+        discord.respond_always(Method::Get, GLOBAL, MockResponse::json(200, old));
+        discord.respond_always(Method::Put, GLOBAL, MockResponse::json(200, "[]"));
+        let mut builder = Client::builder(Token::new("test.token").unwrap())
+            .commands(ping)
+            .dev_guild(GuildId::new(5).unwrap());
+        if let Some(mode) = mode {
+            builder = builder.dev_mode(mode);
+        }
+        let client = builder.build().unwrap();
+        let runtime = TokioRuntime::new(TaskTracker::new());
+        let (http, _task) = Http::builder(Token::new("test.token").unwrap())
+            .transport(discord.transport())
+            .build(
+                &runtime,
+                Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+            )
+            .unwrap();
+        // Startup stops at the gateway URL, which is not mocked.
+        let _ = timeout(LIMIT, client.run_with_http(http, std::future::pending()))
+            .await
+            .unwrap();
+        discord
+            .calls_to(Method::Put, GLOBAL)
+            .iter()
+            .map(|call| String::from_utf8_lossy(&call.body).into_owned())
+            .collect::<Vec<_>>()
+    };
+    assert!(run(None).await.is_empty(), "the default leaves them alone");
+    assert_eq!(run(Some(DevMode::ClearGlobal)).await, ["[]"]);
+}

@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ClientBuilder::dev_mode(DevMode)`: a debug build syncing to the dev
+  guild either leaves the global commands alone and warns that the
+  guild shows them twice (`GuildOnly`, the default) or removes them
+  (`ClearGlobal`, keeping an entry point command).
+
 - Built-in middleware: `IgnoreBots` (skips events caused by other
   bots), `LogCommands` (one INFO line per command use with its duration
   and outcome) and `Timeout(Duration)` (stops slower commands with
