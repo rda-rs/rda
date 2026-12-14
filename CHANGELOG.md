@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `#[command(requires_sku = ..)]` and `.requires_sku(..)` on command
+  builders: users without an entitlement get a localized note with a
+  premium button. `has_entitlement` checks a payload's entitlements,
+  `ErrorKind::MissingSku` and `Error::missing_sku` carry the refusal, and
+  TestBot invocations gain `.entitlement(sku)`.
+
 - `#[component(defer = update | reply | off)]` (and on `#[modal]`):
   choose how a slow click is deferred; `Defer::Reply` defers with a new
   message even for components. `Component::settings` carries it.

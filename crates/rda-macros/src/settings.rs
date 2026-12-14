@@ -33,6 +33,8 @@ pub(crate) struct TopLevel {
     bot_permissions: Option<Expr>,
     /// `owners_only`: only the application's owners may use it.
     owners_only: bool,
+    /// `requires_sku = expr`: a `SkuId` the user must be entitled to.
+    requires_sku: Option<Expr>,
     /// `on_error = path`: an `async fn(ErrorCtx) -> Result` that gets the
     /// command's (or every subcommand's) errors first.
     on_error: Option<syn::Path>,
@@ -42,7 +44,7 @@ pub(crate) struct TopLevel {
 }
 
 /// The keys [`TopLevel::parse`] accepts, for error messages.
-pub(crate) const KEYS: &str = "guild_only, nsfw, default_permissions, user_permissions, bot_permissions, owners_only, contexts, \
+pub(crate) const KEYS: &str = "guild_only, nsfw, default_permissions, user_permissions, bot_permissions, owners_only, requires_sku, contexts, \
      install, check, cooldown, concurrency, defer, ephemeral, on_error, middleware";
 
 // discord: developers/interactions/application-commands.mdx, "Interaction
@@ -148,6 +150,7 @@ impl TopLevel {
             }
             "user_permissions" => self.user_permissions = Some(required(meta, key)?),
             "owners_only" => self.owners_only = true,
+            "requires_sku" => self.requires_sku = Some(meta.value()?.parse()?),
             "bot_permissions" => self.bot_permissions = Some(required(meta, key)?),
             "contexts" => self.contexts = Some(list(meta, &CONTEXTS)?),
             "install" => self.install = Some(list(meta, &INSTALLS)?),
@@ -266,7 +269,11 @@ impl TopLevel {
     /// `user_permissions` and `bot_permissions`, or `None` when neither is
     /// set (the trait's default then applies).
     pub(crate) fn required_permissions(&self, private: &TokenStream) -> Option<TokenStream> {
-        if self.user_permissions.is_none() && self.bot_permissions.is_none() && !self.owners_only {
+        if self.user_permissions.is_none()
+            && self.bot_permissions.is_none()
+            && !self.owners_only
+            && self.requires_sku.is_none()
+        {
             return None;
         }
         let mut tokens = quote!(#private::RequiredPermissions::new());
@@ -280,6 +287,9 @@ impl TopLevel {
         }
         if self.owners_only {
             tokens.extend(quote!(.owners_only()));
+        }
+        if let Some(sku) = &self.requires_sku {
+            tokens.extend(quote!(.requires_sku(#sku)));
         }
         Some(tokens)
     }

@@ -102,6 +102,13 @@ pub enum ErrorKind {
         /// How long until it can be used.
         remaining: Duration,
     },
+    /// The user (or their server) has no entitlement to a SKU a command
+    /// requires (`requires_sku`). A user error: the answer carries a
+    /// premium button for the SKU.
+    MissingSku {
+        /// The SKU that is required.
+        sku: rda_model::id::SkuId,
+    },
 }
 
 /// A handler error. See the [module docs](self).
@@ -285,6 +292,18 @@ impl Error {
         )
     }
 
+    /// The user error for a `requires_sku` command used without an
+    /// entitlement to `sku`; the framework's answer adds a premium button
+    /// for it.
+    pub fn missing_sku(sku: rda_model::id::SkuId) -> Self {
+        Self::new(
+            ErrorKind::MissingSku { sku },
+            Some("This is a premium feature.".to_owned()),
+            None,
+        )
+        .with_text(crate::interaction::messages::PREMIUM_REQUIRED, Vec::new())
+    }
+
     /// An internal error described by `message` (for the log only).
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::Internal, Some(message.into()), None)
@@ -332,7 +351,7 @@ impl Error {
     /// [`Error::missing_bot_permissions`] errors.
     pub fn is_user(&self) -> bool {
         match self.inner.kind {
-            ErrorKind::User | ErrorKind::Cooldown { .. } => true,
+            ErrorKind::User | ErrorKind::Cooldown { .. } | ErrorKind::MissingSku { .. } => true,
             // A preflight denial carries its message; Discord's 50013
             // arrives as a source with no message and stays internal.
             ErrorKind::MissingPermissions { .. } => {

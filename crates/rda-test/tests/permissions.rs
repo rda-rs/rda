@@ -405,3 +405,41 @@ async fn owners_only_commands_refuse_everyone_else() {
     assert!(built.permissions().owners_only);
     assert!(restart.permissions().owners_only);
 }
+
+const PRO: rda_model::id::SkuId = rda_model::id::SkuId::new(1_200_000_000_000_000_000).unwrap();
+
+/// Exports the server's stats
+#[rda::command(requires_sku = PRO)]
+async fn export(ctx: Ctx) -> rda::Result {
+    ctx.reply("Exported").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn requires_sku_answers_with_a_premium_button() {
+    let bot = TestBot::new(|router| router.register(export));
+    let out = bot
+        .slash("export")
+        .entitlement(1_200_000_000_000_000_000)
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("Exported"));
+
+    let out = bot.slash("export").entitlement(5).send().await;
+    let reply = out.reply().unwrap();
+    assert_eq!(reply.content(), Some("❌ This is a premium feature."));
+    let body = reply.message().unwrap().to_string();
+    assert!(body.contains(r#""style":6"#), "{body}");
+    assert!(body.contains(r#""sku_id":"1200000000000000000""#), "{body}");
+
+    let german = bot.slash("export").locale("de").send().await;
+    assert!(
+        german
+            .reply()
+            .unwrap()
+            .content()
+            .unwrap()
+            .contains("Premium-Funktion")
+    );
+    assert_eq!(export.permissions().sku, Some(PRO));
+}

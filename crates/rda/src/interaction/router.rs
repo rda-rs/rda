@@ -218,9 +218,16 @@ async fn present(responder: &Responder, error: &Error, translator: &Translator) 
             })
         }
     };
-    let _ = responder
-        .reply(Reply::new().content(text).ephemeral())
-        .await;
+    let mut reply = Reply::new().content(text).ephemeral();
+    if let ErrorKind::MissingSku { sku } = error.kind() {
+        // discord: developers/components/reference.mdx, "Button": a
+        // premium button (style 6) takes only a `sku_id`. The deprecated
+        // PREMIUM_REQUIRED callback (type 10) is not used.
+        reply = reply.component(rda_http::builders::component::Component::row([
+            rda_http::builders::component::Button::premium(*sku),
+        ]));
+    }
+    let _ = responder.reply(reply).await;
 }
 
 /// Logs a handler's error at the level its kind calls for: expected

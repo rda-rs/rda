@@ -491,6 +491,28 @@ impl<'a> Invocation<'a> {
         self
     }
 
+    /// Adds an entitlement to `sku` to the payload's `entitlements`, as
+    /// Discord sends for a user who bought it: active, not consumed and
+    /// without an end date. Call it again for several SKUs.
+    pub fn entitlement(mut self, sku: u64) -> Self {
+        // discord: developers/resources/entitlement.mdx, "Entitlement
+        // Structure"; type 1 is PURCHASE.
+        let entry = serde_json::json!({
+            "id": "1100000000000000000",
+            "sku_id": sku.to_string(),
+            "application_id": "1000000000000000000",
+            "type": 1,
+            "deleted": false,
+            "starts_at": null,
+            "ends_at": null,
+        });
+        match self.payload.get_mut("entitlements") {
+            Some(Value::Array(list)) => list.push(entry),
+            _ => self.payload["entitlements"] = Value::Array(vec![entry]),
+        }
+        self
+    }
+
     /// Sends it from a user whose Discord is set to `locale` (a Discord
     /// locale tag such as `de`).
     pub fn locale(mut self, locale: &str) -> Self {

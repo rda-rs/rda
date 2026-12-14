@@ -396,6 +396,17 @@ starts; `ClientBuilder::owners([..])` sets the list yourself. Everyone
 else gets "Only the bot's owners can use this." Hide such commands from
 others too, with `default_permissions = ADMINISTRATOR`.
 
+### Premium commands
+
+`#[command(requires_sku = PRO)]` (or `.requires_sku(PRO)`), where `PRO` is
+a `SkuId` constant from your app's monetization settings, limits a command
+to users (or servers) entitled to that SKU. Discord sends the entitlements
+with every interaction, so no request is made. Others get "This is a
+premium feature." with a button that opens the purchase screen for the
+SKU. `rda::interaction::command::has_entitlement` runs the same check on
+any payload, for handlers that offer a premium extra inside a free
+command.
+
 ## Context menus
 
 A context menu command appears in the **Apps** menu of a user or message.

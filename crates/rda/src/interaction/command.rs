@@ -34,8 +34,9 @@ use std::fmt;
 use std::sync::Arc;
 
 use rda_base::rt::BoxFuture;
+use rda_base::time::Wall;
 use rda_model::command::{CommandOption, CommandSpec, OptionKind};
-use rda_model::id::{AttachmentId, ChannelId, GenericId, Id, RoleId, UserId};
+use rda_model::id::{AttachmentId, ChannelId, GenericId, Id, RoleId, SkuId, UserId};
 use rda_model::permissions::Permissions;
 use rda_model::raw::RawValue;
 
@@ -225,6 +226,9 @@ pub struct RequiredPermissions {
     pub bot: Permissions,
     /// Whether only the application's owners may use it (`owners_only`).
     pub owners_only: bool,
+    /// The SKU the invoking user (or their server) must be entitled to
+    /// (`requires_sku`).
+    pub sku: Option<SkuId>,
 }
 
 impl RequiredPermissions {
@@ -234,7 +238,17 @@ impl RequiredPermissions {
             user: Permissions::empty(),
             bot: Permissions::empty(),
             owners_only: false,
+            sku: None,
         }
+    }
+
+    /// Requires an entitlement to `sku`: users without one get a message
+    /// with a premium button for it instead of the command. See
+    /// [`has_entitlement`] for what counts.
+    #[must_use]
+    pub const fn requires_sku(mut self, sku: SkuId) -> Self {
+        self.sku = Some(sku);
+        self
     }
 
     /// Allows only the application's owners (see [`Owners`]).
@@ -266,12 +280,17 @@ impl RequiredPermissions {
             user: self.user.union(other.user),
             bot: self.bot.union(other.bot),
             owners_only: self.owners_only || other.owners_only,
+            // The subcommand's own SKU wins over its group's.
+            sku: match other.sku {
+                Some(sku) => Some(sku),
+                None => self.sku,
+            },
         }
     }
 
     /// Whether nothing is required.
     pub const fn is_empty(&self) -> bool {
-        self.user.is_empty() && self.bot.is_empty() && !self.owners_only
+        self.user.is_empty() && self.bot.is_empty() && !self.owners_only && self.sku.is_none()
     }
 
     /// Checks the requirements against `interaction`'s payload. The
@@ -308,6 +327,12 @@ impl RequiredPermissions {
             // assumed.
             if !user.is_some_and(|user| owners.is_some_and(|owners| owners.contains(user))) {
                 return Err(Error::owners_only());
+            }
+        }
+        if let Some(sku) = self.sku {
+            let now = interaction.responder.http().clock().wall();
+            if !has_entitlement(&interaction.payload, sku, now) {
+                return Err(Error::missing_sku(sku));
             }
         }
         Ok(())
@@ -1029,6 +1054,42 @@ fn list(value: Option<&RawValue>) -> &[RawValue] {
     }
 }
 
+/// Whether `payload` (an interaction) carries an entitlement to `sku`
+/// that is in force at `now`: not deleted, not consumed, started and not
+/// ended. Discord sends the invoking user's (and, in a server, the
+/// server's) entitlements with every interaction of a monetized app, so
+/// this needs no request.
+pub fn has_entitlement(payload: &RawValue, sku: SkuId, now: Wall) -> bool {
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Interaction Object" (`entitlements`), and developers/resources/
+    // entitlement.mdx, "Entitlement Structure" (`sku_id`, `deleted`,
+    // `consumed`, `starts_at`, `ends_at`).
+    let Some(RawValue::Array(entitlements)) = payload.get("entitlements") else {
+        return false;
+    };
+    let sku = sku.get().to_string();
+    let millis = |field: &RawValue| {
+        field
+            .as_str()
+            .and_then(|text| rda_model::timestamp::Timestamp::parse(text).ok())
+            .map(rda_model::timestamp::Timestamp::as_unix_millis)
+    };
+    entitlements.iter().any(|entitlement| {
+        let flag = |name| matches!(entitlement.get(name), Some(RawValue::Bool(true)));
+        entitlement.get("sku_id").and_then(RawValue::as_str) == Some(sku.as_str())
+            && !flag("deleted")
+            && !flag("consumed")
+            && entitlement
+                .get("starts_at")
+                .and_then(millis)
+                .is_none_or(|start| start <= now.as_unix_millis())
+            && entitlement
+                .get("ends_at")
+                .and_then(millis)
+                .is_none_or(|end| now.as_unix_millis() < end)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use rda_model::json::FromJson;
@@ -1109,5 +1170,44 @@ mod tests {
         assert_ne!(required, optional);
         let spec = CommandSpec::slash("x", "x").option(required);
         assert!(spec.normalized().to_json().contains(r#""required":true"#));
+    }
+
+    #[test]
+    fn entitlements_count_only_while_in_force() {
+        let sku = SkuId::new(9).unwrap();
+        let now = Wall::from_unix_millis(1_767_225_600_000); // 2026-01-01
+        let with = |fields: &str| {
+            data(&format!(
+                r#"{{"entitlements":[{{"sku_id":"9","deleted":false{fields}}}]}}"#
+            ))
+        };
+        assert!(has_entitlement(&with(""), sku, now));
+        assert!(has_entitlement(
+            &with(r#","ends_at":"2026-06-01T00:00:00+00:00""#),
+            sku,
+            now
+        ));
+        assert!(!has_entitlement(
+            &with(r#","ends_at":"2025-12-31T00:00:00+00:00""#),
+            sku,
+            now
+        ));
+        assert!(!has_entitlement(
+            &with(r#","starts_at":"2026-02-01T00:00:00+00:00""#),
+            sku,
+            now
+        ));
+        assert!(!has_entitlement(&with(r#","consumed":true"#), sku, now));
+        assert!(!has_entitlement(
+            &data(r#"{"entitlements":[{"sku_id":"9","deleted":true}]}"#),
+            sku,
+            now
+        ));
+        assert!(!has_entitlement(
+            &data(r#"{"entitlements":[{"sku_id":"8"}]}"#),
+            sku,
+            now
+        ));
+        assert!(!has_entitlement(&data("{}"), sku, now));
     }
 }

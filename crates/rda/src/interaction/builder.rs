@@ -198,6 +198,13 @@ impl CommandBuilder {
         self
     }
 
+    /// Requires an entitlement to `sku` (the `requires_sku` key): users
+    /// without one get a premium button for it instead of the command.
+    pub fn requires_sku(mut self, sku: rda_model::id::SkuId) -> Self {
+        self.permissions = self.permissions.requires_sku(sku);
+        self
+    }
+
     /// Limits how often the command may be used (the `cooldown` key).
     pub fn cooldown(mut self, cooldown: Cooldown) -> Self {
         self.guards.cooldown = Some(Arc::new(cooldown));
@@ -587,6 +594,13 @@ impl GroupBuilder {
     /// [`Owners`](super::command::Owners)).
     pub fn owners_only(mut self) -> Self {
         self.permissions = self.permissions.owners_only();
+        self
+    }
+
+    /// Requires an entitlement to `sku` (the `requires_sku` key): users
+    /// without one get a premium button for it instead of the command.
+    pub fn requires_sku(mut self, sku: rda_model::id::SkuId) -> Self {
+        self.permissions = self.permissions.requires_sku(sku);
         self
     }
 
