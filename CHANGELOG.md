@@ -29,6 +29,12 @@ All crates in the workspace share one version and one changelog.
   up empty and sends nothing when it does not change. The merge itself
   is `rda::helpers::overwrites::OverwriteEdit`.
 
+- `RoleColors` (in `rda_model::guild`) builds validated role colors:
+  `solid`, `gradient` and the `HOLOGRAPHIC` preset, with
+  `allowed_in(&features)` to check the guild's `ENHANCED_ROLE_COLORS`
+  feature. It converts into the `colors` of role create and edit
+  requests; `GuildRole::role_colors` reads a role's colors back.
+
 - Duration helpers `days(n)` and `ms(n)` (next to `millis`, `secs`,
   `mins`, `hours`), also in the prelude.
 
