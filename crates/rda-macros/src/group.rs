@@ -106,7 +106,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             let (interaction, __held) = {
                 let __ctx = #private::Ctx::new(interaction)?;
                 #run_checks
-                (__ctx.into_interaction(), #held)
+                (#private::take_interaction(__ctx)?, #held)
             };
         }
     });
@@ -140,7 +140,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             let interaction = if __checked {
                 let __ctx = #private::Ctx::new(interaction)?;
                 #checks
-                __ctx.into_interaction()
+                #private::take_interaction(__ctx)?
             } else {
                 interaction
             };

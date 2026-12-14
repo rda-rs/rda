@@ -67,6 +67,32 @@ async fn form(ctx: Ctx) -> Result {
     Ok(())
 }
 
+#[derive(rda::Modal)]
+#[modal(title = "Question")]
+struct Question {
+    #[input(label = "Text")]
+    text: String,
+}
+
+/// Tells how it was used
+#[command(prefix)]
+async fn source(ctx: Ctx) -> Result {
+    let answer = match ctx.interaction() {
+        Some(interaction) => format!("interaction {}", interaction.core.id),
+        None => "no interaction".to_owned(),
+    };
+    ctx.reply(answer).await?;
+    Ok(())
+}
+
+/// Asks a question
+#[command(prefix)]
+async fn ask(ctx: Ctx) -> Result {
+    let (question, ctx) = ctx.modal::<Question>().await?;
+    ctx.reply(question.text).await?;
+    Ok(())
+}
+
 /// Clears the channel
 #[command(prefix, user_permissions = MANAGE_MESSAGES)]
 async fn purge(ctx: Ctx, State(count): State<u32>) -> Result {
@@ -102,7 +128,9 @@ fn client(config: PrefixConfig) -> Client {
 /// The client of [`client`], to add to before building.
 fn builder(config: PrefixConfig) -> ClientBuilder {
     Client::builder(Token::new("test.token").unwrap())
-        .commands((roll, echo, secret, slow, form, purge, shutdown, server, notes))
+        .commands((
+            roll, echo, secret, slow, form, source, ask, purge, shutdown, server, notes,
+        ))
         .state(7_u32)
         .prefix(config)
         // The mock application is not approved for MESSAGE_CONTENT; the
@@ -331,6 +359,24 @@ async fn defer_types_and_modals_need_an_interaction() {
 }
 
 #[tokio::test]
+async fn the_interaction_is_absent_for_messages_and_present_for_slash_uses() {
+    let mut running = start(PrefixConfig::new().prefix("!")).await;
+    send(&mut running, 100, 40, "!source", "").await;
+    send(&mut running, 101, 40, "!ask", "").await;
+    let bodies = posted(&running, 2).await;
+    assert_eq!(bodies[0]["content"], "no interaction");
+    assert_eq!(
+        bodies[1]["content"], "❌ This only works with the slash command.",
+        "awaiting a modal needs an interaction"
+    );
+
+    running.interaction(&slash(50, 40, "source")).await;
+    let callbacks = running.callbacks(1).await;
+    assert!(callbacks[0].contains("interaction 50"), "{}", callbacks[0]);
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
 async fn permissions_and_owners_are_checked_for_messages() {
     let mut running = start(PrefixConfig::new().prefix("!")).await;
     let role = |id: u64, name: &str, permissions: Permissions| {
@@ -392,7 +438,7 @@ async fn command_middleware_reads_prefix_uses_without_an_interaction() {
             let record = Arc::clone(&record);
             async move {
                 let name = ctx.command_name().unwrap_or("?").to_owned();
-                let from_interaction = ctx.try_interaction().is_some();
+                let from_interaction = ctx.interaction().is_some();
                 record
                     .lock()
                     .unwrap()

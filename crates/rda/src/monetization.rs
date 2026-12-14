@@ -174,7 +174,8 @@ impl EntitlementExt for Entitlement {
 /// scope.
 ///
 /// In a handler, the application ID is the interaction's
-/// (`ctx.interaction().core.application_id`); elsewhere it is in
+/// (`interaction.core.application_id`, from [`Ctx::interaction`](crate::interaction::ctx::Ctx::interaction));
+/// elsewhere it is in
 /// [`Capabilities::application_id`](crate::capabilities::Capabilities::application_id).
 ///
 /// # Examples
@@ -183,7 +184,11 @@ impl EntitlementExt for Entitlement {
 /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
 /// use rda::monetization::{ApplicationIdExt, SkuKind};
 ///
-/// let app = ctx.interaction().core.application_id;
+/// let app = ctx
+///     .interaction()
+///     .ok_or_else(rda::Error::needs_interaction)?
+///     .core
+///     .application_id;
 /// let subscriptions: Vec<_> = app
 ///     .fetch_skus(&ctx)
 ///     .await?

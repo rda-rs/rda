@@ -132,13 +132,12 @@ pub mod point {
     /// Runs outside the command's checks, cooldown and concurrency limit.
     /// Does not run for autocomplete requests.
     ///
-    /// A prefix use has no interaction: read the input through methods
-    /// that work for both, such as
+    /// A prefix use has no interaction
+    /// ([`Ctx::interaction`](crate::interaction::ctx::Ctx::interaction) is
+    /// `None`): read the input through methods that work for both, such as
     /// [`Ctx::command_name`](crate::interaction::ctx::Ctx::command_name)
     /// and [`Ctx::user_id`](crate::interaction::ctx::Ctx::user_id), or
-    /// [`Ctx::origin`](crate::interaction::ctx::Ctx::origin), not
-    /// [`Ctx::interaction`](crate::interaction::ctx::Ctx::interaction),
-    /// which panics for a prefix use.
+    /// match on [`Ctx::origin`](crate::interaction::ctx::Ctx::origin).
     #[derive(Debug)]
     pub enum Command {}
 

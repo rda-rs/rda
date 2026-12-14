@@ -77,10 +77,6 @@ All crates in the workspace share one version and one changelog.
   checkpoint when it is asked to stop. The job is put back without
   using up an attempt; `Ok(())` always completes it, also during a
   shutdown.
-- `Ctx::try_interaction`: the interaction a context answers, or `None`
-  for a prefix use, for code such as command middleware that runs for
-  both. The middleware docs no longer read `Ctx::interaction` in a
-  command middleware, which panics for prefix uses.
 
 - `rda_test::sim`: a deterministic simulation harness. `Sim::new(seed)`
   bundles a `TestClock`, a seeded `SimRng`, a `MockDiscord` behind a
@@ -1833,6 +1829,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `Ctx::interaction` returns `Option<&Interaction>`: `None`
+  for a prefix command use, which has no interaction, instead of
+  panicking. It replaces `Ctx::try_interaction`. `Ctx::into_interaction`
+  returns `Result<Interaction, Ctx>` and gives the context back for a
+  prefix use. In a slash-only command,
+  `ctx.interaction().ok_or_else(Error::needs_interaction)?` answers the
+  user if the command is ever reached from a message. `ComponentCtx`,
+  `ModalCtx` and `AutocompleteCtx` always answer an interaction and
+  gain their own `interaction()` that returns it directly.
 - `rda_test::gateway::FakeGateway::accept` skips a connection whose
   WebSocket handshake fails and waits for the next one, instead of
   returning the error. A shard that gave up on a stalled attempt no longer
@@ -1909,6 +1914,11 @@ All crates in the workspace share one version and one changelog.
   name the permissions; it reports an empty set.
 
 ### Fixed
+
+- `Ctx::modal` and `Ctx::persistent_views` panicked in a command with the
+  `prefix` key used from a message. They now fail with
+  `ErrorKind::NeedsInteraction`, which the user sees as "This only works
+  with the slash command.".
 
 - `Debug` output of model objects no longer prints credentials: the
   incoming webhook token and URL, provisional OAuth2 tokens and the voice

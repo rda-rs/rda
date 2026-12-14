@@ -111,6 +111,16 @@ match ctx.origin() {
 }
 ```
 
+`ctx.interaction()` is an `Option`: `Some` for a slash use, `None` for a
+message. Most handlers never need it: `ctx.user_id()`, `ctx.guild_id()`,
+`ctx.channel_id()`, `ctx.command_name()` and the answers below work for
+both. A slash-only helper that does need the interaction can turn the
+`None` into the user error "This only works with the slash command.":
+
+```rust
+let interaction = ctx.interaction().ok_or_else(Error::needs_interaction)?;
+```
+
 For a message, the answers become channel messages:
 
 | Call | From a message |
@@ -119,15 +129,15 @@ For a message, the answers become channel messages:
 | `ctx.followup(..)` | A plain message in the channel |
 | `ctx.defer()` | The typing indicator (up to 10 seconds, or until the bot sends a message) |
 | `.ephemeral()` / `#[command(ephemeral)]` | Follows `PrefixConfig::ephemeral`: `EphemeralFallback::Error` (the default) refuses with "This only works with the slash command.", `Dm` sends it as a DM, `Public` posts it normally |
-| `ctx.show_modal(..)`, Views, `wait_for_component`, Activities | Fail with `ErrorKind::NeedsInteraction` |
+| `ctx.show_modal(..)`, `ctx.modal::<M>()`, Views, persistent Views, `wait_for_component`, Activities | Fail with `ErrorKind::NeedsInteraction` |
 
 A prefix use passes the same middleware and error handlers as a slash
 use of the command: the global ones, its plugin's (including the
 per-server switch of `App::toggleable`) and the command's own. Command
 middleware therefore also see prefix uses; read them with methods that
 work for both (`ctx.command_name()`, `ctx.user_id()`,
-`ctx.try_interaction()`), since `ctx.interaction()` panics for a
-message. In an error handler, `ErrorCtx::message()` gives the invoking
+`ctx.channel_id()`, `ctx.guild_id()`); `ctx.interaction()` is `None` for
+a message. In an error handler, `ErrorCtx::message()` gives the invoking
 message and `ErrorCtx::reply` answers either kind of use.
 
 Errors no handler takes are answered as a reply to the invoking

@@ -696,9 +696,12 @@ impl Ctx {
     ///
     /// # Errors
     ///
-    /// An internal [`Error`] when the client has no custom ID signer.
+    /// An internal [`Error`] when the client has no custom ID signer;
+    /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
+    /// for a prefix command.
     pub fn persistent_views(&self) -> Result<PersistentViews> {
-        PersistentViews::from_interaction(&self.interaction().states, self.interaction())
+        let interaction = self.interaction().ok_or_else(Error::needs_interaction)?;
+        PersistentViews::from_interaction(&interaction.states, interaction)
     }
 
     /// Renders `view` as a persistent View owned by the invoking user, to

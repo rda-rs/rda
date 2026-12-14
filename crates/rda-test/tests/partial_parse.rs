@@ -11,7 +11,7 @@ use serde_json::json;
 /// Shows who someone is
 #[rda::command]
 async fn whois(ctx: Ctx, #[option(desc = "Who")] user: User) -> rda::Result {
-    let resolved = ctx.interaction().data().resolved().unwrap();
+    let resolved = ctx.interaction().unwrap().data().resolved().unwrap();
     let unparsed = resolved
         .messages
         .values()

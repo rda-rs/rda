@@ -566,7 +566,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
                 let interaction = if __checked {
                     let __ctx = #krate::__private::Ctx::new(interaction)?;
                     #checks
-                    __ctx.into_interaction()
+                    #krate::__private::take_interaction(__ctx)?
                 } else {
                     interaction
                 };
@@ -711,7 +711,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
                     let __ctx = #krate::__private::Ctx::new(interaction)?;
                     #run_checks
                     #(#reads)*
-                    let __entry = <#interaction_ty as #krate::__private::Entry>::from_ctx(__ctx);
+                    let __entry = <#interaction_ty as #krate::__private::Entry>::from_ctx(__ctx)?;
                     let result = #ident::run(__entry, #(#bindings),*).await;
                     result.map_err(::core::convert::Into::<#krate::__private::Error>::into)
                 })

@@ -33,6 +33,7 @@
 use std::fmt;
 use std::ops::Deref;
 use std::str::FromStr;
+use std::sync::Arc;
 
 use rda_base::rt::BoxFuture;
 use rda_http::builders::Reply;
@@ -227,13 +228,35 @@ pub fn parse_segment<T: IdSegment>(text: &str, name: &str) -> Result<T> {
 /// The context of a component click: a [`Ctx`] (it derefs to one) plus the
 /// answers only components have.
 #[derive(Clone, Debug)]
-pub struct ComponentCtx(Ctx);
+pub struct ComponentCtx {
+    ctx: Ctx,
+    /// The click; the same interaction `ctx` answers.
+    interaction: Arc<Interaction>,
+}
 
 impl ComponentCtx {
+    /// The context of the click `ctx` answers.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::needs_interaction`] when `ctx` answers a prefix command.
+    pub(crate) fn new(ctx: Ctx) -> Result<Self> {
+        let interaction = ctx
+            .shared_interaction()
+            .cloned()
+            .ok_or_else(Error::needs_interaction)?;
+        Ok(Self { ctx, interaction })
+    }
+
+    /// The click itself: the raw interaction, for anything the other
+    /// methods do not cover.
+    pub fn interaction(&self) -> &Interaction {
+        &self.interaction
+    }
+
     /// The clicked component's custom ID.
     pub fn custom_id(&self) -> &str {
-        self.0
-            .interaction()
+        self.interaction
             .core
             .custom_id
             .as_deref()
@@ -245,12 +268,12 @@ impl ComponentCtx {
     /// channels they name. `None` only when Discord sent data RDA could
     /// not read at all.
     pub fn data(&self) -> Option<&rda_model::interaction::ComponentData> {
-        self.0.interaction().data().as_component()
+        self.interaction.data().as_component()
     }
 
     /// The message the component is on.
     pub fn message_id(&self) -> Option<MessageId> {
-        self.0.interaction().core.message_id
+        self.interaction.core.message_id
     }
 
     /// Edits the message the component is on, as the answer to the click.
@@ -259,7 +282,7 @@ impl ComponentCtx {
     ///
     /// As for [`Responder::update`](super::Responder::update).
     pub async fn update(&self, reply: impl Into<Reply>) -> Result<Option<Message>> {
-        Ok(self.0.interaction().responder.update(reply.into()).await?)
+        Ok(self.interaction.responder.update(reply.into()).await?)
     }
 
     /// Acknowledges the click without a visible answer; the message can be
@@ -269,7 +292,7 @@ impl ComponentCtx {
     ///
     /// As for [`Responder::defer_update`](super::Responder::defer_update).
     pub async fn defer_update(&self) -> Result {
-        Ok(self.0.interaction().responder.defer_update().await?)
+        Ok(self.interaction.responder.defer_update().await?)
     }
 
     /// The values chosen in a select menu, parsed as `T`: the option
@@ -282,12 +305,12 @@ impl ComponentCtx {
     /// An internal [`Error`] when the interaction is not from a select
     /// menu or a value is not a `T`.
     pub fn values<T: FromStr>(&self) -> Result<Vec<T>> {
-        select_values(&self.0)
+        select_values(&self.ctx)
     }
 
     /// The plain context.
     pub fn into_ctx(self) -> Ctx {
-        self.0
+        self.ctx
     }
 }
 
@@ -295,7 +318,7 @@ impl Deref for ComponentCtx {
     type Target = Ctx;
 
     fn deref(&self) -> &Ctx {
-        &self.0
+        &self.ctx
     }
 }
 
@@ -305,6 +328,7 @@ impl Deref for ComponentCtx {
 fn select_values<T: FromStr>(ctx: &Ctx) -> Result<Vec<T>> {
     let data = ctx
         .interaction()
+        .ok_or_else(Error::needs_interaction)?
         .data()
         .as_component()
         .filter(|data| data.is_select())
@@ -334,8 +358,8 @@ impl<T: FromStr + Send> Extract for Selected<T> {
 }
 
 impl Entry for ComponentCtx {
-    fn from_ctx(ctx: Ctx) -> Self {
-        Self(ctx)
+    fn from_ctx(ctx: Ctx) -> Result<Self> {
+        Self::new(ctx)
     }
 }
 
