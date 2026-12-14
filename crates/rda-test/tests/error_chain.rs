@@ -5,6 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use rda::error::ErrorKind;
 use rda::interaction::Interaction;
+use rda::interaction::builder::{CommandBuilder, GroupBuilder};
+use rda::interaction::command::Command;
 use rda::interaction::ctx::Ctx;
 use rda::interaction::router::{ErrorCtx, ErrorHandler};
 use rda::interaction::scope::Scope;
@@ -197,4 +199,194 @@ async fn nested_scopes_wrap_middleware_and_errors_in_order() {
             "global: Not now.",
         ]
     );
+}
+
+/// `/tag add`, failing with a user error; `add` and `group` set up the
+/// subcommand and the group.
+fn tag(
+    add: impl FnOnce(CommandBuilder) -> CommandBuilder,
+    group: impl FnOnce(GroupBuilder) -> GroupBuilder,
+) -> impl Command {
+    let add = add(CommandBuilder::slash("add", "Adds a tag"))
+        .handler(async |_: Ctx| Err(Error::user("That tag exists already.")));
+    group(GroupBuilder::new("tag", "Manages tags").subcommand(add)).build()
+}
+
+#[tokio::test(start_paused = true)]
+async fn errors_pass_from_the_command_to_the_global_handler_in_order() {
+    let log = Log::default();
+    let command = tag(
+        |add| add.on_error(passing(&log, "command")),
+        |group| group.on_error(passing(&log, "group")),
+    );
+    let bot = TestBot::new(|router| {
+        router
+            .scoped(Scope::new().on_error(passing(&log, "plugin")), |router| {
+                router.register(command)
+            })
+            .on_error(passing(&log, "global"))
+    });
+
+    let out = bot.subcommand("tag", &["add"]).send().await;
+    assert_eq!(
+        entries(&log),
+        [
+            "command: That tag exists already.",
+            "group: That tag exists already.",
+            "plugin: That tag exists already.",
+            "global: That tag exists already.",
+        ]
+    );
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ That tag exists already."),
+        "nobody handled it, so the default presentation answered"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_first_handler_returning_ok_ends_the_chain() {
+    let log = Log::default();
+    let command = tag(
+        |add| add.on_error(passing(&log, "command")),
+        |group| group.on_error(answering(&log, "group", "Pick another name.")),
+    );
+    let bot = TestBot::new(|router| router.register(command).on_error(passing(&log, "global")));
+
+    let out = bot.subcommand("tag", &["add"]).send().await;
+    assert_eq!(
+        entries(&log),
+        ["command: That tag exists already.", "group"]
+    );
+    let replies: Vec<_> = out.replies().map(|reply| reply.content()).collect();
+    assert_eq!(replies, [Some("Pick another name.")]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_propagated_error_can_be_replaced() {
+    let log = Log::default();
+    let command = tag(
+        |add| {
+            add.on_error(async |ctx: ErrorCtx| {
+                let error = ctx.into_error();
+                Err(Error::user(format!(
+                    "Tag error: {}",
+                    error.user_message().unwrap()
+                )))
+            })
+        },
+        |group| group.on_error(passing(&log, "group")),
+    );
+    let bot = TestBot::new(|router| router.register(command));
+
+    let out = bot.subcommand("tag", &["add"]).send().await;
+    assert_eq!(
+        entries(&log),
+        ["group: Tag error: That tag exists already."]
+    );
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ Tag error: That tag exists already.")
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_panicking_error_handler_is_skipped_and_the_bot_keeps_working() {
+    let log = Log::default();
+    let command = tag(
+        |add| add.on_error(async |_: ErrorCtx| -> Result { panic!("error handler bug") }),
+        |group| group,
+    );
+    let bot = TestBot::new(|router| {
+        router
+            .register(command)
+            .command("ping", async |interaction: Interaction| {
+                interaction
+                    .responder
+                    .reply(Reply::new().content("Pong!"))
+                    .await?;
+                Ok(())
+            })
+            .on_error(passing(&log, "global"))
+    });
+
+    let out = bot.subcommand("tag", &["add"]).send().await;
+    assert_eq!(
+        entries(&log),
+        ["global: That tag exists already."],
+        "the global handler got the original error"
+    );
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ That tag exists already.")
+    );
+
+    let out = bot.slash("ping").send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Pong!"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_error_handler_failing_by_itself_passes_the_original_error_on() {
+    let log = Log::default();
+    let command = tag(
+        |add| add.on_error(async |_: ErrorCtx| Err(Error::internal("the log store is down"))),
+        |group| group.on_error(passing(&log, "group")),
+    );
+    let bot = TestBot::new(|router| router.register(command));
+
+    let out = bot.subcommand("tag", &["add"]).send().await;
+    assert_eq!(entries(&log), ["group: That tag exists already."]);
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ That tag exists already.")
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn scoped_middleware_run_inside_the_global_ones_in_scope_order() {
+    let log = Log::default();
+    let command = tag(
+        |add| add.middleware(around(&log, "command")),
+        |group| group.middleware(around(&log, "group")),
+    );
+    let bot = TestBot::new(|router| {
+        router
+            .middleware(around(&log, "global"))
+            .scoped(Scope::new().middleware(around(&log, "plugin")), |router| {
+                router.register(command)
+            })
+    });
+
+    bot.subcommand("tag", &["add"]).send().await;
+    assert_eq!(
+        entries(&log),
+        [
+            "global before",
+            "plugin before",
+            "group before",
+            "command before",
+            "command after",
+            "group after",
+            "plugin after",
+            "global after",
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn group_middleware_do_not_run_for_other_commands() {
+    let log = Log::default();
+    let command = tag(|add| add, |group| group.middleware(around(&log, "group")));
+    let ping = CommandBuilder::slash("ping", "Checks the bot").handler(async |ctx: Ctx| {
+        ctx.reply("Pong!").await?;
+        Ok(())
+    });
+    let bot = TestBot::new(|router| router.register(command).register(ping));
+
+    let out = bot.slash("ping").send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Pong!"));
+    assert!(entries(&log).is_empty(), "{:?}", entries(&log));
+
+    bot.subcommand("tag", &["add"]).send().await;
+    assert_eq!(entries(&log), ["group before", "group after"]);
 }

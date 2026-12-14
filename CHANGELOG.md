@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `CommandBuilder::on_error`, `CommandBuilder::middleware`,
+  `GroupBuilder::on_error` and `GroupBuilder::middleware`: an error
+  handler and command middleware for one built command or group.
+
 - Scopes (`rda::interaction::scope::Scope`): an error handler and
   middleware that apply only to the interactions one command, group or
   plugin owns. Middleware run global → plugin → group → command, inside
