@@ -1,13 +1,22 @@
 //! `rda-proxy gateway`: runs a range of shards and publishes their
 //! dispatches to the Redis broker, where worker processes consume them.
 //!
-//! The proxy keeps no cache: an event's partition comes from its own
-//! payload (guild, then DM channel, then shard). Its shards' watermark is
-//! the publish acknowledgement, so on a graceful stop it closes the
-//! sessions resumably (code 4000) and saves them, with the watermark, in
-//! the Redis session store; the next start resumes them and Discord
-//! replays everything after the watermark. A session lease per shard keeps
-//! two proxies from running the same shard.
+//! An event's partition comes from its own payload (guild, then DM
+//! channel, then shard). Its shards' watermark is the publish
+//! acknowledgement, so on a graceful stop it closes the sessions resumably
+//! (code 4000) and saves them, with the watermark, in the Redis session
+//! store; the next start resumes them and Discord replays everything after
+//! the watermark. A session lease per shard keeps two proxies from running
+//! the same shard.
+//!
+//! The proxy keeps a minimal cache (guild structure and the bot's own
+//! member, see [`publish::minimal_policy`]) of the events it published,
+//! positioned at their stream entry IDs. It serves partition snapshots of
+//! it to workers that take a partition over (`GET /snapshot/{partition}`
+//! on the management port, see [`health`]), and saves a snapshot per shard
+//! with the session on a graceful stop: a resumed session gets no
+//! `GUILD_CREATE` again, so a session is resumed only together with its
+//! snapshot.
 //!
 //! Workers send gateway commands (presence, voice state, member requests)
 //! back through the broker's per-shard command streams; the proxy sends
@@ -27,6 +36,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rda_base::time::Clock;
+use rda_cache::Cache;
 use rda_gateway::persist::{DEFAULT_MAX_SESSION_AGE, SessionPark, StoredSession, resume_from};
 use rda_gateway::shard::command::BotPresence;
 use rda_gateway::shard::control;
@@ -37,12 +47,13 @@ use rda_redis::broker::RedisBroker;
 use rda_redis::{RedisIdentifyQueue, RedisStore};
 use rda_rt::tokio::{Cancellation, TaskTracker, TokioRuntime};
 use rda_store::Lease;
-use rda_store::session::SessionStore;
+use rda_store::session::{SessionStore, SnapshotStore};
 use tokio::sync::mpsc;
 
 pub(crate) use self::config::GatewayConfig;
 use self::config::Shards;
 pub(crate) use self::health::{GatewayManagement, GatewayStats};
+pub(crate) use self::publish::minimal_policy;
 
 /// How long a shard's session lease lasts without renewal; it is renewed
 /// every third of it.
@@ -63,9 +74,11 @@ pub(crate) enum Stopped {
 }
 
 /// Runs the gateway proxy until `signal` completes or a shard stops for
-/// good.
+/// good, keeping `cache` (with [`minimal_policy`]) up to date with the
+/// published events.
 pub(crate) async fn run(
     config: GatewayConfig,
+    cache: Arc<Cache>,
     clock: Arc<dyn Clock>,
     stats: Arc<GatewayStats>,
     signal: impl Future<Output = ()>,
@@ -97,6 +110,7 @@ pub(crate) async fn run(
         ));
     }
     let sessions = SessionStore::new(Arc::new(store.clone()), Arc::new(store.clone()));
+    let snapshots = SnapshotStore::new(Arc::new(store.clone()));
     let owner = format!(
         "rda-proxy-{}-{}",
         std::process::id(),
@@ -117,7 +131,7 @@ pub(crate) async fn run(
             number,
             total: shards.total,
         };
-        let stored = resumable(&sessions, shard, &config, &*clock).await;
+        let stored = resumable(&sessions, &snapshots, &cache, shard, &config, &*clock).await;
         held.push((shard, lease, stored, SessionPark::new()));
     }
     let identify = Arc::new(RedisIdentifyQueue::new(
@@ -157,9 +171,10 @@ pub(crate) async fn run(
             let _ = exits.send(run.await);
         });
         let _ = publishers.spawn(publish::run(
-            shard.number,
+            (shard.number, shard.total),
             received,
             broker.clone(),
+            Arc::clone(&cache),
             session_id,
             Arc::clone(&clock),
             Arc::clone(&stats),
@@ -206,7 +221,7 @@ pub(crate) async fn run(
         stop_publishing.cancel();
         let _ = publishers.shutdown(&*clock, Duration::from_secs(5)).await;
     }
-    save(&sessions, &mut held, &config, &*clock).await;
+    save(&sessions, &snapshots, &cache, &mut held, &config, &*clock).await;
     release(&sessions, held).await;
     stopped
 }
@@ -312,9 +327,14 @@ async fn lease(sessions: &SessionStore, number: u32, owner: &str, clock: &dyn Cl
     }
 }
 
-/// The saved session of `shard`, if it can be resumed.
+/// The saved session of `shard`, if it can be resumed; its cache snapshot
+/// is loaded into `cache` then. Without a loadable snapshot the session is
+/// not resumed: a resumed session gets no `GUILD_CREATE`, so the cache
+/// would stay without the shard's guilds.
 async fn resumable(
     sessions: &SessionStore,
+    snapshots: &SnapshotStore,
+    cache: &Arc<Cache>,
     shard: ShardId,
     config: &GatewayConfig,
     clock: &dyn Clock,
@@ -326,14 +346,28 @@ async fn resumable(
             return None;
         }
     };
-    match resume_from(
+    let eligible = resume_from(
         &record,
         shard,
         config.intents,
         &config.token,
         clock.wall(),
         DEFAULT_MAX_SESSION_AGE,
-    ) {
+    );
+    let restored = match (&eligible, record.snapshot) {
+        (Err(_), _) => Ok(()),
+        (Ok(_), None) => Err("the session has no cache snapshot".to_owned()),
+        (Ok(_), Some(id)) => restore(snapshots, cache, shard, id).await,
+    };
+    if let Some(id) = record.snapshot
+        && let Err(error) = snapshots.delete(shard.number, id).await
+    {
+        tracing::warn!(%error, shard = shard.number, "cannot delete the used cache snapshot");
+    }
+    match eligible
+        .map_err(|reason| reason.to_string())
+        .and_then(|stored| restored.map(|()| stored))
+    {
         Ok(stored) => {
             tracing::info!(
                 shard = shard.number,
@@ -347,6 +381,32 @@ async fn resumable(
             None
         }
     }
+}
+
+/// Loads cache snapshot `id` of `shard` into `cache`.
+async fn restore(
+    snapshots: &SnapshotStore,
+    cache: &Arc<Cache>,
+    shard: ShardId,
+    id: u64,
+) -> Result<(), String> {
+    let bytes = match snapshots.get(shard.number, id).await {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return Err("the cache snapshot is gone".to_owned()),
+        Err(error) => return Err(format!("the cache snapshot is unreadable: {error}")),
+    };
+    let cache = Arc::clone(cache);
+    let report =
+        tokio::task::spawn_blocking(move || cache.restore(&bytes, shard.number, shard.total))
+            .await
+            .map_err(|error| format!("restoring the cache snapshot failed: {error}"))?
+            .map_err(|error| error.to_string())?;
+    tracing::info!(
+        shard = shard.number,
+        guilds = report.guilds,
+        "restored the cache from the snapshot"
+    );
+    Ok(())
 }
 
 /// Renews the session leases until one is lost; returns then.
@@ -366,9 +426,13 @@ async fn renew(sessions: &SessionStore, mut leases: Vec<Lease>, clock: &dyn Cloc
     }
 }
 
-/// Saves the parked session of every shard with its watermark.
+/// Saves the parked session of every shard with its watermark and a
+/// snapshot of the shard's guilds. The publishers have stopped, so the
+/// cache holds exactly the events up to the watermark.
 async fn save(
     sessions: &SessionStore,
+    snapshots: &SnapshotStore,
+    cache: &Arc<Cache>,
     held: &mut [(ShardId, Lease, Option<StoredSession>, SessionPark)],
     config: &GatewayConfig,
     clock: &dyn Clock,
@@ -384,6 +448,25 @@ async fn save(
             clock.wall(),
             clock.mono(),
         );
+        let snapshot = cache.snapshot(shard.number, shard.total);
+        let bytes = match tokio::task::spawn_blocking(move || snapshot.encode()).await {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                tracing::warn!(%error, shard = shard.number, "cannot encode the cache snapshot; not saving the session");
+                continue;
+            }
+        };
+        match snapshots
+            .put(shard.number, &bytes, DEFAULT_MAX_SESSION_AGE)
+            .await
+        {
+            Ok(id) => record.snapshot = Some(id),
+            Err(error) => {
+                // Without its snapshot the session cannot be resumed.
+                tracing::warn!(%error, shard = shard.number, "cannot save the cache snapshot; not saving the session");
+                continue;
+            }
+        }
         match sessions
             .save(&mut record, lease, DEFAULT_MAX_SESSION_AGE)
             .await

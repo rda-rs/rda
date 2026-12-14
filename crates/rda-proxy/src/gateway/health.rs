@@ -1,11 +1,20 @@
 //! The state and counters of a gateway proxy, and its management
-//! endpoints: `/healthz`, `/readyz` and `/metrics` on the metrics port.
+//! endpoints: `/healthz`, `/readyz`, `/metrics` and
+//! `/snapshot/{partition}` on the metrics port.
 //!
 //! Liveness only says the process answers: a Discord outage must not get
 //! the proxy restarted, which would cost identifies. Readiness says every
 //! shard of the range has a session (READY or RESUMED since its last
 //! disconnect) and the proxy is not shutting down. Both answer with a
 //! status word only.
+//!
+//! `GET /snapshot/{partition}` answers with a cache snapshot of the
+//! partition's guilds (`application/octet-stream`, the format of
+//! `rda_cache::snapshot`), for a worker that takes the partition over.
+//! It holds the guild structure of every guild in the partition, so it is
+//! served only with the snapshot secret (`Proxy-Authorization: Bearer
+//! <secret>`, else `407` with `X-Rda-Proxy: auth`), or without one only
+//! while the port is on a loopback address; otherwise it answers `404`.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -16,6 +25,9 @@ use http::header::CONTENT_TYPE;
 use http::{Request, Response, StatusCode};
 use rda_base::metrics::{MetricKind, Registry, text};
 use rda_base::rt::BoxFuture;
+use rda_cache::Cache;
+use rda_gateway::source::partition::PartitionKey;
+use rda_http::proxy::ProxySecret;
 
 use super::commands::CommandStats;
 use crate::server::Handler;
@@ -138,32 +150,123 @@ fn as_f64(value: u64) -> f64 {
     value as f64
 }
 
+/// Who may download partition snapshots, and from which cache.
+pub(crate) struct Snapshots {
+    pub(crate) cache: Arc<Cache>,
+    pub(crate) partitions: u32,
+    /// The secret callers must send; `None` serves anyone (loopback only).
+    pub(crate) secret: Option<ProxySecret>,
+}
+
 /// The management endpoints of a gateway proxy.
-pub(crate) struct GatewayManagement(pub(crate) Arc<GatewayStats>);
+pub(crate) struct GatewayManagement {
+    stats: Arc<GatewayStats>,
+    snapshots: Option<Snapshots>,
+}
+
+impl GatewayManagement {
+    /// The health and metrics endpoints of `stats`, without snapshots.
+    pub(crate) fn new(stats: Arc<GatewayStats>) -> Self {
+        Self {
+            stats,
+            snapshots: None,
+        }
+    }
+
+    /// Serves partition snapshots as `snapshots` allows.
+    pub(crate) fn snapshots(mut self, snapshots: Snapshots) -> Self {
+        self.snapshots = Some(snapshots);
+        self
+    }
+
+    /// Answers `GET /snapshot/{partition}`.
+    async fn snapshot(&self, request: &Request<Bytes>, partition: &str) -> Response<Bytes> {
+        let Some(snapshots) = &self.snapshots else {
+            return plain(StatusCode::NOT_FOUND, "not found\n");
+        };
+        if let Some(secret) = &snapshots.secret {
+            let given = request
+                .headers()
+                .get(http::header::PROXY_AUTHORIZATION)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.strip_prefix("Bearer "))
+                .and_then(|value| ProxySecret::new(value).ok());
+            if given.as_ref() != Some(secret) {
+                let mut response = plain(
+                    StatusCode::PROXY_AUTHENTICATION_REQUIRED,
+                    "the snapshot secret is missing or wrong\n",
+                );
+                response.headers_mut().insert(
+                    rda_http::proxy::PROXY_HEADER,
+                    http::HeaderValue::from_static("auth"),
+                );
+                return response;
+            }
+        }
+        if request.method() != http::Method::GET {
+            return plain(StatusCode::METHOD_NOT_ALLOWED, "use GET\n");
+        }
+        let partitions = snapshots.partitions;
+        let Some(partition) = partition
+            .parse::<u32>()
+            .ok()
+            .filter(|partition| *partition < partitions)
+        else {
+            return plain(StatusCode::NOT_FOUND, "no such partition\n");
+        };
+        let cache = Arc::clone(&snapshots.cache);
+        // Each guild is copied with its stream position, so the snapshot
+        // may be taken while events are applied.
+        let encoded = tokio::task::spawn_blocking(move || {
+            cache
+                .snapshot_partition(partition, partitions, |guild| {
+                    PartitionKey::Guild(guild.get()).partition(partitions) == partition
+                })
+                .encode()
+        })
+        .await;
+        match encoded {
+            Ok(bytes) => Response::builder()
+                .status(StatusCode::OK)
+                .header(CONTENT_TYPE, "application/octet-stream")
+                .body(Bytes::from(bytes))
+                .unwrap_or_else(|_| Response::new(Bytes::new())),
+            Err(_) => plain(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "the snapshot could not be taken\n",
+            ),
+        }
+    }
+}
+
+/// A plain-text response.
+fn plain(status: StatusCode, body: &'static str) -> Response<Bytes> {
+    Response::builder()
+        .status(status)
+        .header(CONTENT_TYPE, "text/plain")
+        .body(Bytes::from_static(body.as_bytes()))
+        .unwrap_or_else(|_| Response::new(Bytes::new()))
+}
 
 impl Handler for GatewayManagement {
     fn call(&self, request: Request<Bytes>) -> BoxFuture<'_, Response<Bytes>> {
-        let (status, content_type, body) = match request.uri().path() {
-            "/healthz" => (StatusCode::OK, "text/plain", "ok\n".to_owned()),
-            "/readyz" if self.0.is_ready() => (StatusCode::OK, "text/plain", "ready\n".to_owned()),
-            "/readyz" => (
-                StatusCode::SERVICE_UNAVAILABLE,
-                "text/plain",
-                "not ready\n".to_owned(),
-            ),
-            "/metrics" => (StatusCode::OK, text::CONTENT_TYPE, self.0.render()),
-            _ => (
-                StatusCode::NOT_FOUND,
-                "text/plain",
-                "not found\n".to_owned(),
-            ),
-        };
-        let response = Response::builder()
-            .status(status)
-            .header(CONTENT_TYPE, content_type)
-            .body(Bytes::from(body))
-            .unwrap_or_else(|_| Response::new(Bytes::new()));
-        Box::pin(async move { response })
+        Box::pin(async move {
+            let path = request.uri().path().to_owned();
+            if let Some(partition) = path.strip_prefix("/snapshot/") {
+                return self.snapshot(&request, partition).await;
+            }
+            match path.as_str() {
+                "/healthz" => plain(StatusCode::OK, "ok\n"),
+                "/readyz" if self.stats.is_ready() => plain(StatusCode::OK, "ready\n"),
+                "/readyz" => plain(StatusCode::SERVICE_UNAVAILABLE, "not ready\n"),
+                "/metrics" => Response::builder()
+                    .status(StatusCode::OK)
+                    .header(CONTENT_TYPE, text::CONTENT_TYPE)
+                    .body(Bytes::from(self.stats.render()))
+                    .unwrap_or_else(|_| Response::new(Bytes::new())),
+                _ => plain(StatusCode::NOT_FOUND, "not found\n"),
+            }
+        })
     }
 }
 
@@ -184,7 +287,7 @@ mod tests {
     #[tokio::test]
     async fn ready_once_every_shard_has_a_session_until_stopping() {
         let stats = Arc::new(GatewayStats::default());
-        let management = GatewayManagement(Arc::clone(&stats));
+        let management = GatewayManagement::new(Arc::clone(&stats));
         assert_eq!(get(&management, "/healthz").await.0, StatusCode::OK);
         assert_eq!(
             get(&management, "/readyz").await.0,
@@ -215,13 +318,64 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn snapshots_need_the_secret_and_hold_the_partitions_guilds() {
+        let cache = Arc::new(Cache::new());
+        let guild = r#"{"op":0,"s":1,"t":"GUILD_CREATE","d":{"id":"81384788765712384","unavailable":true}}"#;
+        if let rda_gateway::dispatch::Payload::Event(event) =
+            rda_gateway::pipeline::process::parse(Bytes::from_static(guild.as_bytes()))
+        {
+            cache.apply_at(&event, rda_cache::EventPosition::new(7, 1));
+        }
+        let partition = PartitionKey::Guild(81_384_788_765_712_384).partition(4);
+        let management =
+            GatewayManagement::new(Arc::new(GatewayStats::default())).snapshots(Snapshots {
+                cache,
+                partitions: 4,
+                secret: Some(ProxySecret::new("snapshot-secret").unwrap()),
+            });
+        let path = format!("/snapshot/{partition}");
+        let response = management
+            .call(Request::get(&path).body(Bytes::new()).unwrap())
+            .await;
+        assert_eq!(response.status(), StatusCode::PROXY_AUTHENTICATION_REQUIRED);
+        assert_eq!(response.headers()["x-rda-proxy"], "auth");
+        let authorized = |path: &str| {
+            Request::get(path)
+                .header("proxy-authorization", "Bearer snapshot-secret")
+                .body(Bytes::new())
+                .unwrap()
+        };
+        assert_eq!(
+            management.call(authorized("/snapshot/4")).await.status(),
+            StatusCode::NOT_FOUND,
+            "partitions are 0..4"
+        );
+        let response = management.call(authorized(&path)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let restored = Cache::new();
+        let report = restored
+            .restore_partition(response.body(), partition, 4)
+            .unwrap();
+        assert_eq!(report.guilds, 1);
+        assert_eq!(report.applied, Some(rda_cache::EventPosition::new(7, 1)));
+        let other = (partition + 1) % 4;
+        let response = management
+            .call(authorized(&format!("/snapshot/{other}")))
+            .await;
+        let report = Cache::new()
+            .restore_partition(response.body(), other, 4)
+            .unwrap();
+        assert_eq!(report.guilds, 0, "only the partition's guilds");
+    }
+
+    #[tokio::test]
     async fn metrics_cover_publishing_commands_and_shards() {
         let stats = Arc::new(GatewayStats::default());
         stats.add_shard(3);
         stats.set_session(3, true);
         stats.published.store(7, Ordering::Relaxed);
         stats.commands.sent.store(2, Ordering::Relaxed);
-        let (status, body) = get(&GatewayManagement(stats), "/metrics").await;
+        let (status, body) = get(&GatewayManagement::new(stats), "/metrics").await;
         assert_eq!(status, StatusCode::OK);
         assert!(
             body.contains("rda_proxy_gateway_published_total 7"),

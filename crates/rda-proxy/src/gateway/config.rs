@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use rda_gateway::source::EnvelopeKeys;
 use rda_gateway::source::partition::DEFAULT_PARTITIONS;
+use rda_http::proxy::ProxySecret;
 use rda_model::gateway::Intents;
 use rda_model::secret::Token;
 use rda_redis::broker::DEFAULT_MAX_LEN;
@@ -84,7 +85,12 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     (
         "--metrics-listen",
         "RDA_PROXY_METRICS_LISTEN",
-        "Address for /healthz, /readyz and /metrics [default: 127.0.0.1:9091]",
+        "Address for /healthz, /readyz, /metrics and /snapshot/{partition} [default: 127.0.0.1:9091]",
+    ),
+    (
+        "--snapshot-secret-file",
+        "RDA_PROXY_SNAPSHOT_SECRET_FILE",
+        "File with the secret workers send for /snapshot/{partition} (required off loopback)",
     ),
 ];
 
@@ -131,6 +137,16 @@ pub(crate) struct GatewayConfig {
     pub(crate) shutdown_grace: Duration,
     /// Where the health and metrics endpoints are served.
     pub(crate) metrics_listen: SocketAddr,
+    /// The secret workers must send for partition snapshots, if any.
+    pub(crate) snapshot_secret: Option<ProxySecret>,
+}
+
+impl GatewayConfig {
+    /// Whether partition snapshots are served: with a secret, or without
+    /// one while the management port is on a loopback address.
+    pub(crate) fn serves_snapshots(&self) -> bool {
+        self.snapshot_secret.is_some() || self.metrics_listen.ip().is_loopback()
+    }
 }
 
 impl fmt::Debug for GatewayConfig {
@@ -143,6 +159,7 @@ impl fmt::Debug for GatewayConfig {
             .field("max_len", &self.max_len)
             .field("signed", &self.keys.is_some())
             .field("gateway_url", &self.gateway_url)
+            .field("snapshot_secret", &self.snapshot_secret.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -265,6 +282,14 @@ impl GatewayConfig {
             })?,
             None => SocketAddr::from(([127, 0, 0, 1], 9091)),
         };
+        let snapshot_secret = match value("--snapshot-secret-file") {
+            Some((source, path)) => {
+                Some(ProxySecret::new(read(&source, &path)?).map_err(|error| {
+                    ConfigError::Invalid(format!("the file named by `{source}`: {error}"))
+                })?)
+            }
+            None => None,
+        };
         Ok(Self {
             token: token_from_env(sources)?,
             intents,
@@ -281,6 +306,7 @@ impl GatewayConfig {
             max_concurrency: u16::try_from(max_concurrency).unwrap_or(u16::MAX),
             shutdown_grace: Duration::from_secs(number("--shutdown-grace")?.unwrap_or(30)),
             metrics_listen,
+            snapshot_secret,
         })
     }
 }
@@ -321,6 +347,7 @@ mod tests {
             "redis.txt" => Ok("redis://:hunter2@10.0.0.5:6379/2\n".to_owned()),
             "mac.txt" => Ok("an envelope secret of at least thirty-two bytes\n".to_owned()),
             "short.txt" => Ok("too short".to_owned()),
+            "snapshot.txt" => Ok("snapshot-secret\n".to_owned()),
             _ => Err(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
                 "not found",
@@ -351,6 +378,7 @@ mod tests {
         assert_eq!(config.prefix, "rda:");
         assert!(config.shards.is_none() && config.keys.is_none());
         assert_eq!(config.metrics_listen.to_string(), "127.0.0.1:9091");
+        assert!(config.serves_snapshots(), "loopback: without a secret");
 
         let config = load(
             &[
@@ -375,9 +403,28 @@ mod tests {
         assert_eq!(shards.to_string(), "16..32/64");
         assert!(shards.is_aligned(16) && !shards.is_aligned(32));
         assert_eq!(config.partitions, 512);
-        assert_eq!(config.keys.unwrap().signing_id(), 4);
+        assert_eq!(config.keys.as_ref().unwrap().signing_id(), 4);
         assert_eq!(config.prefix, "bot:");
         assert_eq!(config.metrics_listen.to_string(), "0.0.0.0:9100");
+        assert!(
+            !config.serves_snapshots(),
+            "off loopback: only with a secret"
+        );
+        let config = load(
+            &["--metrics-listen", "0.0.0.0:9100"],
+            &[
+                BASE[0],
+                BASE[1],
+                BASE[2],
+                ("RDA_PROXY_SNAPSHOT_SECRET_FILE", "snapshot.txt"),
+            ],
+        )
+        .unwrap();
+        assert!(config.serves_snapshots());
+        assert_eq!(
+            config.snapshot_secret.unwrap().expose_secret(),
+            "snapshot-secret"
+        );
         let debug = format!("{:?}", load(&["--redis-file", "redis.txt"], &BASE[..1]));
         assert!(!debug.contains("hunter2"), "{debug}");
     }

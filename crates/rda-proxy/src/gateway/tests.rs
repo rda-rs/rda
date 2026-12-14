@@ -70,12 +70,14 @@ pub(crate) fn config(url: &str, prefix: &str, gateway: &FakeGateway) -> GatewayC
         max_concurrency: 1,
         shutdown_grace: Duration::from_secs(10),
         metrics_listen: std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
+        snapshot_secret: None,
     }
 }
 
 /// A running proxy and its stop switch.
 pub(crate) struct Proxy {
     pub(crate) stats: Arc<GatewayStats>,
+    pub(crate) cache: Arc<rda_cache::Cache>,
     pub(crate) stop: oneshot::Sender<()>,
     pub(crate) running: tokio::task::JoinHandle<Stopped>,
 }
@@ -83,8 +85,10 @@ pub(crate) struct Proxy {
 pub(crate) fn start(config: GatewayConfig) -> Proxy {
     let (stop, stopped) = oneshot::channel::<()>();
     let stats = Arc::new(GatewayStats::default());
+    let cache = Arc::new(rda_cache::Cache::with_policy(super::minimal_policy()));
     let running = tokio::spawn(run(
         config,
+        Arc::clone(&cache),
         Arc::new(RealClock::new()),
         Arc::clone(&stats),
         async {
@@ -93,6 +97,7 @@ pub(crate) fn start(config: GatewayConfig) -> Proxy {
     ));
     Proxy {
         stats,
+        cache,
         stop,
         running,
     }
@@ -140,6 +145,9 @@ fn consume(broker: RedisBroker) -> (mpsc::UnboundedReceiver<(String, u64, String
     tokio::spawn(async move {
         while let Some(delivery) = received.recv().await {
             let Delivery { envelope, .. } = &delivery;
+            if &*envelope.t == rda_gateway::source::control::SHARD_GUILDS {
+                continue;
+            }
             let _ = seen.send((
                 envelope.t.to_string(),
                 envelope.seq,
@@ -230,5 +238,56 @@ async fn events_are_published_and_a_restart_resumes_without_loss() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(events.try_recv().is_err(), "nothing twice");
     consuming.cancel();
+    cleanup(&url, &prefix).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_cache_follows_the_published_events_across_a_restart() {
+    let Some(url) = redis_url() else { return };
+    let prefix = prefix("proxy-cache");
+    let gateway = FakeGateway::start().await.unwrap();
+    let guild = rda_model::id::GuildId::new(197_038_439_483_310_086).unwrap();
+    let fixture = include_str!("../../../rda-model/tests/fixtures/guild_create.json");
+
+    let proxy = start(config(&url, &prefix, &gateway));
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    connection.ready("session-1", gateway.url()).await.unwrap();
+    connection.dispatch("GUILD_CREATE", fixture).await.unwrap();
+    timeout(LIMIT, async {
+        while proxy.cache.guild(guild).is_none() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let applied = proxy.cache.guild(guild).unwrap().applied();
+    assert!(applied.is_some(), "positioned at its stream entry");
+    let member = rda_model::id::UserId::new(80_351_110_224_678_912).unwrap();
+    assert!(
+        proxy.cache.guild(guild).unwrap().member(member).is_none(),
+        "only the bot's own member is kept"
+    );
+    stop(proxy, &mut connection).await;
+
+    // The next process resumes, so no GUILD_CREATE comes: the cache comes
+    // back from the snapshot saved with the session.
+    let proxy = start(config(&url, &prefix, &gateway));
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(6))
+        .await
+        .unwrap()
+        .unwrap();
+    let restored = proxy.cache.guild(guild).expect("restored before resuming");
+    assert_eq!(restored.applied(), applied);
+    assert_eq!(restored.structure().channels().count(), 2);
+    connection.set_seq(2);
+    connection.dispatch("RESUMED", "null").await.unwrap();
+    stop(proxy, &mut connection).await;
     cleanup(&url, &prefix).await;
 }

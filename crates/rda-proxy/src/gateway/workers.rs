@@ -251,7 +251,7 @@ async fn workers_send_presence_and_member_requests_through_the_proxy() {
     let connections = TaskTracker::new();
     tokio::spawn(crate::server::serve(
         management,
-        Arc::new(super::GatewayManagement(Arc::clone(&proxy.stats))),
+        Arc::new(super::GatewayManagement::new(Arc::clone(&proxy.stats))),
         64 * 1024,
         connections.clone(),
         connections.cancellation().child(),
@@ -368,6 +368,209 @@ async fn workers_send_presence_and_member_requests_through_the_proxy() {
             result.err().map(|error| error.to_string())
         );
     }
+    connections.cancellation().cancel();
+    cleanup(&url, &prefix).await;
+}
+
+const GUILD: u64 = 197_038_439_483_310_086;
+const TEXT: u64 = 41_771_983_423_143_937;
+const ROLE: u64 = 197_038_439_483_310_087;
+const FIXTURE: &str = include_str!("../../../rda-model/tests/fixtures/guild_create.json");
+
+/// What a warming worker saw of one `CHANNEL_UPDATE`: the new name, the
+/// name before it as the cache had it (`None` for a repeat), and the name
+/// in the cache while the handler ran.
+type Seen = (String, Option<String>, Option<String>);
+
+/// A worker with a cache whose partitions are warmed from the proxy at
+/// `snapshots`; it reports guild creations and channel updates.
+fn warming_worker(
+    url: &str,
+    prefix: &str,
+    snapshots: &str,
+    created: mpsc::UnboundedSender<u64>,
+    updated: mpsc::UnboundedSender<Seen>,
+) -> Client {
+    use rda::broker::Broker;
+    use rda::event::{ChannelUpdate, GuildCreate};
+    use rda_model::channel::Channel;
+    use rda_model::id::{ChannelId, GuildId};
+
+    let cache = Arc::new(std::sync::OnceLock::<Arc<rda_cache::Cache>>::new());
+    let source = Broker::redis(url)
+        .prefix(prefix)
+        .partitions(4)
+        .lease_ttl(Duration::from_secs(2))
+        .snapshots(snapshots)
+        .snapshot_secret(rda_http::proxy::ProxySecret::new("snapshot-secret").unwrap());
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .on(move |guild: GuildCreate| {
+            let created = created.clone();
+            async move {
+                if let rda_model::gateway::GuildCreate::Available(guild) = &*guild {
+                    let _ = created.send(guild.id.get());
+                }
+                Ok(())
+            }
+        })
+        .on({
+            let cache = Arc::clone(&cache);
+            move |update: ChannelUpdate| {
+                let (updated, cache) = (updated.clone(), Arc::clone(&cache));
+                async move {
+                    let name = |channel: &rda_model::guild::GuildChannel| channel.name.to_string();
+                    let Channel::Guild(new) = &*update.new else {
+                        return Ok(());
+                    };
+                    let cached = cache.get().and_then(|cache| {
+                        let guild = cache.guild(GuildId::new(GUILD)?)?;
+                        let structure = guild.structure();
+                        let channel = structure.channel(ChannelId::new(TEXT)?)?.visible()?;
+                        Some(name(channel))
+                    });
+                    let old = update.old.as_deref().map(name);
+                    let _ = updated.send((name(new), old, cached));
+                    Ok(())
+                }
+            }
+        })
+        .source(source)
+        .build()
+        .unwrap();
+    let _ = cache.set(Arc::clone(client.cache().unwrap()));
+    client
+}
+
+fn channel_update(name: &str) -> String {
+    format!(
+        r#"{{"id": "{TEXT}", "guild_id": "{GUILD}", "type": 0, "name": "{name}", "position": 0,
+            "flags": 0, "permission_overwrites": [], "nsfw": false, "parent_id": null,
+            "topic": null, "rate_limit_per_user": 0, "last_message_id": null}}"#
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_worker_taking_over_a_partition_starts_from_the_proxys_snapshot() {
+    use rda_model::id::{ChannelId, GuildId, RoleId};
+
+    let Some(url) = redis_url() else { return };
+    let prefix = prefix("worker-snapshot");
+    let gateway = FakeGateway::start().await.unwrap();
+    let proxy = start(config(&url, &prefix, &gateway));
+    let management = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let snapshots = format!("http://{}", management.local_addr().unwrap());
+    let connections = TaskTracker::new();
+    tokio::spawn(crate::server::serve(
+        management,
+        Arc::new(
+            super::GatewayManagement::new(Arc::clone(&proxy.stats)).snapshots(
+                super::health::Snapshots {
+                    cache: Arc::clone(&proxy.cache),
+                    partitions: 4,
+                    secret: Some(rda_http::proxy::ProxySecret::new("snapshot-secret").unwrap()),
+                },
+            ),
+        ),
+        64 * 1024,
+        connections.clone(),
+        connections.cancellation().child(),
+        Arc::new(rda_rt::tokio::RealClock::new()),
+    ));
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    connection.ready("session-1", gateway.url()).await.unwrap();
+    let role = format!(
+        r#"{{"id":"{ROLE}","name":"moderators","color":0,"colors":{{"primary_color":0,"secondary_color":null,"tertiary_color":null}},"hoist":false,"position":1,"permissions":"3072","managed":false,"mentionable":false,"flags":0}}"#
+    );
+    let guild = FIXTURE.replacen(
+        "\n  \"roles\": [],",
+        &format!("\n  \"roles\": [{role}],"),
+        1,
+    );
+    connection.dispatch("GUILD_CREATE", &guild).await.unwrap();
+
+    // The first worker handles the guild's creation, then stops.
+    let (created, mut creations) = mpsc::unbounded_channel();
+    let (updated, mut updates) = mpsc::unbounded_channel();
+    let first = warming_worker(&url, &prefix, &snapshots, created.clone(), updated.clone());
+    let (stop_first, first_stopped) = oneshot::channel();
+    let running = tokio::spawn(serve(first, first_stopped));
+    assert_eq!(timeout(LIMIT, creations.recv()).await.unwrap(), Some(GUILD));
+    stop_first.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(result.is_ok(), "{:?}", result.err().map(|e| e.to_string()));
+
+    // Two updates while no worker runs; the proxy's cache has both.
+    for name in ["second", "third"] {
+        connection
+            .dispatch("CHANNEL_UPDATE", &channel_update(name))
+            .await
+            .unwrap();
+    }
+    let guild_id = GuildId::new(GUILD).unwrap();
+    let text = ChannelId::new(TEXT).unwrap();
+    let proxy_name = || {
+        let guild = proxy.cache.guild(guild_id)?;
+        let structure = guild.structure();
+        Some(structure.channel(text)?.visible()?.name.to_string())
+    };
+    eventually(|| proxy_name().as_deref() == Some("third")).await;
+
+    // The next worker never sees GUILD_CREATE, yet starts with the guild.
+    let second = warming_worker(&url, &prefix, &snapshots, created, updated);
+    let cache = Arc::clone(second.cache().unwrap());
+    let (stop_second, second_stopped) = oneshot::channel();
+    let running = tokio::spawn(serve(second, second_stopped));
+    // Both updates are handled once; the snapshot already reflects them,
+    // so the cache does not apply them again (no `old`, and the cache
+    // shows the newest name throughout).
+    for name in ["second", "third"] {
+        let seen = timeout(LIMIT, updates.recv()).await.unwrap().unwrap();
+        assert_eq!(seen, (name.to_owned(), None, Some("third".to_owned())));
+    }
+    let guild = cache
+        .guild(guild_id)
+        .expect("the guild came from the snapshot");
+    let structure = guild.structure();
+    assert_eq!(structure.channels().count(), 2);
+    assert!(structure.role(RoleId::new(ROLE).unwrap()).is_some());
+    assert!(
+        guild
+            .thread(ChannelId::new(41_771_983_423_143_939).unwrap())
+            .is_some()
+    );
+
+    // A newer event is applied once, on top of the snapshot.
+    connection
+        .dispatch("CHANNEL_UPDATE", &channel_update("fourth"))
+        .await
+        .unwrap();
+    let seen = timeout(LIMIT, updates.recv()).await.unwrap().unwrap();
+    assert_eq!(
+        seen,
+        (
+            "fourth".to_owned(),
+            Some("third".to_owned()),
+            Some("fourth".to_owned())
+        )
+    );
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        creations.try_recv().is_err(),
+        "GUILD_CREATE was handled once"
+    );
+    assert!(updates.try_recv().is_err(), "each update was handled once");
+
+    stop_second.send(()).unwrap();
+    let result = timeout(LIMIT, running).await.unwrap().unwrap();
+    assert!(result.is_ok(), "{:?}", result.err().map(|e| e.to_string()));
+    proxy.stop.send(()).unwrap();
+    let stopped = timeout(LIMIT, proxy.running).await.unwrap().unwrap();
+    assert!(matches!(stopped, super::Stopped::Clean), "{stopped:?}");
     connections.cancellation().cancel();
     cleanup(&url, &prefix).await;
 }

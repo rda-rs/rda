@@ -190,18 +190,35 @@ fn gateway(args: &[String]) -> u8 {
                 return EXIT_CONFIG;
             }
         };
-        tracing::info!(metrics = %config.metrics_listen, "serving /healthz, /readyz and /metrics");
+        let cache = Arc::new(rda_cache::Cache::with_policy(gateway::minimal_policy()));
+        let mut handler = gateway::GatewayManagement::new(Arc::clone(&stats));
+        if config.serves_snapshots() {
+            tracing::info!(metrics = %config.metrics_listen, "serving /healthz, /readyz, /metrics and /snapshot/{{partition}}");
+            handler = handler.snapshots(gateway::health::Snapshots {
+                cache: Arc::clone(&cache),
+                partitions: config.partitions,
+                secret: config.snapshot_secret.clone(),
+            });
+        } else {
+            tracing::warn!(
+                metrics = %config.metrics_listen,
+                "serving /healthz, /readyz and /metrics; /snapshot/{{partition}} is off: it needs \
+                 `--snapshot-secret-file` (or RDA_PROXY_SNAPSHOT_SECRET_FILE) off loopback, and \
+                 workers that take a partition over start without its guilds"
+            );
+        }
         let connections = TaskTracker::new();
         let stop = connections.cancellation().child();
         let managing = tokio::spawn(server::serve(
             management,
-            Arc::new(gateway::GatewayManagement(Arc::clone(&stats))),
+            Arc::new(handler),
             64 * 1024,
             connections.clone(),
             stop.clone(),
             clock.clone(),
         ));
-        let stopped = gateway::run(config, clock.clone(), stats, server::shutdown_signal()).await;
+        let stopped =
+            gateway::run(config, cache, clock.clone(), stats, server::shutdown_signal()).await;
         stop.cancel();
         let _ = connections.shutdown(&*clock, std::time::Duration::from_secs(5)).await;
         let _ = managing.await;

@@ -6,6 +6,14 @@
 //! watermark is therefore the highest sequence number up to which every
 //! event is in the broker, and a restart resumes from there without losing
 //! what was received but not yet published.
+//!
+//! Once a batch is stored, its events are applied to the proxy's minimal
+//! cache at their stream entry IDs, the same positions workers order their
+//! caches by: a partition snapshot from this cache tells a worker exactly
+//! which events it already reflects. After a `READY`, the publisher adds a
+//! control envelope per partition with the shard's guilds there (see
+//! [`rda_gateway::source::control`]), so workers drop guilds the new
+//! session no longer has.
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -13,11 +21,15 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use rda_base::time::Clock;
+use rda_cache::{Cache, EventPosition};
+use rda_gateway::dispatch::Payload;
+use rda_gateway::pipeline::process::parse;
 use rda_gateway::pipeline::watermark::SeqToken;
 use rda_gateway::shard::peek::peek;
 use rda_gateway::shard::task::ShardEvent;
 use rda_gateway::source::EventEnvelope;
-use rda_redis::broker::RedisBroker;
+use rda_gateway::source::control::{SHARD_GUILDS, ShardGuilds};
+use rda_redis::broker::{EntryId, RedisBroker};
 use rda_rt::tokio::Cancellation;
 use serde::Deserialize;
 use tokio::sync::mpsc;
@@ -30,6 +42,41 @@ const BATCH: usize = 256;
 /// The first wait after a failed publish; it doubles up to [`MAX_BACKOFF`].
 const BACKOFF: Duration = Duration::from_millis(200);
 const MAX_BACKOFF: Duration = Duration::from_secs(5);
+
+/// Events that never change what the minimal cache keeps (guild
+/// structure, the bot's member and voice state) and are frequent: they are
+/// not parsed for it.
+const NOT_CACHED: &[&str] = &[
+    "MESSAGE_CREATE",
+    "MESSAGE_UPDATE",
+    "MESSAGE_DELETE",
+    "MESSAGE_DELETE_BULK",
+    "MESSAGE_REACTION_ADD",
+    "MESSAGE_REACTION_REMOVE",
+    "MESSAGE_REACTION_REMOVE_ALL",
+    "MESSAGE_REACTION_REMOVE_EMOJI",
+    "MESSAGE_POLL_VOTE_ADD",
+    "MESSAGE_POLL_VOTE_REMOVE",
+    "TYPING_START",
+    "PRESENCE_UPDATE",
+    "INTERACTION_CREATE",
+    "GUILD_MEMBERS_CHUNK",
+    "GUILD_AUDIT_LOG_ENTRY_CREATE",
+    "VOICE_SERVER_UPDATE",
+    "VOICE_CHANNEL_EFFECT_SEND",
+    "RESUMED",
+];
+
+/// The policy of the proxy's cache: guild structure (metadata, roles,
+/// channels, threads, emojis, stickers, stage instances, scheduled
+/// events) and the bot's own member and voice state. Nothing personal
+/// beyond the bot itself.
+pub(crate) fn minimal_policy() -> rda_cache::CachePolicy {
+    rda_cache::CachePolicy::default()
+        .members(rda_cache::MemberPolicy::own())
+        .entitlements(false)
+        .subscriptions(false)
+}
 
 /// What READY's payload says about the session.
 #[derive(Deserialize)]
@@ -64,9 +111,10 @@ struct LimitedMeta<'a> {
     nonce: Option<Cow<'a, str>>,
 }
 
-/// Publishes the dispatches of shard `shard` from `events` until the shard
-/// task ends and everything it sent is published. `session_id` is the
-/// session the shard resumes, if any; READY replaces it.
+/// Publishes the dispatches of shard `shard` of `total` from `events` until
+/// the shard task ends and everything it sent is published, and applies
+/// them to `cache`. `session_id` is the session the shard resumes, if any;
+/// READY replaces it.
 ///
 /// The answers to member requests of workers go to the partition `routes`
 /// names for their nonce.
@@ -76,9 +124,10 @@ struct LimitedMeta<'a> {
 /// resumes from there.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn run(
-    shard: u32,
+    (shard, total): (u32, u32),
     mut events: mpsc::Receiver<ShardEvent>,
     broker: RedisBroker,
+    cache: Arc<Cache>,
     mut session_id: Option<String>,
     clock: Arc<dyn Clock>,
     stats: Arc<GatewayStats>,
@@ -86,6 +135,8 @@ pub(crate) async fn run(
     stop: Cancellation,
 ) {
     let mut envelopes = Vec::with_capacity(BATCH);
+    // Per envelope: whether to apply it to the cache once stored.
+    let mut apply = Vec::with_capacity(BATCH);
     let mut held = Vec::with_capacity(BATCH);
     loop {
         let first = tokio::select! {
@@ -117,7 +168,19 @@ pub(crate) async fn run(
                     if matches!(&*envelope.t, "READY" | "RESUMED") {
                         stats.set_session(shard, true);
                     }
+                    let controls = if &*envelope.t == "READY" {
+                        controls(&envelope, total, broker.partition_count())
+                    } else {
+                        Vec::new()
+                    };
+                    apply.push(!NOT_CACHED.contains(&&*envelope.t));
                     envelopes.push(envelope);
+                    // Right behind READY in every partition, before the
+                    // new session's other events.
+                    for control in controls {
+                        apply.push(false);
+                        envelopes.push(control);
+                    }
                 }
                 held.push((seq, charge));
             }
@@ -125,10 +188,16 @@ pub(crate) async fn run(
                 next = events.try_recv().ok();
             }
         }
-        if !publish(&broker, &envelopes, &*clock, &stats, &stop).await {
+        let Some(ids) = publish(&broker, &envelopes, &*clock, &stats, &stop).await else {
             break;
+        };
+        for ((envelope, id), apply) in envelopes.iter().zip(ids).zip(&apply) {
+            if *apply {
+                apply_to(&cache, envelope, id);
+            }
         }
         envelopes.clear();
+        apply.clear();
         // Stored: the watermark may pass these now.
         held.clear();
     }
@@ -189,6 +258,54 @@ fn envelope(
     ))
 }
 
+/// The control envelopes for the READY `ready` of a shard of `total`: one
+/// per partition, with the shard's guilds there.
+fn controls(ready: &EventEnvelope, total: u32, partitions: u32) -> Vec<EventEnvelope> {
+    let Some(lists) = ShardGuilds::from_ready(&ready.raw, ready.shard, total, partitions) else {
+        tracing::warn!(
+            shard = ready.shard,
+            "READY does not parse; workers keep their guild lists"
+        );
+        return Vec::new();
+    };
+    lists
+        .into_iter()
+        .map(|list| {
+            let partition = list.partition;
+            // Sequence number 0: its deduplication key never equals an
+            // event's.
+            EventEnvelope::new(
+                ready.shard,
+                ready.session_id.clone(),
+                ready.session_epoch,
+                0,
+                partition,
+                SHARD_GUILDS,
+                list.frame(),
+                ready.received_at,
+            )
+        })
+        .collect()
+}
+
+/// Applies the stored event `envelope` to `cache` at its entry ID `id`.
+fn apply_to(cache: &Cache, envelope: &EventEnvelope, id: EntryId) {
+    if let Payload::Event(event) = parse(envelope.raw.clone()) {
+        let at = EventPosition::new(id.millis, id.seq);
+        let applied = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = cache.apply_at(&event, at);
+        }));
+        if applied.is_err() {
+            // The guild's data may be torn; a worker that loads it would
+            // inherit that, so the guild is marked and refills.
+            if let Some(guild) = event.guild_id() {
+                cache.mark_suspect(guild);
+            }
+            tracing::error!(shard = envelope.shard, event = %envelope.t, "applying an event to the cache panicked");
+        }
+    }
+}
+
 /// The partition a worker asked the answer to its member request in, for
 /// a `GUILD_MEMBERS_CHUNK` or `RATE_LIMITED` with `data`.
 fn reply_route(
@@ -217,22 +334,22 @@ fn reply_route(
     routes.route(shard, &nonce, last, clock.mono())
 }
 
-/// Publishes `envelopes`, retrying with backoff until Redis stores them;
-/// `false` if `stop` fired first.
+/// Publishes `envelopes`, retrying with backoff until Redis stores them,
+/// and returns their entry IDs; `None` if `stop` fired first.
 async fn publish(
     broker: &RedisBroker,
     envelopes: &[EventEnvelope],
     clock: &dyn Clock,
     stats: &GatewayStats,
     stop: &Cancellation,
-) -> bool {
+) -> Option<Vec<EntryId>> {
     let mut backoff = BACKOFF;
     loop {
         match broker.publish(envelopes).await {
-            Ok(_) => {
+            Ok(ids) => {
                 let count = u64::try_from(envelopes.len()).unwrap_or(u64::MAX);
                 stats.published.fetch_add(count, Ordering::Relaxed);
-                return true;
+                return Some(ids);
             }
             Err(error) => {
                 stats.failures.fetch_add(1, Ordering::Relaxed);
@@ -241,7 +358,7 @@ async fn publish(
         }
         tokio::select! {
             biased;
-            () = stop.cancelled() => return false,
+            () = stop.cancelled() => return None,
             () = clock.sleep(backoff) => {}
         }
         backoff = (backoff * 2).min(MAX_BACKOFF);
