@@ -3,8 +3,9 @@
 //!
 //! Each check uses RDA's public API the way a bot would (the generated
 //! endpoints, the builders and the `rda::ext` helpers), times the call,
-//! scans what Discord sent for drift and records the rate limit buckets of
-//! its requests. A check that needs the result of an earlier one is
+//! scans what Discord sent for drift, lists the unknown fields of the REST
+//! responses its requests got ([`crate::unknown`]) and records the rate
+//! limit buckets of its requests. A check that needs the result of an earlier one is
 //! skipped when that one failed. To add a check, add a step to
 //! [`Walker::walk`] with [`Walk::check`].
 
@@ -26,8 +27,9 @@ use rda_model::message::Message;
 
 use crate::drift::{Drift, scan};
 use crate::gateway::{EVENT_WAIT, Session};
-use crate::recorder::{BucketSnapshot, Records, add_to_snapshot};
+use crate::recorder::{BucketSnapshot, Exchange, Records, add_to_snapshot};
 use crate::report::{CheckResult, Outcome, WalkReport, format_wall};
+use crate::unknown::{UnknownField, scan_response};
 
 /// The name of the guild command the command checks overwrite.
 pub const COMMAND_NAME: &str = "contract-check";
@@ -83,8 +85,12 @@ impl std::fmt::Debug for Walk {
 }
 
 impl Walk {
-    /// Runs the check `name`: times `check`, records its requests, and
-    /// keeps its result. Returns the check's value when it passed.
+    /// Runs the check `name`: times `check`, records its requests, lists
+    /// the unknown fields of their responses, and keeps its result. Returns
+    /// the check's value when it passed.
+    ///
+    /// Requests the gateway client sends on its own between checks (such as
+    /// `GET /gateway/bot`) are counted in the next check that ends.
     pub async fn check<T>(
         &mut self,
         name: &str,
@@ -99,7 +105,9 @@ impl Walk {
             .map_or(0, |latency| {
                 u64::try_from(latency.as_millis()).unwrap_or(u64::MAX)
             });
-        add_to_snapshot(&mut self.buckets, &self.records.drain());
+        let exchanges = self.records.drain();
+        add_to_snapshot(&mut self.buckets, &exchanges);
+        let unknown_fields = unknown_fields(&exchanges);
         let (outcome, error, drift, value) = match result {
             Ok((value, drift)) => (Outcome::Pass, None, drift, Some(value)),
             Err(error) => (Outcome::Fail, Some(error), Vec::new(), None),
@@ -110,6 +118,7 @@ impl Walk {
             latency_ms,
             error,
             drift,
+            unknown_fields,
         });
         value
     }
@@ -122,8 +131,24 @@ impl Walk {
             latency_ms: 0,
             error: Some(reason.to_owned()),
             drift: Vec::new(),
+            unknown_fields: Vec::new(),
         });
     }
+}
+
+/// The unknown fields of the successful responses among `exchanges`.
+///
+/// A body that does not parse as its route's model is passed over: the
+/// typed call that read it failed as well, and its check says why.
+fn unknown_fields(exchanges: &[Exchange]) -> Vec<UnknownField> {
+    exchanges
+        .iter()
+        .filter_map(|exchange| {
+            let body = exchange.body.as_ref()?;
+            scan_response(&exchange.route, body)?.ok()
+        })
+        .flatten()
+        .collect()
 }
 
 /// `value` with the drift found in it.

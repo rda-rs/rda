@@ -37,9 +37,23 @@ Every value Discord returns is scanned for drift:
 - **unknown events**: gateway dispatches RDA does not know;
 - **parse failures**: gateway dispatches RDA knows but could not parse (a
   changed type or a missing required field), with the parser's error;
-- **unknown fields**: object keys RDA has no field for. These need the
-  `retain-unknown` feature (the workflow turns it on); without it the report
-  says that they were not looked for.
+- **unknown fields** with the `retain-unknown` feature (the workflow turns
+  it on): object keys RDA has no field for, which the model then keeps.
+
+Without `retain-unknown`, unknown fields in REST responses are **listed**
+instead: each response body is parsed a second time, into the same model
+type, through `serde_ignored`, which reports every key the model skipped.
+The report's `unknown_fields` list (and the "Unknown fields" section of
+`report.md`) gives each one as a type and a path, such as `Message` and
+`embeds[].future_field`, with how many responses had it and the route of
+the first. Array indices are written as `[]` and the keys of ID-keyed maps
+as `{}`, so a path holds no values or IDs. These are **warnings**: they
+never fail a run. The listing has two blind spots: gateway dispatches (the
+client hands out typed events, not raw frames), and keys inside union
+types such as `Channel` and `MessageComponent`, whose parsers keep or
+buffer unknown keys instead of skipping them. With `retain-unknown` the
+list stays empty, because the model keeps the keys and they are reported
+as drift.
 
 Missing optional fields cannot be seen (they parse as absent). A missing
 required field shows up as a failed check on REST, and as a parse failure on
@@ -101,6 +115,7 @@ cargo run --release -p rda-contract-bot --features retain-unknown -- \
 The canary rewrites the report after every walk, so it can be read while it
 runs. The process exits with `0` when every walk passed and nothing drifted,
 `1` on a failure or drift, and `2` on a usage or configuration error.
+Listed unknown fields do not change the exit code.
 
 ## In CI
 

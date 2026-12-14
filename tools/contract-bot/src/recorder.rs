@@ -1,10 +1,11 @@
-//! A transport that records every exchange: the route template, the status
-//! and the rate limit bucket Discord named.
+//! A transport that records every exchange: the route template, the status,
+//! the rate limit bucket Discord named and the body of a successful answer.
 //!
 //! The REST client's public API returns typed values and keeps response
 //! headers to itself, so the contract bot wraps the transport underneath
 //! instead. Only the template is kept, never the real path, because paths
-//! can contain tokens and IDs.
+//! can contain tokens and IDs. The body is kept so the unknown-field scan
+//! can read the JSON Discord sent; it never goes into a report.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -25,6 +26,10 @@ pub struct Exchange {
     pub status: Option<u16>,
     /// The `X-RateLimit-Bucket` header, if Discord sent one.
     pub bucket: Option<String>,
+    /// The response body of a 2xx answer with content; `None` otherwise.
+    /// It can hold IDs and other data, so it is read by the unknown-field
+    /// scan only and never written anywhere.
+    pub body: Option<Bytes>,
 }
 
 /// What the recorder saw for one route template.
@@ -151,7 +156,7 @@ impl Transport for Recorder {
         let log = Arc::clone(&self.log);
         Box::pin(async move {
             let result = sent.await;
-            let (status, bucket) = match &result {
+            let (status, bucket, body) = match &result {
                 Ok(response) => (
                     Some(response.status().as_u16()),
                     // discord: developers/topics/rate-limits.mdx, "Header
@@ -161,8 +166,11 @@ impl Transport for Recorder {
                         .get("x-ratelimit-bucket")
                         .and_then(|value| value.to_str().ok())
                         .map(|value| value.trim().to_owned()),
+                    // A clone of `Bytes` shares the buffer; nothing is copied.
+                    (response.status().is_success() && !response.body().is_empty())
+                        .then(|| response.body().clone()),
                 ),
-                Err(_) => (None, None),
+                Err(_) => (None, None, None),
             };
             log.lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -170,6 +178,7 @@ impl Transport for Recorder {
                     route,
                     status,
                     bucket,
+                    body,
                 });
             result
         })
@@ -205,6 +214,7 @@ mod tests {
             route: route.to_owned(),
             status: Some(200),
             bucket: bucket.map(str::to_owned),
+            body: None,
         }
     }
 

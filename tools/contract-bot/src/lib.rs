@@ -5,7 +5,8 @@
 //! binary reads its secrets from the environment ([`config`]), walks the
 //! checks ([`checks`]) with a recording transport ([`recorder`]) and a
 //! connected gateway client ([`gateway`]), looks for drift in every value
-//! Discord sent ([`drift`]) and writes a JSON and a Markdown report
+//! Discord sent ([`drift`]), lists the fields of REST responses the models
+//! do not know ([`unknown`]) and writes a JSON and a Markdown report
 //! ([`report`]).
 
 pub mod checks;
@@ -14,6 +15,7 @@ pub mod drift;
 pub mod gateway;
 pub mod recorder;
 pub mod report;
+pub mod unknown;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -33,7 +35,8 @@ use crate::report::{Redactor, Report, WalkReport};
 /// What a run ended with.
 #[derive(Debug)]
 pub struct RunOutcome {
-    /// Whether every walk passed and nothing drifted.
+    /// Whether every walk passed and nothing drifted. Unknown fields are
+    /// warnings and do not count.
     pub passed: bool,
     /// The final report.
     pub report: Report,
@@ -160,16 +163,23 @@ fn summary(walk: &WalkReport) -> String {
         .map(|check| check.name.as_str())
         .collect();
     let drift: usize = walk.checks.iter().map(|check| check.drift.len()).sum();
+    let unknown: usize = walk
+        .checks
+        .iter()
+        .map(|check| check.unknown_fields.len())
+        .sum();
     if failed.is_empty() {
         format!(
-            "walk {}: {} checks passed in {} ms, {drift} drift finding(s)",
+            "walk {}: {} checks passed in {} ms, {drift} drift finding(s), \
+             {unknown} unknown field(s)",
             walk.index,
             walk.checks.len(),
             walk.duration_ms
         )
     } else {
         format!(
-            "walk {}: {} of {} checks did not pass ({}), {drift} drift finding(s)",
+            "walk {}: {} of {} checks did not pass ({}), {drift} drift finding(s), \
+             {unknown} unknown field(s)",
             walk.index,
             failed.len(),
             walk.checks.len(),

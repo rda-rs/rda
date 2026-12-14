@@ -10,6 +10,7 @@ use serde::Serialize;
 
 use crate::drift::{Drift, DriftTally};
 use crate::recorder::{BucketSnapshot, bucket_changes};
+use crate::unknown::{UNTRACEABLE_TYPES, UnknownField, UnknownFieldTally};
 
 /// How many failures the report keeps; older ones are dropped.
 const FAILURE_HISTORY: usize = 50;
@@ -39,6 +40,9 @@ pub struct CheckResult {
     pub error: Option<String>,
     /// Drift found in what Discord sent.
     pub drift: Vec<Drift>,
+    /// Unknown fields in the REST responses of the check's requests,
+    /// de-duplicated per response. A warning: they do not fail the check.
+    pub unknown_fields: Vec<UnknownField>,
 }
 
 /// One walk over the checks.
@@ -105,15 +109,30 @@ pub struct DriftEntry {
     pub count: u64,
 }
 
+/// A distinct unknown field with its count.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct UnknownFieldEntry {
+    /// The field, with the source of its first sighting.
+    #[serde(flatten)]
+    pub field: UnknownField,
+    /// In how many responses it was seen.
+    pub count: u64,
+}
+
 /// The report of a run: one walk for `run-once`, many for `canary`.
+///
+/// A run passes when every walk passed and nothing drifted. Unknown fields
+/// ([`Report::unknown_fields`]) are warnings and never fail a run, so they
+/// do not change the exit code.
 #[derive(Clone, Debug, Serialize)]
 pub struct Report {
     /// The contract bot's version (the workspace version).
     pub version: &'static str,
     /// `run-once` or `canary`.
     pub mode: String,
-    /// Whether unknown object keys are detected (the `retain-unknown`
-    /// feature); without it only unknown values and shapes are.
+    /// Whether unknown object keys are reported as drift (the
+    /// `retain-unknown` feature). Without it they are listed in
+    /// [`Report::unknown_fields`] instead, for REST responses only.
     pub unknown_fields_detected: bool,
     /// When the run started (RFC 3339).
     pub started: String,
@@ -127,6 +146,9 @@ pub struct Report {
     pub checks: BTreeMap<String, CheckStats>,
     /// Distinct drift over the run.
     pub drift: Vec<DriftEntry>,
+    /// Distinct unknown fields in REST responses over the run, by type and
+    /// path: a warning that does not fail the run.
+    pub unknown_fields: Vec<UnknownFieldEntry>,
     /// Rate limit buckets per route template over the run.
     pub buckets: BucketSnapshot,
     /// Bucket changes between walks (merges and splits).
@@ -139,6 +161,8 @@ pub struct Report {
     pub last_walk: Option<WalkReport>,
     #[serde(skip)]
     tally: DriftTally,
+    #[serde(skip)]
+    unknown_tally: UnknownFieldTally,
     #[serde(skip)]
     previous_buckets: Option<BucketSnapshot>,
 }
@@ -160,11 +184,27 @@ impl Report {
              reconnect."
                 .to_owned(),
         ];
-        if !unknown_fields_detected {
+        if unknown_fields_detected {
             limits.insert(
                 0,
-                "Unknown fields are not detected: build with `--features retain-unknown`."
+                "Unknown fields are reported as drift; the `unknown_fields` list stays empty \
+                 because the model keeps those keys."
                     .to_owned(),
+            );
+        } else {
+            limits.insert(
+                0,
+                "Unknown fields are listed for REST responses only (a warning), not for \
+                 gateway dispatches: build with `--features retain-unknown` to report them \
+                 as drift everywhere."
+                    .to_owned(),
+            );
+            limits.insert(
+                1,
+                format!(
+                    "Unknown fields inside union types are not listed: {}.",
+                    UNTRACEABLE_TYPES.join(", ")
+                ),
             );
         }
         Self {
@@ -177,12 +217,14 @@ impl Report {
             failed_walks: 0,
             checks: BTreeMap::new(),
             drift: Vec::new(),
+            unknown_fields: Vec::new(),
             buckets: BucketSnapshot::new(),
             bucket_changes: Vec::new(),
             failures: Vec::new(),
             limits,
             last_walk: None,
             tally: DriftTally::default(),
+            unknown_tally: UnknownFieldTally::default(),
             previous_buckets: None,
         }
     }
@@ -221,6 +263,9 @@ impl Report {
             for drift in &check.drift {
                 self.tally.add(drift);
             }
+            for field in &check.unknown_fields {
+                self.unknown_tally.add(field);
+            }
         }
         let overflow = self.failures.len().saturating_sub(FAILURE_HISTORY);
         self.failures.drain(..overflow);
@@ -229,6 +274,14 @@ impl Report {
             .entries()
             .map(|(drift, count)| DriftEntry {
                 drift: drift.clone(),
+                count,
+            })
+            .collect();
+        self.unknown_fields = self
+            .unknown_tally
+            .entries()
+            .map(|(field, count)| UnknownFieldEntry {
+                field: field.clone(),
                 count,
             })
             .collect();
@@ -253,6 +306,7 @@ impl Report {
     }
 
     /// Whether the run is clean: every walk passed and nothing drifted.
+    /// Unknown fields are not counted: they are warnings.
     pub fn passed(&self) -> bool {
         self.walks > 0 && self.failed_walks == 0 && self.tally.is_empty()
     }
@@ -281,11 +335,11 @@ impl Report {
         );
         let _ = writeln!(
             out,
-            "- Unknown fields detected: {}\n",
+            "- Unknown fields: {}\n",
             if self.unknown_fields_detected {
-                "yes"
+                "reported as drift"
             } else {
-                "no"
+                "listed as warnings (REST responses)"
             }
         );
 
@@ -329,6 +383,30 @@ impl Report {
                     cell(&drift.detail),
                     entry.count,
                     cell(&drift.source)
+                );
+            }
+        }
+
+        let _ = writeln!(out, "\n## Unknown fields\n");
+        let _ = writeln!(
+            out,
+            "Fields Discord sent that RDA's models do not know. A warning: they do not \
+             fail the run.\n"
+        );
+        if self.unknown_fields.is_empty() {
+            let _ = writeln!(out, "None.");
+        } else {
+            let _ = writeln!(out, "| Type | Path | Seen | First source |");
+            let _ = writeln!(out, "|---|---|---:|---|");
+            for entry in &self.unknown_fields {
+                let field = &entry.field;
+                let _ = writeln!(
+                    out,
+                    "| `{}` | `{}` | {} | {} |",
+                    field.type_name,
+                    field.path,
+                    entry.count,
+                    cell(&field.source)
                 );
             }
         }
@@ -474,6 +552,7 @@ mod tests {
             latency_ms,
             error: (outcome != Outcome::Pass).then(|| "it broke".to_owned()),
             drift: Vec::new(),
+            unknown_fields: Vec::new(),
         }
     }
 
@@ -558,6 +637,37 @@ mod tests {
         assert_eq!(report.drift[0].count, 3);
         assert_eq!(report.drift[0].drift.source, "walk 1");
         assert!(!report.passed(), "drift fails the run");
+    }
+
+    #[test]
+    fn unknown_fields_are_counted_but_do_not_fail_the_run() {
+        let mut report = Report::new("canary", Wall::from_unix_millis(0));
+        let field = |source: &str| UnknownField {
+            type_name: "Message".to_owned(),
+            path: "embeds[].future_field".to_owned(),
+            source: source.to_owned(),
+        };
+        for index in 1..=2 {
+            let mut result = check("a", Outcome::Pass, 1);
+            result.unknown_fields.push(field(&format!("walk {index}")));
+            report.record(walk(index, vec![result], "x"), Wall::from_unix_millis(0));
+        }
+        assert!(report.passed(), "unknown fields are warnings");
+        assert_eq!(report.unknown_fields.len(), 1);
+        assert_eq!(report.unknown_fields[0].count, 2);
+        assert_eq!(report.unknown_fields[0].field.source, "walk 1");
+
+        let redactor = Redactor::new();
+        let value: serde_json::Value =
+            serde_json::from_str(&report.to_json(&redactor)).expect("valid JSON");
+        let entry = &value["unknown_fields"][0];
+        assert_eq!(entry["type"], "Message");
+        assert_eq!(entry["path"], "embeds[].future_field");
+        assert_eq!(entry["count"], 2);
+        let markdown = report.to_markdown(&redactor);
+        assert!(markdown.starts_with("# RDA contract report: PASS"));
+        assert!(markdown.contains("## Unknown fields"));
+        assert!(markdown.contains("| `Message` | `embeds[].future_field` | 2 | walk 1 |"));
     }
 
     #[test]
