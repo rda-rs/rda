@@ -1352,9 +1352,24 @@ impl DispatchEvent {
                 }
                 Key::Shard
             }
-            Self::EntitlementCreate(payload) => Key::User(payload.user_id.cast()),
-            Self::EntitlementDelete(payload) => Key::User(payload.user_id.cast()),
-            Self::EntitlementUpdate(payload) => Key::User(payload.user_id.cast()),
+            Self::EntitlementCreate(payload) => {
+                if let (Some(id_0),) = (payload.user_id.map(crate::id::Id::cast),) {
+                    return Key::User(id_0);
+                }
+                Key::Shard
+            }
+            Self::EntitlementDelete(payload) => {
+                if let (Some(id_0),) = (payload.user_id.map(crate::id::Id::cast),) {
+                    return Key::User(id_0);
+                }
+                Key::Shard
+            }
+            Self::EntitlementUpdate(payload) => {
+                if let (Some(id_0),) = (payload.user_id.map(crate::id::Id::cast),) {
+                    return Key::User(id_0);
+                }
+                Key::Shard
+            }
             Self::GuildAuditLogEntryCreate(payload) => {
                 Key::Guild(payload.guild_id.cast())
             }

@@ -12,8 +12,10 @@ zero_is_none = ["ForumTagResponse.emoji_id"]
 # Fields the spec marks required and non-null that Discord sometimes sends as
 # null; they become `Option` so one such object does not fail its whole list.
 # Audit log entries with a null action type are seen in the wild (discord.py
-# skips them in Guild.audit_logs).
-nullable = ["AuditLogEntryResponse.action_type"]
+# skips them in Guild.audit_logs). An entitlement granted to a guild may come
+# without a user (discord: developers/resources/entitlement.mdx, "Entitlement
+# Structure": `user_id?`).
+nullable = ["AuditLogEntryResponse.action_type", "EntitlementResponse.user_id"]
 # Fields whose name is in [field_type] but that hold something else: a team
 # member's `permissions` are permission names such as "*", not a bit set.
 # discord: developers/topics/teams.mdx, "Team Member Object".

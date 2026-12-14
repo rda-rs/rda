@@ -14,6 +14,14 @@ All crates in the workspace share one version and one changelog.
   commands and component clicks off (or on) per guild at run time, kept
   in the bot's store. New translatable text `rda-plugin-disabled`.
 
+- `rda_model::monetization::{Sku, SkuKind, SkuFlags}` and
+  `Http::list_skus`, the application's SKUs (an endpoint missing from
+  Discord's OpenAPI description).
+- `Http::entitlements(app)`: a lazy pager over the application's
+  entitlements, oldest first, filtered by user, guild, SKUs and
+  ended/deleted state, with resumable checkpoints.
+- `Http::create_test_entitlement(app, sku, owner)` with a typed
+  `EntitlementOwner::{Guild, User}`, and `Http::delete_test_entitlement`.
 - `rda::store::Store` (one backend for key-value data, leases and queues,
   with a small decoded-value cache) and `ClientBuilder::store`.
 - `rda::config::GuildConfig<T>`: per-guild settings of a `ConfigSection`
@@ -1564,6 +1572,8 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `Entitlement::user_id` is an `Option`: an entitlement
+  granted to a guild may come without a user, which failed to parse.
 - **Breaking:** `oneOf` fields in generated request bodies are typed
   instead of `RawValue`. Message component lists (message create and
   edit, webhook and interaction message bodies, action rows, containers,

@@ -343,7 +343,7 @@ pub struct Entitlement {
     /// The `type` field.
     pub kind: crate::monetization::EntitlementType,
     /// The `user_id` field.
-    pub user_id: crate::id::Id<crate::id::marker::UserMarker>,
+    pub user_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -386,7 +386,9 @@ impl serde_core::Serialize for Entitlement {
             state.serialize_entry("starts_at", value)?;
         }
         state.serialize_entry("type", &self.kind)?;
-        state.serialize_entry("user_id", &self.user_id)?;
+        if let Some(value) = &self.user_id {
+            state.serialize_entry("user_id", value)?;
+        }
         if let Some(extra) = &self.extra {
             for (key, value) in extra.iter() {
                 state.serialize_entry(key, value)?;
@@ -499,7 +501,12 @@ impl<'de> serde_core::Deserialize<'de> for Entitlement {
                                 .next_value::<Option<crate::timestamp::Timestamp>>()?;
                         }
                         12u16 => field_12 = Some(map.next_value()?),
-                        13u16 => field_13 = Some(map.next_value()?),
+                        13u16 => {
+                            field_13 = map
+                                .next_value::<
+                                    Option<crate::id::Id<crate::id::marker::UserMarker>>,
+                                >()?;
+                        }
                         _ => extra.value(&mut map)?,
                     }
                 }
@@ -524,8 +531,7 @@ impl<'de> serde_core::Deserialize<'de> for Entitlement {
                     starts_at: field_11,
                     kind: field_12
                         .ok_or_else(|| serde_core::de::Error::missing_field("type"))?,
-                    user_id: field_13
-                        .ok_or_else(|| serde_core::de::Error::missing_field("user_id"))?,
+                    user_id: field_13,
                     extra: extra.finish(),
                 })
             }
