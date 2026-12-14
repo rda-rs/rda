@@ -1,0 +1,234 @@
+//! The member, ban, message and archived thread pagers against a mock
+//! Discord.
+
+use std::sync::Arc;
+
+use rda_base::time::Wall;
+use rda_http::client::Http;
+use rda_http::route::Method;
+use rda_model::id::{ChannelId, GuildId, MessageId};
+use rda_model::secret::Token;
+use rda_model::timestamp::Timestamp;
+use rda_rt::test::TestClock;
+use rda_rt::tokio::{TaskTracker, TokioRuntime};
+use rda_test::mock::{MockDiscord, MockResponse};
+
+const MEMBERS: &str = "/guilds/{guild_id}/members";
+const BANS: &str = "/guilds/{guild_id}/bans";
+const MESSAGES: &str = "/channels/{channel_id}/messages";
+const PUBLIC_ARCHIVED: &str = "/channels/{channel_id}/threads/archived/public";
+
+fn client(discord: &MockDiscord) -> Http {
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    http
+}
+
+fn user(id: u64) -> String {
+    format!(r#"{{"id": "{id}", "username": "u{id}", "discriminator": "0"}}"#)
+}
+
+fn list(items: impl IntoIterator<Item = String>) -> MockResponse {
+    MockResponse::json(
+        200,
+        format!("[{}]", items.into_iter().collect::<Vec<_>>().join(",")),
+    )
+}
+
+fn members(ids: impl IntoIterator<Item = u64>) -> MockResponse {
+    list(ids.into_iter().map(|id| {
+        format!(
+            r#"{{"user": {}, "roles": [], "joined_at": "2026-01-01T00:00:00Z", "deaf": false,
+            "mute": false, "flags": 0, "pending": false}}"#,
+            user(id)
+        )
+    }))
+}
+
+fn bans(ids: impl IntoIterator<Item = u64>) -> MockResponse {
+    list(
+        ids.into_iter()
+            .map(|id| format!(r#"{{"reason": null, "user": {}}}"#, user(id))),
+    )
+}
+
+fn messages(ids: impl IntoIterator<Item = u64>) -> MockResponse {
+    list(ids.into_iter().map(|id| {
+        format!(
+            r#"{{"id": "{id}", "channel_id": "10", "author": {}, "content": "", "timestamp":
+            "2026-01-01T00:00:00Z", "edited_timestamp": null, "tts": false,
+            "mention_everyone": false, "mentions": [], "mention_roles": [], "attachments": [],
+            "embeds": [], "pinned": false, "type": 0}}"#,
+            user(2)
+        )
+    }))
+}
+
+fn threads(days: impl IntoIterator<Item = u64>, has_more: bool) -> MockResponse {
+    let threads: Vec<String> = days
+        .into_iter()
+        .map(|day| {
+            format!(
+                r#"{{"id": "{id}", "type": 11, "guild_id": "1", "parent_id": "10",
+                "owner_id": "2", "name": "t{day}", "flags": 0, "member_count": 1,
+                "message_count": 0, "total_message_sent": 0, "rate_limit_per_user": 0,
+                "thread_metadata": {{"archived": true, "auto_archive_duration": 60,
+                "archive_timestamp": "2026-01-{day:02}T00:00:00+00:00", "locked": false}}}}"#,
+                id = 1000 + day
+            )
+        })
+        .collect();
+    MockResponse::json(
+        200,
+        format!(
+            r#"{{"threads": [{}], "members": [], "has_more": {has_more}}}"#,
+            threads.join(",")
+        ),
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn members_are_walked_by_user_id() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Get, MEMBERS, members(1..=3));
+    discord.respond(Method::Get, MEMBERS, members(3..=4));
+    let http = client(&discord);
+
+    let all = http
+        .guild_members(GuildId::new(1).unwrap())
+        .page_size(3)
+        .collect()
+        .await
+        .unwrap();
+    let ids: Vec<u64> = all.iter().map(|member| member.user.id.get()).collect();
+    assert_eq!(ids, [1, 2, 3, 4], "the repeated member is given once");
+
+    let calls = discord.calls_to(Method::Get, MEMBERS);
+    assert_eq!(calls[0].path_and_query, "/api/v10/guilds/1/members?limit=3");
+    assert_eq!(
+        calls[1].path_and_query,
+        "/api/v10/guilds/1/members?limit=3&after=3"
+    );
+    assert_eq!(calls.len(), 2, "the short page ends the walk");
+}
+
+#[tokio::test(start_paused = true)]
+async fn bans_resume_from_a_checkpoint() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Get, BANS, bans(5..=6));
+    discord.respond(Method::Get, BANS, bans(7..=7));
+    let http = client(&discord);
+
+    let mut first = http.guild_bans(GuildId::new(1).unwrap()).page_size(2);
+    assert_eq!(first.next().await.unwrap().unwrap().user.id.get(), 5);
+    let cursor = first.checkpoint();
+
+    let rest = http
+        .guild_bans(GuildId::new(1).unwrap())
+        .page_size(2)
+        .resume(cursor)
+        .unwrap()
+        .collect()
+        .await
+        .unwrap();
+    let ids: Vec<u64> = rest.iter().map(|ban| ban.user.id.get()).collect();
+    assert_eq!(ids, [7]);
+    let calls = discord.calls_to(Method::Get, BANS);
+    assert!(
+        calls[1].path_and_query.ends_with("after=5"),
+        "{}",
+        calls[1].path_and_query
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn messages_go_newest_first_or_oldest_first() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Get, MESSAGES, messages([30, 20]));
+    discord.respond(Method::Get, MESSAGES, messages([10]));
+    let http = client(&discord);
+    let channel = ChannelId::new(10).unwrap();
+
+    let newest: Vec<u64> = http
+        .channel_messages(channel)
+        .page_size(2)
+        .collect()
+        .await
+        .unwrap()
+        .iter()
+        .map(|message| message.id.get())
+        .collect();
+    assert_eq!(newest, [30, 20, 10]);
+    let calls = discord.calls_to(Method::Get, MESSAGES);
+    assert_eq!(
+        calls[1].path_and_query,
+        "/api/v10/channels/10/messages?limit=2&before=20"
+    );
+
+    // Discord sends each page newest first; the pager still gives the
+    // oldest first.
+    discord.respond(Method::Get, MESSAGES, messages([20, 10]));
+    discord.respond(Method::Get, MESSAGES, messages([30]));
+    let oldest: Vec<u64> = http
+        .channel_messages(channel)
+        .oldest_first()
+        .page_size(2)
+        .collect()
+        .await
+        .unwrap()
+        .iter()
+        .map(|message| message.id.get())
+        .collect();
+    assert_eq!(oldest, [10, 20, 30]);
+    let calls = discord.calls_to(Method::Get, MESSAGES);
+    assert_eq!(
+        calls[2].path_and_query,
+        "/api/v10/channels/10/messages?limit=2&after=1"
+    );
+    assert_eq!(
+        calls[3].path_and_query,
+        "/api/v10/channels/10/messages?limit=2&after=20"
+    );
+
+    let from = http
+        .channel_messages(channel)
+        .from(MessageId::new(25).unwrap())
+        .limit(1);
+    discord.respond(Method::Get, MESSAGES, messages([20]));
+    assert_eq!(from.collect().await.unwrap()[0].id.get(), 20);
+}
+
+#[tokio::test(start_paused = true)]
+async fn archived_threads_page_by_archive_time_until_has_more_is_false() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Get, PUBLIC_ARCHIVED, threads([9, 8], true));
+    discord.respond(Method::Get, PUBLIC_ARCHIVED, threads([7], false));
+    let http = client(&discord);
+
+    let names: Vec<String> = http
+        .public_archived_threads(ChannelId::new(10).unwrap())
+        .page_size(2)
+        .collect()
+        .await
+        .unwrap()
+        .iter()
+        .map(|thread| thread.name.to_string())
+        .collect();
+    assert_eq!(names, ["t9", "t8", "t7"]);
+    let calls = discord.calls_to(Method::Get, PUBLIC_ARCHIVED);
+    assert_eq!(calls.len(), 2);
+    let expected = Timestamp::parse("2026-01-08T00:00:00+00:00").unwrap();
+    let query = calls[1].path_and_query.clone();
+    assert!(query.starts_with("/api/v10/channels/10/threads/archived/public?limit=2&before="));
+    assert!(query.ends_with(&percent(&expected.to_string())), "{query}");
+}
+
+fn percent(text: &str) -> String {
+    text.replace(':', "%3A").replace('+', "%2B")
+}

@@ -170,7 +170,7 @@ struct Query<'a> {
 }
 
 /// A query parameter's setter argument type and value expression; `None` for
-/// types not supported yet (string enums, lists, dates).
+/// types not supported yet (string enums, lists).
 ///
 /// An integer enum takes the generated model enum and sends its value. A
 /// `oneOf` with a string alternative (Discord's "comma-delimited array of
@@ -202,6 +202,12 @@ fn query_param(param: &Param, query: &Query<'_>) -> Option<(TokenStream, TokenSt
             quote! { #name.get() },
             true,
         ),
+        // An ISO 8601 time, such as `before` of the archived thread lists.
+        Schema::Primitive { types, format: Some(format) }
+            if format == "date-time" && types.first().map(String::as_str) == Some("string") =>
+        {
+            (quote! { rda_model::timestamp::Timestamp }, quote! { #name }, false)
+        }
         Schema::Primitive { types, format } if format.is_none() => {
             match types.first().map(String::as_str) {
                 Some("integer") => (quote! { u64 }, quote! { #name }, false),

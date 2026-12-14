@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Pagers `Http::guild_members`, `guild_bans`, `channel_messages` (newest
+  first, or `.oldest_first()`) and `public_archived_threads` /
+  `private_archived_threads`, with limits, page sizes and resumable
+  checkpoints like the other pagers.
+- Generated endpoints take ISO 8601 query parameters as `Timestamp`
+  (`before` on the archived thread lists).
+
 - `#[command(requires_sku = ..)]` and `.requires_sku(..)` on command
   builders: users without an entitlement get a localized note with a
   premium button. `has_entitlement` checks a payload's entitlements,

@@ -1,0 +1,481 @@
+//! Pagers over guild members, bans, channel messages and archived
+//! threads.
+
+use rda_model::channel::Thread;
+use rda_model::guild::{GuildBan, GuildMember};
+use rda_model::id::marker::{MessageMarker, UserMarker};
+use rda_model::id::{ChannelId, GuildId, MessageId, UserId};
+use rda_model::message::Message;
+use rda_model::timestamp::Timestamp;
+
+use super::{Cursor, CursorError, Key, KeyKind, Order, PageRequest, Paginator};
+use crate::client::{Http, Priority};
+use crate::error::HttpError;
+
+// discord: developers/resources/guild.mdx, "List Guild Members": `limit`
+// is 1 to 1000 (default 1), `after` is a user ID, members come in
+// ascending user ID order.
+/// The most members Discord returns in one page.
+pub const MAX_MEMBERS_PAGE: u16 = 1000;
+// discord: developers/resources/guild.mdx, "Get Guild Bans": `limit` up to
+// 1000 (default 1000); users always come in ascending user ID order.
+/// The most bans Discord returns in one page.
+pub const MAX_BANS_PAGE: u16 = 1000;
+// discord: developers/resources/message.mdx, "Get Channel Messages":
+// `limit` is 1 to 100 (default 50); `before` and `after` are message IDs.
+/// The most messages Discord returns in one page.
+pub const MAX_MESSAGES_PAGE: u16 = 100;
+/// The page size archived thread walks ask for. Discord sets no maximum
+/// for these lists; 100 matches its other lists.
+pub const ARCHIVED_THREADS_PAGE: u16 = 100;
+
+/// The methods every pager here shares; `$item` names what it walks,
+/// `$kind` the [`KeyKind`] of its cursor.
+macro_rules! pager_methods {
+    ($item:literal, $max:expr, $kind:expr) => {
+        #[doc = concat!("Gives at most `limit` ", $item, " in total; the last page asks only")]
+        /// for what is still needed. Without it the whole list is given.
+        pub fn limit(mut self, limit: usize) -> Self {
+            self.pages.set_limit(Some(limit));
+            self
+        }
+
+        #[doc = concat!("How many ", $item, " to ask for per request, from 1 to")]
+        #[doc = concat!("`", stringify!($max), "` (the default); values outside that range")]
+        /// are clamped into it.
+        pub fn page_size(mut self, size: u16) -> Self {
+            self.pages.set_page_size(size);
+            self
+        }
+
+        /// The priority of the page requests (see
+        /// [`Request::priority`](crate::request::Request::priority)); a
+        /// long walk nobody waits on can use [`Priority::Background`].
+        pub fn priority(mut self, priority: Priority) -> Self {
+            self.pages.set_priority(Some(priority));
+            self
+        }
+
+        /// Where the walk is: after the last item given, or
+        /// [`Cursor::end`] once the list was walked to its end. Pass it to
+        /// [`resume`](Self::resume) of a new pager for the same list to
+        /// continue there.
+        pub fn checkpoint(&self) -> Cursor {
+            self.pages.cursor()
+        }
+
+        /// Continues a walk saved with [`checkpoint`](Self::checkpoint):
+        /// only items after its position are given, and nothing at all for
+        /// a finished cursor.
+        ///
+        /// # Errors
+        ///
+        /// [`CursorError::WrongKind`] for a cursor of the other kind (ID
+        /// or time), which most likely came from another kind of pager.
+        pub fn resume(mut self, cursor: Cursor) -> Result<Self, CursorError> {
+            self.pages.resume(cursor, $kind)?;
+            Ok(self)
+        }
+
+        #[doc = concat!("Every remaining one of the ", $item, " (up to the")]
+        /// [`limit`](Self::limit)), fetching all the pages.
+        ///
+        /// # Errors
+        ///
+        /// The first failed page request; the items fetched before it are
+        /// dropped.
+        pub async fn collect(mut self) -> Result<Vec<<Self as Walk>::Item>, HttpError> {
+            let mut items = Vec::new();
+            while let Some(item) = self.next().await {
+                items.push(item?);
+            }
+            Ok(items)
+        }
+
+        #[doc = concat!("The next one of the ", $item, ", fetching the next page when")]
+        /// needed; `None` once the walk has ended.
+        ///
+        /// # Errors
+        ///
+        /// The error of a page request, such as missing access. The walk
+        /// ends after an error.
+        pub async fn next(&mut self) -> Option<Result<<Self as Walk>::Item, HttpError>> {
+            while let Some(page) = self.pages.next_request() {
+                match self.fetch(page).await {
+                    Ok((mut items, has_more)) => {
+                        // The engine takes a page in walk order; Discord
+                        // does not promise one for every list.
+                        let order = self.pages.order();
+                        let key = <Self as Walk>::key;
+                        items.sort_by(|a, b| {
+                            match order {
+                                Order::Ascending => key(a).partial_cmp(&key(b)),
+                                Order::Descending => key(b).partial_cmp(&key(a)),
+                            }
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                        });
+                        self.pages.accept(items, has_more);
+                    }
+                    Err(error) => {
+                        self.pages.fail();
+                        return Some(Err(error));
+                    }
+                }
+            }
+            self.pages.pop().map(Ok)
+        }
+    };
+}
+
+/// What a pager here walks and how its items are keyed.
+#[doc(hidden)]
+pub trait Walk {
+    /// The item type.
+    type Item;
+    /// The key the list is sorted by.
+    fn key(item: &Self::Item) -> Key;
+}
+
+/// A guild's members, a page at a time, in ascending order of user ID.
+/// From [`Http::guild_members`].
+///
+/// Needs the `GUILD_MEMBERS` privileged intent to be enabled for the
+/// application. Members who join or leave during the walk may or may not
+/// show up; a member is given once even if a page boundary repeats them.
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run(http: rda_http::client::Http, guild: rda_model::id::GuildId)
+/// # -> Result<(), rda_http::error::HttpError> {
+/// let mut members = http.guild_members(guild);
+/// while let Some(member) = members.next().await {
+///     println!("{}", member?.user.username);
+/// }
+/// # Ok(())
+/// # }
+/// ```
+#[must_use = "a pager does nothing until `next` or `collect` is awaited"]
+#[derive(Debug)]
+pub struct GuildMembers {
+    http: Http,
+    guild: GuildId,
+    pages: Paginator<GuildMember>,
+}
+
+impl Walk for GuildMembers {
+    type Item = GuildMember;
+    fn key(member: &GuildMember) -> Key {
+        Key::from(member.user.id)
+    }
+}
+
+impl GuildMembers {
+    /// Starts after the user `user`: only members with a higher user ID
+    /// are given.
+    pub fn after(mut self, user: UserId) -> Self {
+        self.pages.set_start(Some(user.into()));
+        self
+    }
+
+    pager_methods!("members", 1000, KeyKind::Id);
+
+    async fn fetch(
+        &self,
+        page: PageRequest,
+    ) -> Result<(Vec<GuildMember>, Option<bool>), HttpError> {
+        let mut request = self
+            .http
+            .list_guild_members(self.guild)
+            .limit(page.size.into());
+        if let Some(after) = page.from.and_then(Key::id::<UserMarker>) {
+            request = request.after(after);
+        }
+        if let Some(priority) = page.priority {
+            request = request.priority(priority);
+        }
+        Ok((request.await?, None))
+    }
+}
+
+/// A guild's bans, a page at a time, in ascending order of the banned
+/// user's ID. From [`Http::guild_bans`]. Needs the `BAN_MEMBERS`
+/// permission.
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run(http: rda_http::client::Http, guild: rda_model::id::GuildId)
+/// # -> Result<(), rda_http::error::HttpError> {
+/// let bans = http.guild_bans(guild).collect().await?;
+/// println!("{} bans", bans.len());
+/// # Ok(())
+/// # }
+/// ```
+#[must_use = "a pager does nothing until `next` or `collect` is awaited"]
+#[derive(Debug)]
+pub struct GuildBans {
+    http: Http,
+    guild: GuildId,
+    pages: Paginator<GuildBan>,
+}
+
+impl Walk for GuildBans {
+    type Item = GuildBan;
+    fn key(ban: &GuildBan) -> Key {
+        Key::from(ban.user.id)
+    }
+}
+
+impl GuildBans {
+    /// Starts after the user `user`: only bans of users with a higher ID
+    /// are given.
+    pub fn after(mut self, user: UserId) -> Self {
+        self.pages.set_start(Some(user.into()));
+        self
+    }
+
+    pager_methods!("bans", 1000, KeyKind::Id);
+
+    async fn fetch(&self, page: PageRequest) -> Result<(Vec<GuildBan>, Option<bool>), HttpError> {
+        let mut request = self
+            .http
+            .list_guild_bans(self.guild)
+            .limit(page.size.into());
+        if let Some(after) = page.from.and_then(Key::id::<UserMarker>) {
+            request = request.after(after);
+        }
+        if let Some(priority) = page.priority {
+            request = request.priority(priority);
+        }
+        Ok((request.await?, None))
+    }
+}
+
+/// A channel's messages, a page at a time: newest first by default, or
+/// oldest first with [`oldest_first`](Self::oldest_first). From
+/// [`Http::channel_messages`]. Needs `VIEW_CHANNEL` and
+/// `READ_MESSAGE_HISTORY`.
+///
+/// Messages sent during a newest-first walk are not given (they are newer
+/// than where it started); an oldest-first walk reaches them.
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run(http: rda_http::client::Http, channel: rda_model::id::ChannelId)
+/// # -> Result<(), rda_http::error::HttpError> {
+/// let last_500 = http.channel_messages(channel).limit(500).collect().await?;
+/// # let _ = last_500;
+/// # Ok(())
+/// # }
+/// ```
+#[must_use = "a pager does nothing until `next` or `collect` is awaited"]
+#[derive(Debug)]
+pub struct ChannelMessages {
+    http: Http,
+    channel: ChannelId,
+    pages: Paginator<Message>,
+}
+
+impl Walk for ChannelMessages {
+    type Item = Message;
+    fn key(message: &Message) -> Key {
+        Key::from(message.id)
+    }
+}
+
+impl ChannelMessages {
+    /// Walks from the oldest message to the newest instead. Call it before
+    /// [`from`](Self::from) and [`resume`](Self::resume).
+    pub fn oldest_first(mut self) -> Self {
+        let mut pages = Paginator::new(Order::Ascending, MAX_MESSAGES_PAGE, <Self as Walk>::key);
+        pages.set_page_size(self.pages.page_size());
+        pages.set_priority(self.pages.priority());
+        self.pages = pages;
+        self
+    }
+
+    /// Starts after the message `message` in walk order: older messages
+    /// for a newest-first walk, newer ones for an oldest-first walk.
+    pub fn from(mut self, message: MessageId) -> Self {
+        self.pages.set_start(Some(message.into()));
+        self
+    }
+
+    pager_methods!("messages", 100, KeyKind::Id);
+
+    async fn fetch(&self, page: PageRequest) -> Result<(Vec<Message>, Option<bool>), HttpError> {
+        let mut request = self
+            .http
+            .list_messages(self.channel)
+            .limit(page.size.into());
+        match (
+            self.pages.order(),
+            page.from.and_then(Key::id::<MessageMarker>),
+        ) {
+            (Order::Descending, Some(before)) => request = request.before(before),
+            (Order::Ascending, Some(after)) => request = request.after(after),
+            // An oldest-first walk from the beginning: after the lowest ID.
+            (Order::Ascending, None) => {
+                request = request.after(MessageId::from_nonzero(std::num::NonZeroU64::MIN))
+            }
+            (Order::Descending, None) => {}
+        }
+        if let Some(priority) = page.priority {
+            request = request.priority(priority);
+        }
+        Ok((request.await?, None))
+    }
+}
+
+/// A channel's archived threads, a page at a time, most recently archived
+/// first. From [`Http::public_archived_threads`] and
+/// [`Http::private_archived_threads`].
+///
+/// Each page also carries the bot's own thread memberships; this pager
+/// gives the threads only.
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run(http: rda_http::client::Http, channel: rda_model::id::ChannelId)
+/// # -> Result<(), rda_http::error::HttpError> {
+/// let mut threads = http.public_archived_threads(channel);
+/// while let Some(thread) = threads.next().await {
+///     println!("{}", thread?.name);
+/// }
+/// # Ok(())
+/// # }
+/// ```
+#[must_use = "a pager does nothing until `next` or `collect` is awaited"]
+#[derive(Debug)]
+pub struct ArchivedThreads {
+    http: Http,
+    channel: ChannelId,
+    private: bool,
+    pages: Paginator<Thread>,
+}
+
+impl Walk for ArchivedThreads {
+    type Item = Thread;
+    fn key(thread: &Thread) -> Key {
+        // A thread is archived after it was created, so its creation time
+        // stands in when Discord leaves the archive time out.
+        let created = || Timestamp::from_unix_millis(thread.id.created_at().as_unix_millis());
+        thread
+            .thread_metadata
+            .archive_timestamp
+            .or_else(created)
+            .map_or(Key::from(thread.id), Key::from)
+    }
+}
+
+impl ArchivedThreads {
+    /// Starts before `time`: only threads archived earlier are given.
+    pub fn before(mut self, time: Timestamp) -> Self {
+        self.pages.set_start(Some(time.into()));
+        self
+    }
+
+    pager_methods!("threads", 100, KeyKind::Time);
+
+    async fn fetch(&self, page: PageRequest) -> Result<(Vec<Thread>, Option<bool>), HttpError> {
+        let before = page.from.and_then(Key::time);
+        let threads = if self.private {
+            let mut request = self
+                .http
+                .list_private_archived_threads(self.channel)
+                .limit(page.size.into());
+            if let Some(before) = before {
+                request = request.before(before);
+            }
+            if let Some(priority) = page.priority {
+                request = request.priority(priority);
+            }
+            request.await?
+        } else {
+            let mut request = self
+                .http
+                .list_public_archived_threads(self.channel)
+                .limit(page.size.into());
+            if let Some(before) = before {
+                request = request.before(before);
+            }
+            if let Some(priority) = page.priority {
+                request = request.priority(priority);
+            }
+            request.await?
+        };
+        Ok((threads.threads, Some(threads.has_more)))
+    }
+}
+
+impl Http {
+    /// The members of `guild`, as a lazy [`GuildMembers`] pager over
+    /// [`list_guild_members`](Self::list_guild_members).
+    pub fn guild_members(&self, guild: GuildId) -> GuildMembers {
+        GuildMembers {
+            http: self.clone(),
+            guild,
+            pages: Paginator::new(
+                Order::Ascending,
+                MAX_MEMBERS_PAGE,
+                <GuildMembers as Walk>::key,
+            ),
+        }
+    }
+
+    /// The bans of `guild`, as a lazy [`GuildBans`] pager over
+    /// [`list_guild_bans`](Self::list_guild_bans).
+    pub fn guild_bans(&self, guild: GuildId) -> GuildBans {
+        GuildBans {
+            http: self.clone(),
+            guild,
+            pages: Paginator::new(Order::Ascending, MAX_BANS_PAGE, <GuildBans as Walk>::key),
+        }
+    }
+
+    /// The messages of `channel`, newest first, as a lazy
+    /// [`ChannelMessages`] pager over [`list_messages`](Self::list_messages).
+    pub fn channel_messages(&self, channel: ChannelId) -> ChannelMessages {
+        ChannelMessages {
+            http: self.clone(),
+            channel,
+            pages: Paginator::new(
+                Order::Descending,
+                MAX_MESSAGES_PAGE,
+                <ChannelMessages as Walk>::key,
+            ),
+        }
+    }
+
+    /// The archived public threads of `channel`, as a lazy
+    /// [`ArchivedThreads`] pager over
+    /// [`list_public_archived_threads`](Self::list_public_archived_threads).
+    /// Needs `READ_MESSAGE_HISTORY`.
+    pub fn public_archived_threads(&self, channel: ChannelId) -> ArchivedThreads {
+        self.archived_threads(channel, false)
+    }
+
+    /// The archived private threads of `channel`, as a lazy
+    /// [`ArchivedThreads`] pager over
+    /// [`list_private_archived_threads`](Self::list_private_archived_threads).
+    /// Needs `READ_MESSAGE_HISTORY` and `MANAGE_THREADS`.
+    pub fn private_archived_threads(&self, channel: ChannelId) -> ArchivedThreads {
+        self.archived_threads(channel, true)
+    }
+
+    fn archived_threads(&self, channel: ChannelId, private: bool) -> ArchivedThreads {
+        ArchivedThreads {
+            http: self.clone(),
+            channel,
+            private,
+            pages: Paginator::new(
+                Order::Descending,
+                ARCHIVED_THREADS_PAGE,
+                <ArchivedThreads as Walk>::key,
+            ),
+        }
+    }
+}

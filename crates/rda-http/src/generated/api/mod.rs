@@ -6173,6 +6173,11 @@ impl<'a> std::future::IntoFuture for ListMessages<'a> {
 #[derive(Debug)]
 pub struct ListPins<'a>(crate::request::Request<'a, rda_model::message::PinnedMessages>);
 impl<'a> ListPins<'a> {
+    /// Sets the `before` query parameter.
+    pub fn before(mut self, before: rda_model::timestamp::Timestamp) -> Self {
+        self.0 = self.0.query("before", before);
+        self
+    }
     /// Sets the `limit` query parameter.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
@@ -6492,6 +6497,11 @@ pub struct ListPrivateArchivedThreads<'a>(
     crate::request::Request<'a, rda_model::channel::Threads>,
 );
 impl<'a> ListPrivateArchivedThreads<'a> {
+    /// Sets the `before` query parameter.
+    pub fn before(mut self, before: rda_model::timestamp::Timestamp) -> Self {
+        self.0 = self.0.query("before", before);
+        self
+    }
     /// Sets the `limit` query parameter.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
@@ -6534,6 +6544,11 @@ pub struct ListPublicArchivedThreads<'a>(
     crate::request::Request<'a, rda_model::channel::Threads>,
 );
 impl<'a> ListPublicArchivedThreads<'a> {
+    /// Sets the `before` query parameter.
+    pub fn before(mut self, before: rda_model::timestamp::Timestamp) -> Self {
+        self.0 = self.0.query("before", before);
+        self
+    }
     /// Sets the `limit` query parameter.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
