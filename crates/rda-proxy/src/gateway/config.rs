@@ -1,0 +1,385 @@
+//! The settings of `rda-proxy gateway`: command-line options over
+//! `RDA_PROXY_*` environment variables over defaults, plus the secrets read
+//! from files. Everything is checked before the proxy starts.
+
+use std::fmt;
+use std::time::Duration;
+
+use rda_gateway::source::EnvelopeKeys;
+use rda_gateway::source::partition::DEFAULT_PARTITIONS;
+use rda_model::gateway::Intents;
+use rda_model::secret::Token;
+use rda_redis::broker::DEFAULT_MAX_LEN;
+
+use crate::config::{ConfigError, Sources, check_environment, given, in_range, token_from_env};
+
+/// The options of `rda-proxy gateway`: flag, environment variable, help.
+pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
+    (
+        "--redis",
+        "RDA_PROXY_REDIS_URL",
+        "Redis URL of the broker and the session store (required, or --redis-file)",
+    ),
+    (
+        "--redis-file",
+        "RDA_PROXY_REDIS_URL_FILE",
+        "File with the Redis URL, when it holds a password (instead of --redis)",
+    ),
+    (
+        "--redis-prefix",
+        "RDA_PROXY_REDIS_PREFIX",
+        "Key prefix in Redis; the workers use the same [default: rda:]",
+    ),
+    (
+        "--intents",
+        "RDA_PROXY_INTENTS",
+        "Gateway intents as a number, the bits of every intent the bot uses (required)",
+    ),
+    (
+        "--shards",
+        "RDA_PROXY_SHARDS",
+        "Shard range as START..END/TOTAL, such as 0..16/64 [default: every shard Discord recommends]",
+    ),
+    (
+        "--partitions",
+        "RDA_PROXY_PARTITIONS",
+        "Broker partitions; the workers use the same [default: 256]",
+    ),
+    (
+        "--stream-max-len",
+        "RDA_PROXY_STREAM_MAX_LEN",
+        "Entries each partition stream keeps [default: 10000]",
+    ),
+    (
+        "--mac-key-file",
+        "RDA_PROXY_MAC_KEY_FILE",
+        "File with the secret envelopes are signed with (at least 32 bytes)",
+    ),
+    (
+        "--mac-key-id",
+        "RDA_PROXY_MAC_KEY_ID",
+        "ID of that secret, for key rotation [default: 1]",
+    ),
+    (
+        "--upstream",
+        "RDA_PROXY_UPSTREAM",
+        "Discord API base URL, for GET /gateway/bot [default: https://discord.com/api/v10]",
+    ),
+    (
+        "--gateway-url",
+        "RDA_PROXY_GATEWAY_URL",
+        "Gateway URL to connect to instead of the one from GET /gateway/bot; needs --shards",
+    ),
+    (
+        "--max-concurrency",
+        "RDA_PROXY_MAX_CONCURRENCY",
+        "Identify concurrency with --gateway-url [default: 1]",
+    ),
+    (
+        "--shutdown-grace",
+        "RDA_PROXY_SHUTDOWN_GRACE",
+        "Seconds to publish the last events on shutdown [default: 30]",
+    ),
+];
+
+/// A range of shards: `start..end` of `total`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Shards {
+    pub(crate) start: u32,
+    pub(crate) end: u32,
+    pub(crate) total: u32,
+}
+
+impl Shards {
+    /// Whether the range owns whole identify buckets for
+    /// `max_concurrency`.
+    pub(crate) fn is_aligned(self, max_concurrency: u32) -> bool {
+        // discord: topics/gateway.mdx, "Max Concurrency": the identify
+        // bucket of a shard is `shard_id % max_concurrency`.
+        let concurrency = max_concurrency.max(1);
+        self.start.is_multiple_of(concurrency)
+            && (self.end.is_multiple_of(concurrency) || self.end == self.total)
+    }
+}
+
+impl fmt::Display for Shards {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}..{}/{}", self.start, self.end, self.total)
+    }
+}
+
+/// The settings of a gateway proxy.
+pub(crate) struct GatewayConfig {
+    pub(crate) token: Token,
+    pub(crate) intents: Intents,
+    pub(crate) shards: Option<Shards>,
+    /// The Redis URL; it may hold a password, so it is never shown.
+    pub(crate) redis_url: String,
+    pub(crate) prefix: String,
+    pub(crate) partitions: u32,
+    pub(crate) max_len: u64,
+    pub(crate) keys: Option<EnvelopeKeys>,
+    pub(crate) upstream: String,
+    pub(crate) gateway_url: Option<String>,
+    pub(crate) max_concurrency: u16,
+    pub(crate) shutdown_grace: Duration,
+}
+
+impl fmt::Debug for GatewayConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GatewayConfig")
+            .field("intents", &self.intents.bits())
+            .field("shards", &self.shards)
+            .field("prefix", &self.prefix)
+            .field("partitions", &self.partitions)
+            .field("max_len", &self.max_len)
+            .field("signed", &self.keys.is_some())
+            .field("gateway_url", &self.gateway_url)
+            .finish_non_exhaustive()
+    }
+}
+
+impl GatewayConfig {
+    /// Reads the settings from `args` (after `gateway`) and `sources`.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::Usage`] for an unknown option or one without a
+    /// value; [`ConfigError::Invalid`] for everything else that is wrong.
+    pub(crate) fn load(args: &[String], sources: &Sources<'_>) -> Result<Self, ConfigError> {
+        let given = given(args, OPTIONS)?;
+        check_environment(sources)?;
+        let value = |flag: &str| -> Option<(String, String)> {
+            if let Some((_, value)) = given.iter().rev().find(|(name, _)| *name == flag) {
+                return Some((flag.to_owned(), value.trim().to_owned()));
+            }
+            let (_, var, _) = OPTIONS.iter().find(|(name, _, _)| *name == flag)?;
+            (sources.env)(var)
+                .filter(|value| !value.trim().is_empty())
+                .map(|value| ((*var).to_owned(), value.trim().to_owned()))
+        };
+        let number = |flag: &str| -> Result<Option<u64>, ConfigError> {
+            value(flag)
+                .map(|(source, text)| {
+                    text.parse::<u64>().map_err(|_| {
+                        ConfigError::Invalid(format!("`{source}` must be a whole number"))
+                    })
+                })
+                .transpose()
+        };
+        let read = |source: &str, path: &str| {
+            (sources.read)(path).map_err(|error| {
+                ConfigError::Invalid(format!("cannot read the file named by `{source}`: {error}"))
+            })
+        };
+        let redis_url = match (value("--redis"), value("--redis-file")) {
+            (Some(_), Some(_)) => {
+                return Err(ConfigError::Invalid(
+                    "give the Redis URL once: `--redis` or `--redis-file`, not both".to_owned(),
+                ));
+            }
+            (Some((_, url)), None) => url,
+            (None, Some((source, path))) => read(&source, &path)?.trim().to_owned(),
+            (None, None) => {
+                return Err(ConfigError::Invalid(
+                    "the gateway proxy needs Redis: set `--redis` or `--redis-file`".to_owned(),
+                ));
+            }
+        };
+        // The URL is not quoted: it may hold a password.
+        if !(redis_url.starts_with("redis://") || redis_url.starts_with("rediss://")) {
+            return Err(ConfigError::Invalid(
+                "the Redis URL must start with redis:// or rediss://".to_owned(),
+            ));
+        }
+        let prefix = value("--redis-prefix").map_or_else(|| "rda:".to_owned(), |(_, p)| p);
+        if prefix.contains(['{', '}']) {
+            return Err(ConfigError::Invalid(
+                "`--redis-prefix` must not contain `{` or `}`".to_owned(),
+            ));
+        }
+        let intents = match number("--intents")? {
+            Some(bits) => Intents::from_bits_truncate(bits),
+            None => {
+                return Err(ConfigError::Invalid(
+                    "set `--intents` (or RDA_PROXY_INTENTS) to the bot's gateway intents, as a \
+                     number; the workers receive only these events"
+                        .to_owned(),
+                ));
+            }
+        };
+        let shards = value("--shards")
+            .map(|(source, text)| shards(&text, &source))
+            .transpose()?;
+        let partitions = in_range(number("--partitions")?, DEFAULT_PARTITIONS.into())?;
+        if partitions > 65_536 {
+            return Err(ConfigError::Invalid(
+                "`--partitions` must be at most 65536".to_owned(),
+            ));
+        }
+        let keys = match value("--mac-key-file") {
+            Some((source, path)) => {
+                let id = in_range(number("--mac-key-id")?, 1)?;
+                let secret = read(&source, &path)?;
+                Some(EnvelopeKeys::new(id, secret.trim()).map_err(|error| {
+                    ConfigError::Invalid(format!("the file named by `{source}`: {error}"))
+                })?)
+            }
+            None => None,
+        };
+        let upstream = value("--upstream")
+            .map_or_else(
+                || rda_http::client::DEFAULT_BASE_URL.to_owned(),
+                |(_, url)| url,
+            )
+            .trim_end_matches('/')
+            .to_owned();
+        if !(upstream.starts_with("https://") || upstream.starts_with("http://127.0.0.1")) {
+            return Err(ConfigError::Invalid(
+                "the upstream must be an https:// URL (plain http only to 127.0.0.1, for tests)"
+                    .to_owned(),
+            ));
+        }
+        let gateway_url = value("--gateway-url").map(|(_, url)| url);
+        if gateway_url.is_some() && shards.is_none() {
+            return Err(ConfigError::Invalid(
+                "`--gateway-url` needs `--shards`: without GET /gateway/bot the shard count is \
+                 unknown"
+                    .to_owned(),
+            ));
+        }
+        let max_concurrency = in_range(number("--max-concurrency")?, 1)?;
+        Ok(Self {
+            token: token_from_env(sources)?,
+            intents,
+            shards,
+            redis_url,
+            prefix,
+            partitions,
+            max_len: number("--stream-max-len")?
+                .unwrap_or(DEFAULT_MAX_LEN)
+                .max(1),
+            keys,
+            upstream,
+            gateway_url,
+            max_concurrency: u16::try_from(max_concurrency).unwrap_or(u16::MAX),
+            shutdown_grace: Duration::from_secs(number("--shutdown-grace")?.unwrap_or(30)),
+        })
+    }
+}
+
+/// Parses `START..END/TOTAL`.
+fn shards(text: &str, source: &str) -> Result<Shards, ConfigError> {
+    let invalid = || {
+        ConfigError::Invalid(format!(
+            "`{source}` must be a shard range START..END/TOTAL with START < END <= TOTAL, \
+             such as 0..16/64"
+        ))
+    };
+    let (range, total) = text.split_once('/').ok_or_else(invalid)?;
+    let (start, end) = range.split_once("..").ok_or_else(invalid)?;
+    let parse = |text: &str| text.trim().parse::<u32>().map_err(|_| invalid());
+    let shards = Shards {
+        start: parse(start)?,
+        end: parse(end)?,
+        total: parse(total)?,
+    };
+    if shards.start >= shards.end || shards.end > shards.total {
+        return Err(invalid());
+    }
+    Ok(shards)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn load(args: &[&str], env: &[(&str, &str)]) -> Result<GatewayConfig, ConfigError> {
+        let lookup = |name: &str| {
+            env.iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| (*value).to_owned())
+        };
+        let read = |path: &str| match path {
+            "redis.txt" => Ok("redis://:hunter2@10.0.0.5:6379/2\n".to_owned()),
+            "mac.txt" => Ok("an envelope secret of at least thirty-two bytes\n".to_owned()),
+            "short.txt" => Ok("too short".to_owned()),
+            _ => Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "not found",
+            )),
+        };
+        let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        GatewayConfig::load(
+            &args,
+            &Sources {
+                env: &lookup,
+                env_names: env.iter().map(|(name, _)| (*name).to_owned()).collect(),
+                read: &read,
+            },
+        )
+    }
+
+    const BASE: &[(&str, &str)] = &[
+        ("RDA_TOKEN", "bot.token"),
+        ("RDA_PROXY_REDIS_URL", "redis://127.0.0.1:6379/0"),
+        ("RDA_PROXY_INTENTS", "513"),
+    ];
+
+    #[test]
+    fn defaults_and_overrides() {
+        let config = load(&[], BASE).unwrap();
+        assert_eq!(config.intents.bits(), 513);
+        assert_eq!((config.partitions, config.max_len), (256, 10_000));
+        assert_eq!(config.prefix, "rda:");
+        assert!(config.shards.is_none() && config.keys.is_none());
+
+        let config = load(
+            &[
+                "--shards",
+                "16..32/64",
+                "--partitions=512",
+                "--mac-key-file",
+                "mac.txt",
+                "--mac-key-id",
+                "4",
+                "--redis-file",
+                "redis.txt",
+                "--redis-prefix",
+                "bot:",
+            ],
+            &[("RDA_TOKEN", "bot.token"), ("RDA_PROXY_INTENTS", "1")],
+        )
+        .unwrap();
+        let shards = config.shards.unwrap();
+        assert_eq!(shards.to_string(), "16..32/64");
+        assert!(shards.is_aligned(16) && !shards.is_aligned(32));
+        assert_eq!(config.partitions, 512);
+        assert_eq!(config.keys.unwrap().signing_id(), 4);
+        assert_eq!(config.prefix, "bot:");
+        let debug = format!("{:?}", load(&["--redis-file", "redis.txt"], &BASE[..1]));
+        assert!(!debug.contains("hunter2"), "{debug}");
+    }
+
+    #[test]
+    fn mistakes_are_refused() {
+        let invalid = |args: &[&str], env: &[(&str, &str)]| match load(args, env) {
+            Err(ConfigError::Invalid(message)) => message,
+            other => panic!("expected an invalid setting, got {other:?}"),
+        };
+        assert!(invalid(&[], &BASE[..2]).contains("--intents"));
+        assert!(invalid(&[], &[BASE[0], BASE[2]]).contains("needs Redis"));
+        assert!(invalid(&["--shards", "4..4/8"], BASE).contains("START < END"));
+        assert!(invalid(&["--shards", "0..9/8"], BASE).contains("START < END"));
+        assert!(invalid(&["--gateway-url", "ws://127.0.0.1:1"], BASE).contains("--shards"));
+        assert!(invalid(&["--mac-key-file", "short.txt"], BASE).contains("at least 32"));
+        assert!(invalid(&["--redis-prefix", "{x}"], BASE).contains("prefix"));
+        let mut typo = BASE.to_vec();
+        typo.push(("RDA_PROXY_PARTITION", "8"));
+        assert!(invalid(&[], &typo).contains("RDA_PROXY_PARTITION"));
+        assert!(matches!(
+            load(&["--listen", "x"], BASE),
+            Err(ConfigError::Usage(_))
+        ));
+    }
+}

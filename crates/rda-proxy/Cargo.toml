@@ -18,10 +18,10 @@ path = "src/main.rs"
 [dependencies]
 rda-base = { workspace = true }
 rda-cache = { workspace = true }
-rda-gateway = { workspace = true }
+rda-gateway = { workspace = true, features = ["unstable-event-source"] }
 rda-http = { workspace = true }
 rda-model = { workspace = true }
-rda-redis = { workspace = true, features = ["ratelimit"] }
+rda-redis = { workspace = true, features = ["ratelimit", "broker"] }
 rda-rt = { workspace = true, features = ["crypto"] }
 rda-store = { workspace = true }
 bytes = { workspace = true }
@@ -29,12 +29,16 @@ http = { workspace = true }
 http-body-util = { workspace = true }
 hyper = { workspace = true, features = ["server", "http1"] }
 hyper-util = { workspace = true, features = ["tokio"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "signal", "macros", "time", "sync"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["std", "fmt", "ansi", "env-filter", "registry"] }
 
 [dev-dependencies]
+redis = { workspace = true }
 rda-rt = { path = "../rda-rt", features = ["crypto", "test-util"] }
+rda-test = { path = "../rda-test" }
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "signal", "macros", "time", "sync", "test-util"] }
 
 [lints]
