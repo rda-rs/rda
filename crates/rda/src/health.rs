@@ -322,6 +322,7 @@ impl fmt::Display for ProbeStatus {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Health {
     state: HealthState,
+    first_shard: u32,
     shards: Vec<ShardReadiness>,
     live: bool,
     ready: bool,
@@ -333,10 +334,19 @@ impl Health {
         &self.state
     }
 
-    /// The readiness of each shard, indexed by shard number. Empty until
-    /// the client learned how many shards to run.
+    /// The readiness of each shard this process runs, in order from
+    /// [`first_shard`](Self::first_shard): `shards()[i]` is shard
+    /// `first_shard() + i`. Empty until the client learned which shards to
+    /// run.
     pub fn shards(&self) -> &[ShardReadiness] {
         &self.shards
+    }
+
+    /// The number of the first shard this process runs: 0 unless the
+    /// client runs a [shard range](crate::client::ClientBuilder::shards)
+    /// that starts later.
+    pub fn first_shard(&self) -> u32 {
+        self.first_shard
     }
 
     /// Whether the process should keep running: fails once the client is
@@ -454,6 +464,8 @@ impl Slot {
 #[derive(Debug)]
 struct Monitor {
     phase: Phase,
+    /// The number of the shard in `shards[0]`.
+    first: u32,
     shards: Vec<Slot>,
     /// Whether to wait for the guilds `READY` lists (the `GUILDS` intent).
     wait_for_guilds: bool,
@@ -498,6 +510,7 @@ impl HealthMonitor {
             clock,
             monitor: Mutex::new(Monitor {
                 phase: Phase::Stopped,
+                first: 0,
                 shards: Vec::new(),
                 wait_for_guilds: true,
                 started: false,
@@ -517,8 +530,10 @@ impl HealthMonitor {
         let now = self.clock.mono();
         let mut monitor = self.lock();
         let wait_for_guilds = monitor.wait_for_guilds;
-        if let Some(slot) = usize::try_from(shard)
-            .ok()
+        let first = monitor.first;
+        if let Some(slot) = shard
+            .checked_sub(first)
+            .and_then(|index| usize::try_from(index).ok())
             .and_then(|index| monitor.shards.get_mut(index))
         {
             slot.settle(now);
@@ -535,12 +550,13 @@ impl HealthMonitor {
         monitor.started = false;
     }
 
-    /// The run uses `total` shards; `wait_for_guilds` is whether the
+    /// The run uses the shards `shards`; `wait_for_guilds` is whether the
     /// `GUILDS` intent is on, so `READY`'s guilds will arrive.
-    pub(crate) fn set_shards(&self, total: u32, wait_for_guilds: bool) {
+    pub(crate) fn set_shards(&self, shards: std::ops::Range<u32>, wait_for_guilds: bool) {
         let now = self.clock.mono();
         let mut monitor = self.lock();
-        monitor.shards = (0..total).map(|_| Slot::new(now)).collect();
+        monitor.first = shards.start;
+        monitor.shards = shards.map(|_| Slot::new(now)).collect();
         monitor.wait_for_guilds = wait_for_guilds;
     }
 
@@ -676,6 +692,7 @@ impl HealthMonitor {
             && monitor.shards.iter().all(|slot| slot.serving(now));
         Health {
             state,
+            first_shard: monitor.first,
             shards: monitor.shards.iter().map(Slot::readiness).collect(),
             live,
             ready,

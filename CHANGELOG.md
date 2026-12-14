@@ -19,6 +19,20 @@ All crates in the workspace share one version and one changelog.
   `None` when there is no entry. `AuditQuery` looks up other actions;
   `AuditSubject` lists the supported events. Needs the
   `GUILD_MODERATION` intent, which the error says when it is missing.
+- Shards across processes: `ClientBuilder::shards(range)` runs part of
+  the bot's shards (a `ShardRange` from `ShardRange::new`,
+  `ShardRange::from_ordinal(ordinal, per_process, total)` for StatefulSet
+  pods, `ShardRange::from_env()` for `RDA_SHARDS`, or the `shards`
+  setting of `Config`, which no longer has to be a full range). At start
+  the client refuses a range that does not own whole identify buckets
+  (`ShardRange::is_aligned(max_concurrency)`). `ClientBuilder::identify_queue`
+  sets the identify queue (for example one shared by several processes);
+  a Redis store brings one by itself. With `persist_sessions` on a shared
+  store, each shard's session lease keeps two processes from running the
+  same shard. `Health::first_shard` tells which shard `Health::shards()`
+  starts at, `Client::set_presence` changes only the shards this process
+  runs, and commands for other processes' shards (voice, member requests)
+  fail as `ShardStopped`.
 - Feature `redis` on `rda`: `Store::redis(url).await?` connects to a
   Redis server and uses it as the bot's store, and `Store::from_redis`
   takes a configured `RedisStore` (another key prefix). With such a store

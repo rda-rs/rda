@@ -178,20 +178,17 @@ async fn a_reload_delivers_changed_sections_and_keeps_the_token_and_shards() {
 }
 
 #[test]
-fn part_of_the_shards_is_refused_at_build() {
+fn part_of_the_shards_builds_for_several_processes() {
     let config = Config::loader()
         .without_file()
         .env([("RDA_SHARDS", "0..2/4")])
         .args(Vec::<String>::new())
         .load()
         .unwrap();
-    let error = Client::builder(Token::new("test.token").unwrap())
-        .config(config)
-        .build()
-        .unwrap_err();
     assert!(
-        error.problems()[0].contains("0..4/4"),
-        "{:?}",
-        error.problems()
+        Client::builder(Token::new("test.token").unwrap())
+            .config(config)
+            .build()
+            .is_ok()
     );
 }
