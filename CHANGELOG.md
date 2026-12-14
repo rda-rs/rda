@@ -1677,6 +1677,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The entitlement pager no longer stops at a short page while SKU,
+  ended or deleted filters are in effect (deleted entitlements are
+  filtered by default): Discord does not document whether it filters
+  before or after `limit`, so it pages until an empty page.
+
 - A slow autocomplete handler is cancelled at its 2.5 second deadline
   instead of 10 seconds later, and a failed or timed-out autocomplete
   request no longer tries to answer with an error message, which

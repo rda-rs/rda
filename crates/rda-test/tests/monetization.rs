@@ -83,6 +83,28 @@ async fn entitlements_are_walked_oldest_first_with_filters() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_short_filtered_page_does_not_end_the_walk() {
+    let discord = MockDiscord::new();
+    // Filtered after the page was cut: fewer than asked for, but more
+    // follow.
+    discord.respond(Method::Get, ENTITLEMENTS, entitlements([11]));
+    discord.respond(Method::Get, ENTITLEMENTS, entitlements([15]));
+    discord.respond(Method::Get, ENTITLEMENTS, entitlements([]));
+    let http = client(&discord);
+
+    let all = http
+        .entitlements(app())
+        .exclude_ended(true)
+        .page_size(3)
+        .collect()
+        .await
+        .unwrap();
+    let ids: Vec<u64> = all.iter().map(|entitlement| entitlement.id.get()).collect();
+    assert_eq!(ids, [11, 15]);
+    assert_eq!(discord.calls_to(Method::Get, ENTITLEMENTS).len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
 async fn guild_entitlements_without_a_user_parse() {
     let discord = MockDiscord::new();
     discord.respond(
