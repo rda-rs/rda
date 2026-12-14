@@ -1,0 +1,255 @@
+//! The client's own metrics: the registry every subsystem reports to, and
+//! the gauges read from the client's state when the metrics are rendered.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use rda_base::metrics::{self, MetricsSink, Registry};
+use rda_gateway::shard::close::FatalReason;
+use rda_http::client::{Http, WeakHttp};
+
+use super::{Client, Inner};
+use crate::health::{DegradedReasons, HealthState, ShardReadiness};
+
+/// The metrics state of a client.
+#[derive(Debug)]
+pub(super) struct ClientMetrics {
+    pub(super) registry: Arc<Registry>,
+    /// Whether `/metrics` is served on a non-loopback address.
+    pub(super) public: bool,
+    /// The REST client of the current run, for its invalid request count.
+    http: Mutex<Option<WeakHttp>>,
+    /// Whether the current run recorded a fatal reason.
+    fatal: AtomicBool,
+}
+
+impl ClientMetrics {
+    pub(super) fn new(public: bool) -> Self {
+        let registry = Arc::new(Registry::new());
+        registry.set(
+            metrics::BUILD_INFO,
+            &[env!("CARGO_PKG_VERSION"), &features()],
+            1.0,
+        );
+        Self {
+            registry,
+            public,
+            http: Mutex::new(None),
+            fatal: AtomicBool::new(false),
+        }
+    }
+
+    /// A run starts with `http`: remembers it and clears the fatal state
+    /// of an earlier run.
+    pub(super) fn start(&self, http: &Http) {
+        self.set_http(Some(http.downgrade()));
+        self.fatal.store(false, Ordering::Relaxed);
+        self.registry
+            .replace_gauge(metrics::FATAL_STATE, std::iter::empty::<(Vec<&str>, f64)>());
+    }
+
+    /// Remembers the REST client of the current run (`None` once it ends).
+    pub(super) fn set_http(&self, http: Option<WeakHttp>) {
+        *self.http.lock().unwrap_or_else(PoisonError::into_inner) = http;
+    }
+
+    /// Records that the client stopped for good, with a bounded `reason`.
+    pub(super) fn fatal(&self, reason: &str) {
+        self.fatal.store(true, Ordering::Relaxed);
+        self.registry
+            .replace_gauge(metrics::FATAL_STATE, [(vec![reason], 1.0)]);
+    }
+
+    /// Whether the current run recorded a fatal reason.
+    pub(super) fn is_fatal(&self) -> bool {
+        self.fatal.load(Ordering::Relaxed)
+    }
+}
+
+/// The enabled crate features that change what a bot does, sorted and
+/// comma-separated, for the `features` label of `rda_build_info`.
+fn features() -> String {
+    let features: [(&str, bool); 13] = [
+        ("cache", cfg!(feature = "cache")),
+        ("compress-zlib", cfg!(feature = "compress-zlib")),
+        ("compress-zstd", cfg!(feature = "compress-zstd")),
+        ("config-file", cfg!(feature = "config-file")),
+        ("cron", cfg!(feature = "cron")),
+        ("flows", cfg!(feature = "flows")),
+        ("http-mode", cfg!(feature = "http-mode")),
+        ("i18n", cfg!(feature = "i18n")),
+        ("lavalink", cfg!(feature = "lavalink")),
+        ("persist", cfg!(feature = "persist")),
+        ("persistent-views", cfg!(feature = "persistent-views")),
+        ("redis", cfg!(feature = "redis")),
+        ("webhook-events", cfg!(feature = "webhook-events")),
+    ];
+    features
+        .iter()
+        .filter(|(_, enabled)| *enabled)
+        .map(|(name, _)| *name)
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The `reason` label of `rda_fatal_state` for a shard that stopped for
+/// good.
+pub(super) fn fatal_reason(reason: FatalReason) -> &'static str {
+    match reason {
+        FatalReason::TokenInvalid => "token_invalid",
+        FatalReason::InvalidShard => "invalid_shard",
+        FatalReason::ShardingRequired => "sharding_required",
+        FatalReason::InvalidApiVersion => "invalid_api_version",
+        FatalReason::InvalidIntents => "invalid_intents",
+        FatalReason::DisallowedIntents => "disallowed_intents",
+        FatalReason::ReconnectBudgetExhausted => "reconnect_budget_exhausted",
+        FatalReason::SessionStartsExhausted { .. } => "session_starts_exhausted",
+        _ => "other",
+    }
+}
+
+/// Every shard state, as the `state` label of `rda_gateway_shard_status`.
+const SHARD_STATES: [&str; 5] = ["connecting", "loading", "ready", "resuming", "disconnected"];
+
+impl Client {
+    /// The registry the client's subsystems report their metrics to: the
+    /// shards, the REST client, the event and interaction handlers, jobs
+    /// and tasks. See [`rda::metrics`](crate::metrics) for the names.
+    ///
+    /// Report your own values under RDA's names to it, or read single
+    /// values with [`Registry::value`]. [`metrics_text`](Self::metrics_text)
+    /// renders everything, as the health server's `/metrics` endpoint
+    /// does.
+    pub fn metrics(&self) -> &Arc<Registry> {
+        &self.inner.metrics.registry
+    }
+
+    /// Every metric of the client in the Prometheus text format: what
+    /// the health server serves on `/metrics`.
+    ///
+    /// The gauges that describe the client's state are read first: shard
+    /// states, the degraded modes, the clock skew, the REST client's
+    /// invalid request count, the cached entities and the job queue
+    /// (which reads the store, hence `async`; a store error leaves the
+    /// job gauges at their last values). Counters and histograms are
+    /// recorded as things happen.
+    pub async fn metrics_text(&self) -> String {
+        collect(&self.inner).await;
+        self.inner.metrics.registry.render()
+    }
+}
+
+/// Reads the state gauges into the registry.
+async fn collect(inner: &Inner) {
+    let registry = &inner.metrics.registry;
+    let health = inner.health.snapshot();
+    let shards: Vec<String> = (health.first_shard()..)
+        .take(health.shards().len())
+        .map(|shard| shard.to_string())
+        .collect();
+    registry.replace_gauge(
+        metrics::GATEWAY_SHARD_STATUS,
+        shards
+            .iter()
+            .zip(health.shards())
+            .flat_map(|(shard, readiness)| {
+                let current = state_name(*readiness);
+                SHARD_STATES.iter().map(move |state| {
+                    (
+                        vec![shard.as_str(), *state],
+                        f64::from(u8::from(*state == current)),
+                    )
+                })
+            }),
+    );
+    let degraded = match health.state() {
+        HealthState::Degraded(reasons) => *reasons,
+        _ => DegradedReasons::empty(),
+    };
+    let all = DegradedReasons::all();
+    registry.replace_gauge(
+        metrics::DEGRADED_MODE,
+        all.names().map(|mode| {
+            let on = degraded.names().any(|active| active == mode);
+            (vec![mode], f64::from(u8::from(on)))
+        }),
+    );
+    if let Some(skew) = inner.clock_skew.estimate() {
+        registry.set(metrics::CLOCK_SKEW_SECONDS, &[], skew.as_secs_f64());
+    }
+    let http = inner
+        .metrics
+        .http
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .and_then(WeakHttp::upgrade);
+    if let Some(http) = http {
+        registry.set(
+            metrics::REST_INVALID_REQUESTS_WINDOW,
+            &[],
+            f64::from(http.invalid_requests()),
+        );
+    }
+    #[cfg(feature = "cache")]
+    if let Some(cache) = &inner.cache {
+        collect_cache(registry, &cache.stats());
+    }
+    if let Ok(jobs) = inner.router.states().get::<crate::jobs::Jobs>()
+        && let Ok(stats) = jobs.stats().await
+    {
+        let queue = crate::jobs::QUEUE;
+        #[allow(clippy::cast_precision_loss)]
+        for (name, value) in [
+            (metrics::JOBS_DUE, stats.due),
+            (metrics::JOBS_RUNNING, stats.running),
+            (metrics::JOBS_DEAD, stats.dead),
+        ] {
+            registry.set(name, &[queue], value as f64);
+        }
+    }
+}
+
+/// The `state` label of a shard's readiness.
+fn state_name(readiness: ShardReadiness) -> &'static str {
+    match readiness {
+        ShardReadiness::Connecting => "connecting",
+        ShardReadiness::Loading { .. } => "loading",
+        ShardReadiness::Ready => "ready",
+        ShardReadiness::Resuming => "resuming",
+        _ => "disconnected",
+    }
+}
+
+/// Sets `rda_cache_entities` per resource from the cache's counts.
+#[cfg(feature = "cache")]
+fn collect_cache(registry: &Registry, stats: &rda_cache::CacheStats) {
+    let resources = [
+        ("guild", stats.guilds),
+        ("channel", stats.channels),
+        ("role", stats.roles),
+        ("emoji", stats.emojis),
+        ("sticker", stats.stickers),
+        ("stage_instance", stats.stage_instances),
+        ("scheduled_event", stats.scheduled_events),
+        ("thread", stats.threads),
+        ("thread_member", stats.thread_members),
+        ("member", stats.members),
+        ("user", stats.users),
+        ("voice_state", stats.voice_states),
+        ("presence", stats.presences),
+        ("ban", stats.bans),
+        ("invite", stats.invites),
+        ("entitlement", stats.entitlements),
+        ("subscription", stats.subscriptions),
+        ("dm_channel", stats.dm_channels),
+        ("message", stats.messages),
+        ("soundboard_sound", stats.soundboard_sounds),
+        ("automod_rule", stats.automod_rules),
+        ("integration", stats.integrations),
+    ];
+    #[allow(clippy::cast_precision_loss)]
+    for (resource, count) in resources {
+        registry.set(metrics::CACHE_ENTITIES, &[resource], count as f64);
+    }
+}

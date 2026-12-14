@@ -120,6 +120,12 @@ impl DegradedReasons {
         (Self::PROXY_UNAVAILABLE, "proxy_unavailable"),
     ];
 
+    /// Every reason, including the reserved ones: the full set of values
+    /// of the `mode` label.
+    pub const fn all() -> Self {
+        Self(0xff)
+    }
+
     /// No reasons.
     pub const fn empty() -> Self {
         Self(0)

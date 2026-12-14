@@ -211,7 +211,7 @@ use crate::error::{Error, Result};
 use crate::store::Store;
 
 /// The store queue that holds every job of a [`Jobs`].
-const QUEUE: &str = "rda:jobs";
+pub(crate) const QUEUE: &str = "rda:jobs";
 
 /// The largest encoded payload [`Schedule`] accepts, in bytes, and the
 /// largest progress [`JobCtx::checkpoint`] saves.

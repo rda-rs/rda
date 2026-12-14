@@ -203,7 +203,12 @@ async fn health_follows_the_shard_from_start_to_stop() {
         body(&get(address, "/healthz").await).lines().next(),
         Some("ok")
     );
-    assert!(get(address, "/metrics").await.starts_with("HTTP/1.1 404 "));
+    let metrics = get(address, "/metrics").await;
+    assert!(metrics.starts_with("HTTP/1.1 200 OK\r\n"), "{metrics}");
+    assert!(
+        body(&metrics).contains("rda_gateway_shard_status{shard=\"0\",state=\"ready\"} 1\n"),
+        "{metrics}"
+    );
     let posted = timeout(LIMIT, request(address, "POST", "/readyz"))
         .await
         .unwrap()
@@ -283,6 +288,12 @@ async fn a_fatal_close_code_makes_the_client_fatal() {
         panic!("not fatal: {health:?}");
     };
     assert!(reason.starts_with("a shard stopped for good"), "{reason}");
+    assert_eq!(
+        client
+            .metrics()
+            .value(rda::metrics::FATAL_STATE, &["token_invalid"]),
+        Some(1.0)
+    );
     assert_eq!(health.liveness(), ProbeStatus::Unhealthy);
     assert_eq!(health.readiness(), ProbeStatus::Unhealthy);
     let _ = running.stop;
@@ -305,5 +316,48 @@ async fn a_health_server_that_cannot_listen_stops_startup() {
         .to_string();
     assert!(error.contains("health server could not listen"), "{error}");
     assert!(matches!(client.health().state(), HealthState::Fatal(_)));
+    assert_eq!(
+        client
+            .metrics()
+            .value(rda::metrics::FATAL_STATE, &["startup"]),
+        Some(1.0)
+    );
     drop(taken);
+}
+
+#[tokio::test]
+async fn metrics_are_served_beyond_loopback_only_when_allowed() {
+    for public in [false, true] {
+        let mut builder =
+            Client::builder(Token::new("test.token").unwrap()).health_server(([0, 0, 0, 0], 0));
+        if public {
+            builder = builder.metrics_public();
+        }
+        let client = builder.build().unwrap();
+        let running = start(&client).await;
+        let _connection = connect(&running.gateway).await;
+        let port = client
+            .health_address()
+            .expect("the health server runs")
+            .port();
+        let address = SocketAddr::from(([127, 0, 0, 1], port));
+        let metrics = get(address, "/metrics").await;
+        if public {
+            assert!(metrics.starts_with("HTTP/1.1 200 OK\r\n"), "{metrics}");
+            assert!(
+                body(&metrics).contains("# TYPE rda_build_info gauge\n"),
+                "{metrics}"
+            );
+        } else {
+            assert!(metrics.starts_with("HTTP/1.1 404 "), "{metrics}");
+        }
+        assert_eq!(
+            body(&get(address, "/healthz").await),
+            "degraded\n",
+            "only the status word beyond loopback"
+        );
+        running.stop.send(()).unwrap();
+        let result = timeout(LIMIT, running.task).await.unwrap().unwrap();
+        assert!(result.is_ok());
+    }
 }
