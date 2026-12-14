@@ -31,6 +31,10 @@ struct Args {
     kind: Kind,
     top: TopLevel,
     krate: Path,
+    /// `prefix`: also invoked from messages; the key's span.
+    prefix: Option<Span>,
+    /// `aliases = [..]`: other names for prefix invocations.
+    aliases: Vec<LitStr>,
 }
 
 /// One option parameter (or `#[derive(Args)]` field).
@@ -53,6 +57,9 @@ pub(crate) struct OptionParam {
     /// A destructuring pattern (`State(db): State<Db>`): only an extractor
     /// can fill it, and it adds no option.
     pub(crate) extractor_only: bool,
+    /// `#[option(rest)]`: a prefix invocation fills it with the rest of
+    /// the text.
+    rest: bool,
 }
 
 impl OptionParam {
@@ -74,6 +81,7 @@ impl OptionParam {
             autocomplete: None,
             span,
             extractor_only: false,
+            rest: false,
         }
     }
 
@@ -322,6 +330,8 @@ fn parse_args(attr: TokenStream, errors: &mut Errors) -> Args {
         kind: Kind::Slash,
         top: TopLevel::default(),
         krate: syn::parse_quote!(::rda),
+        prefix: None,
+        aliases: Vec::new(),
     };
     let parser = syn::meta::parser(|meta| {
         let key = meta
@@ -336,11 +346,22 @@ fn parse_args(attr: TokenStream, errors: &mut Errors) -> Args {
             "message_menu" => args.kind = Kind::MessageMenu(meta.value()?.parse()?),
             "entry_point" => args.kind = Kind::EntryPoint,
             "crate" => args.krate = meta.value()?.parse()?,
+            "prefix" => args.prefix = Some(meta.path.span()),
+            "aliases" => {
+                let content;
+                let value = meta.value()?;
+                syn::bracketed!(content in value);
+                let aliases =
+                    syn::punctuated::Punctuated::<LitStr, syn::Token![,]>::parse_terminated(
+                        &content,
+                    )?;
+                args.aliases.extend(aliases);
+            }
             _ => {
                 if !args.top.parse(&key, &meta)? {
                     return Err(meta.error(format!(
                         "unknown `#[command]` key; expected name, desc, user_menu, message_menu, entry_point, \
-                         {KEYS} or crate"
+                         prefix, aliases, {KEYS} or crate"
                     )));
                 }
             }
@@ -591,6 +612,8 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         }
     });
 
+    let prefix = prefix_methods(&args, &name, interaction_ty.as_deref(), &options, errors);
+
     // The function moves into `impl #ident` unchanged, renamed to `run`.
     let vis = function.vis.clone();
     let docs: Vec<Attribute> = function
@@ -641,8 +664,138 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             #scope
 
             #autocomplete
+
+            #prefix
         }
     }
+}
+
+/// `prefix` and `call_prefix` for a command with the `prefix` key: the
+/// same handler, its options read from the message text.
+fn prefix_methods(
+    args: &Args,
+    name: &str,
+    first: Option<&Type>,
+    options: &[OptionParam],
+    errors: &mut Errors,
+) -> Option<TokenStream> {
+    let Some(span) = args.prefix else {
+        if let Some(alias) = args.aliases.first() {
+            errors.at(
+                alias.span(),
+                "`aliases` are names for prefix uses; add `prefix` too",
+            );
+        }
+        if let Some(option) = options.iter().find(|option| option.rest) {
+            errors.at(
+                option.span,
+                "`rest` is for prefix commands; add `prefix` to the command",
+            );
+        }
+        return None;
+    };
+    if !matches!(args.kind, Kind::Slash) {
+        errors.at(span, "only slash commands can also be prefix commands");
+        return None;
+    }
+    if first.is_some_and(|ty| last_segment(ty).is_none_or(|name| name != "Ctx")) {
+        errors.at(
+            span,
+            "a prefix command takes `Ctx` as its first parameter: a message has no `Interaction`",
+        );
+    }
+    for alias in &args.aliases {
+        let value = alias.value();
+        if value.is_empty() || value.contains(char::is_whitespace) {
+            errors.at(alias.span(), "an alias is one word without whitespace");
+        }
+    }
+    let rests: Vec<_> = options.iter().filter(|option| option.rest).collect();
+    if rests.len() > 1 {
+        errors.at(
+            rests[1].span,
+            "only one parameter can take the rest of the text",
+        );
+    }
+    let last_option = options.iter().rfind(|option| !option.extractor_only);
+    if let Some(rest) = rests.first()
+        && !last_option.is_some_and(|last| std::ptr::eq(last, *rest))
+    {
+        errors.at(rest.span, "the `rest` parameter must be the last option");
+    }
+    let krate = &args.krate;
+    let private = quote!(#krate::__private);
+    let aliases = &args.aliases;
+    let rules = args.top.prefix_rules(&private);
+    let run_checks = args.top.run_checks(&private);
+    let bindings: Vec<_> = options.iter().map(|option| &option.binding).collect();
+    let reads = options.iter().map(|option| {
+        let OptionParam { binding, ty, .. } = option;
+        if option.extractor_only {
+            return quote! {
+                let #binding: #ty = <#ty as #private::PrefixParam<_>>::prefix_read(
+                    &__ctx, &mut __args,
+                ).await?;
+            };
+        }
+        let read = if option.rest {
+            quote!(<#ty as #private::PrefixRest<_>>::prefix_rest(&mut __args)?)
+        } else {
+            quote!(<#ty as #private::PrefixParam<_>>::prefix_read(&__ctx, &mut __args).await?)
+        };
+        let bounds = prefix_bounds(option, &private);
+        quote!(let #binding: #ty = #read; #bounds)
+    });
+    let ident = format_ident!("run");
+    Some(quote! {
+        fn prefix(&self) -> ::core::option::Option<#private::PrefixSpec> {
+            ::core::option::Option::Some(
+                #private::PrefixSpec::new(#name)
+                    .aliases::<&str>([#(#aliases),*])
+                    #rules
+            )
+        }
+
+        fn call_prefix(
+            &self,
+            __ctx: #private::Ctx,
+        ) -> #private::BoxFuture<'static, #private::Result> {
+            ::std::boxed::Box::pin(async move {
+                #run_checks
+                let __text = #private::prefix_text(&__ctx)?;
+                #[allow(unused_mut)]
+                let mut __args = #private::prefix_args(&__text)?;
+                #(#reads)*
+                #private::prefix_finish(&__args)?;
+                let result = Self::#ident(__ctx, #(#bindings),*).await;
+                result.map_err(::core::convert::Into::<#private::Error>::into)
+            })
+        }
+    })
+}
+
+/// A check of the option's `min`, `max`, `min_length` and `max_length`,
+/// which Discord enforces only for slash commands.
+fn prefix_bounds(option: &OptionParam, private: &TokenStream) -> Option<TokenStream> {
+    let bound = |expr: Option<&Expr>, cast: TokenStream| match expr {
+        Some(expr) => quote!(::core::option::Option::Some((#expr) as #cast)),
+        None => quote!(::core::option::Option::None),
+    };
+    if option.min.is_none()
+        && option.max.is_none()
+        && option.min_length.is_none()
+        && option.max_length.is_none()
+    {
+        return None;
+    }
+    let OptionParam { binding, name, .. } = option;
+    let min = bound(option.min.as_ref(), quote!(f64));
+    let max = bound(option.max.as_ref(), quote!(f64));
+    let min_length = bound(option.min_length.as_ref(), quote!(usize));
+    let max_length = bound(option.max_length.as_ref(), quote!(usize));
+    Some(quote! {
+        #private::check_bounds(&#binding, #name, #min, #max, #min_length, #max_length)?;
+    })
 }
 
 /// `Option<..>` by its last path segment: the macro cannot resolve types,
@@ -678,10 +831,11 @@ pub(crate) fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> s
                 option.channel_types = Some(parse_channel_types(meta.value()?)?);
             }
             "types" => option.file_types = Some(parse_file_types(meta.value()?)?),
+            "rest" => option.rest = true,
             _ => {
                 return Err(meta.error(
                     "unknown `#[option]` key; expected name, desc, min, max, min_length, \
-                     max_length, channel_types, types or autocomplete",
+                     max_length, channel_types, types, autocomplete or rest",
                 ));
             }
         }
@@ -821,6 +975,53 @@ mod tests {
         .to_string();
         assert!(output.contains("fn permissions"), "{output}");
         assert!(!output.contains("compile_error"), "{output}");
+    }
+
+    #[test]
+    fn prefix_commands_are_checked() {
+        let expand_with = |attr: TokenStream, item: TokenStream| expand(attr, item).to_string();
+        let output = expand_with(
+            quote!(prefix, aliases = ["r"], guild_only),
+            quote! {
+                /// Rolls a die
+                async fn roll(ctx: Ctx, #[option(min = 2)] sides: i64) -> R { Ok(()) }
+            },
+        );
+        assert!(!output.contains("compile_error"), "{output}");
+        assert!(output.contains("fn call_prefix"), "{output}");
+        assert!(output.contains("check_bounds"), "{output}");
+        assert!(output.contains("guild_only ()"), "{output}");
+        let failures = [
+            (quote!(aliases = ["r"]), "add `prefix` too"),
+            (quote!(prefix, aliases = ["two words"]), "one word"),
+            (quote!(prefix, user_menu = "Roll"), "only slash commands"),
+        ];
+        for (attr, message) in failures {
+            let output = expand_with(
+                attr,
+                quote! {
+                    /// Rolls a die
+                    async fn roll(ctx: Ctx) -> R { Ok(()) }
+                },
+            );
+            assert!(output.contains(message), "{output}");
+        }
+        let output = expand_with(
+            quote!(prefix),
+            quote! {
+                /// Rolls a die
+                async fn roll(interaction: Interaction) -> R { Ok(()) }
+            },
+        );
+        assert!(output.contains("takes `Ctx`"), "{output}");
+        let output = expand_with(
+            quote!(prefix),
+            quote! {
+                /// Repeats a text
+                async fn echo(ctx: Ctx, #[option(rest)] text: String, times: i64) -> R { Ok(()) }
+            },
+        );
+        assert!(output.contains("must be the last option"), "{output}");
     }
 
     #[test]

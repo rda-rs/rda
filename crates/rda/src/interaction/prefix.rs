@@ -7,7 +7,7 @@
 //! [`rda_model::utils::args`] for the quoting rules), and its [`Ctx`]
 //! reports [`Origin::Message`](super::ctx::Origin::Message):
 //!
-//! ```ignore
+//! ```no_run
 //! use rda::prelude::*;
 //!
 //! /// Rolls a die
@@ -57,6 +57,8 @@
 //!   messages never invoke a command.
 
 mod dispatch;
+#[doc(hidden)]
+pub mod param;
 
 use std::fmt;
 use std::sync::Arc;

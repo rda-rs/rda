@@ -1,0 +1,388 @@
+//! Hybrid commands invoked from messages, end to end: a `Client` against a
+//! mock Discord and a fake gateway.
+
+#![cfg(all(feature = "gateway", feature = "cache"))]
+
+mod support;
+
+use rda::client::Client;
+use rda::interaction::prefix::{EphemeralFallback, PrefixConfig, Prefixes};
+use rda::prelude::*;
+use rda_base::time::Clock as _;
+use rda_http::builders::modal::{Modal as ModalForm, TextInput};
+use rda_http::route::Method;
+use rda_model::secret::Token;
+use rda_rt::tokio::RealClock;
+use rda_test::mock::MockResponse;
+use support::{LIMIT, Running, connected, slash};
+use tokio::time::timeout;
+
+const MESSAGES: &str = "/channels/{channel_id}/messages";
+const FIXTURE: &str = include_str!("../../rda-model/tests/fixtures/guild_create.json");
+const GUILD: u64 = 197_038_439_483_310_086;
+const TEXT: u64 = 41_771_983_423_143_937;
+const MOD: u64 = 30;
+
+/// Rolls a die
+#[command(prefix, aliases = ["r"])]
+async fn roll(ctx: Ctx, #[option(min = 2, max = 100)] sides: Option<i64>) -> Result {
+    let from = match ctx.origin() {
+        Origin::Message(message) => format!("message {}", message.id),
+        _ => "interaction".to_owned(),
+    };
+    ctx.reply(format!("{from}: d{}", sides.unwrap_or(6)))
+        .await?;
+    Ok(())
+}
+
+/// Repeats a text
+#[command(prefix)]
+async fn echo(ctx: Ctx, times: u8, #[option(rest)] text: String) -> Result {
+    ctx.reply(text.repeat(usize::from(times))).await?;
+    Ok(())
+}
+
+/// Answers privately
+#[command(prefix, ephemeral)]
+async fn secret(ctx: Ctx) -> Result {
+    ctx.reply("hidden").await?;
+    Ok(())
+}
+
+/// Thinks before answering
+#[command(prefix)]
+async fn slow(ctx: Ctx) -> Result {
+    ctx.defer().await?;
+    ctx.followup("done").await?;
+    Ok(())
+}
+
+/// Opens a form
+#[command(prefix)]
+async fn form(ctx: Ctx) -> Result {
+    let modal = ModalForm::new("form-1", "Form").label("Name", TextInput::short("name"));
+    ctx.show_modal(modal).await?;
+    Ok(())
+}
+
+/// Clears the channel
+#[command(prefix, user_permissions = MANAGE_MESSAGES)]
+async fn purge(ctx: Ctx, State(count): State<u32>) -> Result {
+    ctx.reply(format!("purged {}", *count)).await?;
+    Ok(())
+}
+
+/// Stops the bot
+#[command(prefix, owners_only)]
+async fn shutdown(ctx: Ctx) -> Result {
+    ctx.reply("bye").await?;
+    Ok(())
+}
+
+/// Shows the server
+#[command(prefix, guild_only)]
+async fn server(ctx: Ctx) -> Result {
+    ctx.reply(format!("server {}", ctx.guild_id()?)).await?;
+    Ok(())
+}
+
+fn client(config: PrefixConfig) -> Client {
+    Client::builder(Token::new("test.token").unwrap())
+        .commands((roll, echo, secret, slow, form, purge, shutdown, server))
+        .state(7_u32)
+        .prefix(config)
+        // The mock application is not approved for MESSAGE_CONTENT; the
+        // fake gateway sends message text anyway.
+        .intents(Intents::GUILDS)
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap()
+}
+
+/// A message `id` with `content`, by `author`, in the fixture's text
+/// channel; `extra` adds fields (such as a `member`).
+fn message(id: u64, author: &str, content: &str, extra: &str) -> String {
+    format!(
+        r#"{{"id": "{id}", "channel_id": "{TEXT}", "type": 0, "content": "{content}",
+            "author": {author}, "mentions": [], "mention_roles": [], "attachments": [],
+            "embeds": [], "pinned": false, "mention_everyone": false, "tts": false,
+            "timestamp": "2026-01-02T03:04:05.678+00:00", "edited_timestamp": null,
+            "flags": 0, "components": []{extra}}}"#
+    )
+}
+
+fn user(id: u64) -> String {
+    format!(r#"{{"id": "{id}", "username": "u", "discriminator": "0", "avatar": null}}"#)
+}
+
+/// In the fixture's guild, as a member with `roles`.
+fn in_guild(roles: &[u64]) -> String {
+    let roles: Vec<_> = roles.iter().map(|role| format!(r#""{role}""#)).collect();
+    format!(
+        r#", "guild_id": "{GUILD}", "member": {{"roles": [{}], "joined_at":
+            "2026-01-02T03:04:05.678+00:00", "deaf": false, "mute": false, "flags": 0,
+            "pending": false}}"#,
+        roles.join(",")
+    )
+}
+
+async fn send(running: &mut Running, id: u64, author: u64, content: &str, extra: &str) {
+    running
+        .connection
+        .dispatch(
+            "MESSAGE_CREATE",
+            &message(id, &user(author), content, extra),
+        )
+        .await
+        .unwrap();
+}
+
+/// The bodies of the channel messages so far, waiting until there are
+/// `count`.
+async fn posted(running: &Running, count: usize) -> Vec<serde_json::Value> {
+    let clock = RealClock::new();
+    timeout(LIMIT, async {
+        loop {
+            let calls = running.discord.calls_to(Method::Post, MESSAGES);
+            if calls.len() >= count {
+                return calls
+                    .iter()
+                    .map(|call| serde_json::from_slice(&call.body).unwrap())
+                    .collect();
+            }
+            clock.sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the messages are sent")
+}
+
+async fn start(config: PrefixConfig) -> Running {
+    let client = client(config);
+    let running = connected(&client).await;
+    running.discord.respond_always(
+        Method::Post,
+        MESSAGES,
+        MockResponse::json(200, message(900, &user(1), "sent", "")),
+    );
+    running
+}
+
+#[tokio::test]
+async fn slash_and_prefix_uses_run_the_same_handler() {
+    let mut running = start(PrefixConfig::new().prefix("!")).await;
+    send(&mut running, 100, 40, "!roll 20", "").await;
+    send(&mut running, 101, 40, "!R", "").await;
+    send(&mut running, 102, 40, "<@1> roll 8", "").await;
+    send(&mut running, 103, 40, r#"!echo 2 \"ab\" c"#, "").await;
+    let bodies = posted(&running, 4).await;
+    assert_eq!(bodies[0]["content"], "message 100: d20");
+    assert_eq!(bodies[0]["message_reference"]["message_id"], "100");
+    assert_eq!(
+        bodies[0]["allowed_mentions"],
+        serde_json::json!({"parse": []})
+    );
+    assert_eq!(
+        bodies[1]["content"], "message 101: d6",
+        "aliases ignore case"
+    );
+    assert_eq!(
+        bodies[2]["content"], "message 102: d8",
+        "the mention triggers"
+    );
+    assert_eq!(bodies[3]["content"], r#""ab" c"ab" c"#, "rest is raw");
+
+    running.interaction(&slash(50, 40, "roll")).await;
+    let callbacks = running.callbacks(1).await;
+    assert!(callbacks[0].contains("interaction: d6"), "{}", callbacks[0]);
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn bad_input_is_answered_with_what_is_wrong() {
+    let mut running = start(PrefixConfig::new().prefix("!")).await;
+    send(&mut running, 100, 40, "!roll 1", "").await;
+    send(&mut running, 101, 40, "!roll 6 7", "").await;
+    send(&mut running, 102, 40, "!echo many words", "").await;
+    let bodies = posted(&running, 3).await;
+    assert_eq!(bodies[0]["content"], "❌ `sides` must be at least 2.");
+    assert_eq!(bodies[0]["message_reference"]["message_id"], "100");
+    let extra = bodies[1]["content"].as_str().unwrap();
+    assert!(
+        extra.starts_with("❌ Argument 2: unexpected extra text `7`"),
+        "{extra}"
+    );
+    let invalid = bodies[2]["content"].as_str().unwrap();
+    assert!(invalid.starts_with("❌ Argument 1: expected"), "{invalid}");
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn only_user_messages_with_a_known_command_count() {
+    let mut running = start(PrefixConfig::new().prefix("!").dynamic(
+        |message| match message.guild_id {
+            Some(_) => Prefixes::from("?"),
+            None => Prefixes::none(),
+        },
+    ))
+    .await;
+    let bot = r#"{"id": "41", "username": "b", "discriminator": "0", "bot": true}"#;
+    running
+        .connection
+        .dispatch("MESSAGE_CREATE", &message(100, bot, "!roll", ""))
+        .await
+        .unwrap();
+    send(&mut running, 101, 40, "!unknown", "").await;
+    send(&mut running, 102, 40, "! roll", "").await;
+    send(&mut running, 103, 40, "?roll", "").await;
+    send(&mut running, 104, 40, "?roll 3", &in_guild(&[])).await;
+    let bodies = posted(&running, 1).await;
+    assert_eq!(bodies.len(), 1, "{bodies:?}");
+    assert_eq!(bodies[0]["content"], "message 104: d3");
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn ephemeral_answers_follow_the_fallback() {
+    let mut running = start(PrefixConfig::new().prefix("!")).await;
+    send(&mut running, 100, 40, "!secret", "").await;
+    let bodies = posted(&running, 1).await;
+    assert_eq!(
+        bodies[0]["content"],
+        "❌ This only works with the slash command."
+    );
+    running.stop_within(LIMIT).await;
+
+    let mut running = start(
+        PrefixConfig::new()
+            .prefix("!")
+            .ephemeral(EphemeralFallback::Public),
+    )
+    .await;
+    send(&mut running, 100, 40, "!secret", "").await;
+    let bodies = posted(&running, 1).await;
+    assert_eq!(bodies[0]["content"], "hidden");
+    assert!(bodies[0].get("flags").is_none(), "{:?}", bodies[0]);
+    running.stop_within(LIMIT).await;
+
+    let mut running = start(
+        PrefixConfig::new()
+            .prefix("!")
+            .ephemeral(EphemeralFallback::Dm),
+    )
+    .await;
+    running.discord.respond_always(
+        Method::Post,
+        "/users/@me/channels",
+        MockResponse::json(
+            200,
+            r#"{"id":"77","type":1,"flags":0,"last_message_id":null,"recipients":[]}"#,
+        ),
+    );
+    send(&mut running, 100, 40, "!secret", "").await;
+    posted(&running, 1).await;
+    let calls = running.discord.calls_to(Method::Post, MESSAGES);
+    assert!(calls[0].path_and_query.ends_with("/channels/77/messages"));
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn defer_types_and_modals_need_an_interaction() {
+    let mut running = start(PrefixConfig::new().prefix("!")).await;
+    running.discord.respond_always(
+        Method::Post,
+        "/channels/{channel_id}/typing",
+        MockResponse::no_content(),
+    );
+    send(&mut running, 100, 40, "!slow", "").await;
+    let bodies = posted(&running, 1).await;
+    assert_eq!(bodies[0]["content"], "done");
+    assert!(
+        bodies[0].get("message_reference").is_none(),
+        "a followup is not a reply"
+    );
+    let typing = running
+        .discord
+        .calls_to(Method::Post, "/channels/{channel_id}/typing");
+    assert_eq!(typing.len(), 1);
+
+    send(&mut running, 101, 40, "!form", "").await;
+    let bodies = posted(&running, 2).await;
+    assert_eq!(
+        bodies[1]["content"],
+        "❌ This only works with the slash command."
+    );
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn permissions_and_owners_are_checked_for_messages() {
+    let mut running = start(PrefixConfig::new().prefix("!")).await;
+    let role = |id: u64, name: &str, permissions: Permissions| {
+        format!(
+            r#"{{"id":"{id}","name":"{name}","color":0,"colors":{{"primary_color":0,"secondary_color":null,"tertiary_color":null}},"hoist":false,"position":1,
+            "permissions":"{}","managed":false,"mentionable":false,"flags":0}}"#,
+            permissions.bits()
+        )
+    };
+    let roles = [
+        role(
+            GUILD,
+            "@everyone",
+            Permissions::VIEW_CHANNEL | Permissions::SEND_MESSAGES,
+        ),
+        role(MOD, "Mod", Permissions::MANAGE_MESSAGES),
+    ];
+    let guild = FIXTURE.replacen(
+        "\n  \"roles\": [],",
+        &format!("\n  \"roles\": [{}],", roles.join(",")),
+        1,
+    );
+    running
+        .connection
+        .dispatch("GUILD_CREATE", &guild)
+        .await
+        .unwrap();
+    send(&mut running, 100, 40, "!purge", &in_guild(&[])).await;
+    send(&mut running, 101, 41, "!purge", &in_guild(&[MOD])).await;
+    send(&mut running, 102, 40, "!shutdown", &in_guild(&[MOD])).await;
+    send(&mut running, 103, 40, "!server", "").await;
+    send(&mut running, 104, 40, "!server", &in_guild(&[])).await;
+    // Messages in DMs and in the guild run on different lanes: match the
+    // answers by the message they reply to.
+    let bodies = posted(&running, 5).await;
+    let content = |index: u64| {
+        let id = (100 + index).to_string();
+        let body = bodies
+            .iter()
+            .find(|body| body["message_reference"]["message_id"] == id.as_str())
+            .unwrap();
+        body["content"].as_str().unwrap().to_owned()
+    };
+    assert!(content(0).starts_with("❌ You need"), "{}", content(0));
+    assert!(content(0).contains("Manage Messages"), "{}", content(0));
+    assert_eq!(content(1), "purged 7");
+    assert_eq!(content(2), "❌ Only the bot's owners can use this.");
+    assert_eq!(content(3), "❌ This only works in a server.");
+    assert_eq!(content(4), format!("server {GUILD}"));
+    running.stop_within(LIMIT).await;
+}
+
+#[test]
+fn names_used_twice_do_not_build() {
+    /// Rolls two dice
+    #[command(prefix, aliases = ["roll"])]
+    async fn dice(ctx: Ctx) -> Result {
+        ctx.reply("two").await?;
+        Ok(())
+    }
+
+    let error = Client::builder(Token::new("test.token").unwrap())
+        .commands((roll, dice))
+        .build()
+        .unwrap_err();
+    assert!(
+        error.problems()[0].contains("both use the name `roll`"),
+        "{error}"
+    );
+}

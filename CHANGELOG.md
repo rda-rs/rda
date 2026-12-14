@@ -10,6 +10,29 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Hybrid prefix commands: `#[command(prefix, aliases = [..])]` runs the
+  same handler for the slash command and for messages such as
+  `!roll 20`, reading its options from the text with `FromArg`
+  (`#[option(rest)]` takes the rest; `min`/`max`/`min_length`/
+  `max_length` are checked). `ClientBuilder::prefix` with `PrefixConfig`
+  sets static and dynamic prefixes, the bot mention trigger, case
+  sensitivity and `EphemeralFallback` (`Error`, `Dm`, `Public`). Messages
+  from bots, webhooks and the system never invoke commands; `guild_only`,
+  `default_permissions`, `user_permissions` (from the cache, failing
+  closed), `bot_permissions` and `owners_only` are enforced; errors are
+  answered as a reply. The client warns when prefixes are set without the
+  Message Content intent.
+- `Ctx::origin` returns `Origin::Interaction` or `Origin::Message`;
+  `Ctx::command_name`. For message uses `reply` answers with a reply,
+  `followup` posts in the channel, `defer` shows the typing indicator,
+  and modals, Views and component waits fail with the new
+  `ErrorKind::NeedsInteraction` (`Error::needs_interaction`, text key
+  `rda-needs-interaction`, English and German).
+- `HybridExtract` marks extractors that work for prefix commands
+  (`State<T>`, `Http`, the cache); interaction-only extractors do not
+  compile in a `prefix` command. `Command::prefix` / `call_prefix`,
+  `PrefixSpec` and `prefix_arguments` for hand-written commands.
+
 - Pagers `Http::guild_members`, `guild_bans`, `channel_messages` (newest
   first, or `.oldest_first()`) and `public_archived_threads` /
   `private_archived_threads`, with limits, page sizes and resumable
