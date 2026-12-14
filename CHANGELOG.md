@@ -25,6 +25,26 @@ All crates in the workspace share one version and one changelog.
   `rda_redis::broker` (`RedisBroker`, `RedisConsumer`) and
   `rda_gateway::source` (feature `unstable-event-source`).
 
+- Warm worker caches: `rda-proxy gateway` keeps a minimal cache (guild
+  structure and the bot's own member) of the events it published and
+  serves a partition's guilds at `GET /snapshot/{partition}` on its
+  management port (with `--snapshot-secret-file` off loopback, checked
+  as `Proxy-Authorization`; `407` otherwise). A worker given
+  `RedisSource::snapshots(url)` and `RedisSource::snapshot_secret` loads
+  each partition it takes over from every proxy before reading it, and
+  drops a partition it gives up. Cached guilds carry the stream position
+  of their last event, so events a snapshot reflects are not applied
+  twice. After `READY` the proxy publishes the shard's guild list to
+  every partition, so workers drop guilds a re-identified session lost;
+  on a graceful stop it saves a cache snapshot with each session and
+  resumes a session only with its snapshot. New API:
+  `Cache::snapshot_partition`, `Cache::restore_partition`,
+  `Cache::remove_guilds`, `Cache::sync_shard_guilds`,
+  `SnapshotError::WrongPartition`, `SeqToken::ordered_at`,
+  `SeqToken::cache_position`, `rda_gateway::source::control`,
+  `PartitionHooks`, `EventSource::cache`, `rda_redis::broker::EntryId`
+  and `RedisConsumer::hooks`.
+
 - Gateway commands from workers: `Client::set_presence`,
   `Client::request_members` and voice joins work on a worker. The
   command is published to the shard's command stream and `rda-proxy
@@ -2294,6 +2314,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking (unstable broker API):** `RedisBroker::publish` returns the
+  stream entry IDs of the published envelopes. A worker no longer
+  applies an external source's `READY` to its cache's guild list; the
+  proxy's per-partition guild lists do that. `rda-proxy gateway` resumes
+  a saved session only together with the cache snapshot saved with it,
+  so the first start after the upgrade identifies.
+- The `broker` feature of `rda` enables the cache's snapshot support.
 - The `queue` label of the job metrics is the job queue's name
   (`default`) instead of the store queue (`rda:jobs`); the gauges are
   reported per queue.
