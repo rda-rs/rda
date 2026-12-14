@@ -881,6 +881,72 @@ write the token to disk. The container stops with SIGTERM, which the
 client handles with a [graceful shutdown](#graceful-shutdown). The REST
 proxy has its own image (`crates/rda-proxy/Dockerfile`).
 
+### Kubernetes with Helm
+
+`deploy/helm/rda` is a Helm chart for either layout: a sharded bot, or
+the gateway proxy with workers, each optionally with the REST proxy.
+Create a Secret with the files first; the chart creates none, so the
+token never lands in a values file:
+
+```sh
+kubectl create secret generic rda-secrets \
+  --from-file=token=./bot-token \
+  --from-file=proxy-secret=./proxy-secret \
+  --from-file=snapshot-secret=./snapshot-secret
+helm install my-bot deploy/helm/rda -f my-values.yaml
+```
+
+Every setting is described in `values.yaml`. What the chart does:
+
+- **Sharded bot.** A StatefulSet whose pod *k* runs shards
+  `k × perPod` up to `perPod` more of `shards.total`; it starts as many
+  pods as that needs. The pod gets its index from the
+  `apps.kubernetes.io/pod-index` label (Kubernetes 1.28 or later) as
+  `BOT_POD_ORDINAL`, and the chart's other settings as `BOT_*`
+  environment values your `main` reads:
+
+  ```rust,ignore
+  let number = |name: &str| -> u32 { std::env::var(name).unwrap().parse().unwrap() };
+  let shards = ShardRange::from_ordinal(
+      number("BOT_POD_ORDINAL"),
+      number("BOT_SHARDS_PER_POD"),
+      number("BOT_SHARD_TOTAL"),
+  )?;
+  let listen: std::net::SocketAddr = std::env::var("BOT_HEALTH_LISTEN")?.parse()?;
+  Client::builder(token) // read from RDA_TOKEN_FILE
+      .shards(shards)
+      .health_server(listen)
+      .metrics_public()
+      // BOT_REDIS_URL or BOT_REDIS_URL_FILE: the store; BOT_REST_PROXY_URL
+      // and BOT_REST_PROXY_SECRET_FILE: the REST proxy, when enabled
+  ```
+
+  The startup probe allows 15 minutes for identify pacing, the liveness
+  probe (`/healthz`) stays green through a Discord outage, and the
+  readiness probe is `/readyz`. Pods get 45 seconds after `SIGTERM` for
+  the [graceful shutdown](#graceful-shutdown), and a
+  PodDisruptionBudget lets one pod go at a time. Pods start in order
+  (`OrderedReady`); with identify pacing shared through Redis,
+  `Parallel` is fine too.
+- **Gateway proxy and workers.** `gatewayProxy.enabled` runs the proxies
+  as a StatefulSet, ranged by pod index the same way (`--ordinal`,
+  `--shards-per-proxy`), with the snapshot endpoint on its management
+  port behind the snapshot secret. `workers.enabled` runs the workers as
+  a Deployment (optionally autoscaled on CPU); they get
+  `BOT_SNAPSHOT_URLS`, a comma-separated list of every proxy's address
+  for `RedisSource::snapshots`, and `BOT_SNAPSHOT_SECRET_FILE`, next to
+  `BOT_REDIS_URL`, `BOT_REDIS_PREFIX` and `BOT_PARTITIONS`. Both need
+  `redis.url` (or `redis.urlFromSecret` for a URL with a password).
+- **REST proxy.** One pod, replaced with `Recreate` so two rate limiters
+  never run at once. Bot and worker pods get its address as
+  `BOT_REST_PROXY_URL`.
+- **Locked down.** Containers run as the distroless `nonroot` user with
+  a read-only root file system and no capabilities; secrets are files
+  under `/run/secrets/rda`, never environment values.
+  `networkPolicy.enabled` keeps the health, metrics and snapshot ports
+  inside the release, and `serviceMonitor.enabled` adds Prometheus
+  Operator ServiceMonitors.
+
 ## Current limits
 
 Plan around these limits:

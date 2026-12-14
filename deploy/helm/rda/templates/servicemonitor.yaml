@@ -1,0 +1,26 @@
+{{- if .Values.serviceMonitor.enabled }}
+{{- $fullname := include "rda.fullname" . }}
+{{- range $component, $port := dict "bot" "health" "worker" "health" "gateway" "management" "rest" "management" }}
+{{- $on := dict "bot" $.Values.bot.enabled "worker" $.Values.workers.enabled "gateway" $.Values.gatewayProxy.enabled "rest" $.Values.restProxy.enabled }}
+{{- if get $on $component }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $fullname }}-{{ $component }}
+  labels:
+    {{- include "rda.labels" (dict "root" $ "component" $component) | nindent 4 }}
+    {{- with $.Values.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "rda.selectorLabels" (dict "root" $ "component" $component) | nindent 6 }}
+  endpoints:
+    - port: {{ $port }}
+      path: /metrics
+      interval: {{ $.Values.serviceMonitor.interval }}
+{{- end }}
+{{- end }}
+{{- end }}

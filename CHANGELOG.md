@@ -50,6 +50,14 @@ All crates in the workspace share one version and one changelog.
   `K × PER` up to `PER` more, so the proxies of a StatefulSet take their
   range from the pod index.
 
+- A Helm chart, `deploy/helm/rda`: a sharded bot StatefulSet whose pods
+  take their shard range from the pod index, or gateway proxies with
+  worker pods warmed from the proxies' snapshots, and optionally the REST
+  proxy. Probes on `/healthz` and `/readyz`, a 45 second grace period for
+  the graceful shutdown, secrets as files from an existing Secret,
+  PodDisruptionBudgets, and optional NetworkPolicies, ServiceMonitors and
+  worker autoscaling.
+
 - Gateway commands from workers: `Client::set_presence`,
   `Client::request_members` and voice joins work on a worker. The
   command is published to the shard's command stream and `rda-proxy

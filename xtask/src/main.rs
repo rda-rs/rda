@@ -14,6 +14,8 @@
 
 #[cfg(test)]
 mod deploy;
+#[cfg(test)]
+mod helm;
 mod layers;
 mod model_layers;
 mod publish;

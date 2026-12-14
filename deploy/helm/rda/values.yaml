@@ -1,0 +1,283 @@
+# Default values of the rda chart. Every setting is documented here; see
+# docs/guide/deploying.md ("Kubernetes with Helm") for the whole picture.
+#
+# Two layouts:
+#   - A sharded bot: `bot.enabled` (default). Each pod of a StatefulSet
+#     runs a range of shards, computed from its pod index.
+#   - Gateway proxy and workers: `gatewayProxy.enabled` and
+#     `workers.enabled`, with `bot.enabled: false`. The proxies hold the
+#     gateway sessions; the worker pods run the handlers.
+# The REST proxy (`restProxy.enabled`) fits either layout.
+#
+# The chart creates no Secret: create one yourself (see `secrets`) so the
+# token never lands in a values file.
+
+# -- Overrides the chart name in resource names.
+nameOverride: ""
+# -- Overrides the full resource name prefix (default: release-chart).
+fullnameOverride: ""
+
+# Files every component reads from one Secret you create, for example:
+#   kubectl create secret generic rda-secrets \
+#     --from-file=token=./bot-token \
+#     --from-file=proxy-secret=./proxy-secret \
+#     --from-file=snapshot-secret=./snapshot-secret
+# The Secret is mounted read-only at `mountPath`; programs get file paths
+# (`RDA_TOKEN_FILE` and friends), never the values themselves, because
+# environment values show in `kubectl describe` and `/proc/<pid>/environ`.
+secrets:
+  # -- Name of the existing Secret. Required.
+  name: rda-secrets
+  # -- Where the Secret's files are mounted in every container.
+  mountPath: /run/secrets/rda
+  # -- Key of the bot token.
+  tokenKey: token
+  # -- Key of the REST proxy secret (clients send it as
+  # `Proxy-Authorization`). Needed when `restProxy.enabled`.
+  proxySecretKey: proxy-secret
+  # -- Key of the secret workers send for gateway proxy snapshots. Needed
+  # when `gatewayProxy.enabled`: without it the proxy serves no snapshots
+  # off loopback, and workers that take a partition over start without
+  # its guilds.
+  snapshotSecretKey: snapshot-secret
+  # -- Key of the envelope signing secret (at least 32 bytes), used when
+  # `gatewayProxy.signEnvelopes` is on. Optional.
+  macKeyKey: mac-key
+  # -- Key of the Redis URL, used when `redis.urlFromSecret` is on (for a
+  # URL with a password).
+  redisUrlKey: redis-url
+
+# Redis: shared store of the bot pods (session leases, identify pacing),
+# broker of the gateway proxy and workers, shared invalid request count of
+# the REST proxy. The chart does not run Redis.
+redis:
+  # -- Redis URL without a password, such as `redis://redis:6379/0`. Empty
+  # turns Redis off for the bot pods and the REST proxy (the gateway proxy
+  # and workers always need it).
+  url: ""
+  # -- Read the URL from the Secret (`secrets.redisUrlKey`) instead, when
+  # it holds a password.
+  urlFromSecret: false
+  # -- Key prefix; every component of one bot uses the same.
+  prefix: "rda:"
+
+# The bot's shards.
+shards:
+  # -- Total shard count (Discord's recommendation from GET /gateway/bot,
+  # rounded up to a multiple of the large bot sharding factor if any).
+  total: 1
+  # -- Shards per pod (bot pods and gateway proxies alike). Use a multiple
+  # of the bot's `max_concurrency` so every pod owns whole identify
+  # buckets. Pods needed: total / perPod, rounded up.
+  perPod: 1
+
+# Settings shared by every container.
+global:
+  # -- Image pull secrets for all pods.
+  imagePullSecrets: []
+  # -- Log filter (RUST_LOG) of every container.
+  logFilter: info
+
+# The sharded bot: a StatefulSet whose pod k runs shards
+# k*perPod..(k+1)*perPod of `shards.total`.
+#
+# The chart hands the bot its settings as environment values; read them
+# in `main` (RDA's own `RDA_*` variables are only those RDA knows, which
+# `Config::load` checks, so these use the `BOT_` prefix):
+#   RDA_TOKEN_FILE                  the token file
+#   BOT_POD_ORDINAL                 the pod index, 0..
+#   BOT_SHARDS_PER_POD, BOT_SHARD_TOTAL
+#       -> ShardRange::from_ordinal(ordinal, per_pod, total)
+#   BOT_HEALTH_LISTEN               0.0.0.0:<healthPort>, for
+#       ClientBuilder::health_server (with metrics_public())
+#   BOT_REDIS_URL or BOT_REDIS_URL_FILE, BOT_REDIS_PREFIX
+#   BOT_REST_PROXY_URL, BOT_REST_PROXY_SECRET_FILE  (with restProxy)
+bot:
+  # -- Run the sharded bot StatefulSet.
+  enabled: true
+  image:
+    # -- The bot's image (built, for example, from deploy/docker/bot.Dockerfile).
+    repository: ghcr.io/example/my-bot
+    # -- Image tag; defaults to the chart's appVersion.
+    tag: ""
+    pullPolicy: IfNotPresent
+  # -- Pods. Defaults to total / perPod rounded up when 0.
+  replicas: 0
+  # -- `OrderedReady` starts pod k+1 only once pod k is ready, in identify
+  # order; it is the safe choice for a first install. The field cannot be
+  # changed on an existing StatefulSet: to switch to `Parallel` (fine once
+  # identify pacing is shared through Redis), delete the StatefulSet with
+  # `kubectl delete statefulset <name> --cascade=orphan` and upgrade.
+  podManagementPolicy: OrderedReady
+  # -- Pods replaced at once during a rolling update. Values above 1 need
+  # the MaxUnavailableStatefulSet feature of Kubernetes; leave it at 1.
+  maxUnavailable: 1
+  # -- Port of the bot's health server (/healthz, /readyz, /metrics).
+  healthPort: 9100
+  # -- Seconds Kubernetes waits after SIGTERM. The client drains handlers
+  # (10 s), saves sessions and cache snapshots and closes the connections;
+  # 45 s leaves room for that.
+  terminationGracePeriodSeconds: 45
+  # -- Extra arguments for the bot.
+  args: []
+  # -- Extra environment entries (list of EnvVar).
+  env: []
+  resources: {}
+  # Startup is bounded by identify pacing (one identify per bucket every
+  # five seconds), so the startup probe allows a long start (15 minutes).
+  startupProbe:
+    periodSeconds: 10
+    failureThreshold: 90
+  # Liveness stays green during a Discord outage, so pods are not
+  # restarted (which would burn session starts).
+  livenessProbe:
+    periodSeconds: 10
+    failureThreshold: 6
+  # Ready: the pod's shards are connected and its cache is ready.
+  readinessProbe:
+    periodSeconds: 5
+    failureThreshold: 3
+  pdb:
+    # -- Create a PodDisruptionBudget with maxUnavailable 1.
+    enabled: true
+  # A volume per pod for a LocalStore (zero-downtime deploys without
+  # Redis). Mounted at `mountPath`.
+  persistence:
+    enabled: false
+    size: 1Gi
+    storageClass: ""
+    mountPath: /data
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# The REST proxy (`rda-proxy rest`): one rate limiter for every pod of the
+# bot. Clients reach it at http://<fullname>-rest:<port> and send the proxy
+# secret; interaction routes still go to Discord directly.
+restProxy:
+  # -- Run the REST proxy Deployment.
+  enabled: false
+  image:
+    # -- The rda-proxy image (crates/rda-proxy/Dockerfile).
+    repository: ghcr.io/example/rda-proxy
+    tag: ""
+    pullPolicy: IfNotPresent
+  # -- Pods. Each has its own rate limiter, so keep 1; Kubernetes replaces
+  # a failed pod.
+  replicas: 1
+  # -- Port of proxied requests.
+  port: 8080
+  # -- Port of /healthz, /readyz and /metrics.
+  metricsPort: 9090
+  # -- Requests per second per bot (Discord's global limit).
+  globalLimit: 50
+  # -- Seconds in-flight requests get on shutdown.
+  shutdownGrace: 30
+  terminationGracePeriodSeconds: 45
+  # -- Extra environment entries (`RDA_PROXY_*` options).
+  env: []
+  resources: {}
+  pdb:
+    enabled: false
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# The gateway proxy (`rda-proxy gateway`): a StatefulSet whose pod k runs
+# shards k*perPod..(k+1)*perPod and publishes their events to Redis
+# Streams. Workers load snapshots from
+# http://<fullname>-gateway-<k>.<fullname>-gateway:<metricsPort>.
+gatewayProxy:
+  # -- Run the gateway proxy StatefulSet.
+  enabled: false
+  image:
+    repository: ghcr.io/example/rda-proxy
+    tag: ""
+    pullPolicy: IfNotPresent
+  # -- Proxies. Defaults to total / perPod rounded up when 0.
+  replicas: 0
+  # -- Gateway intents as a number: the bits of every intent the bot
+  # uses. Required.
+  intents: 0
+  # -- Broker partitions; the workers use the same.
+  partitions: 256
+  # -- Entries each partition stream keeps.
+  streamMaxLen: 10000
+  # -- Port of /healthz, /readyz, /metrics and /snapshot/{partition}.
+  metricsPort: 9091
+  # -- Sign envelopes with the Secret's `macKeyKey` (workers need the same
+  # key).
+  signEnvelopes: false
+  # -- Seconds to publish the last events on shutdown. With the shards'
+  # 10 s close and the session save it must fit the grace period.
+  shutdownGrace: 20
+  terminationGracePeriodSeconds: 45
+  # -- Extra environment entries (`RDA_PROXY_*` options).
+  env: []
+  resources: {}
+  startupProbe:
+    periodSeconds: 10
+    failureThreshold: 90
+  pdb:
+    enabled: true
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Workers: the bot in worker mode (`ClientBuilder::source(Broker::redis(..))`),
+# a Deployment that scales freely. Settings come as environment values:
+#   RDA_TOKEN_FILE
+#   BOT_REDIS_URL or BOT_REDIS_URL_FILE, BOT_REDIS_PREFIX, BOT_PARTITIONS
+#       -> Broker::redis(url).prefix(..).partitions(..)
+#   BOT_SNAPSHOT_URLS (comma-separated), BOT_SNAPSHOT_SECRET_FILE
+#       -> .snapshots(url) per entry, .snapshot_secret(..)
+#   BOT_MAC_KEY_FILE                 (with gatewayProxy.signEnvelopes)
+#   BOT_HEALTH_LISTEN, BOT_REST_PROXY_URL, BOT_REST_PROXY_SECRET_FILE
+workers:
+  # -- Run the worker Deployment.
+  enabled: false
+  image:
+    repository: ghcr.io/example/my-bot
+    tag: ""
+    pullPolicy: IfNotPresent
+  # -- Pods, when autoscaling is off.
+  replicas: 2
+  healthPort: 9100
+  # -- A worker stops reading, finishes its handlers (up to 10 s) and
+  # hands its partitions over.
+  terminationGracePeriodSeconds: 30
+  args: []
+  env: []
+  resources: {}
+  autoscaling:
+    # -- Scale on CPU with a HorizontalPodAutoscaler.
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# A NetworkPolicy that keeps the management ports (health, metrics,
+# snapshots) and the REST proxy's port inside the namespace.
+networkPolicy:
+  # -- Create the NetworkPolicies.
+  enabled: false
+  # -- Extra sources allowed to scrape the management ports, as
+  # NetworkPolicyPeer entries (for example the monitoring namespace).
+  metricsFrom: []
+
+# A Prometheus Operator ServiceMonitor for every enabled component.
+serviceMonitor:
+  # -- Create ServiceMonitors (needs the monitoring.coreos.com CRDs).
+  enabled: false
+  interval: 30s
+  # -- Extra labels, for the Prometheus that selects them.
+  labels: {}

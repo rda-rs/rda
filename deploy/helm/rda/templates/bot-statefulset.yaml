@@ -1,0 +1,148 @@
+{{- if .Values.bot.enabled }}
+{{- $fullname := include "rda.fullname" . }}
+{{- $component := dict "root" . "component" "bot" }}
+{{- $replicas := int .Values.bot.replicas }}
+{{- if lt $replicas 1 }}
+{{- $replicas = int (include "rda.shardPods" .) }}
+{{- end }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fullname }}-bot
+  labels:
+    {{- include "rda.labels" $component | nindent 4 }}
+spec:
+  serviceName: {{ $fullname }}-bot
+  replicas: {{ $replicas }}
+  podManagementPolicy: {{ .Values.bot.podManagementPolicy }}
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      {{- if gt (int .Values.bot.maxUnavailable) 1 }}
+      maxUnavailable: {{ int .Values.bot.maxUnavailable }}
+      {{- end }}
+      partition: 0
+  selector:
+    matchLabels:
+      {{- include "rda.selectorLabels" $component | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "rda.selectorLabels" $component | nindent 8 }}
+      {{- with .Values.bot.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      # SIGTERM starts the client's graceful shutdown: drain handlers,
+      # save sessions with their cache snapshots, close resumably. No
+      # preStop sleep: it would only delay that.
+      terminationGracePeriodSeconds: {{ .Values.bot.terminationGracePeriodSeconds }}
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "rda.podSecurity" . | nindent 6 }}
+      containers:
+        - name: bot
+          image: {{ include "rda.image" (dict "root" . "image" .Values.bot.image) | quote }}
+          imagePullPolicy: {{ .Values.bot.image.pullPolicy }}
+          {{- with .Values.bot.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          env:
+            - name: RDA_TOKEN_FILE
+              value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.tokenKey) | quote }}
+            - name: BOT_POD_ORDINAL
+              {{- include "rda.podIndex" . | nindent 14 }}
+            - name: BOT_SHARDS_PER_POD
+              value: {{ .Values.shards.perPod | quote }}
+            - name: BOT_SHARD_TOTAL
+              value: {{ .Values.shards.total | quote }}
+            - name: BOT_HEALTH_LISTEN
+              value: {{ printf "0.0.0.0:%d" (int .Values.bot.healthPort) | quote }}
+            - name: RUST_LOG
+              value: {{ .Values.global.logFilter | quote }}
+            {{- include "rda.botRedisEnv" . | nindent 12 }}
+            {{- include "rda.restProxyEnv" . | nindent 12 }}
+            {{- with .Values.bot.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: health
+              containerPort: {{ .Values.bot.healthPort }}
+          {{- include "rda.probes" (dict "port" "health" "startup" .Values.bot.startupProbe "liveness" .Values.bot.livenessProbe "readiness" .Values.bot.readinessProbe) | nindent 10 }}
+          {{- with .Values.bot.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- include "rda.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            {{- include "rda.secretMount" . | nindent 12 }}
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.bot.persistence.enabled }}
+            - name: data
+              mountPath: {{ .Values.bot.persistence.mountPath }}
+            {{- end }}
+      volumes:
+        {{- include "rda.secretVolume" . | nindent 8 }}
+        - name: tmp
+          emptyDir: {}
+      {{- with .Values.bot.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.bot.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.bot.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  {{- if .Values.bot.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.bot.persistence.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.bot.persistence.size }}
+  {{- end }}
+---
+# Headless: gives each bot pod a stable name and serves its health port.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-bot
+  labels:
+    {{- include "rda.labels" $component | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "rda.selectorLabels" $component | nindent 4 }}
+  ports:
+    - name: health
+      port: {{ .Values.bot.healthPort }}
+      targetPort: health
+{{- if .Values.bot.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullname }}-bot
+  labels:
+    {{- include "rda.labels" $component | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "rda.selectorLabels" $component | nindent 6 }}
+{{- end }}
+{{- end }}

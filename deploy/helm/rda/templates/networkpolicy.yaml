@@ -1,0 +1,35 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $fullname := include "rda.fullname" . }}
+{{- range $component, $ports := dict "bot" (list "health") "worker" (list "health") "gateway" (list "management") "rest" (list "http" "management") }}
+{{- $on := dict "bot" $.Values.bot.enabled "worker" $.Values.workers.enabled "gateway" $.Values.gatewayProxy.enabled "rest" $.Values.restProxy.enabled }}
+{{- if get $on $component }}
+---
+# Only pods of this release (and `networkPolicy.metricsFrom`) reach the
+# {{ $component }} pods; their outgoing traffic is not restricted.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-{{ $component }}
+  labels:
+    {{- include "rda.labels" (dict "root" $ "component" $component) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "rda.selectorLabels" (dict "root" $ "component" $component) | nindent 6 }}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ include "rda.name" $ }}
+              app.kubernetes.io/instance: {{ $.Release.Name }}
+        {{- with $.Values.networkPolicy.metricsFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      ports:
+        {{- range $ports }}
+        - port: {{ . }}
+        {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

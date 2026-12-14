@@ -1,0 +1,117 @@
+{{- if .Values.restProxy.enabled }}
+{{- $fullname := include "rda.fullname" . }}
+{{- $component := dict "root" . "component" "rest" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-rest
+  labels:
+    {{- include "rda.labels" $component | nindent 4 }}
+spec:
+  replicas: {{ .Values.restProxy.replicas }}
+  # One rate limiter at a time: the old pod stops before the new one
+  # takes traffic, so two limiters never spend the global limit at once.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "rda.selectorLabels" $component | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "rda.selectorLabels" $component | nindent 8 }}
+      {{- with .Values.restProxy.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.restProxy.terminationGracePeriodSeconds }}
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "rda.podSecurity" . | nindent 6 }}
+      containers:
+        - name: rest
+          image: {{ include "rda.image" (dict "root" . "image" .Values.restProxy.image) | quote }}
+          imagePullPolicy: {{ .Values.restProxy.image.pullPolicy }}
+          args: ["rest"]
+          env:
+            - name: RDA_TOKEN_FILE
+              value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.tokenKey) | quote }}
+            # Off loopback the proxy refuses to start without its secret.
+            - name: RDA_PROXY_SECRET_FILE
+              value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.proxySecretKey) | quote }}
+            - name: RDA_PROXY_LISTEN
+              value: {{ printf "0.0.0.0:%d" (int .Values.restProxy.port) | quote }}
+            - name: RDA_PROXY_METRICS_LISTEN
+              value: {{ printf "0.0.0.0:%d" (int .Values.restProxy.metricsPort) | quote }}
+            - name: RDA_PROXY_GLOBAL_LIMIT
+              value: {{ int .Values.restProxy.globalLimit | quote }}
+            - name: RDA_PROXY_SHUTDOWN_GRACE
+              value: {{ int .Values.restProxy.shutdownGrace | quote }}
+            - name: RUST_LOG
+              value: {{ .Values.global.logFilter | quote }}
+            {{- include "rda.proxyRedisEnv" . | nindent 12 }}
+            {{- with .Values.restProxy.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.restProxy.port }}
+            - name: management
+              containerPort: {{ .Values.restProxy.metricsPort }}
+          {{- include "rda.probes" (dict "port" "management") | nindent 10 }}
+          {{- with .Values.restProxy.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- include "rda.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            {{- include "rda.secretMount" . | nindent 12 }}
+      volumes:
+        {{- include "rda.secretVolume" . | nindent 8 }}
+      {{- with .Values.restProxy.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.restProxy.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.restProxy.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-rest
+  labels:
+    {{- include "rda.labels" $component | nindent 4 }}
+spec:
+  selector:
+    {{- include "rda.selectorLabels" $component | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.restProxy.port }}
+      targetPort: http
+    - name: management
+      port: {{ .Values.restProxy.metricsPort }}
+      targetPort: management
+{{- if .Values.restProxy.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullname }}-rest
+  labels:
+    {{- include "rda.labels" $component | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "rda.selectorLabels" $component | nindent 6 }}
+{{- end }}
+{{- end }}
