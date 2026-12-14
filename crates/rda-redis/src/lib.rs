@@ -11,6 +11,8 @@
 //! [`RedisIdentifyQueue`] paces IDENTIFY for shards spread over several
 //! processes, and `RedisSharedCounters` (feature `ratelimit`) adds up the
 //! invalid requests of processes that send from one IP address.
+//! [`broker`] (feature `broker`) carries gateway events from gateway
+//! processes to workers over Redis Streams.
 //!
 //! ```no_run
 //! # async fn demo() -> Result<(), rda_store::StoreError> {
@@ -54,6 +56,8 @@
 //! `TIME` and the hash, sorted set, list and string commands on the
 //! prefix), so an ACL user can be limited to them and to `~rda:*`.
 
+#[cfg(feature = "broker")]
+pub mod broker;
 mod identify;
 mod kv;
 mod lease;
@@ -74,10 +78,7 @@ use rda_store::StoreError;
 use redis::Value;
 use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 
-// The skeleton links its planned dependencies so the crate graph is built and checked
-// from the start; these lines go away as real code uses the crates.
-#[cfg(feature = "broker")]
-use rda_gateway as _;
+#[cfg(not(feature = "broker"))]
 use rda_rt as _;
 // Selects the aws-lc-rs crypto provider for the TLS of redis' connections.
 #[cfg(feature = "tls")]
@@ -94,6 +95,10 @@ pub struct RedisStore {
 }
 
 struct Inner {
+    /// Opens further connections, for blocking commands that must not hold
+    /// up the shared one.
+    #[cfg_attr(not(feature = "broker"), allow(dead_code))]
+    client: redis::Client,
     connection: ConnectionManager,
     prefix: Box<str>,
     clock: Option<Arc<dyn Clock>>,
@@ -128,6 +133,23 @@ impl RedisStore {
 
     fn connection(&self) -> ConnectionManager {
         self.inner.connection.clone()
+    }
+
+    /// A connection of its own (not shared with the store's other calls),
+    /// for blocking reads, whose replies may take up to
+    /// `response_timeout`. It reconnects by itself like the shared one.
+    #[cfg(feature = "broker")]
+    async fn dedicated(&self, response_timeout: Duration) -> Result<ConnectionManager, StoreError> {
+        let config = ConnectionManagerConfig::new()
+            .set_connection_timeout(Some(Duration::from_secs(5)))
+            .set_response_timeout(Some(response_timeout))
+            .set_number_of_retries(3)
+            .set_max_delay(Duration::from_secs(2));
+        self.inner
+            .client
+            .get_connection_manager_with_config(config)
+            .await
+            .map_err(unavailable)
     }
 
     /// The `now` argument of a script: empty to use the server's time, or
@@ -221,6 +243,7 @@ impl RedisStoreBuilder {
             .map_err(unavailable)?;
         Ok(RedisStore {
             inner: Arc::new(Inner {
+                client,
                 connection,
                 prefix: self.prefix,
                 clock: self.clock,

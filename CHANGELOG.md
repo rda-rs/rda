@@ -10,6 +10,21 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Gateway proxy and workers: `rda-proxy gateway` runs a range of shards
+  and publishes their events to Redis Streams, completing each event
+  only once Redis stored it; on a graceful stop it saves the sessions,
+  and the next start resumes them. Clients built with
+  `ClientBuilder::source(Broker::redis(url).group(..))` (feature
+  `broker`) are workers: they run handlers, commands and components on
+  those events instead of connecting shards, and acknowledge an event
+  only after its handlers finished. The workers of a consumer group
+  split the partitions (by guild, 256 by default) through leases, take
+  over a crashed worker's partitions and its unfinished events, skip
+  copies of handled events, and quarantine events that keep failing.
+  Envelopes can be signed with HMAC-SHA256. The lower-level pieces are
+  `rda_redis::broker` (`RedisBroker`, `RedisConsumer`) and
+  `rda_gateway::source` (feature `unstable-event-source`).
+
 - Postgres store: the new `rda-postgres` crate implements the key-value,
   lease and queue capabilities of `rda-store` (with dead jobs, paging
   and queue statistics) on PostgreSQL 13 or later, and passes the same

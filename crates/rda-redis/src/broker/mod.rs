@@ -1,0 +1,237 @@
+//! Gateway events over Redis Streams (feature `broker`).
+//!
+//! In a split deployment, gateway processes run the shards and
+//! [publish](RedisBroker::publish) every dispatch; worker processes
+//! [consume](RedisBroker::consumer) them and run the handlers. The bot's
+//! code is the same in both: a worker's client takes its events from a
+//! [`RedisConsumer`] instead of its own shards.
+//!
+//! # Layout
+//!
+//! The event stream is split into a fixed number of
+//! [partitions](RedisBroker::partitions) (256 by default), one Redis
+//! Stream each. An event goes to the partition of its guild (or DM
+//! channel, or shard; see [`PartitionKey`]), so all events of a guild are
+//! in one stream, in the order the shard received them.
+//!
+//! Workers of one bot form a consumer group. Each partition is leased to
+//! exactly one worker at a time (a fenced lease in the store), so a
+//! guild's events are handled by one worker, in order. Leases are spread
+//! evenly over the live workers and move when workers come and go.
+//!
+//! # Delivery
+//!
+//! At least once. A worker acknowledges an event (`XACK`) only once every
+//! handler finished with it; a worker that crashes leaves its events
+//! pending, and the next owner of the partition claims and handles them.
+//! An event whose handling failed this way [three times](RedisConsumer::max_attempts)
+//! is moved to the partition's quarantine stream instead. A handled event
+//! is remembered for a [while](RedisConsumer::dedup_window) by its shard,
+//! session and sequence number, so a repeat (a publisher that retried, a
+//! claim racing a slow worker) is acknowledged without running the
+//! handlers again.
+//!
+//! Each stream is trimmed to about [`max_len`](RedisBroker::max_len)
+//! entries. Workers that fall further behind than that lose the oldest
+//! events: size it for the longest worker outage to ride out.
+//!
+//! # Security
+//!
+//! Anyone who can write to the streams can make the workers handle events
+//! of their choosing. Give publishers and workers the same
+//! [`EnvelopeKeys`]: envelopes are then signed (HMAC-SHA256) and workers
+//! drop any envelope without a valid MAC. Also restrict the Redis accounts:
+//! publishers need `XADD`, workers `XREADGROUP`, `XACK`, `XPENDING`,
+//! `XCLAIM` and the lease commands.
+//!
+//! # Limits
+//!
+//! A worker reads all its partitions with one `XREADGROUP`, so the
+//! streams must live on one server: Redis Cluster is not supported by the
+//! broker yet. Streams need Redis 7.0 or later (or Valkey).
+
+mod consumer;
+
+pub use consumer::{ConsumerStats, RedisConsumer};
+pub use rda_gateway::source::EnvelopeKeys;
+pub use rda_gateway::source::partition::{DEFAULT_PARTITIONS, PartitionKey};
+
+use std::fmt;
+
+use rda_gateway::source::{EventEnvelope, codec};
+use rda_store::StoreError;
+
+use crate::{RedisStore, unavailable};
+
+/// How many entries each partition stream keeps by default.
+pub const DEFAULT_MAX_LEN: u64 = 10_000;
+
+/// The field of a stream entry that holds the encoded envelope.
+const FIELD: &str = "e";
+
+/// Gateway events over Redis Streams; see the [module docs](self). Cheap
+/// to clone.
+#[derive(Clone)]
+pub struct RedisBroker {
+    store: RedisStore,
+    partitions: u32,
+    max_len: u64,
+    keys: Option<EnvelopeKeys>,
+}
+
+impl RedisBroker {
+    /// A broker on `store`'s server and key prefix, with
+    /// [`DEFAULT_PARTITIONS`] partitions of at most [`DEFAULT_MAX_LEN`]
+    /// entries each and unsigned envelopes.
+    ///
+    /// ```no_run
+    /// # async fn demo() -> Result<(), rda_store::StoreError> {
+    /// use rda_redis::RedisStore;
+    /// use rda_redis::broker::RedisBroker;
+    ///
+    /// let store = RedisStore::connect("redis://127.0.0.1:6379").await?;
+    /// let broker = RedisBroker::new(store).partitions(512);
+    /// # let _ = broker;
+    /// # Ok(()) }
+    /// ```
+    pub fn new(store: RedisStore) -> Self {
+        Self {
+            store,
+            partitions: DEFAULT_PARTITIONS,
+            max_len: DEFAULT_MAX_LEN,
+            keys: None,
+        }
+    }
+
+    /// Splits the events into `partitions` streams (default 256; 256 to
+    /// 1024 suit most bots). More partitions spread the work over more
+    /// workers; every publisher and worker of a bot must use the same
+    /// number, and changing it reorders guilds, so pick it once.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `partitions` is 0 or above 65,536.
+    #[must_use]
+    pub fn partitions(mut self, partitions: u32) -> Self {
+        assert!(
+            (1..=65_536).contains(&partitions),
+            "a broker needs between 1 and 65,536 partitions; got {partitions}"
+        );
+        self.partitions = partitions;
+        self
+    }
+
+    /// Trims each partition stream to about `max_len` entries (default
+    /// 10,000; Redis trims in whole blocks, so a stream may hold a little
+    /// more). Events trimmed before a worker read them are lost.
+    #[must_use]
+    pub fn max_len(mut self, max_len: u64) -> Self {
+        self.max_len = max_len.max(1);
+        self
+    }
+
+    /// Signs published envelopes with `keys` and makes consumers drop
+    /// envelopes without a valid MAC.
+    #[must_use]
+    pub fn keys(mut self, keys: EnvelopeKeys) -> Self {
+        self.keys = Some(keys);
+        self
+    }
+
+    /// The partition count.
+    pub fn partition_count(&self) -> u32 {
+        self.partitions
+    }
+
+    /// The partition of the dispatch frame `frame` received by `shard`.
+    pub fn partition_of(&self, shard: u32, frame: &[u8]) -> u32 {
+        PartitionKey::of(shard, frame).partition(self.partitions)
+    }
+
+    /// Publishes `envelopes`, each to the stream of its
+    /// [`partition`](EventEnvelope::partition), in one round trip. Returns
+    /// once Redis has stored all of them: only then may the publisher count
+    /// them as delivered (for a gateway process: advance its watermark).
+    ///
+    /// Envelopes of one partition are stored in the order given.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] (`Unavailable`) when Redis cannot be reached or
+    /// refuses a write; some envelopes may have been stored, so publish them
+    /// all again (workers drop the repeats).
+    pub async fn publish(&self, envelopes: &[EventEnvelope]) -> Result<(), StoreError> {
+        if envelopes.is_empty() {
+            return Ok(());
+        }
+        let mut pipe = redis::pipe();
+        for envelope in envelopes {
+            let partition = envelope.partition % self.partitions;
+            pipe.cmd("XADD")
+                .arg(self.stream(partition))
+                .arg("MAXLEN")
+                .arg("~")
+                .arg(self.max_len)
+                .arg("*")
+                .arg(FIELD)
+                .arg(codec::encode(envelope, self.keys.as_ref()))
+                .ignore();
+        }
+        pipe.query_async::<()>(&mut self.store.connection())
+            .await
+            .map_err(unavailable)
+    }
+
+    /// A consumer in the group `group`, to give a worker's client as its
+    /// event source; see [`RedisConsumer`].
+    ///
+    /// # Panics
+    ///
+    /// Panics when `group` is empty or contains `{` or `}`.
+    pub fn consumer(&self, group: &str) -> RedisConsumer {
+        assert!(
+            !group.is_empty() && !group.contains(['{', '}']),
+            "a consumer group name must not be empty or contain `{{` or `}}`; got `{group}`"
+        );
+        RedisConsumer::new(self.clone(), group)
+    }
+
+    /// The stream of `partition`. Each partition has its own hash tag, so
+    /// its stream, quarantine and dedup records share a cluster slot.
+    fn stream(&self, partition: u32) -> String {
+        format!("{}{{broker:{partition}}}:events", self.store.prefix())
+    }
+
+    /// The quarantine stream of `partition`.
+    fn quarantine(&self, partition: u32) -> String {
+        format!("{}{{broker:{partition}}}:quarantine", self.store.prefix())
+    }
+
+    /// The record that `group` handled an event.
+    fn seen(&self, group: &str, envelope: &EventEnvelope) -> String {
+        format!(
+            "{}{{broker:{}}}:seen:{group}:{}:{}:{}",
+            self.store.prefix(),
+            envelope.partition % self.partitions,
+            envelope.shard,
+            envelope.session_id,
+            envelope.seq
+        )
+    }
+
+    /// A key of the whole broker (members, consumer numbers).
+    fn shared(&self, name: &str) -> String {
+        format!("{}{{broker}}:{name}", self.store.prefix())
+    }
+}
+
+impl fmt::Debug for RedisBroker {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RedisBroker")
+            .field("prefix", &self.store.prefix())
+            .field("partitions", &self.partitions)
+            .field("max_len", &self.max_len)
+            .field("signed", &self.keys.is_some())
+            .finish()
+    }
+}

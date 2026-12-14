@@ -7,8 +7,9 @@
 //! ([`shard::task`]); the processing task ([`pipeline::process`]) with the
 //! byte budget, the watermark and the parse pool for large payloads
 //! ([`pipeline::parse_pool`]); and the boundary traits [`dispatch`] and
-//! [`rest`]; and [`persist`], which carries a session across a process
-//! restart.
+//! [`rest`]; [`persist`], which carries a session across a process
+//! restart; and, with the feature `unstable-event-source`, `source`: events
+//! from a broker instead of the process's own shards.
 
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.
@@ -24,4 +25,6 @@ pub mod persist;
 pub mod pipeline;
 pub mod rest;
 pub mod shard;
+#[cfg(feature = "unstable-event-source")]
+pub mod source;
 pub mod waiter;

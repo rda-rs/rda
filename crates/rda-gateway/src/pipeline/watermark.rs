@@ -15,8 +15,8 @@
 //! 1 after a new IDENTIFY) or from an abandoned event can never mark a newer
 //! event done.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rda_base::time::Mono;
@@ -36,42 +36,118 @@ fn encode(epoch: u64, seq: u64) -> u64 {
     (epoch << SEQ_BITS) | (seq & SEQ_MASK)
 }
 
-#[derive(Debug)]
-struct Ring {
-    slots: Box<[AtomicU64]>,
+/// Where a token's completion goes: a shard's ring of slots, or the
+/// acknowledgement of one event from an external source.
+enum Ring {
+    Slots(Box<[AtomicU64]>),
+    External {
+        epoch: u64,
+        seq: u64,
+        /// Runs once when the token is dropped; taken out when the token
+        /// was left unfinished.
+        complete: Mutex<Option<Completion>>,
+    },
 }
 
+type Completion = Box<dyn FnOnce() + Send>;
+
 impl Ring {
-    fn slot(&self, seq: u64) -> &AtomicU64 {
-        // The slot count is a power of two.
-        &self.slots[(seq as usize) & (self.slots.len() - 1)]
+    fn slot(&self, seq: u64) -> Option<&AtomicU64> {
+        match self {
+            // The slot count is a power of two.
+            Self::Slots(slots) => Some(&slots[(seq as usize) & (slots.len() - 1)]),
+            Self::External { .. } => None,
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Self::Slots(slots) => slots.len(),
+            Self::External { .. } => 0,
+        }
+    }
+}
+
+impl std::fmt::Debug for Ring {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Ring({})", self.len())
     }
 }
 
 /// Completes one sequence number when dropped.
+///
+/// A shard issues its tokens from its [`Watermark`]. An external
+/// [event source](crate::source) issues its own with
+/// [`external`](Self::external): dropping one of those runs the source's
+/// acknowledgement (for a broker: acknowledging the message), so the same
+/// rule holds for both. The event is done when its token is dropped, and
+/// never before.
 #[must_use = "dropping a SeqToken marks its event as processed"]
 pub struct SeqToken {
     ring: Arc<Ring>,
-    /// The encoded `(epoch, seq)`; 0 (sequence numbers start at 1) once
-    /// the token was left unfinished.
+    /// The encoded `(epoch, seq)` of a ring token, or 1 for an external
+    /// one; 0 (sequence numbers start at 1) once the token was left
+    /// unfinished.
     value: u64,
 }
 
 impl SeqToken {
+    /// A token for an event from an external source: dropping it runs
+    /// `complete` exactly once, wherever and whenever that happens (the
+    /// handlers finished, the event was filtered, dropped or abandoned, a
+    /// task panicked), unless the token was
+    /// [left unfinished](Self::leave_unfinished).
+    ///
+    /// `epoch` and `seq` are the event's position in the session of the
+    /// shard that received it; they are reported by [`epoch`](Self::epoch)
+    /// and [`seq`](Self::seq) but, unlike a shard's own tokens, not used to
+    /// recognize repeated events in the cache (see
+    /// [`is_watermarked`](Self::is_watermarked)). `complete` runs on the
+    /// thread that drops the token, so keep it short and non-blocking: send
+    /// a message, do not wait for one.
+    pub fn external(epoch: u64, seq: u64, complete: impl FnOnce() + Send + 'static) -> Self {
+        Self {
+            ring: Arc::new(Ring::External {
+                epoch,
+                seq,
+                complete: Mutex::new(Some(Box::new(complete))),
+            }),
+            value: 1,
+        }
+    }
+
     /// The sequence number this token completes.
     pub fn seq(&self) -> u64 {
-        self.value & SEQ_MASK
+        match &*self.ring {
+            Ring::Slots(_) => self.value & SEQ_MASK,
+            Ring::External { seq, .. } => *seq,
+        }
     }
 
     /// The session epoch the sequence number belongs to (see
     /// [`Watermark::epoch`]).
     pub fn epoch(&self) -> u64 {
-        self.value >> SEQ_BITS
+        match &*self.ring {
+            Ring::Slots(_) => self.value >> SEQ_BITS,
+            Ring::External { epoch, .. } => *epoch,
+        }
+    }
+
+    /// Whether the token comes from a shard's [`Watermark`] in this
+    /// process, so that its `(epoch, seq)` orders it against every other
+    /// event of the shard that this process saw. Tokens of an
+    /// [external](Self::external) source are not: their sessions were
+    /// counted by another process, which may have restarted, so the cache
+    /// does not use their position to drop repeats.
+    pub fn is_watermarked(&self) -> bool {
+        matches!(*self.ring, Ring::Slots(_))
     }
 
     /// Drops the token *without* completing its sequence number: the event
     /// stays unfinished, the watermark stops before it, and a session
-    /// resumed from the watermark (after a restart) gets it replayed.
+    /// resumed from the watermark (after a restart) gets it replayed. An
+    /// external token does not run its completion, so the source delivers
+    /// the event again.
     ///
     /// For events a shutdown drops before they were handled. Every other
     /// way of dropping the token, including abandoning an event on
@@ -86,9 +162,22 @@ impl Drop for SeqToken {
         if self.value == 0 {
             return;
         }
-        self.ring
-            .slot(self.value & SEQ_MASK)
-            .fetch_max(self.value, Ordering::Release);
+        match &*self.ring {
+            Ring::Slots(_) => {
+                if let Some(slot) = self.ring.slot(self.value & SEQ_MASK) {
+                    slot.fetch_max(self.value, Ordering::Release);
+                }
+            }
+            Ring::External { complete, .. } => {
+                let complete = complete
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take();
+                if let Some(complete) = complete {
+                    complete();
+                }
+            }
+        }
     }
 }
 
@@ -125,9 +214,7 @@ impl Watermark {
     pub fn new(slots: usize) -> Self {
         let slots = slots.max(64).next_power_of_two();
         Self {
-            ring: Arc::new(Ring {
-                slots: (0..slots).map(|_| AtomicU64::new(0)).collect(),
-            }),
+            ring: Arc::new(Ring::Slots((0..slots).map(|_| AtomicU64::new(0)).collect())),
             epoch: 0,
             done: 0,
             issued: 0,
@@ -199,7 +286,7 @@ impl Watermark {
         self.advance(now);
         // Keep the ring from wrapping onto an unfinished event: abandon the
         // oldest outstanding numbers (their late tokens are ignored).
-        let capacity = self.ring.slots.len() as u64;
+        let capacity = self.ring.len() as u64;
         while seq - self.done > capacity {
             self.done += 1;
             self.abandoned += 1;
@@ -238,7 +325,11 @@ impl Watermark {
     }
 
     fn is_complete(&self, seq: u64) -> bool {
-        seq <= self.issued && self.ring.slot(seq).load(Ordering::Acquire) == encode(self.epoch, seq)
+        seq <= self.issued
+            && self
+                .ring
+                .slot(seq)
+                .is_some_and(|slot| slot.load(Ordering::Acquire) == encode(self.epoch, seq))
     }
 }
 
@@ -350,5 +441,24 @@ mod tests {
         );
         drop(newest);
         assert_eq!(watermark.advance(at(0)), 67);
+    }
+
+    #[test]
+    fn external_tokens_complete_once_unless_left_unfinished() {
+        let done = Arc::new(AtomicU64::new(0));
+        let token = |seq| {
+            let done = Arc::clone(&done);
+            SeqToken::external(7, seq, move || {
+                done.fetch_add(seq, Ordering::Relaxed);
+            })
+        };
+        let first = token(1);
+        assert_eq!((first.epoch(), first.seq()), (7, 1));
+        assert!(!first.is_watermarked());
+        drop(first);
+        token(10).leave_unfinished();
+        assert_eq!(done.load(Ordering::Relaxed), 1);
+        let mut watermark = Watermark::new(64);
+        assert!(watermark.issue(1, at(0)).unwrap().is_watermarked());
     }
 }

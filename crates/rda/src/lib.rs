@@ -21,6 +21,8 @@ use {rda_gateway as _, tokio as _};
     not(target_arch = "wasm32")
 ))]
 mod base64url;
+#[cfg(all(feature = "broker", not(target_arch = "wasm32")))]
+pub mod broker;
 pub mod capabilities;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod client;

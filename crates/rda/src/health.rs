@@ -568,6 +568,14 @@ impl HealthMonitor {
         monitor.wait_for_guilds = wait_for_guilds;
     }
 
+    /// The client is a worker: it runs no shards and serves as soon as it
+    /// runs.
+    pub(crate) fn worker(&self) {
+        let mut monitor = self.lock();
+        monitor.shards.clear();
+        monitor.started = true;
+    }
+
     /// `READY` arrived on `shard`, listing `guilds`.
     pub(crate) fn ready(&self, shard: u32, guilds: impl IntoIterator<Item = GuildId>) {
         self.shard(shard, |slot, wait_for_guilds, now| {

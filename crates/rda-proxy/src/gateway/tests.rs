@@ -1,0 +1,227 @@
+//! The gateway proxy against a fake gateway and a real Redis server. The
+//! tests run only when `RDA_TEST_REDIS_URL` is set (for example
+//! `redis://127.0.0.1:6379/15`) and pass trivially otherwise.
+
+// Unique key prefixes across runs come from the system time.
+#![allow(clippy::disallowed_methods)]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use rda_gateway::source::{Deliveries, Delivery, EventSource};
+use rda_redis::RedisStore;
+use rda_redis::broker::RedisBroker;
+use rda_rt::tokio::{Cancellation, RealClock};
+use rda_test::gateway::{Connection, FakeGateway};
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::timeout;
+
+use super::config::{GatewayConfig, Shards};
+use super::{PublishStats, Stopped, run};
+
+const LIMIT: Duration = Duration::from_secs(60);
+
+pub(crate) fn redis_url() -> Option<String> {
+    std::env::var("RDA_TEST_REDIS_URL").ok()
+}
+
+pub(crate) fn prefix(test: &str) -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    format!("rda-test:{test}:{nanos}:")
+}
+
+pub(crate) async fn cleanup(url: &str, prefix: &str) {
+    let client = redis::Client::open(url).unwrap();
+    let mut connection = client.get_multiplexed_async_connection().await.unwrap();
+    let keys: Vec<String> = redis::cmd("KEYS")
+        .arg(format!("{prefix}*"))
+        .query_async(&mut connection)
+        .await
+        .unwrap();
+    if !keys.is_empty() {
+        let _: () = redis::cmd("DEL")
+            .arg(keys)
+            .query_async(&mut connection)
+            .await
+            .unwrap();
+    }
+}
+
+/// The settings of a proxy running shard 0 of 1 against `gateway`.
+pub(crate) fn config(url: &str, prefix: &str, gateway: &FakeGateway) -> GatewayConfig {
+    GatewayConfig {
+        token: rda_model::secret::Token::new("test.token").unwrap(),
+        intents: rda_model::gateway::Intents::GUILDS | rda_model::gateway::Intents::GUILD_MESSAGES,
+        shards: Some(Shards {
+            start: 0,
+            end: 1,
+            total: 1,
+        }),
+        redis_url: url.to_owned(),
+        prefix: prefix.to_owned(),
+        partitions: 4,
+        max_len: 10_000,
+        keys: None,
+        upstream: "http://127.0.0.1:1".to_owned(),
+        gateway_url: Some(gateway.url().to_owned()),
+        max_concurrency: 1,
+        shutdown_grace: Duration::from_secs(10),
+    }
+}
+
+/// A running proxy and its stop switch.
+pub(crate) struct Proxy {
+    pub(crate) stop: oneshot::Sender<()>,
+    pub(crate) running: tokio::task::JoinHandle<Stopped>,
+}
+
+pub(crate) fn start(config: GatewayConfig) -> Proxy {
+    let (stop, stopped) = oneshot::channel::<()>();
+    let running = tokio::spawn(run(
+        config,
+        Arc::new(RealClock::new()),
+        Arc::new(PublishStats::default()),
+        async {
+            let _ = stopped.await;
+        },
+    ));
+    Proxy { stop, running }
+}
+
+/// Stops `proxy` and checks that it closed `connection` resumably.
+pub(crate) async fn stop(proxy: Proxy, connection: &mut Connection) {
+    proxy.stop.send(()).unwrap();
+    assert_eq!(
+        timeout(LIMIT, connection.expect_close())
+            .await
+            .unwrap()
+            .unwrap(),
+        Some(4000),
+        "the session stays resumable"
+    );
+    let stopped = timeout(LIMIT, proxy.running).await.unwrap().unwrap();
+    assert!(matches!(stopped, Stopped::Clean), "{stopped:?}");
+}
+
+pub(crate) fn message(id: u64, guild: u64) -> String {
+    format!(
+        r#"{{"id": "{id}", "channel_id": "20", "guild_id": "{guild}", "type": 0, "content": "m{id}",
+            "author": {{"id": "40", "username": "a", "discriminator": "0", "avatar": null, "global_name": null}},
+            "mentions": [], "mention_roles": [], "attachments": [], "embeds": [], "pinned": false,
+            "mention_everyone": false, "tts": false, "timestamp": "2026-01-02T03:04:05.678+00:00",
+            "edited_timestamp": null, "flags": 0, "components": []}}"#
+    )
+}
+
+/// A consumer of the broker, handing over each delivery's event name and
+/// sequence number (and acknowledging it).
+fn consume(broker: RedisBroker) -> (mpsc::UnboundedReceiver<(String, u64, String)>, Cancellation) {
+    let consumer = broker
+        .consumer("test")
+        .lease_ttl(Duration::from_secs(1))
+        .poll(Duration::from_millis(50));
+    let (deliveries, mut received) = Deliveries::channel(64);
+    let cancel = Cancellation::new();
+    let (seen, events) = mpsc::unbounded_channel();
+    tokio::spawn({
+        let cancel = cancel.clone();
+        async move { Box::new(consumer).run(deliveries, cancel).await }
+    });
+    tokio::spawn(async move {
+        while let Some(delivery) = received.recv().await {
+            let Delivery { envelope, .. } = &delivery;
+            let _ = seen.send((
+                envelope.t.to_string(),
+                envelope.seq,
+                envelope.session_id.to_string(),
+            ));
+        }
+    });
+    (events, cancel)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn events_are_published_and_a_restart_resumes_without_loss() {
+    let Some(url) = redis_url() else { return };
+    let prefix = prefix("proxy-gateway");
+    let gateway = FakeGateway::start().await.unwrap();
+    let store = RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+    let (mut events, consuming) = consume(RedisBroker::new(store).partitions(4));
+
+    let proxy = start(config(&url, &prefix, &gateway));
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    connection.ready("session-1", gateway.url()).await.unwrap();
+    for id in [2, 3] {
+        connection
+            .dispatch("MESSAGE_CREATE", &message(id, 30 + id))
+            .await
+            .unwrap();
+    }
+    let mut got = Vec::new();
+    for _ in 0..3 {
+        got.push(timeout(LIMIT, events.recv()).await.unwrap().unwrap());
+    }
+    got.sort_by_key(|(_, seq, _)| *seq);
+    assert_eq!(
+        got.iter()
+            .map(|(t, seq, _)| (t.as_str(), *seq))
+            .collect::<Vec<_>>(),
+        [("READY", 1), ("MESSAGE_CREATE", 2), ("MESSAGE_CREATE", 3)]
+    );
+    assert!(got.iter().all(|(.., session)| session == "session-1"));
+    stop(proxy, &mut connection).await;
+
+    // The next proxy process resumes from the published watermark.
+    let proxy = start(config(&url, &prefix, &gateway));
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    let resume = timeout(LIMIT, connection.expect_op(6))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        resume.contains(r#""session_id":"session-1""#) && resume.contains(r#""seq":3"#),
+        "{resume}"
+    );
+    // Discord replays what happened while the proxy was down.
+    connection.set_seq(3);
+    for id in [4, 5] {
+        connection
+            .dispatch("MESSAGE_CREATE", &message(id, 30 + id))
+            .await
+            .unwrap();
+    }
+    connection.dispatch("RESUMED", "null").await.unwrap();
+    let mut got = Vec::new();
+    for _ in 0..3 {
+        got.push(timeout(LIMIT, events.recv()).await.unwrap().unwrap());
+    }
+    got.sort_by_key(|(_, seq, _)| *seq);
+    assert_eq!(
+        got.iter()
+            .map(|(t, seq, s)| (t.as_str(), *seq, s.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("MESSAGE_CREATE", 4, "session-1"),
+            ("MESSAGE_CREATE", 5, "session-1"),
+            ("RESUMED", 6, "session-1")
+        ]
+    );
+    stop(proxy, &mut connection).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(events.try_recv().is_err(), "nothing twice");
+    consuming.cancel();
+    cleanup(&url, &prefix).await;
+}

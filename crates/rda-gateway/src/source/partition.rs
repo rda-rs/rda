@@ -1,0 +1,168 @@
+//! Which partition orders an event.
+//!
+//! A broker splits the event stream into a fixed number of partitions.
+//! Events of one partition are consumed in order by one consumer at a time,
+//! so everything that must stay ordered has to land in the same partition:
+//! all events of a guild go by its ID, direct-message events by their
+//! channel, and events with neither (`READY`, `RESUMED`, `USER_UPDATE`,
+//! entitlements without a guild) by the shard that received them.
+//!
+//! The mapping is a fixed hash of the key modulo the partition count. It
+//! must not change between versions, or a rolling upgrade would split a
+//! guild over two partitions; the tests pin it.
+
+use serde::Deserialize;
+
+use crate::shard::peek::peek;
+
+/// The partition count a broker uses unless configured otherwise.
+pub const DEFAULT_PARTITIONS: u32 = 256;
+
+/// What an event is ordered by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum PartitionKey {
+    /// A guild's events.
+    Guild(u64),
+    /// A channel outside guilds (direct messages).
+    Channel(u64),
+    /// Events of a shard that belong to no guild or channel.
+    Shard(u32),
+}
+
+impl PartitionKey {
+    /// The key of the dispatch frame `frame` (a whole gateway message)
+    /// received by `shard`.
+    ///
+    /// Reads `d.guild_id`, then `d.channel_id`; for `GUILD_CREATE`,
+    /// `GUILD_UPDATE` and `GUILD_DELETE`, whose payload is the guild
+    /// itself, `d.id`. A frame without either, or one that does not parse,
+    /// is keyed by its shard.
+    pub fn of(shard: u32, frame: &[u8]) -> Self {
+        let Ok(envelope) = peek(frame) else {
+            return Self::Shard(shard);
+        };
+        let Some(data) = envelope.data(frame) else {
+            return Self::Shard(shard);
+        };
+        // discord: topics/gateway-events.mdx, "Guild Create", "Guild
+        // Update" and "Guild Delete": `d` is the guild (or an unavailable
+        // guild), so its `id` is the guild ID.
+        let is_guild = matches!(
+            envelope.event_name(frame),
+            Some(b"GUILD_CREATE" | b"GUILD_UPDATE" | b"GUILD_DELETE")
+        );
+        let Ok(ids) = serde_json::from_slice::<Ids<'_>>(data) else {
+            return Self::Shard(shard);
+        };
+        let parse = |id: Option<&str>| id.and_then(|id| id.parse::<u64>().ok());
+        if is_guild && let Some(id) = parse(ids.id) {
+            return Self::Guild(id);
+        }
+        if let Some(id) = parse(ids.guild_id) {
+            return Self::Guild(id);
+        }
+        if let Some(id) = parse(ids.channel_id) {
+            return Self::Channel(id);
+        }
+        Self::Shard(shard)
+    }
+
+    /// The partition of this key among `partitions` (at least 1).
+    pub fn partition(self, partitions: u32) -> u32 {
+        let value = match self {
+            Self::Guild(id) => id,
+            // Distinct from guild IDs, so a DM channel and a guild with the
+            // same number need not collide.
+            Self::Channel(id) => id ^ 0x5bd1_e995_c3a5_c85c,
+            Self::Shard(number) => u64::from(number) ^ 0x9e37_79b9_7f4a_7c15,
+        };
+        u32::try_from(mix(value) % u64::from(partitions.max(1))).unwrap_or(0)
+    }
+}
+
+/// The top-level IDs of a payload; every other field is skipped.
+#[derive(Deserialize)]
+struct Ids<'a> {
+    #[serde(default, borrow)]
+    id: Option<&'a str>,
+    #[serde(default, borrow)]
+    guild_id: Option<&'a str>,
+    #[serde(default, borrow)]
+    channel_id: Option<&'a str>,
+}
+
+/// The splitmix64 finalizer: spreads snowflakes, whose low bits are a
+/// counter and a worker ID, evenly over the partitions.
+fn mix(mut value: u64) -> u64 {
+    value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    value ^ (value >> 31)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(t: &str, d: &str) -> Vec<u8> {
+        format!(r#"{{"op":0,"s":1,"t":"{t}","d":{d}}}"#).into_bytes()
+    }
+
+    #[test]
+    fn events_are_keyed_by_guild_then_channel_then_shard() {
+        let key = |t, d| PartitionKey::of(4, &frame(t, d));
+        assert_eq!(
+            key(
+                "MESSAGE_CREATE",
+                r#"{"id":"9","channel_id":"2","guild_id":"1"}"#
+            ),
+            PartitionKey::Guild(1)
+        );
+        assert_eq!(
+            key(
+                "GUILD_CREATE",
+                r#"{"id":"7","name":"g","channels":[{"id":"8","guild_id":"6"}]}"#
+            ),
+            PartitionKey::Guild(7)
+        );
+        assert_eq!(
+            key("GUILD_DELETE", r#"{"id":"7","unavailable":true}"#),
+            PartitionKey::Guild(7)
+        );
+        assert_eq!(
+            key(
+                "MESSAGE_CREATE",
+                r#"{"id":"9","channel_id":"2","guild_id":null}"#
+            ),
+            PartitionKey::Channel(2)
+        );
+        assert_eq!(
+            key("READY", r#"{"v":10,"user":{"id":"3"}}"#),
+            PartitionKey::Shard(4)
+        );
+        assert_eq!(key("RESUMED", "null"), PartitionKey::Shard(4));
+        assert_eq!(PartitionKey::of(4, b"not json"), PartitionKey::Shard(4));
+    }
+
+    #[test]
+    fn the_partition_mapping_is_stable() {
+        // Pinned: changing these splits guilds across a rolling upgrade.
+        assert_eq!(
+            PartitionKey::Guild(81_384_788_765_712_384).partition(256),
+            253
+        );
+        assert_eq!(
+            PartitionKey::Channel(81_384_788_765_712_384).partition(256),
+            141
+        );
+        assert_eq!(PartitionKey::Shard(0).partition(256), 175);
+        assert_eq!(PartitionKey::Guild(1).partition(1), 0);
+        assert_eq!(PartitionKey::Guild(1).partition(0), 0);
+        // Spread: consecutive snowflakes do not pile into a few partitions.
+        let mut used = std::collections::HashSet::new();
+        for n in 0..1024u64 {
+            used.insert(PartitionKey::Guild((n << 22) | 1).partition(64));
+        }
+        assert_eq!(used.len(), 64);
+    }
+}

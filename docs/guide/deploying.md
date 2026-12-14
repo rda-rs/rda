@@ -556,6 +556,74 @@ Things to know:
   with `docker build -f crates/rda-proxy/Dockerfile .` and start it with
   `--listen 0.0.0.0:8080` and a secret file.
 
+## Several processes: the gateway proxy and workers
+
+For large bots, the shards and the handlers can run in different
+processes. `rda-proxy gateway` holds the gateway sessions and publishes
+every event to Redis Streams; any number of *workers* run the bot's
+handlers on those events. Workers can be restarted, scaled and deployed
+without touching a gateway session, and a worker that crashes loses no
+events.
+
+```sh
+RDA_TOKEN_FILE=/run/secrets/bot-token rda-proxy gateway \
+    --redis redis://redis:6379 --intents 37377 --shards 0..16/16
+```
+
+A worker is an ordinary client with an event source instead of shards
+(feature `broker` of `rda`):
+
+```rust,ignore
+use rda::broker::Broker;
+
+Client::builder(token)
+    .source(Broker::redis("redis://redis:6379").group("bot"))
+    .on(on_message)
+    .run()
+    .await
+```
+
+How it works:
+
+- **Partitions.** Events are split into partitions (256 by default) by
+  guild, or by channel for DMs, or by shard for events of neither, such
+  as `READY`. Each partition is one Redis stream. The workers of one
+  consumer group split the partitions between them, so the events of a
+  guild go to one worker at a time, in order. When a worker joins or
+  leaves, partitions move after the current owner finishes what it was
+  handling. A second consumer group receives every event again, for a
+  separate application on the same events.
+- **Delivery.** A worker acknowledges an event only after every handler
+  is done with it. When a worker crashes, its partitions move to the
+  others after the lease TTL (15 s), and the events it had not finished
+  are delivered again; an event that failed three times goes to the
+  partition's quarantine stream instead. Delivery is at least once:
+  workers remember handled events for 15 minutes and skip copies, so a
+  handler normally runs once per event, but make handlers that must
+  never repeat idempotent.
+- **No lost events.** The proxy completes an event only once Redis has
+  stored it. On a graceful stop it saves its sessions with that point,
+  and the next start resumes them: Discord replays what was not yet
+  published. After a crash the proxy starts new sessions. Two proxies
+  cannot run the same shard: each shard is leased in Redis.
+- **Settings must match.** The proxy and every worker use the same
+  Redis database and prefix (`--redis-prefix`, `RedisSource::prefix`),
+  partition count (`--partitions`, `RedisSource::partitions`) and, when
+  envelopes are signed, the same keys (`--mac-key-file`,
+  `RedisSource::keys`). Signing (HMAC-SHA256) keeps a process that can
+  write to Redis but does not know the key from injecting events.
+- **Streams are bounded.** Each partition keeps about 10,000 events
+  (`--stream-max-len`); an event older than that is dropped even if no
+  worker read it, so keep workers running.
+
+What workers cannot do: they run no shards, so gateway commands
+(presence updates, `request_members`, voice joins) fail, and the proxy
+does not forward them yet. Their cache holds only what their partitions
+carry. Interactions work as usual; REST goes to Discord or the
+[REST proxy](#several-processes-the-rest-proxy). Redis Cluster is not
+supported by the broker yet. `rda-proxy gateway --help` lists every
+option; each has an `RDA_PROXY_*` variable.
+
 ## Errors at start-up
 
 `run` returns an error, instead of retrying forever, when:
@@ -746,10 +814,10 @@ Plan around these limits:
 - **Several processes need Redis or Postgres.** Shards can be split
   across processes with [shard ranges](#shard-ranges), sharing state
   through a Redis or Postgres store and identify pacing through Redis, and REST rate limits through the
-  [REST proxy](#several-processes-the-rest-proxy). There is no gateway
-  proxy or event broker yet: each process connects its own shards and
-  handles their events, and the cache of a process holds only the
-  servers of its shards. Without a REST proxy, each process has its own
+  [REST proxy](#several-processes-the-rest-proxy), or run the shards in
+  a [gateway proxy](#several-processes-the-gateway-proxy-and-workers)
+  with workers. The cache of a process holds only the servers of its
+  shards or partitions. Without a REST proxy, each process has its own
   rate limiter, so give each a share of the global limit
   (`HttpBuilder::global_limit`).
 - **Interactions over HTTP are basic.** The `http-mode` feature receives

@@ -2887,6 +2887,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "rda",
  "rda-base",
  "rda-cache",
  "rda-gateway",
@@ -2895,6 +2896,10 @@ dependencies = [
  "rda-redis",
  "rda-rt",
  "rda-store",
+ "rda-test",
+ "redis",
+ "serde",
+ "serde_json",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -2904,6 +2909,7 @@ dependencies = [
 name = "rda-redis"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "rda-base",
  "rda-gateway",
  "rda-http",
@@ -2912,6 +2918,7 @@ dependencies = [
  "redis",
  "rustls",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

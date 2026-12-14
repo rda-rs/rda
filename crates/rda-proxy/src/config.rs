@@ -160,32 +160,8 @@ impl RestConfig {
     /// [`ConfigError::Usage`] for an unknown option or one without a
     /// value; [`ConfigError::Invalid`] for everything else that is wrong.
     pub(crate) fn load(args: &[String], sources: &Sources<'_>) -> Result<Self, ConfigError> {
-        let mut given: Vec<(&str, String)> = Vec::new();
-        let mut args = args.iter();
-        while let Some(arg) = args.next() {
-            let (name, inline) = match arg.split_once('=') {
-                Some((name, value)) => (name, Some(value.to_owned())),
-                None => (arg.as_str(), None),
-            };
-            let Some((flag, _, _)) = OPTIONS.iter().find(|(flag, _, _)| *flag == name) else {
-                return Err(ConfigError::Usage(format!("unknown argument `{name}`")));
-            };
-            let value = match inline {
-                Some(value) => value,
-                None => args
-                    .next()
-                    .cloned()
-                    .ok_or_else(|| ConfigError::Usage(format!("`{flag}` needs a value")))?,
-            };
-            given.push((flag, value));
-        }
-        if let Some(unknown) = sources.env_names.iter().find(|name| {
-            name.starts_with("RDA_PROXY_") && !OPTIONS.iter().any(|(_, var, _)| var == name)
-        }) {
-            return Err(ConfigError::Invalid(format!(
-                "unknown environment variable `{unknown}`; check its spelling"
-            )));
-        }
+        let given = given(args, OPTIONS)?;
+        check_environment(sources)?;
         // The command line wins over the environment.
         let value = |flag: &str| -> Option<(String, String)> {
             if let Some((_, value)) = given.iter().rev().find(|(name, _)| *name == flag) {
@@ -320,8 +296,58 @@ fn shared_counter(
     Ok(Some(SharedCounter { url, name }))
 }
 
+/// The options on the command line `args`, each checked against
+/// `options`, as `(flag, value)`; `--flag value` and `--flag=value` both
+/// work.
+pub(crate) fn given(
+    args: &[String],
+    options: &[(&'static str, &str, &str)],
+) -> Result<Vec<(&'static str, String)>, ConfigError> {
+    let mut given = Vec::new();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let (name, inline) = match arg.split_once('=') {
+            Some((name, value)) => (name, Some(value.to_owned())),
+            None => (arg.as_str(), None),
+        };
+        let Some((flag, _, _)) = options.iter().find(|(flag, _, _)| *flag == name) else {
+            return Err(ConfigError::Usage(format!("unknown argument `{name}`")));
+        };
+        let value = match inline {
+            Some(value) => value,
+            None => args
+                .next()
+                .cloned()
+                .ok_or_else(|| ConfigError::Usage(format!("`{flag}` needs a value")))?,
+        };
+        given.push((*flag, value));
+    }
+    Ok(given)
+}
+
+/// Refuses an `RDA_PROXY_*` variable that no subcommand knows: most likely
+/// a typo that would otherwise be ignored silently.
+pub(crate) fn check_environment(sources: &Sources<'_>) -> Result<(), ConfigError> {
+    let known = |name: &String| {
+        OPTIONS
+            .iter()
+            .chain(crate::gateway::config::OPTIONS)
+            .any(|(_, var, _)| var == name)
+    };
+    match sources
+        .env_names
+        .iter()
+        .find(|name| name.starts_with("RDA_PROXY_") && !known(name))
+    {
+        Some(unknown) => Err(ConfigError::Invalid(format!(
+            "unknown environment variable `{unknown}`; check its spelling"
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// A positive number fitting `u32`, or `default` when not given.
-fn in_range(value: Option<u64>, default: u64) -> Result<u32, ConfigError> {
+pub(crate) fn in_range(value: Option<u64>, default: u64) -> Result<u32, ConfigError> {
     match value {
         None => Ok(u32::try_from(default).unwrap_or(u32::MAX)),
         Some(0) => Err(ConfigError::Invalid(
@@ -366,7 +392,7 @@ fn tokens(text: &str, source: &str) -> Result<Vec<Token>, ConfigError> {
 
 /// The single bot token from `RDA_TOKEN`, `RDA_TOKEN_FILE` or
 /// `DISCORD_TOKEN`.
-fn token_from_env(sources: &Sources<'_>) -> Result<Token, ConfigError> {
+pub(crate) fn token_from_env(sources: &Sources<'_>) -> Result<Token, ConfigError> {
     for name in TOKEN_VARIABLES {
         let Some(value) = (sources.env)(name).filter(|value| !value.trim().is_empty()) else {
             continue;

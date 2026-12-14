@@ -29,6 +29,8 @@ use std::sync::Arc;
 mod leader;
 mod metrics;
 mod tooling;
+#[cfg(feature = "unstable-event-source")]
+mod worker;
 
 pub use self::leader::CommandSyncPolicy;
 
@@ -259,7 +261,16 @@ pub struct ClientBuilder {
     shard_multiple: Option<u32>,
     /// Makes the identify queue, set in code (wins over the store's).
     identify_queue: Option<IdentifyQueues>,
+    /// Where a worker takes its events from, instead of shards.
+    source: Option<SourceFactory>,
 }
+
+/// Makes the event source of a worker's run.
+#[cfg(feature = "unstable-event-source")]
+type SourceFactory = worker::SourceFactory;
+/// Without the feature there is no source.
+#[cfg(not(feature = "unstable-event-source"))]
+type SourceFactory = std::convert::Infallible;
 
 /// Makes the identify queue of a run from the bot's `max_concurrency`.
 type IdentifyQueues = Arc<dyn Fn(u16) -> Arc<dyn IdentifyQueue> + Send + Sync>;
@@ -1064,6 +1075,13 @@ impl ClientBuilder {
             }
             _ => {}
         }
+        if self.source.is_some() && shards.is_some() {
+            problems.push(
+                "a client with an event `source` runs no shards; remove the shard range (from \
+                 `shards(..)` or the configuration)"
+                    .to_owned(),
+            );
+        }
         #[cfg(feature = "persist")]
         if self.persistence.is_some() && self.router.states().get::<crate::store::Store>().is_err()
         {
@@ -1150,6 +1168,7 @@ impl ClientBuilder {
                 shard_range: shards,
                 shard_multiple: self.shard_multiple,
                 identify_queue: self.identify_queue,
+                source: self.source,
                 config,
                 allow_mass_delete: self.allow_mass_delete,
                 clear_commands_if_none: self.clear_commands_if_none,
@@ -1434,6 +1453,8 @@ struct Inner {
     shard_multiple: Option<u32>,
     /// Makes the identify queue, when set in the builder.
     identify_queue: Option<IdentifyQueues>,
+    /// Where a worker takes its events from, instead of shards.
+    source: Option<SourceFactory>,
     health: Arc<HealthMonitor>,
     health_address: Option<SocketAddr>,
     /// The registry the subsystems report to, and the `/metrics` settings.
@@ -1558,6 +1579,7 @@ impl Client {
             shards: None,
             shard_multiple: None,
             identify_queue: None,
+            source: None,
         }
     }
 
@@ -2191,50 +2213,21 @@ impl Client {
         } else {
             tracing::info!("no commands are registered; the commands on Discord stay as they are");
         }
-        let gateway = http
-            .get_bot_gateway()
-            .await
-            .map_err(|error| Error::from(error).context("reading the gateway URL"))?;
-
         let cancel = inner.shutdown.child();
-        // discord: topics/gateway.mdx, "Sharding" and "Session Start
-        // Limit": the recommended shard count, and identifies allowed at
-        // once per 5 s.
-        let range = match inner.shard_range {
-            Some(range) => range,
-            None => {
-                crate::config::ShardRange::full(u32::try_from(gateway.shards.max(1)).unwrap_or(1))
-                    .ok_or_else(|| Error::internal("Discord recommended zero shards"))?
-            }
+        // A worker runs no shards: `total` is 0 and the range unused.
+        let source = inner.source.as_ref();
+        let (range, total, max_concurrency, gateway_url) = match &source {
+            Some(_) => (
+                crate::config::ShardRange::full(1).expect("one shard"),
+                0,
+                1,
+                String::new(),
+            ),
+            None => self.shard_plan(&http).await?,
         };
-        let total = range.total();
-        if let Some(multiple) = inner
-            .shard_multiple
-            .filter(|&multiple| multiple != 0 && total % multiple != 0)
-        {
-            return Err(Error::internal(shard_multiple_problem(total, multiple)));
-        }
-        #[allow(clippy::cast_precision_loss)]
-        inner.metrics.registry.set(
-            rda_base::metrics::GATEWAY_SESSION_STARTS_REMAINING,
-            &[],
-            gateway.session_start_limit.remaining as f64,
-        );
-        let max_concurrency =
-            u32::try_from(gateway.session_start_limit.max_concurrency.max(1)).unwrap_or(1);
-        if !range.is_aligned(max_concurrency) {
-            // discord: topics/gateway.mdx, "Max Concurrency": the identify
-            // bucket of a shard is `shard_id % max_concurrency`.
-            return Err(Error::internal(format!(
-                "the shard range {range} does not own whole identify buckets: this bot's \
-                 max_concurrency is {max_concurrency}, so a range must start at a multiple of \
-                 it and end at one or at the total; for example run {max_concurrency} or a \
-                 multiple of it per process"
-            )));
-        }
         let mut signal = std::pin::pin!(signal);
         #[cfg(feature = "persist")]
-        let mut persisted = match self.persister() {
+        let mut persisted = match self.persister().filter(|_| source.is_none()) {
             Some(persister) => {
                 let started = tokio::select! {
                     started = persister.start(range, &cancel) => started,
@@ -2375,9 +2368,12 @@ impl Client {
         // Tracked: shutdown waits for it.
         let _ = tracker.spawn(async move { worker.run(frames, worker_cancel).await });
 
-        inner
-            .health
-            .set_shards(range.shards(), inner.intents.contains(Intents::GUILDS));
+        match &source {
+            Some(_) => inner.health.worker(),
+            None => inner
+                .health
+                .set_shards(range.shards(), inner.intents.contains(Intents::GUILDS)),
+        }
         let concurrency = u16::try_from(max_concurrency).unwrap_or(u16::MAX);
         // A queue set in the builder, else the one a store shared between
         // processes (Redis) brings, paces IDENTIFY for every process;
@@ -2415,7 +2411,7 @@ impl Client {
                 inner.intents,
             );
             session.presence = inner.presence.clone();
-            let mut options = ShardOptions::new(session, gateway.url.to_string());
+            let mut options = ShardOptions::new(session, gateway_url.clone());
             options.interactions = Some(sender.clone());
             options.metrics = Some(inner.metrics.registry.clone());
             #[cfg(feature = "persist")]
@@ -2464,6 +2460,21 @@ impl Client {
         // The processing tasks hold the executor now. Keeping it here would
         // keep its REST client, and so the client's own task, alive through
         // shutdown.
+        #[cfg(feature = "unstable-event-source")]
+        let mut source_stopped = source.map(|make| {
+            let stages = Arc::clone(inner);
+            worker::start(
+                make,
+                executor.clone(),
+                move || stages.stages(),
+                sender.clone(),
+                &inner.clock,
+                &tracker,
+                &cancel,
+            )
+        });
+        #[cfg(not(feature = "unstable-event-source"))]
+        let mut source_stopped: Option<tokio::sync::oneshot::Receiver<Result>> = None;
         drop((sender, exits, executor));
         #[cfg(feature = "persist")]
         if let Some((persister, started)) = &persisted {
@@ -2492,23 +2503,35 @@ impl Client {
             // end the run because of it.
             std::future::pending::<()>().await;
         };
+        let mut source_failed: Option<String> = None;
         let fatal = tokio::select! {
             () = &mut signal => None,
             () = cancel.cancelled() => None,
-            exit = exited.recv() => match exit {
+            exit = exited.recv(), if source.is_none() => match exit {
                 Some(ShardExit::Fatal(reason)) => Some(reason),
+                _ => None,
+            },
+            stopped = async { source_stopped.as_mut().expect("guarded").await },
+                if source_stopped.is_some() => match stopped {
+                Ok(Err(error)) => {
+                    source_failed = Some(error.to_string());
+                    None
+                }
                 _ => None,
             },
             () = reloads => None,
         };
-        match &fatal {
-            Some(reason) => {
+        match (&fatal, &source_failed) {
+            (Some(reason), _) => {
                 inner.metrics.fatal(metrics::fatal_reason(*reason));
                 inner
                     .health
                     .fatal(format!("a shard stopped for good: {reason}"));
             }
-            None => inner.health.draining(),
+            (None, Some(error)) => inner
+                .health
+                .fatal(format!("the event source stopped for good: {error}")),
+            (None, None) => inner.health.draining(),
         }
         tracing::info!("shutting down: waiting for running handlers");
         if let Some(work) = signals.signal(ClientSignal::Shutdown) {
@@ -2536,6 +2559,11 @@ impl Client {
                 "a shard stopped for good: {reason}"
             )));
         }
+        if let Some(error) = source_failed {
+            return Err(Error::internal(format!(
+                "the event source stopped for good: {error}"
+            )));
+        }
         stopped.map_err(|_| {
             Error::internal(format!(
                 "some handlers were still running {} s after shutdown began",
@@ -2546,6 +2574,56 @@ impl Client {
 }
 
 impl Client {
+    /// The shards to run: the range, the total, the bot's
+    /// `max_concurrency` and the gateway URL, from `GET /gateway/bot` and
+    /// the configured range.
+    async fn shard_plan(
+        &self,
+        http: &Http,
+    ) -> Result<(crate::config::ShardRange, u32, u32, String)> {
+        let inner = &self.inner;
+        let gateway = http
+            .get_bot_gateway()
+            .await
+            .map_err(|error| Error::from(error).context("reading the gateway URL"))?;
+        // discord: topics/gateway.mdx, "Sharding" and "Session Start
+        // Limit": the recommended shard count, and identifies allowed at
+        // once per 5 s.
+        let range = match inner.shard_range {
+            Some(range) => range,
+            None => {
+                crate::config::ShardRange::full(u32::try_from(gateway.shards.max(1)).unwrap_or(1))
+                    .ok_or_else(|| Error::internal("Discord recommended zero shards"))?
+            }
+        };
+        let total = range.total();
+        if let Some(multiple) = inner
+            .shard_multiple
+            .filter(|&multiple| multiple != 0 && total % multiple != 0)
+        {
+            return Err(Error::internal(shard_multiple_problem(total, multiple)));
+        }
+        #[allow(clippy::cast_precision_loss)]
+        inner.metrics.registry.set(
+            rda_base::metrics::GATEWAY_SESSION_STARTS_REMAINING,
+            &[],
+            gateway.session_start_limit.remaining as f64,
+        );
+        let max_concurrency =
+            u32::try_from(gateway.session_start_limit.max_concurrency.max(1)).unwrap_or(1);
+        if !range.is_aligned(max_concurrency) {
+            // discord: topics/gateway.mdx, "Max Concurrency": the identify
+            // bucket of a shard is `shard_id % max_concurrency`.
+            return Err(Error::internal(format!(
+                "the shard range {range} does not own whole identify buckets: this bot's \
+                     max_concurrency is {max_concurrency}, so a range must start at a multiple of \
+                     it and end at one or at the total; for example run {max_concurrency} or a \
+                     multiple of it per process"
+            )));
+        }
+        Ok((range, total, max_concurrency, gateway.url.to_string()))
+    }
+
     /// The session persister of this run, if sessions are persisted.
     #[cfg(feature = "persist")]
     fn persister(&self) -> Option<Arc<crate::persist::Persister>> {
