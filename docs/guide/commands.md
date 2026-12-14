@@ -922,6 +922,35 @@ default of `#[tokio::test(start_paused = true)]`) and when the scenario
 takes its other random inputs from the simulation (`sim.random()`,
 `sim.chance(..)`).
 
+#### Oracles
+
+After a run, `trace.check_all()` (or `sim.check_all()`) checks the
+properties that must hold whatever the faults, and names the seed of a
+failing run:
+
+| Oracle | Rule |
+|---|---|
+| `check_interactions_answered_once` | No interaction gets two successful initial responses, and every `INTERACTION_CREATE` sent with `Sim::dispatch` gets one. Failed attempts that were retried do not count. |
+| `check_no_requests_after_shutdown` | No REST request after `sim.shutdown_complete()`. |
+| `check_rate_limits_respected` | After an injected `429` arrives, nothing is sent to the same route until its `retry_after` has passed. |
+| `check_per_key_ordering` | Events reported with `sim.handled(seq, key)` arrive in order per key (repeats allowed: delivery is at least once). |
+| `check_no_lost_events` | Every dispatch sent with `Sim::dispatch` is later reported with `sim.handled` or `sim.filtered`. |
+
+```rust
+let trace = Sim::new(seed)
+    .with_faults(Faults::chaos())
+    .run(scenario)
+    .await;
+if let Err(failures) = trace.check_all() {
+    panic!("{failures}");
+}
+```
+
+The event oracles need the handlers to report what they got: call
+`sim.handled(seq, key)` at the start of each handler (with the channel or
+guild the event belongs to as the key) and `sim.filtered(seq)` for events
+the bot drops on purpose. A trace without such reports passes them.
+
 ## Commands without macros
 
 Commands decided at run time, or code that avoids procedural macros, can

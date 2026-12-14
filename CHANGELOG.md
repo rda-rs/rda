@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_test::sim` oracles: `Trace::check_all` and `Sim::check_all` check
+  that every interaction is answered exactly once, that no request is
+  sent after `Sim::shutdown_complete`, that injected `429`s are waited
+  out per route, and (with handlers reporting through `Sim::handled` and
+  `Sim::filtered`) that no dispatch is lost and events of one key arrive
+  in order. Each check is also available alone and returns an
+  `OracleFailure` naming the trace entry; `OracleFailures` names the seed.
+  `Sim::dispatch` records the ID of a dispatched interaction.
 - `#[option(autocomplete = f, checks = false)]` and
   `CommandBuilder::autocomplete_unchecked`: let one option's completer
   skip the built-in checks (see the change below).
