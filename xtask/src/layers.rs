@@ -93,6 +93,8 @@ pub(crate) const ALLOWED: &[(&str, &[&str])] = &[
     (
         "rda-proxy",
         &[
+            "rda-base",
+            "rda-model",
             "rda-rt",
             "rda-http",
             "rda-gateway",

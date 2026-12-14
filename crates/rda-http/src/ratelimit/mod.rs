@@ -7,6 +7,8 @@ mod headers;
 mod state;
 
 pub use actor::{AcquireError, DEFAULT_GLOBAL_PER_SECOND, Permit, RateLimiter};
-pub(crate) use brakes::InvalidRequests;
-pub use brakes::{BrakeLevel, INVALID_REQUEST_LIMIT};
+pub use brakes::{
+    BrakeLevel, INVALID_REQUEST_LIMIT, InvalidRequests, SharedCounters, SharedCountersError,
+};
+pub(crate) use headers::seconds;
 pub use headers::{RateLimitHeaders, Scope, TooMany, TooManyKind, classify_429};

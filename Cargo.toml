@@ -46,6 +46,10 @@ futures-core = { version = "0.3.34", default-features = false }
 futures-sink = { version = "0.3.34", default-features = false }
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 http = "1.6.0"
+# The REST proxy's server only (`rda-proxy`); already in the tree through reqwest.
+http-body-util = "0.1.5"
+hyper = { version = "1.13.1", default-features = false }
+hyper-util = { version = "0.1.22", default-features = false }
 js-sys = "0.3.107"
 # IANA time zones for cron schedules; the tz database is bundled on
 # Windows and read from the system elsewhere.

@@ -1,0 +1,434 @@
+//! Forwarding one request: authentication, route recognition, the rate
+//! limits and the exchange with Discord.
+//!
+//! [`Proxy::handle`] works on plain `http` types, so it is tested without
+//! a socket; the server only reads bodies and writes responses.
+
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use bytes::Bytes;
+use http::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, PROXY_AUTHORIZATION, RETRY_AFTER};
+use http::{Request, Response, StatusCode};
+use rda_base::rt::{Runtime, TaskHandle};
+use rda_base::time::Clock;
+use rda_http::client::Priority;
+use rda_http::proxy::{
+    INVALID_REQUESTS_HEADER, PRIORITY_HEADER, PROXY_HEADER, ProxyRefusal, ProxySecret,
+    RETRIED_HEADER,
+};
+use rda_http::ratelimit::{
+    AcquireError, BrakeLevel, InvalidRequests, RateLimitHeaders, RateLimiter, SharedCounters,
+    TooManyKind, classify_429,
+};
+use rda_http::route::{Method, Route, RouteKind};
+use rda_http::transport::{Transport, TransportErrorKind};
+use rda_model::secret::Token;
+
+use crate::metrics::Metrics;
+
+/// The path prefix clients send: the API version the proxy speaks.
+// discord: discord-api-docs developers/reference.mdx (API Versioning, Base URL)
+pub(crate) const API_PREFIX: &str = "/api/v10";
+
+/// Request headers forwarded to Discord besides `Authorization`; all others
+/// (hop-by-hop headers, cookies, `Proxy-Authorization`, `X-Rda-*`) stay
+/// here. `X-Audit-Log-Reason` records why a moderation action was taken.
+// discord: discord-api-docs developers/resources/audit-log.mdx (Audit Logs)
+const FORWARDED: [&str; 3] = ["content-type", "user-agent", "x-audit-log-reason"];
+
+/// Response headers never copied from Discord's answer (hop-by-hop, or set
+/// by the server itself).
+const DROPPED: [&str; 6] = [
+    "connection",
+    "keep-alive",
+    "transfer-encoding",
+    "upgrade",
+    "content-length",
+    "proxy-authenticate",
+];
+
+/// One bot token the proxy forwards for, with its own rate limiter (the
+/// global limit and the buckets are per bot).
+struct Bot {
+    token: Token,
+    /// A short hash of the token, the only form logs show.
+    tag: String,
+    /// `Authorization: Bot <token>`, marked sensitive.
+    authorization: HeaderValue,
+    limiter: RateLimiter,
+}
+
+/// The proxy's shared state.
+pub(crate) struct Proxy {
+    bots: Vec<Bot>,
+    secret: Option<ProxySecret>,
+    upstream: String,
+    transport: Arc<dyn Transport>,
+    clock: Arc<dyn Clock>,
+    /// Invalid requests from this IP address (per IP, not per bot).
+    invalid: Mutex<InvalidRequests>,
+    /// The count across processes, when a shared counter is configured.
+    shared: Option<Arc<dyn SharedCounters>>,
+    shared_total: AtomicU32,
+    /// Cleared on shutdown: new requests are refused as `unavailable`.
+    accepting: AtomicBool,
+    pub(crate) metrics: Metrics,
+}
+
+/// The first eight hex digits of a keyed hash of `token`, for logs.
+pub(crate) fn token_tag(token: &Token) -> String {
+    let hash =
+        rda_rt::crypto::hmac_sha256(b"rda-proxy-token-tag", token.expose_secret().as_bytes());
+    hash[..4].iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+impl Proxy {
+    /// A proxy forwarding for `tokens` to `upstream`, with one rate limiter
+    /// per token on `runtime`. Returns the limiter tasks' handles.
+    #[allow(clippy::too_many_arguments, reason = "one call site, all settings")]
+    pub(crate) fn new(
+        tokens: Vec<Token>,
+        secret: Option<ProxySecret>,
+        upstream: String,
+        global_limit: u32,
+        invalid_request_limit: u32,
+        transport: Arc<dyn Transport>,
+        runtime: &dyn Runtime,
+        clock: Arc<dyn Clock>,
+    ) -> (Self, Vec<TaskHandle>) {
+        let mut tasks = Vec::new();
+        let bots = tokens
+            .into_iter()
+            .map(|token| {
+                let (limiter, task) = RateLimiter::spawn(runtime, Arc::clone(&clock), global_limit);
+                tasks.push(task);
+                let tag = token_tag(&token);
+                let mut authorization =
+                    HeaderValue::from_str(&format!("Bot {}", token.expose_secret()))
+                        .unwrap_or_else(|_| HeaderValue::from_static(""));
+                authorization.set_sensitive(true);
+                Bot {
+                    token,
+                    tag,
+                    authorization,
+                    limiter,
+                }
+            })
+            .collect();
+        let proxy = Self {
+            bots,
+            secret,
+            upstream,
+            transport,
+            clock,
+            invalid: Mutex::new(InvalidRequests::new(invalid_request_limit)),
+            shared: None,
+            shared_total: AtomicU32::new(0),
+            accepting: AtomicBool::new(true),
+            metrics: Metrics::default(),
+        };
+        (proxy, tasks)
+    }
+
+    /// Adds invalid requests to `shared` too, and brakes on the larger of
+    /// the local and the shared count.
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "used once a store backend exists")
+    )]
+    pub(crate) fn with_shared_counters(mut self, shared: Arc<dyn SharedCounters>) -> Self {
+        self.shared = Some(shared);
+        self
+    }
+
+    /// Refuses new requests from now on (shutdown).
+    pub(crate) fn stop_accepting(&self) {
+        self.accepting.store(false, Ordering::Relaxed);
+    }
+
+    /// Whether the proxy takes requests.
+    pub(crate) fn is_accepting(&self) -> bool {
+        self.accepting.load(Ordering::Relaxed)
+    }
+
+    /// Answers one request.
+    pub(crate) async fn handle(&self, request: Request<Bytes>) -> Response<Bytes> {
+        match self.forward(request).await {
+            Ok(response) => response,
+            Err(refusal) => {
+                self.metrics.refusal(refusal.kind);
+                refusal.into_response()
+            }
+        }
+    }
+
+    async fn forward(&self, request: Request<Bytes>) -> Result<Response<Bytes>, Refusal> {
+        if !self.is_accepting() {
+            return Err(Refusal::new(ProxyRefusal::Unavailable));
+        }
+        let header = |name: &str| {
+            request
+                .headers()
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+        };
+        if let Some(secret) = &self.secret {
+            let given = header(PROXY_AUTHORIZATION.as_str())
+                .and_then(|value| value.strip_prefix("Bearer "))
+                .and_then(|value| ProxySecret::new(value).ok());
+            if given.as_ref() != Some(secret) {
+                return Err(Refusal::new(ProxyRefusal::Auth));
+            }
+        }
+        let route = recognize(&request).ok_or(Refusal::new(ProxyRefusal::Route))?;
+        // Only configured bot tokens are forwarded; every token is compared
+        // (in constant time) so the answer's timing does not tell which one
+        // nearly matched.
+        let token = header(AUTHORIZATION.as_str())
+            .and_then(|value| value.strip_prefix("Bot "))
+            .and_then(|value| Token::new(value).ok())
+            .ok_or(Refusal::new(ProxyRefusal::Auth))?;
+        let bot = self
+            .bots
+            .iter()
+            .fold(
+                None,
+                |found, bot| if bot.token == token { Some(bot) } else { found },
+            )
+            .ok_or(Refusal::new(ProxyRefusal::Auth))?;
+        let interaction = route.kind() == RouteKind::Interaction;
+        // Only interaction routes may jump the queue.
+        let priority = match header(PRIORITY_HEADER).and_then(Priority::parse) {
+            Some(Priority::Interaction) | None if !interaction => Priority::Realtime,
+            Some(priority) => priority,
+            None => Priority::Interaction,
+        };
+        let span = tracing::debug_span!(
+            "proxy.request",
+            bot = %bot.tag,
+            method = %route.method(),
+            route = route.template(),
+        );
+        let _entered = span.enter();
+        self.brake(interaction, priority)?;
+        let permit = bot
+            .limiter
+            .acquire(&route, priority, priority.default_max_wait())
+            .await
+            .map_err(|error| match error {
+                AcquireError::RateLimited { retry_after } => {
+                    Refusal::new(ProxyRefusal::RateLimited).retry_after(retry_after)
+                }
+                _ => Refusal::new(ProxyRefusal::Unavailable),
+            })?;
+        let upstream = self.upstream_request(&route, bot, request)?;
+        let response = match self.transport.send(upstream).await {
+            Ok(response) => response,
+            Err(error) => {
+                drop(permit);
+                self.metrics.upstream_error();
+                tracing::warn!(%error, "the request could not be exchanged with Discord");
+                let status = if error.kind() == TransportErrorKind::Connect {
+                    StatusCode::BAD_GATEWAY
+                } else {
+                    StatusCode::GATEWAY_TIMEOUT
+                };
+                return Err(Refusal::new(ProxyRefusal::Upstream).status(status));
+            }
+        };
+        let (mut parts, body) = response.into_parts();
+        let status = parts.status.as_u16();
+        let lookup = |name: &str| parts.headers.get(name).and_then(|v| v.to_str().ok());
+        let limits = RateLimitHeaders::parse(lookup);
+        if status == 429 {
+            let too_many = classify_429(lookup, &body);
+            self.metrics.too_many(too_many.kind);
+            if too_many.is_invalid_request() {
+                self.record_invalid().await;
+            }
+            match too_many.kind {
+                TooManyKind::Cloudflare => tracing::error!(
+                    retry_after = ?too_many.retry_after,
+                    "Cloudflare refused the request: too many invalid requests from this IP"
+                ),
+                TooManyKind::Shared => tracing::debug!("hit a shared rate limit"),
+                kind => tracing::warn!(?kind, "hit a rate limit the limiter did not predict"),
+            }
+            permit.complete(limits, Some(too_many));
+        } else {
+            permit.complete(limits, None);
+            if status == 401 || status == 403 {
+                self.record_invalid().await;
+            }
+        }
+        self.metrics
+            .request(route.method().as_str(), route.template(), status);
+        tracing::debug!(status, "forwarded");
+        for name in DROPPED {
+            parts.headers.remove(name);
+        }
+        parts
+            .headers
+            .insert(RETRIED_HEADER, HeaderValue::from_static("0"));
+        Ok(Response::from_parts(parts, body))
+    }
+
+    /// Refuses non-interaction requests near the invalid request limit:
+    /// bulk work from 80 %, everything but interactions from 95 %.
+    fn brake(&self, interaction: bool, priority: Priority) -> Result<(), Refusal> {
+        let (count, limit) = {
+            let mut invalid = self.invalid.lock().unwrap_or_else(PoisonError::into_inner);
+            (invalid.count(self.clock.mono()), invalid.limit())
+        };
+        let count = count.max(self.shared_total.load(Ordering::Relaxed));
+        self.metrics.invalid_window(count);
+        let refused = match BrakeLevel::for_count(count, limit) {
+            BrakeLevel::Brake => !interaction,
+            BrakeLevel::Warning => priority == Priority::Bulk,
+            _ => false,
+        };
+        if refused {
+            return Err(Refusal::new(ProxyRefusal::Brake).invalid_requests(count));
+        }
+        Ok(())
+    }
+
+    /// Counts an invalid request locally and, if configured, in the shared
+    /// counter, whose total is used from then on. The store is awaited
+    /// inline: it is one round trip on an error path only.
+    async fn record_invalid(&self) {
+        self.invalid
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .record(self.clock.mono());
+        if let Some(shared) = &self.shared {
+            match shared.add_invalid(1).await {
+                Ok(total) => self.shared_total.store(total, Ordering::Relaxed),
+                Err(error) => tracing::warn!(%error),
+            }
+        }
+    }
+
+    /// The request to send to Discord: same method, path and query, the
+    /// bot's authorization and the forwarded headers only.
+    fn upstream_request(
+        &self,
+        route: &Route,
+        bot: &Bot,
+        request: Request<Bytes>,
+    ) -> Result<Request<Bytes>, Refusal> {
+        let (parts, body) = request.into_parts();
+        let query = parts
+            .uri
+            .query()
+            .map_or_else(String::new, |query| format!("?{query}"));
+        let mut builder = Request::builder()
+            .method(route.method().as_str())
+            .uri(format!("{}{}{query}", self.upstream, route.path()));
+        for name in FORWARDED {
+            if let Some(value) = parts.headers.get(name) {
+                builder = builder.header(name, value.clone());
+            }
+        }
+        builder = builder.header(AUTHORIZATION, bot.authorization.clone());
+        builder
+            .body(body)
+            .map_err(|_| Refusal::new(ProxyRefusal::Route))
+    }
+}
+
+/// Maps a request to its Discord route: the method must be one Discord
+/// uses, the path must start with [`API_PREFIX`] and match a known route
+/// template, and it must not hide separators in percent-encoding.
+fn recognize(request: &Request<Bytes>) -> Option<Route> {
+    let method = match *request.method() {
+        http::Method::GET => Method::Get,
+        http::Method::POST => Method::Post,
+        http::Method::PUT => Method::Put,
+        http::Method::PATCH => Method::Patch,
+        http::Method::DELETE => Method::Delete,
+        _ => return None,
+    };
+    let path = request.uri().path().strip_prefix(API_PREFIX)?;
+    let lower = path.to_ascii_lowercase();
+    if lower.contains("%2f")
+        || lower.contains("%5c")
+        || lower.contains("%2e")
+        || path.contains('\\')
+    {
+        return None;
+    }
+    Route::recognize(method, path)
+}
+
+/// An answer the proxy makes itself, marked with [`PROXY_HEADER`].
+#[derive(Debug)]
+struct Refusal {
+    kind: ProxyRefusal,
+    status: StatusCode,
+    retry_after: Option<std::time::Duration>,
+    invalid_requests: Option<u32>,
+}
+
+impl Refusal {
+    fn new(kind: ProxyRefusal) -> Self {
+        let status = match kind {
+            ProxyRefusal::Auth => StatusCode::PROXY_AUTHENTICATION_REQUIRED,
+            ProxyRefusal::Route => StatusCode::NOT_FOUND,
+            ProxyRefusal::Upstream => StatusCode::BAD_GATEWAY,
+            _ => StatusCode::SERVICE_UNAVAILABLE,
+        };
+        Self {
+            kind,
+            status,
+            retry_after: None,
+            invalid_requests: None,
+        }
+    }
+
+    fn status(mut self, status: StatusCode) -> Self {
+        self.status = status;
+        self
+    }
+
+    fn retry_after(mut self, wait: std::time::Duration) -> Self {
+        self.retry_after = Some(wait);
+        self
+    }
+
+    fn invalid_requests(mut self, count: u32) -> Self {
+        self.invalid_requests = Some(count);
+        self
+    }
+
+    fn into_response(self) -> Response<Bytes> {
+        let message = match self.kind {
+            ProxyRefusal::Auth => "proxy authentication failed or the bot token is not forwarded",
+            ProxyRefusal::Route => "not a Discord API route this proxy knows",
+            ProxyRefusal::RateLimited => "rate limited for longer than the request may wait",
+            ProxyRefusal::Brake => "too many invalid requests from this IP; only interactions pass",
+            ProxyRefusal::Upstream => "Discord could not be reached",
+            _ => "the proxy is not taking requests",
+        };
+        let body = format!("{{\"message\":\"{message}\",\"proxy\":\"{}\"}}", self.kind);
+        let mut builder = Response::builder()
+            .status(self.status)
+            .header(PROXY_HEADER, self.kind.as_str())
+            .header(CONTENT_TYPE, "application/json");
+        if let Some(wait) = self.retry_after {
+            // Whole seconds, rounded up, as `Retry-After` requires.
+            let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+            builder = builder.header(RETRY_AFTER, seconds.max(1));
+        }
+        if let Some(count) = self.invalid_requests {
+            builder = builder.header(INVALID_REQUESTS_HEADER, count);
+        }
+        if self.kind == ProxyRefusal::Auth {
+            builder = builder.header("proxy-authenticate", "Bearer");
+        }
+        builder
+            .body(Bytes::from(body))
+            .unwrap_or_else(|_| Response::new(Bytes::new()))
+    }
+}

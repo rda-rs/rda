@@ -16,12 +16,26 @@ name = "rda-proxy"
 path = "src/main.rs"
 
 [dependencies]
+rda-base = { workspace = true }
 rda-cache = { workspace = true }
 rda-gateway = { workspace = true }
 rda-http = { workspace = true }
+rda-model = { workspace = true }
 rda-redis = { workspace = true }
-rda-rt = { workspace = true }
+rda-rt = { workspace = true, features = ["crypto"] }
 rda-store = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+http-body-util = { workspace = true }
+hyper = { workspace = true, features = ["server", "http1"] }
+hyper-util = { workspace = true, features = ["tokio"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "signal", "macros", "time", "sync"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["std", "fmt", "ansi", "env-filter", "registry"] }
+
+[dev-dependencies]
+rda-rt = { path = "../rda-rt", features = ["crypto", "test-util"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "signal", "macros", "time", "sync", "test-util"] }
 
 [lints]
 workspace = true

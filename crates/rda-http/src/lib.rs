@@ -18,6 +18,8 @@
 //! - [`positions`]: reordering a guild's roles and channels in bulk
 //!   ([`Http::bulk_update_guild_roles`](client::Http::bulk_update_guild_roles),
 //!   [`Http::bulk_update_guild_channels`](client::Http::bulk_update_guild_channels)).
+//! - [`proxy`]: sending requests through a REST proxy
+//!   ([`RestProxy`](proxy::RestProxy)) and the protocol between the two.
 //! - [`route`]: [`Route`](route::Route), the method, template, major parameter
 //!   and secret path of one request.
 //! - [`ratelimit`]: the [`RateLimiter`](ratelimit::RateLimiter), rate limit
@@ -50,6 +52,7 @@ pub mod monetization;
 pub mod oauth;
 pub mod paginate;
 pub mod positions;
+pub mod proxy;
 pub mod ratelimit;
 pub mod request;
 pub mod route;

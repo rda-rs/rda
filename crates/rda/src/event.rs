@@ -31,6 +31,7 @@
 //! [`include_own_messages`](crate::client::ClientBuilder::include_own_messages)
 //! is set, so a bot that answers messages cannot answer itself in a loop.
 
+pub mod audit;
 mod delete;
 mod poll;
 
@@ -959,6 +960,35 @@ impl EventCtx {
         collect(&self.states, filter)
     }
 
+    /// Looks up who did what `event` reports, in the audit log: who kicked
+    /// a member, banned a user, deleted a channel or changed a role. See
+    /// [`AuditSubject`](audit::AuditSubject) for the events it works with,
+    /// or pass an [`AuditQuery`](audit::AuditQuery) of your own.
+    ///
+    /// Discord sends the audit log entry as its own event, shortly before
+    /// or after the event it explains. The client keeps the entries of the
+    /// last [`RECENT_ENTRIES`](audit::RECENT_ENTRIES) and waits up to
+    /// [`AUDIT_WAIT`](audit::AUDIT_WAIT) (change it with
+    /// [`timeout`](audit::AuditFor::timeout)) for one that has not arrived
+    /// yet. `None` means there is no entry: a member who left on their
+    /// own, an action Discord does not log, or the bot lacks the View
+    /// Audit Log permission in the guild. When the same target was changed
+    /// twice in the window, the newest entry is returned.
+    ///
+    /// Needs the `GUILD_MODERATION` intent.
+    ///
+    /// ```ignore
+    /// client.on(|left: GuildMemberRemove, ctx: EventCtx| async move {
+    ///     if let Some(entry) = ctx.audit_for(&left).await? {
+    ///         tracing::info!(moderator = ?entry.user_id, reason = ?entry.reason, "member kicked");
+    ///     }
+    ///     Ok(())
+    /// })
+    /// ```
+    pub fn audit_for<E: audit::AuditSubject>(&self, event: &E) -> audit::AuditFor {
+        audit::AuditFor::new(&self.states, event.audit_query())
+    }
+
     /// The shared value of type `T`, provided with
     /// [`ClientBuilder::state`](crate::client::ClientBuilder::state).
     ///
@@ -1474,6 +1504,10 @@ type Waiter = Box<dyn FnMut(&Payload, &Http, &Chain<point::Outgoing>) -> bool + 
 pub(crate) struct EventWaiters {
     waiters: std::sync::Mutex<Vec<Waiter>>,
     clock: Arc<dyn Clock>,
+    /// Audit log entries kept for [`EventCtx::audit_for`].
+    recent_audit: audit::RecentEntries,
+    /// Whether the client's intents include audit log events.
+    audit_log: std::sync::atomic::AtomicBool,
 }
 
 impl EventWaiters {
@@ -1481,12 +1515,29 @@ impl EventWaiters {
         Self {
             waiters: std::sync::Mutex::default(),
             clock,
+            recent_audit: audit::RecentEntries::default(),
+            audit_log: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
+    /// Records whether the client receives audit log events (its intents
+    /// include `GUILD_MODERATION`).
+    pub(crate) fn set_receives_audit_log(&self, receives: bool) {
+        self.audit_log.store(receives, Ordering::Relaxed);
+    }
+
+    /// Whether the client receives audit log events.
+    fn receives_audit_log(&self) -> bool {
+        self.audit_log.load(Ordering::Relaxed)
+    }
+
     /// Offers `payload` to every wait; a wait that takes it, or whose
-    /// waiter is gone, is removed.
+    /// waiter is gone, is removed. Audit log entries are also kept for a
+    /// while, for [`EventCtx::audit_for`].
     pub(crate) fn feed(&self, payload: &Payload, http: &Http, outgoing: &Chain<point::Outgoing>) {
+        if let Some(entry) = GuildAuditLogEntryCreate::from_payload(payload) {
+            self.recent_audit.push(entry, self.clock.mono());
+        }
         let mut waiters = self
             .waiters
             .lock()
