@@ -1668,6 +1668,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- A slow read of a guild setting (`GuildConfig::load`) or a plugin
+  toggle (`PluginToggles::is_enabled`) no longer overwrites a newer
+  value in the store's cache: a value is only cached when no newer one
+  was cached meanwhile, and a read that started before a delete or a
+  reset no longer puts the deleted value back.
+- `Store::cache_for` now works on a store that was already cloned and
+  applies to every clone; it silently did nothing before.
+
 - A job record that cannot be decoded no longer makes every
   `QueueStore::claim` and `list` of its queue fail. Both backends skip
   it: `claim` quarantines it (it stays stored but is never due again,

@@ -107,11 +107,13 @@ impl<T: ConfigSection> GuildConfig<T> {
                 version: cached.version,
             });
         }
+        let ticket = store.ticket();
         let (value, version) = read::<T>(store, &key).await?;
         store.remember(
             &key,
             Arc::clone(&value) as Arc<dyn Any + Send + Sync>,
             version,
+            ticket,
         );
         Ok(Self {
             store: store.clone(),
@@ -149,6 +151,7 @@ impl<T: ConfigSection> GuildConfig<T> {
             let result = change(&mut next);
             let bytes = rda_model::json::to_vec(&next)?;
             let expect = self.version.map_or(Expect::Absent, Expect::Version);
+            let ticket = self.store.ticket();
             match self.store.kv().put(&key, bytes, None, expect).await {
                 Ok(version) => {
                     let value = Arc::new(next);
@@ -156,6 +159,7 @@ impl<T: ConfigSection> GuildConfig<T> {
                         &key,
                         Arc::clone(&value) as Arc<dyn Any + Send + Sync>,
                         Some(version),
+                        ticket,
                     );
                     self.value = value;
                     self.version = Some(version);

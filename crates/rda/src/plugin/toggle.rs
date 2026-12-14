@@ -85,14 +85,16 @@ impl PluginToggles {
         {
             return Ok(value.unwrap_or(default.is_on()));
         }
-        let stored = self
-            .store
-            .kv()
-            .get(&key)
-            .await?
-            .map(|entry| entry.value.first() == Some(&b'1'));
-        self.store
-            .remember(&key, Arc::new(stored) as Arc<dyn Any + Send + Sync>, None);
+        let ticket = self.store.ticket();
+        let entry = self.store.kv().get(&key).await?;
+        let version = entry.as_ref().map(|entry| entry.version);
+        let stored = entry.map(|entry| entry.value.first() == Some(&b'1'));
+        self.store.remember(
+            &key,
+            Arc::new(stored) as Arc<dyn Any + Send + Sync>,
+            version,
+            ticket,
+        );
         Ok(stored.unwrap_or(default.is_on()))
     }
 
@@ -106,9 +108,14 @@ impl PluginToggles {
     pub async fn set(&self, plugin: &str, guild: GuildId, on: bool) -> Result<()> {
         let key = key(plugin, guild);
         let value = if on { b"1".to_vec() } else { b"0".to_vec() };
-        self.store.kv().put(&key, value, None, Expect::Any).await?;
-        self.store
-            .remember(&key, Arc::new(Some(on)) as Arc<dyn Any + Send + Sync>, None);
+        let ticket = self.store.ticket();
+        let version = self.store.kv().put(&key, value, None, Expect::Any).await?;
+        self.store.remember(
+            &key,
+            Arc::new(Some(on)) as Arc<dyn Any + Send + Sync>,
+            Some(version),
+            ticket,
+        );
         Ok(())
     }
 
@@ -173,5 +180,50 @@ impl Middleware<point::Component> for Gate {
     async fn call(&self, ctx: ComponentCtx, next: Next<point::Component>) -> Result {
         self.check(&ctx).await?;
         next.run(ctx).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::any::Any;
+    use std::sync::Arc;
+
+    use rda_base::time::Wall;
+    use rda_model::id::GuildId;
+    use rda_rt::test::TestClock;
+
+    use super::{PluginToggles, Toggle, key};
+    use crate::store::Store;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_late_read_does_not_undo_a_newer_set() {
+        let store = Store::memory(Arc::new(TestClock::new(Wall::from_unix_millis(
+            1_800_000_000_000,
+        ))));
+        let toggles = PluginToggles::new(&store);
+        let guild = GuildId::new(1).unwrap();
+        toggles.set("music", guild, true).await.unwrap();
+        store.forget(&key("music", guild));
+        // A reader starts and reads `true`, then stalls before caching it.
+        let ticket = store.ticket();
+        let entry = store.kv().get(&key("music", guild)).await.unwrap().unwrap();
+        // Meanwhile the plugin is turned off.
+        toggles.set("music", guild, false).await.unwrap();
+        // The stalled reader caches what it read.
+        store.remember(
+            &key("music", guild),
+            Arc::new(Some(true)) as Arc<dyn Any + Send + Sync>,
+            Some(entry.version),
+            ticket,
+        );
+        assert!(
+            !toggles
+                .is_enabled("music", guild, Toggle::On)
+                .await
+                .unwrap()
+        );
+        // The backend agrees.
+        let stored = store.kv().get(&key("music", guild)).await.unwrap().unwrap();
+        assert_eq!(stored.value, b"0");
     }
 }

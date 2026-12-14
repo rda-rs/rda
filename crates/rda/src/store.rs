@@ -22,6 +22,7 @@
 use std::any::Any;
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -57,8 +58,27 @@ struct Inner {
     leases: Arc<dyn LeaseStore>,
     queues: Arc<dyn QueueStore>,
     clock: Arc<dyn Clock>,
-    ttl: Duration,
-    cache: Mutex<HashMap<String, Cached>>,
+    /// The cache TTL in nanoseconds, shared by every clone.
+    ttl: AtomicU64,
+    cache: Mutex<Cache>,
+}
+
+/// The cached values and the count of [`Store::forget`] calls.
+#[derive(Default)]
+struct Cache {
+    entries: HashMap<String, Cached>,
+    /// Bumped by every [`Store::forget`], so a read that started before a
+    /// delete cannot put the deleted value back ([`Store::remember`]).
+    forgets: u64,
+}
+
+/// Taken with [`Store::ticket`] before a read from the backend, and
+/// handed to [`Store::remember`] with what the read returned.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct Ticket {
+    forgets: u64,
+    /// When the ticket was taken.
+    at: Mono,
 }
 
 /// A decoded value, its version in the backend (`None` when it was absent)
@@ -89,7 +109,7 @@ impl Store {
                 leases: backend.clone(),
                 queues: backend,
                 clock,
-                ttl: DEFAULT_CACHE_TTL,
+                ttl: AtomicU64::new(nanos(DEFAULT_CACHE_TTL)),
                 cache: Mutex::default(),
             }),
         }
@@ -103,13 +123,21 @@ impl Store {
 
     /// How long a cached value is trusted (default
     /// [`DEFAULT_CACHE_TTL`]); [`Duration::ZERO`] reads the backend every
-    /// time. Set it before the store is shared.
+    /// time.
+    ///
+    /// The setting belongs to the store, not to this handle: it applies to
+    /// every clone, including those made before the call, and to values
+    /// already cached (they are trusted for the new time from when they
+    /// were read).
     #[must_use]
-    pub fn cache_for(mut self, ttl: Duration) -> Self {
-        if let Some(inner) = Arc::get_mut(&mut self.inner) {
-            inner.ttl = ttl;
-        }
+    pub fn cache_for(self, ttl: Duration) -> Self {
+        self.inner.ttl.store(nanos(ttl), Ordering::Relaxed);
         self
+    }
+
+    /// The cache TTL.
+    fn ttl(&self) -> Duration {
+        Duration::from_nanos(self.inner.ttl.load(Ordering::Relaxed))
     }
 
     /// The key-value role.
@@ -142,21 +170,54 @@ impl Store {
         allow(dead_code)
     )]
     pub(crate) fn cached(&self, key: &str) -> Option<Cached> {
-        let cache = self
-            .inner
-            .cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let entry = cache.get(key)?;
+        let cache = self.cache();
+        let entry = cache.entries.get(key)?;
+        self.is_fresh(entry).then(|| entry.clone())
+    }
+
+    /// Whether `entry` is younger than the cache TTL.
+    fn is_fresh(&self, entry: &Cached) -> bool {
         let age = self
             .inner
             .clock
             .mono()
             .saturating_duration_since(entry.read_at);
-        (age < self.inner.ttl).then(|| entry.clone())
+        age < self.ttl()
     }
 
-    /// Remembers `value` at `version` for `key`.
+    fn cache(&self) -> std::sync::MutexGuard<'_, Cache> {
+        self.inner
+            .cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Take this before reading `key` from the backend, and pass it to
+    /// [`remember`](Self::remember) with the result.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
+    pub(crate) fn ticket(&self) -> Ticket {
+        Ticket {
+            forgets: self.cache().forgets,
+            at: self.inner.clock.mono(),
+        }
+    }
+
+    /// Remembers `value` at `version` for `key`, read or written by an
+    /// operation that started when `ticket` was taken.
+    ///
+    /// Reads and writes of one key can finish out of order, so the value
+    /// is not kept when it may be older than what is cached: when an
+    /// entry remembered after `ticket` was taken (by an operation that
+    /// ran at the same time) has a higher version (`None`, an absent
+    /// value, counts as older than any version), or when the cache forgot
+    /// any key since `ticket` was taken, since the value may have been
+    /// deleted meanwhile. An entry remembered before `ticket` was taken
+    /// is always replaced: this operation saw the backend later. Skipping
+    /// costs one more backend read later; keeping a stale value would
+    /// serve it for the whole cache TTL.
     #[cfg_attr(
         not(all(feature = "gateway", not(target_arch = "wasm32"))),
         allow(dead_code)
@@ -166,45 +227,128 @@ impl Store {
         key: &str,
         value: Arc<dyn Any + Send + Sync>,
         version: Option<u64>,
+        ticket: Ticket,
     ) {
         let entry = Cached {
             value,
             version,
             read_at: self.inner.clock.mono(),
         };
-        let mut cache = self
-            .inner
-            .cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let ttl = self.ttl();
+        let mut cache = self.cache();
+        if cache.forgets != ticket.forgets {
+            return;
+        }
+        if let Some(cached) = cache.entries.get(key)
+            && cached.read_at >= ticket.at
+            && cached.version > version
+        {
+            return;
+        }
         // Bounded by the number of distinct keys read; drop stale entries
         // now and then so it does not grow with guilds that left.
-        if cache.len() >= 4096 {
+        if cache.entries.len() >= 4096 {
             let now = self.inner.clock.mono();
-            let ttl = self.inner.ttl;
-            cache.retain(|_, cached| now.saturating_duration_since(cached.read_at) < ttl);
+            cache
+                .entries
+                .retain(|_, cached| now.saturating_duration_since(cached.read_at) < ttl);
         }
-        cache.insert(key.to_owned(), entry);
+        cache.entries.insert(key.to_owned(), entry);
     }
 
-    /// Forgets `key`, so the next read goes to the backend.
+    /// Forgets `key`, so the next read goes to the backend, and makes
+    /// every [`remember`](Self::remember) whose ticket was taken before
+    /// this call a no-op.
     #[cfg_attr(
         not(all(feature = "gateway", not(target_arch = "wasm32"))),
         allow(dead_code)
     )]
     pub(crate) fn forget(&self, key: &str) {
-        self.inner
-            .cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(key);
+        let mut cache = self.cache();
+        cache.entries.remove(key);
+        cache.forgets = cache.forgets.wrapping_add(1);
     }
+}
+
+/// `duration` in nanoseconds, saturating.
+fn nanos(duration: Duration) -> u64 {
+    u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
 }
 
 impl fmt::Debug for Store {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Store")
-            .field("cache_ttl", &self.inner.ttl)
+            .field("cache_ttl", &self.ttl())
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::any::Any;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use rda_base::time::{Wall, secs};
+    use rda_rt::test::TestClock;
+
+    use super::Store;
+
+    fn store() -> Store {
+        Store::memory(Arc::new(TestClock::new(Wall::from_unix_millis(
+            1_800_000_000_000,
+        ))))
+    }
+
+    fn value(n: u32) -> Arc<dyn Any + Send + Sync> {
+        Arc::new(n)
+    }
+
+    fn cached(store: &Store, key: &str) -> Option<(u32, Option<u64>)> {
+        let cached = store.cached(key)?;
+        Some((*cached.value.downcast::<u32>().ok()?, cached.version))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cache_for_applies_to_every_clone() {
+        let store = store();
+        let shared = store.clone();
+        let _ = store.cache_for(Duration::ZERO);
+        let ticket = shared.ticket();
+        shared.remember("k", value(1), Some(1), ticket);
+        assert!(shared.cached("k").is_none(), "a zero TTL caches nothing");
+        assert!(format!("{shared:?}").contains("0ns"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_read_does_not_replace_a_newer_value() {
+        let store = store();
+        let read = store.ticket();
+        // A write finishes while the read is still on its way.
+        let write = store.ticket();
+        store.remember("k", value(2), Some(20), write);
+        store.remember("k", value(1), Some(10), read);
+        assert_eq!(cached(&store, "k"), Some((2, Some(20))));
+        // An absent value read at the same time is older too.
+        store.remember("k", value(0), None, read);
+        assert_eq!(cached(&store, "k"), Some((2, Some(20))));
+        // A read that starts later replaces it, whatever its version: it
+        // saw the backend after the write.
+        rda_base::time::Clock::sleep(&*store.inner.clock, secs(1)).await;
+        let later = store.ticket();
+        store.remember("k", value(0), None, later);
+        assert_eq!(cached(&store, "k"), Some((0, None)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_read_that_started_before_a_forget_is_not_kept() {
+        let store = store();
+        let read = store.ticket();
+        store.forget("k");
+        store.remember("k", value(1), Some(10), read);
+        assert_eq!(cached(&store, "k"), None);
+        let after = store.ticket();
+        store.remember("k", value(1), Some(10), after);
+        assert_eq!(cached(&store, "k"), Some((1, Some(10))));
     }
 }
