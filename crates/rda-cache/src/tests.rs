@@ -1251,3 +1251,71 @@ fn automod_rules_and_integrations_are_kept_only_when_the_policy_asks() {
     let stats = on.stats();
     assert_eq!((stats.automod_rules, stats.integrations), (0, 0));
 }
+
+fn presence_json(user: &str, status: &str) -> String {
+    format!(
+        r#"{{"user":{user},"guild_id":"{GUILD}","status":"{status}","activities":[],"client_status":{{}}}}"#
+    )
+}
+
+#[test]
+fn presences_follow_updates_and_offline_ones_are_swept() {
+    let bot = UserId::new(BOT).unwrap();
+    let cache = Cache::with_policy(CachePolicy::default().presences(true));
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    let guild = cache.guild(guild_id()).unwrap();
+    assert_eq!(
+        guild.presence(bot).unwrap().status,
+        Some(rda_model::gateway::PresenceStatus::Online),
+        "from GUILD_CREATE"
+    );
+    assert!(
+        cache
+            .sweepers()
+            .contains(&(Sweeper::OfflinePresences, rda_base::time::mins(10)))
+    );
+
+    // A partial user changes no cached field; a full one is merged.
+    cache.apply(&event(
+        EventKind::PresenceUpdate,
+        &presence_json(&format!(r#"{{"id":"{BOT}"}}"#), "idle"),
+    ));
+    assert_eq!(&*cache.user(bot).unwrap().username, "nelly");
+    cache.apply(&event(
+        EventKind::PresenceUpdate,
+        &presence_json(
+            &format!(r#"{{"id":"{BOT}","username":"nelly2","global_name":"Nelly"}}"#),
+            "offline",
+        ),
+    ));
+    let user = cache.user(bot).unwrap();
+    assert_eq!(
+        (&*user.username, user.global_name.as_deref()),
+        ("nelly2", Some("Nelly"))
+    );
+    cache.apply(&event(
+        EventKind::PresenceUpdate,
+        &presence_json(r#"{"id":"77"}"#, "online"),
+    ));
+    assert_eq!(cache.stats().presences, 2);
+
+    assert_eq!(cache.sweep(Sweeper::OfflinePresences, far_future()), 1);
+    cache.run_commands(0);
+    assert!(guild.presence(bot).is_none(), "the offline one went");
+    assert!(guild.presence(UserId::new(77).unwrap()).is_some());
+
+    let off = cache_with_fixture(CachePolicy::default());
+    assert_eq!(off.stats().presences, 0, "off by default");
+    assert!(
+        !off.sweepers()
+            .iter()
+            .any(|(sweeper, _)| *sweeper == Sweeper::OfflinePresences)
+    );
+}
+
+fn cache_with_fixture(policy: CachePolicy) -> Cache {
+    let cache = Cache::with_policy(policy);
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    cache
+}

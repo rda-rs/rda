@@ -234,6 +234,12 @@ pub struct CachePolicy {
     /// [`GuildStructure::integration`](crate::GuildStructure::integration)).
     /// Off by default; needs the `GUILD_INTEGRATIONS` intent.
     pub integrations: bool,
+    /// Whether to keep the guild members' presences (see
+    /// [`GuildCache::presence`](crate::GuildCache::presence)). Off by
+    /// default; needs the privileged `GUILD_PRESENCES` intent. Presence
+    /// updates are often most of a bot's gateway traffic, so turn this on
+    /// only when you read them.
+    pub presences: bool,
 }
 
 impl Default for CachePolicy {
@@ -245,6 +251,7 @@ impl Default for CachePolicy {
             soundboard_sounds: false,
             automod_rules: false,
             integrations: false,
+            presences: false,
         }
     }
 }
@@ -294,6 +301,16 @@ impl CachePolicy {
     #[must_use]
     pub fn integrations(mut self, keep: bool) -> Self {
         self.integrations = keep;
+        self
+    }
+
+    /// Keeps the guild members' presences (`true`) or ignores them
+    /// (`false`, the default). Turning it on adds
+    /// [`Sweeper::OfflinePresences`](crate::Sweeper::OfflinePresences) to
+    /// [`Cache::sweepers`](crate::Cache::sweepers).
+    #[must_use]
+    pub fn presences(mut self, keep: bool) -> Self {
+        self.presences = keep;
         self
     }
 }

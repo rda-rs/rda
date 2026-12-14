@@ -9,7 +9,7 @@ use parking_lot::RwLock;
 use rda_base::time::Wall;
 use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{ChannelType, StageInstance, Thread};
-use rda_model::gateway::GatewayIntegration;
+use rda_model::gateway::{GatewayIntegration, Presence};
 use rda_model::guild::{Emoji, Guild, GuildChannel, GuildRole, GuildSticker, SoundboardSound};
 use rda_model::id::{
     AutoModerationRuleId, ChannelId, EmojiId, GuildId, IntegrationId, RoleId, ScheduledEventId,
@@ -482,6 +482,8 @@ pub struct GuildCache {
     pub(crate) members: RwLock<hashbrown::HashMap<UserId, Arc<CachedMember>>>,
     /// Voice states of members in a voice channel.
     pub(crate) voice_states: RwLock<hashbrown::HashMap<UserId, Arc<VoiceState>>>,
+    /// Presences of members, if the policy keeps them.
+    pub(crate) presences: RwLock<hashbrown::HashMap<UserId, Arc<Presence>>>,
 }
 
 impl GuildCache {
@@ -495,6 +497,7 @@ impl GuildCache {
             threads: RwLock::default(),
             members: RwLock::default(),
             voice_states: RwLock::default(),
+            presences: RwLock::default(),
         }
     }
 
@@ -577,6 +580,26 @@ impl GuildCache {
             .filter(|state| state.channel_id == Some(channel))
             .cloned()
             .collect()
+    }
+
+    /// The presence of member `user` (status, activities, the platforms it
+    /// is on), as last sent by Discord.
+    ///
+    /// Presences are cached only with
+    /// [`CachePolicy::presences`](crate::CachePolicy::presences) on. A
+    /// member that went offline keeps an offline presence until
+    /// [`Sweeper::OfflinePresences`](crate::Sweeper::OfflinePresences)
+    /// removes it; after that, and for members Discord never sent a
+    /// presence for (on large guilds `GUILD_CREATE` leaves offline members
+    /// out), this is `None`, which usually means offline.
+    pub fn presence(&self, user: UserId) -> Option<Arc<Presence>> {
+        self.presences.read().get(&user).cloned()
+    }
+
+    /// The cached presences, copied out (in no particular order). See
+    /// [`presence`](Self::presence).
+    pub fn presences(&self) -> Vec<Arc<Presence>> {
+        self.presences.read().values().cloned().collect()
     }
 
     pub(crate) fn in_voice(&self, user: UserId) -> bool {

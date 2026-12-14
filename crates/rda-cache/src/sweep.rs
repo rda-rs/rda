@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use rda_base::time::{Wall, mins};
+use rda_model::gateway::PresenceStatus;
 use rda_model::id::{ChannelId, ScheduledEventId, StageInstanceId, UserId};
 use rda_model::scheduled_event::{AnyScheduledEvent, GuildScheduledEventStatus};
 
@@ -39,10 +40,20 @@ pub enum Sweeper {
     /// an entitlement when it expires, so without this ended
     /// subscriptions would stay cached.
     ExpiredEntitlements,
+    /// Presences of members that went offline. Discord sends an offline
+    /// presence when a member goes offline and nothing after it, so
+    /// without this each member who was ever online would keep one. An
+    /// offline presence lives at most one sweep interval; reading `None`
+    /// afterwards means the same thing. Part of
+    /// [`Cache::sweepers`] when
+    /// [`CachePolicy::presences`](crate::CachePolicy::presences) is on.
+    OfflinePresences,
 }
 
 impl Sweeper {
-    /// The sweepers RDA runs by default, each with how often to run it.
+    /// The sweepers every cache needs, whatever its policy, each with how
+    /// often to run it. [`Cache::sweepers`] adds those of the resources a
+    /// policy turns on.
     pub fn defaults() -> [(Self, Duration); 6] {
         [
             (
@@ -117,6 +128,13 @@ impl Sweeper {
             }
             // Not guild data; `Cache::sweep` removes these directly.
             Self::ExpiredEntitlements => Vec::new(),
+            Self::OfflinePresences => cache
+                .presences
+                .read()
+                .values()
+                .filter(|presence| presence.status == Some(PresenceStatus::Offline))
+                .map(|presence| presence.user.id.get())
+                .collect(),
         }
     }
 
@@ -166,6 +184,12 @@ impl Sweeper {
                 }
             }
             Self::ExpiredEntitlements => {}
+            Self::OfflinePresences => {
+                let mut presences = cache.presences.write();
+                for &id in &qualified {
+                    presences.remove(&UserId::new(id).expect("a cached ID is non-zero"));
+                }
+            }
         }
         qualified.len()
     }
@@ -212,6 +236,9 @@ pub struct CacheStats {
     pub users: usize,
     /// Voice states.
     pub voice_states: usize,
+    /// Presences (0 unless
+    /// [`CachePolicy::presences`](crate::CachePolicy::presences) is on).
+    pub presences: usize,
     /// Entitlements (shared by all guilds).
     pub entitlements: usize,
     /// Soundboard sounds (0 unless
@@ -229,6 +256,18 @@ pub struct CacheStats {
 }
 
 impl Cache {
+    /// The sweepers this cache needs, each with how often to run it:
+    /// [`Sweeper::defaults`] plus the sweepers of the resources its
+    /// [`CachePolicy`](crate::CachePolicy) turned on. The framework runs
+    /// these on a timer.
+    pub fn sweepers(&self) -> Vec<(Sweeper, Duration)> {
+        let mut sweepers = Sweeper::defaults().to_vec();
+        if self.policy.presences {
+            sweepers.push((Sweeper::OfflinePresences, mins(10)));
+        }
+        sweepers
+    }
+
     /// Counts what the cache holds. It visits every guild, so call it for
     /// metrics or diagnostics, not on a hot path.
     pub fn stats(&self) -> CacheStats {
@@ -257,6 +296,7 @@ impl Cache {
             stats.threads += cache.threads.read().threads.len();
             stats.members += cache.members.read().len();
             stats.voice_states += cache.voice_states.read().len();
+            stats.presences += cache.presences.read().len();
         }
         stats
     }
@@ -269,7 +309,7 @@ impl Cache {
     /// [`Sweeper::ExpiredEntitlements`] works on data no guild owns: it
     /// removes the ended entitlements right away and returns how many.
     ///
-    /// The framework runs [`Sweeper::defaults`] on a timer; call this
+    /// The framework runs [`Cache::sweepers`] on a timer; call this
     /// yourself only when you manage the cache directly.
     pub fn sweep(&self, sweeper: Sweeper, now: Wall) -> usize {
         if sweeper == Sweeper::ExpiredEntitlements {

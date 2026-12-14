@@ -7,7 +7,8 @@ use std::sync::atomic::Ordering;
 use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{Channel, StageInstance, Thread};
 use rda_model::gateway::{
-    DispatchEvent, GatewayIntegration, GuildCreate, Ready, ThreadListSync, ThreadMembersUpdate,
+    DispatchEvent, GatewayIntegration, GuildCreate, Presence, Ready, ThreadListSync,
+    ThreadMembersUpdate,
 };
 use rda_model::guild::{Guild, GuildChannel, SoundboardSound};
 use rda_model::id::{
@@ -323,6 +324,17 @@ impl Cache {
                     }
                 });
             }
+            DispatchEvent::PresenceUpdate(presence) => {
+                user::merge_presence_user(&self.users, &presence.user);
+                if let Some(guild) = presence.guild_id.filter(|_| self.policy.presences) {
+                    self.with_guild(guild, |cache| {
+                        cache
+                            .presences
+                            .write()
+                            .insert(presence.user.id, Arc::new(Presence::clone(presence)));
+                    });
+                }
+            }
             DispatchEvent::EntitlementCreate(entitlement)
             | DispatchEvent::EntitlementUpdate(entitlement) => {
                 self.entitlement_upsert(entitlement);
@@ -491,6 +503,17 @@ impl Cache {
                     .filter(|state| self.policy.voice_states || Some(state.user_id) == current_user)
                     .map(|state| (state.user_id, Arc::new(state.clone())))
                     .collect();
+                // discord: developers/events/gateway-events.mdx, "Guild
+                // Create": on large guilds offline members are left out.
+                let presences: hashbrown::HashMap<_, _> = if self.policy.presences {
+                    guild
+                        .presences
+                        .iter()
+                        .map(|presence| (presence.user.id, Arc::new(presence.clone())))
+                        .collect()
+                } else {
+                    hashbrown::HashMap::new()
+                };
                 let in_voice: HashSet<UserId> = guild
                     .voice_states
                     .iter()
@@ -524,6 +547,7 @@ impl Cache {
                 };
                 *cache.threads.write() = threads;
                 *cache.voice_states.write() = voice_states;
+                *cache.presences.write() = presences;
                 let old = std::mem::replace(&mut *cache.members.write(), members);
                 for member in old.values() {
                     user::release(&self.users, &member.user);

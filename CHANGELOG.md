@@ -39,6 +39,14 @@ All crates in the workspace share one version and one changelog.
   `CachePolicy::integrations`, both off by default):
   `GuildStructure::automod_rule(s)`, `integration(s)`,
   `CacheStats::automod_rules` / `integrations`.
+- The cache can keep member presences (`CachePolicy::presences`, off by
+  default) from `GUILD_CREATE` and `PRESENCE_UPDATE`:
+  `GuildCache::presence` / `presences`, `CacheStats::presences`. The new
+  `Sweeper::OfflinePresences` drops presences of members who went
+  offline. A presence update with a full user profile now refreshes the
+  cached user; a partial one never erases cached fields.
+- `Cache::sweepers()`: the default sweepers plus those of the resources
+  the policy turned on. The client now runs this list.
 - `rda::monetization`: `EntitlementExt` (`is_active(now)` with the same
   rule as the `requires_sku` gate, `is_test`, `is_guild_subscription`,
   `consume(&via)`), `ApplicationIdExt` (`entitlements` pager,
