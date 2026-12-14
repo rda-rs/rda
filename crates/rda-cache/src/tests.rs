@@ -1654,3 +1654,97 @@ fn subscriptions_follow_their_events_and_ended_ones_are_swept() {
     ));
     assert_eq!(off.subscription_count(), 0);
 }
+
+#[test]
+fn leaving_or_banned_members_lose_their_presence_and_thread_memberships() {
+    let thread = ChannelId::new(61).unwrap();
+    let policy = CachePolicy::default()
+        .members(MemberPolicy::all())
+        .presences(true)
+        .thread_members(true);
+    let cache = Cache::with_policy(policy);
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    let guild = cache.guild(guild_id()).unwrap();
+    cache.apply(&event(EventKind::ThreadCreate, &thread_json(61, 11, false)));
+    cache.apply(&event(
+        EventKind::ThreadMembersUpdate,
+        &thread_members_json(61, &[7, 8], &[]),
+    ));
+    for user in [7, 8] {
+        cache.apply(&event(
+            EventKind::PresenceUpdate,
+            &presence_json(&format!(r#"{{"id":"{user}"}}"#), "online"),
+        ));
+    }
+    let (left, banned) = (UserId::new(7).unwrap(), UserId::new(8).unwrap());
+    assert!(guild.presence(left).is_some() && guild.presence(banned).is_some());
+
+    cache.apply(&member_remove(GUILD, 7));
+    assert!(guild.presence(left).is_none(), "not online after leaving");
+    assert!(guild.thread_member(thread, left).is_none());
+
+    // Without the members intent a ban is the only event; it also ends
+    // the membership.
+    cache.apply(&event(
+        EventKind::GuildBanAdd,
+        &format!(r#"{{"guild_id":"{GUILD}","user":{}}}"#, user_json(8)),
+    ));
+    assert!(guild.presence(banned).is_none());
+    assert!(guild.thread_member(thread, banned).is_none());
+    assert!(guild.member(banned).is_none());
+    assert_eq!(guild.ban(banned), None, "bans are off");
+}
+
+#[test]
+fn consumed_entitlements_do_not_stay_cached() {
+    let cache = Cache::new();
+    let user = r#""user_id":"2""#;
+    let consumed =
+        entitlement_json(1, user, "null", false).replacen('{', r#"{"consumed":true,"#, 1);
+    cache.apply(&event(
+        EventKind::EntitlementCreate,
+        &entitlement_json(1, user, "null", false),
+    ));
+    cache.apply(&event(EventKind::EntitlementUpdate, &consumed));
+    assert_eq!(cache.entitlement_count(), 0, "consumed by event");
+
+    // One that got in anyway (it has no `ends_at`) is swept at any time.
+    let DispatchEvent::EntitlementCreate(entitlement) =
+        event(EventKind::EntitlementCreate, &consumed)
+    else {
+        unreachable!()
+    };
+    cache
+        .entitlements
+        .pin()
+        .insert(entitlement.id, Arc::new(*entitlement));
+    let now = Wall::from_unix_millis(1_767_225_600_000);
+    assert_eq!(cache.sweep(Sweeper::ExpiredEntitlements, now), 1);
+    assert_eq!(cache.entitlement_count(), 0);
+}
+
+#[test]
+fn thread_member_sweep_keeps_lists_of_unknown_threads() {
+    let cache = Cache::with_policy(CachePolicy::default().thread_members(true));
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    let guild = cache.guild(guild_id()).unwrap();
+    // 63's parent is gone; 62 is not cached (it may well be active).
+    let orphan = thread_json(63, 11, false)
+        .replace(&format!(r#""parent_id":"{TEXT}""#), r#""parent_id":"999""#);
+    cache.apply(&event(EventKind::ThreadCreate, &orphan));
+    cache.apply(&event(
+        EventKind::ThreadMembersUpdate,
+        &thread_members_json(63, &[7], &[]),
+    ));
+    {
+        let mut threads = guild.threads.write();
+        let list = threads.members[&ChannelId::new(63).unwrap()].clone();
+        threads.members.insert(ChannelId::new(62).unwrap(), list);
+    }
+    assert_eq!(cache.sweep(Sweeper::ArchivedThreadMembers, far_future()), 1);
+    cache.run_commands(0);
+    assert_eq!(guild.thread_members(ChannelId::new(62).unwrap()).len(), 1);
+    assert!(guild.thread_members(ChannelId::new(63).unwrap()).is_empty());
+}

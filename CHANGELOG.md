@@ -10,6 +10,27 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_cache`: a message cache, off by default. Turn it on with
+  `CachePolicy::messages(Lru(n))` for the newest `n` messages per channel,
+  or a `MessagePolicy` with a byte budget for all channels together
+  (`max_bytes`, 64 MiB by default) and a `keep` predicate that exempts
+  messages (for example pinned ones) from eviction. Messages follow
+  `MESSAGE_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE` and
+  `MESSAGE_DELETE_BULK`; read them with `Cache::message` and
+  `Cache::channel_messages` (newest first). A `CachedMessage` keeps its
+  attachments without their expiring URLs.
+- `rda_cache`: cached messages count their reactions (normal and super
+  reactions, and whether the bot reacted) and poll votes from the
+  reaction and poll vote events. Messages leave with their channel,
+  thread or guild, and when their channel is hidden from the bot.
+  `Cache::old_value` gives the cached message before a `MESSAGE_UPDATE`
+  and the one a `MESSAGE_DELETE` removes (`OldValue::Message`).
+- `rda_cache`: `Sweeper::Messages` compacts the per-channel message
+  lists, dropping the IDs of messages the byte budget evicted and the
+  lists of idle channels; `Cache::sweepers` includes it when messages are
+  cached. `CacheStats` counts `messages`, their estimated
+  `message_bytes` and `message_channels`.
+
 - `rda_test::sim`: a deterministic simulation harness. `Sim::new(seed)`
   bundles a `TestClock`, a seeded `SimRng`, a `MockDiscord` behind a
   transport that injects seeded latency, `429`s with `retry_after`, `5xx`
@@ -1757,6 +1778,23 @@ All crates in the workspace share one version and one changelog.
   replayed interaction request again once 30 seconds had passed, though
   its signature still verified. Interaction IDs are now remembered for
   twice the signature window (at least 30 seconds).
+- `rda_cache`: `Sweeper::ArchivedThreadMembers` no longer drops the
+  member list of a thread the cache does not know, which may be active.
+  It sweeps the lists of threads known to be archived, and of threads
+  whose parent channel is gone.
+
+- `rda_cache`: consumed entitlements no longer stay cached forever. They
+  have no `ends_at`, so `Sweeper::ExpiredEntitlements` never removed
+  them; it now removes consumed and deleted ones too, and an
+  `ENTITLEMENT_UPDATE` marking one consumed drops it. `Cache::entitlement`
+  documents that a `consume()` shows in the cache only once an event
+  about the entitlement arrives.
+
+- `rda_cache`: a member who leaves the guild, is kicked or is banned no
+  longer keeps a cached presence (showing them online) or entries in
+  thread member lists until the next `GUILD_CREATE`. A ban also removes
+  the cached member, since without the `GUILD_MEMBERS` intent no member
+  remove event follows it.
 
 - A failed attempt to fill a deferred "thinking..." placeholder no
   longer marks it filled: a retry fills it, instead of sending a

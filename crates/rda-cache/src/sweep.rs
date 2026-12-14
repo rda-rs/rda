@@ -36,9 +36,10 @@ pub enum Sweeper {
     /// Members the [`MemberPolicy`](crate::MemberPolicy) no longer keeps,
     /// for example after the guild changed owner.
     Members,
-    /// Entitlements whose `ends_at` has passed, and inactive
-    /// subscriptions whose last period is over. Discord deletes neither
-    /// when it ends, so without this they would stay cached.
+    /// Entitlements whose `ends_at` has passed or that were consumed or
+    /// deleted, and inactive subscriptions whose last period is over.
+    /// Discord deletes neither when it ends, so without this they would
+    /// stay cached.
     ExpiredEntitlements,
     /// Presences of members that went offline. Discord sends an offline
     /// presence when a member goes offline and nothing after it, so
@@ -69,8 +70,10 @@ pub enum Sweeper {
     /// left behind by a race between shards. It works on data no guild
     /// owns and removes directly. One of the [defaults](Self::defaults).
     UnusedUsers,
-    /// The member lists of archived threads. Discord sends no member
-    /// updates for an archived thread, so its list would go stale. Part of
+    /// The member lists of archived threads, and of threads whose parent
+    /// channel is gone. Discord sends no member updates for an archived
+    /// thread, so its list would go stale. A list of a thread the cache
+    /// does not know is kept: the thread may be active. Part of
     /// [`Cache::sweepers`] when
     /// [`CachePolicy::thread_members`](crate::CachePolicy::thread_members)
     /// is on.
@@ -84,6 +87,14 @@ pub enum Sweeper {
         /// How long a DM channel without messages is kept.
         idle_for: Duration,
     },
+    /// The per-channel message lists: drops the IDs of messages the byte
+    /// budget evicted, and the lists of channels none of whose messages
+    /// are left (idle channels). Messages themselves need no sweep: the
+    /// store evicts the least used ones whenever a new one would exceed
+    /// the budget, and deletes remove them. It works on data no guild owns
+    /// and removes directly. Part of [`Cache::sweepers`] when
+    /// [`CachePolicy::messages`](crate::CachePolicy::messages) is set.
+    Messages,
 }
 
 impl Sweeper {
@@ -131,10 +142,14 @@ impl Sweeper {
                     .members
                     .keys()
                     .filter(|id| {
-                        threads
-                            .threads
-                            .get(*id)
-                            .is_none_or(|thread| thread.thread_metadata.archived)
+                        // A list of a thread the cache does not know may
+                        // belong to an active thread: it stays.
+                        threads.threads.get(*id).is_some_and(|thread| {
+                            thread.thread_metadata.archived
+                                || thread
+                                    .parent_id
+                                    .is_some_and(|parent| !structure.channels.contains_key(&parent))
+                        })
                     })
                     .map(|id| id.get())
                     .collect()
@@ -178,9 +193,10 @@ impl Sweeper {
                     .collect()
             }
             // Not guild data; `Cache::sweep` removes these directly.
-            Self::ExpiredEntitlements | Self::UnusedUsers | Self::IdleDmChannels { .. } => {
-                Vec::new()
-            }
+            Self::ExpiredEntitlements
+            | Self::UnusedUsers
+            | Self::IdleDmChannels { .. }
+            | Self::Messages => Vec::new(),
             Self::Emojis => match &owner.policy.emoji_sweep {
                 Some(filter) => structure
                     .emojis
@@ -294,7 +310,8 @@ impl Sweeper {
             Self::ExpiredEntitlements
             | Self::ExpiredInvites
             | Self::UnusedUsers
-            | Self::IdleDmChannels { .. } => {}
+            | Self::IdleDmChannels { .. }
+            | Self::Messages => {}
             Self::Emojis => cache.update(|structure| {
                 for &id in &qualified {
                     structure
@@ -394,6 +411,14 @@ pub struct CacheStats {
     /// [`CachePolicy::dm_channels`](crate::CachePolicy::dm_channels) is
     /// on).
     pub dm_channels: usize,
+    /// Messages (0 unless
+    /// [`CachePolicy::messages`](crate::CachePolicy::messages) is set).
+    pub messages: usize,
+    /// The estimated size of those messages in bytes, which the message
+    /// policy's byte budget bounds.
+    pub message_bytes: u64,
+    /// Channels and threads with a message list.
+    pub message_channels: usize,
     /// Soundboard sounds (0 unless
     /// [`CachePolicy::soundboard_sounds`](crate::CachePolicy::soundboard_sounds)
     /// is on).
@@ -432,6 +457,9 @@ impl Cache {
                 mins(10),
             ));
         }
+        if self.policy.messages.is_some() {
+            sweepers.push((Sweeper::Messages, mins(10)));
+        }
         if self.policy.emoji_sweep.is_some() {
             sweepers.push((Sweeper::Emojis, mins(10)));
         }
@@ -454,6 +482,7 @@ impl Cache {
             subscriptions: self.subscription_count(),
             ..CacheStats::default()
         };
+        (stats.messages, stats.message_bytes, stats.message_channels) = self.message_stats();
         for (_, cache) in self.guilds.pin().iter() {
             let structure = cache.structure();
             stats.guilds += 1;
@@ -494,9 +523,9 @@ impl Cache {
     /// Returns how many candidates were queued; guilds whose shard mailbox
     /// is full are skipped until the next run.
     ///
-    /// [`Sweeper::ExpiredEntitlements`], [`Sweeper::UnusedUsers`] and
-    /// [`Sweeper::IdleDmChannels`] work on data no guild owns: they remove
-    /// right away and return how many.
+    /// [`Sweeper::ExpiredEntitlements`], [`Sweeper::UnusedUsers`],
+    /// [`Sweeper::IdleDmChannels`] and [`Sweeper::Messages`] work on data
+    /// no guild owns: they remove right away and return how many.
     ///
     /// The framework runs [`Cache::sweepers`] on a timer; call this
     /// yourself only when you manage the cache directly.
@@ -509,6 +538,7 @@ impl Cache {
             Sweeper::IdleDmChannels { idle_for } => {
                 return self.sweep_idle_dm_channels(idle_for, now);
             }
+            Sweeper::Messages => return self.sweep_message_rings(),
             _ => {}
         }
         let guilds: Vec<_> = self.guilds.pin().values().cloned().collect();

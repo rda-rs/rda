@@ -7,6 +7,7 @@ use rda_model::id::UserId;
 use rda_model::user::User;
 
 use crate::member::CachedMember;
+use crate::message::MessagePolicy;
 
 /// Which guild members the cache keeps. The default is [`own`](Self::own).
 ///
@@ -288,6 +289,12 @@ pub struct CachePolicy {
     /// [`Sweeper::IdleDmChannels`](crate::Sweeper::IdleDmChannels) to
     /// [`Cache::sweepers`](crate::Cache::sweepers).
     pub dm_channels: bool,
+    /// Which messages to keep (see [`Cache::message`](crate::Cache::message));
+    /// `None`, the default, keeps none. Messages need the `GUILD_MESSAGES`
+    /// and `DIRECT_MESSAGES` intents, and their text the privileged
+    /// `MESSAGE_CONTENT` intent; reactions and poll votes are counted with
+    /// the matching reaction and poll intents.
+    pub messages: Option<MessagePolicy>,
     pub(crate) emoji_sweep: Option<SweepFilter<Emoji>>,
     pub(crate) sticker_sweep: Option<SweepFilter<GuildSticker>>,
     pub(crate) ban_sweep: Option<SweepFilter<User>>,
@@ -308,6 +315,7 @@ impl Default for CachePolicy {
             invites: false,
             thread_members: false,
             dm_channels: false,
+            messages: None,
             emoji_sweep: None,
             sticker_sweep: None,
             ban_sweep: None,
@@ -412,6 +420,25 @@ impl CachePolicy {
     #[must_use]
     pub fn dm_channels(mut self, keep: bool) -> Self {
         self.dm_channels = keep;
+        self
+    }
+
+    /// Keeps messages as `policy` says: the newest of each channel up to a
+    /// limit, all within a byte budget. Pass [`Lru`](crate::Lru)`(n)` for
+    /// the newest `n` per channel with the default budget, or a
+    /// [`MessagePolicy`] for more. Off by default.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::{Cache, CachePolicy, Lru};
+    ///
+    /// let cache = Cache::with_policy(CachePolicy::default().messages(Lru(100)));
+    /// # let _ = cache;
+    /// ```
+    #[must_use]
+    pub fn messages(mut self, policy: impl Into<MessagePolicy>) -> Self {
+        self.messages = Some(policy.into());
         self
     }
 
