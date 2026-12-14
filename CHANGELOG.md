@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `Http::bulk_update_guild_roles` and `Http::bulk_update_guild_channels`
+  reorder roles and channels in one request, with the entry types
+  `RolePosition` and `ChannelPosition` in `rda_http::positions`.
+
 - Duration helpers `days(n)` and `ms(n)` (next to `millis`, `secs`,
   `mins`, `hours`), also in the prelude.
 
