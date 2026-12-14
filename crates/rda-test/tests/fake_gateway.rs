@@ -336,3 +336,56 @@ async fn a_forward_clock_jump_makes_the_shard_resume_at_once() {
         ShardExit::Cancelled
     );
 }
+
+/// Opens a plain TCP connection to the gateway and sends `bytes`.
+async fn raw(gateway: &FakeGateway, bytes: &[u8]) -> tokio::net::TcpStream {
+    use tokio::io::AsyncWriteExt as _;
+    let address = gateway.url().trim_start_matches("ws://");
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    stream.write_all(bytes).await.unwrap();
+    stream
+}
+
+#[tokio::test]
+async fn failed_and_silent_handshakes_are_skipped() {
+    let gateway = FakeGateway::start()
+        .await
+        .unwrap()
+        .handshake_timeout(Duration::from_millis(200));
+    // An attempt given up mid-request, then one that never sends anything.
+    drop(raw(&gateway, b"GET / HTTP/1.1\r\nHost: x").await);
+    let _silent = raw(&gateway, b"").await;
+    let uri = http::Uri::try_from(gateway.url()).unwrap();
+    let builder = tokio_websockets::ClientBuilder::from_uri(uri);
+    let client = builder.connect();
+    let (client, server) = timeout(LIMIT, async { tokio::join!(client, gateway.accept()) })
+        .await
+        .expect("the valid connection is accepted behind the failed ones");
+    client.unwrap();
+    server.unwrap();
+}
+
+#[tokio::test]
+async fn repeated_bad_handshakes_return_the_last_error() {
+    let gateway = FakeGateway::start()
+        .await
+        .unwrap()
+        .handshake_timeout(Duration::from_millis(200));
+    // A request without the WebSocket upgrade headers, every time.
+    let mut streams = Vec::new();
+    for _ in 0..rda_test::gateway::MAX_FAILED_HANDSHAKES {
+        streams.push(raw(&gateway, b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").await);
+    }
+    let error = timeout(LIMIT, gateway.accept())
+        .await
+        .expect("accept gives up instead of waiting forever")
+        .unwrap_err();
+    assert_ne!(error.kind(), std::io::ErrorKind::TimedOut, "{error}");
+
+    // Clients that never send their request run into the timeout.
+    for _ in 0..rda_test::gateway::MAX_FAILED_HANDSHAKES {
+        streams.push(raw(&gateway, b"").await);
+    }
+    let error = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut, "{error}");
+}

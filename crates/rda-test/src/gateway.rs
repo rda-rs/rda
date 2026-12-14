@@ -8,8 +8,9 @@
 //! `compress=zlib-stream`, everything sent to it is zlib-compressed the way
 //! Discord does it (one stream per connection, a sync flush per message).
 //!
-//! The fake has no timeouts of its own; wrap the calls in your test's
-//! timeout.
+//! Apart from a short limit on each WebSocket handshake (see
+//! [`FakeGateway::accept`]), the fake has no timeouts of its own; wrap the
+//! calls in your test's timeout.
 //!
 //! # Examples
 //!
@@ -34,6 +35,7 @@ use std::io::{self, Write as _};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use flate2::write::ZlibEncoder;
 use futures_core::Stream;
@@ -42,11 +44,22 @@ use rda_gateway::shard::peek::peek;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_websockets::{CloseCode, Message, ServerBuilder, WebSocketStream};
 
+/// How long [`FakeGateway::accept`] waits for one WebSocket handshake by
+/// default. A local client sends its upgrade request right after
+/// connecting; this only has to outlast a stalled test machine, and stays
+/// below the shard's own connect timeout so its retry is not kept waiting.
+pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How many handshakes in a row [`FakeGateway::accept`] skips before it
+/// returns the last failure.
+pub const MAX_FAILED_HANDSHAKES: u32 = 3;
+
 /// A fake Discord gateway listening on a local port.
 #[derive(Debug)]
 pub struct FakeGateway {
     listener: TcpListener,
     url: String,
+    handshake_timeout: Duration,
     /// The last epoch handed out, shared with the connections.
     epochs: Arc<AtomicU64>,
 }
@@ -63,8 +76,19 @@ impl FakeGateway {
         Ok(Self {
             listener,
             url,
+            handshake_timeout: DEFAULT_HANDSHAKE_TIMEOUT,
             epochs: Arc::new(AtomicU64::new(0)),
         })
+    }
+
+    /// Sets how long [`accept`](Self::accept) waits for each WebSocket
+    /// handshake ([`DEFAULT_HANDSHAKE_TIMEOUT`] unless changed). The time
+    /// is tokio's: under paused time it passes as soon as the runtime is
+    /// idle, so keep tests that accept connections on real time.
+    #[must_use]
+    pub fn handshake_timeout(mut self, timeout: Duration) -> Self {
+        self.handshake_timeout = timeout;
+        self
     }
 
     /// The URL to give the shard as its gateway URL.
@@ -75,22 +99,49 @@ impl FakeGateway {
     /// Waits for the next shard connection and completes the WebSocket
     /// handshake.
     ///
-    /// A connection whose handshake fails is skipped and the next one is
-    /// awaited, as a real gateway would. This matters on a busy machine: a
-    /// shard whose connect attempt timed out drops it mid-handshake, and
-    /// that abandoned connection sits in the listener queue ahead of the
-    /// shard's retry.
+    /// A connection whose handshake fails, or does not finish within the
+    /// [handshake timeout](Self::handshake_timeout), is skipped (and logged
+    /// at debug level) and the next one is awaited, as a real gateway
+    /// would. This matters on a busy machine: a shard whose connect
+    /// attempt timed out drops it mid-handshake, and that abandoned
+    /// connection sits in the listener queue ahead of the shard's retry. A
+    /// connection that never sends its request holds up the ones behind it
+    /// only until the timeout.
+    ///
+    /// After [`MAX_FAILED_HANDSHAKES`] failures in a row the last one is
+    /// returned, so a client that always sends a bad upgrade request fails
+    /// the test with the reason instead of running into its timeout.
     ///
     /// # Errors
     ///
-    /// When the listener itself fails to accept a connection.
+    /// When the listener itself fails to accept a connection, or after
+    /// [`MAX_FAILED_HANDSHAKES`] failed handshakes in a row (with
+    /// [`io::ErrorKind::TimedOut`] if the last one ran out of time).
+    ///
+    /// # Panics
+    ///
+    /// When the tokio runtime has no time driver (`#[tokio::test]` and
+    /// `#[tokio::main]` enable it).
     pub async fn accept(&self) -> io::Result<Connection> {
+        let mut failures = 0;
         let (request, socket) = loop {
-            let (stream, _) = self.listener.accept().await?;
-            // A failed handshake is an attempt the client already gave up
-            // on; its retry arrives on a new connection.
-            if let Ok(accepted) = ServerBuilder::new().accept(stream).await {
-                break accepted;
+            let (stream, peer) = self.listener.accept().await?;
+            let builder = ServerBuilder::new();
+            let handshake = builder.accept(stream);
+            let error = match tokio::time::timeout(self.handshake_timeout, handshake).await {
+                Ok(Ok(accepted)) => break accepted,
+                Ok(Err(error)) => io::Error::other(error),
+                Err(_) => io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("no WebSocket handshake within {:?}", self.handshake_timeout),
+                ),
+            };
+            failures += 1;
+            // Usually an attempt the client already gave up on; its retry
+            // arrives on a new connection.
+            tracing::debug!(%peer, %error, failures, "skipping a failed fake gateway handshake");
+            if failures >= MAX_FAILED_HANDSHAKES {
+                return Err(error);
             }
         };
         let query = request.uri().query().unwrap_or_default();

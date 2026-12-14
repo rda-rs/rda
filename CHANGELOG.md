@@ -2064,3 +2064,12 @@ All crates in the workspace share one version and one changelog.
   handlers never run looks like; it now fails. `INTERACTION_CREATE`
   dispatches need no report (the interactions oracle covers them) unless
   the scenario calls the new `Sim::expect_interaction_reports`.
+
+- `rda_test::gateway`: `FakeGateway::accept` skipped failed handshakes
+  silently and without limit, so a client that always sent a bad
+  upgrade request only showed up as a test timeout, and a connection
+  that never sent its request blocked the valid one behind it. Each
+  handshake now has a timeout (`DEFAULT_HANDSHAKE_TIMEOUT`, 5 seconds,
+  changed with `FakeGateway::handshake_timeout`), every skipped one is
+  logged at debug level, and after `MAX_FAILED_HANDSHAKES` (3) failures
+  in a row the last error is returned.
