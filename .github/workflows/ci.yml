@@ -57,9 +57,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows and macOS runners are expensive on private repositories: they
-        # run on pushes to main and on manual runs, not on every pull request.
-        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+        # Windows and macOS runners are expensive on private repositories:
+        # they run on public repositories and on manual runs only.
+        os: ${{ (github.event.repository.private && github.event_name != 'workflow_dispatch') && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
