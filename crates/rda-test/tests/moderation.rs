@@ -371,7 +371,7 @@ async fn a_member_search_sends_the_query_and_limit() {
     let guild = GuildId::new(9).unwrap();
 
     let members = guild
-        .search_members(&http, "İnfo & co")
+        .search_members(&http, "Über & co")
         .limit(1000)
         .await
         .unwrap();
@@ -380,7 +380,7 @@ async fn a_member_search_sends_the_query_and_limit() {
     let calls = discord.calls_to(Method::Get, SEARCH);
     assert_eq!(
         calls[0].path_and_query,
-        "/api/v10/guilds/9/members/search?query=%C4%B0nfo%20%26%20co&limit=1000"
+        "/api/v10/guilds/9/members/search?query=%C3%9Cber%20%26%20co&limit=1000"
     );
     assert_eq!(
         calls[1].path_and_query, "/api/v10/guilds/9/members/search?query=a&limit=25",

@@ -38,6 +38,8 @@ pub mod middleware;
 pub mod plugin;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod skew;
+#[cfg(feature = "telemetry")]
+pub mod telemetry;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 mod unwind;
 

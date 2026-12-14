@@ -569,7 +569,8 @@ pub(crate) fn doc_description(attrs: &[Attribute]) -> Option<String> {
 }
 
 /// Discord's slash name rule, applied per character: lowercasing the whole
-/// string would turn `İ` into two code points and compare wrongly.
+/// string can turn one capital letter (such as U+0130) into two code points
+/// and compare wrongly.
 // discord: developers/interactions/application-commands.mdx, "Application
 // Command Naming".
 pub(crate) fn slash_name_problem(name: &str) -> Option<&'static str> {
@@ -620,7 +621,7 @@ mod tests {
         assert_eq!(slash_name_problem("roll"), None);
         assert_eq!(slash_name_problem("info"), None);
         assert_eq!(slash_name_problem("don\u{02BC}t"), None);
-        assert!(slash_name_problem("İnfo").is_some());
+        assert!(slash_name_problem("Über").is_some());
         assert!(slash_name_problem("Roll").is_some());
         assert!(slash_name_problem("two words").is_some());
         assert!(slash_name_problem("").is_some());

@@ -106,14 +106,27 @@ RDA reports what happens through the [`tracing`](https://docs.rs/tracing)
 crate: connections and reconnects, unexpected rate limits, handler errors
 (with the reference the user sees), settings that look wrong at start-up,
 and a system clock that is off from Discord's. Nothing is printed until
-your program installs a subscriber, for example with
-[`tracing-subscriber`](https://docs.rs/tracing-subscriber):
+your program installs a subscriber. With the `telemetry` feature, one
+call does it:
 
 ```rust
-tracing_subscriber::fmt()
-    .with_env_filter("info,rda=info")
-    .init();
+rda::telemetry::init()?; // RUST_LOG filters, RDA_LOG_FORMAT=json for JSON lines
 ```
+
+`init_with` takes the settings in code instead:
+
+```rust
+use rda::telemetry::{self, Telemetry};
+
+telemetry::init_with(Telemetry::json().filter("info,rda=debug"))?;
+```
+
+Without a `RUST_LOG`, warnings from everything and RDA's lifecycle
+messages at INFO are shown. JSON lines carry the current span (`handler`
+with the command name, `event.dispatch` with the event name and shard,
+`rest.request` with the route), so a log collector can group them. A
+program that configures `tracing` itself (its own layers or exporters)
+does not need the feature.
 
 Levels: ERROR for problems that stop the bot or need you now (an invalid
 token, a shard that stopped for good), WARN for problems to fix (a failing

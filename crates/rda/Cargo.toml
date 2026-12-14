@@ -21,6 +21,8 @@ compress-zlib = ["rda-gateway?/compress-zlib"]
 compress-zstd = ["rda-gateway?/compress-zstd"]
 # Command localization and translated messages from Fluent files.
 i18n = ["dep:fluent-bundle"]
+# One-call log setup: `rda::telemetry::init()` (RUST_LOG, text or JSON lines).
+telemetry = ["dep:tracing-subscriber"]
 test-util = ["rda-rt/test-util"]
 
 [dependencies]
@@ -34,6 +36,7 @@ rda-model = { workspace = true }
 rda-rt = { workspace = true }
 rda-store = { workspace = true }
 tracing = { workspace = true }
+tracing-subscriber = { workspace = true, optional = true, features = ["std", "fmt", "ansi", "env-filter", "json", "registry"] }
 tokio = { workspace = true, optional = true, features = ["macros", "net", "rt", "signal", "sync"] }
 
 [dev-dependencies]

@@ -72,6 +72,7 @@ Feature flags of the `rda` crate:
 | `compress-zlib` | yes | Gateway traffic compression (pure Rust) |
 | `compress-zstd` | no | zstd gateway compression (compiles C) |
 | `i18n` | no | Command and reply translations from Fluent files |
+| `telemetry` | no | `rda::telemetry::init()`: one-call log setup (RUST_LOG, text or JSON lines) |
 | `test-util` | no | Test helpers (never in production builds) |
 
 Details, including build requirements and the features of the lower-level

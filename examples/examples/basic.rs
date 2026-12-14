@@ -159,6 +159,8 @@ async fn guess(ctx: Ctx) -> Result {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Logs to standard error; RUST_LOG=debug shows more.
+    rda::telemetry::init()?;
     let mut builder = Client::builder(Token::from_env()?)
         .intents(Intents::MESSAGE_CONTENT)
         .commands((ping, convert, poll, feedback, guess))

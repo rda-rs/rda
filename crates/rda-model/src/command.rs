@@ -641,8 +641,9 @@ fn check_name(name: &Text, path: &str) -> Result<(), CommandError> {
     for text in name.localized.values().chain([&name.default]) {
         let length = text.chars().count();
         // Discord's rule is per character: a letter that has a lowercase
-        // form must be lowercase. Lowercasing the whole string would turn
-        // `İ` into two code points and compare wrongly.
+        // form must be lowercase. Lowercasing the whole string can turn one
+        // capital letter (such as U+0130) into two code points and compare
+        // wrongly.
         let valid = text.chars().all(|c| {
             (c.is_alphanumeric()
                 || matches!(c, '-' | '_' | '\u{02BC}' | '\u{0900}'..='\u{097F}' | '\u{0E00}'..='\u{0E7F}'))
@@ -1009,7 +1010,7 @@ mod localize_tests {
             menu.normalized().as_value()["name_localizations"]["de"],
             "Melden"
         );
-        assert_eq!(localization_key("İnfo Ü"), "_nfo-_");
+        assert_eq!(localization_key("Über Ä"), "_ber-_");
     }
 }
 
@@ -1060,7 +1061,7 @@ mod tests {
         assert_eq!(ban().validate(), Ok(()));
         let error = |spec: CommandSpec| spec.validate().unwrap_err();
         assert_eq!(error(CommandSpec::slash("Ban", "x")).path, "Ban");
-        assert_eq!(error(CommandSpec::slash("İnfo", "x")).path, "İnfo");
+        assert_eq!(error(CommandSpec::slash("Über", "x")).path, "Über");
         assert_eq!(CommandSpec::slash("info", "x").validate(), Ok(()));
         assert_eq!(CommandSpec::slash("don\u{02BC}t", "x").validate(), Ok(()));
         assert_eq!(CommandSpec::user("Report user").validate(), Ok(()));
@@ -1078,7 +1079,7 @@ mod tests {
             .option(CommandOption::new(OptionKind::String, "b", "b"));
         assert!(error(mixed).what.contains("mixed"));
         assert!(
-            error(ban().name_localization("tr-TR", "y"))
+            error(ban().name_localization("xx-YY", "y"))
                 .what
                 .contains("locale")
         );

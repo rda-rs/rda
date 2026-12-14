@@ -47,6 +47,7 @@ Fields Discord adds later do not break parsing.
 | `compress-zlib` | yes | zlib-stream compression of gateway traffic (pure Rust). |
 | `compress-zstd` | no | zstd-stream compression of gateway traffic; compiles the C zstd library. |
 | `i18n` | no | Translations from Fluent files: command names, descriptions and choices for every Discord locale, and `Ctx::t` for replies in the user's language. |
+| `telemetry` | no | `rda::telemetry::init()` and `init_with(Telemetry::json())`: installs a log subscriber writing text or JSON lines to standard error, filtered by `RUST_LOG`. |
 | `test-util` | no | Test helpers such as a controllable clock. Never enable it in production builds. |
 
 Features are additive: enabling one never removes or changes anything

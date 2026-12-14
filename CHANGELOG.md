@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Feature `telemetry`: `rda::telemetry::init()` installs a log subscriber
+  in one call (filter from `RUST_LOG`, format from `RDA_LOG_FORMAT`), and
+  `init_with(Telemetry::json().filter(..))` sets them in code. Text,
+  pretty and JSON lines; JSON includes the current span list.
+
 - RDA's own texts (cooldown, missing permissions, the generic error, an
   unknown or switched-off command) can be translated: with
   `ClientBuilder::locales`, a locale that defines the text's `rda-` key
