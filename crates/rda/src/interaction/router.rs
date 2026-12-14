@@ -35,9 +35,11 @@ use rda_model::command::CommandSpec;
 use rda_model::interaction::InteractionType;
 use rda_model::permissions::Permissions;
 
+use super::autocomplete::AutocompleteCtx;
 use super::command::{Command, ResponseSettings};
 use super::component::{Component, ComponentCtx};
 use super::ctx::{Ctx, Entry, States};
+use super::modal::ModalCtx;
 use super::scope::Scope;
 use super::{Interaction, InteractionCore, InteractionHandler, Responder, ResponseState};
 use crate::error::{Error, ErrorKind, Result};
@@ -633,7 +635,9 @@ impl Router {
 
     /// Adds a middleware, after the ones of its point added so far: a
     /// [`middleware::command`](crate::middleware::command),
-    /// [`component`](crate::middleware::component) or
+    /// [`component`](crate::middleware::component),
+    /// [`modal`](crate::middleware::modal),
+    /// [`autocomplete`](crate::middleware::autocomplete) or
     /// [`outgoing`](crate::middleware::outgoing) one, or your own
     /// [`Middleware`] type. See the [`middleware`](crate::middleware)
     /// module for the order and how a middleware stops a call.
@@ -649,6 +653,15 @@ impl Router {
     /// The registered middleware of point `I`.
     pub(crate) fn middleware_chain<I: Invocation>(&self) -> Chain<I> {
         self.middlewares.chain()
+    }
+
+    /// The chain of point `I` for a route in `scopes`: the global
+    /// middleware first (outermost), then each scope's.
+    fn chain<I: crate::middleware::ScopedInvocation>(&self, scopes: &[Scope]) -> Chain<I> {
+        Chain::concat(
+            std::iter::once(self.middlewares.chain::<I>())
+                .chain(scopes.iter().map(Scope::chain::<I>)),
+        )
     }
 
     /// Makes `interaction`'s responder pass its replies through the
@@ -716,15 +729,12 @@ impl InteractionHandler for Router {
             .map(|route| self.scopes_of(route, &interaction))
             .unwrap_or_default();
         self.attach_outgoing(&interaction, &scopes);
-        // Global first (outermost), then each scope's, the command's last.
-        let commands = Chain::concat(
-            std::iter::once(self.middlewares.chain::<point::Command>())
-                .chain(scopes.iter().map(Scope::chain::<point::Command>)),
-        );
-        let components = Chain::concat(
-            std::iter::once(self.middlewares.chain::<point::Component>())
-                .chain(scopes.iter().map(Scope::chain::<point::Component>)),
-        );
+        let chains = Chains {
+            commands: self.chain(&scopes),
+            components: self.chain(&scopes),
+            modals: self.chain(&scopes),
+            autocomplete: self.chain(&scopes),
+        };
         // The command's first (innermost), the global one last.
         let error_handlers: Vec<Arc<dyn ErrorHandler>> = scopes
             .iter()
@@ -760,12 +770,7 @@ impl InteractionHandler for Router {
             }
             let core = interaction.core.clone();
             let deadline = interaction.deadline.clone();
-            let call = CatchUnwind(invoke(
-                Arc::clone(&route),
-                interaction,
-                &commands,
-                &components,
-            ));
+            let call = CatchUnwind(invoke(Arc::clone(&route), interaction, &chains));
             let outcome = match &deadline {
                 Some(deadline) => before(call, clock.sleep_until(deadline.at)).await,
                 None => Some(call.await),
@@ -868,31 +873,56 @@ pub(crate) async fn before<T>(
     .await
 }
 
-/// Calls `route` for `interaction`, through the command or component
-/// middleware when there are any.
+/// The middleware chains of one interaction's route: the global ones
+/// first (outermost), then each scope's, the command's last.
+struct Chains {
+    commands: Chain<point::Command>,
+    components: Chain<point::Component>,
+    modals: Chain<point::Modal>,
+    autocomplete: Chain<point::Autocomplete>,
+}
+
+/// Calls `route` for `interaction`, through the middleware of the
+/// interaction's kind when there are any: command middleware for
+/// commands, component middleware for clicks, modal middleware for
+/// submissions and autocomplete middleware for autocomplete requests.
 fn invoke(
     route: Arc<Route>,
     interaction: Interaction,
-    commands: &Chain<point::Command>,
-    components: &Chain<point::Component>,
+    chains: &Chains,
 ) -> BoxFuture<'static, Result> {
-    let kind = interaction.core.kind;
-    let through_commands = kind == InteractionType::ApplicationCommand && !commands.is_empty();
-    let through_components = kind == InteractionType::MessageComponent && !components.is_empty();
-    if !through_commands && !through_components {
+    let empty = match interaction.core.kind {
+        InteractionType::ApplicationCommand => chains.commands.is_empty(),
+        InteractionType::MessageComponent => chains.components.is_empty(),
+        InteractionType::ModalSubmit => chains.modals.is_empty(),
+        InteractionType::ApplicationCommandAutocomplete => chains.autocomplete.is_empty(),
+        _ => true,
+    };
+    if empty {
         return route.handler.call(interaction);
     }
+    let kind = interaction.core.kind;
     let ctx = match Ctx::new(interaction) {
         Ok(ctx) => ctx,
         Err(error) => return Box::pin(async move { Err(error) }),
     };
-    if through_commands {
-        commands.run(ctx, move |ctx: Ctx| {
+    match kind {
+        InteractionType::ApplicationCommand => chains.commands.run(ctx, move |ctx: Ctx| {
             route.handler.call(ctx.into_interaction())
-        })
-    } else {
-        components.run(ComponentCtx::from_ctx(ctx), move |ctx: ComponentCtx| {
-            route.handler.call(ctx.into_ctx().into_interaction())
-        })
+        }),
+        InteractionType::MessageComponent => chains
+            .components
+            .run(ComponentCtx::from_ctx(ctx), move |ctx: ComponentCtx| {
+                route.handler.call(ctx.into_ctx().into_interaction())
+            }),
+        InteractionType::ModalSubmit => chains
+            .modals
+            .run(ModalCtx::from_ctx(ctx), move |ctx: ModalCtx| {
+                route.handler.call(ctx.into_ctx().into_interaction())
+            }),
+        _ => chains.autocomplete.run(
+            AutocompleteCtx::from_command_ctx(ctx),
+            move |ctx: AutocompleteCtx| route.handler.call(ctx.into_interaction()),
+        ),
     }
 }

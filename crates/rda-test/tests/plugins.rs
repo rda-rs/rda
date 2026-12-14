@@ -312,10 +312,18 @@ async fn answers_in(client: Client, names: &[&str], guild: Option<u64>) -> Vec<S
         None => format!(r#""user": {user}"#),
     };
     for (index, name) in names.iter().enumerate() {
+        // `modal <custom ID>` submits a modal; anything else is a slash
+        // command's name.
+        let (kind, data) = match name.strip_prefix("modal ") {
+            Some(custom_id) => (
+                5,
+                format!(r#"{{"custom_id": "{custom_id}", "components": []}}"#),
+            ),
+            None => (2, format!(r#"{{"id": "11", "name": "{name}", "type": 1}}"#)),
+        };
         let interaction = format!(
-            r#"{{"id": "{}", "application_id": "3", "type": 2, "token": "tok",
-            "version": 1, {who},
-            "data": {{"id": "11", "name": "{name}", "type": 1}}}}"#,
+            r#"{{"id": "{}", "application_id": "3", "type": {kind}, "token": "tok",
+            "version": 1, {who}, "data": {data}}}"#,
             50 + index
         );
         connection
@@ -465,6 +473,13 @@ async fn play(ctx: Ctx) -> Result {
     Ok(())
 }
 
+/// Saves the submitted playlist
+#[rda::modal("playlist:{id}")]
+async fn playlist_saved(ctx: rda::interaction::modal::ModalCtx, id: u64) -> Result {
+    ctx.reply(format!("Saved playlist {id}")).await?;
+    Ok(())
+}
+
 /// A plugin that servers can switch off.
 struct Music;
 
@@ -474,7 +489,9 @@ impl Plugin for Music {
     }
 
     fn build(self, app: &mut App<'_>) -> Result {
-        app.toggleable(rda::plugin::Toggle::On).commands(play);
+        app.toggleable(rda::plugin::Toggle::On)
+            .commands(play)
+            .modals(playlist_saved);
         Ok(())
     }
 }
@@ -500,10 +517,20 @@ async fn a_toggleable_plugin_can_be_turned_off_per_guild() {
             .build()
             .unwrap()
     };
-    let off = answers_in(client(), &["play"], Some(500)).await;
+    let off = answers_in(client(), &["play", "modal playlist:4"], Some(500)).await;
     assert!(off[0].contains("turned off in this server"), "{}", off[0]);
-    let elsewhere = answers_in(client(), &["play"], Some(501)).await;
+    assert!(
+        off[1].contains("turned off in this server"),
+        "modal submissions are gated too: {}",
+        off[1]
+    );
+    let elsewhere = answers_in(client(), &["play", "modal playlist:4"], Some(501)).await;
     assert!(elsewhere[0].contains("Playing"), "{}", elsewhere[0]);
+    assert!(
+        elsewhere[1].contains("Saved playlist 4"),
+        "{}",
+        elsewhere[1]
+    );
     let dm = answers(client(), &["play"]).await;
     assert!(dm[0].contains("Playing"), "outside guilds it always runs");
 }

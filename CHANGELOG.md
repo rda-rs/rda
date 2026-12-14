@@ -1677,6 +1677,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Routed modal submissions and autocomplete requests pass through
+  middleware, so a plugin's per-guild switch (`App::toggleable`) and
+  scoped middleware also cover a plugin's modals (and withhold its
+  suggestions). New middleware points `point::Modal`
+  (`middleware::modal`, input `ModalCtx`) and `point::Autocomplete`
+  (`middleware::autocomplete`, input `AutocompleteCtx`), both scopable.
+
 - Prefix commands respect `contexts` in both directions: a command
   without the `guild` context is refused in servers ("This only works
   in DMs.", new message key `rda-dm-only`), and a DM with the bot counts

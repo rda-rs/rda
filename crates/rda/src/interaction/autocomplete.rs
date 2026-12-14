@@ -45,6 +45,23 @@ impl AutocompleteCtx {
         self.0.interaction()
     }
 
+    /// The context for the autocomplete request `ctx` answers.
+    pub(crate) fn from_command_ctx(ctx: Ctx) -> Self {
+        Self(ctx)
+    }
+
+    /// The command context underneath, for checks shared with command
+    /// middleware. Not public: an autocomplete request cannot be
+    /// answered through it.
+    pub(crate) fn ctx(&self) -> &Ctx {
+        &self.0
+    }
+
+    /// The autocomplete request, taken out of the context.
+    pub(crate) fn into_interaction(self) -> Interaction {
+        self.0.into_interaction()
+    }
+
     /// The option being typed and its text so far (empty if Discord named
     /// none, which it always does).
     pub fn focused(&self) -> Focused {

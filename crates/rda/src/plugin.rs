@@ -60,8 +60,9 @@
 //! [`App::toggleable`] lets each guild turn a plugin off (or on) at run
 //! time, kept in the bot's [`Store`](crate::store::Store) and changed
 //! with [`PluginToggles`]. While it is off in a guild, the plugin's
-//! commands and component clicks there answer "This feature is turned off
-//! in this server." and do not run. Its event handlers are not gated, and
+//! commands, component clicks and modal submissions there answer "This
+//! feature is turned off in this server." and do not run, and its
+//! commands get no autocomplete suggestions. Its event handlers are not gated, and
 //! its commands stay registered with Discord. Plugins cannot be unloaded
 //! at run time; this is how a feature is switched off without a restart.
 
@@ -349,8 +350,9 @@ impl App<'_> {
     }
 
     /// Makes the plugin switchable per guild: in a guild where it is off
-    /// ([`PluginToggles`]), its commands and component clicks answer that
-    /// the feature is turned off instead of running. `default` is its
+    /// ([`PluginToggles`]), its commands, component clicks and modal
+    /// submissions answer that the feature is turned off instead of
+    /// running, and its autocomplete requests get no suggestions. `default` is its
     /// state in guilds that never set it. Needs a store
     /// ([`ClientBuilder::store`]); without one, its interactions fail with
     /// an internal error naming the missing store.
@@ -364,6 +366,8 @@ impl App<'_> {
         let scope = self.builder.router_mut().plugin_scope_mut(self.scope);
         scope.add_any_middleware::<point::Command>(gate);
         scope.add_any_middleware::<point::Component>(gate);
+        scope.add_any_middleware::<point::Modal>(gate);
+        scope.add_any_middleware::<point::Autocomplete>(gate);
         self
     }
 

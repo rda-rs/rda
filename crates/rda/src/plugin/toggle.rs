@@ -19,8 +19,10 @@ use rda_model::id::GuildId;
 use rda_store::Expect;
 
 use crate::error::{Error, Result};
+use crate::interaction::autocomplete::AutocompleteCtx;
 use crate::interaction::component::ComponentCtx;
 use crate::interaction::ctx::Ctx;
+use crate::interaction::modal::ModalCtx;
 use crate::middleware::{Middleware, Next, point};
 use crate::store::Store;
 
@@ -172,6 +174,20 @@ impl Middleware<point::Command> for Gate {
 impl Middleware<point::Component> for Gate {
     async fn call(&self, ctx: ComponentCtx, next: Next<point::Component>) -> Result {
         self.check(&ctx).await?;
+        next.run(ctx).await
+    }
+}
+
+impl Middleware<point::Modal> for Gate {
+    async fn call(&self, ctx: ModalCtx, next: Next<point::Modal>) -> Result {
+        self.check(&ctx).await?;
+        next.run(ctx).await
+    }
+}
+
+impl Middleware<point::Autocomplete> for Gate {
+    async fn call(&self, ctx: AutocompleteCtx, next: Next<point::Autocomplete>) -> Result {
+        self.check(ctx.ctx()).await?;
         next.run(ctx).await
     }
 }
