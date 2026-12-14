@@ -13,7 +13,7 @@
 //! [`Error::kind`] tells finer cases apart (missing permissions, an expired
 //! interaction, a rate limit) for code that wants to react to them.
 
-use crate::interaction::messages::Value;
+use crate::messages::Value;
 use std::error::Error as StdError;
 use std::fmt;
 use std::time::Duration;
@@ -128,7 +128,7 @@ struct Inner {
     context: Vec<String>,
     /// For a framework text, its translation key and variables; the
     /// message is then the built-in English.
-    text: Option<crate::interaction::messages::Text>,
+    text: Option<crate::messages::Text>,
 }
 
 impl Error {
@@ -155,7 +155,7 @@ impl Error {
     /// ```
     #[cfg(feature = "i18n")]
     pub fn user_t<M: crate::i18n::Message>(message: M) -> Self {
-        let text = crate::interaction::messages::Text::from_message(&message);
+        let text = crate::messages::Text::from_message(&message);
         let mut error = Self::new(ErrorKind::User, Some(text.key.to_owned()), None);
         error.inner.text = Some(text);
         error
@@ -177,7 +177,7 @@ impl Error {
             )
         };
         Self::new(ErrorKind::Cooldown { remaining }, Some(message), None).with_text(
-            crate::interaction::messages::COOLDOWN,
+            crate::messages::COOLDOWN,
             vec![
                 ("seconds", Value::Number(seconds)),
                 ("minutes", Value::Number(seconds.div_ceil(60))),
@@ -226,7 +226,7 @@ impl Error {
             None,
         )
         .with_text(
-            crate::interaction::messages::MISSING_USER_PERMISSIONS,
+            crate::messages::MISSING_USER_PERMISSIONS,
             permission_args(missing),
         )
     }
@@ -253,19 +253,27 @@ impl Error {
             None,
         )
         .with_text(
-            crate::interaction::messages::MISSING_BOT_PERMISSIONS,
+            crate::messages::MISSING_BOT_PERMISSIONS,
             permission_args(missing),
         )
     }
 
     /// A [`TimedOut`](ErrorKind::TimedOut) error described by `message`
     /// (for the log only).
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
     pub(crate) fn timed_out(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::TimedOut, Some(message.into()), None)
     }
 
     /// The [`Timeout`](ErrorKind::Timeout) error for a handler cancelled
     /// after `limit`.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
     pub(crate) fn timeout(limit: Duration) -> Self {
         let message = format!("the handler ran longer than {limit:?} and was cancelled");
         Self::new(ErrorKind::Timeout { limit }, Some(message), None)
@@ -273,6 +281,10 @@ impl Error {
 
     /// A [`CapacityExceeded`](ErrorKind::CapacityExceeded) error described
     /// by `message`.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
     pub(crate) fn capacity_exceeded(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::CapacityExceeded, Some(message.into()), None)
     }
@@ -287,7 +299,7 @@ impl Error {
     /// does not own the application.
     pub fn owners_only() -> Self {
         Self::user_text(
-            crate::interaction::messages::OWNERS_ONLY,
+            crate::messages::OWNERS_ONLY,
             "Only the bot's owners can use this.",
         )
     }
@@ -301,7 +313,7 @@ impl Error {
             Some("This is a premium feature.".to_owned()),
             None,
         )
-        .with_text(crate::interaction::messages::PREMIUM_REQUIRED, Vec::new())
+        .with_text(crate::messages::PREMIUM_REQUIRED, Vec::new())
     }
 
     /// An internal error described by `message` (for the log only).
@@ -326,15 +338,19 @@ impl Error {
     }
 
     fn with_text(mut self, key: &'static str, args: Vec<(&'static str, Value)>) -> Self {
-        self.inner.text = Some(crate::interaction::messages::Text { key, args });
+        self.inner.text = Some(crate::messages::Text { key, args });
         self
     }
 
     /// The user message as `translator` shows it: translated for a
     /// framework text the client's translations have.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
     pub(crate) fn user_message_in(
         &self,
-        translator: &crate::interaction::messages::Translator,
+        translator: &crate::messages::Translator,
     ) -> Option<String> {
         let message = self.user_message()?;
         Some(match &self.inner.text {

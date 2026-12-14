@@ -15,7 +15,7 @@ pub mod concurrency;
 pub mod cooldown;
 pub mod ctx;
 pub mod mention;
-pub mod messages;
+pub use crate::messages;
 pub mod modal;
 pub mod resolved;
 mod responder;

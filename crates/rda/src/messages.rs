@@ -33,9 +33,11 @@
 //! and `rda i18n check` does not report them as unknown when only some
 //! locales define them.
 
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 use rda_model::raw::RawValue;
 
-use super::ctx::States;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+use crate::interaction::ctx::States;
 
 /// The key of the cooldown text.
 pub const COOLDOWN: &str = "rda-cooldown";
@@ -126,15 +128,26 @@ impl Text {
 /// framework text in the user's language when the client's translations
 /// have it, otherwise the built-in English. Cheap to clone.
 #[derive(Clone, Debug, Default)]
+// Used by the interaction framework (feature `gateway`).
+#[cfg_attr(
+    not(all(feature = "gateway", not(target_arch = "wasm32"))),
+    allow(dead_code)
+)]
 pub(crate) struct Translator {
     #[cfg(feature = "i18n")]
     locales: Option<std::sync::Arc<crate::i18n::Locales>>,
     locale: Option<String>,
 }
 
+// Used by the interaction framework (feature `gateway`).
+#[cfg_attr(
+    not(all(feature = "gateway", not(target_arch = "wasm32"))),
+    allow(dead_code)
+)]
 impl Translator {
     /// The translator for an interaction with `payload`, using the
     /// translations in `states` (absent without `ClientBuilder::locales`).
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub(crate) fn new(states: &States, payload: &RawValue) -> Self {
         #[cfg(not(feature = "i18n"))]
         let _ = states;
@@ -143,7 +156,7 @@ impl Translator {
             locales: states
                 .get::<crate::i18n::Locales>()
                 .ok()
-                .map(super::ctx::State::into_inner),
+                .map(crate::interaction::ctx::State::into_inner),
             locale: payload
                 .get("locale")
                 .and_then(RawValue::as_str)
@@ -208,6 +221,11 @@ impl Translator {
 }
 
 /// RDA's built-in translation of `text` for `locale`, if it has one.
+// Used by the interaction framework (feature `gateway`).
+#[cfg_attr(
+    not(all(feature = "gateway", not(target_arch = "wasm32"))),
+    allow(dead_code)
+)]
 fn builtin(locale: &str, text: &Text) -> Option<String> {
     match locale {
         "de" => german(text),
@@ -215,6 +233,11 @@ fn builtin(locale: &str, text: &Text) -> Option<String> {
     }
 }
 
+// Used by the interaction framework (feature `gateway`).
+#[cfg_attr(
+    not(all(feature = "gateway", not(target_arch = "wasm32"))),
+    allow(dead_code)
+)]
 fn number(text: &Text, name: &str) -> u64 {
     text.args
         .iter()
