@@ -743,7 +743,7 @@ impl Responder {
     /// Tells the user that handling failed, if they were told nothing yet:
     /// called after the handler panicked or timed out. Autocomplete
     /// requests are left alone (choices are the only possible answer).
-    pub(crate) async fn answer_failure(&self) {
+    pub(crate) async fn answer_failure(&self, translator: &super::messages::Translator) {
         if self.inner.target.kind == InteractionKind::Autocomplete {
             return;
         }
@@ -752,7 +752,8 @@ impl Responder {
             state,
             ResponseState::Pending | ResponseState::Deferred { filled: false, .. }
         ) {
-            let reply = Reply::new().content(FAILURE_TEXT).ephemeral();
+            let text = translator.show_key(super::messages::HANDLING_FAILED, FAILURE_TEXT);
+            let reply = Reply::new().content(text).ephemeral();
             // Nothing more can be done if this fails too.
             let _ = self.reply(reply).await;
         }
@@ -761,7 +762,7 @@ impl Responder {
     /// Resolves an interaction its handler returned from without
     /// answering: a short ephemeral note if nothing was sent, or the
     /// removal of an unfilled "thinking..." placeholder.
-    pub(crate) async fn answer_missing(&self) {
+    pub(crate) async fn answer_missing(&self, translator: &super::messages::Translator) {
         if self.inner.target.kind == InteractionKind::Autocomplete {
             return;
         }
@@ -771,7 +772,8 @@ impl Responder {
         match *state {
             ResponseState::Pending => {
                 drop(state);
-                let reply = Reply::new().content(NO_RESPONSE_TEXT).ephemeral();
+                let text = translator.show_key(super::messages::NOTHING_TO_SHOW, NO_RESPONSE_TEXT);
+                let reply = Reply::new().content(text).ephemeral();
                 let _ = self.reply(reply).await;
             }
             ResponseState::Deferred {

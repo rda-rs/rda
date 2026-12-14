@@ -507,6 +507,8 @@ impl InteractionWorker {
                 return;
             };
             let responder = interaction.responder.clone();
+            let translator =
+                super::messages::Translator::new(&interaction.states, &interaction.payload);
             let handler_deadline = interaction.deadline.clone();
             // The command name, never the custom ID: custom IDs can carry
             // data the bot put there.
@@ -545,7 +547,7 @@ impl InteractionWorker {
                 inner.timeouts.fetch_add(1, Ordering::Relaxed);
             }
             if failed {
-                responder.answer_failure().await;
+                responder.answer_failure(&translator).await;
             }
         }));
     }

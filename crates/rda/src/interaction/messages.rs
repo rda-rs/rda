@@ -55,6 +55,16 @@ pub const GUILD_ONLY: &str = "rda-guild-only";
 pub const ALREADY_RUNNING: &str = "rda-already-running";
 /// The key of the text for an `owners_only` command used by someone else.
 pub const OWNERS_ONLY: &str = "rda-owners-only";
+/// The key of the text for a handler that panicked or timed out before
+/// answering.
+pub const HANDLING_FAILED: &str = "rda-handling-failed";
+/// The key of the note for a handler that returned without answering.
+pub const NOTHING_TO_SHOW: &str = "rda-nothing-to-show";
+/// The key of the text for a View clicked by someone it does not belong
+/// to.
+pub const NOT_YOURS: &str = "rda-not-yours";
+/// The key of the text for a click on a View that no longer exists.
+pub const VIEW_EXPIRED: &str = "rda-view-expired";
 
 /// A value for a variable of a framework text.
 #[derive(Clone, Debug, PartialEq)]
@@ -264,6 +274,10 @@ fn german(text: &Text) -> Option<String> {
         NOT_AVAILABLE => "Das ist gerade nicht verfügbar.".to_owned(),
         GUILD_ONLY => "Das funktioniert nur auf einem Server.".to_owned(),
         OWNERS_ONLY => "Nur die Besitzer des Bots können das benutzen.".to_owned(),
+        HANDLING_FAILED => "Bei der Verarbeitung ist etwas schiefgelaufen.".to_owned(),
+        NOTHING_TO_SHOW => "Erledigt, aber es gab nichts anzuzeigen.".to_owned(),
+        NOT_YOURS => "Dieses Menü gehört nicht dir.".to_owned(),
+        VIEW_EXPIRED => "Dieses Menü ist abgelaufen.".to_owned(),
         ALREADY_RUNNING => {
             "Das läuft hier schon. Versuche es noch einmal, wenn es fertig ist.".to_owned()
         }

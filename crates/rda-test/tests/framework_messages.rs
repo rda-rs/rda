@@ -133,3 +133,24 @@ async fn without_a_translation_the_english_text_is_shown() {
     );
     assert_eq!(messages::COOLDOWN, "rda-cooldown");
 }
+
+/// Answers nothing
+#[rda::command]
+async fn quiet(_ctx: Ctx) -> rda::Result {
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_note_for_a_silent_handler_is_translated() {
+    let bot = TestBot::new(|router| router.register(quiet));
+    let german = bot.slash("quiet").locale("de").send().await;
+    assert_eq!(
+        german.reply().unwrap().content(),
+        Some("Erledigt, aber es gab nichts anzuzeigen.")
+    );
+    let english = bot.slash("quiet").locale("fr").send().await;
+    assert_eq!(
+        english.reply().unwrap().content(),
+        Some("Done, but there was nothing to show.")
+    );
+}

@@ -764,7 +764,7 @@ impl InteractionHandler for Router {
                 }
             };
             match result {
-                Ok(()) => responder.answer_missing().await,
+                Ok(()) => responder.answer_missing(&translator).await,
                 Err(error) => {
                     log_handler_error(core.name.as_deref().or(core.custom_id.as_deref()), &error);
                     let unhandled =

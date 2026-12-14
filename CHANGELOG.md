@@ -10,6 +10,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The remaining fixed texts are translatable, with German built in:
+  `rda-handling-failed`, `rda-nothing-to-show`, `rda-not-yours` and
+  `rda-view-expired`.
+
 - `ClientBuilder::dev_mode(DevMode)`: a debug build syncing to the dev
   guild either leaves the global commands alone and warns that the
   guild shows them twice (`GuildOnly`, the default) or removes them

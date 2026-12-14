@@ -252,14 +252,18 @@ impl Views {
         let slot = self.slots().get(&id).cloned();
         let responder = interaction.responder.clone();
         let Some(slot) = slot else {
+            let text = super::messages::Translator::new(&interaction.states, &interaction.payload)
+                .show_key(super::messages::VIEW_EXPIRED, EXPIRED);
             let _ = responder
-                .reply(Reply::new().content(EXPIRED).ephemeral())
+                .reply(Reply::new().content(text).ephemeral())
                 .await;
             return;
         };
         if slot.owner.is_some() && slot.owner != interaction.core.user_id {
+            let text = super::messages::Translator::new(&interaction.states, &interaction.payload)
+                .show_key(super::messages::NOT_YOURS, NOT_YOURS);
             let _ = responder
-                .reply(Reply::new().content(NOT_YOURS).ephemeral())
+                .reply(Reply::new().content(text).ephemeral())
                 .await;
             return;
         }
