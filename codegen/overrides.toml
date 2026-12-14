@@ -127,6 +127,25 @@ source = "discord-api-docs developers/topics/oauth2.mdx, OAuth2 Scopes"
 "ModalSubmitInteractionMetadataResponse.triggering_interaction_metadata" = "TriggeringInteractionMetadata"
 "SectionComponentResponse.accessory" = "SectionAccessory"
 
+# Request unions (a `oneOf` of request objects inside a request body), keyed by
+# one `Schema.field` that uses them; other fields with the same variants share
+# the type. The value names the enum generated in `rda_http::api`, or is a
+# `crate::` path to a hand-written `rda-http` type used instead. Message and
+# modal components use the component builders, which already serialize every
+# component type and validate Discord's limits, rather than a second type.
+[request_union]
+"ActionRowComponentForMessageRequest.components" = "crate::builders::component::Component"
+"ApplicationCommandAutocompleteCallbackRequest.data" = "AutocompleteCallbackData"
+"ApplicationCommandCreateRequest.options" = "ApplicationCommandOptionRequest"
+"ApplicationCommandSubcommandOption.options" = "SubcommandOptionRequest"
+"ContainerComponentForMessageRequest.components" = "crate::builders::component::Component"
+"KeywordUpsertRequest.actions" = "AutoModerationActionRequest"
+"LabelComponentForModalRequest.component" = "LabelInputForModalRequest"
+"MentionableSelectComponentForMessageRequest.default_values" = "MentionableDefaultValueRequest"
+"MessageCreateRequest.components" = "crate::builders::component::Component"
+"ModalInteractionCallbackRequestData.components" = "crate::builders::modal::ModalComponent"
+"SectionComponentForMessageRequest.accessory" = "crate::builders::component::Component"
+
 # Modules for unions that should not live with their first variant.
 [union_module]
 Channel = "channel"

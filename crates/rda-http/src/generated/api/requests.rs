@@ -64,7 +64,7 @@ impl serde_core::Serialize for ActionGuildJoinRequestRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct ActionRowComponentForMessageRequest {
-    components: Vec<rda_model::raw::RawValue>,
+    components: Vec<crate::builders::component::Component>,
     id: Option<i64>,
     kind: rda_model::component::MessageComponentType,
 }
@@ -72,11 +72,13 @@ impl ActionRowComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        components: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        components: impl IntoIterator<
+            Item = impl Into<crate::builders::component::Component>,
+        >,
         kind: rda_model::component::MessageComponentType,
     ) -> Self {
         Self {
-            components: components.into_iter().collect(),
+            components: components.into_iter().map(Into::into).collect(),
             id: None,
             kind,
         }
@@ -359,17 +361,17 @@ impl serde_core::Serialize for ApplicationCommandAttachmentOption {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct ApplicationCommandAutocompleteCallbackRequest {
-    data: rda_model::raw::RawValue,
+    data: crate::api::AutocompleteCallbackData,
     kind: rda_model::interaction::InteractionCallbackType,
 }
 impl ApplicationCommandAutocompleteCallbackRequest {
     /// A body with the required fields; set the others with the setters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        data: rda_model::raw::RawValue,
+        data: impl Into<crate::api::AutocompleteCallbackData>,
         kind: rda_model::interaction::InteractionCallbackType,
     ) -> Self {
-        Self { data, kind }
+        Self { data: data.into(), kind }
     }
 }
 impl serde_core::Serialize for ApplicationCommandAutocompleteCallbackRequest {
@@ -578,7 +580,7 @@ pub struct ApplicationCommandCreateRequest {
     name_localizations: Option<
         std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
     >,
-    options: Option<Vec<rda_model::raw::RawValue>>,
+    options: Option<Vec<crate::api::ApplicationCommandOptionRequest>>,
     kind: Option<rda_model::interaction::ApplicationCommandType>,
 }
 impl ApplicationCommandCreateRequest {
@@ -670,9 +672,11 @@ impl ApplicationCommandCreateRequest {
     /// The `options` field.
     pub fn options(
         mut self,
-        options: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        options: impl IntoIterator<
+            Item = impl Into<crate::api::ApplicationCommandOptionRequest>,
+        >,
     ) -> Self {
-        self.options = Some(options.into_iter().collect());
+        self.options = Some(options.into_iter().map(Into::into).collect());
         self
     }
     /// The `type` field.
@@ -1225,7 +1229,7 @@ pub struct ApplicationCommandPatchRequestPartial {
     name_localizations: rda_model::patch::Patch<
         std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
     >,
-    options: rda_model::patch::Patch<Vec<rda_model::raw::RawValue>>,
+    options: rda_model::patch::Patch<Vec<crate::api::ApplicationCommandOptionRequest>>,
 }
 impl ApplicationCommandPatchRequestPartial {
     /// An empty body; set fields with the setters.
@@ -1366,9 +1370,13 @@ impl ApplicationCommandPatchRequestPartial {
     /// The `options` field.
     pub fn options(
         mut self,
-        options: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        options: impl IntoIterator<
+            Item = impl Into<crate::api::ApplicationCommandOptionRequest>,
+        >,
     ) -> Self {
-        self.options = rda_model::patch::Patch::Set(options.into_iter().collect());
+        self.options = rda_model::patch::Patch::Set(
+            options.into_iter().map(Into::into).collect(),
+        );
         self
     }
     /// Sends `options` as `null`, which clears it.
@@ -1778,7 +1786,7 @@ pub struct ApplicationCommandSubcommandOption {
     name_localizations: Option<
         std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
     >,
-    options: Option<Vec<rda_model::raw::RawValue>>,
+    options: Option<Vec<crate::api::SubcommandOptionRequest>>,
     required: Option<bool>,
     kind: rda_model::interaction::ApplicationCommandOptionType,
 }
@@ -1825,9 +1833,9 @@ impl ApplicationCommandSubcommandOption {
     /// The `options` field.
     pub fn options(
         mut self,
-        options: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        options: impl IntoIterator<Item = impl Into<crate::api::SubcommandOptionRequest>>,
     ) -> Self {
-        self.options = Some(options.into_iter().collect());
+        self.options = Some(options.into_iter().map(Into::into).collect());
         self
     }
     /// The `required` field.
@@ -1879,7 +1887,7 @@ pub struct ApplicationCommandUpdateRequest {
     name_localizations: Option<
         std::collections::BTreeMap<rda_model::str::Str, rda_model::str::Str>,
     >,
-    options: Option<Vec<rda_model::raw::RawValue>>,
+    options: Option<Vec<crate::api::ApplicationCommandOptionRequest>>,
     kind: Option<rda_model::interaction::ApplicationCommandType>,
 }
 impl ApplicationCommandUpdateRequest {
@@ -1980,9 +1988,11 @@ impl ApplicationCommandUpdateRequest {
     /// The `options` field.
     pub fn options(
         mut self,
-        options: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        options: impl IntoIterator<
+            Item = impl Into<crate::api::ApplicationCommandOptionRequest>,
+        >,
     ) -> Self {
-        self.options = Some(options.into_iter().collect());
+        self.options = Some(options.into_iter().map(Into::into).collect());
         self
     }
     /// The `type` field.
@@ -2703,7 +2713,7 @@ impl serde_core::Serialize for BanUserFromGuildRequest {
 pub struct BaseCreateMessageCreateRequest {
     allowed_mentions: Option<crate::api::MessageAllowedMentionsRequest>,
     attachments: Option<Vec<crate::api::MessageAttachmentRequest>>,
-    components: Option<Vec<rda_model::raw::RawValue>>,
+    components: Option<Vec<crate::builders::component::Component>>,
     content: Option<rda_model::str::Str>,
     embeds: Option<Vec<crate::api::RichEmbed>>,
     flags: Option<i64>,
@@ -2746,9 +2756,11 @@ impl BaseCreateMessageCreateRequest {
     /// The `components` field.
     pub fn components(
         mut self,
-        components: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        components: impl IntoIterator<
+            Item = impl Into<crate::builders::component::Component>,
+        >,
     ) -> Self {
-        self.components = Some(components.into_iter().collect());
+        self.components = Some(components.into_iter().map(Into::into).collect());
         self
     }
     /// The `content` field.
@@ -4002,7 +4014,7 @@ impl serde_core::Serialize for ComponentEmojiForRequest {
 #[must_use]
 pub struct ContainerComponentForMessageRequest {
     accent_color: Option<i64>,
-    components: Vec<rda_model::raw::RawValue>,
+    components: Vec<crate::builders::component::Component>,
     id: Option<i64>,
     spoiler: Option<bool>,
     kind: rda_model::component::MessageComponentType,
@@ -4011,12 +4023,14 @@ impl ContainerComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        components: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        components: impl IntoIterator<
+            Item = impl Into<crate::builders::component::Component>,
+        >,
         kind: rda_model::component::MessageComponentType,
     ) -> Self {
         Self {
             accent_color: None,
-            components: components.into_iter().collect(),
+            components: components.into_iter().map(Into::into).collect(),
             id: None,
             spoiler: None,
             kind,
@@ -5489,7 +5503,7 @@ impl serde_core::Serialize for DefaultKeywordListTriggerMetadata {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct DefaultKeywordListUpsertRequest {
-    actions: Option<Vec<rda_model::raw::RawValue>>,
+    actions: Option<Vec<crate::api::AutoModerationActionRequest>>,
     enabled: Option<bool>,
     event_type: rda_model::automod::AutomodEventType,
     exempt_channels: Option<
@@ -5523,9 +5537,11 @@ impl DefaultKeywordListUpsertRequest {
     /// The `actions` field.
     pub fn actions(
         mut self,
-        actions: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        actions: impl IntoIterator<
+            Item = impl Into<crate::api::AutoModerationActionRequest>,
+        >,
     ) -> Self {
-        self.actions = Some(actions.into_iter().collect());
+        self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
     /// The `enabled` field.
@@ -5584,7 +5600,7 @@ impl serde_core::Serialize for DefaultKeywordListUpsertRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct DefaultKeywordListUpsertRequestPartial {
-    actions: Option<Vec<rda_model::raw::RawValue>>,
+    actions: Option<Vec<crate::api::AutoModerationActionRequest>>,
     enabled: Option<bool>,
     event_type: Option<rda_model::automod::AutomodEventType>,
     exempt_channels: Option<
@@ -5613,9 +5629,11 @@ impl DefaultKeywordListUpsertRequestPartial {
     /// The `actions` field.
     pub fn actions(
         mut self,
-        actions: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        actions: impl IntoIterator<
+            Item = impl Into<crate::api::AutoModerationActionRequest>,
+        >,
     ) -> Self {
-        self.actions = Some(actions.into_iter().collect());
+        self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
     /// The `enabled` field.
@@ -7957,7 +7975,7 @@ impl serde_core::Serialize for GuildWelcomeChannel {
 pub struct IncomingWebhookInteractionRequest {
     allowed_mentions: Option<crate::api::MessageAllowedMentionsRequest>,
     attachments: Option<Vec<crate::api::MessageAttachmentRequest>>,
-    components: Option<Vec<rda_model::raw::RawValue>>,
+    components: Option<Vec<crate::builders::component::Component>>,
     content: Option<rda_model::str::Str>,
     embeds: Option<Vec<crate::api::RichEmbed>>,
     flags: Option<i64>,
@@ -7998,9 +8016,11 @@ impl IncomingWebhookInteractionRequest {
     /// The `components` field.
     pub fn components(
         mut self,
-        components: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        components: impl IntoIterator<
+            Item = impl Into<crate::builders::component::Component>,
+        >,
     ) -> Self {
-        self.components = Some(components.into_iter().collect());
+        self.components = Some(components.into_iter().map(Into::into).collect());
         self
     }
     /// The `content` field.
@@ -8079,7 +8099,7 @@ pub struct IncomingWebhookRequestPartial {
     applied_tags: Option<Vec<rda_model::id::Id<rda_model::id::marker::TagMarker>>>,
     attachments: Option<Vec<crate::api::MessageAttachmentRequest>>,
     avatar_url: Option<rda_model::str::Str>,
-    components: Option<Vec<rda_model::raw::RawValue>>,
+    components: Option<Vec<crate::builders::component::Component>>,
     content: Option<rda_model::str::Str>,
     embeds: Option<Vec<crate::api::RichEmbed>>,
     flags: Option<i64>,
@@ -8141,9 +8161,11 @@ impl IncomingWebhookRequestPartial {
     /// The `components` field.
     pub fn components(
         mut self,
-        components: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        components: impl IntoIterator<
+            Item = impl Into<crate::builders::component::Component>,
+        >,
     ) -> Self {
-        self.components = Some(components.into_iter().collect());
+        self.components = Some(components.into_iter().map(Into::into).collect());
         self
     }
     /// The `content` field.
@@ -8242,7 +8264,7 @@ impl serde_core::Serialize for IncomingWebhookRequestPartial {
 pub struct IncomingWebhookUpdateForInteractionCallbackRequestPartial {
     allowed_mentions: Option<crate::api::MessageAllowedMentionsRequest>,
     attachments: Option<Vec<crate::api::MessageAttachmentRequest>>,
-    components: Option<Vec<rda_model::raw::RawValue>>,
+    components: Option<Vec<crate::builders::component::Component>>,
     content: Option<rda_model::str::Str>,
     embeds: Option<Vec<crate::api::RichEmbed>>,
     flags: Option<i64>,
@@ -8279,9 +8301,11 @@ impl IncomingWebhookUpdateForInteractionCallbackRequestPartial {
     /// The `components` field.
     pub fn components(
         mut self,
-        components: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        components: impl IntoIterator<
+            Item = impl Into<crate::builders::component::Component>,
+        >,
     ) -> Self {
-        self.components = Some(components.into_iter().collect());
+        self.components = Some(components.into_iter().map(Into::into).collect());
         self
     }
     /// The `content` field.
@@ -8343,7 +8367,7 @@ for IncomingWebhookUpdateForInteractionCallbackRequestPartial {
 pub struct IncomingWebhookUpdateRequestPartial {
     allowed_mentions: rda_model::patch::Patch<crate::api::MessageAllowedMentionsRequest>,
     attachments: rda_model::patch::Patch<Vec<crate::api::MessageAttachmentRequest>>,
-    components: rda_model::patch::Patch<Vec<rda_model::raw::RawValue>>,
+    components: rda_model::patch::Patch<Vec<crate::builders::component::Component>>,
     content: rda_model::patch::Patch<rda_model::str::Str>,
     embeds: rda_model::patch::Patch<Vec<crate::api::RichEmbed>>,
     flags: rda_model::patch::Patch<i64>,
@@ -8394,9 +8418,13 @@ impl IncomingWebhookUpdateRequestPartial {
     /// The `components` field.
     pub fn components(
         mut self,
-        components: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        components: impl IntoIterator<
+            Item = impl Into<crate::builders::component::Component>,
+        >,
     ) -> Self {
-        self.components = rda_model::patch::Patch::Set(components.into_iter().collect());
+        self.components = rda_model::patch::Patch::Set(
+            components.into_iter().map(Into::into).collect(),
+        );
         self
     }
     /// Sends `components` as `null`, which clears it.
@@ -8681,7 +8709,7 @@ impl serde_core::Serialize for KeywordTriggerMetadata {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct KeywordUpsertRequest {
-    actions: Option<Vec<rda_model::raw::RawValue>>,
+    actions: Option<Vec<crate::api::AutoModerationActionRequest>>,
     enabled: Option<bool>,
     event_type: rda_model::automod::AutomodEventType,
     exempt_channels: Option<
@@ -8714,9 +8742,11 @@ impl KeywordUpsertRequest {
     /// The `actions` field.
     pub fn actions(
         mut self,
-        actions: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        actions: impl IntoIterator<
+            Item = impl Into<crate::api::AutoModerationActionRequest>,
+        >,
     ) -> Self {
-        self.actions = Some(actions.into_iter().collect());
+        self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
     /// The `enabled` field.
@@ -8785,7 +8815,7 @@ impl serde_core::Serialize for KeywordUpsertRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct KeywordUpsertRequestPartial {
-    actions: Option<Vec<rda_model::raw::RawValue>>,
+    actions: Option<Vec<crate::api::AutoModerationActionRequest>>,
     enabled: Option<bool>,
     event_type: Option<rda_model::automod::AutomodEventType>,
     exempt_channels: Option<
@@ -8814,9 +8844,11 @@ impl KeywordUpsertRequestPartial {
     /// The `actions` field.
     pub fn actions(
         mut self,
-        actions: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        actions: impl IntoIterator<
+            Item = impl Into<crate::api::AutoModerationActionRequest>,
+        >,
     ) -> Self {
-        self.actions = Some(actions.into_iter().collect());
+        self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
     /// The `enabled` field.
@@ -8917,7 +8949,7 @@ impl serde_core::Serialize for KeywordUpsertRequestPartial {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct LabelComponentForModalRequest {
-    component: rda_model::raw::RawValue,
+    component: crate::api::LabelInputForModalRequest,
     description: Option<rda_model::str::Str>,
     id: Option<i64>,
     label: rda_model::str::Str,
@@ -8927,12 +8959,12 @@ impl LabelComponentForModalRequest {
     /// A body with the required fields; set the others with the setters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        component: rda_model::raw::RawValue,
+        component: impl Into<crate::api::LabelInputForModalRequest>,
         label: impl Into<rda_model::str::Str>,
         kind: rda_model::component::MessageComponentType,
     ) -> Self {
         Self {
-            component,
+            component: component.into(),
             description: None,
             id: None,
             label: label.into(),
@@ -9200,7 +9232,7 @@ impl serde_core::Serialize for MentionSpamTriggerMetadata {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct MentionSpamUpsertRequest {
-    actions: Option<Vec<rda_model::raw::RawValue>>,
+    actions: Option<Vec<crate::api::AutoModerationActionRequest>>,
     enabled: Option<bool>,
     event_type: rda_model::automod::AutomodEventType,
     exempt_channels: Option<
@@ -9233,9 +9265,11 @@ impl MentionSpamUpsertRequest {
     /// The `actions` field.
     pub fn actions(
         mut self,
-        actions: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        actions: impl IntoIterator<
+            Item = impl Into<crate::api::AutoModerationActionRequest>,
+        >,
     ) -> Self {
-        self.actions = Some(actions.into_iter().collect());
+        self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
     /// The `enabled` field.
@@ -9304,7 +9338,7 @@ impl serde_core::Serialize for MentionSpamUpsertRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct MentionSpamUpsertRequestPartial {
-    actions: Option<Vec<rda_model::raw::RawValue>>,
+    actions: Option<Vec<crate::api::AutoModerationActionRequest>>,
     enabled: Option<bool>,
     event_type: Option<rda_model::automod::AutomodEventType>,
     exempt_channels: Option<
@@ -9333,9 +9367,11 @@ impl MentionSpamUpsertRequestPartial {
     /// The `actions` field.
     pub fn actions(
         mut self,
-        actions: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        actions: impl IntoIterator<
+            Item = impl Into<crate::api::AutoModerationActionRequest>,
+        >,
     ) -> Self {
-        self.actions = Some(actions.into_iter().collect());
+        self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
     /// The `enabled` field.
@@ -9437,7 +9473,7 @@ impl serde_core::Serialize for MentionSpamUpsertRequestPartial {
 #[must_use]
 pub struct MentionableSelectComponentForMessageRequest {
     custom_id: rda_model::str::Str,
-    default_values: Option<Vec<rda_model::raw::RawValue>>,
+    default_values: Option<Vec<crate::api::MentionableDefaultValueRequest>>,
     disabled: Option<bool>,
     id: Option<i64>,
     max_values: Option<i64>,
@@ -9468,9 +9504,11 @@ impl MentionableSelectComponentForMessageRequest {
     /// The `default_values` field.
     pub fn default_values(
         mut self,
-        default_values: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        default_values: impl IntoIterator<
+            Item = impl Into<crate::api::MentionableDefaultValueRequest>,
+        >,
     ) -> Self {
-        self.default_values = Some(default_values.into_iter().collect());
+        self.default_values = Some(default_values.into_iter().map(Into::into).collect());
         self
     }
     /// The `disabled` field.
@@ -9542,7 +9580,7 @@ impl serde_core::Serialize for MentionableSelectComponentForMessageRequest {
 #[must_use]
 pub struct MentionableSelectComponentForModalRequest {
     custom_id: rda_model::str::Str,
-    default_values: Option<Vec<rda_model::raw::RawValue>>,
+    default_values: Option<Vec<crate::api::MentionableDefaultValueRequest>>,
     disabled: Option<bool>,
     id: Option<i64>,
     max_values: Option<i64>,
@@ -9573,9 +9611,11 @@ impl MentionableSelectComponentForModalRequest {
     /// The `default_values` field.
     pub fn default_values(
         mut self,
-        default_values: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        default_values: impl IntoIterator<
+            Item = impl Into<crate::api::MentionableDefaultValueRequest>,
+        >,
     ) -> Self {
-        self.default_values = Some(default_values.into_iter().collect());
+        self.default_values = Some(default_values.into_iter().map(Into::into).collect());
         self
     }
     /// The `disabled` field.
@@ -9815,13 +9855,13 @@ impl serde_core::Serialize for MessageAttachmentRequest {
 pub struct MessageCreateRequest {
     allowed_mentions: Option<crate::api::MessageAllowedMentionsRequest>,
     attachments: Option<Vec<crate::api::MessageAttachmentRequest>>,
-    components: Option<Vec<rda_model::raw::RawValue>>,
+    components: Option<Vec<crate::builders::component::Component>>,
     content: Option<rda_model::str::Str>,
     embeds: Option<Vec<crate::api::RichEmbed>>,
     enforce_nonce: Option<bool>,
     flags: Option<i64>,
     message_reference: Option<crate::api::MessageReferenceRequest>,
-    nonce: Option<rda_model::raw::RawValue>,
+    nonce: Option<rda_model::message::Nonce>,
     poll: Option<crate::api::PollCreateRequest>,
     shared_client_theme: Option<crate::api::CustomClientThemeShareRequest>,
     sticker_ids: Option<Vec<rda_model::id::Id<rda_model::id::marker::GenericMarker>>>,
@@ -9866,9 +9906,11 @@ impl MessageCreateRequest {
     /// The `components` field.
     pub fn components(
         mut self,
-        components: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        components: impl IntoIterator<
+            Item = impl Into<crate::builders::component::Component>,
+        >,
     ) -> Self {
-        self.components = Some(components.into_iter().collect());
+        self.components = Some(components.into_iter().map(Into::into).collect());
         self
     }
     /// The `content` field.
@@ -9903,7 +9945,7 @@ impl MessageCreateRequest {
         self
     }
     /// The `nonce` field.
-    pub fn nonce(mut self, nonce: rda_model::raw::RawValue) -> Self {
+    pub fn nonce(mut self, nonce: rda_model::message::Nonce) -> Self {
         self.nonce = Some(nonce);
         self
     }
@@ -9996,7 +10038,7 @@ impl serde_core::Serialize for MessageCreateRequest {
 pub struct MessageEditRequestPartial {
     allowed_mentions: rda_model::patch::Patch<crate::api::MessageAllowedMentionsRequest>,
     attachments: rda_model::patch::Patch<Vec<crate::api::MessageAttachmentRequest>>,
-    components: rda_model::patch::Patch<Vec<rda_model::raw::RawValue>>,
+    components: rda_model::patch::Patch<Vec<crate::builders::component::Component>>,
     content: rda_model::patch::Patch<rda_model::str::Str>,
     embeds: rda_model::patch::Patch<Vec<crate::api::RichEmbed>>,
     flags: rda_model::patch::Patch<i64>,
@@ -10049,9 +10091,13 @@ impl MessageEditRequestPartial {
     /// The `components` field.
     pub fn components(
         mut self,
-        components: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        components: impl IntoIterator<
+            Item = impl Into<crate::builders::component::Component>,
+        >,
     ) -> Self {
-        self.components = rda_model::patch::Patch::Set(components.into_iter().collect());
+        self.components = rda_model::patch::Patch::Set(
+            components.into_iter().map(Into::into).collect(),
+        );
         self
     }
     /// Sends `components` as `null`, which clears it.
@@ -10224,7 +10270,7 @@ impl serde_core::Serialize for MessageReferenceRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct MlSpamUpsertRequest {
-    actions: Option<Vec<rda_model::raw::RawValue>>,
+    actions: Option<Vec<crate::api::AutoModerationActionRequest>>,
     enabled: Option<bool>,
     event_type: rda_model::automod::AutomodEventType,
     exempt_channels: Option<
@@ -10257,9 +10303,11 @@ impl MlSpamUpsertRequest {
     /// The `actions` field.
     pub fn actions(
         mut self,
-        actions: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        actions: impl IntoIterator<
+            Item = impl Into<crate::api::AutoModerationActionRequest>,
+        >,
     ) -> Self {
-        self.actions = Some(actions.into_iter().collect());
+        self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
     /// The `enabled` field.
@@ -10328,7 +10376,7 @@ impl serde_core::Serialize for MlSpamUpsertRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct MlSpamUpsertRequestPartial {
-    actions: Option<Vec<rda_model::raw::RawValue>>,
+    actions: Option<Vec<crate::api::AutoModerationActionRequest>>,
     enabled: Option<bool>,
     event_type: Option<rda_model::automod::AutomodEventType>,
     exempt_channels: Option<
@@ -10357,9 +10405,11 @@ impl MlSpamUpsertRequestPartial {
     /// The `actions` field.
     pub fn actions(
         mut self,
-        actions: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        actions: impl IntoIterator<
+            Item = impl Into<crate::api::AutoModerationActionRequest>,
+        >,
     ) -> Self {
-        self.actions = Some(actions.into_iter().collect());
+        self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
     /// The `enabled` field.
@@ -10489,7 +10539,7 @@ impl serde_core::Serialize for ModalInteractionCallbackRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct ModalInteractionCallbackRequestData {
-    components: Vec<rda_model::raw::RawValue>,
+    components: Vec<crate::builders::modal::ModalComponent>,
     custom_id: rda_model::str::Str,
     title: rda_model::str::Str,
 }
@@ -10497,12 +10547,14 @@ impl ModalInteractionCallbackRequestData {
     /// A body with the required fields; set the others with the setters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        components: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        components: impl IntoIterator<
+            Item = impl Into<crate::builders::modal::ModalComponent>,
+        >,
         custom_id: impl Into<rda_model::str::Str>,
         title: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
-            components: components.into_iter().collect(),
+            components: components.into_iter().map(Into::into).collect(),
             custom_id: custom_id.into(),
             title: title.into(),
         }
@@ -12386,13 +12438,13 @@ impl serde_core::Serialize for RoleSelectDefaultValue {
 pub struct SdkMessageRequest {
     allowed_mentions: Option<crate::api::MessageAllowedMentionsRequest>,
     attachments: Option<Vec<crate::api::MessageAttachmentRequest>>,
-    components: Option<Vec<rda_model::raw::RawValue>>,
+    components: Option<Vec<crate::builders::component::Component>>,
     content: Option<rda_model::str::Str>,
     embeds: Option<Vec<crate::api::RichEmbed>>,
     enforce_nonce: Option<bool>,
     flags: Option<i64>,
     message_reference: Option<crate::api::MessageReferenceRequest>,
-    nonce: Option<rda_model::raw::RawValue>,
+    nonce: Option<rda_model::message::Nonce>,
     poll: Option<crate::api::PollCreateRequest>,
     shared_client_theme: Option<crate::api::CustomClientThemeShareRequest>,
     sticker_ids: Option<Vec<rda_model::id::Id<rda_model::id::marker::GenericMarker>>>,
@@ -12437,9 +12489,11 @@ impl SdkMessageRequest {
     /// The `components` field.
     pub fn components(
         mut self,
-        components: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        components: impl IntoIterator<
+            Item = impl Into<crate::builders::component::Component>,
+        >,
     ) -> Self {
-        self.components = Some(components.into_iter().collect());
+        self.components = Some(components.into_iter().map(Into::into).collect());
         self
     }
     /// The `content` field.
@@ -12474,7 +12528,7 @@ impl SdkMessageRequest {
         self
     }
     /// The `nonce` field.
-    pub fn nonce(mut self, nonce: rda_model::raw::RawValue) -> Self {
+    pub fn nonce(mut self, nonce: rda_model::message::Nonce) -> Self {
         self.nonce = Some(nonce);
         self
     }
@@ -12565,7 +12619,7 @@ impl serde_core::Serialize for SdkMessageRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct SectionComponentForMessageRequest {
-    accessory: rda_model::raw::RawValue,
+    accessory: crate::builders::component::Component,
     components: Vec<crate::api::TextDisplayComponentForMessageRequest>,
     id: Option<i64>,
     kind: rda_model::component::MessageComponentType,
@@ -12574,14 +12628,14 @@ impl SectionComponentForMessageRequest {
     /// A body with the required fields; set the others with the setters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        accessory: rda_model::raw::RawValue,
+        accessory: impl Into<crate::builders::component::Component>,
         components: impl IntoIterator<
             Item = crate::api::TextDisplayComponentForMessageRequest,
         >,
         kind: rda_model::component::MessageComponentType,
     ) -> Self {
         Self {
-            accessory,
+            accessory: accessory.into(),
             components: components.into_iter().collect(),
             id: None,
             kind,
@@ -16038,7 +16092,7 @@ impl serde_core::Serialize for UserProfileMetadata {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct UserProfileUpsertRequest {
-    actions: Option<Vec<rda_model::raw::RawValue>>,
+    actions: Option<Vec<crate::api::AutoModerationActionRequest>>,
     enabled: Option<bool>,
     event_type: rda_model::automod::AutomodEventType,
     exempt_channels: Option<
@@ -16072,9 +16126,11 @@ impl UserProfileUpsertRequest {
     /// The `actions` field.
     pub fn actions(
         mut self,
-        actions: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        actions: impl IntoIterator<
+            Item = impl Into<crate::api::AutoModerationActionRequest>,
+        >,
     ) -> Self {
-        self.actions = Some(actions.into_iter().collect());
+        self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
     /// The `enabled` field.
@@ -16133,7 +16189,7 @@ impl serde_core::Serialize for UserProfileUpsertRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct UserProfileUpsertRequestPartial {
-    actions: Option<Vec<rda_model::raw::RawValue>>,
+    actions: Option<Vec<crate::api::AutoModerationActionRequest>>,
     enabled: Option<bool>,
     event_type: Option<rda_model::automod::AutomodEventType>,
     exempt_channels: Option<
@@ -16162,9 +16218,11 @@ impl UserProfileUpsertRequestPartial {
     /// The `actions` field.
     pub fn actions(
         mut self,
-        actions: impl IntoIterator<Item = rda_model::raw::RawValue>,
+        actions: impl IntoIterator<
+            Item = impl Into<crate::api::AutoModerationActionRequest>,
+        >,
     ) -> Self {
-        self.actions = Some(actions.into_iter().collect());
+        self.actions = Some(actions.into_iter().map(Into::into).collect());
         self
     }
     /// The `enabled` field.
@@ -17073,5 +17131,495 @@ impl serde_core::Serialize for WelcomeScreenPatchRequestPartial {
             state.serialize_entry("welcome_channels", &self.welcome_channels)?;
         }
         state.end()
+    }
+}
+/// One of several request object shapes.
+///
+/// Used by `ApplicationCommandCreateRequest.options`, `ApplicationCommandPatchRequestPartial.options`, `ApplicationCommandUpdateRequest.options`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum ApplicationCommandOptionRequest {
+    /// A [`ApplicationCommandAttachmentOption`](crate::api::ApplicationCommandAttachmentOption).
+    Attachment(crate::api::ApplicationCommandAttachmentOption),
+    /// A [`ApplicationCommandBooleanOption`](crate::api::ApplicationCommandBooleanOption).
+    Boolean(crate::api::ApplicationCommandBooleanOption),
+    /// A [`ApplicationCommandChannelOption`](crate::api::ApplicationCommandChannelOption).
+    Channel(crate::api::ApplicationCommandChannelOption),
+    /// A [`ApplicationCommandIntegerOption`](crate::api::ApplicationCommandIntegerOption).
+    Integer(crate::api::ApplicationCommandIntegerOption),
+    /// A [`ApplicationCommandMentionableOption`](crate::api::ApplicationCommandMentionableOption).
+    Mentionable(crate::api::ApplicationCommandMentionableOption),
+    /// A [`ApplicationCommandNumberOption`](crate::api::ApplicationCommandNumberOption).
+    Number(crate::api::ApplicationCommandNumberOption),
+    /// A [`ApplicationCommandRoleOption`](crate::api::ApplicationCommandRoleOption).
+    Role(crate::api::ApplicationCommandRoleOption),
+    /// A [`ApplicationCommandStringOption`](crate::api::ApplicationCommandStringOption).
+    String(crate::api::ApplicationCommandStringOption),
+    /// A [`ApplicationCommandSubcommandGroupOption`](crate::api::ApplicationCommandSubcommandGroupOption).
+    SubcommandGroup(crate::api::ApplicationCommandSubcommandGroupOption),
+    /// A [`ApplicationCommandSubcommandOption`](crate::api::ApplicationCommandSubcommandOption).
+    Subcommand(crate::api::ApplicationCommandSubcommandOption),
+    /// A [`ApplicationCommandUserOption`](crate::api::ApplicationCommandUserOption).
+    User(crate::api::ApplicationCommandUserOption),
+    /// Any JSON object, sent as it is: for a shape this version of RDA
+    /// has no type for.
+    Raw(rda_model::raw::RawValue),
+}
+impl From<crate::api::ApplicationCommandAttachmentOption>
+for ApplicationCommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandAttachmentOption) -> Self {
+        Self::Attachment(value)
+    }
+}
+impl From<crate::api::ApplicationCommandBooleanOption>
+for ApplicationCommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandBooleanOption) -> Self {
+        Self::Boolean(value)
+    }
+}
+impl From<crate::api::ApplicationCommandChannelOption>
+for ApplicationCommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandChannelOption) -> Self {
+        Self::Channel(value)
+    }
+}
+impl From<crate::api::ApplicationCommandIntegerOption>
+for ApplicationCommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandIntegerOption) -> Self {
+        Self::Integer(value)
+    }
+}
+impl From<crate::api::ApplicationCommandMentionableOption>
+for ApplicationCommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandMentionableOption) -> Self {
+        Self::Mentionable(value)
+    }
+}
+impl From<crate::api::ApplicationCommandNumberOption>
+for ApplicationCommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandNumberOption) -> Self {
+        Self::Number(value)
+    }
+}
+impl From<crate::api::ApplicationCommandRoleOption> for ApplicationCommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandRoleOption) -> Self {
+        Self::Role(value)
+    }
+}
+impl From<crate::api::ApplicationCommandStringOption>
+for ApplicationCommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandStringOption) -> Self {
+        Self::String(value)
+    }
+}
+impl From<crate::api::ApplicationCommandSubcommandGroupOption>
+for ApplicationCommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandSubcommandGroupOption) -> Self {
+        Self::SubcommandGroup(value)
+    }
+}
+impl From<crate::api::ApplicationCommandSubcommandOption>
+for ApplicationCommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandSubcommandOption) -> Self {
+        Self::Subcommand(value)
+    }
+}
+impl From<crate::api::ApplicationCommandUserOption> for ApplicationCommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandUserOption) -> Self {
+        Self::User(value)
+    }
+}
+impl From<rda_model::raw::RawValue> for ApplicationCommandOptionRequest {
+    fn from(value: rda_model::raw::RawValue) -> Self {
+        Self::Raw(value)
+    }
+}
+impl serde_core::Serialize for ApplicationCommandOptionRequest {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Attachment(value) => value.serialize(serializer),
+            Self::Boolean(value) => value.serialize(serializer),
+            Self::Channel(value) => value.serialize(serializer),
+            Self::Integer(value) => value.serialize(serializer),
+            Self::Mentionable(value) => value.serialize(serializer),
+            Self::Number(value) => value.serialize(serializer),
+            Self::Role(value) => value.serialize(serializer),
+            Self::String(value) => value.serialize(serializer),
+            Self::SubcommandGroup(value) => value.serialize(serializer),
+            Self::Subcommand(value) => value.serialize(serializer),
+            Self::User(value) => value.serialize(serializer),
+            Self::Raw(value) => value.serialize(serializer),
+        }
+    }
+}
+/// One of several request object shapes.
+///
+/// Used by `ApplicationCommandSubcommandOption.options`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum SubcommandOptionRequest {
+    /// A [`ApplicationCommandAttachmentOption`](crate::api::ApplicationCommandAttachmentOption).
+    Attachment(crate::api::ApplicationCommandAttachmentOption),
+    /// A [`ApplicationCommandBooleanOption`](crate::api::ApplicationCommandBooleanOption).
+    Boolean(crate::api::ApplicationCommandBooleanOption),
+    /// A [`ApplicationCommandChannelOption`](crate::api::ApplicationCommandChannelOption).
+    Channel(crate::api::ApplicationCommandChannelOption),
+    /// A [`ApplicationCommandIntegerOption`](crate::api::ApplicationCommandIntegerOption).
+    Integer(crate::api::ApplicationCommandIntegerOption),
+    /// A [`ApplicationCommandMentionableOption`](crate::api::ApplicationCommandMentionableOption).
+    Mentionable(crate::api::ApplicationCommandMentionableOption),
+    /// A [`ApplicationCommandNumberOption`](crate::api::ApplicationCommandNumberOption).
+    Number(crate::api::ApplicationCommandNumberOption),
+    /// A [`ApplicationCommandRoleOption`](crate::api::ApplicationCommandRoleOption).
+    Role(crate::api::ApplicationCommandRoleOption),
+    /// A [`ApplicationCommandStringOption`](crate::api::ApplicationCommandStringOption).
+    String(crate::api::ApplicationCommandStringOption),
+    /// A [`ApplicationCommandUserOption`](crate::api::ApplicationCommandUserOption).
+    User(crate::api::ApplicationCommandUserOption),
+    /// Any JSON object, sent as it is: for a shape this version of RDA
+    /// has no type for.
+    Raw(rda_model::raw::RawValue),
+}
+impl From<crate::api::ApplicationCommandAttachmentOption> for SubcommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandAttachmentOption) -> Self {
+        Self::Attachment(value)
+    }
+}
+impl From<crate::api::ApplicationCommandBooleanOption> for SubcommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandBooleanOption) -> Self {
+        Self::Boolean(value)
+    }
+}
+impl From<crate::api::ApplicationCommandChannelOption> for SubcommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandChannelOption) -> Self {
+        Self::Channel(value)
+    }
+}
+impl From<crate::api::ApplicationCommandIntegerOption> for SubcommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandIntegerOption) -> Self {
+        Self::Integer(value)
+    }
+}
+impl From<crate::api::ApplicationCommandMentionableOption> for SubcommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandMentionableOption) -> Self {
+        Self::Mentionable(value)
+    }
+}
+impl From<crate::api::ApplicationCommandNumberOption> for SubcommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandNumberOption) -> Self {
+        Self::Number(value)
+    }
+}
+impl From<crate::api::ApplicationCommandRoleOption> for SubcommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandRoleOption) -> Self {
+        Self::Role(value)
+    }
+}
+impl From<crate::api::ApplicationCommandStringOption> for SubcommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandStringOption) -> Self {
+        Self::String(value)
+    }
+}
+impl From<crate::api::ApplicationCommandUserOption> for SubcommandOptionRequest {
+    fn from(value: crate::api::ApplicationCommandUserOption) -> Self {
+        Self::User(value)
+    }
+}
+impl From<rda_model::raw::RawValue> for SubcommandOptionRequest {
+    fn from(value: rda_model::raw::RawValue) -> Self {
+        Self::Raw(value)
+    }
+}
+impl serde_core::Serialize for SubcommandOptionRequest {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Attachment(value) => value.serialize(serializer),
+            Self::Boolean(value) => value.serialize(serializer),
+            Self::Channel(value) => value.serialize(serializer),
+            Self::Integer(value) => value.serialize(serializer),
+            Self::Mentionable(value) => value.serialize(serializer),
+            Self::Number(value) => value.serialize(serializer),
+            Self::Role(value) => value.serialize(serializer),
+            Self::String(value) => value.serialize(serializer),
+            Self::User(value) => value.serialize(serializer),
+            Self::Raw(value) => value.serialize(serializer),
+        }
+    }
+}
+/// One of several request object shapes.
+///
+/// Used by `DefaultKeywordListUpsertRequest.actions`, `DefaultKeywordListUpsertRequestPartial.actions`, `KeywordUpsertRequest.actions`, `KeywordUpsertRequestPartial.actions`, `MentionSpamUpsertRequest.actions`, `MentionSpamUpsertRequestPartial.actions`, `MLSpamUpsertRequest.actions`, `MLSpamUpsertRequestPartial.actions`, `UserProfileUpsertRequest.actions`, `UserProfileUpsertRequestPartial.actions`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum AutoModerationActionRequest {
+    /// A [`BlockMessageAction`](crate::api::BlockMessageAction).
+    BlockMessage(crate::api::BlockMessageAction),
+    /// A [`FlagToChannelAction`](crate::api::FlagToChannelAction).
+    FlagToChannel(crate::api::FlagToChannelAction),
+    /// A [`QuarantineUserAction`](crate::api::QuarantineUserAction).
+    QuarantineUser(crate::api::QuarantineUserAction),
+    /// A [`UserCommunicationDisabledAction`](crate::api::UserCommunicationDisabledAction).
+    UserCommunicationDisabled(crate::api::UserCommunicationDisabledAction),
+    /// Any JSON object, sent as it is: for a shape this version of RDA
+    /// has no type for.
+    Raw(rda_model::raw::RawValue),
+}
+impl From<crate::api::BlockMessageAction> for AutoModerationActionRequest {
+    fn from(value: crate::api::BlockMessageAction) -> Self {
+        Self::BlockMessage(value)
+    }
+}
+impl From<crate::api::FlagToChannelAction> for AutoModerationActionRequest {
+    fn from(value: crate::api::FlagToChannelAction) -> Self {
+        Self::FlagToChannel(value)
+    }
+}
+impl From<crate::api::QuarantineUserAction> for AutoModerationActionRequest {
+    fn from(value: crate::api::QuarantineUserAction) -> Self {
+        Self::QuarantineUser(value)
+    }
+}
+impl From<crate::api::UserCommunicationDisabledAction> for AutoModerationActionRequest {
+    fn from(value: crate::api::UserCommunicationDisabledAction) -> Self {
+        Self::UserCommunicationDisabled(value)
+    }
+}
+impl From<rda_model::raw::RawValue> for AutoModerationActionRequest {
+    fn from(value: rda_model::raw::RawValue) -> Self {
+        Self::Raw(value)
+    }
+}
+impl serde_core::Serialize for AutoModerationActionRequest {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::BlockMessage(value) => value.serialize(serializer),
+            Self::FlagToChannel(value) => value.serialize(serializer),
+            Self::QuarantineUser(value) => value.serialize(serializer),
+            Self::UserCommunicationDisabled(value) => value.serialize(serializer),
+            Self::Raw(value) => value.serialize(serializer),
+        }
+    }
+}
+/// One of several request object shapes.
+///
+/// Used by `LabelComponentForModalRequest.component`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum LabelInputForModalRequest {
+    /// A [`ChannelSelectComponentForModalRequest`](crate::api::ChannelSelectComponentForModalRequest).
+    ChannelSelect(crate::api::ChannelSelectComponentForModalRequest),
+    /// A [`CheckboxComponentForModalRequest`](crate::api::CheckboxComponentForModalRequest).
+    Checkbox(crate::api::CheckboxComponentForModalRequest),
+    /// A [`CheckboxGroupComponentForModalRequest`](crate::api::CheckboxGroupComponentForModalRequest).
+    CheckboxGroup(crate::api::CheckboxGroupComponentForModalRequest),
+    /// A [`FileUploadComponentForModalRequest`](crate::api::FileUploadComponentForModalRequest).
+    FileUpload(crate::api::FileUploadComponentForModalRequest),
+    /// A [`MentionableSelectComponentForModalRequest`](crate::api::MentionableSelectComponentForModalRequest).
+    MentionableSelect(crate::api::MentionableSelectComponentForModalRequest),
+    /// A [`RadioGroupComponentForModalRequest`](crate::api::RadioGroupComponentForModalRequest).
+    RadioGroup(crate::api::RadioGroupComponentForModalRequest),
+    /// A [`RoleSelectComponentForModalRequest`](crate::api::RoleSelectComponentForModalRequest).
+    RoleSelect(crate::api::RoleSelectComponentForModalRequest),
+    /// A [`StringSelectComponentForModalRequest`](crate::api::StringSelectComponentForModalRequest).
+    StringSelect(crate::api::StringSelectComponentForModalRequest),
+    /// A [`TextInputComponentForModalRequest`](crate::api::TextInputComponentForModalRequest).
+    TextInput(crate::api::TextInputComponentForModalRequest),
+    /// A [`UserSelectComponentForModalRequest`](crate::api::UserSelectComponentForModalRequest).
+    UserSelect(crate::api::UserSelectComponentForModalRequest),
+    /// Any JSON object, sent as it is: for a shape this version of RDA
+    /// has no type for.
+    Raw(rda_model::raw::RawValue),
+}
+impl From<crate::api::ChannelSelectComponentForModalRequest>
+for LabelInputForModalRequest {
+    fn from(value: crate::api::ChannelSelectComponentForModalRequest) -> Self {
+        Self::ChannelSelect(value)
+    }
+}
+impl From<crate::api::CheckboxComponentForModalRequest> for LabelInputForModalRequest {
+    fn from(value: crate::api::CheckboxComponentForModalRequest) -> Self {
+        Self::Checkbox(value)
+    }
+}
+impl From<crate::api::CheckboxGroupComponentForModalRequest>
+for LabelInputForModalRequest {
+    fn from(value: crate::api::CheckboxGroupComponentForModalRequest) -> Self {
+        Self::CheckboxGroup(value)
+    }
+}
+impl From<crate::api::FileUploadComponentForModalRequest> for LabelInputForModalRequest {
+    fn from(value: crate::api::FileUploadComponentForModalRequest) -> Self {
+        Self::FileUpload(value)
+    }
+}
+impl From<crate::api::MentionableSelectComponentForModalRequest>
+for LabelInputForModalRequest {
+    fn from(value: crate::api::MentionableSelectComponentForModalRequest) -> Self {
+        Self::MentionableSelect(value)
+    }
+}
+impl From<crate::api::RadioGroupComponentForModalRequest> for LabelInputForModalRequest {
+    fn from(value: crate::api::RadioGroupComponentForModalRequest) -> Self {
+        Self::RadioGroup(value)
+    }
+}
+impl From<crate::api::RoleSelectComponentForModalRequest> for LabelInputForModalRequest {
+    fn from(value: crate::api::RoleSelectComponentForModalRequest) -> Self {
+        Self::RoleSelect(value)
+    }
+}
+impl From<crate::api::StringSelectComponentForModalRequest>
+for LabelInputForModalRequest {
+    fn from(value: crate::api::StringSelectComponentForModalRequest) -> Self {
+        Self::StringSelect(value)
+    }
+}
+impl From<crate::api::TextInputComponentForModalRequest> for LabelInputForModalRequest {
+    fn from(value: crate::api::TextInputComponentForModalRequest) -> Self {
+        Self::TextInput(value)
+    }
+}
+impl From<crate::api::UserSelectComponentForModalRequest> for LabelInputForModalRequest {
+    fn from(value: crate::api::UserSelectComponentForModalRequest) -> Self {
+        Self::UserSelect(value)
+    }
+}
+impl From<rda_model::raw::RawValue> for LabelInputForModalRequest {
+    fn from(value: rda_model::raw::RawValue) -> Self {
+        Self::Raw(value)
+    }
+}
+impl serde_core::Serialize for LabelInputForModalRequest {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::ChannelSelect(value) => value.serialize(serializer),
+            Self::Checkbox(value) => value.serialize(serializer),
+            Self::CheckboxGroup(value) => value.serialize(serializer),
+            Self::FileUpload(value) => value.serialize(serializer),
+            Self::MentionableSelect(value) => value.serialize(serializer),
+            Self::RadioGroup(value) => value.serialize(serializer),
+            Self::RoleSelect(value) => value.serialize(serializer),
+            Self::StringSelect(value) => value.serialize(serializer),
+            Self::TextInput(value) => value.serialize(serializer),
+            Self::UserSelect(value) => value.serialize(serializer),
+            Self::Raw(value) => value.serialize(serializer),
+        }
+    }
+}
+/// One of several request object shapes.
+///
+/// Used by `ApplicationCommandAutocompleteCallbackRequest.data`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum AutocompleteCallbackData {
+    /// A [`InteractionApplicationCommandAutocompleteCallbackIntegerData`](crate::api::InteractionApplicationCommandAutocompleteCallbackIntegerData).
+    Integer(crate::api::InteractionApplicationCommandAutocompleteCallbackIntegerData),
+    /// A [`InteractionApplicationCommandAutocompleteCallbackNumberData`](crate::api::InteractionApplicationCommandAutocompleteCallbackNumberData).
+    Number(crate::api::InteractionApplicationCommandAutocompleteCallbackNumberData),
+    /// A [`InteractionApplicationCommandAutocompleteCallbackStringData`](crate::api::InteractionApplicationCommandAutocompleteCallbackStringData).
+    String(crate::api::InteractionApplicationCommandAutocompleteCallbackStringData),
+    /// Any JSON object, sent as it is: for a shape this version of RDA
+    /// has no type for.
+    Raw(rda_model::raw::RawValue),
+}
+impl From<crate::api::InteractionApplicationCommandAutocompleteCallbackIntegerData>
+for AutocompleteCallbackData {
+    fn from(
+        value: crate::api::InteractionApplicationCommandAutocompleteCallbackIntegerData,
+    ) -> Self {
+        Self::Integer(value)
+    }
+}
+impl From<crate::api::InteractionApplicationCommandAutocompleteCallbackNumberData>
+for AutocompleteCallbackData {
+    fn from(
+        value: crate::api::InteractionApplicationCommandAutocompleteCallbackNumberData,
+    ) -> Self {
+        Self::Number(value)
+    }
+}
+impl From<crate::api::InteractionApplicationCommandAutocompleteCallbackStringData>
+for AutocompleteCallbackData {
+    fn from(
+        value: crate::api::InteractionApplicationCommandAutocompleteCallbackStringData,
+    ) -> Self {
+        Self::String(value)
+    }
+}
+impl From<rda_model::raw::RawValue> for AutocompleteCallbackData {
+    fn from(value: rda_model::raw::RawValue) -> Self {
+        Self::Raw(value)
+    }
+}
+impl serde_core::Serialize for AutocompleteCallbackData {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Integer(value) => value.serialize(serializer),
+            Self::Number(value) => value.serialize(serializer),
+            Self::String(value) => value.serialize(serializer),
+            Self::Raw(value) => value.serialize(serializer),
+        }
+    }
+}
+/// One of several request object shapes.
+///
+/// Used by `MentionableSelectComponentForMessageRequest.default_values`, `MentionableSelectComponentForModalRequest.default_values`. Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[allow(clippy::large_enum_variant)]
+pub enum MentionableDefaultValueRequest {
+    /// A [`RoleSelectDefaultValue`](crate::api::RoleSelectDefaultValue).
+    Role(crate::api::RoleSelectDefaultValue),
+    /// A [`UserSelectDefaultValue`](crate::api::UserSelectDefaultValue).
+    User(crate::api::UserSelectDefaultValue),
+    /// Any JSON object, sent as it is: for a shape this version of RDA
+    /// has no type for.
+    Raw(rda_model::raw::RawValue),
+}
+impl From<crate::api::RoleSelectDefaultValue> for MentionableDefaultValueRequest {
+    fn from(value: crate::api::RoleSelectDefaultValue) -> Self {
+        Self::Role(value)
+    }
+}
+impl From<crate::api::UserSelectDefaultValue> for MentionableDefaultValueRequest {
+    fn from(value: crate::api::UserSelectDefaultValue) -> Self {
+        Self::User(value)
+    }
+}
+impl From<rda_model::raw::RawValue> for MentionableDefaultValueRequest {
+    fn from(value: rda_model::raw::RawValue) -> Self {
+        Self::Raw(value)
+    }
+}
+impl serde_core::Serialize for MentionableDefaultValueRequest {
+    fn serialize<S: serde_core::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Role(value) => value.serialize(serializer),
+            Self::User(value) => value.serialize(serializer),
+            Self::Raw(value) => value.serialize(serializer),
+        }
     }
 }

@@ -1470,6 +1470,20 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `oneOf` fields in generated request bodies are typed
+  instead of `RawValue`. Message component lists (message create and
+  edit, webhook and interaction message bodies, action rows, containers,
+  section accessories) take `builders::component::Component`, and modal
+  components take `builders::modal::ModalComponent`. Command options use
+  the new `api::ApplicationCommandOptionRequest` and
+  `api::SubcommandOptionRequest`, auto moderation actions
+  `api::AutoModerationActionRequest`, autocomplete data
+  `api::AutocompleteCallbackData`, modal label children
+  `api::LabelInputForModalRequest` and mentionable select defaults
+  `api::MentionableDefaultValueRequest`; each has a `Raw(RawValue)`
+  variant for shapes RDA has no type for, and setters accept anything
+  that converts into the union. Request `nonce` fields take
+  `rda_model::message::Nonce`.
 - `ErrorKind::MissingPermissions` now carries the missing permissions
   and who lacks them (`PermissionHolder::{User, Bot}`), so error handlers
   can answer without parsing the message. Discord's error 50013 does not

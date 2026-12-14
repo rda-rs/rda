@@ -129,6 +129,45 @@ async fn bodies_are_sent_as_json_without_unset_fields() {
     assert_eq!(seen[0].2.as_ref(), br#"{"content":"hi","tts":false}"#);
 }
 
+#[test]
+fn request_unions_serialize_their_variant() {
+    use rda_http::api::{
+        ApplicationCommandCreateRequest, ApplicationCommandOptionRequest,
+        ApplicationCommandStringOption,
+    };
+    use rda_http::builders::component::{Button, Component};
+    use rda_model::interaction::ApplicationCommandOptionType;
+    use rda_model::message::Nonce;
+
+    let option =
+        ApplicationCommandStringOption::new("Why", "reason", ApplicationCommandOptionType::String);
+    let command = ApplicationCommandCreateRequest::new("ban-member").options([option]);
+    assert_eq!(
+        serde_json::to_string(&command).unwrap(),
+        r#"{"name":"ban-member","options":[{"description":"Why","name":"reason","type":3}]}"#
+    );
+    let raw: ApplicationCommandOptionRequest =
+        serde_json::from_str::<rda_model::raw::RawValue>(r#"{"type":99,"name":"future"}"#)
+            .unwrap()
+            .into();
+    let json = serde_json::to_string(&ApplicationCommandCreateRequest::new("info").options([raw]));
+    assert!(
+        json.unwrap()
+            .contains(r#""options":[{"type":99,"name":"future"}]"#)
+    );
+
+    let button = Button::primary("Vote", "vote");
+    let message = MessageCreateRequest::new()
+        .nonce(Nonce::Integer(7))
+        .components([Component::row([button])]);
+    let json = serde_json::to_string(&message).unwrap();
+    assert!(json.contains(r#""nonce":7"#), "{json}");
+    assert!(
+        json.contains(r#""components":[{"type":1,"components":[{"#),
+        "{json}"
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn edit_bodies_tell_cleared_fields_from_untouched_ones() {
     let (http, transport) = client(

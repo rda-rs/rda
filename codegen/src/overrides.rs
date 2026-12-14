@@ -22,6 +22,13 @@ pub struct Overrides {
     /// Names of property unions, keyed by one `Schema.field` that uses them.
     #[serde(default)]
     pub union: BTreeMap<String, String>,
+    /// Request unions, keyed by one `Schema.field` that uses them (or an
+    /// operation ID for a whole request body). The value is either the name
+    /// of the enum to generate in `rda_http::api`, or a path starting with
+    /// `crate::` to a hand-written type in `rda-http` that takes the
+    /// union's place.
+    #[serde(default)]
+    pub request_union: BTreeMap<String, String>,
     /// Modules for unions that should not live with their first variant, by
     /// union name.
     #[serde(default)]
