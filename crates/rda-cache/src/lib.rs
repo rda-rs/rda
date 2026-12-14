@@ -1,12 +1,23 @@
 //! An in-memory Discord cache with per-resource policies, sweepers and snapshots. It is synchronous and has no runtime dependency.
 //!
-//! This crate is part of RDA and is in early development. So far the
-//! [`Cache`] keeps guilds with their state, metadata, roles, channels
-//! (including channels Discord obfuscates because the bot cannot see them),
-//! active threads, members (as the [`MemberPolicy`] selects; by default only
-//! the bot's own) with their users kept once for all guilds, updated from gateway events
-//! with [`Cache::apply`], and the application's entitlements from their
-//! events. It computes permissions from that data.
+//! This crate is part of RDA and is in early development. The [`Cache`] is
+//! updated from gateway events with [`Cache::apply`] and keeps:
+//!
+//! - by default: guilds with their state and metadata, roles, channels
+//!   (including channels Discord obfuscates because the bot cannot see
+//!   them), emojis, stickers, stage instances, scheduled events, active
+//!   threads with the bot's own thread memberships, the bot's own member
+//!   and voice state, and the application's entitlements and
+//!   subscriptions;
+//! - as the [`CachePolicy`] asks: other members (as the [`MemberPolicy`]
+//!   selects) with their users kept once for all guilds, voice states,
+//!   presences, thread member lists, soundboard sounds, auto moderation
+//!   rules, integrations, bans, invites and DM channels.
+//!
+//! It computes permissions from that data. [`Sweeper`]s remove what no
+//! event ever will (archived threads, offline presences, expired invites,
+//! ...); [`Cache::sweepers`] lists the ones a policy needs, and
+//! [`Cache::stats`] counts what is held per resource.
 //!
 //! # Reading and writing
 //!
@@ -35,12 +46,14 @@
 
 mod apply;
 mod command;
+mod dm;
 mod entitlement;
 mod event;
 mod guild;
 mod member;
 mod policy;
 mod preflight;
+mod subscription;
 mod sweep;
 mod user;
 
@@ -54,11 +67,12 @@ use rda_model::permissions::{ChannelPermissions, MemberView, UnknownReason};
 pub use self::command::{
     COMMANDS_PER_RUN, CacheCommand, CacheEntity, GuildRefresh, MAILBOX_CAPACITY, SubmitError,
 };
+pub use self::dm::CachedDmChannel;
 pub use self::event::{CacheEvent, EventPosition, OldValue};
 pub use self::guild::{
     CachedChannel, GuildCache, GuildCacheState, GuildStructure, ObfuscatedChannel,
 };
-pub use self::member::CachedMember;
+pub use self::member::{CachedMember, CachedThreadMember};
 pub use self::policy::{CachePolicy, MemberPolicy};
 pub use self::sweep::{CacheStats, Sweeper};
 
@@ -76,6 +90,10 @@ pub struct Cache {
     users: user::Users,
     /// Entitlements, shared by all shards.
     entitlements: entitlement::Entitlements,
+    /// Subscriptions, shared by all shards.
+    subscriptions: subscription::Subscriptions,
+    /// DM channels, shared by all shards.
+    dm_channels: dm::DmChannels,
     policy: CachePolicy,
     /// Which guild a channel was last found in by `guild_of_channel`; a
     /// hint checked on every use, so a stale entry only costs a scan.

@@ -4,17 +4,24 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{Channel, StageInstance, Thread};
-use rda_model::gateway::{DispatchEvent, GuildCreate, Ready, ThreadListSync, ThreadMembersUpdate};
-use rda_model::guild::{Guild, GuildChannel};
-use rda_model::id::{ChannelId, GuildId, ScheduledEventId, UserId};
+use rda_model::gateway::{
+    DispatchEvent, GatewayIntegration, GuildCreate, InviteCreate, Presence, Ready, ThreadListSync,
+    ThreadMembersUpdate,
+};
+use rda_model::guild::{Guild, GuildChannel, SoundboardSound};
+use rda_model::id::{
+    AutoModerationRuleId, ChannelId, GuildId, IntegrationId, ScheduledEventId, SoundboardSoundId,
+    UserId,
+};
 use rda_model::scheduled_event::AnyScheduledEvent;
 use rda_model::user::User;
 use rda_model::voice::VoiceState;
 
 use crate::command::GuildRefresh;
 use crate::guild::{CachedChannel, GuildCache, GuildCacheState, GuildStructure, Threads};
-use crate::member::CachedMember;
+use crate::member::{CachedMember, CachedThreadMember};
 use crate::policy::MemberFacts;
 use crate::user::{self, UserEntry};
 use crate::{Cache, CacheEvent, EventPosition, OldValue};
@@ -75,6 +82,12 @@ impl Cache {
                             structure.channels.remove(&channel.id);
                         });
                         cache.tombstone(channel.id);
+                        // Its invites stop working; Discord may not send
+                        // an `INVITE_DELETE` for each.
+                        cache
+                            .invites
+                            .write()
+                            .retain(|_, invite| invite.channel_id != channel.id);
                         // The channel's threads go with it.
                         let threads = cache.threads.write().remove_children(channel.id);
                         for thread in threads {
@@ -187,7 +200,7 @@ impl Cache {
             DispatchEvent::ThreadMembersUpdate(update) => {
                 let current_user = self.current_user_id();
                 self.with_guild(update.guild_id, |cache| {
-                    thread_members_update(cache, update, current_user);
+                    thread_members_update(cache, update, current_user, self.policy.thread_members);
                 });
             }
             DispatchEvent::GuildMemberAdd(member) => self.with_guild(member.guild_id, |cache| {
@@ -227,6 +240,143 @@ impl Cache {
                     }
                 }
             }),
+            DispatchEvent::GuildSoundboardSoundCreate(sound)
+            | DispatchEvent::GuildSoundboardSoundUpdate(sound) => {
+                if let Some(guild) = sound.guild_id.filter(|_| self.policy.soundboard_sounds) {
+                    self.with_guild(guild, |cache| {
+                        cache.update(|structure| {
+                            structure
+                                .soundboard_sounds
+                                .insert(sound.sound_id, Arc::new(SoundboardSound::clone(sound)));
+                        });
+                    });
+                }
+            }
+            DispatchEvent::GuildSoundboardSoundDelete(sound) => {
+                self.with_guild(sound.guild_id, |cache| {
+                    if cache.structure().soundboard_sound(sound.sound_id).is_some() {
+                        cache.update(|structure| {
+                            structure.soundboard_sounds.remove(&sound.sound_id);
+                        });
+                    }
+                });
+            }
+            // discord: developers/events/gateway-events.mdx, "Guild
+            // Soundboard Sounds Update" carries the sounds that changed;
+            // "Soundboard Sounds" (the reply to a request) the whole list.
+            DispatchEvent::GuildSoundboardSoundsUpdate(update) if self.policy.soundboard_sounds => {
+                self.with_guild(update.guild_id, |cache| {
+                    cache.update(|structure| {
+                        for sound in &update.soundboard_sounds {
+                            structure
+                                .soundboard_sounds
+                                .insert(sound.sound_id, Arc::new(sound.clone()));
+                        }
+                    });
+                });
+            }
+            DispatchEvent::SoundboardSounds(list) if self.policy.soundboard_sounds => {
+                self.with_guild(list.guild_id, |cache| {
+                    cache.update(|structure| {
+                        structure.soundboard_sounds = sound_map(&list.soundboard_sounds);
+                    });
+                });
+            }
+            DispatchEvent::AutoModerationRuleCreate(rule)
+            | DispatchEvent::AutoModerationRuleUpdate(rule)
+                if self.policy.automod_rules =>
+            {
+                if let Some((guild, id)) = automod_rule_ids(rule) {
+                    self.with_guild(guild, |cache| {
+                        cache.update(|structure| {
+                            structure
+                                .automod_rules
+                                .insert(id, Arc::new(AutoModerationRule::clone(rule)));
+                        });
+                    });
+                }
+            }
+            DispatchEvent::AutoModerationRuleDelete(rule) => {
+                if let Some((guild, id)) = automod_rule_ids(rule) {
+                    self.with_guild(guild, |cache| {
+                        if cache.structure().automod_rule(id).is_some() {
+                            cache.update(|structure| {
+                                structure.automod_rules.remove(&id);
+                            });
+                        }
+                    });
+                }
+            }
+            DispatchEvent::IntegrationCreate(integration)
+            | DispatchEvent::IntegrationUpdate(integration)
+                if self.policy.integrations =>
+            {
+                if let Some((guild, id)) = integration_ids(integration) {
+                    self.with_guild(guild, |cache| {
+                        cache.update(|structure| {
+                            structure
+                                .integrations
+                                .insert(id, Arc::new(GatewayIntegration::clone(integration)));
+                        });
+                    });
+                }
+            }
+            DispatchEvent::IntegrationDelete(integration) => {
+                self.with_guild(integration.guild_id, |cache| {
+                    if cache.structure().integration(integration.id).is_some() {
+                        cache.update(|structure| {
+                            structure.integrations.remove(&integration.id);
+                        });
+                    }
+                });
+            }
+            DispatchEvent::PresenceUpdate(presence) => {
+                user::merge_presence_user(&self.users, &presence.user);
+                if let Some(guild) = presence.guild_id.filter(|_| self.policy.presences) {
+                    self.with_guild(guild, |cache| {
+                        cache
+                            .presences
+                            .write()
+                            .insert(presence.user.id, Arc::new(Presence::clone(presence)));
+                    });
+                }
+            }
+            DispatchEvent::GuildBanAdd(ban) if self.policy.bans => {
+                self.with_guild(ban.guild_id, |cache| {
+                    cache
+                        .bans
+                        .write()
+                        .insert(ban.user.id, Arc::new(ban.user.clone()));
+                });
+            }
+            DispatchEvent::GuildBanRemove(ban) => self.with_guild(ban.guild_id, |cache| {
+                cache.bans.write().remove(&ban.user.id);
+            }),
+            DispatchEvent::InviteCreate(invite) if self.policy.invites => {
+                if let Some(guild) = invite.guild_id {
+                    self.with_guild(guild, |cache| {
+                        cache
+                            .invites
+                            .write()
+                            .insert(invite.code.clone(), Arc::new(InviteCreate::clone(invite)));
+                    });
+                }
+            }
+            DispatchEvent::InviteDelete(invite) => {
+                if let Some(guild) = invite.guild_id {
+                    self.with_guild(guild, |cache| {
+                        cache.invites.write().remove(&*invite.code);
+                    });
+                }
+            }
+            DispatchEvent::MessageCreate(message) => self.dm_message(message),
+            DispatchEvent::SubscriptionCreate(subscription)
+            | DispatchEvent::SubscriptionUpdate(subscription) => {
+                self.subscription_upsert(subscription);
+            }
+            DispatchEvent::SubscriptionDelete(subscription) => {
+                self.subscription_remove(subscription);
+            }
             DispatchEvent::EntitlementCreate(entitlement)
             | DispatchEvent::EntitlementUpdate(entitlement) => {
                 self.entitlement_upsert(entitlement);
@@ -363,6 +513,9 @@ impl Cache {
                     .iter()
                     .map(|stage| (stage.id, Arc::new(stage.clone())))
                     .collect();
+                if self.policy.soundboard_sounds {
+                    structure.soundboard_sounds = sound_map(&guild.soundboard_sounds);
+                }
                 structure.scheduled_events = guild
                     .guild_scheduled_events
                     .iter()
@@ -372,6 +525,7 @@ impl Cache {
                     })
                     .collect();
                 let threads = Threads {
+                    members: hashbrown::HashMap::new(),
                     joined: guild
                         .threads
                         .iter()
@@ -392,6 +546,17 @@ impl Cache {
                     .filter(|state| self.policy.voice_states || Some(state.user_id) == current_user)
                     .map(|state| (state.user_id, Arc::new(state.clone())))
                     .collect();
+                // discord: developers/events/gateway-events.mdx, "Guild
+                // Create": on large guilds offline members are left out.
+                let presences: hashbrown::HashMap<_, _> = if self.policy.presences {
+                    guild
+                        .presences
+                        .iter()
+                        .map(|presence| (presence.user.id, Arc::new(presence.clone())))
+                        .collect()
+                } else {
+                    hashbrown::HashMap::new()
+                };
                 let in_voice: HashSet<UserId> = guild
                     .voice_states
                     .iter()
@@ -425,6 +590,11 @@ impl Cache {
                 };
                 *cache.threads.write() = threads;
                 *cache.voice_states.write() = voice_states;
+                *cache.presences.write() = presences;
+                // Events about these may have been missed before this
+                // `GUILD_CREATE`, and it does not list them.
+                cache.bans.write().clear();
+                cache.invites.write().clear();
                 let old = std::mem::replace(&mut *cache.members.write(), members);
                 for member in old.values() {
                     user::release(&self.users, &member.user);
@@ -555,6 +725,7 @@ impl Cache {
             structure.set_guild(guild);
         });
         *cache.threads.write() = Threads {
+            members: hashbrown::HashMap::new(),
             joined: thread_members
                 .iter()
                 .map(|member| member.id.cast())
@@ -660,10 +831,28 @@ fn thread_members_update(
     cache: &GuildCache,
     update: &ThreadMembersUpdate,
     current_user: Option<UserId>,
+    keep_members: bool,
 ) {
     let mut threads = cache.threads.write();
     if let Some(thread) = threads.threads.get_mut(&update.id) {
         Arc::make_mut(thread).member_count = update.member_count;
+        if keep_members {
+            let members = threads.members.entry(update.id).or_default();
+            for member in update.added_members.iter().flatten() {
+                members.insert(
+                    member.user_id,
+                    CachedThreadMember {
+                        thread_id: update.id,
+                        user_id: member.user_id,
+                        join_timestamp: member.join_timestamp,
+                        flags: member.flags,
+                    },
+                );
+            }
+            for user in update.removed_member_ids.iter().flatten() {
+                members.remove(user);
+            }
+        }
     }
     let Some(current_user) = current_user else {
         return;
@@ -683,6 +872,47 @@ fn thread_members_update(
     } else if removed {
         threads.joined.remove(&update.id);
     }
+}
+
+/// The guild and ID of an auto moderation rule of a known trigger type.
+fn automod_rule_ids(rule: &AutoModerationRule) -> Option<(GuildId, AutoModerationRuleId)> {
+    Some(match rule {
+        AutoModerationRule::DefaultKeywordList(rule) => (rule.guild_id, rule.id),
+        AutoModerationRule::Keyword(rule) => (rule.guild_id, rule.id),
+        AutoModerationRule::MlSpam(rule) => (rule.guild_id, rule.id),
+        AutoModerationRule::MentionSpam(rule) => (rule.guild_id, rule.id),
+        // The API description types this ID loosely; it is a rule ID.
+        AutoModerationRule::UserProfile(rule) => (rule.guild_id, rule.id.cast()),
+        _ => return None,
+    })
+}
+
+/// The guild and ID of an integration of a known type.
+fn integration_ids(integration: &GatewayIntegration) -> Option<(GuildId, IntegrationId)> {
+    Some(match integration {
+        GatewayIntegration::Discord(integration) => (integration.guild_id, integration.id),
+        GatewayIntegration::GuildSubscription(integration) => {
+            (integration.guild_id, integration.id)
+        }
+        // discord: developers/resources/guild.mdx, "Integration Object":
+        // the ID is a snowflake, though the API description types it as a
+        // string for Twitch and YouTube connections.
+        GatewayIntegration::ExternalConnection(integration) => (
+            integration.guild_id,
+            IntegrationId::new(integration.id.parse().ok()?)?,
+        ),
+        _ => return None,
+    })
+}
+
+/// Soundboard sounds keyed by their IDs.
+fn sound_map(
+    sounds: &[SoundboardSound],
+) -> std::collections::HashMap<SoundboardSoundId, Arc<SoundboardSound>> {
+    sounds
+        .iter()
+        .map(|sound| (sound.sound_id, Arc::new(sound.clone())))
+        .collect()
 }
 
 /// The guild and ID of a scheduled event of a known kind.

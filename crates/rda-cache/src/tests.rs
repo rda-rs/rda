@@ -932,7 +932,7 @@ fn sweeps_remove_only_what_still_qualifies_when_the_writer_runs() {
     assert_eq!(cache.sweep(Sweeper::OrphanVoiceStates, far_future()), 1);
     cache.run_commands(0);
     assert!(guild.voice_state(UserId::new(BOT).unwrap()).is_none());
-    assert_eq!(Sweeper::defaults().len(), 6);
+    assert_eq!(Sweeper::defaults().len(), 7);
 }
 
 #[test]
@@ -1112,4 +1112,545 @@ fn entitlements_follow_their_events_and_expire() {
         &entitlement_json(5, user, "null", false),
     ));
     assert_eq!(off.entitlement_count(), 0);
+}
+
+fn sound_json(id: u64, name: &str) -> String {
+    format!(
+        r#"{{"name":"{name}","sound_id":"{id}","volume":1.0,"emoji_id":null,"emoji_name":null,"guild_id":"{GUILD}","available":true}}"#
+    )
+}
+
+fn sound_cache(policy: CachePolicy) -> Cache {
+    let cache = Cache::with_policy(policy);
+    let json = FIXTURE.replacen(
+        "\"soundboard_sounds\": []",
+        &format!("\"soundboard_sounds\": [{}]", sound_json(1, "Glocke")),
+        1,
+    );
+    assert_ne!(json, FIXTURE, "the fixture's soundboard line moved");
+    cache.apply(&event(EventKind::GuildCreate, &json));
+    cache
+}
+
+#[test]
+fn soundboard_sounds_are_kept_only_when_the_policy_asks() {
+    use rda_model::id::SoundboardSoundId;
+    let sound = |id| SoundboardSoundId::new(id).unwrap();
+
+    let off = sound_cache(CachePolicy::default());
+    off.apply(&event(
+        EventKind::GuildSoundboardSoundCreate,
+        &sound_json(2, "Hupe"),
+    ));
+    assert_eq!(off.stats().soundboard_sounds, 0, "off by default");
+
+    let cache = sound_cache(CachePolicy::default().soundboard_sounds(true));
+    assert_eq!(
+        &*structure(&cache).soundboard_sound(sound(1)).unwrap().name,
+        "Glocke"
+    );
+    cache.apply(&event(
+        EventKind::GuildSoundboardSoundCreate,
+        &sound_json(2, "Hupe"),
+    ));
+    cache.apply(&event(
+        EventKind::GuildSoundboardSoundUpdate,
+        &sound_json(2, "Tröte"),
+    ));
+    assert_eq!(
+        &*structure(&cache).soundboard_sound(sound(2)).unwrap().name,
+        "Tröte"
+    );
+    cache.apply(&event(
+        EventKind::GuildSoundboardSoundDelete,
+        &format!(r#"{{"guild_id":"{GUILD}","sound_id":"1"}}"#),
+    ));
+    assert!(structure(&cache).soundboard_sound(sound(1)).is_none());
+
+    // A partial update merges; the reply to a request replaces the list.
+    cache.apply(&event(
+        EventKind::GuildSoundboardSoundsUpdate,
+        &format!(
+            r#"{{"guild_id":"{GUILD}","soundboard_sounds":[{}]}}"#,
+            sound_json(3, "Gong")
+        ),
+    ));
+    assert_eq!(cache.stats().soundboard_sounds, 2);
+    cache.apply(&event(
+        EventKind::SoundboardSounds,
+        &format!(
+            r#"{{"guild_id":"{GUILD}","soundboard_sounds":[{}]}}"#,
+            sound_json(4, "Pfeife")
+        ),
+    ));
+    let names: Vec<_> = structure(&cache)
+        .soundboard_sounds()
+        .map(|sound| sound.name.to_string())
+        .collect();
+    assert_eq!(names, ["Pfeife"]);
+}
+
+fn automod_rule_json(id: u64, name: &str) -> String {
+    format!(
+        r#"{{"id":"{id}","guild_id":"{GUILD}","name":"{name}","creator_id":"5","event_type":1,"trigger_type":1,"trigger_metadata":{{"keyword_filter":["Beispiel"],"regex_patterns":[],"allow_list":[]}},"actions":[{{"type":1,"metadata":{{}}}}],"enabled":true,"exempt_roles":[],"exempt_channels":[]}}"#
+    )
+}
+
+fn integration_json(id: u64, name: &str) -> String {
+    format!(
+        r#"{{"id":"{id}","guild_id":"{GUILD}","name":"{name}","type":"discord","enabled":true,"account":{{"id":"8","name":"{name}"}},"application":{{"id":"8","name":"{name}","icon":null,"description":"","flags":0,"flags_new":"0"}},"scopes":["bot"]}}"#
+    )
+}
+
+#[test]
+fn automod_rules_and_integrations_are_kept_only_when_the_policy_asks() {
+    use rda_model::id::{AutoModerationRuleId, IntegrationId};
+    let rule = AutoModerationRuleId::new(11).unwrap();
+    let integration = IntegrationId::new(12).unwrap();
+    let send = |cache: &Cache| {
+        cache.apply(&event(
+            EventKind::AutoModerationRuleCreate,
+            &automod_rule_json(11, "Filter"),
+        ));
+        cache.apply(&event(
+            EventKind::IntegrationCreate,
+            &integration_json(12, "Helfer"),
+        ));
+    };
+
+    let off = cache();
+    send(&off);
+    let stats = off.stats();
+    assert_eq!((stats.automod_rules, stats.integrations), (0, 0));
+
+    let on = Cache::with_policy(
+        CachePolicy::default()
+            .automod_rules(true)
+            .integrations(true),
+    );
+    on.apply(&event(EventKind::GuildCreate, FIXTURE));
+    send(&on);
+    assert!(structure(&on).automod_rule(rule).is_some());
+    assert!(structure(&on).integration(integration).is_some());
+    on.apply(&event(
+        EventKind::AutoModerationRuleUpdate,
+        &automod_rule_json(11, "Wortfilter"),
+    ));
+    let updated = structure(&on).automod_rule(rule).cloned().unwrap();
+    assert!(
+        matches!(&*updated, rda_model::automod::AutoModerationRule::Keyword(rule) if &*rule.name == "Wortfilter")
+    );
+    on.apply(&event(
+        EventKind::AutoModerationRuleDelete,
+        &automod_rule_json(11, "Wortfilter"),
+    ));
+    on.apply(&event(
+        EventKind::IntegrationDelete,
+        &format!(r#"{{"id":"12","guild_id":"{GUILD}"}}"#),
+    ));
+    let stats = on.stats();
+    assert_eq!((stats.automod_rules, stats.integrations), (0, 0));
+}
+
+fn presence_json(user: &str, status: &str) -> String {
+    format!(
+        r#"{{"user":{user},"guild_id":"{GUILD}","status":"{status}","activities":[],"client_status":{{}}}}"#
+    )
+}
+
+#[test]
+fn presences_follow_updates_and_offline_ones_are_swept() {
+    let bot = UserId::new(BOT).unwrap();
+    let cache = Cache::with_policy(CachePolicy::default().presences(true));
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    let guild = cache.guild(guild_id()).unwrap();
+    assert_eq!(
+        guild.presence(bot).unwrap().status,
+        Some(rda_model::gateway::PresenceStatus::Online),
+        "from GUILD_CREATE"
+    );
+    assert!(
+        cache
+            .sweepers()
+            .contains(&(Sweeper::OfflinePresences, rda_base::time::mins(10)))
+    );
+
+    // A partial user changes no cached field; a full one is merged.
+    cache.apply(&event(
+        EventKind::PresenceUpdate,
+        &presence_json(&format!(r#"{{"id":"{BOT}"}}"#), "idle"),
+    ));
+    assert_eq!(&*cache.user(bot).unwrap().username, "nelly");
+    cache.apply(&event(
+        EventKind::PresenceUpdate,
+        &presence_json(
+            &format!(r#"{{"id":"{BOT}","username":"nelly2","global_name":"Nelly"}}"#),
+            "offline",
+        ),
+    ));
+    let user = cache.user(bot).unwrap();
+    assert_eq!(
+        (&*user.username, user.global_name.as_deref()),
+        ("nelly2", Some("Nelly"))
+    );
+    cache.apply(&event(
+        EventKind::PresenceUpdate,
+        &presence_json(r#"{"id":"77"}"#, "online"),
+    ));
+    assert_eq!(cache.stats().presences, 2);
+
+    assert_eq!(cache.sweep(Sweeper::OfflinePresences, far_future()), 1);
+    cache.run_commands(0);
+    assert!(guild.presence(bot).is_none(), "the offline one went");
+    assert!(guild.presence(UserId::new(77).unwrap()).is_some());
+
+    let off = cache_with_fixture(CachePolicy::default());
+    assert_eq!(off.stats().presences, 0, "off by default");
+    assert!(
+        !off.sweepers()
+            .iter()
+            .any(|(sweeper, _)| *sweeper == Sweeper::OfflinePresences)
+    );
+}
+
+fn cache_with_fixture(policy: CachePolicy) -> Cache {
+    let cache = Cache::with_policy(policy);
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    cache
+}
+
+fn invite_json(code: &str, channel: u64, expires_at: &str) -> String {
+    format!(
+        r#"{{"channel_id":"{channel}","code":"{code}","created_at":"2026-01-01T00:00:00+00:00","expires_at":{expires_at},"guild_id":"{GUILD}","max_age":86400,"max_uses":0,"temporary":false,"uses":0}}"#
+    )
+}
+
+#[test]
+fn bans_and_invites_follow_their_events_and_expired_invites_are_swept() {
+    let banned = UserId::new(66).unwrap();
+    let ban = format!(
+        r#"{{"guild_id":"{GUILD}","user":{{"id":"66","username":"spam","discriminator":"0","global_name":null,"avatar":null}}}}"#
+    );
+    let policy = CachePolicy::default().bans(true).invites(true);
+    let cache = Cache::with_policy(policy);
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    let guild = cache.guild(guild_id()).unwrap();
+    cache.apply(&event(EventKind::GuildBanAdd, &ban));
+    assert_eq!(&*guild.ban(banned).unwrap().username, "spam");
+    cache.apply(&event(EventKind::GuildBanRemove, &ban));
+    assert!(guild.ban(banned).is_none());
+
+    let ends = r#""2026-01-02T00:00:00+00:00""#;
+    cache.apply(&event(
+        EventKind::InviteCreate,
+        &invite_json("abc", TEXT, ends),
+    ));
+    cache.apply(&event(
+        EventKind::InviteCreate,
+        &invite_json("forever", TEXT, "null"),
+    ));
+    cache.apply(&event(
+        EventKind::InviteCreate,
+        &invite_json("voice", VOICE, "null"),
+    ));
+    assert_eq!(guild.invite("abc").unwrap().channel_id.get(), TEXT);
+    cache.apply(&event(
+        EventKind::InviteDelete,
+        &format!(r#"{{"channel_id":"{TEXT}","guild_id":"{GUILD}","code":"forever"}}"#),
+    ));
+    assert!(guild.invite("forever").is_none());
+    cache.apply(&event(EventKind::ChannelDelete, &channel(VOICE, 0)));
+    assert!(guild.invite("voice").is_none(), "gone with its channel");
+
+    assert_eq!(
+        cache.sweep(Sweeper::ExpiredInvites, Wall::from_unix_millis(0)),
+        0
+    );
+    assert_eq!(cache.sweep(Sweeper::ExpiredInvites, far_future()), 1);
+    cache.run_commands(0);
+    assert_eq!(cache.stats().invites, 0);
+    assert!(
+        cache
+            .sweepers()
+            .iter()
+            .any(|(sweeper, _)| *sweeper == Sweeper::ExpiredInvites)
+    );
+
+    // Missed events cannot be told apart, so a new GUILD_CREATE starts over.
+    cache.apply(&event(EventKind::GuildBanAdd, &ban));
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    assert_eq!(cache.stats().bans, 0);
+
+    let off = cache_with_fixture(CachePolicy::default());
+    off.apply(&event(EventKind::GuildBanAdd, &ban));
+    off.apply(&event(
+        EventKind::InviteCreate,
+        &invite_json("abc", TEXT, ends),
+    ));
+    let stats = off.stats();
+    assert_eq!((stats.bans, stats.invites), (0, 0), "off by default");
+}
+
+#[test]
+fn filter_sweepers_remove_what_their_filter_selects() {
+    use rda_model::id::{EmojiId, StickerId};
+    let emoji = |id: u64, available: bool| {
+        format!(
+            r#"{{"id":"{id}","name":"e{id}","roles":[],"require_colons":true,"managed":false,"animated":false,"available":{available}}}"#
+        )
+    };
+    let sticker = |id: u64| {
+        format!(
+            r#"{{"id":"{id}","name":"s{id}","tags":"x","type":2,"format_type":1,"description":null,"available":true,"guild_id":"{GUILD}"}}"#
+        )
+    };
+    let policy = CachePolicy::default()
+        .bans(true)
+        .sweep_emojis(|emoji| !emoji.available)
+        .sweep_stickers(|sticker| sticker.id.get() == 22)
+        .sweep_bans(|user| user.bot == Some(true));
+    let cache = Cache::with_policy(policy);
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    cache.apply(&event(
+        EventKind::GuildEmojisUpdate,
+        &format!(
+            r#"{{"guild_id":"{GUILD}","emojis":[{},{}]}}"#,
+            emoji(11, true),
+            emoji(12, false)
+        ),
+    ));
+    cache.apply(&event(
+        EventKind::GuildStickersUpdate,
+        &format!(
+            r#"{{"guild_id":"{GUILD}","stickers":[{},{}]}}"#,
+            sticker(21),
+            sticker(22)
+        ),
+    ));
+    for (id, bot) in [(31, true), (32, false)] {
+        cache.apply(&event(
+            EventKind::GuildBanAdd,
+            &format!(
+                r#"{{"guild_id":"{GUILD}","user":{{"id":"{id}","username":"u","discriminator":"0","global_name":null,"avatar":null,"bot":{bot}}}}}"#
+            ),
+        ));
+    }
+    let sweepers: Vec<_> = cache
+        .sweepers()
+        .into_iter()
+        .map(|(sweeper, _)| sweeper)
+        .collect();
+    for sweeper in [Sweeper::Emojis, Sweeper::Stickers, Sweeper::Bans] {
+        assert!(sweepers.contains(&sweeper), "{sweeper:?}");
+        assert_eq!(cache.sweep(sweeper, far_future()), 1, "{sweeper:?}");
+    }
+    cache.run_commands(0);
+    let structure = structure(&cache);
+    assert!(structure.emoji(EmojiId::new(11).unwrap()).is_some());
+    assert!(structure.emoji(EmojiId::new(12).unwrap()).is_none());
+    assert!(structure.sticker(StickerId::new(21).unwrap()).is_some());
+    assert!(structure.sticker(StickerId::new(22).unwrap()).is_none());
+    let guild = cache.guild(guild_id()).unwrap();
+    assert!(guild.ban(UserId::new(32).unwrap()).is_some());
+    assert!(guild.ban(UserId::new(31).unwrap()).is_none());
+
+    // Without filters they are not run, and would remove nothing.
+    let plain = bot_cache();
+    assert!(
+        !plain
+            .sweepers()
+            .iter()
+            .any(|(sweeper, _)| *sweeper == Sweeper::Emojis)
+    );
+    assert_eq!(plain.sweep(Sweeper::Emojis, far_future()), 0);
+}
+
+#[test]
+fn the_users_sweeper_collects_only_unreferenced_users() {
+    let cache = bot_cache();
+    let stray: rda_model::user::User = rda_model::json::from_slice(
+        &mut br#"{"id":"99","username":"stray","discriminator":"0","global_name":null,"avatar":null}"#
+            .to_vec(),
+    )
+    .unwrap();
+    cache
+        .users
+        .pin()
+        .insert(stray.id, crate::user::UserEntry::detached(&stray));
+    assert_eq!(cache.user_count(), 2);
+    assert_eq!(cache.sweep(Sweeper::UnusedUsers, far_future()), 1);
+    assert!(
+        cache.user(UserId::new(BOT).unwrap()).is_some(),
+        "still a member"
+    );
+    assert!(cache.user(stray.id).is_none());
+}
+
+fn thread_members_json(thread: u64, added: &[u64], removed: &[u64]) -> String {
+    let added: Vec<String> = added
+        .iter()
+        .map(|user| {
+            format!(
+                r#"{{"id":"{thread}","user_id":"{user}","join_timestamp":"2026-01-02T03:04:05.678+00:00","flags":0,"member":{{"user":{{"id":"{user}","username":"u","discriminator":"0","global_name":null,"avatar":null}},"roles":[],"joined_at":"2026-01-02T03:04:05.678+00:00","deaf":false,"mute":false,"flags":0}}}}"#
+            )
+        })
+        .collect();
+    let removed: Vec<String> = removed.iter().map(|user| format!(r#""{user}""#)).collect();
+    format!(
+        r#"{{"id":"{thread}","guild_id":"{GUILD}","member_count":{},"added_members":[{}],"removed_member_ids":[{}]}}"#,
+        added.len(),
+        added.join(","),
+        removed.join(",")
+    )
+}
+
+#[test]
+fn thread_members_follow_updates_and_archived_threads_lose_them() {
+    let thread = ChannelId::new(61).unwrap();
+    let cache = Cache::with_policy(CachePolicy::default().thread_members(true));
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    let guild = cache.guild(guild_id()).unwrap();
+    cache.apply(&event(EventKind::ThreadCreate, &thread_json(61, 11, false)));
+    cache.apply(&event(
+        EventKind::ThreadMembersUpdate,
+        &thread_members_json(61, &[7, 8], &[]),
+    ));
+    cache.apply(&event(
+        EventKind::ThreadMembersUpdate,
+        &thread_members_json(61, &[], &[7]),
+    ));
+    let members = guild.thread_members(thread);
+    assert_eq!(members.len(), 1);
+    assert_eq!(members[0].user_id.get(), 8);
+    assert!(
+        guild
+            .thread_member(thread, UserId::new(8).unwrap())
+            .is_some()
+    );
+    assert_eq!(cache.stats().thread_members, 1);
+
+    // Active: nothing to sweep. Archived: the list goes, the thread stays.
+    assert_eq!(cache.sweep(Sweeper::ArchivedThreadMembers, far_future()), 0);
+    cache.apply(&event(
+        EventKind::ThreadUpdate,
+        &thread_json(61, 11, false).replace(r#""archived":false"#, r#""archived":true"#),
+    ));
+    assert_eq!(cache.sweep(Sweeper::ArchivedThreadMembers, far_future()), 1);
+    cache.run_commands(0);
+    assert!(guild.thread_members(thread).is_empty());
+    assert!(guild.thread(thread).is_some());
+    assert!(
+        cache
+            .sweepers()
+            .iter()
+            .any(|(sweeper, _)| *sweeper == Sweeper::ArchivedThreadMembers)
+    );
+
+    // Deleting a thread drops its list; off by default.
+    cache.apply(&event(
+        EventKind::ThreadMembersUpdate,
+        &thread_members_json(61, &[9], &[]),
+    ));
+    cache.apply(&event(
+        EventKind::ThreadDelete,
+        &format!(r#"{{"id":"61","guild_id":"{GUILD}","parent_id":"{TEXT}","type":11}}"#),
+    ));
+    assert_eq!(cache.stats().thread_members, 0);
+    let off = bot_cache();
+    off.apply(&event(EventKind::ThreadCreate, &thread_json(61, 11, false)));
+    off.apply(&event(
+        EventKind::ThreadMembersUpdate,
+        &thread_members_json(61, &[7], &[]),
+    ));
+    assert_eq!(off.stats().thread_members, 0);
+}
+
+const MESSAGE: &str = include_str!("../../rda-model/tests/fixtures/message.json");
+
+#[test]
+fn dm_channels_are_learned_from_messages_and_swept_when_idle() {
+    let channel = ChannelId::new(290_926_798_999_357_250).unwrap();
+    let author = UserId::new(53_908_099_506_183_680).unwrap();
+    let cache = Cache::with_policy(CachePolicy::default().dm_channels(true));
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+
+    // The bot writes first: the recipient is not known yet.
+    let from_bot = MESSAGE.replace(r#""id": "53908099506183680""#, &format!(r#""id": "{BOT}""#));
+    assert_ne!(from_bot, MESSAGE, "the fixture's author moved");
+    cache.apply(&event(EventKind::MessageCreate, &from_bot));
+    assert_eq!(cache.dm_channel(channel).unwrap().recipient_id, None);
+    cache.apply(&event(EventKind::MessageCreate, MESSAGE));
+    let dm = cache.dm_channel(channel).unwrap();
+    assert_eq!(dm.recipient_id, Some(author));
+    assert_eq!(cache.dm_channel_with(author), Some(dm));
+    assert_eq!(cache.stats().dm_channels, 1);
+
+    let idle = Sweeper::IdleDmChannels {
+        idle_for: std::time::Duration::from_secs(60 * 60),
+    };
+    assert!(cache.sweepers().iter().any(|(sweeper, _)| *sweeper == idle));
+    let sent = dm.last_message_id.created_at();
+    assert_eq!(cache.sweep(idle, sent), 0, "not idle yet");
+    assert_eq!(cache.sweep(idle, far_future()), 1);
+    assert_eq!(cache.dm_channel_count(), 0);
+
+    // Guild messages are not DMs; off by default.
+    let in_guild = MESSAGE.replacen('{', &format!(r#"{{"guild_id":"{GUILD}","#), 1);
+    cache.apply(&event(EventKind::MessageCreate, &in_guild));
+    assert_eq!(cache.dm_channel_count(), 0);
+    let off = Cache::new();
+    off.apply(&event(EventKind::MessageCreate, MESSAGE));
+    assert_eq!(off.dm_channel_count(), 0);
+}
+
+fn subscription_json(id: u64, status: u8) -> String {
+    format!(
+        r#"{{"id":"{id}","user_id":"2","sku_ids":["9"],"entitlement_ids":["1"],"renewal_sku_ids":null,"current_period_start":"2026-01-01T00:00:00+00:00","current_period_end":"2026-02-01T00:00:00+00:00","status":{status},"canceled_at":null}}"#
+    )
+}
+
+#[test]
+fn subscriptions_follow_their_events_and_ended_ones_are_swept() {
+    use rda_model::id::SubscriptionId;
+    let cache = Cache::new();
+    cache.apply(&event(
+        EventKind::SubscriptionCreate,
+        &subscription_json(1, 0),
+    ));
+    cache.apply(&event(
+        EventKind::SubscriptionCreate,
+        &subscription_json(2, 0),
+    ));
+    assert_eq!(cache.user_subscriptions(UserId::new(2).unwrap()).len(), 2);
+    assert_eq!(cache.stats().subscriptions, 2);
+
+    // The first one is no longer charged; the second still runs.
+    cache.apply(&event(
+        EventKind::SubscriptionUpdate,
+        &subscription_json(1, 1),
+    ));
+    let before_end = Wall::from_unix_millis(1_769_000_000_000);
+    assert_eq!(cache.sweep(Sweeper::ExpiredEntitlements, before_end), 0);
+    assert_eq!(cache.sweep(Sweeper::ExpiredEntitlements, far_future()), 1);
+    assert!(
+        cache
+            .subscription(SubscriptionId::new(1).unwrap())
+            .is_none()
+    );
+    cache.apply(&event(
+        EventKind::SubscriptionDelete,
+        &subscription_json(2, 0),
+    ));
+    assert_eq!(cache.subscription_count(), 0);
+
+    let off = Cache::with_policy(CachePolicy::default().subscriptions(false));
+    off.apply(&event(
+        EventKind::SubscriptionCreate,
+        &subscription_json(1, 0),
+    ));
+    assert_eq!(off.subscription_count(), 0);
 }

@@ -7,21 +7,26 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use arc_swap::ArcSwap;
 use parking_lot::RwLock;
 use rda_base::time::Wall;
+use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{ChannelType, StageInstance, Thread};
-use rda_model::guild::{Emoji, Guild, GuildChannel, GuildRole, GuildSticker};
+use rda_model::gateway::{GatewayIntegration, InviteCreate, Presence};
+use rda_model::guild::{Emoji, Guild, GuildChannel, GuildRole, GuildSticker, SoundboardSound};
 use rda_model::id::{
-    ChannelId, EmojiId, GuildId, RoleId, ScheduledEventId, StageInstanceId, StickerId, UserId,
+    AutoModerationRuleId, ChannelId, EmojiId, GuildId, IntegrationId, RoleId, ScheduledEventId,
+    SoundboardSoundId, StageInstanceId, StickerId, UserId,
 };
 use rda_model::permissions::{
     ChannelPermissions, ChannelView, GuildView, MemberView, Permissions, RoleView, UnknownReason,
     VisibleChannel, permissions_in,
 };
 use rda_model::scheduled_event::AnyScheduledEvent;
+use rda_model::str::Str;
+use rda_model::user::User;
 use rda_model::voice::VoiceState;
 
 use crate::command::Tombstones;
 use crate::event::EventPosition;
-use crate::member::CachedMember;
+use crate::member::{CachedMember, CachedThreadMember};
 
 /// How complete and current a cached guild is.
 ///
@@ -155,8 +160,9 @@ impl CachedChannel {
 }
 
 /// The rarely changing part of a cached guild, as one consistent version:
-/// metadata, roles, channels, emojis, stickers, stage instances and
-/// scheduled events.
+/// metadata, roles, channels, emojis, stickers, stage instances, scheduled
+/// events and, if the [`CachePolicy`](crate::CachePolicy) asks for them,
+/// soundboard sounds, auto moderation rules and integrations.
 ///
 /// A [`GuildCache`] swaps in a new version on every change, so a structure a
 /// reader holds never changes under it, and a permission computed from it
@@ -173,6 +179,9 @@ pub struct GuildStructure {
     pub(crate) stickers: HashMap<StickerId, Arc<GuildSticker>>,
     pub(crate) stage_instances: HashMap<StageInstanceId, Arc<StageInstance>>,
     pub(crate) scheduled_events: HashMap<ScheduledEventId, Arc<AnyScheduledEvent>>,
+    pub(crate) soundboard_sounds: HashMap<SoundboardSoundId, Arc<SoundboardSound>>,
+    pub(crate) automod_rules: HashMap<AutoModerationRuleId, Arc<AutoModerationRule>>,
+    pub(crate) integrations: HashMap<IntegrationId, Arc<GatewayIntegration>>,
 }
 
 impl GuildStructure {
@@ -187,6 +196,9 @@ impl GuildStructure {
             stickers: HashMap::new(),
             stage_instances: HashMap::new(),
             scheduled_events: HashMap::new(),
+            soundboard_sounds: HashMap::new(),
+            automod_rules: HashMap::new(),
+            integrations: HashMap::new(),
         }
     }
 
@@ -267,6 +279,58 @@ impl GuildStructure {
         self.scheduled_events.values()
     }
 
+    /// Soundboard sound `id` of the guild, if cached. Soundboard sounds are
+    /// cached only with
+    /// [`CachePolicy::soundboard_sounds`](crate::CachePolicy::soundboard_sounds)
+    /// on; otherwise this is always `None`.
+    pub fn soundboard_sound(&self, id: SoundboardSoundId) -> Option<&Arc<SoundboardSound>> {
+        self.soundboard_sounds.get(&id)
+    }
+
+    /// The guild's cached soundboard sounds, in no particular order (none
+    /// unless [`CachePolicy::soundboard_sounds`](crate::CachePolicy::soundboard_sounds)
+    /// is on).
+    pub fn soundboard_sounds(&self) -> impl Iterator<Item = &Arc<SoundboardSound>> {
+        self.soundboard_sounds.values()
+    }
+
+    /// Auto moderation rule `id` of the guild, if cached.
+    ///
+    /// Rules are cached only with
+    /// [`CachePolicy::automod_rules`](crate::CachePolicy::automod_rules)
+    /// on, and only from their create and update events: `GUILD_CREATE`
+    /// does not list them, so a rule that has not changed since the bot
+    /// connected is not here. List them over REST for a complete answer.
+    /// Rules with a trigger type this version of RDA does not know are not
+    /// cached.
+    pub fn automod_rule(&self, id: AutoModerationRuleId) -> Option<&Arc<AutoModerationRule>> {
+        self.automod_rules.get(&id)
+    }
+
+    /// The guild's cached auto moderation rules, in no particular order.
+    /// See [`automod_rule`](Self::automod_rule) for which ones are here.
+    pub fn automod_rules(&self) -> impl Iterator<Item = &Arc<AutoModerationRule>> {
+        self.automod_rules.values()
+    }
+
+    /// Integration `id` of the guild, if cached.
+    ///
+    /// Integrations are cached only with
+    /// [`CachePolicy::integrations`](crate::CachePolicy::integrations) on,
+    /// and only from `INTEGRATION_CREATE` and `INTEGRATION_UPDATE`:
+    /// `GUILD_CREATE` does not list them, so an integration that has not
+    /// changed since the bot connected is not here. Integrations of a type
+    /// this version of RDA does not know are not cached.
+    pub fn integration(&self, id: IntegrationId) -> Option<&Arc<GatewayIntegration>> {
+        self.integrations.get(&id)
+    }
+
+    /// The guild's cached integrations, in no particular order. See
+    /// [`integration`](Self::integration) for which ones are here.
+    pub fn integrations(&self) -> impl Iterator<Item = &Arc<GatewayIntegration>> {
+        self.integrations.values()
+    }
+
     /// Role `id`, if the guild has it.
     pub fn role(&self, id: RoleId) -> Option<&Arc<GuildRole>> {
         self.roles.get(&id)
@@ -328,12 +392,18 @@ pub(crate) struct Threads {
     /// Threads the bot is a member of. Kept apart from the thread objects
     /// because `THREAD_UPDATE` does not say whether the bot joined.
     pub(crate) joined: hashbrown::HashSet<ChannelId>,
+    /// The members of each thread, if the policy keeps them.
+    pub(crate) members: hashbrown::HashMap<ChannelId, ThreadMembers>,
 }
+
+/// The members of one thread, by user.
+pub(crate) type ThreadMembers = hashbrown::HashMap<UserId, CachedThreadMember>;
 
 impl Threads {
     pub(crate) fn remove(&mut self, id: ChannelId) {
         self.threads.remove(&id);
         self.joined.remove(&id);
+        self.members.remove(&id);
     }
 
     /// Removes the threads of parent channel `parent`, returning their IDs.
@@ -420,6 +490,12 @@ pub struct GuildCache {
     pub(crate) members: RwLock<hashbrown::HashMap<UserId, Arc<CachedMember>>>,
     /// Voice states of members in a voice channel.
     pub(crate) voice_states: RwLock<hashbrown::HashMap<UserId, Arc<VoiceState>>>,
+    /// Presences of members, if the policy keeps them.
+    pub(crate) presences: RwLock<hashbrown::HashMap<UserId, Arc<Presence>>>,
+    /// Banned users, if the policy keeps bans.
+    pub(crate) bans: RwLock<hashbrown::HashMap<UserId, Arc<User>>>,
+    /// Invites by code, if the policy keeps them.
+    pub(crate) invites: RwLock<hashbrown::HashMap<Str, Arc<InviteCreate>>>,
 }
 
 impl GuildCache {
@@ -433,6 +509,9 @@ impl GuildCache {
             threads: RwLock::default(),
             members: RwLock::default(),
             voice_states: RwLock::default(),
+            presences: RwLock::default(),
+            bans: RwLock::default(),
+            invites: RwLock::default(),
         }
     }
 
@@ -488,6 +567,36 @@ impl GuildCache {
         self.threads.read().joined.contains(&id)
     }
 
+    /// The members of thread `thread`, copied out (in no particular order).
+    ///
+    /// Thread members are cached only with
+    /// [`CachePolicy::thread_members`](crate::CachePolicy::thread_members)
+    /// on, and only from `THREAD_MEMBERS_UPDATE`: a thread's members from
+    /// before the bot's session are not here until they change. The list
+    /// of an archived thread is dropped by
+    /// [`Sweeper::ArchivedThreadMembers`](crate::Sweeper::ArchivedThreadMembers).
+    /// For the bot's own membership, use
+    /// [`joined_thread`](Self::joined_thread).
+    pub fn thread_members(&self, thread: ChannelId) -> Vec<CachedThreadMember> {
+        self.threads
+            .read()
+            .members
+            .get(&thread)
+            .map(|members| members.values().copied().collect())
+            .unwrap_or_default()
+    }
+
+    /// User `user`'s membership of thread `thread`, if cached. See
+    /// [`thread_members`](Self::thread_members).
+    pub fn thread_member(&self, thread: ChannelId, user: UserId) -> Option<CachedThreadMember> {
+        self.threads
+            .read()
+            .members
+            .get(&thread)?
+            .get(&user)
+            .copied()
+    }
+
     /// The cached member `user`. For now only the bot's own membership is
     /// cached; see [`Cache::current_member`](crate::Cache::current_member).
     pub fn member(&self, user: UserId) -> Option<Arc<CachedMember>> {
@@ -515,6 +624,63 @@ impl GuildCache {
             .filter(|state| state.channel_id == Some(channel))
             .cloned()
             .collect()
+    }
+
+    /// The presence of member `user` (status, activities, the platforms it
+    /// is on), as last sent by Discord.
+    ///
+    /// Presences are cached only with
+    /// [`CachePolicy::presences`](crate::CachePolicy::presences) on. A
+    /// member that went offline keeps an offline presence until
+    /// [`Sweeper::OfflinePresences`](crate::Sweeper::OfflinePresences)
+    /// removes it; after that, and for members Discord never sent a
+    /// presence for (on large guilds `GUILD_CREATE` leaves offline members
+    /// out), this is `None`, which usually means offline.
+    pub fn presence(&self, user: UserId) -> Option<Arc<Presence>> {
+        self.presences.read().get(&user).cloned()
+    }
+
+    /// The cached presences, copied out (in no particular order). See
+    /// [`presence`](Self::presence).
+    pub fn presences(&self) -> Vec<Arc<Presence>> {
+        self.presences.read().values().cloned().collect()
+    }
+
+    /// The banned user `user`, if the cache saw the ban.
+    ///
+    /// Bans are cached only with
+    /// [`CachePolicy::bans`](crate::CachePolicy::bans) on, and only from
+    /// `GUILD_BAN_ADD`: `GUILD_CREATE` does not list them, so a ban older
+    /// than the bot's session is not here, and `None` does not mean "not
+    /// banned". Fetch the ban over REST for a definite answer.
+    pub fn ban(&self, user: UserId) -> Option<Arc<User>> {
+        self.bans.read().get(&user).cloned()
+    }
+
+    /// The banned users the cache saw, copied out (in no particular
+    /// order). See [`ban`](Self::ban).
+    pub fn bans(&self) -> Vec<Arc<User>> {
+        self.bans.read().values().cloned().collect()
+    }
+
+    /// Invite `code` of the guild, if the cache saw it created.
+    ///
+    /// Invites are cached only with
+    /// [`CachePolicy::invites`](crate::CachePolicy::invites) on, and only
+    /// from `INVITE_CREATE`: invites older than the bot's session are not
+    /// here. An invite leaves the cache on `INVITE_DELETE`, when its
+    /// channel is deleted, or when
+    /// [`Sweeper::ExpiredInvites`](crate::Sweeper::ExpiredInvites) finds it
+    /// expired. Its `uses` count is the one from its creation: Discord
+    /// sends no event when an invite is used.
+    pub fn invite(&self, code: &str) -> Option<Arc<InviteCreate>> {
+        self.invites.read().get(code).cloned()
+    }
+
+    /// The guild's cached invites, copied out (in no particular order).
+    /// See [`invite`](Self::invite).
+    pub fn invites(&self) -> Vec<Arc<InviteCreate>> {
+        self.invites.read().values().cloned().collect()
     }
 
     pub(crate) fn in_voice(&self, user: UserId) -> bool {

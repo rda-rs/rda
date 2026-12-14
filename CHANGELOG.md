@@ -58,6 +58,50 @@ All crates in the workspace share one version and one changelog.
   `CacheStats::entitlements`), switchable with
   `CachePolicy::entitlements`. The new default sweeper
   `Sweeper::ExpiredEntitlements` drops ended ones.
+- The cache can keep guild soundboard sounds
+  (`CachePolicy::soundboard_sounds`, off by default) from `GUILD_CREATE`,
+  the `GUILD_SOUNDBOARD_SOUND*` events and the `SOUNDBOARD_SOUNDS` reply:
+  `GuildStructure::soundboard_sound` / `soundboard_sounds`,
+  `CacheStats::soundboard_sounds`.
+- The cache can keep auto moderation rules and integrations from their
+  create, update and delete events (`CachePolicy::automod_rules`,
+  `CachePolicy::integrations`, both off by default):
+  `GuildStructure::automod_rule(s)`, `integration(s)`,
+  `CacheStats::automod_rules` / `integrations`.
+- The cache can keep member presences (`CachePolicy::presences`, off by
+  default) from `GUILD_CREATE` and `PRESENCE_UPDATE`:
+  `GuildCache::presence` / `presences`, `CacheStats::presences`. The new
+  `Sweeper::OfflinePresences` drops presences of members who went
+  offline. A presence update with a full user profile now refreshes the
+  cached user; a partial one never erases cached fields.
+- `Cache::sweepers()`: the default sweepers plus those of the resources
+  the policy turned on. The client now runs this list.
+- The cache can keep bans (`CachePolicy::bans`) and invites
+  (`CachePolicy::invites`), both off by default, from their gateway
+  events: `GuildCache::ban(s)`, `invite(s)`, `CacheStats::bans` /
+  `invites`. Invites of a deleted channel are dropped with it, and the
+  new `Sweeper::ExpiredInvites` drops expired ones.
+- Filter sweepers `Sweeper::Emojis`, `Stickers` and `Bans`, set up with
+  `CachePolicy::sweep_emojis`, `sweep_stickers` and `sweep_bans` (off by
+  default), and the default `Sweeper::UnusedUsers`, which collects users
+  no cached member references.
+- The cache can keep thread member lists (`CachePolicy::thread_members`,
+  off by default) from `THREAD_MEMBERS_UPDATE`:
+  `GuildCache::thread_members` / `thread_member`, `CachedThreadMember`,
+  `CacheStats::thread_members`. `Sweeper::ArchivedThreadMembers` drops
+  the lists of archived threads.
+- The cache can keep DM channels (`CachePolicy::dm_channels`, off by
+  default), learned from the messages in them: `Cache::dm_channel`,
+  `dm_channel_with`, `dm_channel_count`, `CachedDmChannel`,
+  `CacheStats::dm_channels`. `Sweeper::IdleDmChannels` drops channels
+  without a message for an hour.
+- The cache keeps subscriptions to the application's SKUs from
+  `SUBSCRIPTION_CREATE/UPDATE/DELETE` (`Cache::subscription`,
+  `user_subscriptions`, `subscription_count`,
+  `CacheStats::subscriptions`), switchable with
+  `CachePolicy::subscriptions` (on by default).
+  `Sweeper::ExpiredEntitlements` also drops inactive subscriptions whose
+  last period is over.
 - `rda::monetization`: `EntitlementExt` (`is_active(now)` with the same
   rule as the `requires_sku` gate, `is_test`, `is_guild_subscription`,
   `consume(&via)`), `ApplicationIdExt` (`entitlements` pager,

@@ -93,7 +93,10 @@ pub enum CacheCommand {
         /// The time the sweep judges against.
         now: Wall,
         /// The candidate IDs (threads, events, stage instances or users,
-        /// as the sweeper says).
+        /// as the sweeper says). For
+        /// [`Sweeper::ExpiredInvites`](crate::Sweeper::ExpiredInvites),
+        /// whose invites have codes rather than IDs, only the count
+        /// matters: the writer finds the expired invites again itself.
         ids: Vec<u64>,
     },
 }

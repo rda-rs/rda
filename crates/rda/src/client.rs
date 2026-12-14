@@ -1913,10 +1913,11 @@ async fn shutdown_signal() {
     }
 }
 
-/// Runs the cache's default sweepers, each at its own interval, forever.
+/// Runs the sweepers the cache's policy needs, each at its own interval,
+/// forever.
 #[cfg(feature = "cache")]
 async fn run_sweepers(cache: Arc<rda_cache::Cache>, clock: Arc<dyn Clock>) {
-    let sweepers = rda_cache::Sweeper::defaults();
+    let sweepers = cache.sweepers();
     let start = clock.mono();
     let mut next: Vec<_> = sweepers
         .iter()

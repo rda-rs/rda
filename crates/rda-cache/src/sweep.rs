@@ -4,7 +4,8 @@
 use std::time::Duration;
 
 use rda_base::time::{Wall, mins};
-use rda_model::id::{ChannelId, ScheduledEventId, StageInstanceId, UserId};
+use rda_model::gateway::{InviteCreate, PresenceStatus};
+use rda_model::id::{ChannelId, EmojiId, ScheduledEventId, StageInstanceId, StickerId, UserId};
 use rda_model::scheduled_event::{AnyScheduledEvent, GuildScheduledEventStatus};
 
 use crate::guild::GuildCache;
@@ -35,15 +36,61 @@ pub enum Sweeper {
     /// Members the [`MemberPolicy`](crate::MemberPolicy) no longer keeps,
     /// for example after the guild changed owner.
     Members,
-    /// Entitlements whose `ends_at` has passed. Discord does not delete
-    /// an entitlement when it expires, so without this ended
-    /// subscriptions would stay cached.
+    /// Entitlements whose `ends_at` has passed, and inactive
+    /// subscriptions whose last period is over. Discord deletes neither
+    /// when it ends, so without this they would stay cached.
     ExpiredEntitlements,
+    /// Presences of members that went offline. Discord sends an offline
+    /// presence when a member goes offline and nothing after it, so
+    /// without this each member who was ever online would keep one. An
+    /// offline presence lives at most one sweep interval; reading `None`
+    /// afterwards means the same thing. Part of
+    /// [`Cache::sweepers`] when
+    /// [`CachePolicy::presences`](crate::CachePolicy::presences) is on.
+    OfflinePresences,
+    /// Invites whose `expires_at` has passed. Discord sends no event when
+    /// an invite expires. Part of [`Cache::sweepers`] when
+    /// [`CachePolicy::invites`](crate::CachePolicy::invites) is on.
+    ExpiredInvites,
+    /// Emojis the filter of
+    /// [`CachePolicy::sweep_emojis`](crate::CachePolicy::sweep_emojis)
+    /// selects; nothing without one.
+    Emojis,
+    /// Stickers the filter of
+    /// [`CachePolicy::sweep_stickers`](crate::CachePolicy::sweep_stickers)
+    /// selects; nothing without one.
+    Stickers,
+    /// Bans the filter of
+    /// [`CachePolicy::sweep_bans`](crate::CachePolicy::sweep_bans) selects;
+    /// nothing without one.
+    Bans,
+    /// Users no cached member uses any more. The last member to go
+    /// normally removes its user at once; this collects the rare entry
+    /// left behind by a race between shards. It works on data no guild
+    /// owns and removes directly. One of the [defaults](Self::defaults).
+    UnusedUsers,
+    /// The member lists of archived threads. Discord sends no member
+    /// updates for an archived thread, so its list would go stale. Part of
+    /// [`Cache::sweepers`] when
+    /// [`CachePolicy::thread_members`](crate::CachePolicy::thread_members)
+    /// is on.
+    ArchivedThreadMembers,
+    /// DM channels without a message for longer than `idle_for`. Discord
+    /// sends no event when a DM conversation ends. It works on data no
+    /// guild owns and removes directly. Part of [`Cache::sweepers`], with
+    /// one hour, when
+    /// [`CachePolicy::dm_channels`](crate::CachePolicy::dm_channels) is on.
+    IdleDmChannels {
+        /// How long a DM channel without messages is kept.
+        idle_for: Duration,
+    },
 }
 
 impl Sweeper {
-    /// The sweepers RDA runs by default, each with how often to run it.
-    pub fn defaults() -> [(Self, Duration); 6] {
+    /// The sweepers every cache needs, whatever its policy, each with how
+    /// often to run it. [`Cache::sweepers`] adds those of the resources a
+    /// policy turns on.
+    pub fn defaults() -> [(Self, Duration); 7] {
         [
             (
                 Self::ArchivedThreads {
@@ -56,6 +103,7 @@ impl Sweeper {
             (Self::OrphanVoiceStates, mins(10)),
             (Self::Members, mins(10)),
             (Self::ExpiredEntitlements, mins(10)),
+            (Self::UnusedUsers, mins(10)),
         ]
     }
 
@@ -77,6 +125,20 @@ impl Sweeper {
                 })
                 .map(|thread| thread.id.get())
                 .collect(),
+            Self::ArchivedThreadMembers => {
+                let threads = cache.threads.read();
+                threads
+                    .members
+                    .keys()
+                    .filter(|id| {
+                        threads
+                            .threads
+                            .get(*id)
+                            .is_none_or(|thread| thread.thread_metadata.archived)
+                    })
+                    .map(|id| id.get())
+                    .collect()
+            }
             Self::FinishedScheduledEvents => structure
                 .scheduled_events
                 .iter()
@@ -116,13 +178,69 @@ impl Sweeper {
                     .collect()
             }
             // Not guild data; `Cache::sweep` removes these directly.
-            Self::ExpiredEntitlements => Vec::new(),
+            Self::ExpiredEntitlements | Self::UnusedUsers | Self::IdleDmChannels { .. } => {
+                Vec::new()
+            }
+            Self::Emojis => match &owner.policy.emoji_sweep {
+                Some(filter) => structure
+                    .emojis
+                    .values()
+                    .filter(|emoji| filter.removes(emoji))
+                    .map(|emoji| emoji.id.get())
+                    .collect(),
+                None => Vec::new(),
+            },
+            Self::Stickers => match &owner.policy.sticker_sweep {
+                Some(filter) => structure
+                    .stickers
+                    .values()
+                    .filter(|sticker| filter.removes(sticker))
+                    .map(|sticker| sticker.id.get())
+                    .collect(),
+                None => Vec::new(),
+            },
+            Self::Bans => match &owner.policy.ban_sweep {
+                Some(filter) => {
+                    // Copied out first: the filter is user code, which
+                    // must not run under a lock.
+                    let bans: Vec<_> = cache.bans.read().values().cloned().collect();
+                    bans.iter()
+                        .filter(|user| filter.removes(user))
+                        .map(|user| user.id.get())
+                        .collect()
+                }
+                None => Vec::new(),
+            },
+            // Invite codes are not IDs: the writer finds them again by
+            // itself, so this only says how many there are.
+            Self::ExpiredInvites => {
+                let expired = cache
+                    .invites
+                    .read()
+                    .values()
+                    .filter(|invite| invite_expired(invite, now))
+                    .count();
+                vec![0; expired]
+            }
+            Self::OfflinePresences => cache
+                .presences
+                .read()
+                .values()
+                .filter(|presence| presence.status == Some(PresenceStatus::Offline))
+                .map(|presence| presence.user.id.get())
+                .collect(),
         }
     }
 
     /// Removes the candidates in `ids` that still qualify. Runs on the
     /// guild's writer.
     pub(crate) fn remove(self, owner: &Cache, cache: &GuildCache, now: Wall, ids: &[u64]) -> usize {
+        if self == Self::ExpiredInvites {
+            let mut invites = cache.invites.write();
+            let before = invites.len();
+            invites.retain(|_, invite| !invite_expired(invite, now));
+            return before - invites.len();
+        }
         let qualified: Vec<u64> = {
             let current = self.candidates(owner, cache, now);
             ids.iter()
@@ -138,6 +256,14 @@ impl Sweeper {
                 let mut threads = cache.threads.write();
                 for &id in &qualified {
                     threads.remove(ChannelId::new(id).expect("a cached ID is non-zero"));
+                }
+            }
+            Self::ArchivedThreadMembers => {
+                let mut threads = cache.threads.write();
+                for &id in &qualified {
+                    threads
+                        .members
+                        .remove(&ChannelId::new(id).expect("a cached ID is non-zero"));
                 }
             }
             Self::FinishedScheduledEvents => cache.update(|structure| {
@@ -165,10 +291,45 @@ impl Sweeper {
                     owner.remove_member(cache, UserId::new(id).expect("a cached ID is non-zero"));
                 }
             }
-            Self::ExpiredEntitlements => {}
+            Self::ExpiredEntitlements
+            | Self::ExpiredInvites
+            | Self::UnusedUsers
+            | Self::IdleDmChannels { .. } => {}
+            Self::Emojis => cache.update(|structure| {
+                for &id in &qualified {
+                    structure
+                        .emojis
+                        .remove(&EmojiId::new(id).expect("a cached ID is non-zero"));
+                }
+            }),
+            Self::Stickers => cache.update(|structure| {
+                for &id in &qualified {
+                    structure
+                        .stickers
+                        .remove(&StickerId::new(id).expect("a cached ID is non-zero"));
+                }
+            }),
+            Self::Bans => {
+                let mut bans = cache.bans.write();
+                for &id in &qualified {
+                    bans.remove(&UserId::new(id).expect("a cached ID is non-zero"));
+                }
+            }
+            Self::OfflinePresences => {
+                let mut presences = cache.presences.write();
+                for &id in &qualified {
+                    presences.remove(&UserId::new(id).expect("a cached ID is non-zero"));
+                }
+            }
         }
         qualified.len()
     }
+}
+
+fn invite_expired(invite: &InviteCreate, now: Wall) -> bool {
+    invite
+        .expires_at
+        .is_some_and(|expires| expires.to_wall() <= now)
 }
 
 fn finished(event: &AnyScheduledEvent) -> bool {
@@ -206,23 +367,91 @@ pub struct CacheStats {
     pub scheduled_events: usize,
     /// Threads.
     pub threads: usize,
+    /// Thread memberships in the thread member lists (0 unless
+    /// [`CachePolicy::thread_members`](crate::CachePolicy::thread_members)
+    /// is on).
+    pub thread_members: usize,
     /// Members.
     pub members: usize,
     /// Users (shared by all guilds).
     pub users: usize,
     /// Voice states.
     pub voice_states: usize,
+    /// Presences (0 unless
+    /// [`CachePolicy::presences`](crate::CachePolicy::presences) is on).
+    pub presences: usize,
+    /// Bans (0 unless [`CachePolicy::bans`](crate::CachePolicy::bans) is
+    /// on).
+    pub bans: usize,
+    /// Invites (0 unless
+    /// [`CachePolicy::invites`](crate::CachePolicy::invites) is on).
+    pub invites: usize,
     /// Entitlements (shared by all guilds).
     pub entitlements: usize,
+    /// Subscriptions (shared by all guilds).
+    pub subscriptions: usize,
+    /// DM channels (0 unless
+    /// [`CachePolicy::dm_channels`](crate::CachePolicy::dm_channels) is
+    /// on).
+    pub dm_channels: usize,
+    /// Soundboard sounds (0 unless
+    /// [`CachePolicy::soundboard_sounds`](crate::CachePolicy::soundboard_sounds)
+    /// is on).
+    pub soundboard_sounds: usize,
+    /// Auto moderation rules (0 unless
+    /// [`CachePolicy::automod_rules`](crate::CachePolicy::automod_rules)
+    /// is on).
+    pub automod_rules: usize,
+    /// Integrations (0 unless
+    /// [`CachePolicy::integrations`](crate::CachePolicy::integrations) is
+    /// on).
+    pub integrations: usize,
 }
 
 impl Cache {
+    /// The sweepers this cache needs, each with how often to run it:
+    /// [`Sweeper::defaults`] plus the sweepers of the resources its
+    /// [`CachePolicy`](crate::CachePolicy) turned on. The framework runs
+    /// these on a timer.
+    pub fn sweepers(&self) -> Vec<(Sweeper, Duration)> {
+        let mut sweepers = Sweeper::defaults().to_vec();
+        if self.policy.presences {
+            sweepers.push((Sweeper::OfflinePresences, mins(10)));
+        }
+        if self.policy.invites {
+            sweepers.push((Sweeper::ExpiredInvites, mins(10)));
+        }
+        if self.policy.thread_members {
+            sweepers.push((Sweeper::ArchivedThreadMembers, mins(10)));
+        }
+        if self.policy.dm_channels {
+            sweepers.push((
+                Sweeper::IdleDmChannels {
+                    idle_for: Duration::from_secs(60 * 60),
+                },
+                mins(10),
+            ));
+        }
+        if self.policy.emoji_sweep.is_some() {
+            sweepers.push((Sweeper::Emojis, mins(10)));
+        }
+        if self.policy.sticker_sweep.is_some() {
+            sweepers.push((Sweeper::Stickers, mins(10)));
+        }
+        if self.policy.bans && self.policy.ban_sweep.is_some() {
+            sweepers.push((Sweeper::Bans, mins(10)));
+        }
+        sweepers
+    }
+
     /// Counts what the cache holds. It visits every guild, so call it for
     /// metrics or diagnostics, not on a hot path.
     pub fn stats(&self) -> CacheStats {
         let mut stats = CacheStats {
             users: self.user_count(),
             entitlements: self.entitlement_count(),
+            dm_channels: self.dm_channel_count(),
+            subscriptions: self.subscription_count(),
             ..CacheStats::default()
         };
         for (_, cache) in self.guilds.pin().iter() {
@@ -239,9 +468,23 @@ impl Cache {
             stats.stickers += structure.stickers.len();
             stats.stage_instances += structure.stage_instances.len();
             stats.scheduled_events += structure.scheduled_events.len();
-            stats.threads += cache.threads.read().threads.len();
+            stats.soundboard_sounds += structure.soundboard_sounds.len();
+            stats.automod_rules += structure.automod_rules.len();
+            stats.integrations += structure.integrations.len();
+            {
+                let threads = cache.threads.read();
+                stats.threads += threads.threads.len();
+                stats.thread_members += threads
+                    .members
+                    .values()
+                    .map(|members| members.len())
+                    .sum::<usize>();
+            }
             stats.members += cache.members.read().len();
             stats.voice_states += cache.voice_states.read().len();
+            stats.presences += cache.presences.read().len();
+            stats.bans += cache.bans.read().len();
+            stats.invites += cache.invites.read().len();
         }
         stats
     }
@@ -251,14 +494,22 @@ impl Cache {
     /// Returns how many candidates were queued; guilds whose shard mailbox
     /// is full are skipped until the next run.
     ///
-    /// [`Sweeper::ExpiredEntitlements`] works on data no guild owns: it
-    /// removes the ended entitlements right away and returns how many.
+    /// [`Sweeper::ExpiredEntitlements`], [`Sweeper::UnusedUsers`] and
+    /// [`Sweeper::IdleDmChannels`] work on data no guild owns: they remove
+    /// right away and return how many.
     ///
-    /// The framework runs [`Sweeper::defaults`] on a timer; call this
+    /// The framework runs [`Cache::sweepers`] on a timer; call this
     /// yourself only when you manage the cache directly.
     pub fn sweep(&self, sweeper: Sweeper, now: Wall) -> usize {
-        if sweeper == Sweeper::ExpiredEntitlements {
-            return self.sweep_expired_entitlements(now);
+        match sweeper {
+            Sweeper::ExpiredEntitlements => {
+                return self.sweep_expired_entitlements(now) + self.sweep_ended_subscriptions(now);
+            }
+            Sweeper::UnusedUsers => return crate::user::sweep_unused(&self.users),
+            Sweeper::IdleDmChannels { idle_for } => {
+                return self.sweep_idle_dm_channels(idle_for, now);
+            }
+            _ => {}
         }
         let guilds: Vec<_> = self.guilds.pin().values().cloned().collect();
         let mut queued = 0;

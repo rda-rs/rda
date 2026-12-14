@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use arc_swap::ArcSwap;
+use rda_model::gateway::PresenceUser;
 use rda_model::id::UserId;
 use rda_model::user::User;
 
@@ -101,4 +102,59 @@ pub(crate) fn release(users: &Users, entry: &Arc<UserEntry>) {
             .pin()
             .remove_if(&id, |_, current| Arc::ptr_eq(current, entry));
     }
+}
+
+/// Merges the user of a presence update into the cached user, if there is
+/// one. Presence users are often partial: only a payload with a username
+/// is taken as a full profile (the rest are just an ID), so a partial one
+/// never erases cached fields. Nothing is written when nothing changed.
+pub(crate) fn merge_presence_user(users: &Users, partial: &PresenceUser) {
+    // discord: developers/events/gateway-events.mdx, "Presence Update":
+    // only `id` is guaranteed in `user`.
+    let Some(username) = &partial.username else {
+        return;
+    };
+    let users = users.pin();
+    let Some(entry) = users.get(&partial.id) else {
+        return;
+    };
+    let current = entry.user.load_full();
+    let mut merged = User::clone(&current);
+    merged.username = username.clone();
+    if let Some(discriminator) = &partial.discriminator {
+        merged.discriminator = discriminator.clone();
+    }
+    merged.global_name = partial.global_name.clone();
+    merged.avatar = partial.avatar.clone();
+    if partial.bot.is_some() {
+        merged.bot = partial.bot;
+    }
+    if merged != *current {
+        entry.user.store(Arc::new(merged));
+    }
+}
+
+/// Removes the users no membership references; returns how many. An
+/// entry is marked dead before it is removed, so an `acquire` racing with
+/// this starts over with a fresh entry instead of using a removed one.
+pub(crate) fn sweep_unused(users: &Users) -> usize {
+    let users = users.pin();
+    let unused: Vec<(UserId, Arc<UserEntry>)> = users
+        .iter()
+        .filter(|(_, entry)| entry.refs.load(Ordering::Acquire) == 0)
+        .map(|(id, entry)| (*id, Arc::clone(entry)))
+        .collect();
+    unused
+        .into_iter()
+        .filter(|(id, entry)| {
+            entry
+                .refs
+                .compare_exchange(0, DEAD, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+                && matches!(
+                    users.remove_if(id, |_, current| Arc::ptr_eq(current, entry)),
+                    Ok(Some(_))
+                )
+        })
+        .count()
 }
