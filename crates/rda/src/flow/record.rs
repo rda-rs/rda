@@ -1,0 +1,307 @@
+//! The saved state of one flow instance and its byte form.
+//!
+//! The record is written to the store's key-value role after every step
+//! that changes it, with a compare-and-set on the entry's version. Its
+//! form is a small hand-written binary layout (the library has no serde
+//! derive), versioned by its first byte so a later release can read
+//! older records.
+
+use rda_base::time::Wall;
+use rda_model::id::{ChannelId, MessageId, UserId};
+
+/// The first byte of every record this release writes.
+const FORMAT: u8 = 1;
+
+/// The most steps one instance may record. Replay runs the whole flow on
+/// every turn, so the journal stays small.
+pub(crate) const MAX_STEPS: usize = 32;
+
+/// The most bytes the recorded step results may take together.
+pub(crate) const MAX_JOURNAL_BYTES: usize = 64 * 1024;
+
+/// Where an instance is in its life.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Status {
+    /// Waiting for the answer to a prompt.
+    Running,
+    /// Ended by [`Flow::finish`](super::Flow::finish) or by returning.
+    Finished,
+    /// Ended because nobody answered in time.
+    TimedOut,
+    /// Ended by an error, or because its code changed incompatibly.
+    Failed,
+}
+
+/// What kind of step a journal entry or prompt is.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum StepKind {
+    /// A side effect run once ([`Flow::once`](super::Flow::once)).
+    Once,
+    /// A message with components, answered by a click or a select.
+    Ask,
+    /// A modal, answered by its submission.
+    Modal,
+}
+
+/// One recorded step: its key, kind and result (JSON).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Entry {
+    pub(crate) key: String,
+    pub(crate) kind: StepKind,
+    pub(crate) value: Vec<u8>,
+}
+
+/// The prompt an instance waits for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Pending {
+    pub(crate) key: String,
+    pub(crate) kind: StepKind,
+}
+
+/// The saved state of one flow instance.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Record {
+    /// The flow's registered name.
+    pub(crate) name: String,
+    /// The flow's version when the instance started.
+    pub(crate) version: u32,
+    /// The only user who may answer, or `None` for a shared flow.
+    pub(crate) owner: Option<UserId>,
+    pub(crate) status: Status,
+    /// Counts the prompts shown. Custom IDs carry it, so a click on an
+    /// older prompt is recognized as stale.
+    pub(crate) turn: u32,
+    /// When the instance times out unless answered: the idle deadline,
+    /// never later than [`expires`](Self::expires).
+    pub(crate) deadline: Wall,
+    /// When the instance times out at the latest.
+    pub(crate) expires: Wall,
+    /// The channel and message of the last prompt, for the timeout edit.
+    pub(crate) channel: Option<ChannelId>,
+    pub(crate) message: Option<MessageId>,
+    /// The JSON input the flow was started with.
+    pub(crate) input: Vec<u8>,
+    pub(crate) pending: Option<Pending>,
+    pub(crate) journal: Vec<Entry>,
+}
+
+impl Record {
+    /// The bytes of the recorded results.
+    pub(crate) fn journal_bytes(&self) -> usize {
+        self.journal
+            .iter()
+            .map(|entry| entry.key.len() + entry.value.len())
+            .sum()
+    }
+
+    /// The record's byte form.
+    pub(crate) fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(64 + self.input.len() + self.journal_bytes());
+        out.push(FORMAT);
+        put_bytes(&mut out, self.name.as_bytes());
+        out.extend(self.version.to_be_bytes());
+        out.extend(self.owner.map_or(0, UserId::get).to_be_bytes());
+        out.push(match self.status {
+            Status::Running => 0,
+            Status::Finished => 1,
+            Status::TimedOut => 2,
+            Status::Failed => 3,
+        });
+        out.extend(self.turn.to_be_bytes());
+        out.extend(self.deadline.as_unix_millis().to_be_bytes());
+        out.extend(self.expires.as_unix_millis().to_be_bytes());
+        out.extend(self.channel.map_or(0, ChannelId::get).to_be_bytes());
+        out.extend(self.message.map_or(0, MessageId::get).to_be_bytes());
+        put_bytes(&mut out, &self.input);
+        match &self.pending {
+            None => out.push(0),
+            Some(pending) => {
+                out.push(1);
+                out.push(kind_byte(pending.kind));
+                put_bytes(&mut out, pending.key.as_bytes());
+            }
+        }
+        // At most MAX_STEPS entries, so the count fits a byte.
+        out.push(u8::try_from(self.journal.len()).unwrap_or(u8::MAX));
+        for entry in &self.journal {
+            out.push(kind_byte(entry.kind));
+            put_bytes(&mut out, entry.key.as_bytes());
+            put_bytes(&mut out, &entry.value);
+        }
+        out
+    }
+
+    /// Reads a record written by [`encode`](Self::encode); `None` when
+    /// the bytes are not one (another format, or damaged).
+    pub(crate) fn decode(bytes: &[u8]) -> Option<Self> {
+        let mut reader = Reader(bytes);
+        if reader.byte()? != FORMAT {
+            return None;
+        }
+        let name = reader.text()?;
+        let version = u32::from_be_bytes(reader.array()?);
+        let owner = UserId::new(u64::from_be_bytes(reader.array()?));
+        let status = match reader.byte()? {
+            0 => Status::Running,
+            1 => Status::Finished,
+            2 => Status::TimedOut,
+            3 => Status::Failed,
+            _ => return None,
+        };
+        let turn = u32::from_be_bytes(reader.array()?);
+        let deadline = Wall::from_unix_millis(i64::from_be_bytes(reader.array()?));
+        let expires = Wall::from_unix_millis(i64::from_be_bytes(reader.array()?));
+        let channel = ChannelId::new(u64::from_be_bytes(reader.array()?));
+        let message = MessageId::new(u64::from_be_bytes(reader.array()?));
+        let input = reader.bytes()?.to_vec();
+        let pending = match reader.byte()? {
+            0 => None,
+            1 => {
+                let kind = read_kind(reader.byte()?)?;
+                Some(Pending {
+                    kind,
+                    key: reader.text()?,
+                })
+            }
+            _ => return None,
+        };
+        let count = usize::from(reader.byte()?);
+        let mut journal = Vec::with_capacity(count.min(MAX_STEPS));
+        for _ in 0..count {
+            let kind = read_kind(reader.byte()?)?;
+            let key = reader.text()?;
+            let value = reader.bytes()?.to_vec();
+            journal.push(Entry { key, kind, value });
+        }
+        reader.0.is_empty().then_some(Self {
+            name,
+            version,
+            owner,
+            status,
+            turn,
+            deadline,
+            expires,
+            channel,
+            message,
+            input,
+            pending,
+            journal,
+        })
+    }
+}
+
+fn kind_byte(kind: StepKind) -> u8 {
+    match kind {
+        StepKind::Once => 0,
+        StepKind::Ask => 1,
+        StepKind::Modal => 2,
+    }
+}
+
+fn read_kind(byte: u8) -> Option<StepKind> {
+    match byte {
+        0 => Some(StepKind::Once),
+        1 => Some(StepKind::Ask),
+        2 => Some(StepKind::Modal),
+        _ => None,
+    }
+}
+
+/// Appends `bytes` with a 4-byte length in front.
+fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+    // Records are bounded far below 4 GiB by the journal limit.
+    out.extend(u32::try_from(bytes.len()).unwrap_or(u32::MAX).to_be_bytes());
+    out.extend_from_slice(bytes);
+}
+
+/// Reads the parts of a record front to back.
+struct Reader<'a>(&'a [u8]);
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, len: usize) -> Option<&'a [u8]> {
+        let (head, rest) = self.0.split_at_checked(len)?;
+        self.0 = rest;
+        Some(head)
+    }
+
+    fn byte(&mut self) -> Option<u8> {
+        Some(self.take(1)?[0])
+    }
+
+    fn array<const N: usize>(&mut self) -> Option<[u8; N]> {
+        self.take(N)?.try_into().ok()
+    }
+
+    fn bytes(&mut self) -> Option<&'a [u8]> {
+        let len = u32::from_be_bytes(self.array()?);
+        self.take(usize::try_from(len).ok()?)
+    }
+
+    fn text(&mut self) -> Option<String> {
+        String::from_utf8(self.bytes()?.to_vec()).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record() -> Record {
+        Record {
+            name: "ticket".to_owned(),
+            version: 2,
+            owner: UserId::new(42),
+            status: Status::Running,
+            turn: 3,
+            deadline: Wall::from_unix_millis(1_800_000_000_000),
+            expires: Wall::from_unix_millis(1_800_000_600_000),
+            channel: ChannelId::new(10),
+            message: None,
+            input: b"{\"topic\":\"billing\"}".to_vec(),
+            pending: Some(Pending {
+                key: "detail".to_owned(),
+                kind: StepKind::Modal,
+            }),
+            journal: vec![
+                Entry {
+                    key: "plan".to_owned(),
+                    kind: StepKind::Ask,
+                    value: b"[\"pro\",[]]".to_vec(),
+                },
+                Entry {
+                    key: "create".to_owned(),
+                    kind: StepKind::Once,
+                    value: b"7".to_vec(),
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn records_round_trip() {
+        let record = record();
+        assert_eq!(Record::decode(&record.encode()), Some(record.clone()));
+        let ended = Record {
+            owner: None,
+            status: Status::TimedOut,
+            message: MessageId::new(900),
+            pending: None,
+            journal: Vec::new(),
+            ..record
+        };
+        assert_eq!(Record::decode(&ended.encode()), Some(ended));
+    }
+
+    #[test]
+    fn damaged_records_are_refused() {
+        let bytes = record().encode();
+        assert_eq!(Record::decode(&bytes[..bytes.len() - 1]), None);
+        let mut longer = bytes.clone();
+        longer.push(0);
+        assert_eq!(Record::decode(&longer), None);
+        let mut other = bytes;
+        other[0] = 9;
+        assert_eq!(Record::decode(&other), None);
+        assert_eq!(Record::decode(&[]), None);
+    }
+}

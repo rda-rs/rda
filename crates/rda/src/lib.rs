@@ -16,6 +16,11 @@ use tokio as _;
 #[cfg(all(feature = "gateway", target_arch = "wasm32"))]
 use {rda_gateway as _, tokio as _};
 
+#[cfg(all(
+    any(feature = "persistent-views", feature = "flows"),
+    not(target_arch = "wasm32")
+))]
+mod base64url;
 pub mod capabilities;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod client;
@@ -28,6 +33,8 @@ pub mod event;
 pub mod executor;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod ext;
+#[cfg(all(feature = "flows", not(target_arch = "wasm32")))]
+pub mod flow;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod health;
 pub mod helpers;

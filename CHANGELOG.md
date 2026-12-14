@@ -10,6 +10,20 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Flows (feature `flows` of `rda`, module `rda::flow`): one `async fn`
+  that spans several interactions and survives restarts. Build one with
+  `FlowBuilder::new(name, version).idle(..).ttl(..).run(..)`, register it
+  with `ClientBuilder::flow` (or `Router::flow`) and start it with
+  `Ctx::start_flow` / `start_flow_with`. The `Flow` handle offers
+  `once` (a side effect whose result is recorded), `ask`, `choose` and
+  `confirm` (prompts with buttons or selects), `modal` (a typed modal shown
+  as the initial response) and `finish`. Every step result is saved in the
+  store with a compare-and-set; an answer runs the body again from the
+  start and recorded steps return their results without running again.
+  Flow components carry signed custom IDs (`f:`), are never deferred
+  automatically, and answers from other users, older prompts, forged IDs
+  and late clicks are refused. `ClientBuilder::custom_id_signer` is now
+  available with either `persistent-views` or `flows`.
 - `rda_model::interaction::InteractionDetails` reads the top-level fields
   of an incoming interaction besides its data (`locale`, `guild_locale`,
   `app_permissions`, `context`, `authorizing_integration_owners` as

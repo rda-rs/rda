@@ -1,0 +1,456 @@
+//! Flows: one `async fn` that spans several interactions and survives
+//! restarts.
+//!
+//! A flow asks the user something, waits for the answer, asks the next
+//! thing, and so on: a select, then a modal, then a confirmation, then the
+//! work. Written as one function, it reads top to bottom:
+//!
+//! ```no_run
+//! use rda::flow::{Flow, FlowBuilder, FlowDef};
+//! use rda::prelude::*;
+//!
+//! #[derive(rda::Modal, serde::Serialize, serde::Deserialize)]
+//! #[modal(title = "Your ticket")]
+//! struct Detail {
+//!     #[input(label = "What happened?", paragraph)]
+//!     text: String,
+//! }
+//!
+//! fn ticket() -> FlowDef {
+//!     FlowBuilder::new("ticket", 1)
+//!         .idle(mins(10))
+//!         .run(async |flow: Flow| {
+//!             let plan = flow
+//!                 .choose("plan", "Which plan are you on?", &[("Basic", "basic"), ("Pro", "pro")])
+//!                 .await?;
+//!             let detail: Detail = flow.modal("detail").await?;
+//!             if !flow.confirm("confirm", format!("Open a {plan} ticket?")).await? {
+//!                 return flow.finish("Cancelled.").await;
+//!             }
+//!             let number: u64 = flow
+//!                 .once("create", async || {
+//!                     // Create the ticket in your database here.
+//!                     let _ = (&plan, &detail.text);
+//!                     Ok(17)
+//!                 })
+//!                 .await?;
+//!             flow.finish(format!("Ticket #{number} opened.")).await
+//!         })
+//! }
+//!
+//! /// Opens a support ticket
+//! #[command(defer = off)]
+//! async fn open_ticket(ctx: Ctx) -> Result {
+//!     ctx.start_flow(&ticket()).await
+//! }
+//! ```
+//!
+//! Register each flow with
+//! [`ClientBuilder::flow`](crate::client::ClientBuilder::flow) (or
+//! [`Router::flow`](crate::interaction::router::Router::flow)); the client
+//! also needs a [`Store`](crate::store::Store) to keep the flows in and a
+//! [`CustomIdSigner`](rda_rt::crypto::CustomIdSigner) to sign their
+//! components.
+//!
+//! # How it works
+//!
+//! Rust cannot save a running `async fn`, so a flow is not kept in
+//! memory between interactions. Instead every step has a key, and the
+//! result of every step is recorded in the store. When the answer to a
+//! prompt arrives, possibly in another process or after a restart, the
+//! function runs again from the start: each step that has a recorded
+//! result returns it at once, without showing anything or running any
+//! work, until the function reaches the first step without one. That
+//! step runs for real: a prompt is shown and the function is dropped
+//! until it is answered; a [`once`](Flow::once) step runs its work and
+//! records the result.
+//!
+//! This has three rules:
+//!
+//! - **Code between steps must be deterministic**: it may only depend on
+//!   the flow's [`input`](Flow::input) and on step results. Read the
+//!   time, random numbers and anything from outside inside a
+//!   [`once`](Flow::once) step, whose result is recorded.
+//! - **Side effects go into [`once`](Flow::once)**. Its result is
+//!   recorded and returned on every later run, so the work runs once. If
+//!   the process dies after the work and before the record is written,
+//!   it runs again: make it idempotent where that matters.
+//! - **Step keys are unique and stay in order.** A run that meets a
+//!   different key where the record has another one ends the flow with an
+//!   error. When a flow's steps change, raise its version: running
+//!   instances of the old version then end with an "expired" note.
+//!
+//! # Answers and limits
+//!
+//! Only the user who started a flow may answer it, unless it is
+//! [`shared`](FlowBuilder::shared); others get "This menu isn't yours."
+//! Every prompt must be answered within the flow's
+//! [`idle`](FlowBuilder::idle) time, and the whole flow ends at its
+//! [`ttl`](FlowBuilder::ttl). A late answer ends the flow: its
+//! components are removed and the user gets "This menu expired." A click
+//! on an older prompt of the same flow is acknowledged and ignored.
+//!
+//! Components of flows carry custom IDs starting with `f:`, signed so they
+//! cannot be forged. A flow may record at most 32 steps and 64 KiB of
+//! results.
+
+mod record;
+mod route;
+mod turn;
+
+use std::fmt;
+use std::sync::Arc;
+use std::time::Duration;
+
+use rda_base::rt::BoxFuture;
+use rda_http::builders::Reply;
+use rda_http::client::Http;
+use rda_model::id::UserId;
+use rda_model::interaction::{InteractionData, InteractionType};
+use rda_model::json::{DeserializeOwned, Serialize};
+use rda_model::raw::RawValue;
+use rda_model::str::Str;
+
+use self::record::StepKind;
+use self::turn::Turn;
+pub(crate) use self::turn::check;
+use crate::error::{Error, Result};
+use crate::interaction::Interaction;
+use crate::interaction::ctx::State;
+use crate::interaction::modal::Modal;
+use crate::interaction::view::Ui;
+
+/// The prefix of the custom IDs of flow components and modals.
+pub const FLOW_PREFIX: &str = "f:";
+
+/// How long a flow waits for each answer unless
+/// [`FlowBuilder::idle`] says otherwise: 10 minutes.
+pub const DEFAULT_FLOW_IDLE: Duration = Duration::from_secs(10 * 60);
+
+/// How long a flow may run at most unless [`FlowBuilder::ttl`] says
+/// otherwise: 24 hours.
+pub const DEFAULT_FLOW_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Builds a [`FlowDef`]: the flow's name and version, its timeouts and
+/// its body.
+#[derive(Clone, Debug)]
+#[must_use]
+pub struct FlowBuilder {
+    name: &'static str,
+    version: u32,
+    idle: Duration,
+    ttl: Duration,
+    shared: bool,
+}
+
+impl FlowBuilder {
+    /// A flow saved under `name` (unique among the bot's flows: ASCII
+    /// letters, digits, `_` and `-`, at most 32 characters) at `version`
+    /// (from 1). Raise the version whenever the flow's steps change.
+    pub const fn new(name: &'static str, version: u32) -> Self {
+        Self {
+            name,
+            version,
+            idle: DEFAULT_FLOW_IDLE,
+            ttl: DEFAULT_FLOW_TTL,
+            shared: false,
+        }
+    }
+
+    /// How long each prompt waits for its answer. Default
+    /// [`DEFAULT_FLOW_IDLE`]; at least one minute.
+    pub const fn idle(mut self, idle: Duration) -> Self {
+        self.idle = idle;
+        self
+    }
+
+    /// How long the whole flow may run, from its start. Default
+    /// [`DEFAULT_FLOW_TTL`].
+    pub const fn ttl(mut self, ttl: Duration) -> Self {
+        self.ttl = ttl;
+        self
+    }
+
+    /// Lets anyone answer the flow's prompts, not only the user who
+    /// started it.
+    pub const fn shared(mut self) -> Self {
+        self.shared = true;
+        self
+    }
+
+    /// The flow with `body`, which [`Ctx::start_flow`](crate::interaction::ctx::Ctx::start_flow) starts. The body
+    /// runs again from the start for every answer; see the
+    /// [module docs](self).
+    pub fn run<F, Fut>(self, body: F) -> FlowDef
+    where
+        F: Fn(Flow) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        FlowDef(Arc::new(Def {
+            builder: self,
+            body: Box::new(move |flow| Box::pin(body(flow))),
+        }))
+    }
+}
+
+/// A flow: its settings and body. Built with [`FlowBuilder`]; cheap to
+/// clone.
+#[derive(Clone)]
+pub struct FlowDef(Arc<Def>);
+
+type Body = Box<dyn Fn(Flow) -> BoxFuture<'static, Result> + Send + Sync>;
+
+struct Def {
+    builder: FlowBuilder,
+    body: Body,
+}
+
+impl FlowDef {
+    /// The name the flow is saved under.
+    pub fn name(&self) -> &'static str {
+        self.0.builder.name
+    }
+
+    /// The flow's version.
+    pub fn version(&self) -> u32 {
+        self.0.builder.version
+    }
+
+    fn settings(&self) -> &FlowBuilder {
+        &self.0.builder
+    }
+}
+
+impl fmt::Debug for FlowDef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("FlowDef").field(&self.0.builder).finish()
+    }
+}
+
+/// The answer to an [`ask`](Flow::ask) prompt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Answer {
+    /// The action of the button or select that answered.
+    pub action: String,
+    /// The values chosen in a select menu; empty for a button.
+    pub values: Vec<String>,
+}
+
+/// The handle a flow's body works through: its steps, its input and the
+/// current interaction. Cheap to clone.
+#[derive(Clone)]
+pub struct Flow {
+    turn: Arc<Turn>,
+}
+
+impl fmt::Debug for Flow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Flow")
+            .field("name", &self.turn.def.name())
+            .field("id", &self.turn.id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Flow {
+    /// The instance's ID, the same in every run.
+    pub fn id(&self) -> &str {
+        &self.turn.id
+    }
+
+    /// Whether the body is still reading recorded steps. Use it only for
+    /// logging: code that behaves differently on replay breaks the flow.
+    pub fn is_replay(&self) -> bool {
+        self.turn.is_replay()
+    }
+
+    /// The interaction this run answers: the one that started the flow
+    /// or answered its last prompt.
+    pub fn interaction(&self) -> &Interaction {
+        &self.turn.interaction
+    }
+
+    /// The user of the current interaction.
+    pub fn user_id(&self) -> Option<UserId> {
+        self.turn.interaction.core.user_id
+    }
+
+    /// The REST client.
+    pub fn http(&self) -> &Http {
+        self.turn.interaction.responder.http()
+    }
+
+    /// A shared value of the client, as a handler's `State<T>`.
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when no value of type `T` was provided.
+    pub fn state<T: Send + Sync + 'static>(&self) -> Result<State<T>> {
+        self.turn.interaction.state()
+    }
+
+    /// The input the flow was started with
+    /// ([`Ctx::start_flow_with`](crate::interaction::ctx::Ctx::start_flow_with)), the same in every run.
+    ///
+    /// # Errors
+    ///
+    /// An internal [`Error`] when it is not a `T`.
+    pub fn input<T: DeserializeOwned>(&self) -> Result<T> {
+        let mut json = self.turn.input();
+        Ok(rda_model::json::from_slice(&mut json)?)
+    }
+
+    /// Runs `work` once and records its result: every later run of the
+    /// body gets the recorded result without running `work` again. Put
+    /// every side effect, and anything that is not the same in every run
+    /// (the time, random numbers, reads from a database), in a `once`.
+    ///
+    /// The interaction is deferred automatically if `work` takes long, so
+    /// a [`modal`](Self::modal) right after a slow `once` cannot be
+    /// shown; ask something in between.
+    ///
+    /// # Errors
+    ///
+    /// The error of `work` (nothing is recorded, so a later run tries
+    /// again), an error when the result does not serialize or the record
+    /// cannot be saved, or an internal error when the body changed (see
+    /// the [module docs](self)).
+    pub async fn once<T, F, Fut>(&self, key: &str, work: F) -> Result<T>
+    where
+        T: Serialize + DeserializeOwned,
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<T>>,
+    {
+        if let Some(mut json) = self.turn.step(key, StepKind::Once)? {
+            return Ok(rda_model::json::from_slice(&mut json)?);
+        }
+        self.turn.allow_slow_work();
+        let value = work().await?;
+        self.turn
+            .record(key, StepKind::Once, rda_model::json::to_vec(&value)?)
+            .await?;
+        Ok(value)
+    }
+
+    /// Shows a prompt that `render` builds and waits for a click on one
+    /// of its buttons or a choice in one of its selects. Name the actions
+    /// with [`Ui::buttons`] and [`Ui::select`]; action names must not
+    /// contain `:` and must be short (about 60 characters fit).
+    ///
+    /// The prompt replaces the message of the component that was
+    /// answered, or is sent as a new message after a command or a modal
+    /// opened by one.
+    ///
+    /// # Errors
+    ///
+    /// An error when the prompt cannot be saved or sent, or when the body
+    /// changed (see the [module docs](self)).
+    pub async fn ask(&self, key: &str, render: impl FnOnce(&mut Ui)) -> Result<Answer> {
+        if let Some(mut json) = self.turn.step(key, StepKind::Ask)? {
+            let (action, values) = rda_model::json::from_slice(&mut json)?;
+            return Ok(Answer { action, values });
+        }
+        self.turn.prompt(key, render).await
+    }
+
+    /// Asks with one button per `(label, value)` and returns the value of
+    /// the button clicked. See [`ask`](Self::ask).
+    ///
+    /// # Errors
+    ///
+    /// As for [`ask`](Self::ask).
+    pub async fn choose(
+        &self,
+        key: &str,
+        content: impl Into<Str>,
+        choices: &[(&str, &str)],
+    ) -> Result<String> {
+        let content = content.into();
+        let answer = self
+            .ask(key, |ui| {
+                ui.content(content);
+                ui.buttons(choices.iter().copied());
+            })
+            .await?;
+        Ok(answer.action)
+    }
+
+    /// Asks a yes-or-no question with the buttons "Yes" and "No". See
+    /// [`ask`](Self::ask).
+    ///
+    /// # Errors
+    ///
+    /// As for [`ask`](Self::ask).
+    pub async fn confirm(&self, key: &str, content: impl Into<Str>) -> Result<bool> {
+        let answer = self
+            .choose(key, content, &[("Yes", "yes"), ("No", "no")])
+            .await?;
+        Ok(answer == "yes")
+    }
+
+    /// Shows the modal `M` as the answer to the current interaction and
+    /// waits for its submission. `M` is serialized into the record, so it
+    /// derives `serde`'s traits besides [`Modal`].
+    ///
+    /// A modal can only be the first answer to a command or a click: not
+    /// to a modal submission, and not after a slow [`once`](Self::once).
+    ///
+    /// # Errors
+    ///
+    /// An internal error when the current interaction cannot be answered
+    /// with a modal, and as for [`ask`](Self::ask).
+    pub async fn modal<M: Modal + Serialize + DeserializeOwned>(&self, key: &str) -> Result<M> {
+        if let Some(mut json) = self.turn.step(key, StepKind::Modal)? {
+            let data: RawValue = rda_model::json::from_slice(&mut json)?;
+            let data = InteractionData::parse(InteractionType::ModalSubmit, Some(data));
+            return M::read(&self.turn.interaction.with_data(data));
+        }
+        self.turn.show_modal::<M>(key).await
+    }
+
+    /// Ends the flow: answers the current interaction with `reply` (in
+    /// place of the last prompt when there is one) and deletes nothing
+    /// but the waiting. Return its result from the body.
+    ///
+    /// # Errors
+    ///
+    /// An error when the record cannot be saved or the answer cannot be
+    /// sent.
+    pub async fn finish(&self, reply: impl Into<Reply>) -> Result {
+        self.turn.finish(reply.into()).await
+    }
+}
+
+impl crate::interaction::ctx::Ctx {
+    /// Starts `flow` for the invoking user, without input. The flow's
+    /// first prompt answers this interaction, so start it before
+    /// answering in any other way (and use `defer = off` on a command
+    /// whose flow opens with a [`modal`](Flow::modal)).
+    ///
+    /// # Errors
+    ///
+    /// An internal error when the flow is not registered, the client has
+    /// no store or signer, or for a prefix command; and the errors of the
+    /// flow's first run.
+    pub async fn start_flow(&self, flow: &FlowDef) -> Result {
+        self.start_flow_with(flow, &()).await
+    }
+
+    /// Starts `flow` with `input`, which the body reads with
+    /// [`Flow::input`]. See [`start_flow`](Self::start_flow).
+    ///
+    /// # Errors
+    ///
+    /// As for [`start_flow`](Self::start_flow), and when `input` does not
+    /// serialize.
+    pub async fn start_flow_with<T: Serialize + ?Sized>(
+        &self,
+        flow: &FlowDef,
+        input: &T,
+    ) -> Result {
+        let interaction = self.interaction().ok_or_else(Error::needs_interaction)?;
+        let input = rda_model::json::to_vec(input)?;
+        Turn::start(flow, interaction.clone(), input).await
+    }
+}

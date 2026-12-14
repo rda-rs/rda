@@ -1,0 +1,585 @@
+//! One run of a flow's body: replay of the recorded steps, then the live
+//! step that suspends or ends the flow.
+
+use std::collections::HashMap;
+use std::hash::BuildHasher;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::Poll;
+use std::time::Duration;
+
+use rda_base::time::Wall;
+use rda_http::builders::Reply;
+use rda_model::id::GuildId;
+use rda_model::interaction::InteractionType;
+use rda_rt::crypto::{CustomIdSigner, SignError};
+use rda_store::{Expect, StoreErrorKind};
+
+use super::record::{Entry, MAX_JOURNAL_BYTES, MAX_STEPS, Pending, Record, Status, StepKind};
+use super::{Answer, FLOW_PREFIX, FlowDef};
+use crate::base64url::encode;
+use crate::error::{Error, Result};
+use crate::interaction::Interaction;
+use crate::interaction::component::ComponentId;
+use crate::interaction::ctx::States;
+use crate::interaction::modal::Modal;
+use crate::interaction::view::Ui;
+use crate::store::Store;
+
+/// How long an ended flow's record, and a prompt's signed custom IDs, stay
+/// past their time, so a late click is told the flow ended instead of
+/// getting a generic "invalid".
+pub(super) const LATE_CLICKS: Duration = Duration::from_secs(60 * 60);
+
+/// The shortest idle time: a prompt must stay answerable for a while.
+const MIN_IDLE: Duration = Duration::from_secs(60);
+
+/// The registered flows and the per-instance locks, kept in the router's
+/// shared values.
+#[derive(Clone, Default)]
+pub(crate) struct FlowRegistry {
+    pub(super) flows: HashMap<&'static str, FlowDef>,
+    pub(super) locks: Arc<InstanceLocks>,
+}
+
+/// Checks the flow setup for `ClientBuilder::build`: a signer and a store
+/// are there, and no routed component's prefix overlaps the flows'.
+pub(crate) fn check(states: &States, components: &[&'static str], problems: &mut Vec<String>) {
+    if states.get::<FlowRegistry>().is_err() {
+        return;
+    }
+    if states.get::<CustomIdSigner>().is_err() {
+        problems.push(
+            "flows are registered but there is no custom ID signer to sign their components; \
+             give the client one with `ClientBuilder::custom_id_signer`"
+                .to_owned(),
+        );
+    }
+    if states.get::<Store>().is_err() {
+        problems.push(
+            "flows are registered but there is no store to keep them in; give the client one \
+             with `ClientBuilder::store`"
+                .to_owned(),
+        );
+    }
+    for prefix in components {
+        if prefix.starts_with(FLOW_PREFIX) || FLOW_PREFIX.starts_with(prefix) {
+            problems.push(format!(
+                "the component template starting `{prefix}` overlaps the custom IDs of flows \
+                 (`{FLOW_PREFIX}`); give it another prefix"
+            ));
+        }
+    }
+}
+
+/// The run of a flow's body for one interaction.
+pub(super) struct Turn {
+    pub(super) def: FlowDef,
+    pub(super) id: String,
+    pub(super) interaction: Interaction,
+    store: Store,
+    signer: CustomIdSigner,
+    state: Mutex<RunState>,
+}
+
+pub(super) struct RunState {
+    pub(super) record: Record,
+    /// The version of the saved record, for the next compare-and-set.
+    version: u64,
+    /// The next journal entry the body reads.
+    position: usize,
+    /// Set once the body shows a prompt; the driver then drops it.
+    suspended: bool,
+    /// Set once the record says the flow ended.
+    ended: bool,
+}
+
+/// The store key of instance `id`.
+pub(super) fn record_key(id: &str) -> String {
+    format!("rda:flow:{id}")
+}
+
+impl Turn {
+    pub(super) fn new(
+        def: FlowDef,
+        id: String,
+        interaction: Interaction,
+        record: Record,
+        version: u64,
+    ) -> Result<Arc<Self>> {
+        let states = &interaction.states;
+        let signer = states.get::<CustomIdSigner>().map_err(|_| {
+            Error::internal(
+                "flows need a custom ID signer: give the client one with \
+                 `ClientBuilder::custom_id_signer`",
+            )
+        })?;
+        let store = states.get::<Store>().map_err(|_| {
+            Error::internal("flows need a store: give the client one with `ClientBuilder::store`")
+        })?;
+        Ok(Arc::new(Self {
+            def,
+            id,
+            store: store.0.as_ref().clone(),
+            signer: signer.0.as_ref().clone(),
+            interaction,
+            state: Mutex::new(RunState {
+                record,
+                version,
+                position: 0,
+                suspended: false,
+                ended: false,
+            }),
+        }))
+    }
+
+    pub(super) fn lock(&self) -> std::sync::MutexGuard<'_, RunState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn now(&self) -> Wall {
+        self.store.clock().wall()
+    }
+
+    /// Starts a new instance of `def` answering `interaction`.
+    pub(super) async fn start(def: &FlowDef, interaction: Interaction, input: Vec<u8>) -> Result {
+        let registered = interaction
+            .states
+            .get::<FlowRegistry>()
+            .is_ok_and(|registry| registry.flows.contains_key(def.name()));
+        if !registered {
+            return Err(Error::internal(format!(
+                "the flow `{}` is not registered; add it with `ClientBuilder::flow`",
+                def.name()
+            )));
+        }
+        let settings = def.settings();
+        let id = encode(
+            &std::collections::hash_map::RandomState::new()
+                .hash_one(())
+                .to_be_bytes(),
+        );
+        let record = Record {
+            name: def.name().to_owned(),
+            version: def.version(),
+            owner: if settings.shared {
+                None
+            } else {
+                interaction.core.user_id
+            },
+            status: Status::Running,
+            turn: 0,
+            deadline: Wall::from_unix_millis(0),
+            expires: Wall::from_unix_millis(0),
+            channel: interaction.core.channel_id,
+            message: interaction.core.message_id,
+            input,
+            pending: None,
+            journal: Vec::new(),
+        };
+        let turn = Self::new(def.clone(), id, interaction, record, 0)?;
+        let now = turn.now();
+        {
+            let mut state = turn.lock();
+            state.record.expires = now.saturating_add(settings.ttl);
+            state.record.deadline = state.record.expires;
+        }
+        let (bytes, ttl) = turn.encoded(now);
+        let version = turn
+            .store
+            .kv()
+            .put(&record_key(&turn.id), bytes, Some(ttl), Expect::Absent)
+            .await?;
+        turn.lock().version = version;
+        drive(turn).await
+    }
+
+    /// The record's bytes and store TTL as of `now`.
+    fn encoded(&self, now: Wall) -> (Vec<u8>, Duration) {
+        let state = self.lock();
+        let until = if state.record.status == Status::Running {
+            state.record.expires
+        } else {
+            now
+        };
+        let ttl = until
+            .checked_duration_since(now)
+            .unwrap_or_default()
+            .saturating_add(LATE_CLICKS);
+        (state.record.encode(), ttl)
+    }
+
+    /// Saves the record over the version this run last saw.
+    ///
+    /// # Errors
+    ///
+    /// The store's error; a conflict means another interaction moved the
+    /// flow on in between.
+    pub(super) async fn save(&self) -> Result {
+        let (bytes, ttl) = self.encoded(self.now());
+        let version = self.lock().version;
+        let version = self
+            .store
+            .kv()
+            .put(
+                &record_key(&self.id),
+                bytes,
+                Some(ttl),
+                Expect::Version(version),
+            )
+            .await?;
+        self.lock().version = version;
+        Ok(())
+    }
+
+    pub(super) fn is_replay(&self) -> bool {
+        let state = self.lock();
+        state.position < state.record.journal.len()
+    }
+
+    pub(super) fn input(&self) -> Vec<u8> {
+        self.lock().record.input.clone()
+    }
+
+    /// The recorded result of step `key`, or `None` when the body reached
+    /// the first step without one.
+    ///
+    /// # Errors
+    ///
+    /// An internal error when the record has another step at this place,
+    /// or the key was used before: the body is not deterministic.
+    pub(super) fn step(&self, key: &str, kind: StepKind) -> Result<Option<Vec<u8>>> {
+        let mut state = self.lock();
+        let position = state.position;
+        if let Some(entry) = state.record.journal.get(position) {
+            if entry.key == key && entry.kind == kind {
+                let value = entry.value.clone();
+                state.position += 1;
+                return Ok(Some(value));
+            }
+            return Err(self.diverged(&format!(
+                "the step `{key}` ran where the record has the step `{}`",
+                entry.key
+            )));
+        }
+        if state.record.journal.iter().any(|entry| entry.key == key) {
+            return Err(self.diverged(&format!("the step key `{key}` is used twice")));
+        }
+        if state.suspended || state.ended {
+            return Err(Error::internal(format!(
+                "the flow `{}` ran the step `{key}` after it showed a prompt or ended",
+                self.def.name()
+            )));
+        }
+        Ok(None)
+    }
+
+    fn diverged(&self, what: &str) -> Error {
+        Error::internal(format!(
+            "the flow `{}` is not deterministic: {what}; keep the code between steps free of \
+             time, randomness and I/O, and raise the flow's version when its steps change",
+            self.def.name()
+        ))
+    }
+
+    /// Lets the automatic defer answer the interaction if the coming work
+    /// is slow.
+    pub(super) fn allow_slow_work(&self) {
+        let responder = &self.interaction.responder;
+        responder.arm_auto_defer(responder.is_ephemeral_by_default());
+    }
+
+    /// Records the result of the live step `key` and saves it.
+    pub(super) async fn record(&self, key: &str, kind: StepKind, value: Vec<u8>) -> Result {
+        {
+            let mut state = self.lock();
+            append(&mut state.record, key, kind, value)?;
+            state.position += 1;
+        }
+        self.save().await
+    }
+
+    /// Signs the custom ID of `action` for prompt number `turn`, valid
+    /// until `until`.
+    fn custom_id(&self, turn: u32, action: &str, until: Wall) -> Result<String> {
+        let context = context(&self.interaction);
+        Probe {
+            signer: &self.signer,
+            id: &self.id,
+            context: &context,
+        }
+        .sign(turn, action, until)
+    }
+
+    /// Marks the next prompt `key` of `kind` as pending and returns its
+    /// number and the expiry of its custom IDs.
+    fn begin_prompt(&self, key: &str, kind: StepKind) -> Result<(u32, Wall)> {
+        let now = self.now();
+        let mut state = self.lock();
+        if state.record.journal.len() >= MAX_STEPS {
+            return Err(too_many(self.def.name()));
+        }
+        let idle = self.def.settings().idle.max(MIN_IDLE);
+        let record = &mut state.record;
+        record.turn += 1;
+        record.deadline = now.saturating_add(idle).min(record.expires);
+        record.pending = Some(Pending {
+            key: key.to_owned(),
+            kind,
+        });
+        Ok((record.turn, record.deadline.saturating_add(LATE_CLICKS)))
+    }
+
+    /// Shows the prompt `render` builds as the live step `key`, saves the
+    /// record and suspends the body.
+    pub(super) async fn prompt(&self, key: &str, render: impl FnOnce(&mut Ui)) -> Result<Answer> {
+        let (turn, until) = self.begin_prompt(key, StepKind::Ask)?;
+        let failure = Arc::new(Mutex::new(None));
+        let failed = Arc::clone(&failure);
+        // The signing needs only owned data, so the closure is 'static.
+        let (signer, id, context) = (
+            self.signer.clone(),
+            self.id.clone(),
+            context(&self.interaction),
+        );
+        let mut ui = Ui::with_ids(move |action| {
+            let probe = Probe {
+                signer: &signer,
+                id: &id,
+                context: &context,
+            };
+            probe.sign(turn, action, until).unwrap_or_else(|error| {
+                failed
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .get_or_insert(error);
+                String::new()
+            })
+        });
+        render(&mut ui);
+        if let Some(error) = failure
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            return Err(error);
+        }
+        self.save().await?;
+        let reply = ui.into_reply();
+        // discord: developers/interactions/receiving-and-responding.mdx,
+        // "Interaction Callback Type": UPDATE_MESSAGE answers components
+        // and modals opened from one; others get a new message.
+        let sent = if self.interaction.core.message_id.is_some() {
+            self.interaction.responder.update(reply).await?
+        } else {
+            self.interaction.responder.reply(reply).await?
+        };
+        if let Some(message) = sent {
+            // Best effort: only the timeout edit needs it.
+            let changed = {
+                let mut state = self.lock();
+                let record = &mut state.record;
+                let changed = record.message != Some(message.id);
+                record.channel = Some(message.channel_id);
+                record.message = Some(message.id);
+                changed
+            };
+            if changed && let Err(error) = self.save().await {
+                tracing::debug!(flow = self.def.name(), %error, "the prompt's message was not saved");
+            }
+        }
+        self.suspend().await
+    }
+
+    /// Shows modal `M` as the live step `key`, saves the record and
+    /// suspends the body.
+    pub(super) async fn show_modal<M: Modal>(&self, key: &str) -> Result<M> {
+        // discord: developers/interactions/receiving-and-responding.mdx,
+        // "Interaction Callback Type": MODAL is not available for
+        // MODAL_SUBMIT interactions.
+        if self.interaction.core.kind == InteractionType::ModalSubmit {
+            return Err(Error::internal(format!(
+                "the flow `{}` cannot show the modal `{key}` in answer to a modal; ask something \
+                 in between",
+                self.def.name()
+            )));
+        }
+        let (turn, until) = self.begin_prompt(key, StepKind::Modal)?;
+        let custom_id = self.custom_id(turn, "m", until)?;
+        self.save().await?;
+        self.interaction
+            .responder
+            .modal(M::form(ComponentId::new(custom_id)))
+            .await?;
+        self.suspend().await
+    }
+
+    async fn suspend<T>(&self) -> Result<T> {
+        self.lock().suspended = true;
+        // The driver sees the flag and drops the body.
+        std::future::pending().await
+    }
+
+    /// Ends the flow with `reply` as the answer.
+    pub(super) async fn finish(&self, reply: Reply) -> Result {
+        self.end(Status::Finished).await?;
+        if self.interaction.core.message_id.is_some() {
+            self.interaction.responder.update(reply).await?;
+        } else {
+            self.interaction.responder.reply(reply).await?;
+        }
+        Ok(())
+    }
+
+    /// Saves the flow as ended with `status`.
+    pub(super) async fn end(&self, status: Status) -> Result {
+        {
+            let mut state = self.lock();
+            if state.ended {
+                return Ok(());
+            }
+            state.ended = true;
+            state.record.status = status;
+            state.record.pending = None;
+        }
+        self.save().await
+    }
+}
+
+/// Signs prompt custom IDs outside the [`Turn`], for the `'static`
+/// [`Ui`] callback.
+struct Probe<'a> {
+    signer: &'a CustomIdSigner,
+    id: &'a str,
+    context: &'a [u8; 16],
+}
+
+impl Probe<'_> {
+    fn sign(&self, turn: u32, action: &str, until: Wall) -> Result<String> {
+        if action.is_empty() || action.contains(':') {
+            return Err(Error::internal(format!(
+                "`{action}` cannot name a flow action: names must be non-empty and must not \
+                 contain `:`"
+            )));
+        }
+        let body = format!("{FLOW_PREFIX}{}:{turn}:{action}", self.id);
+        self.signer
+            .sign_until(&body, self.context, Some(until))
+            .map_err(|error| match error {
+                SignError::TooLong { .. } => Error::internal(format!(
+                    "the flow action `{action}` is too long for a custom ID; shorten it"
+                )),
+                other => Error::internal(format!("a flow's custom ID cannot be signed: {other}")),
+            })
+    }
+}
+
+fn too_many(name: &str) -> Error {
+    Error::internal(format!(
+        "the flow `{name}` has more than {MAX_STEPS} steps or {MAX_JOURNAL_BYTES} bytes of \
+         results; split it or keep large data elsewhere"
+    ))
+}
+
+/// Appends a result to the journal within the limits.
+pub(super) fn append(record: &mut Record, key: &str, kind: StepKind, value: Vec<u8>) -> Result {
+    if record.journal.len() >= MAX_STEPS
+        || record.journal_bytes() + key.len() + value.len() > MAX_JOURNAL_BYTES
+    {
+        return Err(too_many(&record.name));
+    }
+    record.journal.push(Entry {
+        key: key.to_owned(),
+        kind,
+        value,
+    });
+    Ok(())
+}
+
+/// The bytes the signatures cover besides the body: the application and
+/// the guild (0 in DMs), so an ID only works where it was sent.
+pub(super) fn context(interaction: &Interaction) -> [u8; 16] {
+    let mut context = [0; 16];
+    context[..8].copy_from_slice(&interaction.core.application_id.get().to_be_bytes());
+    let guild = interaction.core.guild_id.map_or(0, GuildId::get);
+    context[8..].copy_from_slice(&guild.to_be_bytes());
+    context
+}
+
+/// Runs the body of `turn` until it suspends at a prompt or returns.
+pub(super) async fn drive(turn: Arc<Turn>) -> Result {
+    let flow = super::Flow {
+        turn: Arc::clone(&turn),
+    };
+    let mut body = (turn.def.0.body)(flow);
+    let outcome = std::future::poll_fn(|cx| match body.as_mut().poll(cx) {
+        Poll::Ready(result) => Poll::Ready(Some(result)),
+        Poll::Pending if turn.lock().suspended => Poll::Ready(None),
+        Poll::Pending => Poll::Pending,
+    })
+    .await;
+    drop(body);
+    match outcome {
+        // Suspended at a prompt: everything is saved and shown.
+        None => Ok(()),
+        Some(Ok(())) => turn.end(Status::Finished).await,
+        // Another interaction moved the flow on meanwhile.
+        Some(Err(error)) if is_conflict(&error) => {
+            super::route::stale(&turn.interaction).await;
+            Ok(())
+        }
+        Some(Err(error)) => {
+            if let Err(end) = turn.end(Status::Failed).await {
+                tracing::debug!(flow = turn.def.name(), error = %end, "a failed flow was not saved as ended");
+            }
+            Err(error)
+        }
+    }
+}
+
+/// Whether `error` is a lost compare-and-set on the record.
+pub(super) fn is_conflict(error: &Error) -> bool {
+    error
+        .downcast_ref::<rda_store::StoreError>()
+        .is_some_and(|error| error.kind() == StoreErrorKind::Conflict)
+}
+
+/// Locks per flow instance, so one process runs one turn of an instance
+/// at a time.
+#[derive(Default)]
+pub(crate) struct InstanceLocks(Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>);
+
+impl InstanceLocks {
+    pub(super) async fn lock(&self, id: &str) -> InstanceGuard<'_> {
+        let lock = Arc::clone(
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(id.to_owned())
+                .or_default(),
+        );
+        InstanceGuard {
+            locks: self,
+            id: id.to_owned(),
+            guard: Some(lock.lock_owned().await),
+        }
+    }
+}
+
+pub(super) struct InstanceGuard<'a> {
+    locks: &'a InstanceLocks,
+    id: String,
+    guard: Option<tokio::sync::OwnedMutexGuard<()>>,
+}
+
+impl Drop for InstanceGuard<'_> {
+    fn drop(&mut self) {
+        drop(self.guard.take());
+        let mut locks = self.locks.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if locks
+            .get(&self.id)
+            .is_some_and(|lock| Arc::strong_count(lock) == 1)
+        {
+            locks.remove(&self.id);
+        }
+    }
+}

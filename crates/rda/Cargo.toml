@@ -33,6 +33,9 @@ webhook-events = ["dep:tokio", "rda-rt/crypto"]
 # Persistent Views (`rda::interaction::persistent`): Views whose state
 # lives in signed custom IDs (or the store), so they survive restarts.
 persistent-views = ["gateway", "rda-rt/crypto"]
+# Flows (`rda::flow`): one `async fn` that spans several interactions,
+# resumed after a restart by replaying its recorded steps.
+flows = ["gateway", "rda-rt/crypto"]
 # Read `rda.toml` in `rda::config::Config::load`, with typed user sections
 # re-read on `Reload`.
 config-file = ["gateway", "dep:toml"]
