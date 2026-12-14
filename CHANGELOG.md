@@ -19,6 +19,16 @@ All crates in the workspace share one version and one changelog.
   `None` when there is no entry. `AuditQuery` looks up other actions;
   `AuditSubject` lists the supported events. Needs the
   `GUILD_MODERATION` intent, which the error says when it is missing.
+- Feature `redis` on `rda`: `Store::redis(url).await?` connects to a
+  Redis server and uses it as the bot's store, and `Store::from_redis`
+  takes a configured `RedisStore` (another key prefix). With such a store
+  the client paces IDENTIFY through Redis (`RedisIdentifyQueue`), so
+  shards in several processes keep to the identify limit between them.
+  `rda::redis` re-exports the `rda-redis` crate, which is now published.
+- `rda-redis` feature `tls`: `rediss://` URLs connect over TLS (rustls
+  with the aws-lc-rs provider, the same TLS stack as the gateway, and the
+  operating system's root certificates). The `rda` feature `redis`
+  turns it on.
 - `rda_redis::RedisSharedCounters` (feature `ratelimit`): a
   `SharedCounters` on Redis, so processes sending from one IP address add
   up their invalid requests. One sliding ten-minute window of ten-second

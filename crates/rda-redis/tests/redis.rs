@@ -286,3 +286,27 @@ async fn shared_counter_errors_do_not_show_the_password() {
         .to_string();
     assert!(!error.contains("hunter2"), "{error}");
 }
+
+/// A `rediss://` URL uses TLS: against a server that closes the connection
+/// the handshake fails with an error instead of a panic, which also shows
+/// the crypto provider is selected.
+#[cfg(feature = "tls")]
+#[tokio::test]
+async fn rediss_urls_connect_with_tls() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let closing = tokio::spawn(async move {
+        loop {
+            let Ok((socket, _)) = listener.accept().await else {
+                return;
+            };
+            drop(socket);
+        }
+    });
+    let error = RedisStore::connect(&format!("rediss://:hunter2@127.0.0.1:{port}"))
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), rda_store::StoreErrorKind::Unavailable);
+    assert!(!error.to_string().contains("hunter2"), "{error}");
+    closing.abort();
+}

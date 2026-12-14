@@ -45,6 +45,11 @@
 //! hold a lease. The fence protects the writes RDA makes; make your own
 //! effects safe to repeat.
 //!
+//! `rediss://` URLs need the feature `tls`: rustls with the aws-lc-rs
+//! provider, checking the server's certificate against the operating
+//! system's root certificates. Without the feature such a URL fails to
+//! connect with an error that says so.
+//!
 //! The account needs the commands the scripts use (`EVALSHA`, `EVAL`,
 //! `TIME` and the hash, sorted set, list and string commands on the
 //! prefix), so an ACL user can be limited to them and to `~rda:*`.
@@ -74,6 +79,9 @@ use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 #[cfg(feature = "broker")]
 use rda_gateway as _;
 use rda_rt as _;
+// Selects the aws-lc-rs crypto provider for the TLS of redis' connections.
+#[cfg(feature = "tls")]
+use rustls as _;
 
 /// How long after their logical expiry Redis drops expired records.
 const SLACK: Duration = Duration::from_secs(60);
@@ -93,8 +101,8 @@ struct Inner {
 
 impl RedisStore {
     /// Connects to the server at `url` (`redis://host:port/db`, with
-    /// `user:password@` when the server needs it) with the default
-    /// settings.
+    /// `user:password@` when the server needs it, or `rediss://` for TLS
+    /// with the feature `tls`) with the default settings.
     ///
     /// # Errors
     ///

@@ -2091,10 +2091,20 @@ impl Client {
             .set_shards(total, inner.intents.contains(Intents::GUILDS));
         let concurrency =
             u16::try_from(gateway.session_start_limit.max_concurrency.max(1)).unwrap_or(1);
-        let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(
-            Arc::clone(&inner.clock),
-            concurrency,
-        ));
+        // A store shared between processes (Redis) paces IDENTIFY for all
+        // of them; otherwise this process paces its own shards.
+        let queue: Arc<dyn IdentifyQueue> = inner
+            .router
+            .states()
+            .get::<crate::store::Store>()
+            .ok()
+            .and_then(|store| store.identify_queue(Arc::clone(&inner.clock), concurrency))
+            .unwrap_or_else(|| {
+                Arc::new(MemoryIdentifyQueue::new(
+                    Arc::clone(&inner.clock),
+                    concurrency,
+                ))
+            });
         let (exits, mut exited) = mpsc::unbounded_channel();
         let mut handles = Vec::new();
         for number in 0..total {
