@@ -18,6 +18,27 @@ All crates in the workspace share one version and one changelog.
   reports the seed of a failing scenario; `Sim::replay` checks a run
   against a recorded trace.
 
+- Interactions are read in two stages: the strict core that routing
+  needs, then the typed data, available as `Interaction::data`. A part
+  of the data RDA cannot read no longer keeps the handler from running;
+  it is kept unparsed and counted in `WorkerStats::parse_partial` (the
+  new `interaction_parse_partial_total` metric). `TestBot::stats` shows
+  the worker's counters in tests.
+- `rda_model::interaction::InteractionData`: the typed `data` of an
+  incoming interaction. `CommandData` with the option tree
+  (`CommandDataOption`, `subcommand_path`, `leaf_options`, `focused`),
+  `ComponentData` (custom ID, component type, select values, resolved
+  objects) and `ModalSubmitData` with every submitted `ModalComponent`
+  (text inputs, selects, file uploads, radio and checkbox groups,
+  checkboxes, labels and rows). Parsing never fails: an option or
+  component that cannot be read is kept as `Parsed::Unparsed`, and
+  `unparsed_fields` counts what was skipped.
+- `rda_model::interaction::ResolvedData`: the resolved objects of an
+  incoming interaction (users, members, roles, channels, messages,
+  attachments), read entry by entry. An entry RDA cannot read is kept as
+  `Parsed::Unparsed` with the JSON Discord sent instead of failing the
+  whole payload. `ResolvedMember` and `ResolvedChannel` describe the
+  partial member and channel shapes Discord sends there.
 - `App::toggleable(Toggle)` and `PluginToggles`: switch a plugin's
   commands and component clicks off (or on) per guild at run time, kept
   in the bot's store. New translatable text `rda-plugin-disabled`.
@@ -1612,6 +1633,20 @@ All crates in the workspace share one version and one changelog.
 
 - **Breaking:** `Entitlement::user_id` is an `Option`: an entitlement
   granted to a guild may come without a user, which failed to parse.
+- Slash command options, resolved objects and context-menu targets are
+  read from the typed interaction data. `Resolved::new` takes a
+  `ResolvedData`; `Resolved::get` is replaced by typed lookups (`user`,
+  `member`, `role`, `channel`, `message`, `attachment`) that return
+  `Parsed` entries. `ResolvedChannel` moved to `rda-model` (still
+  re-exported from `rda::interaction::resolved`), lost its `raw` field
+  and gained `app_permissions` and `last_pin_timestamp`. New
+  `Options::from_data`, `Options::data` and `Ctx::command_data`. A
+  resolved entry RDA cannot read gives the option error "could not be
+  read" while the other options still work.
+- Component clicks and modal submissions are read from the typed data
+  too: `ComponentCtx::data` and `ModalCtx::data` expose it, and select
+  values, text inputs, radio groups, checkboxes and file uploads read
+  as before.
 - **Breaking:** `oneOf` fields in generated request bodies are typed
   instead of `RawValue`. Message component lists (message create and
   edit, webhook and interaction message bodies, action rows, containers,

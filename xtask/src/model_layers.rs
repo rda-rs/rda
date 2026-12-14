@@ -130,7 +130,13 @@ pub(crate) fn check_module(module: &str, source: &str) -> Vec<String> {
 /// Checks every source file of the crate at `src`.
 pub(crate) fn check_model(src: &Path) -> Result<Vec<String>, String> {
     let mut violations = Vec::new();
-    for directory in [src.to_path_buf(), src.join("generated"), src.join("raw")] {
+    let directories = [
+        src.to_path_buf(),
+        src.join("generated"),
+        src.join("raw"),
+        src.join("interaction"),
+    ];
+    for directory in directories {
         let entries =
             std::fs::read_dir(&directory).map_err(|e| format!("{}: {e}", directory.display()))?;
         for entry in entries {
@@ -148,9 +154,10 @@ pub(crate) fn check_model(src: &Path) -> Result<Vec<String>, String> {
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or_default();
-            // `raw/` is one module; generated files share their domain's name.
+            // `raw/` is one module, and the files of `interaction/` belong to
+            // `interaction`; generated files share their domain's name.
             let (module, key) = match parent {
-                "raw" => ("raw".to_owned(), "raw".to_owned()),
+                "raw" | "interaction" => (parent.to_owned(), format!("{parent}/{stem}")),
                 "generated" => (stem.to_owned(), format!("generated/{stem}")),
                 _ => (stem.to_owned(), stem.to_owned()),
             };

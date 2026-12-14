@@ -20,7 +20,7 @@
 //! | [`Attachment`] | ATTACHMENT | the uploaded file |
 //!
 //! `Option<T>` of each makes the option optional. The ID types
-//! ([`UserId`], [`RoleId`](rda_model::id::RoleId),
+//! ([`UserId`], [`RoleId`],
 //! ...) still work when only the ID is needed.
 //!
 //! This data is never written to the cache: a resolved member carries
@@ -43,11 +43,15 @@
 //! # let _ = joined;
 //! ```
 
-use rda_model::channel::{ChannelType, ThreadMetadata};
+use std::collections::BTreeMap;
+
+use rda_model::channel::ChannelType;
 use rda_model::command::{CommandOption, OptionKind};
 use rda_model::guild::{BasicGuildMember, GuildRole};
-use rda_model::id::{ChannelId, GuildId, MessageId, UserId};
-use rda_model::message::Attachment;
+use rda_model::id::{AttachmentId, ChannelId, Id, MessageId, RoleId, UserId};
+pub use rda_model::interaction::ResolvedChannel;
+use rda_model::interaction::{Parsed, ResolvedData, ResolvedMember};
+use rda_model::message::{Attachment, Message};
 use rda_model::permissions::Permissions;
 use rda_model::raw::RawValue;
 use rda_model::user::User;
@@ -58,49 +62,63 @@ use super::command::{OptionError, SlashOption};
 /// options (`data.resolved`), and whether it was used in a server.
 ///
 /// [`SlashOption::from_resolved`] receives it, so an option type can turn
-/// an ID into the object it names. Use [`get`](Self::get) in your own
-/// [`SlashOption`] implementations.
+/// an ID into the object it names. Use the lookups ([`user`](Self::user),
+/// [`role`](Self::role), ...) in your own [`SlashOption`]
+/// implementations. An entry RDA could not read is
+/// [`Parsed::Unparsed`].
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Resolved<'a> {
-    data: Option<&'a RawValue>,
+    data: Option<&'a ResolvedData>,
     in_guild: bool,
 }
 
 impl<'a> Resolved<'a> {
-    /// The resolved data `data` (the interaction's `data.resolved`
-    /// object, `None` if it has none) of an interaction used in a server
-    /// when `in_guild` is true.
-    pub fn new(data: Option<&'a RawValue>, in_guild: bool) -> Self {
+    /// The resolved data `data` (the interaction's `data.resolved`, `None`
+    /// if it has none) of an interaction used in a server when `in_guild`
+    /// is true.
+    pub fn new(data: Option<&'a ResolvedData>, in_guild: bool) -> Self {
         Self { data, in_guild }
     }
 
-    // discord: developers/interactions/receiving-and-responding.mdx,
-    // "Resolved Data Structure": maps from snowflake strings to objects
-    // under `users`, `members`, `roles`, `channels`, `messages` and
-    // `attachments`.
-    /// The raw object with ID `id` in the map `kind` (`"users"`,
-    /// `"members"`, `"roles"`, `"channels"` or `"attachments"`), if
-    /// Discord sent it.
-    pub fn get(&self, kind: &str, id: &str) -> Option<&'a RawValue> {
-        self.data?.get(kind)?.get(id)
+    /// All resolved objects, if Discord sent any.
+    pub fn data(&self) -> Option<&'a ResolvedData> {
+        self.data
+    }
+
+    /// The user with ID `id`, if Discord sent it.
+    pub fn user(&self, id: UserId) -> Option<&'a Parsed<User>> {
+        self.data?.users.get(&id)
+    }
+
+    /// The server membership of the user with ID `id`, if Discord sent it.
+    pub fn member(&self, id: UserId) -> Option<&'a Parsed<ResolvedMember>> {
+        self.data?.members.get(&id)
+    }
+
+    /// The role with ID `id`, if Discord sent it.
+    pub fn role(&self, id: RoleId) -> Option<&'a Parsed<GuildRole>> {
+        self.data?.roles.get(&id)
+    }
+
+    /// The channel with ID `id`, if Discord sent it.
+    pub fn channel(&self, id: ChannelId) -> Option<&'a Parsed<ResolvedChannel>> {
+        self.data?.channels.get(&id)
+    }
+
+    /// The message with ID `id`, if Discord sent it.
+    pub fn message(&self, id: MessageId) -> Option<&'a Parsed<Message>> {
+        self.data?.messages.get(&id)
+    }
+
+    /// The attachment with ID `id`, if Discord sent it.
+    pub fn attachment(&self, id: AttachmentId) -> Option<&'a Parsed<Attachment>> {
+        self.data?.attachments.get(&id)
     }
 
     /// Whether the interaction was used in a server (it has a
     /// `guild_id`). Outside a server there is no member data.
     pub fn in_guild(&self) -> bool {
         self.in_guild
-    }
-
-    /// The raw object of `kind` named by the option `value` (an ID
-    /// string).
-    pub(crate) fn named(
-        &self,
-        value: Option<&RawValue>,
-        kind: &str,
-    ) -> Result<&'a RawValue, OptionError> {
-        let id = option_id(value)?;
-        self.get(kind, id)
-            .ok_or_else(|| OptionError::new(format!("has no resolved data in `{kind}`")))
     }
 }
 
@@ -112,13 +130,34 @@ pub(crate) fn option_id(value: Option<&RawValue>) -> Result<&str, OptionError> {
         .ok_or_else(|| OptionError::new("is not an ID"))
 }
 
-/// Converts a resolved object into the model type its use asks for.
-macro_rules! read {
-    ($raw:expr) => {
-        $raw.clone()
-            .into_typed()
-            .map_err(|error| OptionError::new(format!("could not be read: {error}")))
-    };
+/// The ID an option value holds, typed.
+fn typed_id<M>(value: Option<&RawValue>) -> Result<Id<M>, OptionError> {
+    option_id(value)?
+        .parse()
+        .map_err(|_| OptionError::new("is not an ID"))
+}
+
+/// A copy of a resolved entry, or why it cannot be used.
+fn read<T: Clone>(entry: Option<&Parsed<T>>, kind: &str) -> Result<T, OptionError> {
+    match entry {
+        Some(Parsed::Value(value)) => Ok(value.clone()),
+        Some(Parsed::Unparsed(_)) => Err(OptionError::new(format!(
+            "could not be read from the resolved `{kind}`"
+        ))),
+        None => Err(OptionError::new(format!(
+            "has no resolved data in `{kind}`"
+        ))),
+    }
+}
+
+/// The entry of `map` the option `value` names.
+fn named<M, T: Clone>(
+    map: Option<&BTreeMap<Id<M>, Parsed<T>>>,
+    value: Option<&RawValue>,
+    kind: &str,
+) -> Result<T, OptionError> {
+    let id = typed_id(value)?;
+    read(map.and_then(|map| map.get(&id)), kind)
 }
 
 /// The message a value of a type that needs resolved data gets from
@@ -138,7 +177,7 @@ impl SlashOption for User {
         value: Option<&RawValue>,
         resolved: &Resolved<'_>,
     ) -> Result<Self, OptionError> {
-        read!(resolved.named(value, "users")?)
+        named(resolved.data.map(|data| &data.users), value, "users")
     }
 }
 
@@ -155,7 +194,7 @@ impl SlashOption for GuildRole {
         value: Option<&RawValue>,
         resolved: &Resolved<'_>,
     ) -> Result<Self, OptionError> {
-        read!(resolved.named(value, "roles")?)
+        named(resolved.data.map(|data| &data.roles), value, "roles")
     }
 }
 
@@ -172,7 +211,11 @@ impl SlashOption for Attachment {
         value: Option<&RawValue>,
         resolved: &Resolved<'_>,
     ) -> Result<Self, OptionError> {
-        read!(resolved.named(value, "attachments")?)
+        named(
+            resolved.data.map(|data| &data.attachments),
+            value,
+            "attachments",
+        )
     }
 }
 
@@ -218,23 +261,15 @@ impl Member {
 
     /// The member named by `id`, if `resolved` holds both its user and
     /// its membership.
-    fn find(id: &str, resolved: &Resolved<'_>) -> Result<Option<Self>, OptionError> {
-        let (Some(user), Some(member)) = (resolved.get("users", id), resolved.get("members", id))
-        else {
+    fn find(id: UserId, resolved: &Resolved<'_>) -> Result<Option<Self>, OptionError> {
+        let (Some(user), Some(member)) = (resolved.user(id), resolved.member(id)) else {
             return Ok(None);
         };
-        // discord: developers/resources/guild.mdx, "Guild Member Object":
-        // `permissions` is sent in the interaction object (resolved
-        // members included) as a string of bits.
-        let permissions = member
-            .get("permissions")
-            .and_then(RawValue::as_str)
-            .and_then(|bits| bits.parse::<u128>().ok())
-            .map(Permissions::from_bits_retain);
+        let member = read(Some(member), "members")?;
         Ok(Some(Self {
-            user: read!(user)?,
-            member: read!(member)?,
-            permissions,
+            user: read(Some(user), "users")?,
+            member: member.member,
+            permissions: member.permissions,
         }))
     }
 }
@@ -250,7 +285,7 @@ impl SlashOption for Member {
         value: Option<&RawValue>,
         resolved: &Resolved<'_>,
     ) -> Result<Self, OptionError> {
-        let id = option_id(value)?;
+        let id = typed_id(value)?;
         if !resolved.in_guild() {
             return Err(OptionError::outside_guild());
         }
@@ -287,101 +322,28 @@ impl SlashOption for Mentionable {
         value: Option<&RawValue>,
         resolved: &Resolved<'_>,
     ) -> Result<Self, OptionError> {
-        let id = option_id(value)?;
+        let id: UserId = typed_id(value)?;
         if let Some(member) = Member::find(id, resolved)? {
             return Ok(Self::Member(Box::new(member)));
         }
-        if let Some(user) = resolved.get("users", id) {
-            return read!(user).map(Self::User);
+        if let Some(user) = resolved.user(id) {
+            return read(Some(user), "users").map(Self::User);
         }
-        match resolved.get("roles", id) {
-            Some(role) => read!(role).map(Self::Role),
+        match resolved.role(id.cast()) {
+            Some(role) => read(Some(role), "roles").map(Self::Role),
             None => Err(OptionError::new("has no resolved user or role")),
         }
     }
 }
 
 /// A channel named by a CHANNEL option, as Discord sends it with the
-/// interaction: a partial channel with the fields below, and the
-/// permissions the user who ran the command has in it.
+/// interaction: a partial channel, and the permissions the user who ran
+/// the command has in it (see [`ResolvedChannel`]).
 ///
 /// Discord offers every channel type for a parameter of this type. Take
 /// [`TextChannel`], [`VoiceChannel`], [`Thread`] or [`ForumChannel`]
 /// instead to offer only that kind, or limit the types with
 /// `#[option(channel_types = [..])]`.
-#[derive(Clone, Debug, PartialEq)]
-#[non_exhaustive]
-pub struct ResolvedChannel {
-    /// The channel's ID.
-    pub id: ChannelId,
-    /// The channel's type.
-    pub kind: ChannelType,
-    /// The channel's name (empty if Discord sent none).
-    pub name: String,
-    /// The server the channel belongs to, if any.
-    pub guild_id: Option<GuildId>,
-    /// The category of a channel, or the channel a thread was started in.
-    pub parent_id: Option<ChannelId>,
-    /// The permissions of the user who ran the command in this channel,
-    /// overwrites included.
-    pub permissions: Option<Permissions>,
-    /// The channel's topic.
-    pub topic: Option<String>,
-    /// Whether the channel is age-restricted.
-    pub nsfw: bool,
-    /// The channel's sorting position in its category.
-    pub position: Option<i64>,
-    /// The slowmode delay in seconds (0 or `None`: none).
-    pub rate_limit_per_user: Option<i64>,
-    /// The channel's flags, as bits.
-    pub flags: i64,
-    /// The ID of the last message sent in the channel.
-    pub last_message_id: Option<MessageId>,
-    /// For a thread: whether it is archived or locked, and when it
-    /// archives.
-    pub thread_metadata: Option<ThreadMetadata>,
-    /// The object as Discord sent it, for fields not listed here.
-    pub raw: RawValue,
-}
-
-impl ResolvedChannel {
-    // discord: developers/interactions/receiving-and-responding.mdx,
-    // "Resolved Data Structure": partial channels have only `id`, `name`,
-    // `type`, `permissions`, `app_permissions`, `last_message_id`,
-    // `last_pin_timestamp`, `nsfw`, `parent_id`, `guild_id`, `flags`,
-    // `rate_limit_per_user`, `topic`, `position`, and for threads
-    // `thread_metadata`.
-    fn read(raw: &RawValue) -> Result<Self, OptionError> {
-        fn id<M>(raw: &RawValue, key: &str) -> Option<rda_model::id::Id<M>> {
-            raw.get(key)?.as_str()?.parse().ok()
-        }
-        let text = |key: &str| raw.get(key).and_then(RawValue::as_str).map(str::to_owned);
-        let number = |key: &str| raw.get(key).and_then(RawValue::as_i64);
-        let thread_metadata = match raw.get("thread_metadata") {
-            Some(metadata) if !metadata.is_null() => Some(read!(metadata)?),
-            _ => None,
-        };
-        Ok(Self {
-            id: id(raw, "id").ok_or_else(|| OptionError::new("has a channel without an ID"))?,
-            kind: ChannelType::from_value(number("type").unwrap_or(-1)),
-            name: text("name").unwrap_or_default(),
-            guild_id: id(raw, "guild_id"),
-            parent_id: id(raw, "parent_id"),
-            permissions: text("permissions")
-                .and_then(|bits| bits.parse::<u128>().ok())
-                .map(Permissions::from_bits_retain),
-            topic: text("topic"),
-            nsfw: matches!(raw.get("nsfw"), Some(RawValue::Bool(true))),
-            position: number("position"),
-            rate_limit_per_user: number("rate_limit_per_user"),
-            flags: number("flags").unwrap_or(0),
-            last_message_id: id(raw, "last_message_id"),
-            thread_metadata,
-            raw: raw.clone(),
-        })
-    }
-}
-
 impl SlashOption for ResolvedChannel {
     const KIND: OptionKind = OptionKind::Channel;
 
@@ -393,7 +355,7 @@ impl SlashOption for ResolvedChannel {
         value: Option<&RawValue>,
         resolved: &Resolved<'_>,
     ) -> Result<Self, OptionError> {
-        Self::read(resolved.named(value, "channels")?)
+        named(resolved.data.map(|data| &data.channels), value, "channels")
     }
 }
 
@@ -599,16 +561,16 @@ mod tests {
         "url": "https://cdn.example/report.pdf", "proxy_url": "https://media.example/report.pdf",
         "content_type": "application/pdf"}"#;
 
-    fn data(with_member: bool) -> RawValue {
+    fn data(with_member: bool) -> ResolvedData {
         let members = if with_member {
             format!(r#""members": {{"42": {MEMBER}}},"#)
         } else {
             String::new()
         };
-        raw(&format!(
+        ResolvedData::from_raw(raw(&format!(
             r#"{{"users": {{"42": {USER}}}, {members} "roles": {{"7": {ROLE}}},
             "attachments": {{"9": {FILE}}}}}"#
-        ))
+        )))
     }
 
     fn id(id: &str) -> RawValue {
@@ -679,7 +641,7 @@ mod tests {
 
     #[test]
     fn channels_are_read_from_the_partial_channel() {
-        let data = raw(r#"{"channels": {
+        let data = ResolvedData::from_raw(raw(r#"{"channels": {
             "5": {"id": "5", "name": "general", "type": 0, "guild_id": "1",
                 "permissions": "1024", "nsfw": false, "parent_id": null, "flags": 0,
                 "rate_limit_per_user": 0, "topic": "Talk here", "position": 2,
@@ -687,7 +649,7 @@ mod tests {
             "6": {"id": "6", "name": "Question", "type": 11, "guild_id": "1",
                 "parent_id": "5", "permissions": "1024", "flags": 0,
                 "thread_metadata": {"archived": false, "auto_archive_duration": 1440,
-                    "archive_timestamp": "2026-01-01T00:00:00Z", "locked": true}}}}"#);
+                    "archive_timestamp": "2026-01-01T00:00:00Z", "locked": true}}}}"#));
         let resolved = Resolved::new(Some(&data), true);
         let channel = ResolvedChannel::from_resolved(Some(&id("5")), &resolved).unwrap();
         assert_eq!(channel.name, "general");
