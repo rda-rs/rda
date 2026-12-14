@@ -352,6 +352,17 @@ where
         ids.push(id.id());
     }
     assert!(ids.windows(2).all(|w| w[0] < w[1]), "job IDs must increase");
+    let elsewhere = "conformance:queue:elsewhere";
+    let other = ok(
+        store.enqueue(elsewhere, NewJob::new(vec![9])).await,
+        "enqueue",
+    )
+    .id();
+    assert!(
+        other > ids[2],
+        "job IDs are unique in the store, across queues"
+    );
+    assert!(ok(store.remove(elsewhere, other).await, "remove"));
     let now = due_now(store, q).await;
     let delayed_at = now.saturating_add(secs(60));
     let delayed = ok(

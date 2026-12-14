@@ -2,9 +2,11 @@
 //!
 //! All keys of a queue share the base `<prefix>{q:<queue>}`, so they hash
 //! to one Redis Cluster slot and every operation is one script on one
-//! node:
+//! node. Job IDs come from one counter for the whole store,
+//! `<prefix>{jobs}:ids`, taken with `INCR` before the enqueue script, so
+//! an ID names one job across all queues:
 //!
-//! - `:seq` counter for job IDs and claim tokens;
+//! - `:seq` counter for claim tokens;
 //! - `:job:<id>` hash: `a` attempt, `p` priority level, `r` run time,
 //!   `c` claim token (0 while waiting), `w` worker, `l` claim lapse, `u`
 //!   unique key, `cp` checkpoint, `d` payload;
@@ -74,8 +76,8 @@ fn queue_script(body: &str) -> Script {
 }
 
 /// `ARGV[2]` payload, `[3]` run time or '', `[4]` unique key or '', `[5]`
-/// level, `[6]` the signal channel, `[7]` the queue's name. Returns
-/// `{created, id}`.
+/// level, `[6]` the signal channel, `[7]` the queue's name, `[8]` the new
+/// job's ID from the store's counter. Returns `{created, id}`.
 static ENQUEUE: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
@@ -83,7 +85,10 @@ if ARGV[4] ~= '' then
   local id = holder(ARGV[4])
   if id then return {0, tonumber(id)} end
 end
-local id = redis.call('INCR', b .. ':seq')
+local id = tonumber(ARGV[8])
+if redis.call('EXISTS', job(id)) == 1 or redis.call('EXISTS', b .. ':dead:' .. id) == 1 then
+  return redis.error_reply('the job ID counter is behind the queue')
+end
 local run = now()
 if ARGV[3] ~= '' then run = tonumber(ARGV[3]) end
 redis.call('HSET', job(id), 'a', 0, 'p', ARGV[5], 'r', run, 'c', 0, 'w', '', 'l', 0, 'd', ARGV[2])
@@ -356,6 +361,15 @@ return #ids
 });
 
 impl RedisStore {
+    /// A new job ID from the store-wide counter.
+    async fn next_job_id(&self) -> Result<i64, StoreError> {
+        redis::cmd("INCR")
+            .arg(format!("{}{{jobs}}:ids", self.prefix()))
+            .query_async(&mut self.connection())
+            .await
+            .map_err(unavailable)
+    }
+
     /// The base of every key of `queue`.
     fn queue_base(&self, queue: &str) -> String {
         format!("{}{{q:{queue}}}", self.prefix())
@@ -518,6 +532,7 @@ impl QueueStore for RedisStore {
                 arg(job.priority.level()),
                 self.signal_channel().into_bytes(),
                 queue.as_bytes().to_vec(),
+                arg(self.next_job_id().await?),
             ];
             enqueued(self.run(&ENQUEUE, queue, args).await?)
         })

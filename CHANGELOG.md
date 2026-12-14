@@ -2345,6 +2345,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Redis store: job IDs are unique in the store, as `JobId` documents,
+  instead of per queue: they come from one counter
+  (`<prefix>{jobs}:ids`, one more round trip per enqueue). The queue
+  conformance suite checks it.
 - A message whose interaction metadata came from a server installation
   used in a DM with the bot failed to parse: Discord sends `"0"` as the
   server installation's value there, which is not an ID. The
