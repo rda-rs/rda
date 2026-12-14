@@ -2044,3 +2044,10 @@ All crates in the workspace share one version and one changelog.
   with a webhook token in the path) no longer send the bot token and no
   longer count against the bot's global rate limit; the token in the path
   authorizes them.
+
+- `rda_cache`: `Cache::apply_at` and `Cache::old_value` no longer compare
+  the position of an entitlement or subscription event with the position
+  of a guild, and no longer store it on the guild. These events come on
+  shard 0 only, so a guild-owned entitlement of a guild on another shard
+  could be dropped as a repeat, or move that guild's position so far
+  ahead that its own events were dropped.

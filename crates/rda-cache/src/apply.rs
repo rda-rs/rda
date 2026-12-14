@@ -437,8 +437,15 @@ impl Cache {
     ///
     /// Use it when the same events may be delivered twice, for example a
     /// replay after a restart. Events without a guild are always applied.
+    ///
+    /// Entitlement and subscription events are always applied too and never
+    /// move a guild's position, even when an entitlement names a guild:
+    /// Discord sends them on shard 0 only, so their position belongs to
+    /// shard 0's stream and says nothing about the order of a guild on
+    /// another shard. Applying them twice is harmless, they replace the
+    /// stored value.
     pub fn apply_at(&self, event: &DispatchEvent, at: EventPosition) -> Option<CacheEvent> {
-        let guild = event.guild_id();
+        let guild = ordered_guild(event);
         if guild
             .and_then(|id| self.guild(id))
             .is_some_and(|cache| cache.applied().is_some_and(|applied| applied >= at))
@@ -462,14 +469,17 @@ impl Cache {
     /// `None` when the cache does not keep that kind of value, does not
     /// have this one (for example a channel the bot could not see), or when
     /// `at` is given and the guild already applied an event at or after it:
-    /// a repeated event changes nothing, so it has no old value.
+    /// a repeated event changes nothing, so it has no old value. As in
+    /// [`apply_at`](Self::apply_at), `at` is not compared for entitlement
+    /// and subscription events.
     pub fn old_value(&self, event: &DispatchEvent, at: Option<EventPosition>) -> Option<OldValue> {
-        let guild = event.guild_id().and_then(|guild| self.guild(guild));
-        if let (Some(at), Some(applied)) = (at, guild.as_ref().and_then(|guild| guild.applied()))
+        let ordered = ordered_guild(event).and_then(|guild| self.guild(guild));
+        if let (Some(at), Some(applied)) = (at, ordered.as_ref().and_then(|guild| guild.applied()))
             && applied >= at
         {
             return None;
         }
+        let guild = event.guild_id().and_then(|guild| self.guild(guild));
         // Not guild data: DMs have messages too, and entitlements and
         // subscriptions belong to the application.
         match event {
@@ -858,6 +868,28 @@ impl Cache {
         if let Some(cache) = self.guilds.pin().get(&id) {
             change(cache);
         }
+    }
+}
+
+/// The guild whose [`applied`](GuildCache::applied) position orders `event`:
+/// its guild if Discord sends it on that guild's shard, `None` otherwise.
+///
+/// An [`EventPosition`] is only comparable within one shard's stream.
+/// Entitlement and subscription events come on shard 0 only, even when an
+/// entitlement belongs to a guild routed to another shard, so comparing or
+/// storing their position on that guild would mix two streams.
+// discord: developers/events/gateway.mdx, Sharding ("Gateway events that do
+// not contain a guild_id will only be sent to the first shard ... This
+// includes Direct Message (DM), subscription and entitlement events.")
+fn ordered_guild(event: &DispatchEvent) -> Option<GuildId> {
+    match event {
+        DispatchEvent::EntitlementCreate(_)
+        | DispatchEvent::EntitlementUpdate(_)
+        | DispatchEvent::EntitlementDelete(_)
+        | DispatchEvent::SubscriptionCreate(_)
+        | DispatchEvent::SubscriptionUpdate(_)
+        | DispatchEvent::SubscriptionDelete(_) => None,
+        _ => event.guild_id(),
     }
 }
 
