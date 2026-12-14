@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-store` storage capabilities: `Kv` (versioned values with
+  compare-and-set and expiry), `LeaseStore` (expiring ownership with a
+  monotonic fence token) and `QueueStore` (timed jobs, claims with a
+  visibility timeout, heartbeats, checkpoints, unique keys and
+  at-least-once recovery), with `StoreError`. `Memory` implements all
+  three in process, and `rda_store::conformance` is the shared test
+  suite every backend, including third-party ones, must pass.
+
 - Built-in middleware: `IgnoreBots` (skips events caused by other
   bots), `LogCommands` (one INFO line per command use with its duration
   and outcome) and `Timeout(Duration)` (stops slower commands with

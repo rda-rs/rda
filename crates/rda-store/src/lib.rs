@@ -18,10 +18,14 @@
 //! - [`Memory`]: in-process, nothing survives a restart. For tests and bots
 //!   that need no persistence.
 //!
+//! Every backend, including third-party ones, must pass the shared
+//! [`conformance`] suite.
+//!
 //! # Domain stores
 //!
 //! - [`identify`]: the identify queue that paces new gateway sessions.
 
+pub mod conformance;
 mod engine;
 mod error;
 pub mod identify;

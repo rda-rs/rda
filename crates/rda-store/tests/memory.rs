@@ -4,11 +4,21 @@ use std::sync::Arc;
 
 use rda_base::time::{Wall, secs};
 use rda_rt::test::TestClock;
-use rda_store::{Expect, Kv, Memory};
+use rda_store::{Expect, Kv, Memory, conformance};
 
 fn store() -> (Memory, TestClock) {
     let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
     (Memory::new(Arc::new(clock.clone())), clock)
+}
+
+#[tokio::test(start_paused = true)]
+async fn passes_the_conformance_suite() {
+    let (store, clock) = store();
+    conformance::all(&store, |by| {
+        let clock = clock.clone();
+        async move { clock.advance(by).await }
+    })
+    .await;
 }
 
 #[tokio::test(start_paused = true)]
