@@ -249,6 +249,15 @@ impl Error {
         Self::user(english).with_text(key, Vec::new())
     }
 
+    /// The user error for an `owners_only` command used by someone who
+    /// does not own the application.
+    pub fn owners_only() -> Self {
+        Self::user_text(
+            crate::interaction::messages::OWNERS_ONLY,
+            "Only the bot's owners can use this.",
+        )
+    }
+
     /// An internal error described by `message` (for the log only).
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::Internal, Some(message.into()), None)

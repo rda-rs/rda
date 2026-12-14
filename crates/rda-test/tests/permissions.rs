@@ -359,3 +359,49 @@ fn from_commands_is_the_union_of_bot_permissions() {
         .register(moderation);
     assert_eq!(router.bot_permissions(), expected);
 }
+
+/// Restarts the bot
+#[rda::command(owners_only)]
+async fn restart(ctx: Ctx) -> rda::Result {
+    ctx.reply("Restarting").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn owners_only_commands_refuse_everyone_else() {
+    use rda::interaction::command::Owners;
+    use rda_model::id::UserId;
+
+    let owner = UserId::new(42).unwrap();
+    let bot = TestBot::new(|router| router.state(Owners::new([owner])).register(restart));
+    let out = bot.slash("restart").user(42).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Restarting"));
+    let out = bot.slash("restart").user(7).guild(GUILD).send().await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ Only the bot's owners can use this.")
+    );
+    let german = bot.slash("restart").user(7).locale("de").send().await;
+    assert!(
+        german
+            .reply()
+            .unwrap()
+            .content()
+            .unwrap()
+            .contains("Besitzer")
+    );
+
+    // Without a known owner list nobody may use it.
+    let unknown = TestBot::new(|router| router.register(restart));
+    let out = unknown.slash("restart").user(42).send().await;
+    assert!(out.reply().unwrap().content().unwrap().starts_with("❌"));
+
+    let built = CommandBuilder::slash("restart", "Restarts the bot")
+        .owners_only()
+        .handler(async |ctx: Ctx| {
+            ctx.reply("ok").await?;
+            Ok(())
+        });
+    assert!(built.permissions().owners_only);
+    assert!(restart.permissions().owners_only);
+}

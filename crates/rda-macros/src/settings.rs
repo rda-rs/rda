@@ -31,6 +31,8 @@ pub(crate) struct TopLevel {
     user_permissions: Option<Expr>,
     /// `bot_permissions = BAN_MEMBERS`: what the bot needs.
     bot_permissions: Option<Expr>,
+    /// `owners_only`: only the application's owners may use it.
+    owners_only: bool,
     /// `on_error = path`: an `async fn(ErrorCtx) -> Result` that gets the
     /// command's (or every subcommand's) errors first.
     on_error: Option<syn::Path>,
@@ -40,7 +42,7 @@ pub(crate) struct TopLevel {
 }
 
 /// The keys [`TopLevel::parse`] accepts, for error messages.
-pub(crate) const KEYS: &str = "guild_only, nsfw, default_permissions, user_permissions, bot_permissions, contexts, \
+pub(crate) const KEYS: &str = "guild_only, nsfw, default_permissions, user_permissions, bot_permissions, owners_only, contexts, \
      install, check, cooldown, concurrency, defer, ephemeral, on_error, middleware";
 
 // discord: developers/interactions/application-commands.mdx, "Interaction
@@ -145,6 +147,7 @@ impl TopLevel {
                 self.permissions = Some(expr);
             }
             "user_permissions" => self.user_permissions = Some(required(meta, key)?),
+            "owners_only" => self.owners_only = true,
             "bot_permissions" => self.bot_permissions = Some(required(meta, key)?),
             "contexts" => self.contexts = Some(list(meta, &CONTEXTS)?),
             "install" => self.install = Some(list(meta, &INSTALLS)?),
@@ -263,7 +266,7 @@ impl TopLevel {
     /// `user_permissions` and `bot_permissions`, or `None` when neither is
     /// set (the trait's default then applies).
     pub(crate) fn required_permissions(&self, private: &TokenStream) -> Option<TokenStream> {
-        if self.user_permissions.is_none() && self.bot_permissions.is_none() {
+        if self.user_permissions.is_none() && self.bot_permissions.is_none() && !self.owners_only {
             return None;
         }
         let mut tokens = quote!(#private::RequiredPermissions::new());
@@ -274,6 +277,9 @@ impl TopLevel {
         if let Some(expr) = &self.bot_permissions {
             let flags = permissions(expr, private).unwrap_or_default();
             tokens.extend(quote!(.bot(#flags)));
+        }
+        if self.owners_only {
+            tokens.extend(quote!(.owners_only()));
         }
         Some(tokens)
     }

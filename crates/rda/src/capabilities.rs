@@ -12,7 +12,7 @@ use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_model::application::{ApplicationEventWebhooksStatus, PrivateApplication};
 use rda_model::gateway::Intents;
-use rda_model::id::ApplicationId;
+use rda_model::id::{ApplicationId, UserId};
 
 // discord: developers/resources/application.mdx, "Application Flags".
 const VERIFICATION_PENDING_GUILD_LIMIT: u64 = 1 << 16;
@@ -88,6 +88,28 @@ pub struct Capabilities {
     pub guild_count: u64,
     /// All application flags, `flags_new` included.
     pub flags: u64,
+    /// The users who own the application: the accepted members of its
+    /// team, or its owner when it has no team. `owners_only` commands use
+    /// this list.
+    pub owners: Vec<UserId>,
+}
+
+// discord: developers/topics/teams.mdx: an application owned by a team has
+// a placeholder user as its `owner`; the people are the team's members, and
+// only those with membership state ACCEPTED (2) belong to the team.
+/// The owners of `application`.
+fn owners_of(application: &PrivateApplication) -> Vec<UserId> {
+    match &application.team {
+        Some(team) => team
+            .members
+            .iter()
+            .filter(|member| {
+                member.membership_state == rda_model::application::TeamMembershipState::Accepted
+            })
+            .map(|member| member.user.id)
+            .collect(),
+        None => vec![application.owner.id],
+    }
 }
 
 impl Capabilities {
@@ -117,6 +139,7 @@ impl Capabilities {
             verification_pending: flags & VERIFICATION_PENDING_GUILD_LIMIT != 0,
             guild_count: u64::try_from(application.approximate_guild_count).unwrap_or(0),
             flags,
+            owners: owners_of(application),
         }
     }
 
@@ -228,5 +251,40 @@ mod tests {
 
         let endpoint = Capabilities::from_application(&application(0, "https://example.com/i"));
         assert!(endpoint.warnings(Intents::empty())[0].contains("Interactions Endpoint URL"));
+    }
+
+    #[test]
+    fn owners_are_the_accepted_team_members_or_the_owner() {
+        assert_eq!(
+            Capabilities::from_application(&application(0, "")).owners,
+            [UserId::new(1).unwrap()]
+        );
+        let member = |id: u64, state: u8| {
+            format!(
+                r#"{{"membership_state": {state}, "permissions": ["*"], "role": "developer",
+                "team_id": "9", "user": {{"id": "{id}", "username": "m", "discriminator": "0"}}}}"#
+            )
+        };
+        let team = format!(
+            r#""team": {{"id": "9", "icon": null, "name": "Team", "owner_user_id": "10",
+            "members": [{}, {}]}}, "owner""#,
+            member(10, 2),
+            member(11, 1)
+        );
+        let json = r#"{"id": "3", "name": "Bot", "description": "", "flags": 0, "flags_new": "0",
+            "verify_key": "k", "redirect_uris": [],
+            "owner": {"id": "1", "username": "team12345", "discriminator": "0"},
+            "approximate_guild_count": 0, "approximate_user_install_count": 0,
+            "approximate_user_authorization_count": 0, "explicit_content_filter": 0,
+            "eligible_oauth2_scopes": []}"#
+            .replace(r#""owner""#, &team);
+        let application =
+            <PrivateApplication as rda_model::json::FromJson>::from_json(&mut json.into_bytes())
+                .expect("a valid application");
+        assert_eq!(
+            Capabilities::from_application(&application).owners,
+            [UserId::new(10).unwrap()],
+            "the invited member is not an owner yet"
+        );
     }
 }

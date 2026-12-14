@@ -53,6 +53,8 @@ pub const TEMPORARILY_UNAVAILABLE: &str = "rda-temporarily-unavailable";
 pub const GUILD_ONLY: &str = "rda-guild-only";
 /// The key of the text for a command whose concurrency limit is reached.
 pub const ALREADY_RUNNING: &str = "rda-already-running";
+/// The key of the text for an `owners_only` command used by someone else.
+pub const OWNERS_ONLY: &str = "rda-owners-only";
 
 /// A value for a variable of a framework text.
 #[derive(Clone, Debug, PartialEq)]
@@ -261,6 +263,7 @@ fn german(text: &Text) -> Option<String> {
         ),
         NOT_AVAILABLE => "Das ist gerade nicht verfügbar.".to_owned(),
         GUILD_ONLY => "Das funktioniert nur auf einem Server.".to_owned(),
+        OWNERS_ONLY => "Nur die Besitzer des Bots können das benutzen.".to_owned(),
         ALREADY_RUNNING => {
             "Das läuft hier schon. Versuche es noch einmal, wenn es fertig ist.".to_owned()
         }

@@ -189,6 +189,15 @@ impl CommandBuilder {
         self
     }
 
+    /// Allows only the application's owners (the `owners_only` key): a
+    /// use by anyone else is refused with a user error. The owners are
+    /// read when the client starts (see
+    /// [`Owners`](super::command::Owners)).
+    pub fn owners_only(mut self) -> Self {
+        self.permissions = self.permissions.owners_only();
+        self
+    }
+
     /// Limits how often the command may be used (the `cooldown` key).
     pub fn cooldown(mut self, cooldown: Cooldown) -> Self {
         self.guards.cooldown = Some(Arc::new(cooldown));
@@ -569,6 +578,15 @@ impl GroupBuilder {
     /// adds to it.
     pub fn bot_permissions(mut self, permissions: Permissions) -> Self {
         self.permissions = self.permissions.bot(permissions);
+        self
+    }
+
+    /// Allows only the application's owners (the `owners_only` key): a
+    /// use by anyone else is refused with a user error. The owners are
+    /// read when the client starts (see
+    /// [`Owners`](super::command::Owners)).
+    pub fn owners_only(mut self) -> Self {
+        self.permissions = self.permissions.owners_only();
         self
     }
 

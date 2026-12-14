@@ -40,7 +40,7 @@ use rda_http::client::Http;
 use rda_http::commands::CommandSync;
 use rda_model::command::{CommandKind, CommandSpec};
 use rda_model::gateway::Intents;
-use rda_model::id::GuildId;
+use rda_model::id::{GuildId, UserId};
 use rda_model::limits::{CONTEXT_MENU_COMMANDS, GLOBAL_CHAT_COMMANDS};
 use rda_model::permissions::Permissions;
 use rda_model::secret::Token;
@@ -209,6 +209,8 @@ pub struct ClientBuilder {
     on_event_error: Option<EventErrorHandler>,
     include_own_messages: bool,
     health_address: Option<SocketAddr>,
+    /// The owners for `owners_only` commands.
+    owners: crate::interaction::command::Owners,
     /// What the cache keeps; `None` turns it off.
     #[cfg(feature = "cache")]
     cache: Option<rda_cache::CachePolicy>,
@@ -448,6 +450,15 @@ impl ClientBuilder {
         self
     }
 
+    /// Sets the owners of `owners_only` commands to `users`, instead of
+    /// the application's team members (or owner) the client reads when it
+    /// starts. Use it to give a bot that belongs to a team only some of
+    /// its members, or in tests.
+    pub fn owners(mut self, users: impl IntoIterator<Item = UserId>) -> Self {
+        self.owners = crate::interaction::command::Owners::new(users);
+        self
+    }
+
     /// Syncs the commands to this guild instead of globally in debug
     /// builds, where changes show at once. Release builds sync globally.
     ///
@@ -597,7 +608,8 @@ impl ClientBuilder {
         let router = self
             .router
             .state(crate::event::EventWaiters::new(Arc::clone(&self.clock)))
-            .state(command_ids.clone());
+            .state(command_ids.clone())
+            .state(self.owners.clone());
         #[cfg(feature = "cache")]
         let cache = self
             .cache
@@ -642,6 +654,7 @@ impl ClientBuilder {
                 strict_accessibility: self.strict_accessibility,
                 health,
                 health_address: self.health_address,
+                owners: self.owners,
                 capabilities: std::sync::Mutex::new(None),
                 clock_skew,
                 parse_pool: std::sync::Mutex::new(None),
@@ -794,6 +807,8 @@ struct Inner {
     shutdown: Cancellation,
     health: Arc<HealthMonitor>,
     health_address: Option<SocketAddr>,
+    /// The owners for `owners_only` commands, filled at start-up.
+    owners: crate::interaction::command::Owners,
     /// What the application is set up for, read when the client starts.
     capabilities: std::sync::Mutex<Option<Capabilities>>,
     /// Fed by live events, read by the interaction worker.
@@ -884,6 +899,7 @@ impl Client {
             on_event_error: None,
             include_own_messages: false,
             health_address: None,
+            owners: crate::interaction::command::Owners::default(),
             #[cfg(feature = "cache")]
             cache: Some(rda_cache::CachePolicy::default()),
             #[cfg(feature = "cache")]
@@ -1216,6 +1232,7 @@ impl Client {
             .capabilities
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(capabilities.clone());
+        inner.owners.fill(capabilities.owners.clone());
         let missing = capabilities.missing_intents(inner.intents);
         if !missing.is_empty() {
             return Err(Error::internal(format!(

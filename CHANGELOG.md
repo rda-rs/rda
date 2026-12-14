@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `owners_only` on commands and groups (`#[command(owners_only)]`,
+  `CommandBuilder::owners_only`): only the application's owners (its
+  accepted team members, or its owner, read at start-up; or
+  `ClientBuilder::owners`) may use it. `Capabilities::owners`,
+  `rda::interaction::command::Owners`, `Error::owners_only` (translated
+  as `rda-owners-only`, German built in).
+
 - `#[rda::test]`: an async test on a single-threaded runtime with a
   paused clock (feature `test-util`, enabled by `rda-test`; a clear
   compile error without it).
@@ -1272,6 +1279,9 @@ All crates in the workspace share one version and one changelog.
   subscriptions, tags and more.
 
 ### Fixed
+
+- Applications owned by a team failed to parse: team members'
+  `permissions` are permission names, not a bit set.
 
 - An audit log entry with a null action type no longer fails its whole
   page: `AuditLogEntry::action_type` is an `Option`, and the audit log

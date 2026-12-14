@@ -319,6 +319,15 @@ let invite = AuthorizationUrl::bot(application_id)
 commands' `bot_permissions`, subcommands included. Permissions a handler
 needs but does not declare are not in it, so declare them.
 
+### Owner-only commands
+
+`#[command(owners_only)]` (or `.owners_only()` on a builder) limits a
+command to the people who own the bot: the accepted members of its team
+in the Developer Portal, or its owner. The client reads them when it
+starts; `ClientBuilder::owners([..])` sets the list yourself. Everyone
+else gets "Only the bot's owners can use this." Hide such commands from
+others too, with `default_permissions = ADMINISTRATOR`.
+
 ## Context menus
 
 A context menu command appears in the **Apps** menu of a user or message.

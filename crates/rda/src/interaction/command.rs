@@ -30,6 +30,7 @@
 //! ```
 
 use std::fmt;
+use std::sync::Arc;
 
 use rda_base::rt::BoxFuture;
 use rda_model::command::{CommandOption, CommandSpec, OptionKind};
@@ -121,6 +122,77 @@ impl ResponseSettings {
     }
 }
 
+/// The users who own the application, for `owners_only` commands.
+///
+/// The client fills it when it starts, from the application's team (its
+/// accepted members) or its owner; [`ClientBuilder::owners`] sets a
+/// fixed list instead, which the start-up read then leaves alone. Until
+/// it is filled, `owners_only` commands refuse everyone. Cheap to clone;
+/// clones share the list.
+///
+/// [`ClientBuilder::owners`]: crate::client::ClientBuilder::owners
+#[derive(Clone, Debug, Default)]
+pub struct Owners(Arc<std::sync::RwLock<OwnerList>>);
+
+#[derive(Debug, Default)]
+struct OwnerList {
+    users: Vec<UserId>,
+    fixed: bool,
+}
+
+impl Owners {
+    /// A fixed list of `users`.
+    pub fn new(users: impl IntoIterator<Item = UserId>) -> Self {
+        Self(Arc::new(std::sync::RwLock::new(OwnerList {
+            users: users.into_iter().collect(),
+            fixed: true,
+        })))
+    }
+
+    /// Whether `user` is an owner.
+    pub fn contains(&self, user: UserId) -> bool {
+        self.read().users.contains(&user)
+    }
+
+    /// The owners.
+    pub fn users(&self) -> Vec<UserId> {
+        self.read().users.clone()
+    }
+
+    /// Replaces a list that is not fixed with `users` (the client's
+    /// start-up read).
+    pub(crate) fn fill(&self, users: Vec<UserId>) {
+        let mut list = self
+            .0
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !list.fixed {
+            list.users = users;
+        }
+    }
+
+    fn read(&self) -> std::sync::RwLockReadGuard<'_, OwnerList> {
+        self.0
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+// discord: developers/interactions/receiving-and-responding.mdx,
+// "Interaction Object": `member` (with `user`) in a guild, `user` in DMs.
+/// The ID of the user who sent the interaction.
+fn invoking_user(payload: &RawValue) -> Option<UserId> {
+    let user = payload
+        .get("member")
+        .and_then(|member| member.get("user"))
+        .or_else(|| payload.get("user"))?;
+    user.get("id")?
+        .as_str()?
+        .parse::<u64>()
+        .ok()
+        .and_then(UserId::new)
+}
+
 /// The permissions a command needs when it is used: set with the
 /// `user_permissions` and `bot_permissions` keys of `#[command]` and
 /// `#[group]`, the builder methods of the same names, or by implementing
@@ -143,6 +215,8 @@ pub struct RequiredPermissions {
     pub user: Permissions,
     /// What the bot must have in the channel (`bot_permissions`).
     pub bot: Permissions,
+    /// Whether only the application's owners may use it (`owners_only`).
+    pub owners_only: bool,
 }
 
 impl RequiredPermissions {
@@ -151,7 +225,15 @@ impl RequiredPermissions {
         Self {
             user: Permissions::empty(),
             bot: Permissions::empty(),
+            owners_only: false,
         }
+    }
+
+    /// Allows only the application's owners (see [`Owners`]).
+    #[must_use]
+    pub const fn owners_only(mut self) -> Self {
+        self.owners_only = true;
+        self
     }
 
     /// Adds `permissions` to what the invoking user must have.
@@ -175,12 +257,13 @@ impl RequiredPermissions {
         Self {
             user: self.user.union(other.user),
             bot: self.bot.union(other.bot),
+            owners_only: self.owners_only || other.owners_only,
         }
     }
 
     /// Whether nothing is required.
     pub const fn is_empty(&self) -> bool {
-        self.user.is_empty() && self.bot.is_empty()
+        self.user.is_empty() && self.bot.is_empty() && !self.owners_only
     }
 
     /// Checks the requirements against `interaction`'s payload. The
@@ -209,7 +292,17 @@ impl RequiredPermissions {
     /// [`Error::missing_user_permissions`] when the user lacks something,
     /// otherwise [`Error::missing_bot_permissions`] when the bot does.
     pub fn check(&self, interaction: &Interaction) -> Result<()> {
-        self.check_payload(&interaction.payload)
+        self.check_payload(&interaction.payload)?;
+        if self.owners_only {
+            let owners = interaction.states.get::<Owners>().ok();
+            let user = invoking_user(&interaction.payload);
+            // Without a known owner list nobody passes: authority is never
+            // assumed.
+            if !user.is_some_and(|user| owners.is_some_and(|owners| owners.contains(user))) {
+                return Err(Error::owners_only());
+            }
+        }
+        Ok(())
     }
 
     fn check_payload(&self, payload: &RawValue) -> Result<()> {
