@@ -42,6 +42,9 @@ dave = ["dep:davey"]
 # Without it, a call plays Opus input only, one track at a time, as it is.
 # Builds libopus from source: needs CMake and a C compiler.
 mixer = ["dep:opus2"]
+# Receiving and recording the other members' audio, with their consent.
+# Off by default; also builds libopus.
+receive = ["dep:opus2"]
 
 [dev-dependencies]
 # Counts the allocations of the audio hot path in tests.

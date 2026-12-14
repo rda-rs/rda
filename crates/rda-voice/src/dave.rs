@@ -40,6 +40,31 @@ pub(crate) enum Frame {
     Drop,
 }
 
+/// What to do with a received frame.
+#[cfg(feature = "receive")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Received {
+    /// Use the frame as it is: the call is not end-to-end encrypted, or
+    /// the frame is silence.
+    Plain,
+    /// The decrypted frame was written to the output buffer.
+    Decrypted,
+    /// Skip the frame: it cannot be decrypted (no key yet, an epoch
+    /// change, a downgrade in progress).
+    Drop,
+    /// Skip the frame, and the session should be recovered with
+    /// [`Dave::recover`]: decryption keeps failing outside any
+    /// transition.
+    Recover,
+}
+
+/// Consecutive failed decryptions outside a transition after which the
+/// session is assumed broken and recovered.
+// From discord.js (packages/voice DAVESession.ts,
+// DEFAULT_DECRYPTION_FAILURE_TOLERANCE); Discord documents no number.
+#[cfg(feature = "receive")]
+const DECRYPTION_FAILURE_TOLERANCE: u32 = 36;
+
 /// The DAVE state of a voice session.
 pub(crate) struct Dave {
     user_id: u64,
@@ -56,6 +81,16 @@ pub(crate) struct Dave {
     pending: HashMap<u16, u16>,
     /// The other users connected to the channel.
     clients: HashSet<u64>,
+    /// The last transition executed, which a recovery declares invalid.
+    #[cfg(feature = "receive")]
+    last_transition: Option<u16>,
+    /// Consecutive frames that could not be decrypted.
+    #[cfg(feature = "receive")]
+    failures: u32,
+    /// A recovery is under way: failures do not count until the bot is in
+    /// a group again.
+    #[cfg(feature = "receive")]
+    recovering: bool,
 }
 
 impl std::fmt::Debug for Dave {
@@ -81,6 +116,12 @@ impl Dave {
             external_sender: None,
             pending: HashMap::new(),
             clients: HashSet::new(),
+            #[cfg(feature = "receive")]
+            last_transition: None,
+            #[cfg(feature = "receive")]
+            failures: 0,
+            #[cfg(feature = "receive")]
+            recovering: false,
         }
     }
 
@@ -166,6 +207,10 @@ impl Dave {
         }
         self.protocol_version = protocol_version;
         self.encrypting = protocol_version > 0;
+        #[cfg(feature = "receive")]
+        {
+            self.last_transition = Some(transition_id);
+        }
         tracing::debug!(
             transition_id,
             protocol_version,
@@ -230,6 +275,79 @@ impl Dave {
                 Frame::Drop
             }
         }
+    }
+
+    /// Decrypts the frame `frame` of `user_id` into `out` when the call is
+    /// end-to-end encrypted, and counts failures.
+    // discord: voice-connections.mdx, "Audio Frame E2EE": a protocol frame
+    // ends with the magic marker 0xFAFA; Opus silence frames are sent
+    // unencrypted. The failure handling follows discord.js
+    // (DAVESession.decrypt).
+    #[cfg(feature = "receive")]
+    pub(crate) fn decrypt(&mut self, user_id: u64, frame: &[u8], out: &mut Vec<u8>) -> Received {
+        if frame == crate::rtp::SILENCE_FRAME {
+            return Received::Plain;
+        }
+        let protocol_frame = frame.ends_with(&[0xFA, 0xFA]);
+        let Some(session) = &mut self.session else {
+            return if self.encrypting || protocol_frame {
+                Received::Drop
+            } else {
+                Received::Plain
+            };
+        };
+        let can_decrypt =
+            session.is_ready() && (self.encrypting || session.can_passthrough(user_id));
+        if !can_decrypt {
+            return if self.encrypting || protocol_frame {
+                Received::Drop
+            } else {
+                Received::Plain
+            };
+        }
+        out.clear();
+        out.resize(frame.len(), 0);
+        match session.decrypt_into(user_id, MediaType::AUDIO, frame, out) {
+            Ok(len) => {
+                out.truncate(len);
+                self.failures = 0;
+                Received::Decrypted
+            }
+            Err(error) => {
+                if !self.encrypting || self.recovering || !self.pending.is_empty() {
+                    return Received::Drop;
+                }
+                self.failures += 1;
+                tracing::debug!(%error, failures = self.failures, "could not decrypt a voice frame");
+                if self.failures > DECRYPTION_FAILURE_TOLERANCE {
+                    Received::Recover
+                } else {
+                    Received::Drop
+                }
+            }
+        }
+    }
+
+    /// Recovers from a group that cannot decrypt: declares the last
+    /// transition invalid (opcode 31) and rejoins with a new key package.
+    // discord: voice-connections.mdx, "Invalid Commit Welcome" recovery.
+    #[cfg(feature = "receive")]
+    pub(crate) fn recover(&mut self, replies: &mut Vec<Reply>) {
+        if self.recovering {
+            return;
+        }
+        tracing::warn!(
+            transition_id = self.last_transition,
+            "voice frames keep failing to decrypt; rejoining the DAVE group"
+        );
+        self.recovering = true;
+        self.failures = 0;
+        if let Some(transition_id) = self.last_transition {
+            replies.push(Reply::Text(payload::dave_invalid_commit_welcome(
+                transition_id,
+            )));
+        }
+        self.reinit(replies);
     }
 
     /// Creates or resets the MLS session for the current protocol version
@@ -354,10 +472,18 @@ impl Dave {
             self.reinit(replies);
             return;
         }
+        #[cfg(feature = "receive")]
+        {
+            self.recovering = false;
+        }
         if transition_id == 0 {
             // Applied at once.
             self.protocol_version = version;
             self.encrypting = true;
+            #[cfg(feature = "receive")]
+            {
+                self.last_transition = Some(0);
+            }
         } else {
             self.pending.insert(transition_id, version);
             replies.push(Reply::Text(payload::dave_transition_ready(transition_id)));

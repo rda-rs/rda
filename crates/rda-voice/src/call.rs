@@ -23,6 +23,8 @@ use crate::gateway::payload::{Credentials, SPEAKING_MICROPHONE};
 use crate::input::Input;
 use crate::mixer::{self, Track};
 use crate::player::{self, Counters};
+#[cfg(feature = "receive")]
+use crate::receive::{self, task::ReceiveTask};
 use crate::track::{Shared, TrackEnd, TrackHandle, TrackId};
 
 /// Where a call stands.
@@ -57,6 +59,22 @@ pub enum CallEvent {
         track: TrackId,
         /// Why it ended.
         reason: TrackEnd,
+    },
+    /// A member started sending audio (only when the voice manager
+    /// receives audio, see `VoiceBuilder::receive`).
+    SpeakingStart {
+        /// The member.
+        user: UserId,
+    },
+    /// A member stopped sending audio for a moment (only when receiving).
+    SpeakingEnd {
+        /// The member.
+        user: UserId,
+    },
+    /// A member left the voice channel (only when receiving).
+    ClientDisconnect {
+        /// The member.
+        user: UserId,
     },
 }
 
@@ -116,6 +134,9 @@ pub(crate) struct Settings {
     pub(crate) sender: SenderSource,
     /// Called once when the driver stops.
     pub(crate) on_end: Box<dyn FnOnce() + Send>,
+    /// Receive the other members' audio (and join undeafened).
+    #[cfg(feature = "receive")]
+    pub(crate) receive: bool,
 }
 
 /// One guild's voice connection; cheap to clone.
@@ -134,6 +155,8 @@ pub struct Call {
     state: watch::Receiver<CallState>,
     events: broadcast::Sender<CallEvent>,
     counters: Arc<Counters>,
+    #[cfg(feature = "receive")]
+    receive: Option<Arc<receive::Shared>>,
 }
 
 impl Call {
@@ -237,6 +260,12 @@ impl Call {
             .await;
     }
 
+    /// The receive state, when the call receives audio.
+    #[cfg(feature = "receive")]
+    pub(crate) fn receive_shared(&self) -> Option<Arc<receive::Shared>> {
+        self.receive.clone()
+    }
+
     pub(crate) fn send(&self, control: Control) {
         let _ = self.control.send(control);
     }
@@ -284,6 +313,10 @@ pub(crate) fn spawn(settings: Settings) -> Call {
     let (events, _) = broadcast::channel(64);
     let counters = Arc::new(Counters::default());
     let active = Arc::new(AtomicBool::new(false));
+    #[cfg(feature = "receive")]
+    let receive = settings
+        .receive
+        .then(|| Arc::new(receive::Shared::new(events.clone())));
     player::spawn(
         player::Settings {
             clock: Arc::clone(&settings.clock),
@@ -303,6 +336,8 @@ pub(crate) fn spawn(settings: Settings) -> Call {
         state: state_receiver,
         events: events.clone(),
         counters,
+        #[cfg(feature = "receive")]
+        receive: receive.clone(),
     };
     let driver = Driver {
         settings,
@@ -319,6 +354,10 @@ pub(crate) fn spawn(settings: Settings) -> Call {
         connection: None,
         waiting: None,
         shut_down: false,
+        #[cfg(feature = "receive")]
+        receive,
+        #[cfg(feature = "receive")]
+        receiving: None,
     };
     tokio::spawn(driver.run());
     call
@@ -347,6 +386,11 @@ struct Driver {
     waiting: Option<(Mono, DisconnectReason)>,
     /// Whether the mixer thread was told to stop.
     shut_down: bool,
+    #[cfg(feature = "receive")]
+    receive: Option<Arc<receive::Shared>>,
+    /// The receive task of the current session.
+    #[cfg(feature = "receive")]
+    receiving: Option<ReceiveTask>,
 }
 
 /// How long the end of a call waits for the mixer thread's closing
@@ -409,8 +453,20 @@ impl Driver {
     }
 
     /// Stops the audio until the next session.
-    fn disconnect_audio(&self) {
+    fn disconnect_audio(&mut self) {
         let _ = self.mixer.send(mixer::Command::Disconnect);
+        #[cfg(feature = "receive")]
+        {
+            self.receiving = None;
+        }
+    }
+
+    /// Whether the bot joins deafened: unless it receives audio.
+    fn deaf(&self) -> bool {
+        #[cfg(feature = "receive")]
+        return !self.settings.receive;
+        #[cfg(not(feature = "receive"))]
+        return true;
     }
 
     fn wait_for_server(&mut self, reason: DisconnectReason) {
@@ -425,7 +481,8 @@ impl Driver {
         let Some(sender) = (self.settings.sender)() else {
             return;
         };
-        if let Err(error) = sender.update_voice_state(self.settings.guild, channel, false, true) {
+        let deaf = self.deaf();
+        if let Err(error) = sender.update_voice_state(self.settings.guild, channel, false, deaf) {
             tracing::warn!(guild = %self.settings.guild, %error, "could not send the voice state");
         }
     }
@@ -503,6 +560,10 @@ impl Driver {
         self.fresh_server = false;
         self.waiting = None;
         self.disconnect_audio();
+        #[cfg(feature = "receive")]
+        if let Some(receive) = &self.receive {
+            receive.clear();
+        }
         self.reconnecting();
         self.connection = Some(connection::start(target, Arc::clone(&self.settings.clock)));
     }
@@ -510,11 +571,23 @@ impl Driver {
     fn on_connection(&mut self, event: Event) -> bool {
         match event {
             Event::Ready(session) => {
+                #[cfg(feature = "receive")]
+                self.start_receiving(&session);
                 let _ = self.mixer.send(mixer::Command::Connect(Box::new(session)));
                 self.set_state(CallState::Connected);
                 self.emit(CallEvent::Connected);
             }
             Event::Resuming => self.reconnecting(),
+            Event::Member(event) => {
+                #[cfg(feature = "receive")]
+                if let Some(receive) = &self.receive
+                    && let Some(user) = receive.member(event)
+                {
+                    self.emit(CallEvent::ClientDisconnect { user });
+                }
+                #[cfg(not(feature = "receive"))]
+                let _ = event;
+            }
             Event::Resumed => {
                 self.set_state(CallState::Connected);
                 self.emit(CallEvent::Connected);
@@ -557,6 +630,38 @@ impl Driver {
         false
     }
 
+    /// Starts the receive task of a new session.
+    #[cfg(feature = "receive")]
+    fn start_receiving(&mut self, session: &connection::Session) {
+        let Some(receive) = &self.receive else {
+            return;
+        };
+        #[cfg(feature = "dave")]
+        let Some(connection) = &self.connection else {
+            return;
+        };
+        let started = receive::task::spawn(receive::task::Settings {
+            socket: match session.sender.try_clone() {
+                Ok(socket) => socket,
+                Err(error) => {
+                    tracing::warn!(%error, "could not receive voice: the socket cannot be shared");
+                    return;
+                }
+            },
+            cipher: Arc::clone(&session.cipher),
+            #[cfg(feature = "dave")]
+            dave: Arc::clone(&session.dave),
+            shared: Arc::clone(receive),
+            clock: Arc::clone(&self.settings.clock),
+            #[cfg(feature = "dave")]
+            connection: connection.commands.clone(),
+        });
+        match started {
+            Ok(task) => self.receiving = Some(task),
+            Err(error) => tracing::warn!(%error, "could not start receiving voice"),
+        }
+    }
+
     /// Sends a speaking state for the mixer thread.
     fn speak(&self, flags: u8) {
         if let Some(connection) = &self.connection {
@@ -571,6 +676,10 @@ impl Driver {
         let (done, finished) = oneshot::channel();
         let _ = self.mixer.send(mixer::Command::Shutdown(done));
         self.shut_down = true;
+        #[cfg(feature = "receive")]
+        {
+            self.receiving = None;
+        }
         let connection = self.connection.take();
         let clock = Arc::clone(&self.settings.clock);
         tokio::spawn(async move {

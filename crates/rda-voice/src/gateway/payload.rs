@@ -197,6 +197,12 @@ struct ClientDisconnect {
     user_id: String,
 }
 
+#[derive(Deserialize)]
+struct Speaking {
+    user_id: String,
+    ssrc: u32,
+}
+
 /// A message from the voice gateway.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Incoming {
@@ -232,8 +238,13 @@ pub(crate) enum Incoming {
     ClientDisconnect {
         user_id: u64,
     },
-    /// Any other opcode (speaking of other users, media sink wants): not
-    /// needed to send audio.
+    /// Opcode 5 from the server: the audio of `user_id` comes with
+    /// `ssrc`.
+    Speaking {
+        user_id: u64,
+        ssrc: u32,
+    },
+    /// Any other opcode (media sink wants, for example): not needed.
     Other {
         op: u8,
     },
@@ -316,6 +327,20 @@ pub(crate) fn parse_text(text: &str) -> Result<Message, serde_json::Error> {
                 Err(_) => Incoming::Other { op: envelope.op },
             }
         }
+        // discord: voice-connections.mdx, "Speaking": the server sends
+        // the speaking payloads of other users with their `user_id` and
+        // `ssrc`.
+        op::SPEAKING => match serde_json::from_value::<Speaking>(envelope.d) {
+            Ok(speaking) => match speaking.user_id.parse() {
+                Ok(user_id) => Incoming::Speaking {
+                    user_id,
+                    ssrc: speaking.ssrc,
+                },
+                Err(_) => Incoming::Other { op: envelope.op },
+            },
+            // Not needed to send audio: a malformed one is skipped.
+            Err(_) => Incoming::Other { op: envelope.op },
+        },
         op => Incoming::Other { op },
     };
     Ok(Message {
@@ -483,6 +508,21 @@ mod tests {
                 .unwrap()
                 .incoming,
             Incoming::ClientDisconnect { user_id: 22 }
+        );
+        assert_eq!(
+            parse_text(r#"{"op": 5, "d": {"user_id": "22", "ssrc": 9, "speaking": 1}}"#)
+                .unwrap()
+                .incoming,
+            Incoming::Speaking {
+                user_id: 22,
+                ssrc: 9
+            }
+        );
+        assert_eq!(
+            parse_text(r#"{"op": 5, "d": {"speaking": 1}}"#)
+                .unwrap()
+                .incoming,
+            Incoming::Other { op: 5 }
         );
         assert_eq!(
             parse_text(r#"{"op": 24, "d": {"protocol_version": 1, "epoch": 1}}"#)

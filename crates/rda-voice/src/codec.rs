@@ -14,7 +14,9 @@
 
 use std::fmt;
 
-use opus2::{Application, Bitrate, Channels};
+use opus2::Channels;
+#[cfg(any(feature = "mixer", test))]
+use opus2::{Application, Bitrate};
 
 /// Samples per second.
 pub(crate) const SAMPLE_RATE: u32 = 48_000;
@@ -28,9 +30,11 @@ pub(crate) const FRAME_LEN: usize = FRAME_SAMPLES * CHANNELS;
 pub(crate) const MAX_PACKET_LEN: usize = 6 * FRAME_LEN;
 /// The largest Opus packet in bytes (RFC 6716, section 3.2.1: 1275 bytes
 /// per frame, three frames of 20 ms at most).
+#[cfg(any(feature = "mixer", test))]
 pub(crate) const MAX_PACKET_BYTES: usize = 3 * 1275;
 /// The bitrate of encoded audio. Discord does not re-encode, so audio
 /// keeps this quality up to the listener's channel limit.
+#[cfg(any(feature = "mixer", test))]
 const BITRATE: i32 = 128_000;
 
 /// The codec failed; it says which step.
@@ -48,14 +52,17 @@ fn error(step: &str, error: impl fmt::Display) -> CodecError {
 }
 
 /// An Opus encoder of 20 ms stereo frames.
+#[cfg(any(feature = "mixer", test))]
 pub(crate) struct Encoder(opus2::Encoder);
 
+#[cfg(any(feature = "mixer", test))]
 impl fmt::Debug for Encoder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Encoder").finish_non_exhaustive()
     }
 }
 
+#[cfg(any(feature = "mixer", test))]
 impl Encoder {
     /// An encoder for music and speech at the crate's bitrate.
     pub(crate) fn new() -> Result<Self, CodecError> {
@@ -131,6 +138,7 @@ impl Decoder {
     }
 
     /// Forgets the decoder's history, for a jump in the stream (a seek).
+    #[cfg(any(feature = "mixer", test))]
     pub(crate) fn reset(&mut self) {
         // Resetting a valid decoder cannot fail; keep the old state if it
         // does.

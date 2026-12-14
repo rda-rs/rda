@@ -30,6 +30,8 @@ struct Inner {
     custom_clock: bool,
     join_timeout: Duration,
     plain: bool,
+    #[cfg(feature = "receive")]
+    receive: bool,
     state: Mutex<State>,
 }
 
@@ -86,6 +88,8 @@ pub struct VoiceBuilder {
     clock: Option<Arc<dyn Clock>>,
     join_timeout: Duration,
     plain: bool,
+    #[cfg(feature = "receive")]
+    receive: bool,
 }
 
 impl fmt::Debug for VoiceBuilder {
@@ -120,6 +124,20 @@ impl VoiceBuilder {
         self
     }
 
+    /// Whether calls receive the other members' audio. Default `false`:
+    /// the bot joins deafened and Discord sends it no audio.
+    ///
+    /// With `true` the bot joins undeafened, calls report who speaks
+    /// ([`CallEvent::SpeakingStart`](crate::CallEvent::SpeakingStart)),
+    /// and a [`Recording`](crate::receive::Recording) with the members'
+    /// consent can take their audio.
+    #[cfg(feature = "receive")]
+    #[must_use]
+    pub fn receive(mut self, receive: bool) -> Self {
+        self.receive = receive;
+        self
+    }
+
     #[cfg(test)]
     pub(crate) fn plain(mut self) -> Self {
         self.plain = true;
@@ -136,6 +154,8 @@ impl VoiceBuilder {
                     .unwrap_or_else(|| Arc::new(rda_rt::tokio::RealClock::new())),
                 join_timeout: self.join_timeout,
                 plain: self.plain,
+                #[cfg(feature = "receive")]
+                receive: self.receive,
                 state: Mutex::new(State::default()),
             }),
         }
@@ -154,6 +174,8 @@ impl Voice {
             clock: None,
             join_timeout: Duration::from_secs(10),
             plain: false,
+            #[cfg(feature = "receive")]
+            receive: false,
         }
     }
 
@@ -167,7 +189,8 @@ impl Voice {
     /// returns the call once its voice connection is ready: in an end-to-end
     /// encrypted call, once the bot is in the call's DAVE group and has a
     /// key, or after about two seconds without one (alone in the call).
-    /// The bot joins deafened: this crate does not receive audio.
+    /// The bot joins deafened, unless the manager receives audio
+    /// ([`VoiceBuilder::receive`]).
     ///
     /// # Errors
     ///
@@ -196,7 +219,11 @@ impl Voice {
         let (ack, acked) = oneshot::channel();
         call.send(Control::Join { channel, ack });
         let _ = acked.await;
-        if let Err(error) = sender.update_voice_state(guild, Some(channel), false, true) {
+        #[cfg(feature = "receive")]
+        let deaf = !self.inner.receive;
+        #[cfg(not(feature = "receive"))]
+        let deaf = true;
+        if let Err(error) = sender.update_voice_state(guild, Some(channel), false, deaf) {
             call.leave().await;
             return Err(error.into());
         }
@@ -269,6 +296,8 @@ impl Voice {
                     }
                 }
             }),
+            #[cfg(feature = "receive")]
+            receive: self.inner.receive,
         })
     }
 

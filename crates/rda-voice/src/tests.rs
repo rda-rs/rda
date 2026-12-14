@@ -53,6 +53,8 @@ pub(crate) fn voice_server(token: &str, endpoint: Option<&str>) -> VoiceServerUp
 /// answers each with a voice state and a voice server update.
 pub(crate) struct Gateway {
     pub(crate) sent: Mutex<Vec<Option<ChannelId>>>,
+    /// Whether the bot should join undeafened (it receives audio).
+    receive: bool,
     pub(crate) answer: AtomicBool,
     tokens: AtomicU32,
     endpoint: String,
@@ -67,7 +69,10 @@ impl VoiceShardSender for Gateway {
         _mute: bool,
         deaf: bool,
     ) -> Result<(), VoiceSendError> {
-        assert!(deaf || channel.is_none(), "the bot joins deafened");
+        assert!(
+            deaf != self.receive || channel.is_none(),
+            "the bot joins deafened unless it receives audio"
+        );
         self.sent.lock().unwrap().push(channel);
         let voice = self.voice.lock().unwrap().upgrade();
         if let (Some(voice), true) = (voice, self.answer.load(Ordering::SeqCst)) {
@@ -95,10 +100,15 @@ pub(crate) struct Setup {
 }
 
 pub(crate) async fn setup(join_timeout: Duration) -> Setup {
+    setup_with(Voice::builder().join_timeout(join_timeout), false).await
+}
+
+pub(crate) async fn setup_with(builder: crate::VoiceBuilder, receive: bool) -> Setup {
     let fake = FakeVoice::start().await;
-    let voice = Arc::new(Voice::builder().join_timeout(join_timeout).plain().build());
+    let voice = Arc::new(builder.plain().build());
     let gateway = Arc::new(Gateway {
         sent: Mutex::default(),
+        receive,
         answer: AtomicBool::new(true),
         tokens: AtomicU32::new(0),
         endpoint: fake.endpoint.clone(),
@@ -473,4 +483,252 @@ async fn mixes_two_tracks_into_one_stream() {
         assert!((0.1..0.15).contains(energy), "{energies:?}");
     }
     assert_eq!(call.stats().frames_sent, 10);
+}
+
+#[cfg(feature = "receive")]
+mod receiving {
+    use super::*;
+    use crate::codec::tests::sine;
+    use crate::codec::{Encoder, FRAME_LEN, FRAME_SAMPLES};
+    use crate::receive::{Consent, RecordError, Recording};
+
+    const SPEAKER: u64 = 77;
+    const SPEAKER_SSRC: u32 = 99;
+    const OTHER: u64 = 88;
+    const OTHER_SSRC: u32 = 98;
+
+    fn user(id: u64) -> UserId {
+        UserId::new(id).unwrap()
+    }
+
+    async fn receiving() -> Setup {
+        setup_with(
+            Voice::builder()
+                .join_timeout(Duration::from_secs(5))
+                .receive(true),
+            true,
+        )
+        .await
+    }
+
+    /// `count` Opus frames of a 440 Hz tone.
+    fn tone(count: usize) -> Vec<Vec<u8>> {
+        let mut encoder = Encoder::new().unwrap();
+        (0..count)
+            .map(|n| {
+                let mut packet = Vec::new();
+                encoder
+                    .encode(&sine(0.5, n * FRAME_SAMPLES), &mut packet)
+                    .unwrap();
+                packet
+            })
+            .collect()
+    }
+
+    async fn next_frame(recording: &mut Recording) -> Arc<crate::receive::VoiceFrame> {
+        let clock = RealClock::new();
+        tokio::select! {
+            frame = recording.next() => frame.expect("the recording ended"),
+            () = clock.sleep(Duration::from_secs(5)) => panic!("no frame"),
+        }
+    }
+
+    #[tokio::test]
+    async fn receives_reorders_and_decodes_the_audio_of_consenting_users() {
+        let Setup { fake, voice, .. } = receiving().await;
+        let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+        let mut events = call.events();
+        for (user, ssrc) in [(SPEAKER, SPEAKER_SSRC), (OTHER, OTHER_SSRC)] {
+            fake.push(
+                &json!({"op": 5, "d": {"user_id": user.to_string(), "ssrc": ssrc,
+                "speaking": 1}}),
+            );
+        }
+        let mut recording = Recording::start(&call, Consent::per_user([user(SPEAKER)]))
+            .await
+            .unwrap();
+        assert!(recording.records(user(SPEAKER)));
+        assert!(!recording.records(user(OTHER)));
+        until("the speaking payloads", || {
+            call.receive_shared()
+                .is_some_and(|shared| shared.connected().len() == 2)
+        })
+        .await;
+
+        let frames = tone(6);
+        // Out of order: 2 overtakes 1. Frame 4 never arrives.
+        for index in [0usize, 2, 1, 3, 5] {
+            let sequence = 100 + u16::try_from(index).unwrap();
+            let timestamp = 5_000 + u32::try_from(index).unwrap() * 960;
+            fake.send_audio(SPEAKER_SSRC, sequence, timestamp, &frames[index])
+                .await;
+            // The other user has no consent: never recorded.
+            fake.send_audio(OTHER_SSRC, sequence, timestamp, &frames[index])
+                .await;
+        }
+        // An SSRC nobody announced is ignored.
+        fake.send_audio(5, 1, 1, &frames[0]).await;
+
+        let mut received = Vec::new();
+        for _ in 0..6 {
+            let frame = next_frame(&mut recording).await;
+            assert_eq!(frame.user, user(SPEAKER));
+            assert_eq!(frame.pcm.len(), FRAME_LEN);
+            received.push((frame.sequence, frame.is_concealed()));
+        }
+        assert_eq!(
+            received,
+            [
+                (100, false),
+                (101, false),
+                (102, false),
+                (103, false),
+                (104, true),
+                (105, false)
+            ]
+        );
+        assert_eq!(
+            next(&mut events).await,
+            CallEvent::SpeakingStart {
+                user: user(SPEAKER)
+            }
+        );
+
+        fake.push(&json!({"op": 13, "d": {"user_id": SPEAKER.to_string()}}));
+        loop {
+            if next(&mut events).await
+                == (CallEvent::ClientDisconnect {
+                    user: user(SPEAKER),
+                })
+            {
+                break;
+            }
+        }
+        recording.stop();
+    }
+
+    #[tokio::test]
+    async fn recording_needs_receive_and_consent() {
+        let Setup { voice, .. } = setup(Duration::from_secs(5)).await;
+        let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+        let error = Recording::start(&call, Consent::externally_obtained())
+            .await
+            .unwrap_err();
+        assert_eq!(error, RecordError::ReceiveDisabled);
+        assert!(error.to_string().contains("receive(true)"));
+
+        let Setup { fake, voice, .. } = receiving().await;
+        let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+        fake.push(&json!({"op": 11, "d": {"user_ids": [SPEAKER.to_string()]}}));
+        until("the members", || {
+            call.receive_shared()
+                .is_some_and(|shared| !shared.connected().is_empty())
+        })
+        .await;
+
+        // A notice that cannot be posted: nothing is recorded.
+        let failing = Consent::announced("Recording.", |_| async {
+            Err::<(), _>("missing permission")
+        });
+        let error = Recording::start(&call, failing).await.unwrap_err();
+        assert_eq!(
+            error,
+            RecordError::Announce("missing permission".to_owned())
+        );
+
+        let posted = Arc::new(AtomicU32::new(0));
+        let counter = Arc::clone(&posted);
+        let consent = Consent::announced("This channel is being recorded.", move |notice| {
+            assert_eq!(notice, "This channel is being recorded.");
+            counter.fetch_add(1, Ordering::SeqCst);
+            async { Ok::<(), String>(()) }
+        });
+        let recording = Recording::start(&call, consent).await.unwrap();
+        assert_eq!(posted.load(Ordering::SeqCst), 1);
+        // Present at the notice: recorded. Joined later: only after a new
+        // notice.
+        assert!(recording.records(user(SPEAKER)));
+        fake.push(
+            &json!({"op": 5, "d": {"user_id": OTHER.to_string(), "ssrc": OTHER_SSRC,
+            "speaking": 1}}),
+        );
+        until("the late member", || {
+            call.receive_shared()
+                .is_some_and(|shared| shared.connected().len() == 2)
+        })
+        .await;
+        assert!(!recording.records(user(OTHER)));
+        recording.announce_again().await.unwrap();
+        assert_eq!(posted.load(Ordering::SeqCst), 2);
+        assert!(recording.records(user(OTHER)));
+
+        let per_user = Recording::start(&call, Consent::per_user([user(OTHER)]))
+            .await
+            .unwrap();
+        assert_eq!(
+            per_user.announce_again().await,
+            Err(RecordError::NotAnnounced)
+        );
+        assert!(!per_user.records(user(SPEAKER)));
+    }
+
+    #[cfg(feature = "dave")]
+    #[tokio::test]
+    async fn decrypts_end_to_end_encrypted_audio_and_recovers_from_failures() {
+        use crate::fake::dave::Peer;
+        use crate::fake::{DAVE_CHANNEL, PEER};
+
+        let Setup { fake, voice, .. } = receiving().await;
+        fake.state().dave = Some(Peer::new());
+        let call = voice.join(guild(), channel(DAVE_CHANNEL)).await.unwrap();
+        fake.push(
+            &json!({"op": 5, "d": {"user_id": PEER.to_string(), "ssrc": SPEAKER_SSRC,
+            "speaking": 1}}),
+        );
+        let mut recording = Recording::start(&call, Consent::externally_obtained())
+            .await
+            .unwrap();
+        until("the speaking payload", || {
+            call.receive_shared()
+                .is_some_and(|shared| shared.user_of(SPEAKER_SSRC).is_some())
+        })
+        .await;
+
+        let frames = tone(4);
+        for (index, frame) in frames.iter().enumerate() {
+            let encrypted = fake.state().dave.as_mut().unwrap().encrypt(frame);
+            assert_ne!(&encrypted, frame);
+            let index = u16::try_from(index).unwrap();
+            fake.send_audio(SPEAKER_SSRC, index, u32::from(index) * 960, &encrypted)
+                .await;
+        }
+        for expected in &frames {
+            let frame = next_frame(&mut recording).await;
+            assert_eq!(frame.user, user(PEER));
+            assert_eq!(frame.opus.as_ref(), Some(expected));
+        }
+
+        // Frames that keep failing to decrypt outside a transition: the
+        // bot declares the group invalid and sends a new key package.
+        let key_packages = {
+            let mut state = fake.state();
+            state.dave.as_mut().unwrap().welcomes = false;
+            state.binary.len()
+        };
+        for index in 0..40u16 {
+            let mut garbage = vec![7; 30];
+            garbage.extend_from_slice(&[0xFA, 0xFA]);
+            fake.send_audio(SPEAKER_SSRC, 10 + index, 0, &garbage).await;
+        }
+        until("the recovery", || !fake.sent(31).is_empty()).await;
+        assert_eq!(
+            fake.sent(31)[0]["d"]["transition_id"],
+            crate::fake::WELCOME_TRANSITION
+        );
+        until("a new key package", || {
+            fake.state().binary.len() > key_packages
+        })
+        .await;
+        assert!(recording.undecryptable_packets() > 36);
+    }
 }

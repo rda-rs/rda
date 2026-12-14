@@ -22,10 +22,10 @@ use aws_lc_rs::aead::{AES_256_GCM, Aad, CHACHA20_POLY1305, LessSafeKey, Nonce, U
 /// The length of the voice secret key.
 pub(crate) const KEY_LEN: usize = 32;
 /// The length of the authentication tag both modes append.
-#[cfg(test)]
+#[cfg(any(test, feature = "receive"))]
 pub(crate) const TAG_LEN: usize = 16;
 /// The length of the nonce appended to every packet.
-#[cfg(test)]
+#[cfg(any(test, feature = "receive"))]
 pub(crate) const NONCE_SUFFIX_LEN: usize = 4;
 
 /// A transport encryption mode.
@@ -134,7 +134,7 @@ impl Cipher {
 
     /// Decrypts a packet sealed by [`seal`](Self::seal) in place and
     /// returns the plaintext.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "receive"))]
     pub(crate) fn open<'a>(
         &self,
         packet: &'a mut [u8],

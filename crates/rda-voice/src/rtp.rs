@@ -73,6 +73,72 @@ impl RtpState {
     }
 }
 
+/// A received voice packet, decrypted.
+#[cfg(feature = "receive")]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Received<'a> {
+    pub(crate) sequence: u16,
+    pub(crate) timestamp: u32,
+    pub(crate) ssrc: u32,
+    /// The (possibly end-to-end encrypted) Opus frame.
+    pub(crate) payload: &'a [u8],
+}
+
+/// The SSRC of a packet that looks like voice (RTP version 2, Opus payload
+/// type); `None` for anything else, such as RTCP.
+#[cfg(feature = "receive")]
+pub(crate) fn voice_ssrc(packet: &[u8]) -> Option<u32> {
+    // discord: voice-connections.mdx, "Voice Packet Structure": version 2
+    // (0x80) and payload type 0x78.
+    if packet.len() < HEADER_LEN || packet[0] >> 6 != 2 || packet[1] & 0x7F != 0x78 {
+        return None;
+    }
+    Some(u32::from_be_bytes([
+        packet[8], packet[9], packet[10], packet[11],
+    ]))
+}
+
+/// Decrypts a received voice packet in place.
+///
+/// With the "RTP size" modes the unencrypted header is the fixed header,
+/// the CSRCs and the 4-byte preamble of a header extension (as in SRTP);
+/// the extension's body is encrypted with the payload and is skipped
+/// after decryption, as is RTP padding.
+// discord: voice-connections.mdx, "Transport Encryption Modes"; RFC 3550
+// section 5.1 (padding, CSRC count, extension); RFC 3711 section 3.1.
+#[cfg(feature = "receive")]
+pub(crate) fn open<'a>(cipher: &Cipher, packet: &'a mut [u8]) -> Option<Received<'a>> {
+    let ssrc = voice_ssrc(packet)?;
+    let first = packet[0];
+    let padded = first & 0x20 != 0;
+    let extended = first & 0x10 != 0;
+    let csrcs = usize::from(first & 0x0F);
+    let sequence = u16::from_be_bytes([packet[2], packet[3]]);
+    let timestamp = u32::from_be_bytes([packet[4], packet[5], packet[6], packet[7]]);
+    let mut header_len = HEADER_LEN + 4 * csrcs;
+    let extension_words = if extended {
+        let words = packet.get(header_len + 2..header_len + 4)?;
+        header_len += 4;
+        usize::from(u16::from_be_bytes([words[0], words[1]]))
+    } else {
+        0
+    };
+    let mut payload: &[u8] = cipher.open(packet, header_len).ok()?;
+    payload = payload.get(4 * extension_words..)?;
+    if padded && let Some(&padding) = payload.last() {
+        let padding = usize::from(padding);
+        if padding <= payload.len() {
+            payload = &payload[..payload.len() - padding];
+        }
+    }
+    Some(Received {
+        sequence,
+        timestamp,
+        ssrc,
+        payload,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,5 +171,50 @@ mod tests {
         rtp.write(&cipher, b"x", &mut packet).unwrap();
         assert_eq!(&packet[2..4], &[0, 1]);
         assert_eq!(&packet[4..8], &(2 * FRAME_SAMPLES).to_be_bytes());
+    }
+
+    #[cfg(feature = "receive")]
+    #[test]
+    fn opens_received_packets_with_csrcs_extensions_and_padding() {
+        let cipher = Cipher::new(Mode::XChaCha20Poly1305, &[3; 32]).unwrap();
+        // Our own packets.
+        let mut rtp = RtpState::new(77, [0, 5, 0, 0, 0, 9]);
+        let mut packet = Vec::new();
+        rtp.write(&cipher, b"opus", &mut packet).unwrap();
+        let received = open(&cipher, &mut packet).unwrap();
+        assert_eq!(
+            received,
+            Received {
+                sequence: 5,
+                timestamp: 9,
+                ssrc: 77,
+                payload: b"opus"
+            }
+        );
+
+        // One CSRC, an extension of one word (encrypted with the payload)
+        // and two bytes of padding.
+        let mut packet = vec![0xB1, 0x78, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3];
+        packet.extend_from_slice(&[9, 9, 9, 9]); // CSRC
+        packet.extend_from_slice(&[0xBE, 0xDE, 0, 1]); // extension preamble
+        packet.extend_from_slice(&[1, 2, 3, 4]); // extension body
+        packet.extend_from_slice(b"frame");
+        packet.extend_from_slice(&[0, 2]); // padding
+        cipher.seal(&mut packet, 20, 7).unwrap();
+        let received = open(&cipher, &mut packet).unwrap();
+        assert_eq!(received.payload, b"frame");
+        assert_eq!(received.ssrc, 3);
+
+        // Not voice, or tampered.
+        assert_eq!(
+            voice_ssrc(&[0x80, 0xC8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]),
+            None
+        );
+        let mut short = vec![0x80, 0x78, 0, 1];
+        assert!(open(&cipher, &mut short).is_none());
+        let mut tampered = Vec::new();
+        rtp.write(&cipher, b"opus", &mut tampered).unwrap();
+        tampered[13] ^= 1;
+        assert!(open(&cipher, &mut tampered).is_none());
     }
 }

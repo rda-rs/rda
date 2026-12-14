@@ -61,6 +61,12 @@ pub(crate) struct State {
     pub(crate) dave: Option<dave::Peer>,
     /// Sends to the connected client; `Close` ends the connection.
     outbox: Option<mpsc::UnboundedSender<Push>>,
+    /// The client's UDP address, from IP discovery.
+    #[cfg(feature = "receive")]
+    pub(crate) client: Option<SocketAddr>,
+    /// The encryption mode the client selected.
+    #[cfg(feature = "receive")]
+    pub(crate) mode: Option<String>,
 }
 
 enum Push {
@@ -81,6 +87,7 @@ fn binary(seq: &mut u16, op: u8, payload: &[u8]) -> Message {
 /// The fake server.
 pub(crate) struct FakeVoice {
     state: Mutex<State>,
+    socket: Arc<UdpSocket>,
     /// The websocket address, `host:port`: the endpoint to connect to.
     pub(crate) endpoint: String,
     pub(crate) udp: SocketAddr,
@@ -104,11 +111,16 @@ impl FakeVoice {
                 #[cfg(feature = "dave")]
                 dave: None,
                 outbox: None,
+                #[cfg(feature = "receive")]
+                client: None,
+                #[cfg(feature = "receive")]
+                mode: None,
             }),
             endpoint: listener.local_addr().unwrap().to_string(),
             udp: udp.local_addr().unwrap(),
+            socket: Arc::new(udp),
         });
-        tokio::spawn(Arc::clone(&fake).serve_udp(udp));
+        tokio::spawn(Arc::clone(&fake).serve_udp());
         let server = Arc::clone(&fake);
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
@@ -149,11 +161,39 @@ impl FakeVoice {
         }
     }
 
-    async fn serve_udp(self: Arc<Self>, socket: UdpSocket) {
+    /// Sends the voice packet of another member to the client: `opus`
+    /// with RTP `sequence` and `timestamp` on `ssrc`, transport encrypted
+    /// with the session's key.
+    #[cfg(feature = "receive")]
+    pub(crate) async fn send_audio(&self, ssrc: u32, sequence: u16, timestamp: u32, opus: &[u8]) {
+        let (client, mode) = {
+            let state = self.state();
+            (state.client.unwrap(), state.mode.clone().unwrap())
+        };
+        let cipher =
+            crate::crypto::Cipher::new(crate::crypto::Mode::from_name(&mode).unwrap(), &KEY)
+                .unwrap();
+        let mut packet = vec![0x80, 0x78];
+        packet.extend_from_slice(&sequence.to_be_bytes());
+        packet.extend_from_slice(&timestamp.to_be_bytes());
+        packet.extend_from_slice(&ssrc.to_be_bytes());
+        packet.extend_from_slice(opus);
+        cipher
+            .seal(&mut packet, crate::rtp::HEADER_LEN, u32::from(sequence))
+            .unwrap();
+        self.socket.send_to(&packet, client).await.unwrap();
+    }
+
+    async fn serve_udp(self: Arc<Self>) {
+        let socket = Arc::clone(&self.socket);
         let mut buffer = [0; 2048];
         while let Ok((len, from)) = socket.recv_from(&mut buffer).await {
             let packet = &buffer[..len];
             if len == crate::udp::DISCOVERY_LEN && packet[..2] == [0, 1] {
+                #[cfg(feature = "receive")]
+                {
+                    self.state().client = Some(from);
+                }
                 let answer = answer(packet, from);
                 let _ = socket.send_to(&answer, from).await;
             } else {
@@ -240,6 +280,10 @@ impl FakeVoice {
                         }
                     },
                     1 => {
+                        #[cfg(feature = "receive")]
+                        {
+                            state.mode = d["data"]["mode"].as_str().map(str::to_owned);
+                        }
                         seq += 1;
                         #[cfg(feature = "dave")]
                         let version = u8::from(state.dave.is_some());
@@ -406,6 +450,12 @@ pub(crate) mod dave {
         /// Executes a transition the client is ready for.
         pub(crate) fn execute(&mut self, transition_id: u16) {
             self.session.execute_transition(transition_id).unwrap();
+        }
+
+        /// Encrypts a frame end to end, as the peer sends it.
+        #[cfg(feature = "receive")]
+        pub(crate) fn encrypt(&mut self, frame: &[u8]) -> Vec<u8> {
+            self.session.encrypt_opus(frame).unwrap().into_owned()
         }
 
         /// Decrypts an end-to-end encrypted frame of the welcomed user.

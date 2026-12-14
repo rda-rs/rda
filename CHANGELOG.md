@@ -169,6 +169,16 @@ All crates in the workspace share one version and one changelog.
   Packets go out through a non-blocking socket; a full socket buffer
   drops the packet instead of delaying the stream.
 
+- `rda-voice` receives audio behind the new `receive` feature: with
+  `Voice::builder().receive(true)` the bot joins undeafened, calls report
+  `CallEvent::SpeakingStart`, `SpeakingEnd` and `ClientDisconnect`, and a
+  `receive::Recording` hands out the decoded 20 ms frames of the members
+  who consented. A recording only starts with a `receive::Consent`
+  (announced, per user, or obtained elsewhere). Packets are decrypted
+  (transport encryption and DAVE), reordered in a jitter buffer, and lost
+  ones concealed by the Opus decoder; repeated DAVE decryption failures
+  make the bot rejoin the MLS group.
+
 - `deploy/`: basic Grafana dashboards (`deploy/grafana/`: fleet, REST,
   interactions and jobs) and alert rules as a `PrometheusRule`
   (`deploy/prometheus/rda-rules.yaml`), built on the stable metric names

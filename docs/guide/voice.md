@@ -64,7 +64,8 @@ async fn intro(
   is full, and the bot leaves again.
 - Calling `join` again in the same guild moves the call to the new
   channel.
-- The bot joins deafened: `rda-voice` does not receive audio.
+- The bot joins deafened, unless the voice manager receives audio (see
+  [Receiving and recording](#receiving-and-recording)).
 - `call.play(input)` starts a track and returns its `TrackHandle`; see
   [Tracks and mixing](#tracks-and-mixing). `leave` (or
   `voice.leave(guild)`) ends the call.
@@ -189,6 +190,57 @@ support, so channels that require it refuse the connection with close
 code 4017: `join` fails with `DisconnectReason::DaveRequired` and the bot
 leaves the channel.
 
+## Receiving and recording
+
+Receiving is off by default: the bot joins deafened and Discord sends it
+no audio. Turn on the `receive` feature and build the manager with
+`receive(true)`:
+
+```rust
+let voice = Arc::new(Voice::builder().receive(true).build());
+```
+
+The bot then joins undeafened. Calls report `CallEvent::SpeakingStart`
+and `SpeakingEnd` when a member starts and stops sending audio, and
+`ClientDisconnect` when one leaves, without touching anyone's audio.
+
+The audio itself is only reachable through a `Recording`, and a
+recording only starts with a `Consent`:
+
+```rust
+use rda_voice::receive::{Consent, Recording};
+
+let consent = Consent::announced("This channel is being recorded.", move |notice| {
+    let http = http.clone();
+    async move { http.create_message(channel_id).content(notice).await.map(drop) }
+});
+let mut recording = Recording::start(&call, consent).await?;
+while let Some(frame) = recording.next().await {
+    // frame.user, frame.pcm (48 kHz stereo f32), frame.opus
+}
+```
+
+- `Consent::announced(notice, announce)` posts the notice first (your
+  closure does the posting; if it fails, nothing is recorded). The users
+  in the call once it is posted are recorded. Users who join later are
+  not, until `recording.announce_again()` posts the notice again; a
+  user who leaves needs a new notice too.
+- `Consent::per_user(users)` records only these users, who agreed.
+- `Consent::externally_obtained()` records everyone: you obtained the
+  consent outside the bot. It is logged as a warning.
+
+Frames of users without consent never reach the recording. Received
+packets are decrypted (transport encryption, then DAVE), put in order in
+a 60 ms jitter buffer, and decoded; a lost packet becomes a frame of
+loss concealment (`frame.is_concealed()`). When end-to-end encrypted
+frames keep failing to decrypt outside a key change, the bot rejoins the
+MLS group by itself.
+
+Recordings are personal data. Tell the members, store only what you
+need for as long as you need it, delete it on request, and follow
+Discord's Developer Policy, which forbids recording users without their
+knowledge.
+
 ## What works and what does not
 
 | | Status |
@@ -199,4 +251,5 @@ leaves the channel.
 | End-to-end encryption (DAVE), sending | Works (protocol version 1) |
 | Voice privacy codes and member verification | Not yet |
 | Decoding MP3, AAC, FLAC; resampling | Not yet: inputs must be Opus or 48 kHz PCM |
-| Receiving and recording audio | Not yet |
+| Receiving and recording audio, with consent | Works (`receive` feature) |
+| Saving recordings to files (Ogg, WAV) | Not yet: `Recording::next` hands out frames |

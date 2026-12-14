@@ -102,8 +102,21 @@ pub(crate) enum Event {
     Resuming,
     /// The session was resumed.
     Resumed,
+    /// Who is in the call, and which SSRC carries whose audio.
+    Member(MemberEvent),
     /// The connection ended; the task has stopped.
     Closed(CloseAction),
+}
+
+/// A change of the call's other members.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum MemberEvent {
+    /// Opcode 11: these users are connected.
+    Connected(Vec<u64>),
+    /// Opcode 13: this user left.
+    Disconnected(u64),
+    /// Opcode 5: the audio of `user` comes with `ssrc`.
+    Speaking { user: u64, ssrc: u32 },
 }
 
 /// What the driver asks of the connection.
@@ -111,6 +124,9 @@ pub(crate) enum Event {
 pub(crate) enum Command {
     /// Sends opcode 5 with these flags (0 stops speaking).
     Speaking(u8),
+    /// Received frames keep failing to decrypt: rejoin the DAVE group.
+    #[cfg(all(feature = "dave", feature = "receive"))]
+    RecoverDave,
 }
 
 /// The handle of a running connection task. Dropping it closes the
@@ -295,14 +311,23 @@ impl Task {
                     continue;
                 }
                 command = self.commands.recv() => {
-                    let Some(Command::Speaking(flags)) = command else {
+                    match command {
+                        Some(Command::Speaking(flags)) => {
+                            if let Some(ssrc) = self.ssrc
+                                && send(socket, payload::speaking(flags, ssrc)).await.is_err()
+                            {
+                                return Outcome::Closed(None);
+                            }
+                        }
+                        #[cfg(all(feature = "dave", feature = "receive"))]
+                        Some(Command::RecoverDave) => {
+                            let replies = self.dave(|dave, replies| dave.recover(replies));
+                            if self.answer(socket, replies, &mut handshake).await.is_err() {
+                                return Outcome::Closed(None);
+                            }
+                        }
                         // The driver is gone.
-                        return Outcome::Cancelled;
-                    };
-                    if let Some(ssrc) = self.ssrc
-                        && send(socket, payload::speaking(flags, ssrc)).await.is_err()
-                    {
-                        return Outcome::Closed(None);
+                        None => return Outcome::Cancelled,
                     }
                     continue;
                 }
@@ -466,16 +491,29 @@ impl Task {
                         "the voice server announced a DAVE transition, which this build cannot follow"
                     );
                 }
-                Incoming::DaveExecuteTransition { .. }
-                | Incoming::ClientsConnect { .. }
-                | Incoming::ClientDisconnect { .. }
-                | Incoming::Other { .. } => {}
+                Incoming::ClientsConnect { user_ids } => {
+                    self.member(MemberEvent::Connected(user_ids));
+                }
+                Incoming::ClientDisconnect { user_id } => {
+                    self.member(MemberEvent::Disconnected(user_id));
+                }
+                Incoming::Speaking { user_id, ssrc } => {
+                    self.member(MemberEvent::Speaking {
+                        user: user_id,
+                        ssrc,
+                    });
+                }
+                Incoming::DaveExecuteTransition { .. } | Incoming::Other { .. } => {}
             }
         }
     }
 }
 
 impl Task {
+    fn member(&self, event: MemberEvent) {
+        let _ = self.events.send(Event::Member(event));
+    }
+
     /// Runs `apply` on the DAVE state and returns the replies it made.
     #[cfg(feature = "dave")]
     fn dave(&self, apply: impl FnOnce(&mut Dave, &mut Vec<Reply>)) -> Vec<Reply> {
@@ -494,10 +532,14 @@ impl Task {
     fn on_dave(&self, incoming: Incoming) -> Result<Vec<Reply>, Incoming> {
         Ok(match incoming {
             Incoming::ClientsConnect { user_ids } => {
-                self.dave(|dave, _| dave.clients_connected(&user_ids))
+                let replies = self.dave(|dave, _| dave.clients_connected(&user_ids));
+                self.member(MemberEvent::Connected(user_ids));
+                replies
             }
             Incoming::ClientDisconnect { user_id } => {
-                self.dave(|dave, _| dave.client_disconnected(user_id))
+                let replies = self.dave(|dave, _| dave.client_disconnected(user_id));
+                self.member(MemberEvent::Disconnected(user_id));
+                replies
             }
             Incoming::DavePrepareTransition {
                 transition_id,
@@ -597,11 +639,17 @@ mod tests {
         }
     }
 
+    /// The next event, member changes skipped.
     async fn next(connection: &mut Connection) -> Event {
         let clock = RealClock::new();
-        tokio::select! {
-            event = connection.events.recv() => event.expect("the connection task ended"),
-            () = clock.sleep(Duration::from_secs(5)) => panic!("no connection event"),
+        loop {
+            let event = tokio::select! {
+                event = connection.events.recv() => event.expect("the connection task ended"),
+                () = clock.sleep(Duration::from_secs(5)) => panic!("no connection event"),
+            };
+            if !matches!(event, Event::Member(_)) {
+                return event;
+            }
         }
     }
 

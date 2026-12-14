@@ -35,13 +35,14 @@
 //!
 //! - `dave` (default): DAVE end-to-end encryption.
 //! - `mixer` (default): PCM input, mixing of several tracks, per-track
-//!   volume, and Opus encoding (a pure-Rust Opus codec; no C toolchain
-//!   needed). Without it a call sends Opus input as it is, one track at a
+//!   volume, and Opus encoding with libopus, which is built from source
+//!   and linked statically (the build needs CMake and a C compiler). Without it a call sends Opus input as it is, one track at a
 //!   time.
+//! - `receive`: receiving the other members' audio, with their consent
+//!   (the [`receive`] module); off by default. Also builds libopus.
 //!
 //! # Not supported yet
 //!
-//! - Receiving audio.
 //! - Decoding compressed formats other than Opus (MP3, AAC, FLAC) and
 //!   resampling: inputs must be Opus or 48 kHz PCM.
 
@@ -49,7 +50,7 @@
 use rustls as _;
 
 mod call;
-#[cfg(feature = "mixer")]
+#[cfg(any(feature = "mixer", feature = "receive"))]
 mod codec;
 mod crypto;
 #[cfg(feature = "dave")]
@@ -60,6 +61,8 @@ pub mod input;
 mod mixer;
 mod pacer;
 mod player;
+#[cfg(feature = "receive")]
+pub mod receive;
 mod rtp;
 pub mod track;
 mod udp;
