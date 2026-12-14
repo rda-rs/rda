@@ -10,6 +10,18 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-voice` supports Discord's end-to-end encryption of voice (the DAVE
+  protocol, version 1), which Discord requires in voice channels, behind
+  the new default feature `dave`. The bot announces DAVE support, joins
+  the call's MLS group (external sender, key packages, proposals,
+  commits and welcomes, invalid commit recovery), follows protocol
+  transitions in both directions, and encrypts each Opus frame for the
+  other members before transport encryption. `Voice::join` returns once
+  audio can be sent encrypted (after about two seconds when the bot is
+  alone in the call). Frames that cannot be encrypted yet are
+  dropped (counted in `CallStats::frames_dropped`), never sent in the
+  clear.
+
 - Audit log correlation: `EventCtx::audit_for(&event)` returns the audit
   log entry behind a kick (`GuildMemberRemove`), ban or unban, member
   update, or channel or role change: who did it and why. Entries from

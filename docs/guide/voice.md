@@ -2,10 +2,11 @@
 
 The `rda-voice` crate connects the bot to voice channels itself, without a
 Lavalink server. It is at an early stage: it plays audio that is already
-encoded as Opus, and it does not support Discord's end-to-end encryption
-yet, which Discord now requires in voice channels. Read
+encoded as Opus. It speaks Discord's end-to-end encryption (DAVE), which
+Discord requires in voice channels. Read
 [What works and what does not](#what-works-and-what-does-not) before you
-build on it. For music bots, [Lavalink](music.md) is the way to go today.
+build on it. For music bots that need decoding, mixing or search,
+[Lavalink](music.md) is the way to go today.
 
 `rda-voice` is not released on crates.io yet; depend on it from the
 repository.
@@ -56,7 +57,8 @@ async fn intro(
 ```
 
 - `join` sends the voice state and returns once the voice connection is
-  ready. It fails after the join timeout (10 seconds, see
+  ready, in an end-to-end encrypted call once the bot has its key (see
+  [End-to-end encryption](#end-to-end-encryption-dave)). It fails after the join timeout (10 seconds, see
   `Voice::builder().join_timeout(..)`) when Discord does not answer, for
   example because the bot may not connect to the channel or the channel
   is full, and the bot leaves again.
@@ -67,7 +69,8 @@ async fn intro(
   `stop` control it; `leave` (or `voice.leave(guild)`) ends the call.
 - `call.events()` reports `Connected`, `Reconnecting`, `Disconnected`
   with a reason, and `TrackEnd`. `call.stats()` counts the frames sent,
-  dropped because the sender ran late, and dropped by the socket.
+  dropped because the sender ran late, and dropped by the socket or
+  because they could not be end-to-end encrypted yet.
 
 ## Audio sources
 
@@ -98,10 +101,47 @@ load or buffer data elsewhere and hand out frames from memory.
   `CallTerminated`. After a rate limit disconnect (`RateLimited`) the call
   ends too; joining again is up to you.
 - Packets are encrypted with AES-256-GCM when the voice server offers it,
-  otherwise with XChaCha20-Poly1305.
+  otherwise with XChaCha20-Poly1305. In end-to-end encrypted calls this
+  transport encryption wraps the end-to-end encrypted frame.
 - Audio is paced on absolute 20 ms deadlines. When playback ends, stops
   or pauses, five frames of silence are sent so the listeners' decoders do
   not blend the next sound into the last.
+
+## End-to-end encryption (DAVE)
+
+Since March 1st, 2026 Discord supports only end-to-end encrypted calls in
+voice channels, DMs, group DMs and Go Live streams. The encryption is
+Discord's DAVE protocol: the members of a call form an MLS group, and
+every sender encrypts each audio frame with its own key derived from the
+group, so the voice server forwards frames it cannot read.
+
+`rda-voice` implements DAVE protocol version 1 behind its `dave` feature,
+which is on by default:
+
+- The bot announces DAVE support when it connects. The voice server
+  then either starts the call end-to-end encrypted, or without it when
+  the channel does not use DAVE (stage channels are not in Discord's
+  list of E2EE calls; the bot handles both).
+- The bot joins the call's MLS group: it sends a key package, is added by
+  the other members (or commits the group itself), and switches keys at
+  the moments the voice server sets, also when members join or leave.
+  When a group change cannot be applied, it asks the voice server to add
+  it again.
+- `join` returns once audio can be sent encrypted. A bot alone in the
+  call gets a key only when someone joins; `join` then returns after
+  about two seconds. Audio is never sent unencrypted into an end-to-end
+  encrypted call: a frame without a key (alone in the call, or while the
+  bot is re-added to the group) is dropped and counted in
+  `call.stats().frames_dropped`.
+- When the call is downgraded (a member without DAVE support joins
+  during Discord's transition), the bot sends unencrypted frames from the
+  moment the voice server switches, and encrypts again after an upgrade.
+
+The DAVE implementation adds a pure-Rust MLS stack to the build. Without
+the `dave` feature (`default-features = false`) the bot announces no DAVE
+support, so channels that require it refuse the connection with close
+code 4017: `join` fails with `DisconnectReason::DaveRequired` and the bot
+leaves the channel.
 
 ## What works and what does not
 
@@ -109,15 +149,8 @@ load or buffer data elsewhere and hand out frames from memory.
 |---|---|
 | Joining, moving, leaving; resume and reconnect | Works |
 | Playing Opus frames and Ogg Opus files | Works |
-| End-to-end encryption (DAVE) | **Not supported yet** |
+| End-to-end encryption (DAVE), sending | Works (protocol version 1) |
+| Voice privacy codes and member verification | Not yet |
 | Encoding (MP3, WAV, PCM to Opus) and decoding | Not yet: sources must be Opus |
 | Receiving and recording audio | Not yet |
 | Mixing several sources, volume | Not yet |
-
-**DAVE.** Discord announced that it supports only end-to-end encrypted
-calls from March 1st, 2026, in voice channels, DMs, group DMs and Go Live
-streams. `rda-voice` announces no DAVE support, so in those channels the
-voice server is expected to refuse the connection with close code 4017:
-`join` then fails with `DisconnectReason::DaveRequired`, and the bot
-leaves the channel. Until DAVE support lands, use Lavalink for voice in
-production.

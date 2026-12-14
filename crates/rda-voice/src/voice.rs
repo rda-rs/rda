@@ -154,8 +154,10 @@ impl Voice {
     }
 
     /// Joins `channel` of `guild` (or moves the guild's call there) and
-    /// returns the call once its voice connection is ready. The bot joins
-    /// deafened: this crate does not receive audio.
+    /// returns the call once its voice connection is ready: in an end-to-end
+    /// encrypted call, once the bot is in the call's DAVE group and has a
+    /// key, or after about two seconds without one (alone in the call).
+    /// The bot joins deafened: this crate does not receive audio.
     ///
     /// # Errors
     ///

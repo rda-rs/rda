@@ -24,6 +24,12 @@ unused-allowed-license = "allow"
 # published under a permissive data license. Allowed for that crate only.
 exceptions = [
     { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
+    # HPKE for the MLS stack behind rda-voice's `dave` feature. MPL-2.0 is a
+    # file-level copyleft: used unmodified from crates.io, it places no
+    # obligation on RDA's own code. Allowed for these crates only.
+    { allow = ["MPL-2.0"], crate = "hpke-rs" },
+    { allow = ["MPL-2.0"], crate = "hpke-rs-crypto" },
+    { allow = ["MPL-2.0"], crate = "hpke-rs-rust-crypto" },
 ]
 
 [licenses.private]

@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 pub(crate) const VERSION: u8 = 8;
 
 /// Voice gateway opcodes.
+// The MLS opcodes are only used with DAVE.
+#[cfg_attr(not(feature = "dave"), allow(dead_code))]
 pub(crate) mod op {
     pub(crate) const IDENTIFY: u8 = 0;
     pub(crate) const SELECT_PROTOCOL: u8 = 1;
@@ -23,20 +25,42 @@ pub(crate) mod op {
     pub(crate) const RESUME: u8 = 7;
     pub(crate) const HELLO: u8 = 8;
     pub(crate) const RESUMED: u8 = 9;
+    pub(crate) const CLIENTS_CONNECT: u8 = 11;
+    pub(crate) const CLIENT_DISCONNECT: u8 = 13;
     pub(crate) const DAVE_PREPARE_TRANSITION: u8 = 21;
     pub(crate) const DAVE_EXECUTE_TRANSITION: u8 = 22;
     pub(crate) const DAVE_TRANSITION_READY: u8 = 23;
     pub(crate) const DAVE_PREPARE_EPOCH: u8 = 24;
+    pub(crate) const DAVE_MLS_EXTERNAL_SENDER: u8 = 25;
+    pub(crate) const DAVE_MLS_KEY_PACKAGE: u8 = 26;
+    pub(crate) const DAVE_MLS_PROPOSALS: u8 = 27;
+    pub(crate) const DAVE_MLS_COMMIT_WELCOME: u8 = 28;
+    pub(crate) const DAVE_MLS_ANNOUNCE_COMMIT_TRANSITION: u8 = 29;
+    pub(crate) const DAVE_MLS_WELCOME: u8 = 30;
+    pub(crate) const DAVE_MLS_INVALID_COMMIT_WELCOME: u8 = 31;
 }
 
-/// The highest DAVE protocol version this build supports: none.
+/// The highest DAVE protocol version this build supports: the version
+/// the DAVE implementation speaks, or none without the `dave` feature.
 // discord: voice-connections.mdx, "Indicating DAVE Protocol Support":
 // sending version 0 indicates no DAVE protocol support.
+#[cfg(feature = "dave")]
+pub(crate) const MAX_DAVE_PROTOCOL_VERSION: u16 = crate::dave::MAX_PROTOCOL_VERSION;
+#[cfg(not(feature = "dave"))]
 pub(crate) const MAX_DAVE_PROTOCOL_VERSION: u16 = 0;
 
 /// The speaking flag for normal voice audio.
 // discord: voice-connections.mdx, "Speaking": Microphone = 1 << 0.
 pub(crate) const SPEAKING_MICROPHONE: u8 = 1;
+
+/// A message for the voice gateway, made outside the connection task.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "dave"), allow(dead_code))]
+pub(crate) enum Reply {
+    Text(String),
+    /// A binary message (opcode and payload).
+    Binary(Vec<u8>),
+}
 
 /// What the client needs to identify or resume.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,6 +127,28 @@ pub(crate) fn dave_transition_ready(transition_id: u16) -> String {
     json!({"op": op::DAVE_TRANSITION_READY, "d": {"transition_id": transition_id}}).to_string()
 }
 
+/// Opcode 31, DAVE MLS Invalid Commit Welcome: the commit or welcome of
+/// `transition_id` could not be processed.
+#[cfg(feature = "dave")]
+pub(crate) fn dave_invalid_commit_welcome(transition_id: u16) -> String {
+    json!({"op": op::DAVE_MLS_INVALID_COMMIT_WELCOME, "d": {"transition_id": transition_id}})
+        .to_string()
+}
+
+/// A binary client message: the opcode, then the payload (client
+/// messages carry no sequence number).
+// discord: voice-connections.mdx, "Binary Websocket Messages".
+#[cfg(feature = "dave")]
+pub(crate) fn binary(op: u8, payload: &[&[u8]]) -> Vec<u8> {
+    let len = payload.iter().map(|part| part.len()).sum::<usize>();
+    let mut message = Vec::with_capacity(1 + len);
+    message.push(op);
+    for part in payload {
+        message.extend_from_slice(part);
+    }
+    message
+}
+
 /// Opcode 2, Ready.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub(crate) struct Ready {
@@ -133,6 +179,24 @@ struct Transition {
     protocol_version: u16,
 }
 
+#[derive(Deserialize)]
+struct Epoch {
+    #[serde(default)]
+    transition_id: u16,
+    protocol_version: u16,
+    epoch: u64,
+}
+
+#[derive(Deserialize)]
+struct ClientsConnect {
+    user_ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct ClientDisconnect {
+    user_id: String,
+}
+
 /// A message from the voice gateway.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Incoming {
@@ -153,10 +217,23 @@ pub(crate) enum Incoming {
     DaveExecuteTransition {
         transition_id: u16,
     },
-    /// Opcode 24: a DAVE epoch (an upgrade to E2EE) is announced.
-    DavePrepareEpoch,
-    /// Any other opcode (speaking of other users, clients connecting, DAVE
-    /// MLS messages): not needed to send audio.
+    /// Opcode 24: a DAVE protocol version change (an upgrade to E2EE when
+    /// `epoch` is 1) is announced.
+    DavePrepareEpoch {
+        transition_id: u16,
+        protocol_version: u16,
+        epoch: u64,
+    },
+    /// Opcode 11: these users connected to the channel.
+    ClientsConnect {
+        user_ids: Vec<u64>,
+    },
+    /// Opcode 13: this user disconnected from the channel.
+    ClientDisconnect {
+        user_id: u64,
+    },
+    /// Any other opcode (speaking of other users, media sink wants): not
+    /// needed to send audio.
     Other {
         op: u8,
     },
@@ -212,7 +289,33 @@ pub(crate) fn parse_text(text: &str) -> Result<Message, serde_json::Error> {
                 transition_id: transition.transition_id,
             }
         }
-        op::DAVE_PREPARE_EPOCH => Incoming::DavePrepareEpoch,
+        op::DAVE_PREPARE_EPOCH => {
+            let epoch: Epoch = serde_json::from_value(envelope.d)?;
+            Incoming::DavePrepareEpoch {
+                transition_id: epoch.transition_id,
+                protocol_version: epoch.protocol_version,
+                epoch: epoch.epoch,
+            }
+        }
+        op::CLIENTS_CONNECT => {
+            let clients: ClientsConnect = serde_json::from_value(envelope.d)?;
+            Incoming::ClientsConnect {
+                // Snowflakes as strings; one that is not a number cannot
+                // be a member of the call and is left out.
+                user_ids: clients
+                    .user_ids
+                    .iter()
+                    .filter_map(|id| id.parse().ok())
+                    .collect(),
+            }
+        }
+        op::CLIENT_DISCONNECT => {
+            let client: ClientDisconnect = serde_json::from_value(envelope.d)?;
+            match client.user_id.parse() {
+                Ok(user_id) => Incoming::ClientDisconnect { user_id },
+                Err(_) => Incoming::Other { op: envelope.op },
+            }
+        }
         op => Incoming::Other { op },
     };
     Ok(Message {
@@ -221,13 +324,15 @@ pub(crate) fn parse_text(text: &str) -> Result<Message, serde_json::Error> {
     })
 }
 
-/// Reads the sequence number and opcode of a binary message: a big-endian
-/// `u16` sequence number, then the opcode byte. `None` when it is too short.
+/// Reads a binary server message: a big-endian `u16` sequence number, the
+/// opcode byte, then the payload. `None` when it is too short.
 // discord: voice-connections.mdx, "Binary Websocket Messages": server
 // binary messages always carry the sequence number.
-pub(crate) fn parse_binary(data: &[u8]) -> Option<(i64, u8)> {
+pub(crate) fn parse_binary(data: &[u8]) -> Option<(i64, u8, &[u8])> {
     match data {
-        [high, low, op, ..] => Some((i64::from(u16::from_be_bytes([*high, *low])), *op)),
+        [high, low, op, payload @ ..] => {
+            Some((i64::from(u16::from_be_bytes([*high, *low])), *op, payload))
+        }
         _ => None,
     }
 }
@@ -250,12 +355,13 @@ mod tests {
     }
 
     #[test]
-    fn identify_announces_no_dave_support() {
+    fn identify_announces_the_supported_dave_version() {
+        let expected = if cfg!(feature = "dave") { 1 } else { 0 };
         assert_eq!(
             value(&identify(&credentials())),
             json!({"op": 0, "d": {"server_id": "41771983423143937",
                 "user_id": "104694319306248192", "session_id": "my_session_id",
-                "token": "my_token", "max_dave_protocol_version": 0}})
+                "token": "my_token", "max_dave_protocol_version": expected}})
         );
     }
 
@@ -354,7 +460,49 @@ mod tests {
 
     #[test]
     fn binary_messages_start_with_sequence_and_opcode() {
-        assert_eq!(parse_binary(&[0x01, 0x02, 25, 0xaa]), Some((258, 25)));
+        assert_eq!(
+            parse_binary(&[0x01, 0x02, 25, 0xaa]),
+            Some((258, 25, &[0xaa][..]))
+        );
+        assert_eq!(parse_binary(&[0x01, 0x02, 25]), Some((258, 25, &[][..])));
         assert_eq!(parse_binary(&[0x01, 0x02]), None);
+    }
+
+    #[test]
+    fn parses_clients_and_dave_epochs() {
+        assert_eq!(
+            parse_text(r#"{"op": 11, "d": {"user_ids": ["1", "22", "x"]}, "seq": 3}"#)
+                .unwrap()
+                .incoming,
+            Incoming::ClientsConnect {
+                user_ids: vec![1, 22]
+            }
+        );
+        assert_eq!(
+            parse_text(r#"{"op": 13, "d": {"user_id": "22"}}"#)
+                .unwrap()
+                .incoming,
+            Incoming::ClientDisconnect { user_id: 22 }
+        );
+        assert_eq!(
+            parse_text(r#"{"op": 24, "d": {"protocol_version": 1, "epoch": 1}}"#)
+                .unwrap()
+                .incoming,
+            Incoming::DavePrepareEpoch {
+                transition_id: 0,
+                protocol_version: 1,
+                epoch: 1
+            }
+        );
+    }
+
+    #[cfg(feature = "dave")]
+    #[test]
+    fn dave_client_messages() {
+        assert_eq!(
+            value(&dave_invalid_commit_welcome(7)),
+            json!({"op": 31, "d": {"transition_id": 7}})
+        );
+        assert_eq!(binary(26, &[&[1, 2], &[3]]), vec![26, 1, 2, 3]);
     }
 }
