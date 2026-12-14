@@ -9,6 +9,16 @@
 # handled the same way by twilight-model's ForumTag).
 zero_is_none = ["ForumTagResponse.emoji_id"]
 
+# Credentials: `Debug` shows only whether they are set, so logging the object
+# cannot leak them. A webhook URL embeds the webhook token.
+secret = [
+    "GuildIncomingWebhookResponse.token",
+    "GuildIncomingWebhookResponse.url",
+    "ProvisionalTokenResponse.access_token",
+    "ProvisionalTokenResponse.refresh_token",
+    "VoiceServerUpdate.token",
+]
+
 # Fields the spec marks required and non-null that Discord sometimes sends as
 # null; they become `Option` so one such object does not fail its whole list.
 # Audit log entries with a null action type are seen in the wild (discord.py

@@ -393,7 +393,7 @@ impl<'de> serde_core::Deserialize<'de> for ChannelFollowerWebhook {
     }
 }
 /// Discord's `GuildIncomingWebhookResponse` object.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 #[non_exhaustive]
 pub struct GuildIncomingWebhook {
     /// The `application_id` field.
@@ -421,6 +421,23 @@ pub struct GuildIncomingWebhook {
     /// `rda-model` and when at least one such key arrived; `None`
     /// otherwise. Serializing writes these keys back after the known fields.
     pub extra: Option<Box<crate::raw::RawObject>>,
+}
+impl core::fmt::Debug for GuildIncomingWebhook {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("GuildIncomingWebhook")
+            .field("application_id", &self.application_id)
+            .field("avatar", &self.avatar)
+            .field("channel_id", &self.channel_id)
+            .field("guild_id", &self.guild_id)
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("token", &self.token.as_ref().map(|_| crate::de::Redacted))
+            .field("kind", &self.kind)
+            .field("url", &self.url.as_ref().map(|_| crate::de::Redacted))
+            .field("user", &self.user)
+            .field("extra", &self.extra)
+            .finish()
+    }
 }
 impl serde_core::Serialize for GuildIncomingWebhook {
     fn serialize<S: serde_core::Serializer>(

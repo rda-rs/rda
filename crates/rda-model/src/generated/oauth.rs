@@ -393,7 +393,7 @@ impl<'de> serde_core::Deserialize<'de> for OAuth2Key {
     }
 }
 /// Discord's `ProvisionalTokenResponse` object.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ProvisionalToken {
     /// The `access_token` field.
@@ -417,6 +417,24 @@ pub struct ProvisionalToken {
     /// `rda-model` and when at least one such key arrived; `None`
     /// otherwise. Serializing writes these keys back after the known fields.
     pub extra: Option<Box<crate::raw::RawObject>>,
+}
+impl core::fmt::Debug for ProvisionalToken {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ProvisionalToken")
+            .field("access_token", &crate::de::Redacted)
+            .field("expires_at_s", &self.expires_at_s)
+            .field("expires_in", &self.expires_in)
+            .field("id_token", &self.id_token)
+            .field(
+                "refresh_token",
+                &self.refresh_token.as_ref().map(|_| crate::de::Redacted),
+            )
+            .field("scope", &self.scope)
+            .field("scopes", &self.scopes)
+            .field("token_type", &self.token_type)
+            .field("extra", &self.extra)
+            .finish()
+    }
 }
 impl serde_core::Serialize for ProvisionalToken {
     fn serialize<S: serde_core::Serializer>(

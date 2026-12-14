@@ -8273,7 +8273,7 @@ impl<'de> serde_core::Deserialize<'de> for VoiceChannelStatusUpdate {
     }
 }
 /// Discord's `VoiceServerUpdate` object.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 #[non_exhaustive]
 pub struct VoiceServerUpdate {
     /// The `endpoint` field.
@@ -8287,6 +8287,16 @@ pub struct VoiceServerUpdate {
     /// `rda-model` and when at least one such key arrived; `None`
     /// otherwise. Serializing writes these keys back after the known fields.
     pub extra: Option<Box<crate::raw::RawObject>>,
+}
+impl core::fmt::Debug for VoiceServerUpdate {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("VoiceServerUpdate")
+            .field("endpoint", &self.endpoint)
+            .field("guild_id", &self.guild_id)
+            .field("token", &crate::de::Redacted)
+            .field("extra", &self.extra)
+            .finish()
+    }
 }
 impl serde_core::Serialize for VoiceServerUpdate {
     fn serialize<S: serde_core::Serializer>(

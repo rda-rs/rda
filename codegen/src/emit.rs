@@ -71,6 +71,8 @@ pub struct FieldDef {
     pub description: Option<String>,
     /// Whether `"0"` reads as `None` (optional IDs only).
     pub zero_is_none: bool,
+    /// Whether the value is a credential that `Debug` must not print.
+    pub secret: bool,
 }
 
 /// Turns a schema description into a doc sentence: capitalized, with a final
@@ -423,13 +425,48 @@ pub fn emit_struct(def: &StructDef) -> Result<TokenStream, String> {
         )
     };
 
+    // A struct with a credential gets a `Debug` that shows whether each
+    // credential is set but never its value, so logging the struct cannot
+    // leak it.
+    let (derives, debug_impl) = if def.fields.iter().any(|field| field.secret) {
+        let entries = def.fields.iter().map(|field| {
+            let rust = ident(&field.rust);
+            let label = &field.rust;
+            match (field.secret, field.optional) {
+                (true, true) => quote! {
+                    .field(#label, &self.#rust.as_ref().map(|_| crate::de::Redacted))
+                },
+                (true, false) => quote! { .field(#label, &crate::de::Redacted) },
+                (false, _) => quote! { .field(#label, &self.#rust) },
+            }
+        });
+        let label = &def.name;
+        (
+            quote! { #[derive(Clone, PartialEq)] },
+            quote! {
+                impl core::fmt::Debug for #name {
+                    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                        f.debug_struct(#label)
+                            #( #entries )*
+                            .field("extra", &self.extra)
+                            .finish()
+                    }
+                }
+            },
+        )
+    } else {
+        (quote! { #[derive(Clone, Debug, PartialEq)] }, quote! {})
+    };
+
     Ok(quote! {
         #type_docs
-        #[derive(Clone, Debug, PartialEq)]
+        #derives
         #[non_exhaustive]
         pub struct #name {
             #( #field_decls )*
         }
+
+        #debug_impl
 
         impl serde_core::Serialize for #name {
             fn serialize<S: serde_core::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {

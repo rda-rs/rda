@@ -1761,6 +1761,10 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `Debug` output of model objects no longer prints credentials: the
+  incoming webhook token and URL, provisional OAuth2 tokens and the voice
+  server token show as `<redacted>`.
+
 - The webhook event receiver now remembers events for at least twice its
   signature timestamp window, so a widened `timestamp_window` no longer
   lets a replayed event reach the handlers twice.

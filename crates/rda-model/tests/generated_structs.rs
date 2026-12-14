@@ -77,3 +77,21 @@ fn role_permissions_parse_from_a_string() {
     assert_eq!(role.id.get(), 41_771_983_423_143_936);
     assert!(role.permissions.contains(Permissions::ADMINISTRATOR));
 }
+
+#[test]
+fn debug_output_hides_webhook_credentials() {
+    // discord: discord-api-docs developers/resources/webhook.mdx (example
+    // incoming webhook; token and URL replaced with test values).
+    let webhook: rda_model::webhook::GuildIncomingWebhook = serde_json::from_str(
+        r#"{"type": 1, "id": "223704706495545344", "name": "test webhook",
+            "channel_id": "199737254929760256", "guild_id": "199737254929760256",
+            "application_id": null, "avatar": null,
+            "token": "secret-webhook-token",
+            "url": "https://discord.com/api/webhooks/223704706495545344/secret-webhook-token"}"#,
+    )
+    .unwrap();
+    let shown = format!("{webhook:?}");
+    assert!(!shown.contains("secret-webhook-token"), "{shown}");
+    assert!(shown.contains("token: Some(<redacted>)"), "{shown}");
+    assert!(shown.contains("223704706495545344"), "{shown}");
+}

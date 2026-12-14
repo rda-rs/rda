@@ -270,3 +270,14 @@ impl<'de, M> serde_core::Deserialize<'de> for ZeroableId<M> {
         deserializer.deserialize_any(ZeroableVisitor(PhantomData))
     }
 }
+
+/// Stands in for a credential in generated `Debug` output: prints
+/// `<redacted>`, so a logged object shows that the value is set but not the
+/// value itself.
+pub(crate) struct Redacted;
+
+impl core::fmt::Debug for Redacted {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("<redacted>")
+    }
+}

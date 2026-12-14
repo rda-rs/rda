@@ -47,6 +47,10 @@ pub struct Overrides {
     /// Optional ID fields where Discord sends `"0"` for none (`Schema.field`).
     #[serde(default)]
     pub zero_is_none: Vec<String>,
+    /// Credential fields whose value `Debug` must not print
+    /// (`Schema.field`).
+    #[serde(default)]
+    pub secret: Vec<String>,
     /// Fields the spec calls required and non-null that Discord sometimes
     /// sends as `null`; they become `Option` (`Schema.field`).
     #[serde(default)]
