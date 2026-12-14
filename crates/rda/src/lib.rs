@@ -53,6 +53,8 @@ pub mod messages;
 pub mod middleware;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod monetization;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+mod observe;
 #[cfg(all(feature = "persist", not(target_arch = "wasm32")))]
 pub mod persist;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]

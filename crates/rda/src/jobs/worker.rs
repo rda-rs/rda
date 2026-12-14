@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use rda_base::metrics::{self, MetricsSink};
 use rda_base::time::{Clock, Mono};
 use rda_http::client::Http;
 use rda_rt::tokio::Cancellation;
@@ -315,6 +316,27 @@ struct Pool<'a> {
 }
 
 impl Pool<'_> {
+    /// The metrics sink of the worker's REST client, if it has one.
+    fn sink(&self) -> Option<&Arc<dyn MetricsSink>> {
+        self.worker.http.as_ref().and_then(Http::metrics)
+    }
+
+    /// The `kind` label of `claim`: its job's registered name, or
+    /// `unknown` for a job this process has no type for (the label stays
+    /// bounded whatever the store holds).
+    fn kind_of(&self, claim: &ClaimedJob) -> &'static str {
+        let mut payload = claim.payload.clone();
+        envelope::decode(&mut payload)
+            .and_then(|(name, _, _)| {
+                self.worker
+                    .jobs
+                    .registry
+                    .get_key_value(name.as_str())
+                    .map(|(&name, _)| name)
+            })
+            .unwrap_or("unknown")
+    }
+
     /// Claims and starts due jobs for the free slots; returns when the
     /// next job is due if a slot is still free.
     async fn fill(&mut self) -> Result<Option<Mono>, StoreError> {
@@ -325,6 +347,11 @@ impl Pool<'_> {
             .await?;
         let counters = &self.worker.jobs.shared.counters;
         super::counters::bump(&counters.claimed, claimed.len() as u64);
+        if let Some(sink) = self.sink()
+            && !claimed.is_empty()
+        {
+            sink.add(metrics::JOBS_CLAIMED_TOTAL, &[QUEUE], claimed.len() as u64);
+        }
         for claim in claimed {
             self.start(claim).await;
         }
@@ -572,6 +599,9 @@ impl Pool<'_> {
         for id in lost {
             if let Some(run) = self.running.remove(&id) {
                 super::counters::bump(&self.worker.jobs.shared.counters.lost, 1);
+                if let Some(sink) = self.sink() {
+                    sink.increment(metrics::JOB_LEASE_LOST_TOTAL, &[run.name]);
+                }
                 tracing::warn!(job = %id, name = run.name, "lost the claim on a running job (cancelled, or taken over); stopping it");
                 run.stop.cancel();
                 run.abort.abort();
@@ -608,23 +638,43 @@ impl Pool<'_> {
     /// again once its claim lapses.
     async fn write(&self, claim: &ClaimedJob, write: Write) {
         let counters = &self.worker.jobs.shared.counters;
-        let (result, counter) = match write {
-            Write::Complete => (self.queues.complete(claim).await, &counters.done),
-            Write::Expire => (self.queues.complete(claim).await, &counters.expired),
-            Write::Release(retry) => (self.queues.release(claim, retry).await, &counters.snoozed),
+        let (result, counter, outcome) = match write {
+            Write::Complete => (self.queues.complete(claim).await, &counters.done, "done"),
+            Write::Expire => (
+                self.queues.complete(claim).await,
+                &counters.expired,
+                "expired",
+            ),
+            Write::Release(retry) => (
+                self.queues.release(claim, retry).await,
+                &counters.snoozed,
+                "snooze",
+            ),
             Write::Fail(retry, error) => (
                 self.queues.fail(claim, retry, &error).await,
                 &counters.retried,
+                "retry",
             ),
             Write::Bury(reason, error) => (
                 self.queues.bury(claim, reason.as_str(), Some(&error)).await,
                 &counters.dead,
+                "dead",
             ),
         };
+        let kind = self.kind_of(claim);
         match result {
-            Ok(()) => super::counters::bump(counter, 1),
+            Ok(()) => {
+                super::counters::bump(counter, 1);
+                if let Some(sink) = self.sink() {
+                    sink.increment(metrics::JOBS_FINISHED_TOTAL, &[kind, outcome]);
+                }
+            }
             Err(error) if error.is_conflict() => {
                 super::counters::bump(&counters.lost, 1);
+                if let Some(sink) = self.sink() {
+                    sink.increment(metrics::JOBS_FINISHED_TOTAL, &[kind, "fenced"]);
+                    sink.increment(metrics::JOB_LEASE_LOST_TOTAL, &[kind]);
+                }
                 tracing::debug!(job = %claim.id, "the job was cancelled or taken over while it ran");
             }
             Err(error) => {

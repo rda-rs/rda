@@ -805,6 +805,29 @@ impl Router {
         }
     }
 
+    /// The `handler` label of the route `core` goes to: the command's
+    /// name, or the registered custom ID prefix of a component or modal
+    /// (never the whole custom ID, which may carry data), or `unknown`.
+    fn metric_label(&self, core: &InteractionCore) -> String {
+        let by_prefix = |routes: &[(String, Arc<Route>)]| {
+            let custom_id = core.custom_id.as_deref()?;
+            routes
+                .iter()
+                .map(|(prefix, _)| prefix)
+                .filter(|prefix| custom_id.starts_with(prefix.as_str()))
+                .max_by_key(|prefix| prefix.len())
+                .cloned()
+        };
+        let label = match core.kind {
+            InteractionType::ApplicationCommand
+            | InteractionType::ApplicationCommandAutocomplete => core.name.clone(),
+            InteractionType::MessageComponent => by_prefix(&self.components),
+            InteractionType::ModalSubmit => by_prefix(&self.modals),
+            _ => None,
+        };
+        label.unwrap_or_else(|| "unknown".to_owned())
+    }
+
     fn find(&self, core: &InteractionCore) -> Option<Arc<Route>> {
         let by_prefix = |routes: &[(String, Arc<Route>)]| {
             let custom_id = core.custom_id.as_deref()?;
@@ -867,8 +890,10 @@ impl InteractionHandler for Router {
         let error_handlers = self.error_handlers(&scopes);
         let clock = Arc::clone(&self.clock);
         let translator = Translator::new(&interaction.states, &interaction.payload);
+        let label = self.metric_label(&interaction.core);
         Box::pin(async move {
             let responder = interaction.responder.clone();
+            let http = responder.http().clone();
             let Some(route) = route else {
                 let unknown = Reply::new()
                     .content(translator.show_key(messages::NOT_AVAILABLE, UNKNOWN))
@@ -900,10 +925,16 @@ impl InteractionHandler for Router {
             let core = interaction.core.clone();
             let deadline = interaction.deadline.clone();
             let call = CatchUnwind(invoke(Arc::clone(&route), interaction, &chains));
+            let started = clock.mono();
             let outcome = match &deadline {
                 Some(deadline) => before(call, clock.sleep_until(deadline.at)).await,
                 None => Some(call.await),
             };
+            crate::observe::handler_duration(
+                &http,
+                &label,
+                clock.mono().saturating_duration_since(started),
+            );
             let result = match outcome {
                 Some(Ok(result)) => result,
                 // The handler's future is dropped here; the error handlers
@@ -917,6 +948,7 @@ impl InteractionHandler for Router {
                 )),
                 Some(Err(())) => {
                     breaker().record_panic(clock.mono());
+                    crate::observe::handler_panic(&http, &label);
                     Err(Error::internal(format!(
                         "the handler for `{}` panicked",
                         core.name
@@ -929,6 +961,7 @@ impl InteractionHandler for Router {
             match result {
                 Ok(()) => responder.answer_missing(&translator).await,
                 Err(error) => {
+                    crate::observe::handler_error(&http, &label, &error);
                     log_handler_error(core.name.as_deref().or(core.custom_id.as_deref()), &error);
                     let source = ErrorSource::Interaction {
                         core: core.clone(),
