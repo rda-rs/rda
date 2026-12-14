@@ -10,6 +10,26 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- The `rda` command-line tool (crate `rda-cli`) gains `rda new` (a bot
+  project from the `standard` or `minimal` template, never overwriting
+  files), `rda dev` (rebuilds on every change, keeps the running bot when
+  a build fails, and restarts it gracefully so a bot with session
+  persistence resumes instead of identifying), `rda commands diff|sync`
+  (per-field diff against a guild or the global commands, dry run unless
+  `--apply`, global sync refused from a dirty git tree unless
+  `--allow-dirty`), `rda perms calc|explain` and `rda invite
+  --from-commands` (a least-privilege invite link from the commands'
+  `bot_permissions`). Settings come from the environment or a `.env`
+  file. The guide has a new chapter, "The `rda` tool".
+- `Client::command_manifest`: the client's normalized commands and the
+  union of their `bot_permissions` as JSON. With `RDA_EXPORT_COMMANDS`
+  set, `run` (and `run_until`, `run_with_http`) writes it to the named
+  file and returns without connecting; with `RDA_STOP_ON_STDIN_EOF` set,
+  `run` also shuts down gracefully when standard input ends. The `rda`
+  tool uses both.
+- `CommandSync::dry_run` previews a command sync (guards included)
+  without changing anything, and `Http::sync_normalized_commands` syncs
+  commands already in normalized form, such as a `commands.lock` file.
 - `rda-lavalink`: a Lavalink v4 client. `Lavalink` keeps a pool of nodes
   (websocket with resumable sessions and reconnect backoff, REST for
   loading tracks and changing players) and one `Player` per guild with

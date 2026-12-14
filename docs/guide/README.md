@@ -41,6 +41,9 @@ can run.
     several nodes.
 13. [Flows](flows.md): one `async fn` that asks several questions in a
     row (buttons, selects, modals) and survives restarts.
+14. [The `rda` tool](cli.md): `rda new` for a new project, `rda dev`
+    to rebuild and restart the bot on every change, command diffs and
+    syncs, permission values and invite links.
 
 Reference:
 

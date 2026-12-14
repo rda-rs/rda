@@ -53,6 +53,11 @@ automation (self-bots).
   and modals, events, deploying.
 - [Examples](examples/examples): small bots, one topic each. Run one with
   `RDA_TOKEN=... cargo run -p rda-examples --example hello`.
+- [The `rda` tool](docs/guide/cli.md): `rda new` creates a bot project,
+  `rda dev` rebuilds and restarts the bot on every change (resuming its
+  gateway sessions), `rda commands diff|sync` previews and applies
+  command changes, and `rda invite --from-commands` prints a
+  least-privilege invite link.
 
 ## Compatibility
 

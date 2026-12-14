@@ -1,0 +1,183 @@
+# The `rda` command-line tool
+
+The `rda-cli` crate builds a binary named `rda` with tools for working on
+a bot: creating a project, a fast edit-and-restart loop, syncing commands,
+permission values and invite links, and translation checks.
+
+> `rda-cli` is not on crates.io yet. Until it is, install it from a
+> checkout of the repository:
+>
+> ```sh
+> cargo install --path crates/rda-cli
+> ```
+
+Every command prints its options with `--help`. Exit codes are the same
+everywhere: `0` for success, `1` when a check found problems (or a diff
+found changes), `2` for a usage mistake or a setup error.
+
+## Settings
+
+The tool reads the same variables as the bot, from the environment or a
+`.env` file in the current folder (a variable set in the environment
+wins):
+
+| Variable | Used for |
+|---|---|
+| `RDA_TOKEN`, `RDA_TOKEN_FILE` or `DISCORD_TOKEN` | the bot token, first one set wins |
+| `RDA_DEV_GUILD` | the test server: `rda dev` and `rda commands` target it |
+| `RDA_APPLICATION_ID` | optional; otherwise it is asked from Discord with the token |
+
+`.env` holds secrets. Keep it out of git; the projects `rda new` creates
+list it in `.gitignore`.
+
+## `rda new`: create a project
+
+```sh
+rda new my-bot
+cd my-bot
+cp .env.example .env   # then fill in DISCORD_TOKEN and RDA_DEV_GUILD
+rda dev
+```
+
+`rda new <NAME>` creates a folder with `Cargo.toml`, a `/ping` command,
+`.env.example`, a `.gitignore`, a GitHub Actions workflow (format,
+Clippy, tests) and a README. It only writes into a new or empty folder
+and never overwrites a file.
+
+| Option | Meaning |
+|---|---|
+| `--template standard` | default: commands in their own module with a test, and a store on disk with session persistence, so restarts resume (see below) |
+| `--template minimal` | one `main.rs` with one command |
+| `--path <DIR>` | create the project in `DIR` instead of `./NAME` |
+| `--rda-path <DIR>` | depend on a local RDA checkout instead of crates.io |
+
+## `rda dev`: rebuild and restart on every change
+
+Run `rda dev` in the bot's project folder. It builds the bot, starts it,
+and whenever you save a Rust file, a manifest, `Cargo.lock`, a Fluent
+file or `.env`, it builds again and restarts the bot:
+
+- **A failed build keeps the bot running.** Cargo's errors are shown and
+  the last good build stays online, so a typo does not take the test bot
+  down.
+- **Restarts are graceful.** The running bot is stopped as with Ctrl-C:
+  it finishes its handlers and closes its gateway sessions in a way that
+  keeps them valid. It has `--stop-timeout` seconds (30) before it is
+  killed. The next build starts only after the old process has exited.
+- **A crash is not restarted in a loop.** If the bot exits on its own,
+  `rda dev` waits for the next change.
+- The variables of `.env` are passed to the bot. Set `RDA_DEV_GUILD`, so
+  the bot syncs its commands to your test server at start-up, where
+  changes show at once.
+
+To make restarts take about a second without starting new gateway
+sessions, enable session persistence in the bot. The `standard` template
+does this:
+
+```rust
+let clock = Arc::new(RealClock::new());
+let runtime = Arc::new(TokioRuntime::new(TaskTracker::new()));
+let backend = LocalStore::open("data/bot.redb", clock.clone(), runtime)?;
+
+Client::builder(token)
+    .store(Store::new(backend, clock))
+    .persist_sessions(Persistence::new())
+    // ...
+```
+
+The stopped bot then saves its sessions, and the new build resumes them:
+Discord replays the events that arrived in between, nothing is lost, and
+none of the bot's daily session starts is used. Without persistence
+every restart identifies again, which works but is slower and counts
+against the daily limit. Details are in
+[Deploying](deploying.md#zero-downtime-deploys).
+
+How the stop works: `rda dev` starts the bot with `RDA_STOP_ON_STDIN_EOF`
+set and stops it by closing its standard input, which `Client::run`
+treats like Ctrl-C. This works the same on Windows, where no `SIGTERM`
+can be sent to another process. A bot that stops through its own signal
+future (`run_until`) needs to stop on that itself, or it is killed after
+the timeout and cannot resume. The bot runs from a copy of the binary
+(in `target/debug/rda-dev/`), so the next build can replace the original
+while the bot runs.
+
+Options: `--bin` and `--package` pick the binary in a project with
+several, `--release` builds with optimizations, and arguments after `--`
+go to the bot.
+
+## `rda commands`: diff and sync
+
+```sh
+rda commands diff                    # compare with the dev guild
+rda commands sync --apply            # apply the changes there
+rda commands diff --global           # compare with the global commands
+rda commands sync --global --apply   # sync globally (clean git tree only)
+```
+
+The bot syncs its commands when it starts, so you rarely need this while
+developing. It is for previewing a global sync before a release, and for
+bots that do not sync at start-up, such as HTTP-only bots.
+
+The command definitions come from the bot itself: `rda commands` builds
+the bot and runs it with `RDA_EXPORT_COMMANDS` set, which makes the
+client write its commands to a file and exit without connecting (see
+`Client::command_manifest`). The code before `run` still runs, so it
+must succeed: a store file that a running `rda dev` holds open is a
+common reason it does not. `--from <FILE>` reads a saved manifest or a
+`commands.lock` file instead, which suits CI jobs.
+
+The output lists each command that would change and which fields:
+
+```text
+Commands in guild 81384788765712384:
+  - /old  (removed)
+  ~ /ping  (description)
+  + /roll  (new)
+3 changes to sync.
+Dry run: nothing was changed. Run `rda commands sync --apply` to apply.
+```
+
+- The target is `RDA_DEV_GUILD` unless `--guild <ID>` or `--global` is
+  given. A global sync is never the default.
+- `sync` is a dry run unless `--apply` is given. Both run the same sync
+  engine as the bot, so the preview and the real sync agree: one bulk
+  overwrite, and only when something changed.
+- Removing more than 20% of the registered commands (and more than
+  three) is refused unless `--allow-delete` is given; an empty command
+  list never removes the registered ones.
+- A global `--apply` is refused while the git tree has uncommitted
+  changes, so the commands users see always match a commit.
+  `--allow-dirty` overrides this.
+- An Activity's entry point command is kept: guilds cannot have one, and
+  a global sync carries it over if the bot does not define it.
+
+## `rda perms`: permission values
+
+```sh
+rda perms calc BAN_MEMBERS "Manage Roles" kick-members
+rda perms explain 268435462
+```
+
+`calc` adds up permissions given by flag name, in any case with spaces
+or dashes, or by the name Discord's client shows ("Timeout Members" is
+`MODERATE_MEMBERS`). `explain` lists the permissions in a value (decimal
+or `0x` hex), as found in invite links, roles and channel overwrites.
+
+## `rda invite`: the invite link
+
+```sh
+rda invite --from-commands
+rda invite --permissions "Send Messages, Embed Links" --guild 81384788765712384
+```
+
+Prints the link that adds the bot to a server. With `--from-commands`
+it asks for exactly the permissions the bot's commands declare with
+`bot_permissions` (the same as `Permissions::from_commands`), read from
+the bot like `rda commands` does. A command's `default_permissions` is
+not added: it says which members can see the command, not what the bot
+needs. `--permissions` asks for more, and `--guild` preselects a server.
+
+## `rda i18n check`: translation files
+
+Checks the Fluent files of a bot that uses `i18n`; see
+[Commands](commands.md#checking-translations-in-ci).
