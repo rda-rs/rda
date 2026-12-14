@@ -1668,6 +1668,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `HttpBot` with a `timestamp_window` wider than 15 seconds ran a
+  replayed interaction request again once 30 seconds had passed, though
+  its signature still verified. Interaction IDs are now remembered for
+  twice the signature window (at least 30 seconds).
+
 - A failed attempt to fill a deferred "thinking..." placeholder no
   longer marks it filled: a retry fills it, instead of sending a
   followup next to an empty placeholder, and a failure note can still
