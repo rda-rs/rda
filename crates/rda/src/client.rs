@@ -26,7 +26,10 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+mod leader;
 mod tooling;
+
+pub use self::leader::CommandSyncPolicy;
 
 use crate::capabilities::Capabilities;
 use crate::interaction::mention::CommandIds;
@@ -212,6 +215,8 @@ pub struct ClientBuilder {
     dev_guild: Option<GuildId>,
     allow_mass_delete: bool,
     clear_commands_if_none: bool,
+    /// Which process syncs the commands.
+    command_sync: CommandSyncPolicy,
     /// What a dev guild sync does with the global commands.
     dev_mode: DevMode,
     strict_accessibility: bool,
@@ -718,6 +723,15 @@ impl ClientBuilder {
         self
     }
 
+    /// Sets which process syncs the commands at start-up:
+    /// [every one](CommandSyncPolicy::every_start) (the default), or only
+    /// the [leader](CommandSyncPolicy::leader) among the processes that
+    /// share a store, which the others follow without syncing.
+    pub fn command_sync(mut self, policy: CommandSyncPolicy) -> Self {
+        self.command_sync = policy;
+        self
+    }
+
     /// Serves the client's [health](crate::health) over HTTP on `address`,
     /// for probes of an orchestrator such as Kubernetes. Off by default.
     ///
@@ -1068,6 +1082,7 @@ impl ClientBuilder {
                 config,
                 allow_mass_delete: self.allow_mass_delete,
                 clear_commands_if_none: self.clear_commands_if_none,
+                command_sync: self.command_sync,
                 dev_mode: self.dev_mode,
                 strict_accessibility: self.strict_accessibility,
                 health,
@@ -1329,6 +1344,8 @@ struct Inner {
     dev_guild: Option<GuildId>,
     allow_mass_delete: bool,
     clear_commands_if_none: bool,
+    /// Which process syncs the commands.
+    command_sync: CommandSyncPolicy,
     /// What a dev guild sync does with the global commands.
     dev_mode: DevMode,
     strict_accessibility: bool,
@@ -1439,6 +1456,7 @@ impl Client {
             dev_guild: None,
             allow_mass_delete: false,
             clear_commands_if_none: false,
+            command_sync: CommandSyncPolicy::every_start(),
             dev_mode: DevMode::GuildOnly,
             strict_accessibility: false,
             components: Vec::new(),
@@ -2011,18 +2029,52 @@ impl Client {
             (true, false) => None,
         };
         if let Some(sync) = sync {
-            let report = http
-                .sync_commands(capabilities.application_id, &sync, &commands)
-                .await
-                .map_err(|error| Error::from(error).context("syncing the commands"))?;
-            inner.command_ids.replace(&report.commands);
-            tracing::info!(
-                commands = commands.len(),
-                guild = ?sync_guild(inner),
-                "synced the commands"
-            );
-            if sync_guild(inner).is_some() {
-                dev_guild_globals(inner, &http, capabilities.application_id).await?;
+            let application = capabilities.application_id;
+            match leader::claim(
+                &inner.command_sync,
+                application,
+                sync_guild(inner),
+                &commands,
+            )
+            .await
+            {
+                leader::Claim::Lead(held) => {
+                    let report = match http.sync_commands(application, &sync, &commands).await {
+                        Ok(report) => report,
+                        Err(error) => {
+                            if let Some(held) = held {
+                                held.release().await;
+                            }
+                            return Err(Error::from(error).context("syncing the commands"));
+                        }
+                    };
+                    inner.command_ids.replace(&report.commands);
+                    if let Some(held) = held {
+                        held.publish(&report.commands).await;
+                    }
+                    tracing::info!(
+                        commands = commands.len(),
+                        guild = ?sync_guild(inner),
+                        "synced the commands"
+                    );
+                    if sync_guild(inner).is_some() {
+                        dev_guild_globals(inner, &http, application).await?;
+                    }
+                }
+                leader::Claim::Follow(Some(registered)) => {
+                    inner.command_ids.replace(&registered);
+                }
+                leader::Claim::Follow(None) => {
+                    // The leader has not recorded the IDs (yet): read them
+                    // without changing anything.
+                    let report = http
+                        .sync_commands(application, &sync.force().dry_run(), &commands)
+                        .await
+                        .map_err(|error| {
+                            Error::from(error).context("reading the registered commands")
+                        })?;
+                    inner.command_ids.replace(&report.commands);
+                }
             }
         } else {
             tracing::info!("no commands are registered; the commands on Discord stay as they are");

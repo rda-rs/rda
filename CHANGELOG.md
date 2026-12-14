@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Leader-only command sync: `ClientBuilder::command_sync(CommandSyncPolicy::leader(store.lease("command-sync")))`
+  lets only the process that holds the lease sync the commands at start;
+  the others skip the sync with a log line and take the command IDs the
+  leader wrote to the store (or read them from Discord when there are
+  none yet). The lease is per command set, so a deployment with changed
+  commands syncs at once; it is held for its TTL (`LeaderLease::ttl`, 10
+  minutes by default) and released when the sync fails.
+  `CommandSyncPolicy::every_start()` is the default. `Store::lease(name)`
+  makes such a `LeaderLease`.
 - Audit log correlation: `EventCtx::audit_for(&event)` returns the audit
   log entry behind a kick (`GuildMemberRemove`), ban or unban, member
   update, or channel or role change: who did it and why. Entries from
