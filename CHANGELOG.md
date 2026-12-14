@@ -10,6 +10,33 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Zero-downtime deploys (feature `persist` of `rda`):
+  `ClientBuilder::persist_sessions(Persistence)` saves each shard's
+  gateway session and a snapshot of its part of the cache in the store
+  on a graceful shutdown, and resumes the sessions at the next start
+  when they are recent enough (`Persistence::max_session_age`, default
+  two minutes) and the token, intents and shard count are unchanged.
+  Discord replays every event after the last fully handled one, so
+  events that arrived while the bot was down, or were still unhandled at
+  shutdown, are not lost. Each shard's session is guarded by a lease in
+  the store, so two processes never use one session. See "Zero-downtime
+  deploys" in the deploying guide.
+- `rda_store::session`: `SessionRecord`, `SessionStore` (per-shard
+  records with lease-fenced writes) and `SnapshotStore` (chunked blobs
+  with a manifest written last).
+- `rda_gateway::persist`: `ParkedSession`, `SessionPark`,
+  `StoredSession`, `resume_from`, `token_fingerprint`; and
+  `ShardOptions::resume` / `ShardOptions::park` to resume a session from
+  an earlier process and hand it over at shutdown.
+  `Watermark::resume_at`, `Watermark::issued`, `Session::restore`,
+  `Session::session_id`, `Session::resume_url`.
+- `SeqToken::leave_unfinished` (forwarded by `Envelope` and
+  `ShardEvent`): drops an event without completing its sequence number,
+  for events a shutdown drops before handling them.
+- `rda_cache::snapshot` (feature `snapshot`): `Cache::snapshot`,
+  `CacheSnapshot::encode`, `Cache::restore`, `RestoreReport` and
+  `SnapshotError`. Snapshots never contain presences or messages.
+
 - `rda_cache`: `CacheResource` names each kind of cached data.
   `CachePolicy::resource(resource, keep)` turns one on or off (the
   boolean switches such as `bans(true)` are now shorthands for it), and
@@ -1921,6 +1948,13 @@ All crates in the workspace share one version and one changelog.
   retries.
 
 ### Fixed
+
+- A shard cancelled while connected now closes its connection with code
+  4000, so its session stays resumable; it used to drop the socket
+  without a close frame. Cancellation is also honoured while connecting.
+- Events dropped by a shutdown before they were handled (buffered in the
+  processing task, queued in the executor or held behind a guild
+  barrier) no longer count as processed for the watermark.
 
 - `Debug` output of model objects no longer prints credentials: the
   incoming webhook token and URL, provisional OAuth2 tokens and the voice
