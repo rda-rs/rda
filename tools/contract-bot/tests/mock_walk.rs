@@ -126,9 +126,10 @@ fn discord(gateway_url: &str) -> MockDiscord {
         MockResponse::json(200, channel),
     );
 
-    // The test message, then the file message, then the V2 message.
-    let embed =
-        r#", "embeds": [{"type": "rich", "title": "RDA contract check"}], "attachments": []"#;
+    // The test message (its embed has a field RDA does not know), then the
+    // file message, then the V2 message.
+    let embed = r#", "embeds": [{"type": "rich", "title": "RDA contract check",
+        "future_embed_field": {"id": "222222222222222222"}}], "attachments": []"#;
     discord.respond(
         Method::Post,
         MESSAGES,
@@ -347,6 +348,33 @@ async fn a_run_walks_every_check_and_reports_drift() {
     );
     assert!(!outcome.passed, "drift fails the run");
 
+    // Unknown fields: listed by type and path in the default build (a
+    // warning); with `retain-unknown` the model keeps them, so they are
+    // drift instead and the list is empty.
+    let unknown: Vec<(&str, &str, u64)> = outcome
+        .report
+        .unknown_fields
+        .iter()
+        .map(|entry| {
+            (
+                entry.field.type_name.as_str(),
+                entry.field.path.as_str(),
+                entry.count,
+            )
+        })
+        .collect();
+    if cfg!(feature = "retain-unknown") {
+        assert!(unknown.is_empty(), "{unknown:?}");
+    } else {
+        assert_eq!(
+            unknown,
+            [
+                ("Message", "embeds[].future_embed_field", 1),
+                ("UserPii", "future_field", 1),
+            ]
+        );
+    }
+
     // The bucket snapshot and the command PUT.
     assert_eq!(
         outcome.report.buckets["GET /users/@me"].buckets,
@@ -360,8 +388,26 @@ async fn a_run_walks_every_check_and_reports_drift() {
     let value: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(value["walks"], 1);
     assert!(markdown.starts_with("# RDA contract report: FAIL"));
+    assert!(markdown.contains("## Unknown fields"));
+    if !cfg!(feature = "retain-unknown") {
+        assert_eq!(value["unknown_fields"][0]["type"], "Message");
+        assert_eq!(
+            value["unknown_fields"][0]["path"],
+            "embeds[].future_embed_field"
+        );
+        assert_eq!(value["unknown_fields"][0]["count"], 1);
+        assert_eq!(
+            value["unknown_fields"][0]["source"],
+            "POST /channels/{channel_id}/messages"
+        );
+        assert!(markdown.contains(
+            "| `Message` | `embeds[].future_embed_field` | 1 | POST /channels/{channel_id}/messages |"
+        ));
+    }
     for text in [&json, &markdown] {
         assert!(!text.contains("test.token"));
+        // The unknown field's value never reaches the report.
+        assert!(!text.contains("222222222222222222"));
     }
     assert_eq!(lines.len(), 1, "{lines:?}");
     let _ = std::fs::remove_dir_all(&out);
