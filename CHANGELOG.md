@@ -10,6 +10,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda entitlements test --sku <ID> (--user <ID|@me> | --guild <ID>)`
+  creates a test entitlement (`@me` is the application's owner, or the
+  team owner), and `rda entitlements test --delete <ID>` deletes one.
 - `rda linked-roles sync`: registers the application's role connection
   metadata records from a JSON file (`--file`, default
   `linked-roles.json`, records as Discord takes them). The records are

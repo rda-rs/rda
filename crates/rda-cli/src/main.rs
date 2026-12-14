@@ -25,11 +25,14 @@
 //!   [`i18n`]).
 //! - `rda linked-roles sync`: registers the application's role
 //!   connection metadata records from a file (see [`linked_roles`]).
+//! - `rda entitlements test`: creates and deletes test entitlements (see
+//!   [`entitlements`]).
 
 mod args;
 mod commands;
 mod config;
 mod dev;
+mod entitlements;
 mod i18n;
 mod invite;
 mod linked_roles;
@@ -70,6 +73,7 @@ Commands:
   invite             Print the bot's invite link
   i18n check [DIR]   Check Fluent translation files (DIR defaults to locales)
   linked-roles sync  Register the linked role metadata records from a file
+  entitlements test  Create or delete a test entitlement
   help               Show this help
 
 Options:
@@ -113,6 +117,7 @@ fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         Some("invite") => invite::run(&args[1..], streams),
         Some("i18n") => i18n::run(&args[1..], streams),
         Some("linked-roles") => linked_roles::run(&args[1..], streams),
+        Some("entitlements") => entitlements::run(&args[1..], streams),
         Some("help" | "-h" | "--help") => {
             let _ = writeln!(streams.out, "{USAGE}");
             EXIT_OK
@@ -214,6 +219,8 @@ mod tests {
             &["lock", "fix"],
             &["linked-roles"],
             &["linked-roles", "push"],
+            &["entitlements", "test"],
+            &["entitlements", "test", "--sku", "1"],
             &["commands", "check", "--apply"],
         ] {
             let (code, out, err) = run_with(args);
