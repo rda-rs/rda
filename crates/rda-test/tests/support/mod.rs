@@ -18,8 +18,12 @@ use rda_test::mock::{MockCall, MockDiscord, MockResponse};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
-/// How long a test waits for anything before failing.
-pub(crate) const LIMIT: Duration = Duration::from_secs(10);
+/// How long a test waits for anything before failing. It only guards
+/// against a hang and never measures speed, so it is generous: these tests
+/// run on real time and real sockets, and a machine busy with many test
+/// binaries can stall a process for seconds. It must outlast a shard's
+/// first connection attempt timing out (10 s) plus its reconnect backoff.
+pub(crate) const LIMIT: Duration = Duration::from_secs(60);
 pub(crate) const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
 pub(crate) const GUILD_COMMANDS: &str = "/applications/{application_id}/guilds/{guild_id}/commands";
 const APPLICATION: &str = r#"{"id": "3", "name": "Bot", "description": "", "flags": 0,
@@ -146,11 +150,13 @@ pub(crate) async fn connected(client: &Client) -> Running {
                 .await
         }
     });
-    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    let mut connection = timeout(LIMIT, accept(&gateway))
+        .await
+        .expect("the client connects to the fake gateway");
     connection.hello(45_000).await.unwrap();
     timeout(LIMIT, connection.expect_op(2))
         .await
-        .unwrap()
+        .expect("the client identifies")
         .unwrap();
     connection.ready("session-1", gateway.url()).await.unwrap();
     Running {
@@ -159,6 +165,19 @@ pub(crate) async fn connected(client: &Client) -> Running {
         stop,
         gateway,
         discord,
+    }
+}
+
+/// The next shard connection whose WebSocket handshake completes. A
+/// connection whose handshake fails is skipped: it is an attempt the shard
+/// already gave up on (its connect timeout ran out while the machine was
+/// stalled), and the shard's retry follows on a new connection.
+pub(crate) async fn accept(gateway: &FakeGateway) -> Connection {
+    loop {
+        match gateway.accept().await {
+            Ok(connection) => return connection,
+            Err(error) => tracing::debug!(%error, "skipping a failed gateway connection"),
+        }
     }
 }
 
