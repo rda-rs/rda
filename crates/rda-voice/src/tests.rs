@@ -212,3 +212,169 @@ async fn joining_needs_a_running_client_and_an_answer() {
     );
     assert!(voice.call(guild()).is_none());
 }
+
+#[tokio::test]
+async fn a_channel_that_requires_dave_ends_the_join() {
+    let Setup {
+        fake,
+        gateway,
+        voice,
+    } = setup(Duration::from_secs(5)).await;
+    fake.state().on_identify = Some(4017);
+    assert_eq!(
+        voice.join(guild(), channel(CHANNEL)).await.unwrap_err(),
+        VoiceError::Disconnected {
+            guild: guild(),
+            reason: DisconnectReason::DaveRequired
+        }
+    );
+    // The bot does not stay in the channel without a connection.
+    assert_eq!(gateway.sent.lock().unwrap().last(), Some(&None));
+    assert!(voice.call(guild()).is_none());
+}
+
+#[tokio::test]
+async fn a_move_reconnects_with_a_fresh_session() {
+    let Setup {
+        fake,
+        gateway,
+        voice,
+    } = setup(Duration::from_secs(5)).await;
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    let mut events = call.events();
+    // Joining another channel of the guild moves the call.
+    let moved = voice.join(guild(), channel(CHANNEL + 1)).await.unwrap();
+    assert_eq!(moved.guild_id(), call.guild_id());
+    assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
+    assert_eq!(next(&mut events).await, CallEvent::Connected);
+    let identifies = fake.sent(0);
+    assert_eq!(identifies.len(), 2);
+    assert_eq!(identifies[0]["d"]["token"], "token-0");
+    assert_eq!(identifies[1]["d"]["token"], "token-1");
+    assert!(fake.sent(7).is_empty(), "no resume across voice servers");
+    assert_eq!(
+        *gateway.sent.lock().unwrap(),
+        [Some(channel(CHANNEL)), Some(channel(CHANNEL + 1))]
+    );
+    assert_eq!(call.state(), CallState::Connected);
+}
+
+#[tokio::test]
+async fn a_resume_keeps_playing() {
+    let Setup { fake, voice, .. } = setup(Duration::from_secs(5)).await;
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    let mut events = call.events();
+    call.play_opus(input::frames(std::iter::repeat_n(vec![1, 2, 3], 1000)));
+    until("audio", || fake.state().packets.len() >= 3).await;
+    fake.close(4015);
+    assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
+    assert_eq!(next(&mut events).await, CallEvent::Connected);
+    let sent = fake.state().packets.len();
+    until("more audio", || fake.state().packets.len() >= sent + 3).await;
+    assert_eq!(fake.sent(7).len(), 1);
+    assert_eq!(fake.sent(0).len(), 1);
+
+    // Pausing ends the audio with five silence frames.
+    call.pause();
+    until("speaking off", || {
+        fake.sent(5).last().is_some_and(|m| m["d"]["speaking"] == 0)
+    })
+    .await;
+    let packets = fake.state().packets.clone();
+    let cipher = Cipher::new(Mode::Aes256Gcm, &KEY).unwrap();
+    let tail: Vec<Vec<u8>> = packets[packets.len() - 5..]
+        .iter()
+        .map(|packet| {
+            cipher
+                .open(&mut packet.clone(), HEADER_LEN)
+                .unwrap()
+                .to_vec()
+        })
+        .collect();
+    assert_eq!(tail, vec![vec![0xF8, 0xFF, 0xFE]; 5]);
+    call.resume();
+    until("audio again", || fake.state().packets.len() > packets.len()).await;
+    call.stop();
+    assert_eq!(
+        next(&mut events).await,
+        CallEvent::TrackEnd(TrackEnd::Stopped)
+    );
+}
+
+#[tokio::test]
+async fn being_disconnected_ends_the_call() {
+    let Setup {
+        fake,
+        gateway,
+        voice,
+    } = setup(Duration::from_secs(5)).await;
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    let mut events = call.events();
+    // Another user's voice state changes nothing.
+    let mut other = voice_state(None);
+    other.user_id = UserId::new(5).unwrap();
+    voice.on_voice_state(&other);
+    // Kicked: the voice server closes with 4014 and the voice state shows
+    // no channel.
+    fake.close(4014);
+    voice.on_voice_state(&voice_state(None));
+    let event = next(&mut events).await;
+    let event = if event == CallEvent::Reconnecting {
+        next(&mut events).await
+    } else {
+        event
+    };
+    assert_eq!(event, CallEvent::Disconnected(DisconnectReason::Kicked));
+    assert!(voice.call(guild()).is_none());
+    assert_eq!(gateway.sent.lock().unwrap().len(), 1, "no leave sent");
+}
+
+#[tokio::test]
+async fn a_4014_while_still_in_a_channel_waits_for_the_new_server() {
+    let Setup { fake, voice, .. } = setup(Duration::from_millis(300)).await;
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    let mut events = call.events();
+    fake.close(4014);
+    assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
+    voice.on_voice_server(&voice_server("token-new", Some(&fake.endpoint)));
+    assert_eq!(next(&mut events).await, CallEvent::Connected);
+    assert_eq!(fake.sent(0)[1]["d"]["token"], "token-new");
+
+    // Without a new server the call ends after the join timeout.
+    fake.close(4022);
+    assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
+    assert_eq!(
+        next(&mut events).await,
+        CallEvent::Disconnected(DisconnectReason::CallTerminated)
+    );
+}
+
+#[tokio::test]
+async fn a_new_gateway_session_rejoins() {
+    let Setup {
+        fake,
+        gateway,
+        voice,
+    } = setup(Duration::from_secs(5)).await;
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    let mut events = call.events();
+    voice.on_shard_session(
+        0,
+        ShardSessionChange::Reidentified {
+            user_id: UserId::new(USER).unwrap(),
+        },
+    );
+    assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
+    assert_eq!(next(&mut events).await, CallEvent::Connected);
+    assert_eq!(
+        *gateway.sent.lock().unwrap(),
+        [Some(channel(CHANNEL)), Some(channel(CHANNEL))]
+    );
+    assert_eq!(fake.sent(0).len(), 2);
+
+    voice.on_shard_session(0, ShardSessionChange::Closed);
+    assert_eq!(
+        next(&mut events).await,
+        CallEvent::Disconnected(DisconnectReason::ShardClosed)
+    );
+}
