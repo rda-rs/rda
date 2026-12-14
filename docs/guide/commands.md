@@ -712,7 +712,27 @@ told how long to wait:
 
 Scopes: `per_user`, `per_member` (per user per server), `per_channel`,
 `per_guild` and `global`. On a group, one count covers all its
-subcommands. `concurrency = per_guild(1)` limits how many uses run at the
+subcommands.
+
+Cooldowns are counted in the process's memory. A bot of several
+processes (shard ranges, HTTP interactions behind a load balancer) counts
+a use where it lands, so a user could get one use per process. Add
+`.shared()` to count in the client's store instead, shared by every
+process:
+
+```rust
+#[command(cooldown = per_user(hours(24)).shared())] // once a day, bot-wide
+```
+
+A shared cooldown is one store entry per user (or server, channel...)
+that expires when the cooldown is over, and costs two or three round
+trips to the store per use, timed by the store's clock. It is named
+after the command; `.named("daily")` gives it another name, for example
+to share one count between two commands. Without a store, or while the
+store is unreachable, the use is counted in the process and a warning is
+logged.
+
+`concurrency = per_guild(1)` limits how many uses run at the
 same time; add `.queue()` to make extra uses wait instead of being
 rejected.
 

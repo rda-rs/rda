@@ -14,7 +14,7 @@ categories = ["api-bindings", "database"]
 [features]
 # Gateway events over Redis Streams (`rda_redis::broker`): a publisher for
 # gateway processes and an event source for workers.
-broker = ["dep:rda-gateway", "rda-gateway/unstable-event-source", "dep:tokio", "dep:bytes", "dep:tracing"]
+broker = ["dep:rda-gateway", "rda-gateway/unstable-event-source", "dep:bytes"]
 ratelimit = ["dep:rda-http"]
 # `rediss://` URLs: TLS through rustls with the aws-lc-rs provider and the
 # operating system's root certificates.
@@ -22,6 +22,8 @@ tls = ["redis/tokio-rustls-comp", "dep:rustls"]
 
 [dependencies]
 bytes = { workspace = true, optional = true }
+# Polls the pub/sub message stream of the queues' wake-up signals.
+futures-core = { workspace = true }
 rda-base = { workspace = true }
 rda-gateway = { workspace = true, optional = true }
 rda-http = { workspace = true, optional = true }
@@ -30,8 +32,10 @@ rda-store = { workspace = true }
 redis = { workspace = true }
 # Only for its `aws_lc_rs` feature: the crypto provider redis' TLS uses.
 rustls = { workspace = true, optional = true }
-tokio = { workspace = true, optional = true, features = ["sync", "macros"] }
-tracing = { workspace = true, optional = true }
+# Runs the task that listens for the queues' wake-up signals; the broker
+# also uses its macros.
+tokio = { workspace = true, features = ["rt", "sync", "macros"] }
+tracing = { workspace = true }
 
 [dev-dependencies]
 bytes = { workspace = true }

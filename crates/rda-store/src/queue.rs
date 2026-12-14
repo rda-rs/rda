@@ -9,6 +9,7 @@ use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::Wall;
 
 use crate::StoreError;
+pub use crate::signal::{QueueListener, QueueSignals};
 
 /// The ID of a job, unique within one store and never reused.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -215,6 +216,9 @@ pub struct JobInfo {
     pub payload: Vec<u8>,
     /// The newest failed attempts, oldest first (see [`AttemptError`]).
     pub errors: Vec<AttemptError>,
+    /// The last [`checkpoint`](QueueStore::checkpoint) the job saved, if
+    /// any: how far a long job has got.
+    pub checkpoint: Option<Vec<u8>>,
 }
 
 /// How many jobs of a queue are in each state, as reported by
@@ -505,6 +509,29 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
     ///
     /// [`StoreError`] when the backend fails.
     fn next_due<'a>(&'a self, queue: &'a str) -> BoxFuture<'a, Result<Option<Wall>, StoreError>>;
+
+    /// A listener that wakes a worker when jobs were added to `queue`, so it
+    /// claims them at once instead of at its next poll; `None` when the
+    /// backend sends no such signals (the default), and the worker relies
+    /// on [`next_due`](Self::next_due) and polling alone.
+    ///
+    /// A backend that returns a listener signals it at least when
+    /// [`enqueue`](Self::enqueue) adds a job and when
+    /// [`retry_dead`](Self::retry_dead) puts one back, also when another
+    /// process sharing the store does so. Signals are hints: a listener
+    /// may wake when nothing changed, and a backend may lose signals (a
+    /// broken connection), so workers still bound their sleep by a poll
+    /// interval. A backend that may have lost signals wakes every
+    /// listener once it can signal again
+    /// ([`QueueSignals::notify_all`]). Backends build their signals on
+    /// [`QueueSignals`].
+    ///
+    /// Call it once per worker and keep the listener: signals sent before
+    /// it was made are not seen.
+    fn listen(&self, queue: &str) -> Option<QueueListener> {
+        let _ = queue;
+        None
+    }
 
     /// [`release`](Self::release)s the claimed job after a failed attempt
     /// and records `error` in its newest errors (see [`AttemptError`]),

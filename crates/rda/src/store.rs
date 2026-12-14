@@ -209,9 +209,10 @@ impl Store {
     ///
     /// `url` is `postgres://user:password@host:port/database`; add
     /// `?sslmode=require` to connect with TLS, checking the server's
-    /// certificate. IDENTIFY is paced per process: bots that split their
-    /// shards over several processes give each one a shared
-    /// [`identify_queue`](crate::client::ClientBuilder::identify_queue).
+    /// certificate. The client paces IDENTIFY through the database
+    /// ([`PostgresIdentifyQueue`](rda_postgres::PostgresIdentifyQueue)),
+    /// so shards in several processes keep to Discord's identify limit
+    /// between them.
     ///
     /// # Errors
     ///
@@ -242,10 +243,25 @@ impl Store {
     /// A store on a connected
     /// [`PostgresStore`](rda_postgres::PostgresStore) (feature `postgres`),
     /// for settings [`postgres`](Self::postgres) does not take, such as the
-    /// schema or the number of connections; `clock` times the cache.
+    /// schema or the number of connections; `clock` times the cache and the
+    /// waits of the identify queue.
+    ///
+    /// Like [`postgres`](Self::postgres), the client paces IDENTIFY
+    /// through the database
+    /// ([`PostgresIdentifyQueue`](rda_postgres::PostgresIdentifyQueue)).
+    /// [`Store::new`] on a `PostgresStore` shares the state but not the
+    /// identify pacing.
     #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
     pub fn from_postgres(store: rda_postgres::PostgresStore, clock: Arc<dyn Clock>) -> Self {
-        Self::new(store, clock)
+        let shared = store.clone();
+        let identify: IdentifyQueues = Arc::new(move |clock, max_concurrency| {
+            Arc::new(rda_postgres::PostgresIdentifyQueue::new(
+                shared.clone(),
+                clock,
+                max_concurrency,
+            ))
+        });
+        Self::with_identify(store, clock, Some(identify))
     }
 
     /// The identify queue the backend shares between processes, for a bot
@@ -614,7 +630,7 @@ mod tests {
     /// Runs only when `RDA_TEST_POSTGRES_URL` names a Postgres database.
     #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
     #[tokio::test]
-    async fn a_postgres_store_shares_state() {
+    async fn a_postgres_store_shares_state_and_identify_pacing() {
         use rda_store::Expect;
 
         let Ok(url) = std::env::var("RDA_TEST_POSTGRES_URL") else {
@@ -643,7 +659,8 @@ mod tests {
             .unwrap();
         let entry = two.kv().get(&key).await.unwrap().unwrap();
         assert_eq!(entry.value, b"shared");
-        assert!(one.identify_queue(clock.clone(), 1).is_none());
+        let queue = one.identify_queue(clock.clone(), 1).unwrap();
+        queue.acquire(0).await.unwrap();
         two.kv().delete(&key, Expect::Any).await.unwrap();
         // Connecting fails without showing the password.
         let error = Store::postgres("postgres://user:hunter2@127.0.0.1:1/db")

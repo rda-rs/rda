@@ -2876,6 +2876,7 @@ dependencies = [
  "tokio",
  "tokio-postgres",
  "tokio-postgres-rustls",
+ "tracing",
 ]
 
 [[package]]
@@ -2910,6 +2911,7 @@ name = "rda-redis"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "futures-core",
  "rda-base",
  "rda-gateway",
  "rda-http",

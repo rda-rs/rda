@@ -42,8 +42,8 @@ use crate::queue::{
 };
 use crate::{StoreError, StoreErrorKind};
 
-/// Runs [`kv`], [`lease`], [`queue`], [`priorities`], [`dead_jobs`] and
-/// [`inspection`] against one store. It needs a backend with a dead set;
+/// Runs [`kv`], [`lease`], [`queue`], [`priorities`], [`dead_jobs`],
+/// [`inspection`] and [`signals`] against one store. It needs a backend with a dead set;
 /// one without runs the other suites one by one.
 ///
 /// # Panics
@@ -61,6 +61,7 @@ where
     priorities(store, &advance).await;
     dead_jobs(store, &advance).await;
     inspection(store, &advance).await;
+    signals(store).await;
 }
 
 fn ok<T>(result: Result<T, StoreError>, what: &str) -> T {
@@ -351,6 +352,17 @@ where
         ids.push(id.id());
     }
     assert!(ids.windows(2).all(|w| w[0] < w[1]), "job IDs must increase");
+    let elsewhere = "conformance:queue:elsewhere";
+    let other = ok(
+        store.enqueue(elsewhere, NewJob::new(vec![9])).await,
+        "enqueue",
+    )
+    .id();
+    assert!(
+        other > ids[2],
+        "job IDs are unique in the store, across queues"
+    );
+    assert!(ok(store.remove(elsewhere, other).await, "remove"));
     let now = due_now(store, q).await;
     let delayed_at = now.saturating_add(secs(60));
     let delayed = ok(
@@ -407,6 +419,13 @@ where
     let until = ok(store.heartbeat(job2, secs(60)).await, "heartbeat");
     assert!(until > job2.locked_until);
     ok(store.checkpoint(job2, b"half".to_vec()).await, "checkpoint");
+    let listed = ok(store.list(q, 10).await, "list");
+    assert_eq!(
+        listed[0].checkpoint.as_deref(),
+        Some(&b"half"[..]),
+        "listed with its checkpoint"
+    );
+    assert_eq!(listed[1].checkpoint, None);
     advance(secs(11)).await;
     let recovered = ok(store.claim(q, "v", 10, secs(10)).await, "claim");
     assert_eq!(
@@ -860,6 +879,46 @@ where
     let rest = ok(dead(Some(ids[2]), 2).await, "dead_after");
     assert_eq!(rest.iter().map(|j| j.id).collect::<Vec<_>>(), [ids[3]]);
     assert_eq!(ok(store.stats(q, later_now).await, "stats").dead, 3);
+}
+
+/// Checks the wake-up signals of [`QueueStore::listen`]: a listener
+/// completes after [`enqueue`](QueueStore::enqueue) adds a job, and after
+/// [`retry_dead`](QueueStore::retry_dead) puts one back (on a backend with
+/// a dead set). Passes at once for a backend without signals (`listen`
+/// returns `None`).
+///
+/// A backend that delivers signals through the network may need a moment;
+/// a broken one makes this wait forever, so run it under a timeout.
+///
+/// # Panics
+///
+/// Panics when the store violates the contract or an operation fails.
+pub async fn signals<S>(store: &S)
+where
+    S: QueueStore + ?Sized,
+{
+    let q = "conformance:signals";
+    let Some(mut listener) = store.listen(q) else {
+        return;
+    };
+    assert_eq!(listener.queue(), q);
+    let id = ok(store.enqueue(q, NewJob::new(vec![1])).await, "enqueue");
+    assert!(matches!(id, Enqueued::Created(_)));
+    listener.notified().await;
+
+    let claimed = ok(store.claim(q, "w", 1, secs(10)).await, "claim");
+    assert_eq!(claimed.len(), 1, "the job is due");
+    ok(store.bury(&claimed[0], "gave_up", None).await, "bury");
+    let now = due_now(store, q).await;
+    let retried = ok(store.retry_dead(q, id.id(), now).await, "retry_dead");
+    if retried.is_some() {
+        assert_eq!(retried, Some(Enqueued::Created(id.id())));
+        listener.notified().await;
+    }
+    let claimed = ok(store.claim(q, "w", 1, secs(10)).await, "claim");
+    for job in &claimed {
+        ok(store.complete(job).await, "complete");
+    }
 }
 
 /// The store time, read through a job's run time (the queue has no `now`).

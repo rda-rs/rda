@@ -150,3 +150,16 @@ async fn default_paging_and_counting_pass_the_inspection_suite() {
     })
     .await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_backend_without_signals_has_no_listener() {
+    let (store, _clock) = store();
+    let minimal = Minimal(store.clone());
+    assert!(minimal.listen("q").is_none());
+    conformance::signals(&minimal).await;
+    // Memory signals a job added through another handle.
+    let mut listener = store.listen("q").unwrap();
+    let other = store.clone();
+    other.enqueue("q", NewJob::new(vec![1])).await.unwrap();
+    listener.notified().await;
+}

@@ -13,7 +13,7 @@ use rda_base::time::Wall;
 use rda_store::StoreError;
 use rda_store::queue::{
     AttemptError, ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, JobPriority, JobState,
-    MAX_ERROR_LEN, NewJob, QueueStats, QueueStore, Retry,
+    MAX_ERROR_LEN, NewJob, QueueListener, QueueStats, QueueStore, Retry,
 };
 use tokio_postgres::Row;
 use tokio_postgres::types::Type;
@@ -111,7 +111,7 @@ const REMOVE: &str = "DELETE FROM {s}.jobs WHERE queue = $1 AND id = $2 RETURNIN
 const LIST: &str = concat!(
     "SELECT id, attempt, unique_key, priority, run_at, claim, worker, locked_until, payload, ",
     errors!(),
-    " FROM {s}.jobs WHERE queue = $1 AND id > $2 ORDER BY id LIMIT $3"
+    ", checkpoint FROM {s}.jobs WHERE queue = $1 AND id > $2 ORDER BY id LIMIT $3"
 );
 
 /// `$1` queue.
@@ -288,6 +288,10 @@ impl PostgresStore {
 }
 
 impl QueueStore for PostgresStore {
+    fn listen(&self, queue: &str) -> Option<QueueListener> {
+        self.queue_listener(queue)
+    }
+
     fn enqueue<'a>(
         &'a self,
         queue: &'a str,
@@ -517,6 +521,7 @@ impl QueueStore for PostgresStore {
                         state,
                         payload: get(row, 8, what)?,
                         errors: attempt_errors(row, 9, what)?,
+                        checkpoint: get(row, 12, what)?,
                     })
                 })
                 .collect()

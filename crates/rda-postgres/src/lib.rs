@@ -11,6 +11,8 @@
 //! settings, singleton leases, durable jobs and cluster task occurrences.
 //! [`enqueue_statement`](PostgresStore::enqueue_statement) adds a job in a
 //! transaction of your own, together with your other writes.
+//! [`PostgresIdentifyQueue`] paces IDENTIFY for shards spread over several
+//! processes.
 //!
 //! ```no_run
 //! # async fn demo() -> Result<(), rda_store::StoreError> {
@@ -41,8 +43,17 @@
 //!   the claim token, so a worker whose claim was taken over changes
 //!   nothing. Payloads and checkpoints are `bytea`, errors `jsonb`.
 //! - Workers find out when to look for jobs by
-//!   [`next_due`](rda_store::queue::QueueStore::next_due); the store sends
-//!   no notifications.
+//!   [`next_due`](rda_store::queue::QueueStore::next_due), and are woken
+//!   early through `LISTEN`/`NOTIFY`
+//!   ([`listen`](rda_store::queue::QueueStore::listen)): triggers notify
+//!   the channel `rda_queues` when a job is added (also by
+//!   [`enqueue_statement`](PostgresStore::enqueue_statement) in your own
+//!   transaction, on commit) or released to run earlier, and one
+//!   connection per store listens. That connection needs a session: a
+//!   pooler in transaction mode (PgBouncer's default) drops `LISTEN`, so
+//!   point the store at the server or a session-mode pool. While the
+//!   listening connection is down, it reconnects with backoff and the
+//!   workers poll.
 //! - A store keeps a few connections (4 by default) and replaces one that
 //!   failed on its next use. Calls made while the server is unreachable
 //!   fail with `Unavailable`.
@@ -71,11 +82,15 @@
 //! Without the feature such a URL fails to connect with an error that
 //! says so.
 
+mod identify;
 mod kv;
 mod lease;
+mod listen;
 mod pool;
 mod queue;
 mod schema;
+
+pub use identify::PostgresIdentifyQueue;
 
 use std::fmt;
 use std::sync::Arc;
@@ -88,9 +103,6 @@ use tokio_postgres::config::SslMode;
 use tokio_postgres::types::{ToSql, Type};
 
 use crate::pool::{Pool, Tls};
-
-// Linked for the crate graph; the store needs no runtime of its own.
-use rda_rt as _;
 
 /// A parameter of a statement with its Postgres type.
 type Param<'a> = (&'a (dyn ToSql + Sync), Type);
@@ -110,6 +122,8 @@ struct Inner {
     /// The schema's name, quoted for SQL.
     quoted: Box<str>,
     clock: Option<Arc<dyn Clock>>,
+    /// The wake-up signals of the queues and the task that listens.
+    signals: listen::Signals,
 }
 
 impl PostgresStore {
@@ -200,6 +214,18 @@ impl PostgresStore {
     /// ```
     pub fn enqueue_statement(&self) -> String {
         self.sql("SELECT created, id FROM {s}.enqueue($1, $2, $3, $4, $5)")
+    }
+
+    /// A wake-up listener for `queue`; see [`listen`](crate::listen).
+    fn queue_listener(&self, queue: &str) -> Option<rda_store::queue::QueueListener> {
+        let clock = self.inner.clock.clone().unwrap_or_else(|| {
+            let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+            clock
+        });
+        let pool = &self.inner.pool;
+        self.inner
+            .signals
+            .listen(queue, pool.config(), pool.tls(), &self.inner.schema, clock)
     }
 
     /// The test clock's time in milliseconds, or `None` for the server's.
@@ -343,6 +369,7 @@ impl PostgresStoreBuilder {
                 schema: self.schema,
                 quoted: quoted.into(),
                 clock: self.clock,
+                signals: listen::Signals::new(),
             }),
         })
     }

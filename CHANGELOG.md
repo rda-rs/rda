@@ -49,6 +49,63 @@ All crates in the workspace share one version and one changelog.
   lease was not renewed within 60% of its TTL (`ConsumerStats::fenced`
   counts it).
 
+- Queue wake-up signals: `QueueStore::listen(queue)` gives a
+  `QueueListener` that completes when jobs were added to the queue, also
+  by another process sharing the store. The default returns `None`, so
+  existing backends keep compiling and rely on polling. `Memory` and
+  `LocalStore` signal `enqueue` and `retry_dead`; backends build theirs
+  on `QueueSignals`, and `conformance::signals` (part of
+  `conformance::all`) checks them. The job worker wakes on these
+  signals, so jobs enqueued elsewhere run at once instead of at the
+  next poll.
+- Postgres store: job workers are woken through `LISTEN`/`NOTIFY`.
+  Triggers (schema migration 4) notify the channel `rda_queues` when a
+  job is added, also through `enqueue_statement` in your own transaction
+  on commit, or released to run earlier; each store listens on one
+  extra session connection with TCP keepalives, reconnects with backoff
+  when it is lost (workers poll meanwhile), and wakes its listeners
+  once when it listens again.
+- Redis store: job workers are woken through pub/sub. Adding a job
+  (`enqueue`, `retry_dead`) publishes the queue's name on
+  `<prefix>queues` from the same script; each store subscribes on one
+  extra connection, reconnects with backoff when it is lost (workers
+  poll meanwhile) and wakes its listeners once when it is back. ACL
+  users need `PUBLISH`, `SUBSCRIBE` and the channel.
+- `PostgresIdentifyQueue`: IDENTIFY pacing shared through Postgres
+  (schema migration 5): one row per identify bucket, locked for one
+  statement per turn and timed by the server's clock, with waiters
+  served in the order they asked and dropped after five seconds of
+  silence. `Store::postgres` and `Store::from_postgres` now bring it, so
+  shard ranges on a Postgres store keep to Discord's identify limit
+  without Redis.
+- Shared cooldowns: `Cooldown::shared()` (or
+  `.store(CooldownStore::Shared)`) counts uses in the client's store, so
+  every process of the bot shares them:
+  `#[command(cooldown = per_user(hours(24)).shared())]`. Each key is one
+  key-value entry whose expiry is its GCRA arrival time, written by
+  compare-and-set and timed by the store's clock; it is named after the
+  command or by `Cooldown::named`. Without a store, or when it fails,
+  the use is counted in the process and a warning is logged.
+  `Cooldown::check_shared` checks a cooldown against any `Kv` by hand.
+- Job queues: `JobOptions::queue` (`#[job(queue = "mail")]`) puts a job
+  type in a named queue with workers of its own; the client starts one
+  worker per queue (`Jobs::queue_names`, `Worker::queue`). Listing,
+  stats, cancelling and dead jobs cover every queue;
+  `JobFilter::queue` and `Jobs::queue_stats` look at one.
+- Global queue limits: `Jobs::global_limit(queue, n)` lets at most `n`
+  jobs of a queue run at once across all processes, kept with slot
+  leases in the store.
+- Resumable bulk jobs: `JobCtx::bulk` runs work in chunks and saves a
+  `BulkProgress` (cursor, items done, total) as the checkpoint after
+  each, continuing from it after a failure, a restart or a shutdown.
+  `QueuedJob::progress`, `QueuedJob::bulk_progress` and
+  `QueuedJob::checkpoint_as` show how far a job has got.
+- `rda_store::queue::JobInfo` carries the job's last checkpoint
+  (`checkpoint`), filled by every backend.
+- Shard-affine jobs: with `Jobs::shard_affine`, `Schedule::guild` and
+  `Schedule::shard` save a job in its queue's part for that shard, and
+  only the client running the shard runs it (one worker per queue and
+  owned shard, `Worker::shard`).
 - Postgres store: the new `rda-postgres` crate implements the key-value,
   lease and queue capabilities of `rda-store` (with dead jobs, paging
   and queue statistics) on PostgreSQL 13 or later, and passes the same
@@ -2237,6 +2294,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- The `queue` label of the job metrics is the job queue's name
+  (`default`) instead of the store queue (`rda:jobs`); the gauges are
+  reported per queue.
+- **Breaking:** `Ctx::check_cooldown` is `async`, so it can count
+  shared cooldowns in the store: add `.await`.
 - The health server answers `/metrics` (on loopback, or anywhere with
   `metrics_public`) instead of `404`. `rda-proxy`'s `/metrics` output
   has `# HELP` lines and lists the labels of `rda_rest_requests_total`
@@ -2346,6 +2408,10 @@ All crates in the workspace share one version and one changelog.
 
 - A broker worker could handle a repeated event twice when the original
   was acknowledged between the two duplicate checks.
+- Redis store: job IDs are unique in the store, as `JobId` documents,
+  instead of per queue: they come from one counter
+  (`<prefix>{jobs}:ids`, one more round trip per enqueue). The queue
+  conformance suite checks it.
 - A message whose interaction metadata came from a server installation
   used in a DM with the bot failed to parse: Discord sends `"0"` as the
   server installation's value there, which is not an ID. The

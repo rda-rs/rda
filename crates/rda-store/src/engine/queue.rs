@@ -593,6 +593,7 @@ pub(crate) fn list(
             priority: record.priority,
             payload: record.payload,
             errors: record.errors,
+            checkpoint: record.checkpoint,
         });
         true
     })?;

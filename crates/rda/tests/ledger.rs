@@ -366,3 +366,54 @@ async fn a_stream_change_met_by_a_running_credit_stays_undelivered() {
     );
     assert_eq!((setup.credits(), setup.consumes()), (1, 1));
 }
+
+/// Two processes on one Postgres database: concurrent deliveries of a
+/// purchase credit it once. Runs only when `RDA_TEST_POSTGRES_URL` names
+/// a Postgres database.
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn processes_sharing_postgres_credit_a_purchase_once() {
+    let Ok(url) = std::env::var("RDA_TEST_POSTGRES_URL") else {
+        return;
+    };
+    let setup = setup();
+    setup
+        .discord
+        .respond_always(Method::Post, CONSUME, MockResponse::no_content());
+    let clock: Arc<dyn rda_base::time::Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+    let connect = || async {
+        let store = rda_postgres::PostgresStore::builder(&url)
+            .schema("rda_test_ledger")
+            .connect()
+            .await
+            .unwrap();
+        Store::from_postgres(store, Arc::clone(&clock))
+    };
+    let (one, two) = (
+        ConsumableLedger::new(connect().await),
+        ConsumableLedger::new(connect().await),
+    );
+    // A new purchase on every run, so earlier runs do not interfere.
+    let id = ID + u64::try_from(clock.wall().as_unix_millis()).unwrap() % 1_000_000_000;
+    let purchase = coins(id, "");
+    let (a, b) = tokio::join!(setup.redeem(&one, &purchase), setup.redeem(&two, &purchase));
+    let outcomes = [a.unwrap(), b.unwrap()];
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|outcome| **outcome == Redemption::Credited)
+            .count(),
+        1,
+        "{outcomes:?}"
+    );
+    let restarted = ConsumableLedger::new(connect().await);
+    assert_eq!(
+        setup.redeem(&restarted, &purchase).await.unwrap(),
+        Redemption::AlreadyCredited
+    );
+    assert_eq!(setup.credits(), 1);
+    assert_eq!(
+        two.status(purchase.id).await.unwrap(),
+        Some(LedgerStatus::Consumed)
+    );
+}

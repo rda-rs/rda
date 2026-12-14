@@ -15,7 +15,8 @@ use crate::engine::{self, Entries, Table, Txn};
 use crate::kv::{Expect, Kv, KvEntry};
 use crate::lease::{Lease, LeaseStore};
 use crate::queue::{
-    ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, NewJob, QueueStats, QueueStore, Retry,
+    ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, NewJob, QueueListener, QueueSignals, QueueStats,
+    QueueStore, Retry,
 };
 
 /// The in-process store backend: [`Kv`], [`LeaseStore`] and [`QueueStore`]
@@ -53,6 +54,7 @@ struct Inner {
     /// Every table in one map; keys are the table's index byte followed by
     /// the key within the table.
     data: Mutex<BTreeMap<Vec<u8>, Vec<u8>>>,
+    signals: QueueSignals,
 }
 
 impl Memory {
@@ -61,6 +63,7 @@ impl Memory {
         Self(Arc::new(Inner {
             clock,
             data: Mutex::default(),
+            signals: QueueSignals::new(),
         }))
     }
 
@@ -223,7 +226,15 @@ impl QueueStore for Memory {
         queue: &'a str,
         job: NewJob,
     ) -> BoxFuture<'a, Result<Enqueued, StoreError>> {
-        self.ready(|txn, now| engine::queue::enqueue(txn, queue, job, now))
+        let enqueued = self.run(|txn, now| engine::queue::enqueue(txn, queue, job, now));
+        if let Ok(Enqueued::Created(_)) = enqueued {
+            self.0.signals.notify(queue);
+        }
+        Box::pin(ready(enqueued))
+    }
+
+    fn listen(&self, queue: &str) -> Option<QueueListener> {
+        Some(self.0.signals.listen(queue))
     }
 
     fn claim<'a>(
@@ -341,7 +352,11 @@ impl QueueStore for Memory {
         id: JobId,
         at: Wall,
     ) -> BoxFuture<'a, Result<Option<Enqueued>, StoreError>> {
-        self.ready(|txn, _| engine::queue::retry_dead(txn, queue, id, at))
+        let retried = self.run(|txn, _| engine::queue::retry_dead(txn, queue, id, at));
+        if let Ok(Some(Enqueued::Created(_))) = retried {
+            self.0.signals.notify(queue);
+        }
+        Box::pin(ready(retried))
     }
 
     fn delete_dead<'a>(

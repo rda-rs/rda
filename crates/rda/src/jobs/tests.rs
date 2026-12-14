@@ -192,6 +192,24 @@ async fn a_forward_clock_jump_fires_due_timers_at_once() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_job_enqueued_by_another_process_wakes_the_worker() {
+    let s = setup(Act::Succeed, fast());
+    // A long poll interval: only the store's signal can wake the worker.
+    let (_stop, _worker) = spawn(s.jobs.worker().poll_interval(hours(2)));
+    s.clock.sleep(secs(1)).await;
+    // Another process: a `Jobs` of its own on the same store.
+    let other = Jobs::new(s.jobs.store().clone()).register(Probe {
+        clock: s.clock.clone(),
+        log: Arc::clone(&s.log),
+        act: Act::Succeed,
+        options: fast(),
+    });
+    other.enqueue_as::<Probe>("elsewhere".into()).await.unwrap();
+    s.clock.sleep(secs(1)).await;
+    assert_eq!(s.runs(), [(1, 1)]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn failures_retry_with_backoff_then_succeed() {
     let s = setup(Act::FailUntil(4), fast());
     let (_stop, _worker) = spawn(s.jobs.worker());
@@ -780,4 +798,356 @@ async fn dead_jobs_page_and_are_retried_together() {
         due.iter()
             .all(|job| job.attempt == 0 && job.errors.len() == 1)
     );
+}
+
+/// Probes in two queues: `probe` in the default queue, `mail` in "mail".
+fn two_queues(s: &Setup) -> Jobs {
+    struct Mail(Log, TestClock);
+    impl JobHandler for Mail {
+        type Payload = String;
+        const NAME: &'static str = "mail";
+        fn options(&self) -> JobOptions {
+            JobOptions::new().queue("mail")
+        }
+        fn run(&self, ctx: JobCtx, payload: String) -> BoxFuture<'static, Result> {
+            let (log, clock) = (Arc::clone(&self.0), self.1.clone());
+            Box::pin(async move {
+                let entry = (payload, ctx.attempt(), clock.wall(), ctx.late_by());
+                log.lock().unwrap().push(entry);
+                Ok(())
+            })
+        }
+    }
+    s.jobs
+        .clone()
+        .register(Mail(Arc::clone(&s.log), s.clock.clone()))
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_queue_has_its_own_workers() {
+    let s = setup(Act::Succeed, fast());
+    let jobs = two_queues(&s);
+    assert_eq!(jobs.queue_names(), ["default", "mail"]);
+    let (_stop, _worker) = spawn(jobs.worker());
+    jobs.enqueue_as::<Probe>("probe".into()).await.unwrap();
+    let mail = jobs.enqueue_by_name("mail", "letter").await;
+    s.clock.sleep(secs(1)).await;
+    let names = || -> Vec<String> { s.log.lock().unwrap().iter().map(|e| e.0.clone()).collect() };
+    assert_eq!(
+        names(),
+        ["probe"],
+        "the default queue's worker leaves mail alone"
+    );
+    // Management sees every queue.
+    let page = jobs.list(&JobFilter::new()).await.unwrap();
+    assert_eq!(page.items.iter().map(|j| j.id).collect::<Vec<_>>(), [mail]);
+    assert!(
+        jobs.list(&JobFilter::new().queue("default"))
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    assert_eq!(jobs.stats().await.unwrap().due, 1);
+    assert_eq!(jobs.queue_stats("mail").await.unwrap().due, 1);
+    assert_eq!(jobs.queue_stats("default").await.unwrap().due, 0);
+    // A worker of the mail queue runs it.
+    let (_stop, _mail_worker) = spawn(jobs.worker().queue("mail"));
+    s.clock.sleep(secs(1)).await;
+    assert_eq!(names(), ["probe", "letter"]);
+    // Cancelling finds a job in any queue.
+    let later = jobs.enqueue_by_name("mail", "later").await;
+    assert!(jobs.cancel(later).await.unwrap());
+    assert!(!jobs.cancel(later).await.unwrap());
+}
+
+#[tokio::test(start_paused = true)]
+async fn shard_affine_jobs_run_where_their_shard_runs() {
+    let s = setup(Act::Succeed, fast());
+    let guild = rda_model::id::GuildId::new(7 << 22).unwrap(); // shard 1 of 2
+    // Without shard affinity, a guild changes nothing.
+    s.jobs
+        .enqueue_as::<Probe>("anywhere".into())
+        .guild(guild)
+        .await
+        .unwrap();
+    assert_eq!(s.queued().await.len(), 1);
+
+    let jobs = s.jobs.clone().shard_affine();
+    jobs.set_shard_total(2);
+    assert_eq!(jobs.workers(0..1).len(), 2, "the queue and shard 0's part");
+    let (_stop, _worker) = spawn(jobs.worker());
+    let (_stop, _shard_0) = spawn(jobs.worker().shard(0));
+    jobs.enqueue_as::<Probe>("shard 1".into())
+        .guild(guild)
+        .await
+        .unwrap();
+    s.clock.sleep(secs(1)).await;
+    let names = || -> Vec<String> { s.log.lock().unwrap().iter().map(|e| e.0.clone()).collect() };
+    assert_eq!(names(), ["anywhere"], "shard 1 runs elsewhere");
+    assert_eq!(
+        jobs.stats().await.unwrap().due,
+        1,
+        "listed with the shard parts"
+    );
+    let (_stop, _shard_1) = spawn(jobs.worker().shard(1));
+    s.clock.sleep(secs(1)).await;
+    assert_eq!(names(), ["anywhere", "shard 1"]);
+}
+
+impl Jobs {
+    /// Enqueues a `mail` job (registered by [`two_queues`]).
+    async fn enqueue_by_name(&self, name: &str, payload: &str) -> JobId {
+        assert_eq!(name, "mail");
+        let job = NewJob::new(envelope::encode(
+            name,
+            1,
+            format!("\"{payload}\"").as_bytes(),
+        ));
+        let queue = queues::store_queue("mail", None);
+        let id = self
+            .store()
+            .queues()
+            .enqueue(&queue, job)
+            .await
+            .unwrap()
+            .id();
+        self.shared.wake(&queue).notify_one();
+        id
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_global_limit_holds_across_workers() {
+    let s = setup(Act::Work(secs(10), false), fast());
+    let jobs = s.jobs.clone().global_limit(DEFAULT_QUEUE, 1);
+    assert_eq!(jobs.global_limit_of(DEFAULT_QUEUE), Some(1));
+    assert_eq!(jobs.global_limit_of("other"), None);
+    // Two processes' workers, each allowed four jobs at once.
+    let (_stop, _a) = spawn(jobs.worker().concurrency(4));
+    let (_stop, _b) = spawn(jobs.worker().concurrency(4));
+    for n in 0..3 {
+        jobs.enqueue_as::<Probe>(format!("job {n}")).await.unwrap();
+    }
+    s.clock.sleep(secs(1)).await;
+    assert_eq!(s.log.lock().unwrap().len(), 1, "one job runs at a time");
+    s.clock.sleep(secs(40)).await;
+    let starts: Vec<i64> = s.runs().into_iter().map(|(_, at)| at).collect();
+    assert_eq!(starts.len(), 3, "{starts:?}");
+    assert!(
+        starts.windows(2).all(|w| w[1] - w[0] >= 10),
+        "a job starts only after the one before ended: {starts:?}"
+    );
+    assert!(
+        jobs.store()
+            .leases()
+            .current("rda:jobs:limit:default:0")
+            .await
+            .unwrap()
+            .is_none(),
+        "the slot is given back"
+    );
+}
+
+/// Runs `limited` jobs on two `Jobs` built on separate connections to one
+/// real store: a named queue with a global limit of 1 holds across both.
+#[cfg(any(feature = "redis", feature = "postgres"))]
+async fn a_global_limit_holds_on(one: Store, two: Store) {
+    use rda_base::time::Mono;
+
+    type Spans = Arc<Mutex<Vec<(Mono, Mono)>>>;
+    struct Slow(Spans, &'static str);
+    impl JobHandler for Slow {
+        type Payload = u32;
+        const NAME: &'static str = "slow";
+        fn options(&self) -> JobOptions {
+            JobOptions::new().queue(self.1)
+        }
+        fn run(&self, ctx: JobCtx, _: u32) -> BoxFuture<'static, Result> {
+            let spans = Arc::clone(&self.0);
+            Box::pin(async move {
+                let clock = ctx.jobs().store().clock();
+                let start = clock.mono();
+                clock.sleep(Duration::from_millis(300)).await;
+                spans.lock().unwrap().push((start, clock.mono()));
+                Ok(())
+            })
+        }
+    }
+    let clock = Arc::clone(one.clock());
+    let queue: &'static str = Box::leak(
+        format!(
+            "limited-{}-{}",
+            std::process::id(),
+            clock.wall().as_unix_millis()
+        )
+        .into_boxed_str(),
+    );
+    let spans = Spans::default();
+    let build = |store: Store| {
+        Jobs::new(store)
+            .register(Slow(Arc::clone(&spans), queue))
+            .global_limit(queue, 1)
+    };
+    let (a, b) = (build(one), build(two));
+    assert_eq!(a.queue_names(), [DEFAULT_QUEUE, queue]);
+    let (_stop_a, _a) = spawn(a.worker().queue(queue).concurrency(4));
+    let (_stop_b, _b) = spawn(b.worker().queue(queue).concurrency(4));
+    for n in 0..3 {
+        a.enqueue_as::<Slow>(n).await.unwrap();
+    }
+    for _ in 0..200 {
+        if spans.lock().unwrap().len() == 3 {
+            break;
+        }
+        clock.sleep(Duration::from_millis(100)).await;
+    }
+    let mut spans = spans.lock().unwrap().clone();
+    assert_eq!(spans.len(), 3, "all jobs ran");
+    spans.sort();
+    assert!(
+        spans.windows(2).all(|w| w[1].0 >= w[0].1),
+        "the runs do not overlap: {spans:?}"
+    );
+    assert_eq!(b.queue_stats(queue).await.unwrap(), JobStats::default());
+}
+
+#[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+#[tokio::test]
+async fn a_global_limit_holds_on_postgres() {
+    let Ok(url) = std::env::var("RDA_TEST_POSTGRES_URL") else {
+        return;
+    };
+    let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+    let connect = || async {
+        let store = rda_postgres::PostgresStore::builder(&url)
+            .schema("rda_test_jobs")
+            .connect()
+            .await
+            .unwrap();
+        Store::from_postgres(store, Arc::clone(&clock))
+    };
+    a_global_limit_holds_on(connect().await, connect().await).await;
+}
+
+#[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
+#[tokio::test]
+async fn a_global_limit_holds_on_redis() {
+    let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        return;
+    };
+    let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+    let connect = || async {
+        let store = rda_redis::RedisStore::builder(&url)
+            .prefix("rda-test:jobs:")
+            .connect()
+            .await
+            .unwrap();
+        Store::from_redis(store, Arc::clone(&clock))
+    };
+    a_global_limit_holds_on(connect().await, connect().await).await;
+}
+
+/// Handles items 0..10 in chunks of 3, one second each; the chunk at 6
+/// fails on its first try. Logs the cursor each chunk starts at.
+struct Batch {
+    clock: TestClock,
+    starts: Arc<Mutex<Vec<Option<u32>>>>,
+}
+
+impl JobHandler for Batch {
+    type Payload = ();
+    const NAME: &'static str = "batch";
+    fn options(&self) -> JobOptions {
+        fast().priority(JobPriority::Bulk)
+    }
+    fn run(&self, ctx: JobCtx, (): ()) -> BoxFuture<'static, Result> {
+        let (clock, starts) = (self.clock.clone(), Arc::clone(&self.starts));
+        Box::pin(async move {
+            let progress = ctx
+                .bulk(Some(10), |cursor: Option<u32>| {
+                    let (clock, starts) = (clock.clone(), Arc::clone(&starts));
+                    async move {
+                        let first_try = !starts.lock().unwrap().contains(&cursor);
+                        starts.lock().unwrap().push(cursor);
+                        clock.sleep(secs(1)).await;
+                        let start = cursor.unwrap_or(0);
+                        if start == 6 && first_try {
+                            return Err(Error::internal("chunk failed"));
+                        }
+                        let end = (start + 3).min(10);
+                        let done = u64::from(end - start);
+                        Ok(if end == 10 {
+                            Chunk::finished(done)
+                        } else {
+                            Chunk::next(end, done)
+                        })
+                    }
+                })
+                .await?;
+            assert_eq!((progress.done, progress.total), (10, Some(10)));
+            Ok(())
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn bulk_jobs_resume_from_their_last_chunk() {
+    let clock = TestClock::new(Wall::from_unix_millis(START));
+    let starts = Arc::default();
+    let jobs = Jobs::new(Store::memory(Arc::new(clock.clone()))).register(Batch {
+        clock: clock.clone(),
+        starts: Arc::clone(&starts),
+    });
+    let (stop, worker) = spawn(jobs.worker().shutdown_grace(secs(5)));
+    jobs.enqueue_as::<Batch>(()).await.unwrap();
+    clock.sleep(Duration::from_millis(1500)).await;
+    let listed = jobs.list(&JobFilter::new()).await.unwrap().items;
+    let progress = listed[0].progress().unwrap();
+    assert_eq!((progress.done, progress.total), (3, Some(10)));
+    assert_eq!(progress.fraction(), Some(0.3));
+    let saved: BulkProgress<u32> = listed[0].bulk_progress().unwrap().unwrap();
+    assert_eq!(saved.cursor, Some(3));
+    assert_eq!(listed[0].checkpoint.as_deref(), Some(&b"[3,10,3]"[..]));
+    let raw: (u64, u64, u32) = listed[0].checkpoint_as().unwrap().unwrap();
+    assert_eq!(raw, (3, 10, 3));
+
+    // A shutdown between chunks saves the position.
+    stop.send(()).unwrap();
+    worker.await.unwrap();
+    let listed = jobs.list(&JobFilter::new()).await.unwrap().items;
+    assert_eq!(listed[0].attempt, 0, "an interrupted run uses no attempt");
+    assert_eq!(listed[0].progress().unwrap().done, 6);
+
+    // The next worker continues at 6; the failed chunk is retried, the
+    // finished ones are not.
+    let (_stop, _worker) = spawn(jobs.worker());
+    clock.sleep(secs(30)).await;
+    assert_eq!(
+        *starts.lock().unwrap(),
+        [None, Some(3), Some(6), Some(6), Some(9)]
+    );
+    assert!(jobs.list(&JobFilter::new()).await.unwrap().items.is_empty());
+    assert_eq!(jobs.counters().done, 1);
+}
+
+#[test]
+fn bulk_progress_round_trips_and_counts_read_without_the_cursor() {
+    let progress = BulkProgress {
+        cursor: Some(vec!["a,b]".to_owned()]),
+        done: 7,
+        total: None,
+    };
+    let saved = progress.encode().unwrap();
+    assert_eq!(
+        BulkProgress::<Vec<String>>::decode(&saved).unwrap(),
+        progress
+    );
+    let counts = JobProgress::decode(&saved).unwrap();
+    assert_eq!(
+        (counts.done, counts.total, counts.fraction()),
+        (7, None, None)
+    );
+    assert_eq!(JobProgress::decode(b"\"halfway\""), None);
+    assert_eq!(JobProgress::decode(b"[1,2"), None);
 }

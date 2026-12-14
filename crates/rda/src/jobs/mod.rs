@@ -138,6 +138,60 @@
 //! [`JobOptions::priority`] (`#[job(priority = Low)]`) and override it for
 //! one job with [`Schedule::priority`].
 //!
+//! # Queues
+//!
+//! Every job type belongs to a queue: [`DEFAULT_QUEUE`] unless it names
+//! another with [`JobOptions::queue`] (`#[job(queue = "mail")]`). Each
+//! queue has workers of its own (the client starts one per queue, with
+//! its own [concurrency](Worker::concurrency)), so a flood of slow jobs
+//! in one queue does not hold up the jobs of the others. Management calls
+//! ([`Jobs::list`], [`Jobs::stats`], [`Jobs::cancel`], dead jobs) cover
+//! all queues; [`JobFilter::queue`] and [`Jobs::queue_stats`] look at
+//! one.
+//!
+//! # Global limits
+//!
+//! A worker runs at most its [concurrency](Worker::concurrency) of jobs,
+//! but a bot with several processes runs that many in each.
+//! [`Jobs::global_limit`] caps a queue across all processes, for work
+//! limited by an outside service:
+//!
+//! ```
+//! # use rda::jobs::Jobs;
+//! # fn demo(store: rda::store::Store) {
+//! let jobs = Jobs::new(store).global_limit("exports", 2);
+//! # let _ = jobs; }
+//! ```
+//!
+//! The slots are leases in the store, so a worker waiting for one finds it
+//! within a few seconds of another process's job ending.
+//!
+//! # Shard affinity
+//!
+//! A job that needs a guild's cache or its shard's gateway connection
+//! should run in the process that runs the guild's shard. With
+//! [`Jobs::shard_affine`], a job enqueued with [`Schedule::guild`] (or
+//! [`Schedule::shard`]) is saved in its queue's part for that shard, and
+//! only workers of a client that runs the shard pick it up: the client
+//! starts one per queue and shard it runs. Jobs enqueued without a guild
+//! go to the queue itself, which every process runs.
+//!
+//! ```
+//! # use rda::jobs::{Job, JobCtx, Jobs};
+//! # use rda::prelude::*;
+//! # #[rda::job]
+//! # async fn refresh(ctx: JobCtx, Job(guild): Job<GuildId>) -> Result { Ok(()) }
+//! # async fn demo(store: rda::store::Store, guild: GuildId) -> rda::Result {
+//! let jobs = Jobs::new(store).register(refresh).shard_affine();
+//! // ... once the client runs:
+//! jobs.enqueue(refresh, guild).guild(guild).await?;
+//! # Ok(()) }
+//! ```
+//!
+//! A shard's part of a queue is only worked on while some process runs
+//! the shard, and a job's [unique](Schedule::unique) key is unique within
+//! the part it is saved in.
+//!
 //! # Late jobs
 //!
 //! A job can be picked up long after it was due: the bot was down, or
@@ -159,6 +213,16 @@
 //! continues from the checkpoint. Runs still going after the
 //! [grace period](Worker::shutdown_grace) are dropped and put back the
 //! same way.
+//!
+//! # Bulk jobs
+//!
+//! Work over many items (giving a role to every member, a mass ban, a
+//! migration) runs as one job in chunks with [`JobCtx::bulk`]: the
+//! position is saved after every chunk, so a failure, a restart or a
+//! shutdown costs at most one chunk, and [`QueuedJob::progress`] shows how
+//! far each bulk job has got. Give such jobs [`JobPriority::Bulk`] so
+//! they yield to other work, and a [timeout](JobOptions::timeout) long
+//! enough for the whole run.
 //!
 //! # Dead jobs
 //!
@@ -184,9 +248,12 @@
 //! Jobs are kept by the store: with [`Store::memory`] they are lost when
 //! the process ends; a durable backend keeps them across restarts.
 
+mod bulk;
+mod cap;
 mod counters;
 mod ctx;
 mod manage;
+mod queues;
 mod worker;
 
 use std::collections::HashMap;
@@ -194,23 +261,29 @@ use std::fmt;
 use std::future::IntoFuture;
 use std::hash::{BuildHasher, RandomState};
 use std::marker::PhantomData;
-use std::sync::Arc;
+use std::sync::atomic::AtomicU32;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;
+use rda_model::id::GuildId;
 use rda_model::json::{DeserializeOwned, Serialize};
 use rda_store::queue::NewJob;
 pub use rda_store::queue::{AttemptError, Enqueued, JobId, JobPriority};
 
+pub use self::bulk::{BulkProgress, Chunk, JobProgress};
+pub use self::cap::MAX_GLOBAL_LIMIT;
 pub use self::counters::JobCounters;
 pub use self::ctx::JobCtx;
 pub use self::manage::{JobFilter, JobPage, JobState, JobStats, MAX_PAGE, QueuedJob};
+pub use self::queues::DEFAULT_QUEUE;
 pub use self::worker::Worker;
 use crate::error::{Error, Result};
 use crate::store::Store;
 
-/// The store queue that holds every job of a [`Jobs`].
+/// The store queue of the [default queue](DEFAULT_QUEUE); other queues
+/// and shard queues are named after it.
 pub(crate) const QUEUE: &str = "rda:jobs";
 
 /// The largest encoded payload [`Schedule`] accepts, in bytes, and the
@@ -645,6 +718,10 @@ pub struct JobOptions {
     /// types whose JSON does not depend on chance: a `HashMap` lists its
     /// entries in random order, a `BTreeMap` does not.
     pub unique_args: bool,
+    /// The queue the job type's jobs are saved in and run from (default
+    /// [`DEFAULT_QUEUE`]); see [queues](self#queues). A name of 1 to 64
+    /// ASCII letters, digits, `_`, `-`, `.` and `:`.
+    pub queue: &'static str,
 }
 
 impl JobOptions {
@@ -657,6 +734,7 @@ impl JobOptions {
             misfire: Misfire::fire_now(),
             priority: JobPriority::Normal,
             unique_args: false,
+            queue: DEFAULT_QUEUE,
         }
     }
 
@@ -699,6 +777,13 @@ impl JobOptions {
     #[must_use]
     pub const fn unique_args(mut self, unique: bool) -> Self {
         self.unique_args = unique;
+        self
+    }
+
+    /// Sets [`queue`](Self::queue).
+    #[must_use]
+    pub const fn queue(mut self, queue: &'static str) -> Self {
+        self.queue = queue;
         self
     }
 }
@@ -756,13 +841,33 @@ impl<J: JobHandler> Erased for J {
 pub struct Jobs {
     shared: Arc<Shared>,
     registry: Arc<HashMap<&'static str, Arc<dyn Erased>>>,
+    settings: Arc<Settings>,
+}
+
+/// What is set up with the builder methods of [`Jobs`].
+#[derive(Clone, Default)]
+struct Settings {
+    shard_affine: bool,
+    /// The global limits of running jobs, by queue.
+    limits: HashMap<&'static str, u32>,
 }
 
 struct Shared {
     store: Store,
     counters: counters::Counters,
-    /// Wakes a waiting worker of this process when a job is enqueued.
-    wake: tokio::sync::Notify,
+    /// Wakes the waiting workers of this process, by store queue, when a
+    /// job is enqueued.
+    wakes: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
+    /// The bot's number of shards, for shard routing; 0 until known.
+    shard_total: AtomicU32,
+}
+
+impl Shared {
+    /// The in-process wake-up of the workers of `store_queue`.
+    fn wake(&self, store_queue: &str) -> Arc<tokio::sync::Notify> {
+        let mut wakes = self.wakes.lock().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(wakes.entry(store_queue.to_owned()).or_default())
+    }
 }
 
 impl Jobs {
@@ -772,9 +877,11 @@ impl Jobs {
             shared: Arc::new(Shared {
                 store,
                 counters: counters::Counters::default(),
-                wake: tokio::sync::Notify::new(),
+                wakes: Mutex::default(),
+                shard_total: AtomicU32::new(0),
             }),
             registry: Arc::default(),
+            settings: Arc::default(),
         }
     }
 
@@ -798,6 +905,13 @@ impl Jobs {
             "job `{}` has payload version 0; versions start at 1",
             J::NAME
         );
+        let queue = job.options().queue;
+        assert!(
+            valid_name(queue),
+            "job `{}` names the queue `{queue}`, which is invalid: use 1 to 64 ASCII letters, \
+             digits, `_`, `-`, `.` or `:`",
+            J::NAME
+        );
         let registry = Arc::make_mut(&mut self.registry);
         let previous = registry.insert(J::NAME, Arc::new(job));
         assert!(
@@ -806,6 +920,47 @@ impl Jobs {
             J::NAME
         );
         self
+    }
+
+    /// Routes jobs to the process that runs a shard: a job enqueued with
+    /// [`Schedule::guild`] or [`Schedule::shard`] is saved in its queue's
+    /// part for that shard, and only a worker of a client that runs the
+    /// shard picks it up (the client starts one per queue and shard it
+    /// runs). For jobs that need the shard's cache or its gateway
+    /// connection. See [shard affinity](self#shard-affinity).
+    ///
+    /// Every process of the bot must make the same choice. Without it,
+    /// [`Schedule::guild`] and [`Schedule::shard`] do nothing.
+    #[must_use]
+    pub fn shard_affine(mut self) -> Self {
+        Arc::make_mut(&mut self.settings).shard_affine = true;
+        self
+    }
+
+    /// Lets at most `limit` jobs of the queue `queue` run at the same time
+    /// across all processes (and all shard parts of the queue), for work
+    /// that an outside service rate-limits or that must not run too often
+    /// at once. `limit` is clamped to 1..=[`MAX_GLOBAL_LIMIT`].
+    ///
+    /// Each worker still runs at most its own
+    /// [concurrency](Worker::concurrency). The limit is kept with leases in
+    /// the store: a worker takes a slot before it claims a job and gives it
+    /// back when the job ends; a slot of a process that died is free again
+    /// once its lease lapses (the worker's
+    /// [visibility](Worker::visibility)). Every process should set the same
+    /// limit. See [global limits](self#global-limits).
+    #[must_use]
+    pub fn global_limit(mut self, queue: &'static str, limit: u32) -> Self {
+        let limit = limit.clamp(1, MAX_GLOBAL_LIMIT);
+        Arc::make_mut(&mut self.settings)
+            .limits
+            .insert(queue, limit);
+        self
+    }
+
+    /// The [global limit](Self::global_limit) of `queue`, if it has one.
+    pub fn global_limit_of(&self, queue: &str) -> Option<u32> {
+        self.settings.limits.get(queue).copied()
     }
 
     /// Starts enqueueing a `job` run with `payload`: due at once unless
@@ -825,6 +980,8 @@ impl Jobs {
             at: When::Now,
             unique: None,
             priority: None,
+            shard: None,
+            guild: None,
             job: PhantomData,
         }
     }
@@ -836,11 +993,13 @@ impl Jobs {
     ///
     /// The store's error.
     pub async fn cancel(&self, id: JobId) -> Result<bool> {
-        let removed = self.shared.store.queues().remove(QUEUE, id).await?;
-        if removed {
-            counters::bump(&self.shared.counters.cancelled, 1);
+        for queue in self.store_queues(None) {
+            if self.shared.store.queues().remove(&queue, id).await? {
+                counters::bump(&self.shared.counters.cancelled, 1);
+                return Ok(true);
+            }
         }
-        Ok(removed)
+        Ok(false)
     }
 
     /// Up to `limit` jobs of the dead set, oldest ID first: jobs that ran
@@ -863,7 +1022,16 @@ impl Jobs {
     /// # Ok(()) }
     /// ```
     pub async fn dead(&self, limit: usize) -> Result<Vec<DeadJob>> {
-        let dead = self.shared.store.queues().dead(QUEUE, limit).await?;
+        let store = self.shared.store.queues();
+        let queues = self.store_queues(None);
+        let dead = queues::merged(
+            &queues,
+            None,
+            limit,
+            |queue, _, limit| store.dead(queue, limit),
+            |job| job.id,
+        )
+        .await?;
         Ok(dead.into_iter().map(DeadJob::from_store).collect())
     }
 
@@ -882,16 +1050,21 @@ impl Jobs {
     /// (delete it with [`delete_dead`](Self::delete_dead)).
     pub async fn retry_dead(&self, id: JobId) -> Result<Option<Enqueued>> {
         let now = self.shared.store.clock().wall();
-        let retried = self
-            .shared
-            .store
-            .queues()
-            .retry_dead(QUEUE, id, now)
-            .await?;
-        if matches!(retried, Some(Enqueued::Created(_))) {
-            self.shared.wake.notify_one();
+        for queue in self.store_queues(None) {
+            let retried = self
+                .shared
+                .store
+                .queues()
+                .retry_dead(&queue, id, now)
+                .await?;
+            if retried.is_some() {
+                if matches!(retried, Some(Enqueued::Created(_))) {
+                    self.shared.wake(&queue).notify_one();
+                }
+                return Ok(retried);
+            }
         }
-        Ok(retried)
+        Ok(None)
     }
 
     /// Deletes dead job `id` and returns whether it was there.
@@ -900,7 +1073,12 @@ impl Jobs {
     ///
     /// The store's error.
     pub async fn delete_dead(&self, id: JobId) -> Result<bool> {
-        Ok(self.shared.store.queues().delete_dead(QUEUE, id).await?)
+        for queue in self.store_queues(None) {
+            if self.shared.store.queues().delete_dead(&queue, id).await? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Deletes the dead jobs that died more than `age` ago (and damaged
@@ -912,7 +1090,16 @@ impl Jobs {
     /// The store's error.
     pub async fn purge_dead(&self, age: Duration) -> Result<u64> {
         let before = self.shared.store.clock().wall().saturating_sub(age);
-        Ok(self.shared.store.queues().purge_dead(QUEUE, before).await?)
+        let mut purged = 0;
+        for queue in self.store_queues(None) {
+            purged += self
+                .shared
+                .store
+                .queues()
+                .purge_dead(&queue, before)
+                .await?;
+        }
+        Ok(purged)
     }
 
     /// A worker that runs these jobs; see [`Worker`].
@@ -961,6 +1148,8 @@ pub struct Schedule<'a, J: JobHandler> {
     at: When,
     unique: Option<String>,
     priority: Option<JobPriority>,
+    shard: Option<u32>,
+    guild: Option<GuildId>,
     job: PhantomData<fn() -> J>,
 }
 
@@ -992,6 +1181,22 @@ impl<J: JobHandler> Schedule<'_, J> {
     /// [`JobOptions::priority`].
     pub fn priority(mut self, priority: JobPriority) -> Self {
         self.priority = Some(priority);
+        self
+    }
+
+    /// Runs the job on the process that runs `shard`, when the jobs are
+    /// [shard-affine](Jobs::shard_affine); otherwise this does nothing.
+    pub fn shard(mut self, shard: u32) -> Self {
+        self.shard = Some(shard);
+        self
+    }
+
+    /// Runs the job on the process that runs the shard of `guild`, when
+    /// the jobs are [shard-affine](Jobs::shard_affine) and the client
+    /// has started (it knows the number of shards then); otherwise this
+    /// does nothing.
+    pub fn guild(mut self, guild: GuildId) -> Self {
+        self.guild = Some(guild);
         self
     }
 
@@ -1030,11 +1235,18 @@ impl<J: JobHandler> Schedule<'_, J> {
         if let Some(key) = unique {
             job = job.unique(format!("{}:{key}", J::NAME));
         }
-        let enqueued = jobs.shared.store.queues().enqueue(QUEUE, job).await?;
+        let shard = match (self.shard, self.guild) {
+            _ if !jobs.is_shard_affine() => None,
+            (Some(shard), _) => Some(shard),
+            (None, Some(guild)) => jobs.shard_of(guild),
+            (None, None) => None,
+        };
+        let queue = queues::store_queue(options.queue, shard);
+        let enqueued = jobs.shared.store.queues().enqueue(&queue, job).await?;
         if let Enqueued::Created(_) = enqueued {
             counters::bump(&jobs.shared.counters.enqueued, 1);
         }
-        jobs.shared.wake.notify_one();
+        jobs.shared.wake(&queue).notify_one();
         Ok(enqueued)
     }
 }

@@ -11,7 +11,7 @@
 //! |---|---|---|
 //! | [`Kv`] | get, compare-and-set, delete, expiry | View and Flow state, guild configuration, deduplication |
 //! | [`LeaseStore`] | acquire, renew, release, fence token | shard sessions, singletons, partitions |
-//! | [`QueueStore`] | enqueue, claim, heartbeat, checkpoint, complete, release | durable jobs, cluster cron, the outbox |
+//! | [`QueueStore`] | enqueue, claim, heartbeat, checkpoint, complete, release, wake-up signals | durable jobs, cluster cron, the outbox |
 //!
 //! # Backends
 //!
@@ -40,6 +40,7 @@ mod local;
 mod memory;
 pub mod queue;
 pub mod session;
+mod signal;
 
 pub use error::{StoreError, StoreErrorKind};
 pub use kv::{Expect, Kv, KvEntry};

@@ -267,7 +267,7 @@ the bot runs and what you already operate:
 |---|---|---|---|
 | `Store::memory` | one | no | tests, and bots whose jobs and settings may be lost |
 | `rda_store::LocalStore` (feature `local` of `rda-store`) | one, on one machine | yes | a single process with a disk; no server to run |
-| `Store::redis` (feature `redis`) | several | as durable as the Redis server | you run Redis already, or need shared identify pacing for [shard ranges](#shard-ranges) |
+| `Store::redis` (feature `redis`) | several | as durable as the Redis server | you run Redis already |
 | `Store::postgres` (feature `postgres`) | several | yes | you run PostgreSQL already, or want jobs added in the same transaction as your own data |
 
 All of them pass the same conformance tests, so a bot can move from one
@@ -358,9 +358,15 @@ Things to know about Redis:
 
 - **Use the same prefix** in every process of one bot, and a different
   one for each bot or environment that shares the server.
-- **Restrict the account.** The store needs `EVALSHA`, `EVAL`, `TIME`
-  and the string, hash, list and sorted set commands on its prefix; an
-  ACL user limited to `~my-bot:*` and those commands is enough.
+- **Restrict the account.** The store needs `EVALSHA`, `EVAL`, `TIME`,
+  `PUBLISH`, `SUBSCRIBE` and the string, hash, list and sorted set
+  commands on its prefix; an ACL user limited to `~my-bot:*`, the channel
+  `&my-bot:queues` and those commands is enough.
+- **New jobs wake the workers.** Adding a job publishes the queue's name
+  on `<prefix>queues`, and every process with a job worker subscribes on
+  one extra connection, so jobs run at once wherever they were enqueued.
+  While that connection is down the workers poll (every 30 seconds by
+  default) and it reconnects by itself.
 - **Persistence and failover.** Jobs are only as durable as the server:
   turn on AOF (`appendonly yes`) if losing the last second of jobs
   matters. After a failover to a replica that missed the last writes, a
@@ -378,11 +384,16 @@ Things to know about Postgres:
 - **Housekeeping.** Expired key-value rows stay until they are
   overwritten or purged; the jobs worker purges them now and then
   (`Store::purge_expired`), and completed jobs are deleted at once.
-  Workers wait for the next due job (`next_due`); Postgres does not
-  notify them.
-- **IDENTIFY pacing is per process.** Bots that split their shards over
-  several processes on a Postgres store give each process a shared
-  `ClientBuilder::identify_queue`, or pace through Redis.
+- **New jobs wake the workers.** Each store keeps one extra connection
+  that `LISTEN`s on the channel `rda_queues`; a job added by any process
+  (also in your own transaction, when it commits) wakes the workers at
+  once. That connection needs a *session*: a pooler in transaction mode
+  (PgBouncer's default) drops `LISTEN`, so point the store at the server
+  or at a session-mode pool. While it is down the workers poll (every
+  30 seconds by default) and it reconnects by itself.
+- **IDENTIFY pacing is shared.** `Store::postgres` and
+  `Store::from_postgres` pace IDENTIFY through the database (a row per
+  identify bucket, timed by the server's clock), like Redis.
 - **Failover.** After a failover to a replica that missed the last
   commits (asynchronous replication), a lease can briefly have two
   holders, as with Redis.
@@ -412,9 +423,9 @@ let client = Client::builder(token)
 - **Identify pacing is shared.** Discord lets a bot start one session
   per *identify bucket* every five seconds; a shard's bucket is its
   number modulo the bot's `max_concurrency` (1 for most bots, more for
-  large bots). With a Redis store the processes take turns through
-  Redis, so starting them all at once never exceeds the limit. Without
-  one, pass a shared queue with `ClientBuilder::identify_queue`, or start
+  large bots). With a Redis or Postgres store the processes take turns
+  through the store, so starting them all at once never exceeds the
+  limit. Without one, pass a shared queue with `ClientBuilder::identify_queue`, or start
   the processes at least five seconds apart per bucket.
 - **Ranges must own whole buckets.** A range starts at a multiple of
   `max_concurrency` and ends at one (or at the total); choose shards per
@@ -842,7 +853,8 @@ Plan around these limits:
   crash, or a bot without it, starts new sessions, and events sent while
   it was down are not replayed.
 - **State is in memory.** `State<T>` values, the cache (unless restored
-  by a zero-downtime deploy), cooldowns and
+  by a zero-downtime deploy), cooldowns (unless
+  [shared](commands.md#checks-and-cooldowns)) and
   inline waits (`ctx.modal()`, `wait_for`, `collect`) are lost on a
   restart. Routed components and `#[modal]` handlers keep working because
   their data is in the custom ID; keep anything else that must last in
@@ -854,6 +866,11 @@ Plan around these limits:
   a [gateway proxy](#several-processes-the-gateway-proxy-and-workers)
   with workers. The cache of a process holds only the servers of its
   shards or partitions. Without a REST proxy, each process has its own
+  and identify pacing through a Redis or Postgres store, and REST rate limits through the
+  [REST proxy](#several-processes-the-rest-proxy). There is no gateway
+  proxy or event broker yet: each process connects its own shards and
+  handles their events, and the cache of a process holds only the
+  servers of its shards. Without a REST proxy, each process has its own
   rate limiter, so give each a share of the global limit
   (`HttpBuilder::global_limit`).
 - **Interactions over HTTP are basic.** The `http-mode` feature receives

@@ -122,7 +122,7 @@ impl Guards {
             check(ctx.clone()).await?;
         }
         if let Some(cooldown) = &self.cooldown {
-            ctx.check_cooldown(cooldown)?;
+            ctx.check_cooldown(cooldown).await?;
         }
         match &self.concurrency {
             Some(limit) => Ok(Some(ctx.acquire(limit).await?)),

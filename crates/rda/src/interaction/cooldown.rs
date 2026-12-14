@@ -17,6 +17,26 @@
 //! a single "theoretical arrival time", and uses are spread evenly over
 //! the period with a burst of `uses`. It is exact within one process;
 //! several processes each keep their own counts.
+//!
+//! # Shared cooldowns
+//!
+//! A bot of several processes counts a use where it lands: DMs on shard
+//! 0, guild traffic on the process that owns the guild's shard, and HTTP
+//! interactions on any replica. A cooldown that must hold across them is
+//! made [`shared`](Cooldown::shared): it is counted in the client's
+//! [store](crate::store::Store) (Redis, Postgres) instead of in memory.
+//!
+//! ```ignore
+//! #[rda::command(cooldown = per_user(hours(24)).shared())]  // once a day, bot-wide
+//! ```
+//!
+//! A shared cooldown keeps one key-value entry per key that expires when
+//! the key's allowance is full again, so idle keys take no space. It costs
+//! two or three round trips to the store per use (read, store time,
+//! compare-and-set) and uses the store's clock, so processes with skewed
+//! clocks agree. When the store cannot be reached, or the client has none,
+//! the use is counted in this process instead and a warning is logged:
+//! the cooldown still holds per process.
 
 use std::collections::HashMap;
 use std::num::NonZeroU32;
@@ -25,6 +45,7 @@ use std::time::Duration;
 
 use rda_base::time::Mono;
 use rda_model::id::{ChannelId, GuildId, UserId};
+use rda_store::{Expect, Kv, StoreError};
 
 /// How long between sweeps of keys whose cooldown has run out.
 const SWEEP_EVERY: Duration = Duration::from_secs(30);
@@ -43,6 +64,19 @@ pub enum Scope {
     Channel,
     /// One count per server; per user in DMs.
     Guild,
+}
+
+/// Where a [`Cooldown`] counts its uses; see
+/// [shared cooldowns](self#shared-cooldowns).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum CooldownStore {
+    /// In this process's memory: exact and free, but each process of a
+    /// bot keeps its own counts. The default.
+    #[default]
+    Local,
+    /// In the client's store, shared by every process that uses it.
+    Shared,
 }
 
 /// The thing a use is counted against: see [`Cooldown::key`].
@@ -83,6 +117,10 @@ pub struct Cooldown {
     scope: Scope,
     period: Duration,
     uses: NonZeroU32,
+    store: CooldownStore,
+    name: Option<Box<str>>,
+    /// Whether falling back to the local count was logged as a warning.
+    warned: std::sync::atomic::AtomicBool,
     keys: Mutex<Keys>,
 }
 
@@ -99,6 +137,9 @@ impl Cooldown {
             scope,
             period,
             uses: NonZeroU32::MIN,
+            store: CooldownStore::Local,
+            name: None,
+            warned: std::sync::atomic::AtomicBool::new(false),
             keys: Mutex::default(),
         }
     }
@@ -135,6 +176,42 @@ impl Cooldown {
     pub fn uses(mut self, uses: u32) -> Self {
         self.uses = NonZeroU32::new(uses).unwrap_or(NonZeroU32::MIN);
         self
+    }
+
+    /// Counts uses in the client's store, so every process of the bot
+    /// shares them; the same as
+    /// [`store`](Self::store)`(CooldownStore::Shared)`. See
+    /// [shared cooldowns](self#shared-cooldowns).
+    #[must_use]
+    pub fn shared(self) -> Self {
+        self.store(CooldownStore::Shared)
+    }
+
+    /// Sets where uses are counted (default [`CooldownStore::Local`]).
+    #[must_use]
+    pub fn store(mut self, store: CooldownStore) -> Self {
+        self.store = store;
+        self
+    }
+
+    /// Names the cooldown's entries in the store. A shared cooldown on a
+    /// command is named after the command by default; name a cooldown
+    /// checked by hand, or give two commands the same name to share one
+    /// count. Names are part of store keys: keep them stable.
+    #[must_use]
+    pub fn named(mut self, name: impl Into<Box<str>>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// Where uses are counted.
+    pub fn cooldown_store(&self) -> CooldownStore {
+        self.store
+    }
+
+    /// The name given with [`named`](Self::named).
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
     }
 
     /// What uses are counted by.
@@ -190,6 +267,69 @@ impl Cooldown {
         Ok(())
     }
 
+    /// Records a use of `key` in `kv`, the store shared by the bot's
+    /// processes, under the cooldown's `name`: the same check as
+    /// [`check`](Self::check), timed by the store's clock. Each key is one
+    /// entry that expires when its allowance is full again.
+    ///
+    /// The outer result is the store's: on an error nothing was recorded.
+    /// The inner one is the check's, with the time left when `key` has
+    /// used up its allowance.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the store fails, or with
+    /// [`Conflict`](rda_store::StoreErrorKind::Conflict) when other uses of
+    /// the same key kept winning the race to record theirs.
+    pub async fn check_shared(
+        &self,
+        kv: &dyn Kv,
+        name: &str,
+        key: CooldownKey,
+    ) -> Result<Result<(), Duration>, StoreError> {
+        const ATTEMPTS: usize = 8;
+        let interval = self.period / self.uses.get();
+        let tolerance = self.period.saturating_sub(interval);
+        let entry_key = store_key(name, key);
+        for _ in 0..ATTEMPTS {
+            // The entry's expiry is the key's theoretical arrival time.
+            let (expect, ahead) = match kv.get(&entry_key).await? {
+                None => (Expect::Absent, Duration::ZERO),
+                Some(entry) => {
+                    let now = kv.now().await?;
+                    let ahead = entry
+                        .expires_at
+                        .and_then(|at| at.checked_duration_since(now))
+                        .unwrap_or_default();
+                    (Expect::Version(entry.version), ahead)
+                }
+            };
+            if ahead > tolerance {
+                return Ok(Err(ahead - tolerance));
+            }
+            let ttl = ahead.saturating_add(interval);
+            match kv.put(&entry_key, vec![1], Some(ttl), expect).await {
+                Ok(_) => return Ok(Ok(())),
+                Err(error) if error.is_conflict() => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Err(StoreError::conflict(format!(
+            "the shared cooldown `{name}` is used too often at once to record a use"
+        )))
+    }
+
+    /// Logs that a shared use was counted locally: a warning the first
+    /// time, then at debug level.
+    pub(crate) fn fell_back(&self, why: &dyn std::fmt::Display) {
+        let first = !self.warned.swap(true, std::sync::atomic::Ordering::Relaxed);
+        if first {
+            tracing::warn!(cooldown = ?self.name, %why, "a shared cooldown is counted in this process only");
+        } else {
+            tracing::debug!(cooldown = ?self.name, %why, "a shared cooldown is counted in this process only");
+        }
+    }
+
     /// Forgets every use: all keys get their whole allowance back.
     pub fn reset(&self) {
         self.keys
@@ -206,7 +346,20 @@ impl std::fmt::Debug for Cooldown {
             .field("scope", &self.scope)
             .field("period", &self.period)
             .field("uses", &self.uses)
+            .field("store", &self.store)
+            .field("name", &self.name)
             .finish_non_exhaustive()
+    }
+}
+
+/// The store entry of `key` in the shared cooldown `name`.
+fn store_key(name: &str, key: CooldownKey) -> String {
+    match key {
+        CooldownKey::Global => format!("rda:cooldown:{name}:all"),
+        CooldownKey::User(user) => format!("rda:cooldown:{name}:u:{user}"),
+        CooldownKey::Member(guild, user) => format!("rda:cooldown:{name}:m:{guild}:{user}"),
+        CooldownKey::Channel(channel) => format!("rda:cooldown:{name}:c:{channel}"),
+        CooldownKey::Guild(guild) => format!("rda:cooldown:{name}:g:{guild}"),
     }
 }
 
@@ -274,6 +427,84 @@ mod tests {
         );
         let global = Cooldown::global(Duration::from_secs(1));
         assert_eq!(global.key(user, guild, None), CooldownKey::Global);
+    }
+
+    /// Two processes' cooldowns on one store share a burst of two uses per
+    /// ten seconds by the store's clock.
+    async fn shares_uses(kv: &dyn Kv, name: &str, advance: impl AsyncFn(Duration)) {
+        let one = Cooldown::per_user(Duration::from_secs(10)).uses(2).shared();
+        let two = Cooldown::per_user(Duration::from_secs(10)).uses(2).shared();
+        assert_eq!(one.cooldown_store(), CooldownStore::Shared);
+        let key = CooldownKey::User(UserId::new(7).unwrap());
+        let other = CooldownKey::Member(GuildId::new(3).unwrap(), UserId::new(7).unwrap());
+        assert_eq!(one.check_shared(kv, name, key).await.unwrap(), Ok(()));
+        assert_eq!(two.check_shared(kv, name, key).await.unwrap(), Ok(()));
+        let left = two.check_shared(kv, name, key).await.unwrap().unwrap_err();
+        assert!(
+            left > Duration::from_secs(4) && left <= Duration::from_secs(5),
+            "one use per 5 s after the burst: {left:?}"
+        );
+        assert_eq!(one.check_shared(kv, name, other).await.unwrap(), Ok(()));
+        advance(Duration::from_secs(5)).await;
+        assert_eq!(one.check_shared(kv, name, key).await.unwrap(), Ok(()));
+        assert!(two.check_shared(kv, name, key).await.unwrap().is_err());
+        advance(Duration::from_secs(10)).await;
+        // The allowance is full again: the entry has expired.
+        assert!(kv.get(&store_key(name, key)).await.unwrap().is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shared_cooldowns_count_in_the_store() {
+        use rda_base::time::Wall;
+        use rda_rt::test::TestClock;
+
+        let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
+        let store = rda_store::Memory::new(std::sync::Arc::new(clock.clone()));
+        shares_uses(&store, "dice", async |by| clock.advance(by).await).await;
+        assert_eq!(
+            store_key("dice", CooldownKey::Global),
+            "rda:cooldown:dice:all"
+        );
+    }
+
+    /// Runs only when `RDA_TEST_POSTGRES_URL` names a Postgres database.
+    #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+    #[tokio::test]
+    async fn shared_cooldowns_count_in_postgres() {
+        let Ok(url) = std::env::var("RDA_TEST_POSTGRES_URL") else {
+            return;
+        };
+        let store = rda_postgres::PostgresStore::builder(&url)
+            .schema("rda_test_store")
+            .connect()
+            .await
+            .unwrap();
+        let name = format!("test-{}", std::process::id());
+        let clock = rda_rt::tokio::RealClock::new();
+        shares_uses(&store, &name, async |by| {
+            rda_base::time::Clock::sleep(&clock, by).await;
+        })
+        .await;
+    }
+
+    /// Runs only when `RDA_TEST_REDIS_URL` names a Redis server.
+    #[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
+    #[tokio::test]
+    async fn shared_cooldowns_count_in_redis() {
+        let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+            return;
+        };
+        let store = rda_redis::RedisStore::builder(&url)
+            .prefix("rda-test:cooldown:")
+            .connect()
+            .await
+            .unwrap();
+        let name = format!("test-{}", std::process::id());
+        let clock = rda_rt::tokio::RealClock::new();
+        shares_uses(&store, &name, async |by| {
+            rda_base::time::Clock::sleep(&clock, by).await;
+        })
+        .await;
     }
 
     #[test]

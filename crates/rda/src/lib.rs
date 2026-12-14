@@ -481,7 +481,8 @@ pub use rda_macros::group;
 /// `max_attempts`, `timeout`, `backoff = exponential(base, cap)` or
 /// `fixed(wait)`, `misfire = fire_now()`, `fire_within(max_late)`,
 /// `skip()` or `skip_after(threshold)`, `priority = High`, `Normal`, `Low`
-/// or `Bulk`, `unique = args` (see [`JobOptions`](crate::jobs::JobOptions)),
+/// or `Bulk`, `unique = args`, `queue = "name"` (see
+/// [`JobOptions`](crate::jobs::JobOptions)),
 /// `version = n` with `migrate_from = Old` or `[Oldest, .., Old]` (the
 /// payload types of the versions before `n`, each converting with `From`
 /// into the next; see [`JobHandler::migrate`](crate::jobs::JobHandler::migrate))

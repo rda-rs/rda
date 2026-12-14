@@ -2,9 +2,11 @@
 //!
 //! All keys of a queue share the base `<prefix>{q:<queue>}`, so they hash
 //! to one Redis Cluster slot and every operation is one script on one
-//! node:
+//! node. Job IDs come from one counter for the whole store,
+//! `<prefix>{jobs}:ids`, taken with `INCR` before the enqueue script, so
+//! an ID names one job across all queues:
 //!
-//! - `:seq` counter for job IDs and claim tokens;
+//! - `:seq` counter for claim tokens;
 //! - `:job:<id>` hash: `a` attempt, `p` priority level, `r` run time,
 //!   `c` claim token (0 while waiting), `w` worker, `l` claim lapse, `u`
 //!   unique key, `cp` checkpoint, `d` payload;
@@ -28,7 +30,7 @@ use rda_base::time::Wall;
 use rda_store::StoreError;
 use rda_store::queue::{
     AttemptError, ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, JobPriority, JobState,
-    MAX_ERROR_LEN, NewJob, QueueStats, QueueStore, Retry,
+    MAX_ERROR_LEN, NewJob, QueueListener, QueueStats, QueueStore, Retry,
 };
 use redis::{Script, Value};
 
@@ -74,7 +76,8 @@ fn queue_script(body: &str) -> Script {
 }
 
 /// `ARGV[2]` payload, `[3]` run time or '', `[4]` unique key or '', `[5]`
-/// level. Returns `{created, id}`.
+/// level, `[6]` the signal channel, `[7]` the queue's name, `[8]` the new
+/// job's ID from the store's counter. Returns `{created, id}`.
 static ENQUEUE: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
@@ -82,7 +85,10 @@ if ARGV[4] ~= '' then
   local id = holder(ARGV[4])
   if id then return {0, tonumber(id)} end
 end
-local id = redis.call('INCR', b .. ':seq')
+local id = tonumber(ARGV[8])
+if redis.call('EXISTS', job(id)) == 1 or redis.call('EXISTS', b .. ':dead:' .. id) == 1 then
+  return redis.error_reply('the job ID counter is behind the queue')
+end
 local run = now()
 if ARGV[3] ~= '' then run = tonumber(ARGV[3]) end
 redis.call('HSET', job(id), 'a', 0, 'p', ARGV[5], 'r', run, 'c', 0, 'w', '', 'l', 0, 'd', ARGV[2])
@@ -92,6 +98,7 @@ if ARGV[4] ~= '' then
 end
 redis.call('ZADD', b .. ':due:' .. ARGV[5], run, pad(id))
 redis.call('ZADD', b .. ':ids', id, pad(id))
+redis.call('PUBLISH', ARGV[6], ARGV[7])
 return {1, id}
 ",
     )
@@ -220,7 +227,8 @@ return 1
 });
 
 /// `ARGV[2]` first ID or '', `[3]` limit. Returns `{id, attempt, level,
-/// run time, claim, worker, lapse, unique, payload, errors}` per job.
+/// run time, claim, worker, lapse, unique, payload, errors, checkpoint}`
+/// per job.
 static LIST: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
@@ -230,9 +238,9 @@ local ids = redis.call('ZRANGEBYSCORE', b .. ':ids', from, '+inf', 'LIMIT', 0, t
 local out = {}
 for _, id in ipairs(ids) do
   local n = tonumber(id)
-  local h = redis.call('HMGET', job(n), 'a', 'p', 'r', 'c', 'w', 'l', 'u', 'd')
+  local h = redis.call('HMGET', job(n), 'a', 'p', 'r', 'c', 'w', 'l', 'u', 'd', 'cp')
   if h[1] then
-    table.insert(out, {n, h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8], redis.call('LRANGE', errors(n), 0, -1)})
+    table.insert(out, {n, h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8], redis.call('LRANGE', errors(n), 0, -1), h[9]})
   end
 end
 return out
@@ -300,8 +308,9 @@ return out
     )
 });
 
-/// `ARGV[2]` id, `[3]` run time. Returns nil when there is no such dead
-/// job, else `{created, id}`.
+/// `ARGV[2]` id, `[3]` run time, `[4]` the signal channel, `[5]` the
+/// queue's name. Returns nil when there is no such dead job, else
+/// `{created, id}`.
 static RETRY_DEAD: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
@@ -324,6 +333,7 @@ redis.call('ZREM', b .. ':dead', pad(id))
 redis.call('ZREM', b .. ':died', pad(id))
 redis.call('ZADD', b .. ':due:' .. h[1], ARGV[3], pad(id))
 redis.call('ZADD', b .. ':ids', id, pad(id))
+redis.call('PUBLISH', ARGV[4], ARGV[5])
 return {1, tonumber(id)}
 ",
     )
@@ -352,6 +362,15 @@ return #ids
 });
 
 impl RedisStore {
+    /// A new job ID from the store-wide counter.
+    async fn next_job_id(&self) -> Result<i64, StoreError> {
+        redis::cmd("INCR")
+            .arg(format!("{}{{jobs}}:ids", self.prefix()))
+            .query_async(&mut self.connection())
+            .await
+            .map_err(unavailable)
+    }
+
     /// The base of every key of `queue`.
     fn queue_base(&self, queue: &str) -> String {
         format!("{}{{q:{queue}}}", self.prefix())
@@ -493,6 +512,10 @@ fn fields<const N: usize>(value: Value, what: &str) -> Result<[Value; N], StoreE
 }
 
 impl QueueStore for RedisStore {
+    fn listen(&self, queue: &str) -> Option<QueueListener> {
+        self.queue_listener(queue)
+    }
+
     fn enqueue<'a>(
         &'a self,
         queue: &'a str,
@@ -508,6 +531,9 @@ impl QueueStore for RedisStore {
                     .map(|key| key.as_bytes().to_vec())
                     .unwrap_or_default(),
                 arg(job.priority.level()),
+                self.signal_channel().into_bytes(),
+                queue.as_bytes().to_vec(),
+                arg(self.next_job_id().await?),
             ];
             enqueued(self.run(&ENQUEUE, queue, args).await?)
         })
@@ -653,6 +679,7 @@ impl QueueStore for RedisStore {
                         unique,
                         payload,
                         errors,
+                        checkpoint,
                     ] = fields(job, what)?;
                     let state = if reply::int(&claim, what)? == 0 {
                         JobState::Waiting {
@@ -672,6 +699,7 @@ impl QueueStore for RedisStore {
                         state,
                         payload: reply::bytes(payload, what)?,
                         errors: attempt_errors(errors)?,
+                        checkpoint: reply::optional_bytes(checkpoint, what)?,
                     })
                 })
                 .collect()
@@ -741,7 +769,12 @@ impl QueueStore for RedisStore {
         at: Wall,
     ) -> BoxFuture<'a, Result<Option<Enqueued>, StoreError>> {
         Box::pin(async move {
-            let args = vec![arg(id.0), arg(at.as_unix_millis())];
+            let args = vec![
+                arg(id.0),
+                arg(at.as_unix_millis()),
+                self.signal_channel().into_bytes(),
+                queue.as_bytes().to_vec(),
+            ];
             match self.run(&RETRY_DEAD, queue, args).await? {
                 Value::Nil => Ok(None),
                 value => enqueued(value).map(Some),

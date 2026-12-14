@@ -18,7 +18,8 @@ use crate::engine::{self, Entries, Table, Txn};
 use crate::kv::{Expect, Kv, KvEntry};
 use crate::lease::{Lease, LeaseStore};
 use crate::queue::{
-    ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, NewJob, QueueStats, QueueStore, Retry,
+    ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, NewJob, QueueListener, QueueSignals, QueueStats,
+    QueueStore, Retry,
 };
 
 /// The persistent store backend for one process on one machine:
@@ -85,6 +86,7 @@ struct Inner {
     path: PathBuf,
     clock: Arc<dyn Clock>,
     runtime: Arc<dyn Runtime>,
+    signals: QueueSignals,
 }
 
 impl LocalStore {
@@ -126,6 +128,7 @@ impl LocalStore {
             path,
             clock,
             runtime,
+            signals: QueueSignals::new(),
         })))
     }
 
@@ -473,8 +476,19 @@ impl QueueStore for LocalStore {
         queue: &'a str,
         job: NewJob,
     ) -> BoxFuture<'a, Result<Enqueued, StoreError>> {
-        let queue = queue.to_owned();
-        self.run(move |txn, now| engine::queue::enqueue(txn, &queue, job, now))
+        let owned = queue.to_owned();
+        let run = self.run(move |txn, now| engine::queue::enqueue(txn, &owned, job, now));
+        Box::pin(async move {
+            let enqueued = run.await?;
+            if let Enqueued::Created(_) = enqueued {
+                self.0.signals.notify(queue);
+            }
+            Ok(enqueued)
+        })
+    }
+
+    fn listen(&self, queue: &str) -> Option<QueueListener> {
+        Some(self.0.signals.listen(queue))
     }
 
     fn claim<'a>(
@@ -605,8 +619,15 @@ impl QueueStore for LocalStore {
         id: JobId,
         at: Wall,
     ) -> BoxFuture<'a, Result<Option<Enqueued>, StoreError>> {
-        let queue = queue.to_owned();
-        self.run(move |txn, _| engine::queue::retry_dead(txn, &queue, id, at))
+        let owned = queue.to_owned();
+        let run = self.run(move |txn, _| engine::queue::retry_dead(txn, &owned, id, at));
+        Box::pin(async move {
+            let retried = run.await?;
+            if let Some(Enqueued::Created(_)) = retried {
+                self.0.signals.notify(queue);
+            }
+            Ok(retried)
+        })
     }
 
     fn delete_dead<'a>(

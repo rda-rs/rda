@@ -218,7 +218,12 @@ impl JobCtx {
     /// the store's error, or a conflict when another worker has taken
     /// the job over (then stop: this run's results no longer count).
     pub async fn checkpoint<T: Serialize>(&self, progress: &T) -> Result<()> {
-        let bytes = rda_model::json::to_vec(progress)?;
+        self.checkpoint_bytes(rda_model::json::to_vec(progress)?)
+            .await
+    }
+
+    /// Saves `bytes` as the checkpoint; see [`checkpoint`](Self::checkpoint).
+    pub(super) async fn checkpoint_bytes(&self, bytes: Vec<u8>) -> Result<()> {
         if bytes.len() > MAX_PAYLOAD {
             return Err(Error::internal(format!(
                 "the checkpoint of job `{}` is {} bytes, more than the {MAX_PAYLOAD} allowed; \
@@ -245,11 +250,16 @@ impl JobCtx {
     ///
     /// An error when the saved progress does not parse as `T`.
     pub fn saved<T: DeserializeOwned>(&self) -> Result<Option<T>> {
-        let Some(saved) = &self.inner.claim.checkpoint else {
+        let Some(saved) = self.saved_bytes() else {
             return Ok(None);
         };
-        let mut bytes = saved.clone();
+        let mut bytes = saved.to_vec();
         Ok(Some(rda_model::json::from_slice(&mut bytes)?))
+    }
+
+    /// The bytes of the checkpoint this attempt started with.
+    pub(super) fn saved_bytes(&self) -> Option<&[u8]> {
+        self.inner.claim.checkpoint.as_deref()
     }
 }
 

@@ -2263,13 +2263,13 @@ impl Client {
             }
         }
         if let Ok(jobs) = inner.router.states().get::<crate::jobs::Jobs>() {
-            let worker = jobs
-                .worker()
-                .http(http.clone())
-                .states(inner.router.states());
-            let stop = cancel.clone();
-            // Tracked: shutdown waits for the running jobs.
-            let _ = tracker.spawn(async move { worker.run(stop.cancelled()).await });
+            jobs.set_shard_total(total);
+            for worker in jobs.workers(range.shards()) {
+                let worker = worker.http(http.clone()).states(inner.router.states());
+                let stop = cancel.clone();
+                // Tracked: shutdown waits for the running jobs.
+                let _ = tracker.spawn(async move { worker.run(stop.cancelled()).await });
+            }
         }
         if let Ok(tasks) = inner.router.states().get::<crate::tasks::Tasks>() {
             let mut runner = tasks

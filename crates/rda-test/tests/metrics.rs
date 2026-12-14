@@ -275,9 +275,9 @@ async fn metrics_show_what_the_bot_did() {
         r#"rda_jobs_finished_total{kind="probe",outcome="done"}"#,
         1.0,
     );
-    expect(r#"rda_jobs_claimed_total{queue="rda:jobs"}"#, 1.0);
-    expect(r#"rda_jobs_due{queue="rda:jobs"}"#, 0.0);
-    expect(r#"rda_jobs_dead{queue="rda:jobs"}"#, 0.0);
+    expect(r#"rda_jobs_claimed_total{queue="default"}"#, 1.0);
+    expect(r#"rda_jobs_due{queue="default"}"#, 0.0);
+    expect(r#"rda_jobs_dead{queue="default"}"#, 0.0);
     // Cache.
     expect(r#"rda_cache_entities{resource="guild"}"#, 0.0);
     // Every family is declared before its samples, with help text.
