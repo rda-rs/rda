@@ -511,3 +511,47 @@ async fn a_parked_session_resumes_in_a_new_shard_from_its_watermark() {
     shard.cancel.cancel();
     timeout(LIMIT, shard.task).await.unwrap().unwrap();
 }
+
+/// Collects what a shard shows its frame tap.
+#[derive(Debug, Default)]
+struct Tapped(std::sync::Mutex<Vec<(u32, String)>>);
+
+impl task::FrameTap for Tapped {
+    fn dispatch(&self, shard: u32, frame: &bytes::Bytes) {
+        self.0
+            .lock()
+            .unwrap()
+            .push((shard, String::from_utf8_lossy(frame).into_owned()));
+    }
+}
+
+#[tokio::test]
+async fn the_frame_tap_sees_every_dispatch_decompressed_and_in_order() {
+    let gateway = FakeGateway::start().await.unwrap();
+    let tapped = Arc::new(Tapped::default());
+    let tap: Arc<dyn task::FrameTap> = Arc::clone(&tapped) as _;
+    let mut shard = spawn_options(&gateway, |options| options.tap = Some(tap));
+
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    assert!(connection.is_compressed());
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    connection.ready("session-1", gateway.url()).await.unwrap();
+    connection
+        .dispatch("MESSAGE_CREATE", r#"{"id":"10"}"#)
+        .await
+        .unwrap();
+    next_dispatch(&mut shard.events).await;
+    next_dispatch(&mut shard.events).await;
+
+    let tapped = tapped.0.lock().unwrap().clone();
+    assert_eq!(tapped.len(), 2, "HELLO is not a dispatch: {tapped:?}");
+    assert!(tapped[0].1.contains(r#""t":"READY""#), "{tapped:?}");
+    assert!(tapped[1].1.contains(r#""id":"10""#), "{tapped:?}");
+    assert!(tapped.iter().all(|(shard, _)| *shard == 0));
+    shard.cancel.cancel();
+    timeout(LIMIT, shard.task).await.unwrap().unwrap();
+}

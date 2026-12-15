@@ -6,6 +6,7 @@
 //! resume (Discord replays what was missed) instead of blocking the socket
 //! and starving the heartbeat.
 
+use std::fmt;
 use std::future::{Future, poll_fn};
 use std::pin::Pin;
 use std::sync::Arc;
@@ -100,6 +101,28 @@ pub struct ShardOptions {
     /// (`rda_gateway_zombie_total`) and dispatches by event name
     /// (`rda_gateway_events_total`). `None` (the default) reports nothing.
     pub metrics: Option<Arc<dyn MetricsSink>>,
+    /// Sees every dispatch frame the shard accepts, decompressed, before it
+    /// is processed: for a recorder of the gateway stream. `None` (the
+    /// default) shows the frames to no one.
+    pub tap: Option<Arc<dyn FrameTap>>,
+}
+
+/// Sees the dispatch frames of a shard, for example to record them.
+///
+/// [`dispatch`](Self::dispatch) runs on the shard's IO task for every
+/// dispatch (opcode 0) frame the shard accepts, `READY`, `RESUMED` and
+/// `INTERACTION_CREATE` included, in the order they arrived and before
+/// they are processed. Frames the shard drops (too large, not JSON, or
+/// shed under backpressure before the session counted them) are not shown.
+///
+/// The call must be quick and must never block: the shard's heartbeats
+/// wait for it. Clone the frame (cheap: [`Bytes`] is shared) into a
+/// bounded queue and do the work elsewhere; drop frames when the queue is
+/// full rather than wait.
+pub trait FrameTap: fmt::Debug + Send + Sync + 'static {
+    /// Shard `shard` accepted the dispatch `frame` (the whole gateway
+    /// payload, `{"op":0,"t":..,"s":..,"d":..}`).
+    fn dispatch(&self, shard: u32, frame: &Bytes);
 }
 
 impl ShardOptions {
@@ -120,6 +143,7 @@ impl ShardOptions {
             resume: None,
             park: None,
             metrics: None,
+            tap: None,
         }
     }
 }
@@ -213,6 +237,7 @@ pub async fn run(
         identify,
         events,
         metrics,
+        tap: options.tap,
     };
     if let Some(stored) = options.resume {
         shard.watermark.resume_at(stored.epoch, stored.seq);
@@ -325,6 +350,7 @@ struct Shard {
     identify: Arc<dyn IdentifyQueue>,
     events: mpsc::Sender<ShardEvent>,
     metrics: Option<ShardMetrics>,
+    tap: Option<Arc<dyn FrameTap>>,
 }
 
 /// The metrics sink of a shard and the shard's label value.
@@ -720,6 +746,9 @@ impl Shard {
         if step == Step::Dispatch {
             if envelope.event_name(&frame) == Some(b"READY".as_slice()) {
                 self.watermark.new_session();
+            }
+            if let Some(tap) = &self.tap {
+                tap.dispatch(self.number, &frame);
             }
             let seq = envelope.seq.and_then(|seq| self.watermark.issue(seq, now));
             match room {
