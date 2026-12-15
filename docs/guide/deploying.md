@@ -1021,8 +1021,8 @@ Plan around these limits:
 - **Interactions over HTTP are basic.** The `http-mode` feature receives
   interactions on an Interactions Endpoint URL (see
   [HTTP interactions and webhook events](http-interactions.md)), but
-  replay protection is per process and there is no serverless adapter
-  yet (see [Serverless and Cloudflare Workers](workers.md)).
+  replay protection is per process (per request on Cloudflare Workers;
+  see [Serverless and Cloudflare Workers](workers.md)).
 - **No voice** in the core client (music goes through
   [Lavalink](music.md)).
 

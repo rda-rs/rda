@@ -55,8 +55,8 @@ can run.
     clock, and run a new version against real traffic without sending
     changes.
 18. [Serverless and Cloudflare Workers](workers.md): HTTP-mode bots
-    without the gateway, what builds for `wasm32` today, and the
-    platform's limits.
+    without the gateway, on Cloudflare Workers with `rda new --template
+    http-worker`, and the platform's limits.
 
 Reference:
 

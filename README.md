@@ -64,7 +64,7 @@ automation (self-bots).
 | | |
 |---|---|
 | Rust | 1.95 or newer (MSRV), edition 2024 |
-| Platforms | Linux, macOS, Windows; `wasm32-unknown-unknown` for the low-level crates only (`rda-base`, `rda-rt`, `rda-model`, `rda-cache`, `rda-store`) |
+| Platforms | Linux, macOS, Windows; `wasm32-unknown-unknown` for HTTP-mode bots (Cloudflare Workers) and the low-level crates |
 | Discord API | v10 (REST and gateway) |
 | Runtime | Tokio |
 

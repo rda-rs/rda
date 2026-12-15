@@ -38,6 +38,26 @@ All crates in the workspace share one version and one changelog.
 - Health: the `gateway_only` degraded mode is now reported, while the
   REST client's circuit breakers keep the bot's REST calls from going
   out (`Http::rest_unavailable`).
+- Cloudflare Workers: the `worker-09` feature adds `rda::workers`.
+  `workers::handle(request, env, context, |env| ..)` answers a Worker's
+  `fetch` request with the bot the closure builds (the REST client comes
+  from the `DISCORD_TOKEN` secret), and `workers::serve` with a handler
+  kept by the Worker. Handlers still running after the response are
+  kept alive through `waitUntil` and cancelled after 25 seconds. Example
+  in `examples/workers`.
+- `rda new --template http-worker` creates a Cloudflare Worker project
+  with `wrangler.toml`; the bot token is a Worker secret, never a file.
+- The command framework (commands, components, modals, middleware) and
+  `HttpBot::into_handler` build for `wasm32-unknown-unknown` with
+  `default-features = false, features = ["http-mode"]`, without tokio.
+  Enabling `gateway` on `wasm32` now fails with a message naming that
+  feature set.
+- `InteractionHandler::now` gives the receive time of a request on the
+  bot's clock.
+- `rda_rt::wasm::{TaskTracker, Cancellation, ShutdownTimeout}`: tracked
+  tasks with a cancellation tree on the JavaScript event loop;
+  `TaskTracker::wait` completes once no task is running, for hooks such
+  as `waitUntil`.
 - `HttpBot::into_handler` turns an HTTP-mode bot into an
   `InteractionHandler` that answers `InteractionRequest`s from any HTTP
   server or serverless request handler with an `InteractionResponse`
@@ -2442,6 +2462,15 @@ All crates in the workspace share one version and one changelog.
   silently.
 
 ### Changed
+
+- The framework's public bounds are `MaybeSend`/`MaybeSync` instead of
+  `Send`/`Sync` (`Command`, `Component`, `View`, `Middleware`, handler
+  closures and futures, `Extract`, router states). They mean the same on
+  native targets and nothing on `wasm32`, where the REST client and
+  handler futures are not `Send`.
+- On `wasm32`, `rda::Error` converts from any `std::error::Error`
+  (`rda::error::ErrorSource`), including JavaScript errors that are not
+  `Send`.
 
 - The `http-mode` feature of `rda` no longer enables `gateway`: an
   HTTP-interactions-only bot builds with `default-features = false,

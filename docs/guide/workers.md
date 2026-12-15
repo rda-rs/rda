@@ -3,97 +3,139 @@
 A bot that only answers slash commands, buttons and modals does not need a
 gateway connection: with an *Interactions Endpoint URL*, Discord sends each
 interaction as a signed HTTP request. That makes serverless platforms such
-as Cloudflare Workers a good fit. This chapter explains what RDA supports
-there today and what is still missing.
+as Cloudflare Workers a good fit. Your `#[command]`, `#[component]` and
+`#[modal]` handlers, middleware, checks and cooldowns run there unchanged.
 
-> **Status.** The pieces below build for `wasm32-unknown-unknown` today. The
-> Workers adapter that runs your `#[command]` handlers unchanged on Workers
-> (`rda::workers`, feature `worker-09`) is not available yet; until then,
-> run [HTTP mode](http-interactions.md) on a server, or use the low-level
-> pieces as shown below.
+## Start a project
+
+```sh
+rda new my-bot --template http-worker
+```
+
+creates a Worker crate with a `/ping` command, a `wrangler.toml`, a
+`.gitignore` and a CI workflow that builds for `wasm32-unknown-unknown`.
+Its README lists the deploy steps; in short:
+
+1. Put the app's public key (Developer Portal, *General Information*) into
+   `DISCORD_PUBLIC_KEY` in `wrangler.toml`. It is not a secret.
+2. Add the bot token as a Worker secret, never in a file:
+   `npx wrangler secret put DISCORD_TOKEN`.
+3. `npx wrangler deploy`, then set the Worker's URL as the
+   *Interactions Endpoint URL*. Discord checks it with a signed `PING`.
+4. Register the commands with Discord. HTTP mode does not sync them at
+   startup; `HttpBot::commands()` returns their definitions.
+
+A complete example with a button is in `examples/workers` of the RDA
+repository.
+
+## The entry point
+
+Enable the `worker-09` feature without the default features (the gateway
+does not build for `wasm32`):
+
+```toml
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rda = { version = "0.1", default-features = false, features = ["worker-09"] }
+rda-rt = { version = "0.1", features = ["crypto"] }
+worker = "0.9"
+```
+
+Then hand every request to `rda::workers::handle` with a closure that
+builds the bot:
+
+```rust
+use rda::http_mode::HttpBot;
+use rda::prelude::*;
+use rda_rt::crypto::PublicKey;
+use worker::{Context, Env, Request, Response, event};
+
+/// Checks that the bot is online
+#[command]
+async fn ping(ctx: Ctx) -> Result {
+    ctx.reply("Pong!").await?;
+    Ok(())
+}
+
+#[event(fetch)]
+async fn fetch(request: Request, env: Env, context: Context) -> worker::Result<Response> {
+    rda::workers::handle(request, env, context, |env| {
+        let key: PublicKey = env.var("DISCORD_PUBLIC_KEY")?.to_string().parse()?;
+        Ok(HttpBot::builder(key).commands(ping))
+    })
+    .await
+}
+```
+
+The closure gets the Worker's `Env` and returns the `HttpBotBuilder`; the
+adapter builds the REST client from the `DISCORD_TOKEN` secret. If the
+closure fails, the token is missing or the bot is set up wrongly, the
+error is logged and the request is answered `500` without details.
+
+Each request then runs through the same pipeline as on a server (see
+[HTTP interactions and webhook events](http-interactions.md)): the
+signature and its time window, `PING`, refusing replays, routing, and the
+first answer as the HTTP response within Discord's three seconds. Later
+answers (follow-ups, edits) go over REST through `fetch`.
+
+To keep one bot for all requests of an isolate, build it yourself, keep
+the `InteractionHandler` from `HttpBot::into_handler` (for example in a
+`thread_local!`) and call `rda::workers::serve(&handler, request,
+&context)`.
+
+## What is different from a server
+
+- **Work after the response is limited.** A handler that is still running
+  after the first answer keeps going: the adapter passes a future to the
+  Worker's `waitUntil` that completes when every handler has finished.
+  Cloudflare keeps an invocation alive for about 30 seconds that way, so
+  after 25 seconds (`rda::workers::BACKGROUND_LIMIT`) the handlers are
+  cancelled and get a few seconds to stop. Hand longer work to a
+  Cloudflare Queue or a Durable Object.
+- **Time stands still while your code runs.** On Workers, `Date.now()`
+  and `performance.now()` advance only across I/O, not during
+  computation. `WasmClock` reports what the platform gives it, so a busy
+  loop looks like it took no time. Deadlines, cooldowns and the automatic
+  defer span I/O and work as usual; timers (`setTimeout`) fire.
+- **Nothing is shared between requests.** `handle` builds the bot for
+  every request, so replays are refused within one request only, and
+  each request has its own rate limiter. Discord's signature window
+  limits replays, but one that reaches the Worker again within it is not
+  recognised.
+- **No gateway.** There is no cache, no gateway events, no collectors and
+  no `Ctx::modal`: in this build those APIs do not exist, so using them is
+  a compile error. Use routed components and modals instead.
+- **Panics abort.** `wasm32` has no unwinding: a panicking handler ends
+  the invocation, and the user sees Discord's "The application did not
+  respond".
+- **Secrets.** Keep the bot token in a Workers secret (and in
+  `.dev.vars` for `wrangler dev`), never in `wrangler.toml` or the
+  source.
 
 ## What builds for wasm32
 
 | Piece | Crate and feature | What it does |
 |---|---|---|
-| Request verification | `rda-rt`, feature `crypto` | `RequestVerifier` checks Discord's Ed25519 signature and the timestamp window. On `wasm32` it uses pure-Rust crates (strict Ed25519 verification), with the same results as on native targets. |
-| REST client | `rda-http`, feature `fetch` | `Http` with `FetchTransport`, which sends requests through the runtime's global `fetch`. It is the default transport on `wasm32` when the feature is on. |
-| Clock and tasks | `rda-rt` (always on `wasm32`) | `WasmClock` (`performance.now()`, `Date.now()`, `setTimeout`) and `WasmRuntime` (spawns on the JavaScript event loop). |
+| Commands, components, modals, middleware | `rda`, `default-features = false, features = ["http-mode"]` | The whole command framework and `HttpBot::into_handler`, without tokio: locks, timers and tasks come from the JavaScript event loop. |
+| Workers adapter | `rda`, feature `worker-09` | `rda::workers::{handle, serve}` on the `worker` 0.9 crate. |
+| Request verification | `rda-rt`, feature `crypto` | `RequestVerifier` checks Discord's Ed25519 signature and the timestamp window with pure-Rust crates (strict verification), with the same results as on native targets. |
+| REST client | `rda-http`, feature `fetch` | `Http` with `FetchTransport`, which sends requests through the runtime's global `fetch`. |
+| Clock and tasks | `rda-rt` (always on `wasm32`) | `WasmClock`, `WasmRuntime`, and `TaskTracker` with a cancellation tree. |
 | Data model | `rda-model` | Every payload type, IDs, permissions, limits. |
-| The `rda` crate | `default-features = false, features = ["http-mode"]` | Builds without tokio and pulls in the pieces above. The command framework itself is not compiled for `wasm32` yet. |
 
-```toml
-[dependencies]
-rda = { version = "0.1", default-features = false, features = ["http-mode"] }
-```
+The built-in server (`HttpBot::serve`) needs sockets and exists on native
+targets only. Other serverless platforms that run WebAssembly with a
+global `fetch` can call `HttpBot::into_handler` and
+`InteractionHandler::handle` from their own request handler.
 
-## HTTP mode without the gateway
+## Not available yet
 
-On a server, the same feature set gives you a full HTTP-mode bot without
-the gateway stack, with the commands, components and modals of a gateway
-bot. `HttpBot::serve` runs a small built-in server;
-`HttpBot::into_handler` returns an `InteractionHandler` that answers
-requests from any HTTP server or request handler. See
-[HTTP interactions and webhook events](http-interactions.md).
-
-## Verifying requests on wasm32
-
-Until the adapter exists, a Worker written with the platform's own Rust
-bindings can still use RDA to check requests before parsing them. Add the
-runtime crate with its `crypto` feature:
-
-```toml
-[dependencies]
-rda-rt = { version = "0.1", features = ["crypto"] }
-```
-
-```rust
-use std::sync::Arc;
-
-use rda_rt::crypto::{PublicKey, RequestVerifier, SIGNATURE_HEADER, TIMESTAMP_HEADER};
-use rda_rt::wasm::WasmClock;
-
-fn verifier(public_key_hex: &str) -> Result<RequestVerifier, rda_rt::crypto::PublicKeyError> {
-    let key: PublicKey = public_key_hex.parse()?;
-    Ok(RequestVerifier::new(key, Arc::new(WasmClock::new())))
-}
-
-// In the request handler, with the raw body bytes and the two headers:
-// verifier.verify(signature, timestamp, &body) must succeed; otherwise
-// answer 401 without parsing the body.
-```
-
-Answer a `PING` (`{"type":1}`) with `{"type":1}`, and answer other
-interactions with an interaction response as the HTTP body. Follow-ups
-go through `rda_http::client::Http`, built with `WasmRuntime` and
-`WasmClock`.
-
-## Things to know about Workers
-
-- **Time stands still while your code runs.** On Workers, `Date.now()`
-  and `performance.now()` advance only after I/O, not during computation.
-  `WasmClock` measures what the platform reports, so a busy loop looks
-  like it took no time. Timers (`setTimeout`) work.
-- **Work after the response is limited.** The platform keeps a request
-  alive for about 30 seconds after the response with `waitUntil`; tasks
-  spawned on the event loop stop when the request ends. Hand longer work
-  to a queue or a Durable Object.
-- **No shared memory between isolates.** Each isolate has its own rate
-  limiter and its own memory of seen interaction IDs. A replay that
-  reaches another isolate within the signature window is not recognised;
-  the signature window limits this.
-- **Secrets.** Keep the bot token in a Workers secret, never in
-  `wrangler.toml` or the source. The application's public key is not a
-  secret.
-
-## Planned
-
-The Workers adapter will add:
-
-- `rda::workers::handle(request, env, ctx, || HttpBot::builder(..))`
-  behind the `worker-09` feature: your `#[command]`, `#[component]` and
-  `#[modal]` handlers run unchanged, the first answer is the HTTP
-  response, and later work runs under `waitUntil`;
-- scheduled jobs driven by Cron Triggers or Durable Object alarms;
-- a store on Workers KV or D1 to refuse replays across isolates;
-- an `http-worker` template for `rda new` with a `wrangler.toml`.
+- scheduled jobs driven by Cron Triggers or Durable Object alarms (jobs
+  need the gateway client today);
+- a store on Workers KV or D1 to refuse replays across requests and
+  isolates;
+- a rate limiter shared between isolates through a Durable Object;
+- `rda commands sync` for Worker projects, which cannot be run as a
+  native program to export their commands.
