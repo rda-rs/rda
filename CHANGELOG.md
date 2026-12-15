@@ -10,6 +10,18 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_gateway::shard::identify::SessionStartGate`: the session start
+  count of a process, shared by its shards through
+  `ShardOptions::session_starts`. A shard takes a start before every
+  IDENTIFY (resumes take none), waits offline until the limit resets
+  when none is left, and stops with `FatalReason::SessionStartsExhausted`
+  when a mass identify (another shard identifying at the same time)
+  would use the reserve. The count is refreshed from `GET /gateway/bot`
+  single-flight when the limit resets, every ten minutes and after a
+  close that ends a shard (`refresh`, `run_refresh`), checks a startup or
+  reshard up front (`check_mass`), reports
+  `rda_gateway_session_starts_remaining`, and can allow a mass identify
+  explicitly (`allow_mass_identify`).
 - Broker conformance suite: `rda_gateway::source::conformance` (feature
   `conformance`) drives a broker backend's publisher and consumer through
   the event source contract (partition sharing and order, repeats, crash
@@ -2745,6 +2757,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- The message of `FatalReason::SessionStartsExhausted` says when the
+  session start limit resets, and a mass identify is refused below the
+  reserve even when no start is left at all.
 - Gateway: a Discord outage longer than about half a minute stopped
   every shard for good (`ReconnectBudgetExhausted`) and shut the bot
   down: failed connection attempts escalated like other repeated

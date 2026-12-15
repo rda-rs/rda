@@ -64,15 +64,26 @@ impl FatalReason {
                 "the connection kept failing for the same reason; see the earlier errors"
             }
             Self::SessionStartsExhausted { .. } => {
-                "the daily session start limit is nearly used up; wait until it resets, or allow a mass identify explicitly"
+                "the daily session start limit is down to its reserve, and identifying several shards now could use it up (running out makes Discord end every session and reset the bot token); wait until it resets, or allow a mass identify explicitly"
             }
         }
     }
 }
 
+/// The [advice](FatalReason::advice); for
+/// [`SessionStartsExhausted`](FatalReason::SessionStartsExhausted) also when
+/// the limit resets.
 impl fmt::Display for FatalReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.advice())
+        f.write_str(self.advice())?;
+        if let Self::SessionStartsExhausted { reset_after } = self {
+            write!(
+                f,
+                " (it resets in {})",
+                super::identify::describe_wait(*reset_after)
+            )?;
+        }
+        Ok(())
     }
 }
 
@@ -156,5 +167,15 @@ mod tests {
                 .contains("Privileged Gateway Intents")
         );
         assert!(is_our_bug(4002) && !is_our_bug(4000));
+    }
+
+    #[test]
+    fn the_session_start_message_says_when_the_limit_resets() {
+        let reason = FatalReason::SessionStartsExhausted {
+            reset_after: std::time::Duration::from_secs(3 * 3600 + 11 * 60 + 30),
+        };
+        let message = reason.to_string();
+        assert!(message.contains("down to its reserve"), "{message}");
+        assert!(message.ends_with("(it resets in 3 h 12 min)"), "{message}");
     }
 }

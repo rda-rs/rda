@@ -20,7 +20,7 @@ use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, ClockJumps, JumpKind, Mono};
 use rda_model::gateway::EventKind;
 use rda_rt::tokio::Cancellation;
-use rda_store::identify::{IdentifyError, IdentifyQueue};
+use rda_store::identify::IdentifyQueue;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio_websockets::{
@@ -32,6 +32,7 @@ use super::close::{CloseAction, FatalReason};
 use super::compress::{Decompressor, Inflated, Scheme};
 use super::control::{self, CommandKind, Reconnect, Request, ShardControl};
 use super::governor::{Failure, Governor, Plan};
+use super::identify::{SessionStartGate, StartRefused, describe_wait};
 use super::interaction::{InteractionFrame, InteractionSender};
 use super::outbound::CommandError;
 use super::outbox::{Next, Outbox, Reply};
@@ -119,6 +120,13 @@ pub struct ShardOptions {
     /// the new generation's events are never mistaken for older ones.
     /// Ignored when [`resume`](Self::resume) restores a stored session.
     pub epoch_base: u64,
+    /// The process's session start count (see [`SessionStartGate`]): the
+    /// shard takes a start from it before every IDENTIFY, waits offline
+    /// while none is left, and stops with
+    /// [`FatalReason::SessionStartsExhausted`] when a mass identify would
+    /// use the reserve. Give all shards of a process the same gate.
+    /// `None` (the default) counts nothing.
+    pub session_starts: Option<Arc<SessionStartGate>>,
 }
 
 /// Sees the dispatch frames of a shard, for example to record them.
@@ -160,6 +168,7 @@ impl ShardOptions {
             tap: None,
             filter: None,
             epoch_base: 0,
+            session_starts: None,
         }
     }
 }
@@ -255,6 +264,7 @@ pub async fn run(
         metrics,
         tap: options.tap,
         filter: options.filter,
+        starts: options.session_starts,
     };
     if options.epoch_base > 0 {
         shard.watermark.resume_at(options.epoch_base, 0);
@@ -281,6 +291,13 @@ async fn supervise(shard: &mut Shard, cancel: &Cancellation) -> ShardExit {
     // flapping connection does not flood the log.
     let mut reconnects: u64 = 0;
     loop {
+        // A new session needs a session start: while none is left, wait
+        // offline instead of holding a connection open for hours.
+        if !shard.session.can_resume()
+            && let Err(exit) = shard.wait_for_session_start(cancel).await
+        {
+            return exit;
+        }
         // The connection watches the cancellation itself, so that it can
         // close with 4000 and leave the session resumable.
         let (failure, code) = match shard.connection(cancel).await {
@@ -297,6 +314,10 @@ async fn supervise(shard: &mut Shard, cancel: &Cancellation) -> ShardExit {
             .on_failure(failure, can_resume, now, fastrand::f64());
         if plan.action == CloseAction::Identify {
             shard.session.forget();
+        }
+        if let (CloseAction::Fatal(_), Some(starts)) = (plan.action, &shard.starts) {
+            // A token or shard problem may have changed the limit too.
+            starts.invalidate();
         }
         let will_reconnect = !matches!(plan.action, CloseAction::Fatal(_));
         log_disconnect(shard.number, failure, code, &plan, reconnects);
@@ -372,6 +393,63 @@ struct Shard {
     metrics: Option<ShardMetrics>,
     tap: Option<Arc<dyn FrameTap>>,
     filter: Option<Arc<dyn FrameFilter>>,
+    starts: Option<Arc<SessionStartGate>>,
+}
+
+/// Why a shard could not send IDENTIFY.
+enum IdentifyBlocked {
+    /// The identify queue failed (a shared queue's store is down).
+    Queue,
+    /// The session start count refused the start.
+    Refused(FatalReason),
+}
+
+/// Waits for the identify queue to let shard `number` through and takes a
+/// session start from `starts` for it. While no start is left the shard
+/// waits until the limit resets, before joining the queue, so it never
+/// holds a bucket's turn while it waits.
+async fn acquire_identify(
+    queue: Arc<dyn IdentifyQueue>,
+    starts: Option<Arc<SessionStartGate>>,
+    clock: Arc<dyn Clock>,
+    number: u32,
+) -> Result<(), IdentifyBlocked> {
+    let Some(starts) = starts else {
+        return queue
+            .acquire(number)
+            .await
+            .map_err(|_| IdentifyBlocked::Queue);
+    };
+    // Counted as waiting from now on: other shards taking a start see that
+    // this one identifies too (a mass identify).
+    let _waiting = starts.waiting();
+    loop {
+        starts.refresh().await;
+        if let Some(until) = starts.exhausted_until() {
+            tracing::warn!(
+                shard = number,
+                "no session starts are left for today; the shard identifies when the limit \
+                 resets in {}",
+                describe_wait(until.saturating_duration_since(clock.mono()))
+            );
+            clock.sleep_until(until).await;
+            continue;
+        }
+        queue
+            .acquire(number)
+            .await
+            .map_err(|_| IdentifyBlocked::Queue)?;
+        match starts.take(number) {
+            Ok(()) => return Ok(()),
+            // Other shards took the last starts while this one queued.
+            Err(StartRefused::Exhausted { .. }) => {}
+            Err(StartRefused::ReserveReached { reset_after }) => {
+                return Err(IdentifyBlocked::Refused(
+                    FatalReason::SessionStartsExhausted { reset_after },
+                ));
+            }
+        }
+    }
 }
 
 /// The metrics sink of a shard and the shard's label value.
@@ -441,6 +519,39 @@ fn reconnect_kind(failure: Failure, action: CloseAction) -> Option<&'static str>
 }
 
 impl Shard {
+    /// Waits offline, before connecting for a new session, until a session
+    /// start is available: refreshes the count if due and, while no start
+    /// is left, waits until the limit resets.
+    async fn wait_for_session_start(&mut self, cancel: &Cancellation) -> Result<(), ShardExit> {
+        let Some(starts) = self.starts.clone() else {
+            return Ok(());
+        };
+        loop {
+            tokio::select! {
+                biased;
+                () = cancel.cancelled() => return Err(ShardExit::Cancelled),
+                () = starts.refresh() => {}
+            }
+            let Some(until) = starts.exhausted_until() else {
+                return Ok(());
+            };
+            tracing::warn!(
+                shard = self.number,
+                "no session starts are left for today; the shard stays offline until the limit \
+                 resets in {}",
+                describe_wait(until.saturating_duration_since(self.clock.mono()))
+            );
+            loop {
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => return Err(ShardExit::Cancelled),
+                    request = control::requested(&mut self.control) => self.on_request_offline(request),
+                    () = self.clock.sleep_until(until) => break,
+                }
+            }
+        }
+    }
+
     /// Leaves the session in `park`, if it can still be resumed. The shard
     /// closed its connection with 4000 (or was between connections), so
     /// Discord keeps the session for a while.
@@ -528,7 +639,7 @@ impl Shard {
         if let Some(decompressor) = &mut self.decompressor {
             decompressor.reset();
         }
-        let mut identify: Option<BoxFuture<'static, Result<(), IdentifyError>>> = None;
+        let mut identify: Option<BoxFuture<'static, Result<(), IdentifyBlocked>>> = None;
         // When the outbox can send next, if something waits.
         let mut outbox_wake: Option<Mono> = None;
         loop {
@@ -555,7 +666,13 @@ impl Shard {
                             }
                             None => Step::None,
                         },
-                        Err(_) => Step::Reconnect { code: 4000, failure: Failure::Connect },
+                        Err(IdentifyBlocked::Queue) => Step::Reconnect { code: 4000, failure: Failure::Connect },
+                        Err(IdentifyBlocked::Refused(reason)) => {
+                            tracing::error!(shard = self.number, "the shard stops: {reason}");
+                            // No session was started; end the connection.
+                            close(&*self.clock, &mut socket, 1000).await;
+                            return Err(ShardExit::Fatal(reason));
+                        }
                     }
                 }
                 message = poll_fn(|cx| Pin::new(&mut socket).poll_next(cx)) => self.on_message(message)?,
@@ -592,9 +709,12 @@ impl Shard {
             match step {
                 Step::None | Step::Dispatch => {}
                 Step::Identify => {
-                    let queue = Arc::clone(&self.identify);
-                    let number = self.number;
-                    identify = Some(Box::pin(async move { queue.acquire(number).await }));
+                    identify = Some(Box::pin(acquire_identify(
+                        Arc::clone(&self.identify),
+                        self.starts.clone(),
+                        Arc::clone(&self.clock),
+                        self.number,
+                    )));
                 }
                 Step::Send(payload) => {
                     if !send(&*self.clock, &mut socket, Message::text(payload)).await {
