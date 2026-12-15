@@ -58,6 +58,7 @@ mod command;
 mod dm;
 mod entitlement;
 mod event;
+mod external;
 mod guild;
 mod member;
 #[cfg(feature = "memstats")]
@@ -85,6 +86,7 @@ pub use self::command::{
 };
 pub use self::dm::CachedDmChannel;
 pub use self::event::{CacheEvent, EventPosition, OldValue};
+pub use self::external::{ExternalStore, ExternalStoreError};
 pub use self::guild::{
     CachedChannel, GuildCache, GuildCacheState, GuildStructure, ObfuscatedChannel,
 };

@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_cache::ExternalStore`: an asynchronous second place to look up
+  guilds, guild channels, roles and members the local cache does not
+  hold, such as a cache projection another process keeps in a shared
+  database. A miss or an `ExternalStoreError` sends the caller on to
+  REST.
+
 - `rda-proxy rest` runs as a cluster: with `--redis` and
   `--cluster-size <N>`, several proxies share each bot's per-route
   buckets and global limit in Redis, so they can serve one bot side by
