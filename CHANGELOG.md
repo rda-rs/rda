@@ -218,6 +218,12 @@ All crates in the workspace share one version and one changelog.
 - `ClientBuilder::allow_mass_identify()`: lets a startup, a new
   generation of shards or a recovery after an outage use the reserve of
   the daily session start limit.
+- `ClientBuilder::session_start_reserve(n)`,
+  `SessionStartGate::fixed_reserve(n)` and
+  `SessionStarts::set_fixed_reserve(n)`: keep another number of daily
+  session starts for single shards than `max(5, 2% of the shard count)`,
+  for example a larger one for several processes that may start at the
+  same moment. Resharding keeps the value.
 - Broker conformance suite: `rda_gateway::source::conformance` (feature
   `unstable-conformance`) drives a broker backend's publisher and consumer through
   the event source contract (partition sharing and order, repeats, crash

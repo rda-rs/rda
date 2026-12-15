@@ -68,6 +68,8 @@ pub struct SessionStarts {
     fetched_at: Mono,
     max_concurrency: u16,
     reserve: u32,
+    /// The reserve was set by hand and no longer follows the shard count.
+    fixed_reserve: bool,
 }
 
 impl SessionStarts {
@@ -81,6 +83,7 @@ impl SessionStarts {
             fetched_at: now,
             max_concurrency: 1,
             reserve: reserve(shard_total),
+            fixed_reserve: false,
         };
         starts.update(limit, now);
         starts
@@ -114,9 +117,20 @@ impl SessionStarts {
     }
 
     /// The reserve kept for single-shard reconnects:
-    /// `max(5, 2% of the shard count)`.
+    /// `max(5, 2% of the shard count)`, or the value given to
+    /// [`set_fixed_reserve`](Self::set_fixed_reserve).
     pub fn reserve(&self) -> u32 {
         self.reserve
+    }
+
+    /// Keeps `reserve` starts for single-shard reconnects instead of
+    /// `max(5, 2% of the shard count)`, from now on: a later
+    /// [`set_shard_total`](Self::set_shard_total) keeps it. A reserve of 0
+    /// lets a mass identify use every start, like allowing mass
+    /// identifies.
+    pub fn set_fixed_reserve(&mut self, reserve: u32) {
+        self.reserve = reserve;
+        self.fixed_reserve = true;
     }
 
     /// When the limit resets, as far as the last answer said.
@@ -125,9 +139,12 @@ impl SessionStarts {
     }
 
     /// Sizes the reserve for `shard_total` shards, after the shard count
-    /// changed (resharding).
+    /// changed (resharding). A reserve set with
+    /// [`set_fixed_reserve`](Self::set_fixed_reserve) stays as it is.
     pub fn set_shard_total(&mut self, shard_total: u32) {
-        self.reserve = reserve(shard_total);
+        if !self.fixed_reserve {
+            self.reserve = reserve(shard_total);
+        }
     }
 
     /// Whether the count should be refreshed from `GET /gateway/bot`: the
@@ -312,6 +329,22 @@ impl SessionStartGate {
         self
     }
 
+    /// Keeps `reserve` starts for single shards instead of the default
+    /// `max(5, 2% of the shard count)`; resharding no longer resizes it.
+    ///
+    /// Raise it when several processes run shard ranges of one bot and
+    /// may start at the same moment (each counts only its own starts until
+    /// it refreshes), or when the bot reconnects single shards often.
+    /// Lower it only for a small bot that restarts all its shards several
+    /// times a day and can afford to run closer to the limit. A reserve of
+    /// 0 lets a mass identify use every start, like
+    /// [`allow_mass_identify`](Self::allow_mass_identify).
+    #[must_use]
+    pub fn fixed_reserve(self, reserve: u32) -> Self {
+        self.lock().starts.set_fixed_reserve(reserve);
+        self
+    }
+
     /// Session starts left, as counted locally.
     pub fn remaining(&self) -> u32 {
         self.lock().starts.remaining()
@@ -322,7 +355,8 @@ impl SessionStartGate {
         self.lock().starts.total()
     }
 
-    /// The starts kept for single shards: `max(5, 2% of the shard count)`.
+    /// The starts kept for single shards: `max(5, 2% of the shard count)`,
+    /// or the [fixed reserve](Self::fixed_reserve).
     pub fn reserve(&self) -> u32 {
         self.lock().starts.reserve()
     }
@@ -740,6 +774,31 @@ mod tests {
             }
         );
         gate.check_mass(1).unwrap();
+    }
+
+    #[test]
+    fn a_fixed_reserve_replaces_the_default_and_survives_resharding() {
+        let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
+        let gate = SessionStartGate::new(&limit(20), Arc::clone(&clock), 10).fixed_reserve(12);
+        assert_eq!(gate.reserve(), 12);
+        gate.check_mass(8).unwrap();
+        assert!(gate.check_mass(9).is_err());
+        gate.set_shard_total(5000);
+        assert_eq!(gate.reserve(), 12, "resharding keeps a fixed reserve");
+
+        let none = SessionStartGate::new(&limit(20), clock, 10).fixed_reserve(0);
+        none.check_mass(20).unwrap();
+        assert!(none.check_mass(21).is_err());
+
+        let mut starts = SessionStarts::new(&limit(3), at(0), 10);
+        starts.set_fixed_reserve(0);
+        for _ in 0..3 {
+            starts.try_start(at(1), true).unwrap();
+        }
+        assert!(matches!(
+            starts.try_start(at(1), true),
+            Err(StartRefused::Exhausted { .. })
+        ));
     }
 
     #[tokio::test(start_paused = true)]

@@ -912,13 +912,15 @@ resets its token. The client therefore counts them:
   every ten minutes, and after a shard stopped for good. All shards of a
   process share one count and one read at a time.
 - It keeps a reserve of `max(5, 2% of the shard count)` starts for
-  single shards that must start a new session. Several shards starting
-  sessions at once (start-up, a new generation, or every shard after an
-  outage) may not dig into it: the client checks start-up and a new
-  generation before any shard connects, and a shard that would take a
-  start below the reserve while others identify stops the client.
-  `run` then returns an error that says when the limit resets, and
-  `rda_fatal_state{reason="session_starts_exhausted"}` is set.
+  single shards that must start a new session
+  (`ClientBuilder::session_start_reserve(n)` sets another size).
+  Several shards starting sessions at once (start-up, a new generation,
+  or every shard after an outage) may not dig into it: the client checks
+  start-up and a new generation before any shard connects, and a shard
+  that would take a start below the reserve while others identify stops
+  the client. `run` then returns an error that says when the limit
+  resets, and `rda_fatal_state{reason="session_starts_exhausted"}` is
+  set.
 - A single shard with no start left at all waits, offline, until the
   limit resets, and then identifies.
 
@@ -926,6 +928,13 @@ resets its token. The client therefore counts them:
 anyway, down to the last start; use it only when you know the limit
 will last, for example right after it reset. `rda_gateway_session_starts_remaining`
 shows the count; alert well before it reaches the reserve.
+
+Raise the reserve with `ClientBuilder::session_start_reserve(n)` when
+several processes run shard ranges of one bot and may start at the same
+moment: each counts only its own starts until it reads the limit again,
+so they can see the full count at once. A reserve of 0 lets every start
+be used, like `allow_mass_identify()`. The size stays when the client
+[reshards](#resharding).
 
 ## Errors at start-up
 

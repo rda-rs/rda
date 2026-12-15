@@ -139,6 +139,8 @@ pub struct ClientBuilder {
     auto_reshard: bool,
     /// Whether a mass identify may use the session start reserve.
     allow_mass_identify: bool,
+    /// The session start reserve, when set instead of the default.
+    session_start_reserve: Option<u32>,
     /// Makes the identify queue, set in code (wins over the store's).
     identify_queue: Option<IdentifyQueues>,
     /// Where a worker takes its events from, instead of shards.
@@ -1111,6 +1113,24 @@ impl ClientBuilder {
         self
     }
 
+    /// Keeps `reserve` daily session starts for single shards instead of
+    /// the default `max(5, 2% of the shard count)`.
+    ///
+    /// The reserve is what a startup, a new generation of shards or a
+    /// recovery after an outage may not use (see
+    /// [`allow_mass_identify`](Self::allow_mass_identify)); a single shard
+    /// that has to identify again may. Raise it when several processes
+    /// run shard ranges of one bot and may start at the same moment: each
+    /// counts only its own starts until it reads the limit again. Lower it
+    /// only for a small bot that restarts all its shards many times a day.
+    /// A reserve of 0 lets every start be used, like
+    /// [`allow_mass_identify`](Self::allow_mass_identify). The value stays
+    /// when the client reshards.
+    pub fn session_start_reserve(mut self, reserve: u32) -> Self {
+        self.session_start_reserve = Some(reserve);
+        self
+    }
+
     /// Paces IDENTIFY with the queue `make` returns for the bot's
     /// `max_concurrency` (from Discord, read when the client starts),
     /// instead of the [store](Self::store)'s shared queue or the in-memory
@@ -1326,6 +1346,7 @@ impl ClientBuilder {
                 shard_multiple: self.shard_multiple,
                 auto_reshard: self.auto_reshard,
                 allow_mass_identify: self.allow_mass_identify,
+                session_start_reserve: self.session_start_reserve,
                 identify_queue: self.identify_queue,
                 source: self.source,
                 #[cfg(feature = "record")]
@@ -1593,6 +1614,8 @@ struct Inner {
     auto_reshard: bool,
     /// Whether a mass identify may use the session start reserve.
     allow_mass_identify: bool,
+    /// The session start reserve, when set instead of the default.
+    session_start_reserve: Option<u32>,
     /// Makes the identify queue, when set in the builder.
     identify_queue: Option<IdentifyQueues>,
     /// Where a worker takes its events from, instead of shards.
@@ -1727,6 +1750,7 @@ impl Client {
             shard_multiple: None,
             auto_reshard: true,
             allow_mass_identify: false,
+            session_start_reserve: None,
             identify_queue: None,
             source: None,
             #[cfg(feature = "record")]
@@ -2444,6 +2468,9 @@ impl Client {
                     .metrics(inner.metrics.registry.clone());
                 if inner.allow_mass_identify {
                     starts = starts.allow_mass_identify();
+                }
+                if let Some(reserve) = inner.session_start_reserve {
+                    starts = starts.fixed_reserve(reserve);
                 }
                 (
                     range,

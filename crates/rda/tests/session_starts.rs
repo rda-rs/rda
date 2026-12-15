@@ -303,6 +303,24 @@ async fn a_startup_that_would_use_the_reserve_is_refused() {
 }
 
 #[tokio::test]
+async fn a_configured_reserve_replaces_the_default() {
+    let gateway = FakeGateway::start().await.unwrap();
+    let discord = MockDiscord::new();
+    // Three shards and 9 starts: enough with the default reserve of five,
+    // not with a reserve of seven.
+    discord.respond_always(
+        Method::Get,
+        "/gateway/bot",
+        gateway_bot(gateway.url(), 3, 9, 16),
+    );
+    let (_client, _stop, running) = run(&discord, &ShiftClock::new(), |builder| {
+        builder.session_start_reserve(7)
+    });
+    let error = stopped_with(running).await;
+    assert!(error.contains("down to its reserve"), "{error}");
+}
+
+#[tokio::test]
 async fn a_mass_identify_after_an_outage_stops_at_the_reserve() {
     let gateway = FakeGateway::start().await.unwrap();
     let discord = MockDiscord::new();
