@@ -112,6 +112,8 @@ mod unwind;
 pub mod voice;
 #[cfg(all(feature = "webhook-events", not(target_arch = "wasm32")))]
 pub mod webhook_events;
+#[cfg(all(feature = "worker-09", target_arch = "wasm32"))]
+pub mod workers;
 
 pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
 

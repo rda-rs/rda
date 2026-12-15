@@ -18,6 +18,7 @@ use std::error::Error as StdError;
 use std::fmt;
 use std::time::Duration;
 
+use rda_base::rt::{MaybeSend, MaybeSync};
 use rda_http::error::HttpError;
 
 /// A handler's result. `Result` alone means `Result<(), rda::Error>`.
@@ -118,10 +119,25 @@ pub enum ErrorKind {
     NeedsInteraction,
 }
 
+/// The underlying error an [`Error`] can carry: any
+/// `std::error::Error + Send + Sync` on native targets, and any
+/// `std::error::Error` on wasm32, where values need not cross threads (so
+/// JavaScript errors, which are not `Send`, convert too).
+#[cfg(not(target_arch = "wasm32"))]
+pub type ErrorSource = dyn StdError + Send + Sync + 'static;
+
+/// The underlying error an [`Error`] can carry: any
+/// `std::error::Error + Send + Sync` on native targets, and any
+/// `std::error::Error` on wasm32, where values need not cross threads (so
+/// JavaScript errors, which are not `Send`, convert too).
+#[cfg(target_arch = "wasm32")]
+pub type ErrorSource = dyn StdError + 'static;
+
 /// A handler error. See the [module docs](self).
 ///
 /// Any `std::error::Error + Send + Sync + 'static` converts into it with
-/// `?`. It deliberately does not implement `std::error::Error` itself (that
+/// `?` (on wasm32 any `std::error::Error + 'static`; see
+/// [`ErrorSource`]). It deliberately does not implement `std::error::Error` itself (that
 /// would conflict with the conversion); use [`source`](Self::source) or
 /// [`downcast_ref`](Self::downcast_ref) to look inside.
 pub struct Error {
@@ -131,7 +147,7 @@ pub struct Error {
 struct Inner {
     kind: ErrorKind,
     message: Option<String>,
-    source: Option<Box<dyn StdError + Send + Sync>>,
+    source: Option<Box<ErrorSource>>,
     context: Vec<String>,
     /// For a framework text, its translation key and variables; the
     /// message is then the built-in English.
@@ -345,11 +361,7 @@ impl Error {
         Self::new(ErrorKind::Internal, Some(message.into()), None)
     }
 
-    fn new(
-        kind: ErrorKind,
-        message: Option<String>,
-        source: Option<Box<dyn StdError + Send + Sync>>,
-    ) -> Self {
+    fn new(kind: ErrorKind, message: Option<String>, source: Option<Box<ErrorSource>>) -> Self {
         Self {
             inner: Box::new(Inner {
                 kind,
@@ -416,7 +428,7 @@ impl Error {
     }
 
     /// The underlying error, if the error came from one.
-    pub fn source(&self) -> Option<&(dyn StdError + Send + Sync + 'static)> {
+    pub fn source(&self) -> Option<&ErrorSource> {
         self.inner.source.as_deref()
     }
 
@@ -444,7 +456,7 @@ impl Error {
     }
 }
 
-impl<E: StdError + Send + Sync + 'static> From<E> for Error {
+impl<E: StdError + MaybeSend + MaybeSync + 'static> From<E> for Error {
     fn from(error: E) -> Self {
         // A reply an outgoing middleware stopped carries the middleware's
         // own error: give that back as is, so a user error stays one.

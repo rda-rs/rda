@@ -35,6 +35,10 @@ telemetry = ["dep:tracing-subscriber"]
 # Builds without the gateway; add `gateway` for a bot that runs both. On
 # wasm32 it selects rda-http's `fetch` transport.
 http-mode = ["framework", "rda-rt/crypto", "rda-http/fetch"]
+# Answer interactions from a Cloudflare Worker (`rda::workers`): the
+# adapter between a Worker's `fetch` handler and HTTP mode, on the
+# `worker` 0.9 crate. wasm32 only; on other targets it adds nothing.
+worker-09 = ["http-mode", "dep:worker"]
 # Discord's webhook events (`rda::webhook_events`), received over HTTP.
 webhook-events = ["dep:tokio", "rda-rt/crypto"]
 # Persistent Views (`rda::interaction::persistent`): Views whose state
@@ -106,6 +110,10 @@ tracing-subscriber = { workspace = true, optional = true, features = ["std", "fm
 
 # tokio does not build its networking for wasm32; there the JavaScript
 # runtime drives futures.
+# The Cloudflare Workers SDK (`worker-09`), only in `rda::workers`.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+worker = { workspace = true, optional = true }
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { workspace = true, optional = true, features = ["macros", "net", "rt", "signal", "sync"] }
 

@@ -405,6 +405,12 @@ impl HttpBot {
         &self.specs
     }
 
+    /// The clock the bot times requests by.
+    #[cfg(all(feature = "worker-09", target_arch = "wasm32"))]
+    pub(crate) fn clock(&self) -> Arc<dyn Clock> {
+        Arc::clone(&self.clock)
+    }
+
     /// Serves interactions on `address` until `shutdown` resolves, then
     /// waits up to ten seconds for running handlers. Every answer after
     /// the first one is sent with a REST client built for `token`, the
@@ -548,8 +554,9 @@ pub struct InteractionRequest {
 
 impl InteractionRequest {
     /// A request with `method` and `body`, received at `received_at` on
-    /// the bot's clock (normally `clock.mono()` as the request arrives;
-    /// the response budget and the automatic defer count from it).
+    /// the bot's clock (normally [`InteractionHandler::now`] as the
+    /// request arrives; the response budget and the automatic defer count
+    /// from it).
     pub fn new(method: impl Into<String>, body: impl Into<Vec<u8>>, received_at: Mono) -> Self {
         Self {
             method: method.into(),
@@ -628,13 +635,12 @@ impl InteractionResponse {
 /// # Examples
 ///
 /// ```no_run
-/// use rda::http_mode::{HttpBot, InteractionHandler, InteractionRequest};
-/// use rda_base::time::Clock;
+/// use rda::http_mode::{InteractionHandler, InteractionRequest};
 ///
-/// # async fn run(handler: InteractionHandler, clock: &dyn Clock, body: Vec<u8>,
+/// # async fn run(handler: InteractionHandler, body: Vec<u8>,
 /// #              signature: String, timestamp: String) {
 /// // In the HTTP server's request handler:
-/// let request = InteractionRequest::new("POST", body, clock.mono())
+/// let request = InteractionRequest::new("POST", body, handler.now())
 ///     .header("X-Signature-Ed25519", signature)
 ///     .header("X-Signature-Timestamp", timestamp);
 /// let response = handler.handle(request).await;
@@ -693,6 +699,25 @@ impl InteractionHandler {
     #[must_use]
     pub fn running(&self) -> usize {
         self.tracker.len()
+    }
+
+    /// The current time on the bot's clock: the receive time to give an
+    /// [`InteractionRequest`] that arrives now.
+    #[must_use]
+    pub fn now(&self) -> Mono {
+        self.clock.mono()
+    }
+
+    /// The bot's clock.
+    #[cfg(all(feature = "worker-09", target_arch = "wasm32"))]
+    pub(crate) fn clock(&self) -> Arc<dyn Clock> {
+        Arc::clone(&self.clock)
+    }
+
+    /// The tracker the handlers run in.
+    #[cfg(all(feature = "worker-09", target_arch = "wasm32"))]
+    pub(crate) fn tracker(&self) -> &TaskTracker {
+        &self.tracker
     }
 
     /// Cancels the running handlers and waits up to ten seconds for them
