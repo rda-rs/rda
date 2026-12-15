@@ -568,6 +568,10 @@ impl Pool<'_> {
             stop.clone(),
             self.worker.http.clone(),
             self.worker.states.clone(),
+            super::Pacer::new(
+                Arc::clone(&self.clock),
+                self.clock.mono().saturating_add(options.timeout),
+            ),
         );
         let run = match handler.start(ctx, version, body) {
             Ok(run) => run,

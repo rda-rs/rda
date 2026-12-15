@@ -154,6 +154,36 @@ attempt. `jobs.list(..)` shows how far each bulk job has got:
 `job.progress()` gives the items done and the total, and
 `job.bulk_progress::<usize>()` the cursor too.
 
+### Pacing the requests
+
+A bulk job that sends one request after the other is slow; one that
+sends them all at once runs into Discord's rate limits. `ctx.pacer()`
+finds the speed in between. Send the requests through it and it decides
+how many run at once on each route: one at first, one more after every
+20 requests that did not wait for the rate limit (up to the remaining
+count Discord reports), half as many after a request that waited over a
+second or was refused for the rate limit. Its requests go out with bulk
+priority, so users' commands always go first, and never wait past the
+job's timeout. `each` runs a batch of items through it:
+
+```rust
+let (http, pacer) = (ctx.http()?.clone(), ctx.pacer().clone());
+let done = ctx
+    .pacer()
+    .each(task.members[start..end].to_vec(), move |member| {
+        let (http, pacer) = (http.clone(), pacer.clone());
+        async move {
+            pacer.send(http.add_guild_member_role(guild, member, role)).await?;
+            Ok(())
+        }
+    })
+    .await?;
+```
+
+The first failure stops the batch; the retry continues from the last
+checkpoint, so keep the requests safe to repeat (adding a role twice is
+fine).
+
 ## Priorities
 
 When more jobs are due than the worker can run at once, it picks them by

@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Bulk pacer: `JobCtx::pacer()` sends a job's REST requests with bulk
+  priority and at most until the job's timeout, and adapts how many run
+  at once on each route by AIMD (one more after 20 requests without a
+  rate limit wait, capped by `X-RateLimit-Remaining`; halved after a
+  wait over a second or a rate limit refusal). `Pacer::each` runs a batch
+  of items through it.
+
 - Custom cache models: `CachePolicy::member_model::<M>(selection)` keeps
   a slim representation of the members a `MemberPolicy` selects, built
   with `CacheModel::from_full` from each member event, without the full

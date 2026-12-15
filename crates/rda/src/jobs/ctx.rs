@@ -36,6 +36,7 @@ struct Inner {
     stop: Cancellation,
     http: Option<Http>,
     states: States,
+    pacer: super::Pacer,
 }
 
 impl JobCtx {
@@ -53,6 +54,7 @@ impl JobCtx {
         stop: Cancellation,
         http: Option<Http>,
         states: States,
+        pacer: super::Pacer,
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -65,6 +67,7 @@ impl JobCtx {
                 stop,
                 http,
                 states,
+                pacer,
             }),
         }
     }
@@ -194,6 +197,15 @@ impl JobCtx {
                  or let the client run the jobs",
             )
         })
+    }
+
+    /// The pacer of this run, for bulk REST work: it sends requests with
+    /// bulk priority, at most until the job's timeout, and adapts how many
+    /// run at once on each route to Discord's rate limits. See [`Pacer`].
+    ///
+    /// [`Pacer`]: super::Pacer
+    pub fn pacer(&self) -> &super::Pacer {
+        &self.inner.pacer
     }
 
     /// The shared value of type `T` given to the client with

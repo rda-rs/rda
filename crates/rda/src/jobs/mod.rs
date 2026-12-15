@@ -253,6 +253,7 @@ mod cap;
 mod counters;
 mod ctx;
 mod manage;
+mod pacer;
 mod queues;
 mod worker;
 
@@ -277,6 +278,7 @@ pub use self::cap::MAX_GLOBAL_LIMIT;
 pub use self::counters::JobCounters;
 pub use self::ctx::JobCtx;
 pub use self::manage::{JobFilter, JobPage, JobState, JobStats, MAX_PAGE, QueuedJob};
+pub use self::pacer::{MAX_CONCURRENCY, Pacer};
 pub use self::queues::DEFAULT_QUEUE;
 pub use self::worker::Worker;
 use crate::error::{Error, Result};
