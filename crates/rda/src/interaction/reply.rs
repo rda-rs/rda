@@ -28,7 +28,7 @@
 
 use std::fmt;
 use std::future::IntoFuture;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use rda_base::rt::BoxFuture;
 use rda_http::api::RichEmbed;
@@ -236,10 +236,10 @@ impl<'a> IntoFuture for ReplyBuilder<'a> {
     /// [`EphemeralFallback::Error`](super::prefix::EphemeralFallback::Error).
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let responder = match self.answer {
-                Answer::Responder(responder) => responder,
+            let (responder, ctx) = match self.answer {
+                Answer::Responder(responder) => (responder, None),
                 Answer::Ctx(ctx) => match ctx.shared_interaction() {
-                    Some(interaction) => &interaction.responder,
+                    Some(interaction) => (&interaction.responder, Some(ctx)),
                     None => return send_prefix(ctx, self.kind, self.reply).await,
                 },
             };
@@ -248,6 +248,10 @@ impl<'a> IntoFuture for ReplyBuilder<'a> {
                 ReplyKind::Followup => responder.followup(self.reply).await?,
                 ReplyKind::Update => responder.update(self.reply).await?,
             };
+            if let Some(ctx) = ctx {
+                // The handle is new, so nothing has set its context yet.
+                let _ = handle.inner.context.set(ctx.clone());
+            }
             Ok(handle)
         })
     }
@@ -340,6 +344,10 @@ struct HandleInner {
     ephemeral: bool,
     /// The message as last sent, edited or fetched through the handle.
     message: Mutex<Option<Message>>,
+    /// The handler context the answer was sent through, for waiting for
+    /// clicks and for followups; unset for an answer sent through a bare
+    /// [`Responder`].
+    context: OnceLock<Ctx>,
 }
 
 impl fmt::Debug for ReplyHandle {
@@ -401,12 +409,17 @@ impl ReplyHandle {
     }
 
     fn new(origin: Origin, target: Target, ephemeral: bool, message: Option<Message>) -> Self {
+        let context = OnceLock::new();
+        if let Origin::Prefix(ctx) = &origin {
+            let _ = context.set(ctx.clone());
+        }
         Self {
             inner: Arc::new(HandleInner {
                 origin,
                 target,
                 ephemeral,
                 message: Mutex::new(message),
+                context,
             }),
         }
     }
@@ -592,12 +605,125 @@ impl ReplyHandle {
     /// # Ok(()) }
     /// ```
     pub fn followup(&self, reply: impl Into<Reply>) -> ReplyBuilder<'_> {
-        match &self.inner.origin {
-            Origin::Interaction(responder) => {
+        match (self.inner.context.get(), &self.inner.origin) {
+            (Some(ctx), _) | (None, Origin::Prefix(ctx)) => {
+                ReplyBuilder::ctx(ctx, ReplyKind::Followup, reply.into())
+            }
+            (None, Origin::Interaction(responder)) => {
                 ReplyBuilder::responder(responder, ReplyKind::Followup, reply.into())
             }
-            Origin::Prefix(ctx) => ReplyBuilder::ctx(ctx, ReplyKind::Followup, reply.into()),
         }
+    }
+
+    /// Waits for the next click (or select choice) on this message.
+    /// `.await` gives the click as a
+    /// [`ComponentCtx`](super::component::ComponentCtx) to answer, or
+    /// `None` when nobody clicked within the timeout (five minutes unless
+    /// set with [`timeout`](super::collect::WaitForComponent::timeout)) or
+    /// the client shut down.
+    ///
+    /// It is [`Ctx::wait_for_component`] on this message, with the same
+    /// filters: without
+    /// [`only_invoker`](super::collect::WaitForComponent::only_invoker) or
+    /// [`user`](super::collect::WaitForComponent::user), anyone's click
+    /// counts. The wait starts when this is called; a click it takes does
+    /// not reach any `#[component]` handler.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Asks before deleting
+    /// #[command]
+    /// async fn purge(ctx: Ctx) -> Result {
+    ///     let confirm = Component::row([Button::danger("Delete", "purge-confirm")]);
+    ///     let question = ctx.reply("Delete everything?").component(confirm).await?;
+    ///     let click = question.wait_for_click().only_invoker().timeout(secs(30)).await?;
+    ///     if let Some(click) = click {
+    ///         click.update("Deleted.").clear_components().await?;
+    ///     } else {
+    ///         question.edit(Reply::new().content("Cancelled.").clear_components()).await?;
+    ///     }
+    ///     Ok(())
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// At the `.await`: as for [`Ctx::wait_for_component`];
+    /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
+    /// for a prefix command's answer, whose clicks no wait can take; and an
+    /// internal error when the handle did not come from a handler's
+    /// context (an answer sent through a bare [`Responder`] or
+    /// [`ErrorCtx`](super::router::ErrorCtx)) or the message's ID is
+    /// unknown (an answer in the body of an HTTP-mode response, where
+    /// waits do not work anyway).
+    #[cfg(feature = "gateway")]
+    pub fn wait_for_click(&self) -> super::collect::WaitForComponent {
+        super::collect::WaitForComponent::registered(self.register_wait())
+    }
+
+    /// Collects clicks (and select choices) on this message until a limit
+    /// is reached: [`max`](super::collect::CollectComponents::max) clicks,
+    /// the [`timeout`](super::collect::CollectComponents::timeout) (default
+    /// five minutes), an [`idle`](super::collect::CollectComponents::idle)
+    /// gap, or the client's shutdown. `.await` it for every click at the
+    /// end, or take them one at a time with
+    /// [`stream`](super::collect::CollectComponents::stream).
+    ///
+    /// It is [`Ctx::collect_components`] on this message, with the same
+    /// filters and limits.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Counts clicks for a minute
+    /// #[command]
+    /// async fn clicker(ctx: Ctx) -> Result {
+    ///     let button = Component::row([Button::primary("Click", "clicker")]);
+    ///     let counter = ctx.reply("Clicks: 0").component(button).await?;
+    ///     let mut clicks = counter.clicks().timeout(mins(1)).stream()?;
+    ///     let mut count = 0;
+    ///     while let Some(click) = clicks.next().await {
+    ///         count += 1;
+    ///         click.update(format!("Clicks: {count}")).await?;
+    ///     }
+    ///     Ok(())
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// At the `.await` or at
+    /// [`stream`](super::collect::CollectComponents::stream): as for
+    /// [`wait_for_click`](Self::wait_for_click).
+    #[cfg(feature = "gateway")]
+    pub fn clicks(&self) -> super::collect::CollectComponents {
+        super::collect::CollectComponents::registered(self.register_wait())
+    }
+
+    /// Registers a wait for clicks on the message.
+    #[cfg(feature = "gateway")]
+    fn register_wait(&self) -> Result<super::collect::Pending> {
+        let Some(ctx) = self.inner.context.get() else {
+            return Err(Error::internal(
+                "waiting for clicks needs a handle from a handler's `reply`, `followup` or \
+                 `update`; use `ctx.wait_for_component(..)` with the message instead",
+            ));
+        };
+        if ctx.shared_interaction().is_none() {
+            return Err(Error::needs_interaction());
+        }
+        let Some(message) = self.message_id() else {
+            return Err(Error::internal(
+                "the message's ID is unknown, so its clicks cannot be told apart; fetch it with \
+                 `handle.message().await?` and use `ctx.wait_for_component(&message)`",
+            ));
+        };
+        super::collect::register(ctx, super::collect::ComponentSource::Message(message))
     }
 
     fn cached(&self) -> Option<Message> {

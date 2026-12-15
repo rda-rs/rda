@@ -284,7 +284,7 @@ impl ComponentCtx {
     ///
     /// At the `.await`: as for [`Responder::update`](super::Responder::update).
     pub fn update(&self, reply: impl Into<Reply>) -> ReplyBuilder<'_> {
-        ReplyBuilder::responder(&self.interaction.responder, ReplyKind::Update, reply.into())
+        ReplyBuilder::ctx(&self.ctx, ReplyKind::Update, reply.into())
     }
 
     /// Acknowledges the click without a visible answer; the message can be

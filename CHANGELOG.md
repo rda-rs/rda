@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `ReplyHandle::wait_for_click` and `ReplyHandle::clicks`: wait for the
+  next click on a sent answer, or collect its clicks, with the filters and
+  limits of `Ctx::wait_for_component` and `Ctx::collect_components`
+  (`only_invoker`, `user`, `filter`, `timeout`, `max`, `idle`, `stream`).
+  A followup sent through such a handle keeps the handler's context, so
+  its own handle can wait as well.
 - The alert of a used-up reconnect budget: the counter
   `rda_gateway_reconnect_budget_exhausted_total{shard}`, the shard event
   `ShardEvent::ReconnectBudgetExhausted { retry_after }` and its

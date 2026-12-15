@@ -313,9 +313,11 @@ struct Criteria {
 }
 
 /// A registered component wait, before its limits are fixed.
-struct Pending {
+pub(crate) struct Pending {
     subscription: Subscription<Interaction>,
     criteria: Arc<Mutex<Criteria>>,
+    /// The user who invoked the handler, for `only_invoker`.
+    invoker: UserId,
     clock: Arc<dyn Clock>,
     started: Mono,
     states: States,
@@ -328,7 +330,7 @@ fn criteria(criteria: &Mutex<Criteria>) -> std::sync::MutexGuard<'_, Criteria> {
 
 /// Registers a wait for clicks on `source`, at once, counted against the
 /// invoking user's cap.
-fn register(ctx: &Ctx, source: ComponentSource) -> Result<Pending> {
+pub(crate) fn register(ctx: &Ctx, source: ComponentSource) -> Result<Pending> {
     // A prefix command has no interaction to answer a click with.
     let Some(interaction) = ctx.origin().interaction() else {
         return Err(Error::needs_interaction());
@@ -365,6 +367,7 @@ fn register(ctx: &Ctx, source: ComponentSource) -> Result<Pending> {
     Ok(Pending {
         subscription,
         criteria: shared,
+        invoker: ctx.user_id(),
         started: clock.mono(),
         clock,
         states: interaction.states.clone(),
@@ -377,8 +380,13 @@ macro_rules! component_filters {
         /// Takes only clicks by the user who invoked the handler; others'
         /// clicks go on to the handlers as if nobody waited.
         pub fn only_invoker(self) -> Self {
-            let user = self.invoker;
-            self.user(user)
+            match &self.pending {
+                Ok(pending) => {
+                    let user = pending.invoker;
+                    self.user(user)
+                }
+                Err(_) => self,
+            }
         }
 
         /// Takes only clicks by `user`; others' clicks go on to the
@@ -419,15 +427,19 @@ macro_rules! component_filters {
 #[must_use = "a wait does nothing until it is awaited"]
 pub struct WaitForComponent {
     pending: Result<Pending>,
-    invoker: UserId,
     timeout: Duration,
 }
 
 impl WaitForComponent {
     pub(crate) fn new(ctx: &Ctx, source: ComponentSource) -> Self {
+        Self::registered(register(ctx, source))
+    }
+
+    /// A wait whose registration gave `pending`; an error surfaces at the
+    /// `.await`.
+    pub(crate) fn registered(pending: Result<Pending>) -> Self {
         Self {
-            pending: register(ctx, source),
-            invoker: ctx.user_id(),
+            pending,
             timeout: DEFAULT_COLLECTOR_TIMEOUT,
         }
     }
@@ -473,7 +485,6 @@ impl IntoFuture for WaitForComponent {
 #[must_use = "a collection does nothing until it is awaited"]
 pub struct CollectComponents {
     pending: Result<Pending>,
-    invoker: UserId,
     timeout: Duration,
     idle: Option<Duration>,
     max: usize,
@@ -481,9 +492,14 @@ pub struct CollectComponents {
 
 impl CollectComponents {
     pub(crate) fn new(ctx: &Ctx, source: ComponentSource) -> Self {
+        Self::registered(register(ctx, source))
+    }
+
+    /// A collection whose registration gave `pending`; an error surfaces
+    /// at the `.await` or at [`stream`](Self::stream).
+    pub(crate) fn registered(pending: Result<Pending>) -> Self {
         Self {
-            pending: register(ctx, source),
-            invoker: ctx.user_id(),
+            pending,
             timeout: DEFAULT_COLLECTOR_TIMEOUT,
             idle: None,
             max: usize::MAX,
@@ -582,6 +598,7 @@ impl ComponentStream {
         let Pending {
             subscription,
             criteria,
+            invoker: _,
             clock,
             started,
             states,

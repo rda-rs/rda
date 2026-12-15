@@ -84,6 +84,8 @@ async fn countdown(ctx: Ctx) -> Result {
 | `.delete()` | Deletes the message. |
 | `.message()` | The `Message`; fetched from Discord when it was not returned. |
 | `.followup(..)` | Sends another message after it. |
+| `.wait_for_click()` | Waits for the next click on the message's buttons or menus (gateway bots). |
+| `.clicks()` | Collects clicks on the message until a limit: `.max(n)`, `.timeout(..)`, `.idle(..)`. |
 
 Interaction replies are reached with the interaction token, which works
 for 15 minutes. After that a public reply is changed with the bot token;

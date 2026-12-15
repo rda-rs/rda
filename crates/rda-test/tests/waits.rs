@@ -91,6 +91,71 @@ async fn a_command_waits_for_the_invokers_click_on_its_message() {
     bot.stop_within(LIMIT).await;
 }
 
+/// Asks through the reply's handle
+#[rda::command]
+async fn handled(ctx: Ctx, State(report): State<Report>) -> rda::Result {
+    let question = ctx.reply("Proceed?").await?;
+    let wait = question.wait_for_click().only_invoker().timeout(secs(5));
+    report.send("waiting");
+    match wait.await? {
+        Some(click) => {
+            report.send(format!("clicked by {}", click.user_id()));
+            click.update("Proceeding").await?;
+        }
+        None => report.send("timed out"),
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_reply_handle_waits_for_a_click_on_its_message() {
+    let (client, mut received) = client_with(handled);
+    let mut bot = connected(&client).await;
+    bot.interaction(&slash(50, 7, "handled")).await;
+    assert_eq!(next(&mut received).await, "waiting");
+    // A click on another message is not this wait's, nor is another
+    // user's click on this one.
+    bot.interaction(&click(51, 7, 901, "handled-yes")).await;
+    bot.interaction(&click(52, 8, 900, "handled-yes")).await;
+    bot.interaction(&click(53, 7, 900, "handled-yes")).await;
+    assert_eq!(next(&mut received).await, "clicked by 7");
+    let callbacks = bot.callbacks(4).await;
+    assert!(
+        callbacks
+            .iter()
+            .any(|body| body.contains("Proceeding") && body.contains(r#""type":7"#)),
+        "the click is answered with an update: {callbacks:?}"
+    );
+    bot.stop_within(LIMIT).await;
+}
+
+/// Tallies clicks through the reply's handle
+#[rda::command]
+async fn tally(ctx: Ctx, State(report): State<Report>) -> rda::Result {
+    let votes = ctx.reply("Votes: 0").await?;
+    let clicks = votes.clicks().max(2).timeout(secs(5));
+    report.send("waiting");
+    let clicks = clicks.await?;
+    for click in &clicks {
+        click.defer_update().await?;
+    }
+    report.send(format!("{} clicks", clicks.len()));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_reply_handle_collects_clicks_on_its_message() {
+    let (client, mut received) = client_with(tally);
+    let mut bot = connected(&client).await;
+    bot.interaction(&slash(50, 7, "tally")).await;
+    assert_eq!(next(&mut received).await, "waiting");
+    for (id, user) in [(51, 7), (52, 8)] {
+        bot.interaction(&click(id, user, 900, "tally-vote")).await;
+    }
+    assert_eq!(next(&mut received).await, "2 clicks");
+    bot.stop_within(LIMIT).await;
+}
+
 /// Counts clicks
 #[rda::command]
 async fn counter(ctx: Ctx, State(report): State<Report>) -> rda::Result {
