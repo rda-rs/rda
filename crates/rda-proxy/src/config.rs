@@ -84,6 +84,11 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
         "Name of the shared counter; one per egress IP address [default: default]",
     ),
     (
+        "--redis-prefix",
+        "RDA_PROXY_REDIS_PREFIX",
+        "Prefix of the shared keys; every proxy of one bot uses the same [default: rda:]",
+    ),
+    (
         "--cluster-size",
         "RDA_PROXY_CLUSTER_SIZE",
         "Number of proxies sharing the bots' buckets and global limits in Redis (needs --redis); unset: limits stay in this process",
@@ -105,6 +110,8 @@ pub(crate) struct SharedCounter {
     pub(crate) url: String,
     /// The counter's name: one per egress IP address.
     pub(crate) name: String,
+    /// The prefix of the shared keys.
+    pub(crate) prefix: String,
 }
 
 impl fmt::Debug for SharedCounter {
@@ -299,7 +306,8 @@ fn shared_counter(
         (Some((_, url)), None) => url,
         (None, Some((source, path))) => read(&source, &path)?,
         (None, None) => {
-            if let Some((source, _)) = value("--redis-counter") {
+            if let Some((source, _)) = value("--redis-counter").or_else(|| value("--redis-prefix"))
+            {
                 return Err(ConfigError::Invalid(format!(
                     "`{source}` needs a Redis URL; set `--redis` or `--redis-file`"
                 )));
@@ -321,7 +329,14 @@ fn shared_counter(
             "`--redis-counter` must not be empty or contain `{` or `}`".to_owned(),
         ));
     }
-    Ok(Some(SharedCounter { url, name }))
+    let prefix = value("--redis-prefix").map_or_else(|| "rda:".to_owned(), |(_, prefix)| prefix);
+    let prefix = prefix.trim().to_owned();
+    if prefix.contains(['{', '}']) {
+        return Err(ConfigError::Invalid(
+            "`--redis-prefix` must not contain `{` or `}`".to_owned(),
+        ));
+    }
+    Ok(Some(SharedCounter { url, name, prefix }))
 }
 
 /// The cluster settings from `--cluster-size` and `--redis-unavailable`.
@@ -589,6 +604,7 @@ mod tests {
             .unwrap();
         assert_eq!(shared.url, "redis://127.0.0.1:6379/0");
         assert_eq!(shared.name, "default");
+        assert_eq!(shared.prefix, "rda:");
         let shared = load(
             &["--redis-counter", "egress-1"],
             &[base, ("RDA_PROXY_REDIS_URL_FILE", "redis.txt")],
@@ -598,6 +614,14 @@ mod tests {
         .unwrap();
         assert_eq!(shared.url, "redis://:hunter2@10.0.0.5:6379/2");
         assert_eq!(shared.name, "egress-1");
+        let shared = load(
+            &["--redis", "redis://h", "--redis-prefix", "bot-1:"],
+            &[base],
+        )
+        .unwrap()
+        .shared
+        .unwrap();
+        assert_eq!(shared.prefix, "bot-1:");
         assert!(!format!("{shared:?}").contains("hunter2"));
     }
 
@@ -647,6 +671,11 @@ mod tests {
         let error = load(&["--redis", "http://:hunter2@host"], &[base]).unwrap_err();
         assert!(!error.to_string().contains("hunter2"), "{error}");
         assert!(load(&["--redis-counter", "x"], &[base]).is_err());
+        assert!(
+            load(&["--redis-prefix", "x:"], &[base]).is_err(),
+            "needs a URL"
+        );
+        assert!(load(&["--redis", "redis://h", "--redis-prefix", "a{"], &[base]).is_err());
         assert!(
             load(
                 &["--redis", "redis://h", "--redis-counter", "a{b}"],

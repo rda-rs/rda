@@ -491,6 +491,7 @@ can also be set with its `RDA_PROXY_*` variable:
 | `--redis` | `RDA_PROXY_REDIS_URL` | none: the invalid request count is not shared |
 | `--redis-file` | `RDA_PROXY_REDIS_URL_FILE` | none (a file with the Redis URL, for one with a password) |
 | `--redis-counter` | `RDA_PROXY_REDIS_COUNTER` | `default` |
+| `--redis-prefix` | `RDA_PROXY_REDIS_PREFIX` | `rda:` |
 | `--cluster-size` | `RDA_PROXY_CLUSTER_SIZE` | none: buckets and the global limit stay in this proxy |
 | `--redis-unavailable` | `RDA_PROXY_REDIS_UNAVAILABLE` | `local` (only with `--cluster-size`) |
 
@@ -1041,9 +1042,16 @@ Every setting is described in `values.yaml`. What the chart does:
   for `RedisSource::snapshots`, and `BOT_SNAPSHOT_SECRET_FILE`, next to
   `BOT_REDIS_URL`, `BOT_REDIS_PREFIX` and `BOT_PARTITIONS`. Both need
   `redis.url` (or `redis.urlFromSecret` for a URL with a password).
-- **REST proxy.** One pod, replaced with `Recreate` so two rate limiters
-  never run at once. Bot and worker pods get its address as
+- **REST proxy.** One pod by default, replaced with `Recreate` so two
+  rate limiters never run at once. With `restProxy.cluster.enabled` (and
+  Redis) `restProxy.replicas` pods share each bot's limits in Redis
+  (`--cluster-size` is the replica count) and are replaced one at a
+  time without surge, so the fallback share of `1/replicas` per pod
+  still adds up to the global limit; `restProxy.cluster.redisUnavailable`
+  picks `local` or `refuse`. Bot and worker pods get its address as
   `BOT_REST_PROXY_URL`.
+- **Cache projection.** `gatewayProxy.projection.enabled` turns on
+  `--project-cache` with `membersPerGuild` and `ttlSeconds`.
 - **Locked down.** Containers run as the distroless `nonroot` user with
   a read-only root file system and no capabilities; secrets are files
   under `/run/secrets/rda`, never environment values.

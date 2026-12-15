@@ -72,6 +72,14 @@ spec:
               value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.snapshotSecretKey) | quote }}
             - name: RDA_PROXY_SHUTDOWN_GRACE
               value: {{ int .Values.gatewayProxy.shutdownGrace | quote }}
+            {{- if .Values.gatewayProxy.projection.enabled }}
+            - name: RDA_PROXY_PROJECT_CACHE
+              value: "on"
+            - name: RDA_PROXY_PROJECT_MEMBERS
+              value: {{ int .Values.gatewayProxy.projection.membersPerGuild | quote }}
+            - name: RDA_PROXY_PROJECTION_TTL
+              value: {{ int .Values.gatewayProxy.projection.ttlSeconds | quote }}
+            {{- end }}
             {{- if .Values.gatewayProxy.signEnvelopes }}
             - name: RDA_PROXY_MAC_KEY_FILE
               value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.macKeyKey) | quote }}

@@ -48,8 +48,9 @@ secrets:
   redisUrlKey: redis-url
 
 # Redis: shared store of the bot pods (session leases, identify pacing),
-# broker of the gateway proxy and workers, shared invalid request count of
-# the REST proxy. The chart does not run Redis.
+# broker and cache projection of the gateway proxy and workers, shared
+# invalid request count and rate limits of the REST proxy. The chart does
+# not run Redis.
 redis:
   # -- Redis URL without a password, such as `redis://redis:6379/0`. Empty
   # turns Redis off for the bot pods and the REST proxy (the gateway proxy
@@ -163,9 +164,17 @@ restProxy:
     repository: ghcr.io/example/rda-proxy
     tag: ""
     pullPolicy: IfNotPresent
-  # -- Pods. Each has its own rate limiter, so keep 1; Kubernetes replaces
-  # a failed pod.
+  # -- Pods. Without `cluster.enabled` each has its own rate limiter, so
+  # keep 1 (Kubernetes replaces a failed pod); with it, any number.
   replicas: 1
+  cluster:
+    # -- Share each bot's buckets and global limit among all pods in Redis
+    # (needs `redis.url` or `redis.urlFromSecret`), so several pods serve
+    # side by side and are replaced one at a time instead of all at once.
+    enabled: false
+    # -- While Redis cannot be reached: `local` (each pod uses
+    # 1/replicas of the global limit) or `refuse` (answer 503).
+    redisUnavailable: local
   # -- Port of proxied requests.
   port: 8080
   # -- Port of /healthz, /readyz and /metrics.
@@ -210,6 +219,15 @@ gatewayProxy:
   # -- Sign envelopes with the Secret's `macKeyKey` (workers need the same
   # key).
   signEnvelopes: false
+  projection:
+    # -- Write guild metadata, channels and roles to the cache projection
+    # in Redis, where workers and other services read guilds they do not
+    # hold (`RedisCacheProjection`).
+    enabled: false
+    # -- Members kept per guild in the projection (0: none).
+    membersPerGuild: 0
+    # -- Seconds a guild stays in the projection after its last event.
+    ttlSeconds: 86400
   # -- Seconds to publish the last events on shutdown. With the shards'
   # 10 s close and the session save it must fit the grace period.
   shutdownGrace: 20

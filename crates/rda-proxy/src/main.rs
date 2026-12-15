@@ -323,7 +323,11 @@ async fn run(config: RestConfig) -> u8 {
         clock.clone(),
     );
     let proxy = match &config.shared {
-        Some(shared) => match RedisStore::connect(&shared.url).await {
+        Some(shared) => match RedisStore::builder(&shared.url)
+            .prefix(&shared.prefix)
+            .connect()
+            .await
+        {
             Ok(store) => {
                 tracing::info!(counter = %shared.name, "sharing the invalid request count in Redis");
                 let proxy = match config.cluster {

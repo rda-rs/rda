@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Helm chart: `restProxy.cluster.enabled` runs `restProxy.replicas` REST
+  proxies that share their rate limits in Redis (rolling replacement
+  without surge, `restProxy.cluster.redisUnavailable` for the fallback),
+  and `gatewayProxy.projection` turns on the cache projection.
+  `rda-proxy rest --redis-prefix` sets the prefix of the shared keys.
+
 - `rda::resolve::Resolver` (feature `cache`): looks guilds, guild
   channels, roles and members up in the local cache, then in an
   `ExternalStore` such as the Redis cache projection, then over REST,
