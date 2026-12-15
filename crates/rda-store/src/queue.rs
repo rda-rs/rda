@@ -28,6 +28,7 @@ impl fmt::Display for JobId {
 /// [`AGING`](Self::AGING) it is overdue, so a busy queue of urgent jobs
 /// delays the others but never starves them.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum JobPriority {
     /// Before all others: work a user is waiting for.
     High,
@@ -85,6 +86,7 @@ impl JobPriority {
 /// assert_eq!(job.unique_key.as_deref(), Some("remind:1234"));
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct NewJob {
     /// The job's data, opaque to the store.
     pub payload: Vec<u8>,
@@ -134,6 +136,7 @@ impl NewJob {
 
 /// The result of [`QueueStore::enqueue`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Enqueued {
     /// A new job was added.
     Created(JobId),
@@ -156,7 +159,11 @@ impl Enqueued {
 /// The claim is valid while no other worker claims the job again, which
 /// becomes possible once [`locked_until`](Self::locked_until) has passed
 /// without a [`heartbeat`](QueueStore::heartbeat).
+///
+/// Backends build one with [`ClaimedJob::new`] and the setters for the
+/// fields that have a default.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ClaimedJob {
     /// The job's ID.
     pub id: JobId,
@@ -182,8 +189,57 @@ pub struct ClaimedJob {
     pub due_at: Wall,
 }
 
+impl ClaimedJob {
+    /// Claim `claim` of job `id` on `queue`, with `payload`, valid until
+    /// `locked_until` for a job that became due at `due_at` (store
+    /// times). It is the first attempt, has [`Normal`](JobPriority::Normal)
+    /// priority and no checkpoint until the setters say otherwise.
+    pub fn new(
+        id: JobId,
+        queue: impl Into<Box<str>>,
+        payload: Vec<u8>,
+        claim: u64,
+        locked_until: Wall,
+        due_at: Wall,
+    ) -> Self {
+        Self {
+            id,
+            queue: queue.into(),
+            payload,
+            checkpoint: None,
+            attempt: 1,
+            priority: JobPriority::Normal,
+            claim,
+            locked_until,
+            due_at,
+        }
+    }
+
+    /// Sets the [`attempt`](Self::attempt) this claim is.
+    #[must_use]
+    pub fn attempt(mut self, attempt: u32) -> Self {
+        self.attempt = attempt;
+        self
+    }
+
+    /// Sets the job's [`priority`](Self::priority).
+    #[must_use]
+    pub fn priority(mut self, priority: JobPriority) -> Self {
+        self.priority = priority;
+        self
+    }
+
+    /// Sets the saved [`checkpoint`](Self::checkpoint), `None` for none.
+    #[must_use]
+    pub fn checkpoint(mut self, checkpoint: Option<Vec<u8>>) -> Self {
+        self.checkpoint = checkpoint;
+        self
+    }
+}
+
 /// Where a job is in its life, as reported by [`QueueStore::list`].
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum JobState {
     /// Waiting to run at the given time (which may have passed already).
     Waiting {
@@ -200,7 +256,11 @@ pub enum JobState {
 }
 
 /// A job on a queue, as reported by [`QueueStore::list`].
+///
+/// Backends build one with [`JobInfo::new`] and the setters for the
+/// fields that have a default.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct JobInfo {
     /// The job's ID.
     pub id: JobId,
@@ -219,6 +279,59 @@ pub struct JobInfo {
     /// The last [`checkpoint`](QueueStore::checkpoint) the job saved, if
     /// any: how far a long job has got.
     pub checkpoint: Option<Vec<u8>>,
+}
+
+impl JobInfo {
+    /// Job `id` in `state` with `payload`. It has had no attempt, has
+    /// no unique key, [`Normal`](JobPriority::Normal) priority, no errors
+    /// and no checkpoint until the setters say otherwise.
+    pub fn new(id: JobId, state: JobState, payload: Vec<u8>) -> Self {
+        Self {
+            id,
+            attempt: 0,
+            unique_key: None,
+            priority: JobPriority::Normal,
+            state,
+            payload,
+            errors: Vec::new(),
+            checkpoint: None,
+        }
+    }
+
+    /// Sets how many [`attempt`](Self::attempt)s the job has had.
+    #[must_use]
+    pub fn attempt(mut self, attempt: u32) -> Self {
+        self.attempt = attempt;
+        self
+    }
+
+    /// Sets the job's [`unique_key`](Self::unique_key), `None` for none.
+    #[must_use]
+    pub fn unique_key(mut self, unique_key: Option<Box<str>>) -> Self {
+        self.unique_key = unique_key;
+        self
+    }
+
+    /// Sets the job's [`priority`](Self::priority).
+    #[must_use]
+    pub fn priority(mut self, priority: JobPriority) -> Self {
+        self.priority = priority;
+        self
+    }
+
+    /// Sets the recorded [`errors`](Self::errors), oldest first.
+    #[must_use]
+    pub fn errors(mut self, errors: Vec<AttemptError>) -> Self {
+        self.errors = errors;
+        self
+    }
+
+    /// Sets the saved [`checkpoint`](Self::checkpoint), `None` for none.
+    #[must_use]
+    pub fn checkpoint(mut self, checkpoint: Option<Vec<u8>>) -> Self {
+        self.checkpoint = checkpoint;
+        self
+    }
 }
 
 /// How many jobs of a queue are in each state, as reported by
@@ -263,8 +376,10 @@ impl QueueStats {
     }
 }
 
-/// How [`QueueStore::release`] puts a claimed job back.
+/// How [`QueueStore::release`] puts a claimed job back. Made with
+/// [`Retry::at`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub struct Retry {
     /// When the job becomes claimable again (store time).
     pub at: Wall,
@@ -302,6 +417,7 @@ pub const MAX_ERROR_LEN: usize = 1024;
 /// [`QueueStore::bury`] for management views. A job keeps the newest
 /// [`MAX_ERRORS`].
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct AttemptError {
     /// The attempt that failed, as counted in [`ClaimedJob::attempt`].
     pub attempt: u32,
@@ -311,6 +427,19 @@ pub struct AttemptError {
     pub message: Box<str>,
 }
 
+impl AttemptError {
+    /// The failure of `attempt` recorded at `at` (store time), with
+    /// `message`. Backends cut the message to [`MAX_ERROR_LEN`] bytes
+    /// before they store it.
+    pub fn new(attempt: u32, at: Wall, message: impl Into<Box<str>>) -> Self {
+        Self {
+            attempt,
+            at,
+            message: message.into(),
+        }
+    }
+}
+
 /// A job in the dead set of a queue (the dead-letter queue), as reported by
 /// [`QueueStore::dead`].
 ///
@@ -318,7 +447,11 @@ pub struct AttemptError {
 /// its attempts are used up, it gave up, or its payload cannot be read. It
 /// keeps everything needed to look into it and to run it again with
 /// [`QueueStore::retry_dead`].
+///
+/// Backends build one with [`DeadJob::new`] and the setters for the
+/// fields that have a default.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DeadJob {
     /// The job's ID, the same it had on the queue.
     pub id: JobId,
@@ -339,6 +472,62 @@ pub struct DeadJob {
     pub errors: Vec<AttemptError>,
     /// When the job died (store time).
     pub died_at: Wall,
+}
+
+impl DeadJob {
+    /// Job `id` with `payload`, dead since `died_at` (store time) for
+    /// `reason`. It used no attempt, has no checkpoint, no unique key,
+    /// [`Normal`](JobPriority::Normal) priority and no errors until the
+    /// setters say otherwise.
+    pub fn new(id: JobId, payload: Vec<u8>, reason: impl Into<Box<str>>, died_at: Wall) -> Self {
+        Self {
+            id,
+            payload,
+            checkpoint: None,
+            attempt: 0,
+            unique_key: None,
+            priority: JobPriority::Normal,
+            reason: reason.into(),
+            errors: Vec::new(),
+            died_at,
+        }
+    }
+
+    /// Sets the saved [`checkpoint`](Self::checkpoint), `None` for none.
+    #[must_use]
+    pub fn checkpoint(mut self, checkpoint: Option<Vec<u8>>) -> Self {
+        self.checkpoint = checkpoint;
+        self
+    }
+
+    /// Sets how many [`attempt`](Self::attempt)s the job used.
+    #[must_use]
+    pub fn attempt(mut self, attempt: u32) -> Self {
+        self.attempt = attempt;
+        self
+    }
+
+    /// Sets the [`unique_key`](Self::unique_key) the job had, `None` for
+    /// none.
+    #[must_use]
+    pub fn unique_key(mut self, unique_key: Option<Box<str>>) -> Self {
+        self.unique_key = unique_key;
+        self
+    }
+
+    /// Sets the job's [`priority`](Self::priority).
+    #[must_use]
+    pub fn priority(mut self, priority: JobPriority) -> Self {
+        self.priority = priority;
+        self
+    }
+
+    /// Sets the recorded [`errors`](Self::errors), oldest first.
+    #[must_use]
+    pub fn errors(mut self, errors: Vec<AttemptError>) -> Self {
+        self.errors = errors;
+        self
+    }
 }
 
 /// Named work queues: timed jobs, claims with a visibility timeout, and

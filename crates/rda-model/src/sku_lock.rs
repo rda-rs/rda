@@ -56,6 +56,7 @@ pub struct LockedSku {
 
 /// A lock file line that does not follow the [format](self#format).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SkuLockError {
     /// The line number, from 1.
     pub line: usize,

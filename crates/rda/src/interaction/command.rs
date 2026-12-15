@@ -596,6 +596,7 @@ pub fn unknown_subcommand(name: &str) -> Error {
 
 /// The option being typed in an autocomplete request.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Focused {
     /// The option's name.
     pub name: String,
@@ -807,6 +808,7 @@ pub mod param {
 /// An option that could not be read. Its [`kind`](Self::kind) says
 /// whether the code is at fault or the user, see [`OptionErrorKind`].
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct OptionError {
     /// The option's name (empty until [`Options::get`] fills it in).
     pub name: String,

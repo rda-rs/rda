@@ -191,11 +191,10 @@ fn decode(bytes: &[u8], fingerprint: &str) -> Option<Vec<RegisteredCommand>> {
     lines
         .map(|line| {
             let mut parts = line.splitn(3, ' ');
-            Some(RegisteredCommand {
-                id: parts.next()?.parse().ok()?,
-                kind: parts.next()?.parse().ok()?,
-                name: parts.next()?.to_owned(),
-            })
+            let id = parts.next()?.parse().ok()?;
+            let kind = parts.next()?.parse().ok()?;
+            let name = parts.next()?;
+            Some(RegisteredCommand::new(id, name, kind))
         })
         .collect()
 }
@@ -253,16 +252,8 @@ mod tests {
     #[test]
     fn registry_round_trips() {
         let commands = vec![
-            RegisteredCommand {
-                id: CommandId::new(77).unwrap(),
-                name: "ping".to_owned(),
-                kind: 1,
-            },
-            RegisteredCommand {
-                id: CommandId::new(78).unwrap(),
-                name: "Show profile".to_owned(),
-                kind: 2,
-            },
+            RegisteredCommand::new(CommandId::new(77).unwrap(), "ping".to_owned(), 1),
+            RegisteredCommand::new(CommandId::new(78).unwrap(), "Show profile".to_owned(), 2),
         ];
         let bytes = encode("00ff", &commands);
         assert_eq!(decode(&bytes, "00ff"), Some(commands));

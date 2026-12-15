@@ -113,6 +113,7 @@ fn token_tag(token: &str) -> u64 {
 ///
 /// Discord gives every route key a bucket; requests with equal keys share it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub struct RouteKey {
     /// The HTTP method.
     pub method: Method,
@@ -120,6 +121,18 @@ pub struct RouteKey {
     pub template: &'static str,
     /// The major parameter's value.
     pub major: Major,
+}
+
+impl RouteKey {
+    /// The key of `method` on the path `template` with the major
+    /// parameter `major`.
+    pub const fn new(method: Method, template: &'static str, major: Major) -> Self {
+        Self {
+            method,
+            template,
+            major,
+        }
+    }
 }
 
 /// What kind of credentials a route uses, which decides how it is limited.

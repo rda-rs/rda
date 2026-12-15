@@ -354,10 +354,12 @@ impl RedisRateLimits {
             Some(TooMany {
                 kind: TooManyKind::Global,
                 retry_after,
+                ..
             }) => ("global", retry_after),
             Some(TooMany {
                 kind: TooManyKind::Bucket | TooManyKind::Shared,
                 retry_after,
+                ..
             }) => ("bucket", retry_after),
             _ => ("", Duration::ZERO),
         };
@@ -470,11 +472,11 @@ mod tests {
 
     #[test]
     fn route_fields_name_method_and_template() {
-        let key = RouteKey {
-            method: Method::Post,
-            template: "/channels/{channel_id}/messages",
-            major: Major::Channel(1),
-        };
+        let key = RouteKey::new(
+            Method::Post,
+            "/channels/{channel_id}/messages",
+            Major::Channel(1),
+        );
         assert_eq!(route_field(key), "POST /channels/{channel_id}/messages");
     }
 }

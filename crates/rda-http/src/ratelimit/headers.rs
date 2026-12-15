@@ -119,6 +119,7 @@ impl TooManyKind {
 
 /// A classified 429 response.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TooMany {
     /// The kind of limit.
     pub kind: TooManyKind,
@@ -127,6 +128,11 @@ pub struct TooMany {
 }
 
 impl TooMany {
+    /// A 429 of `kind` that asks to wait `retry_after`.
+    pub const fn new(kind: TooManyKind, retry_after: Duration) -> Self {
+        Self { kind, retry_after }
+    }
+
     /// Whether this 429 counts toward Discord's invalid request limit (every
     /// kind except [`Shared`](TooManyKind::Shared)).
     pub fn is_invalid_request(self) -> bool {

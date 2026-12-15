@@ -93,12 +93,12 @@ fn lease(key: &str, owner: &str, value: Value) -> Result<Lease, StoreError> {
     let [fence, expiry] = fields.as_slice() else {
         return Err(corrupt("lease"));
     };
-    Ok(Lease {
-        key: key.into(),
-        owner: owner.into(),
-        fence: u64::try_from(reply::int(fence, "lease")?).map_err(|_| corrupt("lease"))?,
-        expires_at: Wall::from_unix_millis(reply::int(expiry, "lease")?),
-    })
+    Ok(Lease::new(
+        key,
+        owner,
+        u64::try_from(reply::int(fence, "lease")?).map_err(|_| corrupt("lease"))?,
+        Wall::from_unix_millis(reply::int(expiry, "lease")?),
+    ))
 }
 
 impl LeaseStore for RedisStore {
@@ -148,10 +148,9 @@ impl LeaseStore for RedisStore {
                     lease.key
                 )));
             }
-            Ok(Lease {
-                expires_at: Wall::from_unix_millis(expiry),
-                ..lease.clone()
-            })
+            let mut renewed = lease.clone();
+            renewed.expires_at = Wall::from_unix_millis(expiry);
+            Ok(renewed)
         })
     }
 
@@ -186,12 +185,12 @@ impl LeaseStore for RedisStore {
             else {
                 return Err(corrupt("lease"));
             };
-            Ok(Some(Lease {
-                key: key.into(),
-                owner: reply::text(owner, "lease")?.into(),
-                fence: u64::try_from(reply::int(&fence, "lease")?).map_err(|_| corrupt("lease"))?,
-                expires_at: Wall::from_unix_millis(reply::int(&expiry, "lease")?),
-            }))
+            Ok(Some(Lease::new(
+                key,
+                reply::text(owner, "lease")?,
+                u64::try_from(reply::int(&fence, "lease")?).map_err(|_| corrupt("lease"))?,
+                Wall::from_unix_millis(reply::int(&expiry, "lease")?),
+            )))
         })
     }
 }

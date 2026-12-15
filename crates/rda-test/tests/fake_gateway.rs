@@ -308,11 +308,11 @@ async fn a_forward_clock_jump_makes_the_shard_resume_at_once() {
     let jump = |kind, epoch| {
         clock.epoch.store(epoch, Ordering::SeqCst);
         report
-            .send(ClockJump {
+            .send(ClockJump::new(
                 kind,
-                by: Duration::from_secs(600),
-                epoch: ClockEpoch::new(epoch),
-            })
+                Duration::from_secs(600),
+                ClockEpoch::new(epoch),
+            ))
             .unwrap();
     };
     jump(JumpKind::Backward, 1);

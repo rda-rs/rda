@@ -50,11 +50,7 @@ impl JumpHub {
     pub(crate) fn record(&self, kind: JumpKind, by: Duration) -> ClockJump {
         let mut state = self.lock();
         state.epoch = state.epoch.next();
-        let jump = ClockJump {
-            kind,
-            by,
-            epoch: state.epoch,
-        };
+        let jump = ClockJump::new(kind, by, state.epoch);
         if state.recent.len() == HISTORY {
             state.recent.pop_front();
         }

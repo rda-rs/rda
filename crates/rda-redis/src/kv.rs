@@ -121,11 +121,11 @@ impl Kv for RedisStore {
                     millis.parse().map_err(|_| corrupt("kv get"))?,
                 )),
             };
-            Ok(Some(KvEntry {
-                value: reply::bytes(value, "kv get")?,
+            Ok(Some(KvEntry::new(
+                reply::bytes(value, "kv get")?,
                 version,
                 expires_at,
-            }))
+            )))
         })
     }
 

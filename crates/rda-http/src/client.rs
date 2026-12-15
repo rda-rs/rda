@@ -77,6 +77,7 @@ struct Guard {
 
 /// A request body with its content type.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Body {
     /// The bytes sent.
     pub bytes: Bytes,
@@ -185,6 +186,14 @@ impl ExtraHeaders {
 }
 
 impl Body {
+    /// A body of `bytes` sent with the `Content-Type` `content_type`.
+    pub fn new(bytes: impl Into<Bytes>, content_type: &'static str) -> Self {
+        Self {
+            bytes: bytes.into(),
+            content_type,
+        }
+    }
+
     /// A JSON body.
     pub fn json(bytes: impl Into<Bytes>) -> Self {
         Self {

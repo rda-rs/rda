@@ -651,6 +651,7 @@ impl TestOutcome {
 
 /// One request the bot sent to answer an interaction.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Response {
     /// The request's method.
     pub method: Method,

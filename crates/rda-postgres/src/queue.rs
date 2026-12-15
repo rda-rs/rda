@@ -218,11 +218,11 @@ fn attempt_errors(row: &Row, index: usize, what: &str) -> Result<Vec<AttemptErro
             let (Some(attempt), Some(at), Some(message)) = (attempt, at, message) else {
                 return Err(corrupt(what));
             };
-            Ok(AttemptError {
-                attempt: u32::try_from(attempt).map_err(|_| corrupt(what))?,
-                at: Wall::from_unix_millis(at),
-                message: message.into(),
-            })
+            Ok(AttemptError::new(
+                u32::try_from(attempt).map_err(|_| corrupt(what))?,
+                Wall::from_unix_millis(at),
+                message,
+            ))
         })
         .collect()
 }
@@ -349,17 +349,17 @@ impl QueueStore for PostgresStore {
             let mut jobs = rows
                 .iter()
                 .map(|row| {
-                    Ok(ClaimedJob {
-                        id: JobId(unsigned(get(row, 0, what)?, what)?),
-                        queue: queue.into(),
-                        attempt: unsigned(i64::from(get::<i32>(row, 1, what)?), what)?,
-                        priority: priority(row, 2, what)?,
-                        claim: unsigned(get(row, 3, what)?, what)?,
-                        locked_until: Wall::from_unix_millis(get(row, 4, what)?),
-                        due_at: Wall::from_unix_millis(get(row, 5, what)?),
-                        payload: get(row, 6, what)?,
-                        checkpoint: get(row, 7, what)?,
-                    })
+                    Ok(ClaimedJob::new(
+                        JobId(unsigned(get(row, 0, what)?, what)?),
+                        queue,
+                        get(row, 6, what)?,
+                        unsigned(get(row, 3, what)?, what)?,
+                        Wall::from_unix_millis(get(row, 4, what)?),
+                        Wall::from_unix_millis(get(row, 5, what)?),
+                    )
+                    .attempt(unsigned(i64::from(get::<i32>(row, 1, what)?), what)?)
+                    .priority(priority(row, 2, what)?)
+                    .checkpoint(get(row, 7, what)?))
                 })
                 .collect::<Result<Vec<_>, StoreError>>()?;
             // `RETURNING` keeps no order: hand the jobs out in claim order.
@@ -513,16 +513,16 @@ impl QueueStore for PostgresStore {
                         }
                     };
                     let unique: Option<&str> = get(row, 2, what)?;
-                    Ok(JobInfo {
-                        id: JobId(unsigned(get(row, 0, what)?, what)?),
-                        attempt: unsigned(i64::from(get::<i32>(row, 1, what)?), what)?,
-                        unique_key: unique.map(Into::into),
-                        priority: priority(row, 3, what)?,
+                    Ok(JobInfo::new(
+                        JobId(unsigned(get(row, 0, what)?, what)?),
                         state,
-                        payload: get(row, 8, what)?,
-                        errors: attempt_errors(row, 9, what)?,
-                        checkpoint: get(row, 12, what)?,
-                    })
+                        get(row, 8, what)?,
+                    )
+                    .attempt(unsigned(i64::from(get::<i32>(row, 1, what)?), what)?)
+                    .unique_key(unique.map(Into::into))
+                    .priority(priority(row, 3, what)?)
+                    .errors(attempt_errors(row, 9, what)?)
+                    .checkpoint(get(row, 12, what)?))
                 })
                 .collect()
         })
@@ -568,17 +568,17 @@ impl QueueStore for PostgresStore {
                 .map(|row| {
                     let unique: Option<&str> = get(row, 2, what)?;
                     let reason: &str = get(row, 6, what)?;
-                    Ok(DeadJob {
-                        id: JobId(unsigned(get(row, 0, what)?, what)?),
-                        attempt: unsigned(i64::from(get::<i32>(row, 1, what)?), what)?,
-                        unique_key: unique.map(Into::into),
-                        priority: priority(row, 3, what)?,
-                        checkpoint: get(row, 4, what)?,
-                        payload: get(row, 5, what)?,
-                        reason: reason.into(),
-                        died_at: Wall::from_unix_millis(get(row, 7, what)?),
-                        errors: attempt_errors(row, 8, what)?,
-                    })
+                    Ok(DeadJob::new(
+                        JobId(unsigned(get(row, 0, what)?, what)?),
+                        get(row, 5, what)?,
+                        reason,
+                        Wall::from_unix_millis(get(row, 7, what)?),
+                    )
+                    .attempt(unsigned(i64::from(get::<i32>(row, 1, what)?), what)?)
+                    .unique_key(unique.map(Into::into))
+                    .priority(priority(row, 3, what)?)
+                    .checkpoint(get(row, 4, what)?)
+                    .errors(attempt_errors(row, 8, what)?))
                 })
                 .collect()
         })

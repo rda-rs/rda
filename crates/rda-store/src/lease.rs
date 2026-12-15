@@ -10,8 +10,11 @@ use crate::StoreError;
 
 /// Ownership of a key in a [`LeaseStore`], valid until [`expires_at`].
 ///
+/// Backends build one with [`Lease::new`].
+///
 /// [`expires_at`]: Self::expires_at
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Lease {
     /// The leased key.
     pub key: Box<str>,
@@ -24,6 +27,25 @@ pub struct Lease {
     pub fence: u64,
     /// When the lease ends unless it is renewed (store time).
     pub expires_at: Wall,
+}
+
+impl Lease {
+    /// The lease of `key` held by `owner` with `fence`, ending at
+    /// `expires_at` (store time). For backends: they return it from
+    /// [`LeaseStore::acquire`] and [`LeaseStore::renew`].
+    pub fn new(
+        key: impl Into<Box<str>>,
+        owner: impl Into<Box<str>>,
+        fence: u64,
+        expires_at: Wall,
+    ) -> Self {
+        Self {
+            key: key.into(),
+            owner: owner.into(),
+            fence,
+            expires_at,
+        }
+    }
 }
 
 /// Exclusive, expiring ownership of named resources (shard sessions,

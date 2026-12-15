@@ -495,11 +495,11 @@ fn attempt_errors(value: Value) -> Result<Vec<AttemptError>, StoreError> {
             else {
                 return Err(corrupt(what));
             };
-            Ok(AttemptError {
-                attempt: attempt.parse().map_err(|_| corrupt(what))?,
-                at: Wall::from_unix_millis(at.parse().map_err(|_| corrupt(what))?),
-                message: message.into(),
-            })
+            Ok(AttemptError::new(
+                attempt.parse().map_err(|_| corrupt(what))?,
+                Wall::from_unix_millis(at.parse().map_err(|_| corrupt(what))?),
+                message,
+            ))
         })
         .collect()
 }
@@ -562,17 +562,17 @@ impl QueueStore for RedisStore {
                 .map(|job| {
                     let [id, attempt, level, claim, lapse, due, payload, checkpoint] =
                         fields(job, what)?;
-                    Ok(ClaimedJob {
-                        id: JobId(number(&id, what)?),
-                        queue: queue.into(),
-                        attempt: number(&attempt, what)?,
-                        priority: priority(&level, what)?,
-                        claim: number(&claim, what)?,
-                        locked_until: wall(&lapse, what)?,
-                        due_at: wall(&due, what)?,
-                        payload: reply::bytes(payload, what)?,
-                        checkpoint: reply::optional_bytes(checkpoint, what)?,
-                    })
+                    Ok(ClaimedJob::new(
+                        JobId(number(&id, what)?),
+                        queue,
+                        reply::bytes(payload, what)?,
+                        number(&claim, what)?,
+                        wall(&lapse, what)?,
+                        wall(&due, what)?,
+                    )
+                    .attempt(number(&attempt, what)?)
+                    .priority(priority(&level, what)?)
+                    .checkpoint(reply::optional_bytes(checkpoint, what)?))
                 })
                 .collect()
         })
@@ -691,16 +691,16 @@ impl QueueStore for RedisStore {
                             locked_until: wall(&lapse, what)?,
                         }
                     };
-                    Ok(JobInfo {
-                        id: JobId(number(&id, what)?),
-                        attempt: number(&attempt, what)?,
-                        unique_key: optional_text(unique, what)?,
-                        priority: priority(&level, what)?,
+                    Ok(JobInfo::new(
+                        JobId(number(&id, what)?),
                         state,
-                        payload: reply::bytes(payload, what)?,
-                        errors: attempt_errors(errors)?,
-                        checkpoint: reply::optional_bytes(checkpoint, what)?,
-                    })
+                        reply::bytes(payload, what)?,
+                    )
+                    .attempt(number(&attempt, what)?)
+                    .unique_key(optional_text(unique, what)?)
+                    .priority(priority(&level, what)?)
+                    .errors(attempt_errors(errors)?)
+                    .checkpoint(reply::optional_bytes(checkpoint, what)?))
                 })
                 .collect()
         })
@@ -746,17 +746,17 @@ impl QueueStore for RedisStore {
                         died,
                         errors,
                     ] = fields(job, what)?;
-                    Ok(DeadJob {
-                        id: JobId(number(&id, what)?),
-                        payload: reply::bytes(payload, what)?,
-                        checkpoint: reply::optional_bytes(checkpoint, what)?,
-                        attempt: number(&attempt, what)?,
-                        unique_key: optional_text(unique, what)?,
-                        priority: priority(&level, what)?,
-                        reason: reply::text(reason, what)?.into(),
-                        errors: attempt_errors(errors)?,
-                        died_at: wall(&died, what)?,
-                    })
+                    Ok(DeadJob::new(
+                        JobId(number(&id, what)?),
+                        reply::bytes(payload, what)?,
+                        reply::text(reason, what)?,
+                        wall(&died, what)?,
+                    )
+                    .checkpoint(reply::optional_bytes(checkpoint, what)?)
+                    .attempt(number(&attempt, what)?)
+                    .unique_key(optional_text(unique, what)?)
+                    .priority(priority(&level, what)?)
+                    .errors(attempt_errors(errors)?))
                 })
                 .collect()
         })

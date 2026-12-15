@@ -159,11 +159,11 @@ async fn answer(
             ])
         }
         "retry" => match jobs.retry_dead(id()?).await.map_err(store_error)? {
-            Some(Enqueued::Created(_)) => Json::object([("retried", Json::Bool(true))]),
             Some(Enqueued::Existing(other)) => Json::object([
                 ("retried", Json::Bool(false)),
                 ("held_by", Json::Int(other.0.into())),
             ]),
+            Some(_) => Json::object([("retried", Json::Bool(true))]),
             None => Json::object([("retried", Json::Bool(false))]),
         },
         "retry_all" => {

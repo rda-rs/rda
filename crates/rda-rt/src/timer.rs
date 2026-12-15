@@ -72,6 +72,7 @@ const TICK_NANOS: u64 = 250_000_000;
 
 /// When a timer fires.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Deadline {
     /// When the clock's monotonic time reaches this instant. Not affected by
     /// changes of the wall clock; use it for durations ("in 15 minutes").

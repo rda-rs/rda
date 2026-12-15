@@ -133,6 +133,7 @@ pub enum OldValue {
 /// once even if it is delivered again (counters, diffs and synthetic events
 /// are never produced twice).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub struct EventPosition {
     /// The session epoch.
     pub epoch: u64,

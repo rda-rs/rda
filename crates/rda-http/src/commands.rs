@@ -119,6 +119,7 @@ impl CommandSync {
 
 /// A command as registered with Discord.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct RegisteredCommand {
     /// Its ID, for mentions such as `</name:id>`.
     pub id: CommandId,
@@ -126,6 +127,18 @@ pub struct RegisteredCommand {
     pub name: String,
     /// Its type (1 slash, 2 user, 3 message, 4 entry point).
     pub kind: u64,
+}
+
+impl RegisteredCommand {
+    /// Command `id` named `name` of type `kind` (1 slash, 2 user,
+    /// 3 message, 4 entry point).
+    pub fn new(id: CommandId, name: impl Into<String>, kind: u64) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            kind,
+        }
+    }
 }
 
 /// What a sync did.

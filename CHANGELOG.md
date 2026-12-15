@@ -2617,6 +2617,33 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- `rda_store`: the records backends return and the growable enums are
+  `#[non_exhaustive]` (`KvEntry`, `Lease`, `NewJob`, `ClaimedJob`,
+  `JobInfo`, `DeadJob`, `Retry`, `AttemptError`, `JobPriority`,
+  `JobState`, `Enqueued`), so later releases can add fields and
+  variants. Backends build them with the new constructors and setters
+  (`KvEntry::new`, `Lease::new`, `ClaimedJob::new`, `JobInfo::new`,
+  `DeadJob::new`, `AttemptError::new`); `Expect` stays exhaustive.
+- More public types are `#[non_exhaustive]`: `rda::event::{ChannelHidden,
+  ChannelRevealed}`, `rda::interaction::autocomplete::Suggestion`,
+  `rda::interaction::command::{Focused, OptionError}`,
+  `rda::helpers::overwrites::OverwriteTarget`, `rda::plugin::Toggle`,
+  `rda_base::time::ClockJump` (new `ClockJump::new`),
+  `rda_cache::EventPosition`, `rda_gateway::pipeline::budget::BudgetFull`,
+  `rda_gateway::source::conformance::TestConsumer` (new
+  `TestConsumer::new`), `rda_http::commands::RegisteredCommand` (new
+  `RegisteredCommand::new`), `rda_http::route::RouteKey` (new
+  `RouteKey::new`), `rda_http::ratelimit::TooMany` (new `TooMany::new`),
+  `rda_http::client::Body` (new `Body::new`),
+  `rda_http::monetization::EntitlementOwner`,
+  `rda_model::command::CommandError`, `rda_model::sku_lock::SkuLockError`,
+  `rda_rt::timer::Deadline` and `rda_test::bot::Response`. Match them with
+  `..` or a wildcard arm and build them with their constructors.
+- `rda_lavalink::model::filters`: `Timescale`, `Oscillation`, `Rotation`,
+  `ChannelMix` and `LowPass` are `#[non_exhaustive]` and have `new`
+  constructors (`Timescale::new(1.2, 1.2, 1.0)`); `Timescale` and
+  `ChannelMix` implement `Default` (no change to the sound). `Karaoke`,
+  which could not be built outside the crate, gains `Karaoke::new`.
 - `rda_rt::timer::TimerService` keeps its timers in a timer wheel of its
   own instead of a delay queue plus a map: a waiting timer costs about
   40 bytes of heap instead of about 160, and insert, reset and cancel

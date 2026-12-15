@@ -128,7 +128,8 @@ impl ConsumerSetup {
     }
 }
 
-/// A consumer made by [`TestBroker::consumer`].
+/// A consumer made by [`TestBroker::consumer`], with [`TestConsumer::new`].
+#[non_exhaustive]
 pub struct TestConsumer {
     /// The event source to run.
     pub source: Box<dyn EventSource>,
@@ -136,6 +137,22 @@ pub struct TestConsumer {
     pub probe: Arc<dyn ConsumerProbe>,
     /// Its command sink.
     pub commands: Arc<dyn CommandSink>,
+}
+
+impl TestConsumer {
+    /// The consumer `source` with its counters `probe` and its command
+    /// sink `commands`.
+    pub fn new(
+        source: Box<dyn EventSource>,
+        probe: Arc<dyn ConsumerProbe>,
+        commands: Arc<dyn CommandSink>,
+    ) -> Self {
+        Self {
+            source,
+            probe,
+            commands,
+        }
+    }
 }
 
 /// The counters of a consumer the suite checks.

@@ -897,6 +897,7 @@ fn check_options(options: &[CommandOption], parent: &str, depth: u8) -> Result<(
 
 /// A command definition that breaks one of Discord's limits.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CommandError {
     /// The command and option names leading to the problem, space
     /// separated (`"ban reason"`).

@@ -47,6 +47,7 @@ pub enum BudgetScope {
 
 /// A charge was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct BudgetFull {
     /// Which budget was full.
     pub scope: BudgetScope,

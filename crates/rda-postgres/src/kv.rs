@@ -100,11 +100,11 @@ impl Kv for PostgresStore {
                 return Ok(None);
             };
             let expires_at: Option<i64> = column(Some(&row), 2, "kv get")?;
-            Ok(Some(KvEntry {
-                value: column(Some(&row), 0, "kv get")?,
-                version: version(column(Some(&row), 1, "kv get")?, "kv get")?,
-                expires_at: expires_at.map(Wall::from_unix_millis),
-            }))
+            Ok(Some(KvEntry::new(
+                column(Some(&row), 0, "kv get")?,
+                version(column(Some(&row), 1, "kv get")?, "kv get")?,
+                expires_at.map(Wall::from_unix_millis),
+            )))
         })
     }
 

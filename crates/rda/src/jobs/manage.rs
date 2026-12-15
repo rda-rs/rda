@@ -335,6 +335,8 @@ impl Jobs {
                     | SavedState::Claimed {
                         locked_until: due, ..
                     } => (JobState::Due, due),
+                    // A state a newer store knows: shown as due now.
+                    _ => (JobState::Due, now),
                 };
                 let (name, version, payload) = split(job.payload);
                 let wanted = filter.wants(name.as_deref())

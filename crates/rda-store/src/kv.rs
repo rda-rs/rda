@@ -8,7 +8,10 @@ use rda_base::time::Wall;
 use crate::StoreError;
 
 /// A value read from a [`Kv`] store.
+///
+/// Backends build one with [`KvEntry::new`].
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct KvEntry {
     /// The stored bytes.
     pub value: Vec<u8>,
@@ -25,7 +28,23 @@ pub struct KvEntry {
     pub expires_at: Option<Wall>,
 }
 
+impl KvEntry {
+    /// An entry holding `value` at `version`, expiring at `expires_at`
+    /// (store time) or never when it is `None`. For backends: they return
+    /// it from [`Kv::get`] and the other reads.
+    pub fn new(value: Vec<u8>, version: u64, expires_at: Option<Wall>) -> Self {
+        Self {
+            value,
+            version,
+            expires_at,
+        }
+    }
+}
+
 /// The precondition of a [`Kv`] write.
+///
+/// The three cases are the whole space of a compare-and-set (no check, no
+/// entry, this entry), so the enum is exhaustive by design.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Expect {
     /// Write unconditionally.

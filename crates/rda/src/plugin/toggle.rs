@@ -40,6 +40,7 @@ use crate::store::Store;
 
 /// Whether a toggleable plugin is on in guilds that never set it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Toggle {
     /// On until a guild turns it off.
     On,

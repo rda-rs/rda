@@ -372,6 +372,7 @@ pub enum JumpKind {
 
 /// A clock jump reported by [`ClockJumps`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ClockJump {
     /// The direction of the jump.
     pub kind: JumpKind,
@@ -379,6 +380,15 @@ pub struct ClockJump {
     pub by: Duration,
     /// The clock's epoch after the jump.
     pub epoch: ClockEpoch,
+}
+
+impl ClockJump {
+    /// A jump of `kind` by `by`, after which the clock is in `epoch`. For
+    /// [`Clock`] implementations, which report it through their
+    /// [`JumpSource`].
+    pub const fn new(kind: JumpKind, by: Duration, epoch: ClockEpoch) -> Self {
+        Self { kind, by, epoch }
+    }
 }
 
 /// The source behind [`ClockJumps`], provided by a [`Clock`] implementation.

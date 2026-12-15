@@ -103,11 +103,7 @@ mod tests {
     use super::*;
 
     fn registered(id: u64, name: &str, kind: u64) -> RegisteredCommand {
-        RegisteredCommand {
-            id: CommandId::new(id).unwrap(),
-            name: name.to_owned(),
-            kind,
-        }
+        RegisteredCommand::new(CommandId::new(id).unwrap(), name.to_owned(), kind)
     }
 
     #[test]

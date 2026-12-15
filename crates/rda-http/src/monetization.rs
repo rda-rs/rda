@@ -31,6 +31,7 @@ impl FromResponse for Vec<Sku> {
 
 /// Who a test entitlement is for: a guild (a guild subscription) or a user.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum EntitlementOwner {
     /// Every member of the guild gets the SKU's benefits.
     Guild(GuildId),

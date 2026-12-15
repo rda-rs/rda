@@ -134,8 +134,10 @@ impl AutocompleteCtx {
 pub const MAX_SUGGESTIONS: usize = 25;
 const MAX_NAME_CHARS: usize = 100;
 
-/// One suggestion: the text shown and the value the option gets.
+/// One suggestion: the text shown and the value the option gets. Made
+/// with [`Suggestion::new`] or [`Suggestion::text`].
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Suggestion {
     /// What the user sees (cut to 100 characters).
     pub name: String,

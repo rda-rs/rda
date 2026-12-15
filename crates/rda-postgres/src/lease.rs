@@ -69,12 +69,12 @@ impl LeaseStore for PostgresStore {
                 )
                 .await?;
             let Some(row) = row else { return Ok(None) };
-            Ok(Some(Lease {
-                key: key.into(),
-                owner: owner.into(),
-                fence: fence(column(Some(&row), 0, "lease acquire")?)?,
-                expires_at: Wall::from_unix_millis(column(Some(&row), 1, "lease acquire")?),
-            }))
+            Ok(Some(Lease::new(
+                key,
+                owner,
+                fence(column(Some(&row), 0, "lease acquire")?)?,
+                Wall::from_unix_millis(column(Some(&row), 1, "lease acquire")?),
+            )))
         })
     }
 
@@ -106,10 +106,9 @@ impl LeaseStore for PostgresStore {
                 )
                 .await?
                 .ok_or_else(lost)?;
-            Ok(Lease {
-                expires_at: Wall::from_unix_millis(column(Some(&row), 0, "lease renew")?),
-                ..lease.clone()
-            })
+            let mut renewed = lease.clone();
+            renewed.expires_at = Wall::from_unix_millis(column(Some(&row), 0, "lease renew")?);
+            Ok(renewed)
         })
     }
 
@@ -139,12 +138,12 @@ impl LeaseStore for PostgresStore {
                 .await?;
             let Some(row) = row else { return Ok(None) };
             let owner: &str = column(Some(&row), 0, "lease current")?;
-            Ok(Some(Lease {
-                key: key.into(),
-                owner: owner.into(),
-                fence: fence(column(Some(&row), 1, "lease current")?)?,
-                expires_at: Wall::from_unix_millis(column(Some(&row), 2, "lease current")?),
-            }))
+            Ok(Some(Lease::new(
+                key,
+                owner,
+                fence(column(Some(&row), 1, "lease current")?)?,
+                Wall::from_unix_millis(column(Some(&row), 2, "lease current")?),
+            )))
         })
     }
 }

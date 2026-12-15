@@ -211,6 +211,7 @@ impl Event for Reload {
 /// reliable fields and drops its threads.
 #[cfg(feature = "cache")]
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct ChannelHidden {
     /// The channel's guild.
     pub guild_id: rda_model::id::GuildId,
@@ -250,6 +251,7 @@ impl Event for ChannelHidden {
 /// on. A hidden parent category gets its own `ChannelRevealed`.
 #[cfg(feature = "cache")]
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct ChannelRevealed {
     /// The channel's full data.
     pub channel: Arc<rda_model::guild::GuildChannel>,

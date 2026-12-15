@@ -15,11 +15,7 @@ use serde_json::{Map, Value};
 /// use rda_lavalink::model::filters::{Filters, Timescale};
 ///
 /// // A "nightcore" effect: faster and higher.
-/// let filters = Filters::default().timescale(Timescale {
-///     speed: 1.2,
-///     pitch: 1.2,
-///     rate: 1.0,
-/// });
+/// let filters = Filters::default().timescale(Timescale::new(1.2, 1.2, 1.0));
 /// assert!(filters.timescale.is_some());
 /// ```
 // lavalink: lavalink.dev/api/rest, "Filters": volume, equalizer, karaoke,
@@ -136,8 +132,22 @@ pub struct Karaoke {
     pub filter_width: f32,
 }
 
+impl Karaoke {
+    /// The karaoke filter at `level` and `mono_level`, filtering the band
+    /// around `filter_band` Hz with the width `filter_width`.
+    pub const fn new(level: f32, mono_level: f32, filter_band: f32, filter_width: f32) -> Self {
+        Self {
+            level,
+            mono_level,
+            filter_band,
+            filter_width,
+        }
+    }
+}
+
 /// The timescale filter: each value is a factor, 1.0 is unchanged.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Timescale {
     /// Playback speed (tempo and pitch stay apart).
     pub speed: f32,
@@ -147,8 +157,23 @@ pub struct Timescale {
     pub rate: f32,
 }
 
+impl Timescale {
+    /// The timescale with the factors `speed`, `pitch` and `rate`.
+    pub const fn new(speed: f32, pitch: f32, rate: f32) -> Self {
+        Self { speed, pitch, rate }
+    }
+}
+
+impl Default for Timescale {
+    /// Every factor 1.0: playback unchanged.
+    fn default() -> Self {
+        Self::new(1.0, 1.0, 1.0)
+    }
+}
+
 /// The tremolo or vibrato filter.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Oscillation {
     /// The frequency in Hz (above 0; at most 14 for vibrato).
     pub frequency: f32,
@@ -156,12 +181,27 @@ pub struct Oscillation {
     pub depth: f32,
 }
 
+impl Oscillation {
+    /// The oscillation at `frequency` Hz with `depth`.
+    pub const fn new(frequency: f32, depth: f32) -> Self {
+        Self { frequency, depth }
+    }
+}
+
 /// The rotation filter ("8D audio").
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct Rotation {
     /// Rotations per second.
     pub rotation_hz: f32,
+}
+
+impl Rotation {
+    /// The rotation at `rotation_hz` rotations per second.
+    pub const fn new(rotation_hz: f32) -> Self {
+        Self { rotation_hz }
+    }
 }
 
 /// The distortion filter.
@@ -191,6 +231,7 @@ pub struct Distortion {
 /// each 0.0 to 1.0. All four at 0.5 make the sound mono.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct ChannelMix {
     /// Left to left.
     pub left_to_left: f32,
@@ -202,11 +243,44 @@ pub struct ChannelMix {
     pub right_to_right: f32,
 }
 
+impl ChannelMix {
+    /// The mix with the shares `left_to_left`, `left_to_right`,
+    /// `right_to_left` and `right_to_right`.
+    pub const fn new(
+        left_to_left: f32,
+        left_to_right: f32,
+        right_to_left: f32,
+        right_to_right: f32,
+    ) -> Self {
+        Self {
+            left_to_left,
+            left_to_right,
+            right_to_left,
+            right_to_right,
+        }
+    }
+}
+
+impl Default for ChannelMix {
+    /// Each channel to its own side only: the sound unchanged.
+    fn default() -> Self {
+        Self::new(1.0, 0.0, 0.0, 1.0)
+    }
+}
+
 /// The low-pass filter.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct LowPass {
     /// Smoothing above 1.0; 1.0 or less turns the filter off.
     pub smoothing: f32,
+}
+
+impl LowPass {
+    /// The low-pass filter with `smoothing`.
+    pub const fn new(smoothing: f32) -> Self {
+        Self { smoothing }
+    }
 }
 
 #[cfg(test)]
@@ -220,7 +294,7 @@ mod tests {
         let filters = Filters::default()
             .volume(0.5)
             .equalizer([EqualizerBand::new(20, 2.0)])
-            .low_pass(LowPass { smoothing: 20.0 });
+            .low_pass(LowPass::new(20.0));
         assert_eq!(
             serde_json::to_value(&filters).unwrap(),
             json!({"volume": 0.5, "equalizer": [{"band": 14, "gain": 1.0}],

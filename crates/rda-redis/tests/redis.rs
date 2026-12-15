@@ -373,11 +373,11 @@ mod shared_rate_limits {
     use rda_http::route::{Major, Method, RouteKey, RouteKind};
     use rda_redis::{RedisRateLimits, SharedGrant};
 
-    const MESSAGES: RouteKey = RouteKey {
-        method: Method::Post,
-        template: "/channels/{channel_id}/messages",
-        major: Major::Channel(1),
-    };
+    const MESSAGES: RouteKey = RouteKey::new(
+        Method::Post,
+        "/channels/{channel_id}/messages",
+        Major::Channel(1),
+    );
 
     fn headers(bucket: &str, limit: u32, remaining: u32, reset_after_ms: u64) -> RateLimitHeaders {
         let pairs = [
@@ -469,10 +469,7 @@ mod shared_rate_limits {
             SharedGrant::Wait(Duration::from_millis(2000))
         );
         // Another channel is another bucket of the same hash.
-        let other = RouteKey {
-            major: Major::Channel(2),
-            ..MESSAGES
-        };
+        let other = RouteKey::new(MESSAGES.method, MESSAGES.template, Major::Channel(2));
         assert_eq!(go(&s.one, other).await, SharedGrant::Go);
         s.clock.advance(Duration::from_millis(2000));
         assert_eq!(go(&s.one, MESSAGES).await, SharedGrant::Go, "refilled");
@@ -519,11 +516,7 @@ mod shared_rate_limits {
         let Some(s) = setup("rl-global", 3).await else {
             return;
         };
-        let me = RouteKey {
-            method: Method::Get,
-            template: "/users/@me",
-            major: Major::None,
-        };
+        let me = RouteKey::new(Method::Get, "/users/@me", Major::None);
         assert_eq!(go(&s.one, me).await, SharedGrant::Go);
         s.one
             .complete(
@@ -542,11 +535,11 @@ mod shared_rate_limits {
             "three per second across both"
         );
         // Interactions are not limited here at all.
-        let callback = RouteKey {
-            method: Method::Post,
-            template: "/interactions/{interaction_id}/{interaction_token}/callback",
-            major: Major::None,
-        };
+        let callback = RouteKey::new(
+            Method::Post,
+            "/interactions/{interaction_id}/{interaction_token}/callback",
+            Major::None,
+        );
         assert_eq!(
             s.two
                 .acquire(callback, RouteKind::Interaction)
@@ -556,10 +549,7 @@ mod shared_rate_limits {
         );
         s.clock.advance(Duration::from_secs(1));
         // A global 429 seen by one closes the limit for the other.
-        let global = TooMany {
-            kind: TooManyKind::Global,
-            retry_after: Duration::from_secs(3),
-        };
+        let global = TooMany::new(TooManyKind::Global, Duration::from_secs(3));
         s.one
             .complete(me, RouteKind::Standard, None, Some(global))
             .await
@@ -589,10 +579,7 @@ mod shared_rate_limits {
             .await
             .unwrap();
         assert_eq!(go(&s.two, MESSAGES).await, SharedGrant::Go);
-        let bucket = TooMany {
-            kind: TooManyKind::Bucket,
-            retry_after: Duration::from_secs(4),
-        };
+        let bucket = TooMany::new(TooManyKind::Bucket, Duration::from_secs(4));
         s.two
             .complete(
                 MESSAGES,
@@ -607,11 +594,7 @@ mod shared_rate_limits {
             SharedGrant::Wait(Duration::from_secs(4))
         );
         // A response without headers (a network error) only ends learning.
-        let other = RouteKey {
-            method: Method::Get,
-            template: "/guilds/{guild_id}",
-            major: Major::Guild(7),
-        };
+        let other = RouteKey::new(Method::Get, "/guilds/{guild_id}", Major::Guild(7));
         assert_eq!(go(&s.one, other).await, SharedGrant::Go);
         s.one
             .complete(other, RouteKind::Standard, None, None)

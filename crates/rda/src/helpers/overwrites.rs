@@ -47,6 +47,7 @@ use rda_model::permissions::Permissions;
 
 /// Whose overwrite to edit: a role's or a member's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum OverwriteTarget {
     /// The overwrite of a role (the guild's ID for `@everyone`).
     Role(RoleId),

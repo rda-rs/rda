@@ -124,11 +124,9 @@ impl TestBroker for Harness {
         if let Some(hooks) = setup.hooks {
             consumer = consumer.hooks(hooks);
         }
-        TestConsumer {
-            probe: Arc::new(Stats(consumer.stats())),
-            commands: Arc::new(consumer.commands()) as Arc<dyn CommandSink>,
-            source: Box::new(consumer),
-        }
+        let probe = Arc::new(Stats(consumer.stats()));
+        let commands = Arc::new(consumer.commands()) as Arc<dyn CommandSink>;
+        TestConsumer::new(Box::new(consumer), probe, commands)
     }
 
     fn announce_shards(&self, total: u32) -> BoxFuture<'_, ()> {

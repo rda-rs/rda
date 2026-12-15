@@ -185,7 +185,7 @@ use rda::lavalink::model::filters::{EqualizerBand, Filters, Timescale};
 // A bass boost and a faster, higher "nightcore" sound.
 let filters = Filters::default()
     .equalizer([EqualizerBand::new(0, 0.25), EqualizerBand::new(1, 0.2)])
-    .timescale(Timescale { speed: 1.2, pitch: 1.2, rate: 1.0 });
+    .timescale(Timescale::new(1.2, 1.2, 1.0));
 player.set_filters(filters).await?;
 // All off again:
 player.set_filters(Filters::default()).await?;
