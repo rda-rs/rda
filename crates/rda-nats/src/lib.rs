@@ -1,0 +1,460 @@
+//! The RDA event broker on NATS JetStream.
+//!
+//! In a split deployment, gateway processes (`rda-proxy gateway`) run the
+//! shards and publish every dispatch; worker processes consume them and run
+//! the handlers. This crate provides the log that carries the events:
+//! [`NatsLog`], a [`PartitionLog`] on JetStream streams. The broker logic
+//! itself (partition ownership, progress, redelivery, quarantine, worker
+//! commands) is RDA's log broker, [`LogBroker`] and [`LogConsumer`],
+//! coordinated through any `rda-store` backend:
+//!
+//! ```no_run
+//! # async fn demo(store: rda_store::Memory) -> Result<(), rda_store::StoreError> {
+//! use std::sync::Arc;
+//!
+//! use rda_nats::{LogBroker, NatsLog};
+//!
+//! let log = NatsLog::builder("nats://127.0.0.1:4222").connect().await?;
+//! let broker = LogBroker::new(Arc::new(log), Arc::new(store.clone()), Arc::new(store))
+//!     .partitions(256);
+//! let consumer = broker.consumer("bot"); // an `EventSource` for a worker
+//! # let _ = consumer;
+//! # Ok(()) }
+//! ```
+//!
+//! Most bots do not use this crate directly: a worker takes
+//! `rda::broker::Broker::nats(..)` (feature `nats` of `rda`) and the
+//! gateway process runs `rda-proxy gateway --broker nats://...`.
+//!
+//! # Layout in JetStream
+//!
+//! Three streams, created on [connect](NatsLogBuilder::connect) when they
+//! do not exist (an existing stream's settings are left alone):
+//!
+//! | Stream | Subjects | Holds |
+//! |---|---|---|
+//! | `<stream>_EVENTS` | `<subject>.events.<partition>` | gateway events, at most [`max_len`](NatsLogBuilder::max_len) per partition |
+//! | `<stream>_QUARANTINE` | `<subject>.quarantine.<partition>` | events that failed too often |
+//! | `<stream>_COMMANDS` | `<subject>.commands.<shard>` | worker commands, at most 1,000 per shard |
+//!
+//! The defaults are `RDA` and `rda`. A partition's offsets are the stream
+//! sequences of its subject's messages: they grow within the partition, with
+//! gaps where other partitions' messages sit.
+//!
+//! # Delivery
+//!
+//! Each event is published with the `Nats-Msg-Id` header
+//! `<partition>:<shard>:<session>:<seq>`, so within the stream's
+//! [duplicate window](NatsLogBuilder::duplicate_window) a gateway process
+//! that publishes an event again (after a failed acknowledgement) stores
+//! it once. A publish returns once JetStream acknowledged the message:
+//! only then does the gateway process advance its watermark.
+//!
+//! Workers read each partition they hold with an ordered consumer (an
+//! ephemeral, flow-controlled consumer that the client recreates from the
+//! last sequence it saw when messages go missing), starting at the
+//! group's committed offset. Acknowledgement, redelivery after a crash and
+//! quarantine are tracked by the log broker in its store, not by JetStream
+//! consumer acks: see [`rda_gateway::source::log`] for the mapping.
+//!
+//! # Security
+//!
+//! Anyone who can publish to the subjects can make workers handle events
+//! of their choosing: give publishers and workers the same
+//! [`EnvelopeKeys`](rda_gateway::source::EnvelopeKeys) (envelopes and
+//! commands are then signed), and restrict the NATS accounts: gateway
+//! processes publish to `<subject>.events.>` and read `<subject>.commands.>`,
+//! workers read `<subject>.events.>` and publish to `<subject>.commands.>`
+//! and `<subject>.quarantine.>`.
+
+use std::fmt;
+use std::future::poll_fn;
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::Poll;
+use std::time::Duration;
+
+use async_nats::jetstream::{self, consumer, stream};
+use bytes::Bytes;
+use futures_core::Stream;
+use rda_base::rt::BoxFuture;
+use rda_store::StoreError;
+
+pub use rda_gateway::source::log::{
+    Append, LogBroker, LogCommandReader, LogCommands, LogConsumer, LogConsumerStats, LogEntry,
+    LogReader, PartitionLog, Topic,
+};
+
+/// How many events each partition keeps by default.
+pub const DEFAULT_MAX_LEN: i64 = 10_000;
+/// How many commands each shard keeps.
+const COMMAND_MAX_LEN: i64 = 1_000;
+
+/// The NATS JetStream log; see the [crate docs](crate). Cheap to clone.
+#[derive(Clone)]
+pub struct NatsLog {
+    context: jetstream::Context,
+    names: Arc<Names>,
+}
+
+/// Stream and subject names.
+#[derive(Debug)]
+struct Names {
+    stream: String,
+    subject: String,
+}
+
+impl Names {
+    fn stream(&self, topic: Topic) -> String {
+        let suffix = match topic {
+            Topic::Commands => "COMMANDS",
+            Topic::Quarantine => "QUARANTINE",
+            _ => "EVENTS",
+        };
+        format!("{}_{suffix}", self.stream)
+    }
+
+    fn subject(&self, topic: Topic, partition: u32) -> String {
+        format!("{}.{}.{partition}", self.subject, topic.name())
+    }
+
+    fn wildcard(&self, topic: Topic) -> String {
+        format!("{}.{}.*", self.subject, topic.name())
+    }
+}
+
+impl NatsLog {
+    /// Settings for a log on the NATS server at `url` (`nats://host:4222`,
+    /// with `user:password@` or a token when the server needs it, or
+    /// `tls://` for TLS; several URLs separated by commas).
+    pub fn builder(url: &str) -> NatsLogBuilder {
+        NatsLogBuilder {
+            url: url.to_owned(),
+            stream: "RDA".to_owned(),
+            subject: "rda".to_owned(),
+            max_len: DEFAULT_MAX_LEN,
+            replicas: 1,
+            duplicate_window: Duration::from_secs(120),
+            credentials: None,
+        }
+    }
+
+    /// Deletes the log's three streams with everything in them. For tests
+    /// and for taking a bot down for good.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] (`Unavailable`) when NATS cannot be reached or refuses.
+    pub async fn delete_streams(&self) -> Result<(), StoreError> {
+        for topic in [Topic::Events, Topic::Quarantine, Topic::Commands] {
+            self.context
+                .delete_stream(self.names.stream(topic))
+                .await
+                .map_err(unavailable)?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Debug for NatsLog {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NatsLog")
+            .field("stream", &self.names.stream)
+            .field("subject", &self.names.subject)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Settings of a [`NatsLog`]; see [`NatsLog::builder`].
+#[derive(Clone)]
+#[must_use = "the settings do nothing until `connect` is called"]
+pub struct NatsLogBuilder {
+    url: String,
+    stream: String,
+    subject: String,
+    max_len: i64,
+    replicas: usize,
+    duplicate_window: Duration,
+    credentials: Option<PathBuf>,
+}
+
+impl NatsLogBuilder {
+    /// The stream name prefix (default `RDA`): the streams are
+    /// `<stream>_EVENTS`, `<stream>_QUARANTINE` and `<stream>_COMMANDS`.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `stream` is empty or holds a space, `.`, `*`, `>`, `/`
+    /// or `\`, which stream names cannot.
+    pub fn stream(mut self, stream: &str) -> Self {
+        assert!(
+            valid_name(stream),
+            "a JetStream stream name must not be empty or contain spaces, `.`, `*`, `>`, `/` or \
+             `\\`; got `{stream}`"
+        );
+        self.stream = stream.to_owned();
+        self
+    }
+
+    /// The subject prefix (default `rda`): events go to
+    /// `<subject>.events.<partition>`.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `subject` is empty or holds a space, `*` or `>`, or
+    /// starts or ends with `.`.
+    pub fn subject(mut self, subject: &str) -> Self {
+        assert!(
+            !subject.is_empty()
+                && !subject.contains([' ', '*', '>'])
+                && !subject.starts_with('.')
+                && !subject.ends_with('.'),
+            "a subject prefix must not be empty, contain spaces, `*` or `>`, or start or end \
+             with `.`; got `{subject}`"
+        );
+        self.subject = subject.to_owned();
+        self
+    }
+
+    /// How many events each partition keeps (default 10,000); older ones
+    /// are discarded. Workers that fall further behind lose events: size it
+    /// for the longest worker outage to ride out. Applies when the stream
+    /// is created.
+    pub fn max_len(mut self, max_len: u64) -> Self {
+        self.max_len = i64::try_from(max_len.max(1)).unwrap_or(i64::MAX);
+        self
+    }
+
+    /// How many servers store each stream (default 1; 3 or 5 in a
+    /// cluster). Applies when the streams are created.
+    pub fn replicas(mut self, replicas: usize) -> Self {
+        self.replicas = replicas.clamp(1, 5);
+        self
+    }
+
+    /// How long JetStream remembers message IDs to drop a republished
+    /// event (default 2 minutes, at least 1 second). Applies when the
+    /// streams are created.
+    pub fn duplicate_window(mut self, window: Duration) -> Self {
+        self.duplicate_window = window.max(Duration::from_secs(1));
+        self
+    }
+
+    /// Authenticates with the NATS credentials file (`.creds`, a user JWT
+    /// and its NKey seed) at `path`.
+    pub fn credentials_file(mut self, path: impl Into<PathBuf>) -> Self {
+        self.credentials = Some(path.into());
+        self
+    }
+
+    /// Connects and creates the streams that do not exist yet.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] (`Unavailable`) when the credentials file cannot be
+    /// read, the server cannot be reached, JetStream is not enabled on it,
+    /// or a stream cannot be created.
+    pub async fn connect(self) -> Result<NatsLog, StoreError> {
+        let mut options = async_nats::ConnectOptions::new().name("rda");
+        if let Some(path) = &self.credentials {
+            options = options.credentials_file(path).await.map_err(|error| {
+                StoreError::unavailable("cannot read the NATS credentials file").with_source(error)
+            })?;
+        }
+        let client = options
+            .connect(self.url.as_str())
+            .await
+            .map_err(unavailable)?;
+        let names = Names {
+            stream: self.stream,
+            subject: self.subject,
+        };
+        let context = jetstream::new(client);
+        for (topic, max_len) in [
+            (Topic::Events, self.max_len),
+            (Topic::Quarantine, self.max_len),
+            (Topic::Commands, COMMAND_MAX_LEN),
+        ] {
+            let config = stream::Config {
+                name: names.stream(topic),
+                subjects: vec![names.wildcard(topic)],
+                max_messages_per_subject: max_len,
+                discard: stream::DiscardPolicy::Old,
+                storage: stream::StorageType::File,
+                num_replicas: self.replicas,
+                duplicate_window: self.duplicate_window,
+                ..stream::Config::default()
+            };
+            context
+                .get_or_create_stream(config)
+                .await
+                .map_err(unavailable)?;
+        }
+        Ok(NatsLog {
+            context,
+            names: Arc::new(names),
+        })
+    }
+}
+
+impl fmt::Debug for NatsLogBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The URL may hold a password.
+        f.debug_struct("NatsLogBuilder")
+            .field("stream", &self.stream)
+            .field("subject", &self.subject)
+            .field("max_len", &self.max_len)
+            .field("replicas", &self.replicas)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PartitionLog for NatsLog {
+    fn append<'a>(
+        &'a self,
+        topic: Topic,
+        records: &'a [Append<'a>],
+    ) -> BoxFuture<'a, Result<Vec<u64>, StoreError>> {
+        Box::pin(async move {
+            // Publish everything first, then wait for the acknowledgements:
+            // one round trip for the batch, not one per record.
+            let mut pending = Vec::with_capacity(records.len());
+            for record in records {
+                let mut headers = async_nats::HeaderMap::new();
+                if let Some(id) = record.id {
+                    headers.insert(async_nats::header::NATS_MESSAGE_ID, id);
+                }
+                let ack = self
+                    .context
+                    .publish_with_headers(
+                        self.names.subject(topic, record.partition),
+                        headers,
+                        Bytes::copy_from_slice(record.data),
+                    )
+                    .await
+                    .map_err(unavailable)?;
+                pending.push(ack);
+            }
+            let mut offsets = Vec::with_capacity(pending.len());
+            for ack in pending {
+                offsets.push(ack.await.map_err(unavailable)?.sequence);
+            }
+            Ok(offsets)
+        })
+    }
+
+    fn open(
+        &self,
+        topic: Topic,
+        partition: u32,
+        from: Option<u64>,
+    ) -> BoxFuture<'_, Result<Box<dyn LogReader>, StoreError>> {
+        Box::pin(async move {
+            let config = consumer::pull::OrderedConfig {
+                filter_subject: self.names.subject(topic, partition),
+                deliver_policy: deliver_policy(from),
+                ..consumer::pull::OrderedConfig::default()
+            };
+            let consumer = self
+                .context
+                .create_consumer_on_stream(config, self.names.stream(topic))
+                .await
+                .map_err(unavailable)?;
+            let messages = consumer.messages().await.map_err(unavailable)?;
+            Ok(Box::new(Reader {
+                messages: Box::pin(messages),
+            }) as Box<dyn LogReader>)
+        })
+    }
+}
+
+/// Where an ordered consumer starts for a read from `from`. Stream
+/// sequences start at 1, so offset 0 means the whole stream.
+fn deliver_policy(from: Option<u64>) -> consumer::DeliverPolicy {
+    match from {
+        None => consumer::DeliverPolicy::New,
+        Some(0) => consumer::DeliverPolicy::All,
+        Some(start_sequence) => consumer::DeliverPolicy::ByStartSequence { start_sequence },
+    }
+}
+
+/// Whether `name` is a valid JetStream stream name (prefix).
+fn valid_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains([' ', '\t', '.', '*', '>', '/', '\\'])
+}
+
+/// One partition read through an ordered consumer.
+struct Reader {
+    messages: Pin<Box<consumer::pull::Ordered>>,
+}
+
+impl LogReader for Reader {
+    fn next(&mut self, max: usize) -> BoxFuture<'_, Result<Vec<LogEntry>, StoreError>> {
+        Box::pin(poll_fn(move |cx| {
+            // Everything taken from the stream is returned from this same
+            // poll, so a dropped future loses nothing.
+            let mut out = Vec::new();
+            loop {
+                match self.messages.as_mut().poll_next(cx) {
+                    Poll::Ready(Some(Ok(message))) => {
+                        let offset = match message.info() {
+                            Ok(info) => info.stream_sequence,
+                            Err(error) => return Poll::Ready(Err(unavailable(error))),
+                        };
+                        out.push(LogEntry::new(offset, message.payload.clone()));
+                        if out.len() >= max.max(1) {
+                            return Poll::Ready(Ok(out));
+                        }
+                    }
+                    Poll::Ready(Some(Err(error))) if out.is_empty() => {
+                        return Poll::Ready(Err(unavailable(error)));
+                    }
+                    Poll::Ready(None) if out.is_empty() => {
+                        return Poll::Ready(Err(StoreError::unavailable(
+                            "nats: the ordered consumer ended",
+                        )));
+                    }
+                    Poll::Pending if out.is_empty() => return Poll::Pending,
+                    // Hand over what arrived; an error comes back next time.
+                    _ => return Poll::Ready(Ok(out)),
+                }
+            }
+        }))
+    }
+}
+
+/// A NATS failure as a store error that never shows the URL.
+fn unavailable(error: impl fmt::Display) -> StoreError {
+    StoreError::unavailable(format!("nats: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_and_start_positions() {
+        let names = Names {
+            stream: "BOT".to_owned(),
+            subject: "bot.prod".to_owned(),
+        };
+        assert_eq!(names.stream(Topic::Events), "BOT_EVENTS");
+        assert_eq!(names.stream(Topic::Commands), "BOT_COMMANDS");
+        assert_eq!(names.subject(Topic::Quarantine, 7), "bot.prod.quarantine.7");
+        assert_eq!(names.wildcard(Topic::Events), "bot.prod.events.*");
+        assert_eq!(deliver_policy(None), consumer::DeliverPolicy::New);
+        assert_eq!(deliver_policy(Some(0)), consumer::DeliverPolicy::All);
+        assert_eq!(
+            deliver_policy(Some(42)),
+            consumer::DeliverPolicy::ByStartSequence { start_sequence: 42 }
+        );
+        assert!(valid_name("RDA") && !valid_name("a.b") && !valid_name(""));
+    }
+
+    #[test]
+    #[should_panic(expected = "stream name")]
+    fn invalid_stream_names_are_refused() {
+        let _ = NatsLog::builder("nats://127.0.0.1:4222").stream("a b");
+    }
+}

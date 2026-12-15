@@ -672,3 +672,155 @@ pub async fn hooks(broker: &dyn TestBroker, clock: &Arc<dyn Clock>) {
     second.stop().await;
     broker.cleanup().await;
 }
+
+/// A [`TestBroker`] over a [`LogBroker`](super::log::LogBroker), for log
+/// backends: build the broker on the backend's log (with
+/// [`PARTITIONS`] partitions), wrap it, and hand it out from a
+/// [`BrokerFactory`]. Consumers get a one-second lease TTL.
+pub struct LogTestBroker {
+    broker: super::log::LogBroker,
+    cleanup: Option<Box<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>>,
+}
+
+impl LogTestBroker {
+    /// Wraps `broker`.
+    pub fn new(broker: super::log::LogBroker) -> Self {
+        Self {
+            broker,
+            cleanup: None,
+        }
+    }
+
+    /// Runs `cleanup` at the end of the test, to remove what it left in
+    /// the backend.
+    #[must_use]
+    pub fn cleanup(
+        mut self,
+        cleanup: impl Fn() -> BoxFuture<'static, ()> + Send + Sync + 'static,
+    ) -> Self {
+        self.cleanup = Some(Box::new(cleanup));
+        self
+    }
+
+    fn with(&self, keys: Option<&EnvelopeKeys>) -> super::log::LogBroker {
+        match keys {
+            Some(keys) => self.broker.clone().keys(keys.clone()),
+            None => self.broker.clone(),
+        }
+    }
+}
+
+/// The counters of a log consumer.
+struct LogProbe(Arc<super::log::LogConsumerStats>);
+
+impl ConsumerProbe for LogProbe {
+    fn partitions(&self) -> usize {
+        self.0.partitions()
+    }
+    fn acknowledged(&self) -> u64 {
+        self.0.acknowledged()
+    }
+    fn rejected(&self) -> u64 {
+        self.0.rejected()
+    }
+    fn quarantined(&self) -> u64 {
+        self.0.quarantined()
+    }
+}
+
+/// A log broker's command reader.
+struct LogReaderProbe(super::log::LogCommandReader);
+
+impl TestCommandReader for LogReaderProbe {
+    fn read(&mut self) -> BoxFuture<'_, Vec<ShardCommand>> {
+        Box::pin(async move { self.0.read().await.expect("commands are read") })
+    }
+    fn rejected(&self) -> u64 {
+        self.0.rejected()
+    }
+}
+
+impl TestBroker for LogTestBroker {
+    fn publish<'a>(
+        &'a self,
+        envelopes: &'a [EventEnvelope],
+        keys: Option<&'a EnvelopeKeys>,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            self.with(keys)
+                .publish(envelopes)
+                .await
+                .expect("the envelopes are published");
+        })
+    }
+
+    fn consumer(&self, setup: ConsumerSetup) -> TestConsumer {
+        let mut consumer = self
+            .with(setup.keys.as_ref())
+            .consumer("bot")
+            .name(&setup.name)
+            .max_attempts(setup.max_attempts)
+            .lease_ttl(Duration::from_secs(1));
+        if let Some(hooks) = setup.hooks {
+            consumer = consumer.hooks(hooks);
+        }
+        TestConsumer {
+            probe: Arc::new(LogProbe(consumer.stats())),
+            commands: Arc::new(consumer.commands()),
+            source: Box::new(consumer),
+        }
+    }
+
+    fn announce_shards(&self, total: u32) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            self.broker
+                .announce_shards(total)
+                .await
+                .expect("the shard count is stored");
+        })
+    }
+
+    fn send_unsigned<'a>(&'a self, command: &'a ShardCommand) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            self.broker
+                .send_command(command)
+                .await
+                .expect("the command is sent");
+        })
+    }
+
+    fn last_presence<'a>(
+        &'a self,
+        shard: u32,
+        keys: Option<&'a EnvelopeKeys>,
+    ) -> BoxFuture<'a, Option<ShardCommand>> {
+        Box::pin(async move {
+            self.with(keys)
+                .last_presence(shard)
+                .await
+                .expect("the presence is read")
+        })
+    }
+
+    fn command_reader<'a>(
+        &'a self,
+        shards: Range<u32>,
+        keys: Option<&'a EnvelopeKeys>,
+    ) -> BoxFuture<'a, Box<dyn TestCommandReader>> {
+        Box::pin(async move {
+            let reader = self
+                .with(keys)
+                .command_reader(shards)
+                .await
+                .expect("a command reader opens");
+            Box::new(LogReaderProbe(reader)) as Box<dyn TestCommandReader>
+        })
+    }
+
+    fn cleanup(&self) -> BoxFuture<'_, ()> {
+        match &self.cleanup {
+            Some(cleanup) => cleanup(),
+            None => Box::pin(async {}),
+        }
+    }
+}

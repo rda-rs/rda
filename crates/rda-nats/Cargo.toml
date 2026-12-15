@@ -1,0 +1,33 @@
+[package]
+name = "rda-nats"
+description = "NATS JetStream event broker for RDA: gateway processes publish, workers consume."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+documentation = "https://docs.rs/rda-nats"
+keywords = ["discord", "bot", "discord-api", "nats"]
+categories = ["api-bindings", "asynchronous"]
+
+[dependencies]
+async-nats = { workspace = true }
+bytes = { workspace = true }
+# Polls the ordered consumers' message streams.
+futures-core = { workspace = true }
+rda-base = { workspace = true }
+rda-gateway = { workspace = true, features = ["unstable-event-source"] }
+rda-store = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+rda-gateway = { path = "../rda-gateway", default-features = false, features = ["conformance"] }
+rda-rt = { path = "../rda-rt" }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time"] }
+
+[lints]
+workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
