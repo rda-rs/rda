@@ -334,9 +334,8 @@ let store = Store::from_postgres(postgres.clone(), clock.clone());
 ```
 
 A job can be added in the same transaction as your own writes, so it
-exists exactly when they do: run
-`postgres.enqueue_statement()` on your own connection inside the
-transaction (see the `rda-postgres` documentation for its parameters).
+exists exactly when they do; see
+[jobs in your own transaction](jobs.md#jobs-in-your-own-postgres-transaction).
 
 With a shared store:
 

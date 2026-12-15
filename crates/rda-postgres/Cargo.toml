@@ -15,6 +15,10 @@ categories = ["api-bindings", "database"]
 # `sslmode=require` URLs: TLS through rustls with the aws-lc-rs provider,
 # checking the server's certificate with the operating system's verifier.
 tls = ["dep:tokio-postgres-rustls", "dep:rustls", "dep:rustls-platform-verifier"]
+# `TransactionalJob::execute`: adds a job in a `tokio_postgres` 0.7
+# transaction (or on a client) of the caller's own. The only part of the
+# public API that names a tokio-postgres type.
+tokio-postgres-07 = []
 
 [dependencies]
 rda-base = { workspace = true }

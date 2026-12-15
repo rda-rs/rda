@@ -1215,7 +1215,8 @@ impl<J: JobHandler> Schedule<'_, J> {
         self
     }
 
-    async fn save(self) -> Result<Enqueued> {
+    /// The store queue and the saved form of the job.
+    fn prepare(self) -> Result<(String, NewJob)> {
         let jobs = self.jobs;
         let Some(handler) = jobs.handler(J::NAME) else {
             return Err(Error::internal(format!(
@@ -1256,7 +1257,12 @@ impl<J: JobHandler> Schedule<'_, J> {
             (None, Some(guild)) => jobs.shard_of(guild),
             (None, None) => None,
         };
-        let queue = queues::store_queue(options.queue, shard);
+        Ok((queues::store_queue(options.queue, shard), job))
+    }
+
+    async fn save(self) -> Result<Enqueued> {
+        let jobs = self.jobs;
+        let (queue, job) = self.prepare()?;
         let enqueued = jobs.shared.store.queues().enqueue(&queue, job).await?;
         if let Enqueued::Created(_) = enqueued {
             counters::bump(&jobs.shared.counters.enqueued, 1);
@@ -1266,6 +1272,76 @@ impl<J: JobHandler> Schedule<'_, J> {
         }
         jobs.shared.wake(&queue).notify_one();
         Ok(enqueued)
+    }
+}
+
+#[cfg(feature = "postgres")]
+impl<J: JobHandler> Schedule<'_, J> {
+    /// Prepares the job to be added inside a transaction of your own on
+    /// the Postgres database of `postgres`, instead of saving it now: the
+    /// job then exists exactly when your transaction's other writes do.
+    /// It becomes visible to the workers (and wakes them) when the
+    /// transaction commits, and is never added when it rolls back. Use
+    /// this when a job must not run for data that was never saved, or go
+    /// missing for data that was.
+    ///
+    /// `postgres` must be the store the [`Jobs`] use (the one given to
+    /// [`Store::from_postgres`](crate::store::Store::from_postgres)). The
+    /// job's type, payload, unique key, priority, run time and queue are
+    /// resolved now, as when the schedule is awaited; a job without a run
+    /// time is due when the transaction starts. Run the result in the
+    /// transaction with `execute` (feature `tokio-postgres-07`) or with any
+    /// other client through its statement and parameters; see
+    /// [`TransactionalJob`](rda_postgres::TransactionalJob). The
+    /// [counters](Jobs::counters) of this process do not count it.
+    ///
+    /// # Errors
+    ///
+    /// The errors of awaiting the schedule that come before the store: the
+    /// job type is not registered, or the payload cannot be serialized or
+    /// is too large.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # #[derive(serde::Serialize, serde::Deserialize)]
+    /// # struct Receipt { order: u64 }
+    /// # struct SendReceipt;
+    /// # impl rda::jobs::JobHandler for SendReceipt {
+    /// #     type Payload = Receipt;
+    /// #     const NAME: &'static str = "send_receipt";
+    /// #     fn run(&self, _: rda::jobs::JobCtx, _: Receipt) -> rda::__private::BoxFuture<'static, rda::Result> {
+    /// #         Box::pin(async { Ok(()) })
+    /// #     }
+    /// # }
+    /// # async fn demo(
+    /// #     jobs: rda::jobs::Jobs,
+    /// #     postgres: rda::postgres::PostgresStore,
+    /// #     client: &mut tokio_postgres::Client,
+    /// # ) -> rda::Result {
+    /// let transaction = client.transaction().await?;
+    /// transaction.execute("INSERT INTO orders (id) VALUES (42)", &[]).await?;
+    /// let job = jobs
+    ///     .enqueue_as::<SendReceipt>(Receipt { order: 42 })
+    ///     .unique("order:42")
+    ///     .transactional(&postgres)?;
+    /// let row = transaction
+    ///     .query_one(
+    ///         job.statement(),
+    ///         &[&job.queue(), &job.payload(), &job.run_at_millis(), &job.unique_key(), &job.priority_level()],
+    ///     )
+    ///     .await?;
+    /// let enqueued = job.outcome(row.get(0), row.get(1))?;
+    /// transaction.commit().await?;
+    /// # let _ = enqueued;
+    /// # Ok(()) }
+    /// ```
+    pub fn transactional(
+        self,
+        postgres: &rda_postgres::PostgresStore,
+    ) -> Result<rda_postgres::TransactionalJob> {
+        let (queue, job) = self.prepare()?;
+        Ok(postgres.transactional(&queue, job))
     }
 }
 

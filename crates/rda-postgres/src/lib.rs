@@ -9,8 +9,11 @@
 //! to the bot as its store; every process that connects to the same
 //! database (and [schema](PostgresStoreBuilder::schema)) shares guild
 //! settings, singleton leases, durable jobs and cluster task occurrences.
-//! [`enqueue_statement`](PostgresStore::enqueue_statement) adds a job in a
-//! transaction of your own, together with your other writes.
+//! [`transactional`](PostgresStore::transactional) adds a job in a
+//! transaction of your own, together with your other writes, so the job
+//! exists exactly when they do (with the `tokio-postgres-07` feature in
+//! one call on a `tokio_postgres` transaction; with any other client
+//! through its statement and parameters).
 //! [`PostgresIdentifyQueue`] paces IDENTIFY for shards spread over several
 //! processes.
 //!
@@ -89,8 +92,10 @@ mod listen;
 mod pool;
 mod queue;
 mod schema;
+mod transaction;
 
 pub use identify::PostgresIdentifyQueue;
+pub use transaction::TransactionalJob;
 
 use std::fmt;
 use std::sync::Arc;

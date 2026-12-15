@@ -67,6 +67,9 @@ redis = ["dep:rda-redis", "rda-redis/tls"]
 # key-value state, leases and queues shared by several processes;
 # `sslmode=require` URLs use TLS.
 postgres = ["dep:rda-postgres", "rda-postgres/tls"]
+# `TransactionalJob::execute` (`rda::postgres`): add a job in a
+# `tokio_postgres` 0.7 transaction of your own, in one call.
+tokio-postgres-07 = ["postgres", "rda-postgres/tokio-postgres-07"]
 # Events from an external source instead of the client's own shards
 # (`ClientBuilder::source`): workers of a split deployment. Unstable: may
 # change in a minor release.
@@ -129,6 +132,8 @@ tokio = { workspace = true, features = ["macros", "rt", "sync", "time", "test-ut
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # Signs requests in the tests of the HTTP endpoints.
 aws-lc-rs = { workspace = true, features = ["aws-lc-sys", "prebuilt-nasm"] }
+# Transactions of the user's own in the tests of transactional jobs.
+tokio-postgres = { workspace = true }
 
 [lints]
 workspace = true

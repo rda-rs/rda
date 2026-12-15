@@ -10,6 +10,16 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Jobs in your own Postgres transaction: `Schedule::transactional(&postgres)`
+  resolves a typed job (name, payload, unique key, priority, run time,
+  queue) into an `rda_postgres::TransactionalJob`, which adds it inside a
+  transaction of the caller's own, so the job exists exactly when the
+  transaction commits. `TransactionalJob::execute` runs it on a
+  `tokio_postgres` transaction or client (feature `tokio-postgres-07` of
+  `rda` and `rda-postgres`); other clients bind its statement and
+  parameters. `PostgresStore::transactional` does the same for raw store
+  jobs.
+
 - `rda jobs`: manage a bot's background jobs from the command line.
   `stats` (counts per queue and the oldest due job's wait), `ls`, `dead`,
   `progress` (bulk jobs), `inspect <ID>`, `retry <ID>` / `retry --all`,

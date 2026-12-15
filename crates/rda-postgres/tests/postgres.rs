@@ -484,3 +484,82 @@ async fn identify_permits_are_paced_per_bucket_in_order() {
     drop((one, two));
     drop_schema(&url, &schema).await;
 }
+
+#[cfg(feature = "tokio-postgres-07")]
+#[tokio::test]
+async fn transactional_jobs_follow_the_transaction() {
+    use rda_store::queue::JobPriority;
+
+    let Some(url) = url() else { return };
+    let schema = schema("transactional_job");
+    let store = PostgresStore::builder(&url)
+        .schema(&schema)
+        .connect()
+        .await
+        .unwrap();
+    let mut client = client(&url).await;
+    let job = |key: &str| {
+        store.transactional(
+            "mail",
+            NewJob::new(b"hello".to_vec())
+                .unique(key)
+                .priority(JobPriority::Low)
+                .run_at(Wall::from_unix_millis(1_000)),
+        )
+    };
+    let prepared = job("a");
+    assert_eq!(prepared.queue(), "mail");
+    assert_eq!(prepared.payload(), b"hello");
+    assert_eq!(prepared.run_at_millis(), Some(1_000));
+    assert_eq!(prepared.unique_key(), Some("a"));
+    assert_eq!(prepared.priority_level(), 2);
+    assert!(prepared.statement().contains(&schema));
+
+    let transaction = client.transaction().await.unwrap();
+    assert!(matches!(
+        prepared.execute(&transaction).await.unwrap(),
+        Enqueued::Created(_)
+    ));
+    transaction.rollback().await.unwrap();
+    assert!(store.list("mail", 10).await.unwrap().is_empty());
+
+    let transaction = client.transaction().await.unwrap();
+    let created = job("a").execute(&transaction).await.unwrap();
+    // The same unique key again in the same transaction: the job above.
+    assert_eq!(
+        job("a").execute(&transaction).await.unwrap(),
+        Enqueued::Existing(created.id())
+    );
+    transaction.commit().await.unwrap();
+    let saved = store.list("mail", 10).await.unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].id, created.id());
+    assert_eq!(saved[0].priority, JobPriority::Low);
+    assert_eq!(saved[0].payload, b"hello");
+
+    // Also on a plain client: its own one-statement transaction.
+    assert!(matches!(
+        job("b").execute(&client).await.unwrap(),
+        Enqueued::Created(_)
+    ));
+    // A database without the store's schema: an error, nothing added.
+    let other = PostgresStore::builder(&url)
+        .schema(&format!("{schema}_missing"))
+        .migrate(false)
+        .connect()
+        .await;
+    if let Ok(other) = other {
+        let error = other
+            .transactional("mail", NewJob::new(vec![]))
+            .execute(&client)
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), rda_store::StoreErrorKind::Unavailable);
+    }
+    assert!(job("c").outcome(true, -1).is_err());
+    assert_eq!(
+        job("c").outcome(false, 7).unwrap(),
+        Enqueued::Existing(JobId(7))
+    );
+    drop_schema(&url, &schema).await;
+}

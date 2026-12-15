@@ -1191,3 +1191,112 @@ fn bulk_progress_round_trips_and_counts_read_without_the_cursor() {
     assert_eq!(JobProgress::decode(b"\"halfway\""), None);
     assert_eq!(JobProgress::decode(b"[1,2"), None);
 }
+
+#[cfg(all(feature = "tokio-postgres-07", not(target_arch = "wasm32")))]
+#[tokio::test]
+async fn a_job_exists_only_when_its_postgres_transaction_commits() {
+    let Ok(url) = std::env::var("RDA_TEST_POSTGRES_URL") else {
+        return;
+    };
+    let clock = TestClock::new(Wall::from_unix_millis(START));
+    let postgres = rda_postgres::PostgresStore::builder(&url)
+        .schema("rda_test_jobs_tx")
+        .connect()
+        .await
+        .unwrap();
+    let store = Store::from_postgres(postgres.clone(), Arc::new(clock.clone()));
+    let probe = |log: &Log| Probe {
+        clock: clock.clone(),
+        log: Arc::clone(log),
+        act: Act::Succeed,
+        options: fast(),
+    };
+    let log = Log::default();
+    let jobs = Jobs::new(store).register(probe(&log));
+    // Left over from an earlier run.
+    let _ = jobs.purge_dead(Duration::ZERO).await;
+    for job in jobs
+        .list(&JobFilter::new().limit(MAX_PAGE))
+        .await
+        .unwrap()
+        .items
+    {
+        jobs.cancel(job.id).await.unwrap();
+    }
+
+    let (mut client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(connection);
+    let transactional = |text: &str| {
+        jobs.enqueue_as::<Probe>(text.into())
+            .unique(text)
+            .priority(JobPriority::High)
+            .transactional(&postgres)
+            .unwrap()
+    };
+
+    // Rolled back: no job.
+    let transaction = client.transaction().await.unwrap();
+    let job = transactional("rolled back");
+    assert!(matches!(
+        job.execute(&transaction).await.unwrap(),
+        Enqueued::Created(_)
+    ));
+    transaction.rollback().await.unwrap();
+    assert!(jobs.list(&JobFilter::new()).await.unwrap().items.is_empty());
+
+    // Committed: the job is there, in the form the workers read, and runs.
+    let transaction = client.transaction().await.unwrap();
+    let id = transactional("committed")
+        .execute(&transaction)
+        .await
+        .unwrap()
+        .id();
+    assert!(
+        jobs.list(&JobFilter::new()).await.unwrap().items.is_empty(),
+        "not visible before the commit"
+    );
+    transaction.commit().await.unwrap();
+    let listed = jobs.list(&JobFilter::new()).await.unwrap().items;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, id);
+    assert_eq!(listed[0].name.as_deref(), Some("probe"));
+    assert_eq!(listed[0].priority, JobPriority::High);
+    assert_eq!(listed[0].payload_as::<String>().unwrap(), "committed");
+    // Its unique key holds against jobs enqueued the usual way.
+    assert_eq!(
+        jobs.enqueue_as::<Probe>("again".into())
+            .unique("committed")
+            .await
+            .unwrap(),
+        Enqueued::Existing(id)
+    );
+
+    let (stop, worker) = spawn(jobs.worker());
+    for _ in 0..100 {
+        if !log.lock().unwrap().is_empty() {
+            break;
+        }
+        rda_rt::tokio::RealClock::new()
+            .sleep(Duration::from_millis(50))
+            .await;
+    }
+    stop.send(()).unwrap();
+    worker.await.unwrap();
+    let ran: Vec<String> = log
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|run| run.0.clone())
+        .collect();
+    assert_eq!(ran, ["committed"]);
+
+    // An unregistered job type fails before the transaction is touched.
+    let other = Jobs::new(jobs.store().clone());
+    let error = other
+        .enqueue_as::<Probe>("x".into())
+        .transactional(&postgres)
+        .unwrap_err();
+    assert!(error.to_string().contains("not registered"), "{error}");
+}
