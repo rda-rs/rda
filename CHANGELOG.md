@@ -15,6 +15,14 @@ All crates in the workspace share one version and one changelog.
   for `Store` (any key-value backend, one compare-and-set write with a
   time to live per interaction). A failing store degrades to the
   per-process check with a warning.
+- Cloudflare Workers: `rda::workers::D1ReplayStore` (a `ReplayStore` on a
+  D1 database, table created on first use, expired IDs purged as new ones
+  arrive) and Cron Triggers: `rda::workers::scheduled` routes a Worker's
+  `scheduled` event to the handlers of an `rda::http_mode::CronTriggers`
+  by cron expression, with a REST client from the bot token
+  (`ScheduledCtx`). The `worker-09` feature now enables `worker`'s `d1`
+  bindings.
+
 - Jobs in your own Postgres transaction: `Schedule::transactional(&postgres)`
   resolves a typed job (name, payload, unique key, priority, run time,
   queue) into an `rda_postgres::TransactionalJob`, which adds it inside a

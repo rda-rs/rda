@@ -100,10 +100,10 @@ the `InteractionHandler` from `HttpBot::into_handler` (for example in a
   loop looks like it took no time. Deadlines, cooldowns and the automatic
   defer span I/O and work as usual; timers (`setTimeout`) fire.
 - **Nothing is shared between requests.** `handle` builds the bot for
-  every request, so replays are refused within one request only, and
-  each request has its own rate limiter. Discord's signature window
-  limits replays, but one that reaches the Worker again within it is not
-  recognised.
+  every request, so on its own it refuses replays within one request
+  only, and each request has its own rate limiter. Add a
+  [D1 replay store](#refusing-replays-across-requests) to refuse replays
+  across requests and isolates.
 - **No gateway.** There is no cache, no gateway events, no collectors and
   no `Ctx::modal`: in this build those APIs do not exist, so using them is
   a compile error. Use routed components and modals instead.
@@ -114,12 +114,90 @@ the `InteractionHandler` from `HttpBot::into_handler` (for example in a
   `.dev.vars` for `wrangler dev`), never in `wrangler.toml` or the
   source.
 
+## Refusing replays across requests
+
+Discord's signature covers the timestamp and the body, so a captured
+request verifies again while its timestamp is within the signature
+window (15 seconds either way). A Cloudflare D1 database lets every
+isolate see the interaction IDs the others received:
+
+```toml
+# wrangler.toml
+[[d1_databases]]
+binding = "DB"
+database_name = "my-bot"
+database_id = "<the ID `wrangler d1 create my-bot` printed>"
+```
+
+```rust
+use rda::workers::D1ReplayStore;
+
+rda::workers::handle(request, env, context, |env| {
+    let key: PublicKey = env.var("DISCORD_PUBLIC_KEY")?.to_string().parse()?;
+    Ok(HttpBot::builder(key)
+        .commands(ping)
+        .replay_store(D1ReplayStore::from_env(env, "DB")?))
+})
+.await
+```
+
+The store creates its table (`rda_interactions`) on first use; to
+create it in a migration instead, use `D1ReplayStore::SCHEMA`. Each
+interaction costs one small write, and expired IDs are deleted as new
+ones arrive. If D1 fails, the request is still handled (and a warning
+logged), so an outage of the database does not take the bot down.
+
+Workers KV is not offered for this: it is eventually consistent and has
+no atomic insert, so two locations could both accept the same replay.
+On a server, any `Store` works the same way
+(`.replay_store(store.clone())`); see
+[HTTP interactions](http-interactions.md#several-replicas).
+
+## Cron Triggers
+
+A Worker runs on a schedule through Cron Triggers instead of the
+gateway client's tasks and job workers. List the schedules in
+`wrangler.toml` and route them to handlers with `CronTriggers`:
+
+```toml
+[triggers]
+crons = ["0 * * * *", "30 4 * * *"]
+```
+
+```rust
+use rda::http_mode::{CronTriggers, ScheduledCtx};
+use worker::{Env, ScheduleContext, ScheduledEvent, event};
+
+#[event(scheduled)]
+async fn scheduled(event: ScheduledEvent, env: Env, _: ScheduleContext) {
+    rda::workers::scheduled(event, env, |_env| {
+        Ok(CronTriggers::new()
+            .on("0 * * * *", |ctx: ScheduledCtx| async move {
+                // Post the hourly summary with ctx.http().
+                Ok(())
+            })
+            .on("30 4 * * *", |ctx: ScheduledCtx| async move {
+                // Daily clean-up, for the day before ctx.scheduled_at().
+                Ok(())
+            }))
+    })
+    .await;
+}
+```
+
+Each handler gets a REST client built from the `DISCORD_TOKEN` secret,
+the expression that fired and the time the run was due. Several handlers
+for one expression run in order; a failing handler, a schedule without a
+handler and setup errors are logged, because a Worker's `scheduled`
+handler cannot report errors. `triggers.crons()` lists the expressions,
+to compare with `wrangler.toml` in a test.
+
 ## What builds for wasm32
 
 | Piece | Crate and feature | What it does |
 |---|---|---|
 | Commands, components, modals, middleware | `rda`, `default-features = false, features = ["http-mode"]` | The whole command framework and `HttpBot::into_handler`, without tokio: locks, timers and tasks come from the JavaScript event loop. |
-| Workers adapter | `rda`, feature `worker-09` | `rda::workers::{handle, serve}` on the `worker` 0.9 crate. |
+| Workers adapter | `rda`, feature `worker-09` | `rda::workers::{handle, serve, scheduled, D1ReplayStore}` on the `worker` 0.9 crate. |
 | Request verification | `rda-rt`, feature `crypto` | `RequestVerifier` checks Discord's Ed25519 signature and the timestamp window with pure-Rust crates (strict verification), with the same results as on native targets. |
 | REST client | `rda-http`, feature `fetch` | `Http` with `FetchTransport`, which sends requests through the runtime's global `fetch`. |
 | Clock and tasks | `rda-rt` (always on `wasm32`) | `WasmClock`, `WasmRuntime`, and `TaskTracker` with a cancellation tree. |
@@ -132,10 +210,9 @@ global `fetch` can call `HttpBot::into_handler` and
 
 ## Not available yet
 
-- scheduled jobs driven by Cron Triggers or Durable Object alarms (jobs
-  need the gateway client today);
-- a store on Workers KV or D1 to refuse replays across requests and
-  isolates;
+- durable jobs (`rda::jobs`) on Workers, driven by Durable Object alarms:
+  jobs need the gateway client today; use Cron Triggers, Cloudflare Queues
+  or Durable Objects directly;
 - a rate limiter shared between isolates through a Durable Object;
 - `rda commands sync` for Worker projects, which cannot be run as a
   native program to export their commands.

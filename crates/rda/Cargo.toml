@@ -36,9 +36,10 @@ telemetry = ["dep:tracing-subscriber"]
 # wasm32 it selects rda-http's `fetch` transport.
 http-mode = ["framework", "rda-rt/crypto", "rda-http/fetch"]
 # Answer interactions from a Cloudflare Worker (`rda::workers`): the
-# adapter between a Worker's `fetch` handler and HTTP mode, on the
-# `worker` 0.9 crate. wasm32 only; on other targets it adds nothing.
-worker-09 = ["http-mode", "dep:worker"]
+# adapter between a Worker's `fetch` handler and HTTP mode, Cron Triggers
+# and a D1 replay store, on the `worker` 0.9 crate. wasm32 only; on other
+# targets it adds nothing.
+worker-09 = ["http-mode", "dep:worker", "worker/d1"]
 # Discord's webhook events (`rda::webhook_events`), received over HTTP.
 webhook-events = ["dep:tokio", "rda-rt/crypto"]
 # Persistent Views (`rda::interaction::persistent`): Views whose state

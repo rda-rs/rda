@@ -46,14 +46,56 @@
 //!    cancelled and get a few seconds to stop. Longer work belongs in a
 //!    Cloudflare Queue or a Durable Object.
 //!
+//! # Replays across requests
+//!
+//! Every request builds the bot anew; a Worker isolate keeps nothing
+//! between requests that the adapter could rely on. On its own, a bot
+//! therefore refuses a replayed request only within one request, and
+//! Discord's signature window is the only limit across requests. Give the
+//! bot a [`D1ReplayStore`] to refuse replays across requests and
+//! isolates: a Cloudflare D1 database (SQLite) records each interaction
+//! ID atomically.
+//!
+//! ```ignore
+//! rda::workers::handle(request, env, context, |env| {
+//!     let key: PublicKey = env.var("DISCORD_PUBLIC_KEY")?.to_string().parse()?;
+//!     Ok(HttpBot::builder(key)
+//!         .commands(ping)
+//!         .replay_store(D1ReplayStore::from_env(env, "DB")?))
+//! })
+//! ```
+//!
+//! Workers KV is not offered for this: it is eventually consistent and
+//! has no atomic insert, so two edge locations could both accept a
+//! replay.
+//!
+//! # Cron Triggers
+//!
+//! A Worker's `scheduled` handler runs on the schedules listed under
+//! `[triggers] crons` in `wrangler.toml`. [`scheduled`] routes each
+//! firing to the handlers of a [`CronTriggers`] for that expression, with
+//! a REST client built from the same bot token:
+//!
+//! ```ignore
+//! #[event(scheduled)]
+//! async fn scheduled(event: ScheduledEvent, env: Env, _: ScheduleContext) {
+//!     rda::workers::scheduled(event, env, |_env| {
+//!         Ok(CronTriggers::new().on("0 * * * *", |ctx: ScheduledCtx| async move {
+//!             // Post the hourly summary with ctx.http().
+//!             Ok(())
+//!         }))
+//!     })
+//!     .await;
+//! }
+//! ```
+//!
 //! # Differences from a server
 //!
-//! - Every request builds the bot anew; a Worker isolate keeps nothing
-//!   between requests that the adapter could rely on. Replays are
-//!   therefore refused within one request only: Discord's signature
-//!   window limits them, but a replay is not caught across requests. To
-//!   keep a bot between the requests of one isolate, build it yourself,
-//!   store the [`InteractionHandler`] and call [`serve`].
+//! - To keep a bot between the requests of one isolate, build it
+//!   yourself, store the [`InteractionHandler`] and call [`serve`].
+//! - There are no durable jobs or tasks (no process stays up to run
+//!   them); use [Cron Triggers](#cron-triggers), Cloudflare Queues or
+//!   Durable Objects.
 //! - The clock is the JavaScript clock, which on Workers advances only
 //!   across I/O, not while code runs: durations measured around pure
 //!   computation read zero. Cooldowns, deadlines and the automatic defer,
@@ -71,11 +113,18 @@ use rda_http::client::Http;
 use rda_model::secret::Token;
 use rda_rt::wasm::WasmRuntime;
 
+use rda_base::rt::BoxFuture;
+use rda_base::time::Wall;
+use rda_model::id::InteractionId;
+use rda_store::StoreError;
+use worker::wasm_bindgen::JsValue;
+
 use crate::error::{Error, Result};
 use crate::http_mode::{
-    HttpBotBuilder, InteractionHandler, InteractionRequest, InteractionResponse,
+    CronTriggers, HttpBotBuilder, InteractionHandler, InteractionRequest, InteractionResponse,
+    ReplayStore, ScheduledCtx, d1,
 };
-use crate::sync::{Either, first};
+use crate::sync::{Either, SystemClock, first};
 
 /// The Worker secret that holds the bot token: `DISCORD_TOKEN`.
 pub const TOKEN_SECRET: &str = "DISCORD_TOKEN";
@@ -129,6 +178,12 @@ where
     F: FnOnce(&worker::Env) -> Result<HttpBotBuilder>,
 {
     let bot = build(env)?.build()?;
+    let http = http_client(env, bot.clock())?;
+    Ok(bot.into_handler(http))
+}
+
+/// The REST client, from the bot token in the [`TOKEN_SECRET`] secret.
+fn http_client(env: &worker::Env, clock: Arc<dyn Clock>) -> Result<Http> {
     let token = env.secret(TOKEN_SECRET).map_err(|_| {
         Error::internal(format!(
             "the Worker has no secret `{TOKEN_SECRET}`; add the bot token with \
@@ -141,9 +196,9 @@ where
         ))
     })?;
     let (http, _limiter) = Http::builder(token)
-        .build(&WasmRuntime, bot.clock())
+        .build(&WasmRuntime, clock)
         .map_err(|error| Error::from(error).context("building the HTTP client"))?;
-    Ok(bot.into_handler(http))
+    Ok(http)
 }
 
 /// Answers `request` with a handler you keep yourself, for example one
@@ -209,4 +264,149 @@ fn into_worker_response(response: InteractionResponse) -> worker::Result<worker:
         worker::Response::from_bytes(body)?
     };
     Ok(response.with_status(status).with_headers(headers))
+}
+
+/// Runs the handlers of a Cron Trigger: the Worker's `scheduled` event,
+/// routed to the [`CronTriggers`] that `build` sets up, with a REST
+/// client built from the bot token in the [`TOKEN_SECRET`] secret. See
+/// [Cron Triggers](self#cron-triggers).
+///
+/// A Worker's `scheduled` handler cannot report an error, so problems are
+/// logged (Workers Logs show them): a setup error, a schedule without a
+/// handler (add it to the `CronTriggers`, or remove it from
+/// `wrangler.toml`) and every handler error.
+pub async fn scheduled<F>(event: worker::ScheduledEvent, env: worker::Env, build: F)
+where
+    F: FnOnce(&worker::Env) -> Result<CronTriggers>,
+{
+    let cron = event.cron();
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
+    let setup = build(&env).and_then(|triggers| Ok((triggers, http_client(&env, clock)?)));
+    let (triggers, http) = match setup {
+        Ok(setup) => setup,
+        Err(error) => {
+            tracing::error!(%cron, %error, "the scheduled handlers could not be set up");
+            return;
+        }
+    };
+    // Cloudflare gives the scheduled time in milliseconds since the Unix
+    // epoch, as a JavaScript number.
+    #[allow(clippy::cast_possible_truncation)]
+    let scheduled_at = Wall::from_unix_millis(event.schedule() as i64);
+    // A handler's failure was logged by `run`.
+    let ran = triggers
+        .run(ScheduledCtx::new(http, cron.clone(), scheduled_at))
+        .await;
+    if let Ok(0) = ran {
+        tracing::warn!(
+            %cron,
+            "no handler for this Cron Trigger; add one with `CronTriggers::on` or remove the \
+             schedule from wrangler.toml"
+        );
+    }
+}
+
+/// A [`ReplayStore`] on a Cloudflare D1 database: refuses replayed
+/// interaction requests across requests and Worker isolates. See
+/// [replays across requests](self#replays-across-requests).
+///
+/// Each interaction ID is a row of the table `rda_interactions`, kept for
+/// the replay window; one statement inserts it atomically or reports that
+/// it is there. The table is created on first use (or create it with
+/// [`SCHEMA`](Self::SCHEMA) in a D1 migration), and about one request in
+/// sixteen also deletes up to 100 expired rows, so the table stays small.
+///
+/// Bind the database in `wrangler.toml`:
+///
+/// ```toml
+/// [[d1_databases]]
+/// binding = "DB"
+/// database_name = "my-bot"
+/// database_id = "<the ID wrangler d1 create printed>"
+/// ```
+pub struct D1ReplayStore {
+    db: worker::D1Database,
+    clock: Arc<dyn Clock>,
+}
+
+impl std::fmt::Debug for D1ReplayStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("D1ReplayStore").finish_non_exhaustive()
+    }
+}
+
+impl D1ReplayStore {
+    /// The SQL that creates the table and its index, for a D1 migration.
+    pub const SCHEMA: &str = d1::SCHEMA;
+
+    /// A store on the D1 database `db`.
+    pub fn new(db: worker::D1Database) -> Self {
+        Self {
+            db,
+            clock: Arc::new(SystemClock::new()),
+        }
+    }
+
+    /// A store on the D1 database bound as `binding` in `wrangler.toml`.
+    ///
+    /// # Errors
+    ///
+    /// A [`worker::Error`] when the Worker has no D1 binding of that name.
+    pub fn from_env(env: &worker::Env, binding: &str) -> worker::Result<Self> {
+        Ok(Self::new(env.d1(binding)?))
+    }
+
+    /// Runs the record statement; the number of rows it changed.
+    async fn record(&self, id: &str, expires: i64, now: i64) -> worker::Result<Option<usize>> {
+        #[allow(clippy::cast_precision_loss)]
+        let values = [
+            JsValue::from_str(id),
+            JsValue::from_f64(expires as f64),
+            JsValue::from_f64(now as f64),
+        ];
+        let result = self.db.prepare(d1::RECORD).bind(&values)?.run().await?;
+        Ok(result.meta()?.and_then(|meta| meta.changes))
+    }
+}
+
+impl ReplayStore for D1ReplayStore {
+    fn first_time(
+        &self,
+        id: InteractionId,
+        window: Duration,
+    ) -> BoxFuture<'_, std::result::Result<bool, StoreError>> {
+        Box::pin(async move {
+            let now = self.clock.wall();
+            let expires = now.saturating_add(window).as_unix_millis();
+            let now = now.as_unix_millis();
+            // IDs are text: a snowflake does not fit a JavaScript number.
+            let key = id.get().to_string();
+            let changes = match self.record(&key, expires, now).await {
+                Err(error) if d1::is_missing_table(&error.to_string()) => {
+                    self.db.exec(d1::SCHEMA).await.map_err(unavailable)?;
+                    self.record(&key, expires, now).await
+                }
+                other => other,
+            }
+            .map_err(unavailable)?;
+            if d1::purges(id.get()) {
+                #[allow(clippy::cast_precision_loss)]
+                let purge = self
+                    .db
+                    .prepare(d1::PURGE)
+                    .bind(&[JsValue::from_f64(now as f64)]);
+                if let Ok(purge) = purge
+                    && let Err(error) = purge.run().await
+                {
+                    tracing::debug!(%error, "could not delete expired interaction IDs");
+                }
+            }
+            Ok(d1::is_new(changes))
+        })
+    }
+}
+
+/// A D1 error as a store error.
+fn unavailable(error: worker::Error) -> StoreError {
+    StoreError::unavailable(format!("D1: {error}"))
 }
