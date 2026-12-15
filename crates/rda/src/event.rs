@@ -1247,7 +1247,7 @@ impl Dispatcher {
     /// Logs an event that did not parse: WARN the first time for its kind,
     /// DEBUG afterwards, so a Discord change that breaks one event does not
     /// flood the log. The payload is not logged; it may hold message text.
-    fn log_parse_failure(&self, shard: u32, failure: &rda_gateway::dispatch::EventParseError) {
+    fn log_parse_failure(&self, shard: u32, failure: &rda_gateway::dispatch::DispatchParseError) {
         let first = self
             .parse_failure_kinds
             .lock()

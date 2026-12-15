@@ -510,7 +510,7 @@ impl crate::request::FromResponse for rda_model::guild::ListGuildSoundboardSound
         crate::request::parse_json(route, response)
     }
 }
-impl crate::request::FromResponse for rda_model::guild::Permissions {
+impl crate::request::FromResponse for rda_model::guild::PermissionsResponse {
     fn from_response(
         route: &crate::route::Route,
         response: crate::client::RawResponse,
@@ -3801,7 +3801,7 @@ impl crate::client::Http {
         &self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    ) -> crate::request::Request<'_, rda_model::guild::Permissions> {
+    ) -> crate::request::Request<'_, rda_model::guild::PermissionsResponse> {
         crate::request::Request::new(
             self,
             crate::route::Route::new(
@@ -3825,7 +3825,7 @@ impl crate::client::Http {
         &self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         role_id: rda_model::id::Id<rda_model::id::marker::RoleMarker>,
-    ) -> crate::request::Request<'_, rda_model::guild::Permissions> {
+    ) -> crate::request::Request<'_, rda_model::guild::PermissionsResponse> {
         crate::request::Request::new(
             self,
             crate::route::Route::new(
@@ -6535,7 +6535,7 @@ impl<'a> std::future::IntoFuture for ListMessageReactionsByEmoji<'a> {
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct GetChannelMemberPermissions<'a>(
-    crate::request::Request<'a, rda_model::guild::Permissions>,
+    crate::request::Request<'a, rda_model::guild::PermissionsResponse>,
 );
 impl<'a> GetChannelMemberPermissions<'a> {
     /// Sets the `implicit` query parameter.
@@ -6561,13 +6561,13 @@ impl<'a> GetChannelMemberPermissions<'a> {
         self,
     ) -> crate::request::Request<
         'a,
-        crate::client::Response<rda_model::guild::Permissions>,
+        crate::client::Response<rda_model::guild::PermissionsResponse>,
     > {
         self.0.with_headers()
     }
 }
 impl<'a> std::future::IntoFuture for GetChannelMemberPermissions<'a> {
-    type Output = Result<rda_model::guild::Permissions, crate::error::HttpError>;
+    type Output = Result<rda_model::guild::PermissionsResponse, crate::error::HttpError>;
     type IntoFuture = rda_base::rt::BoxFuture<'a, Self::Output>;
     fn into_future(self) -> Self::IntoFuture {
         self.0.into_future()
@@ -6577,7 +6577,7 @@ impl<'a> std::future::IntoFuture for GetChannelMemberPermissions<'a> {
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct GetChannelRolePermissions<'a>(
-    crate::request::Request<'a, rda_model::guild::Permissions>,
+    crate::request::Request<'a, rda_model::guild::PermissionsResponse>,
 );
 impl<'a> GetChannelRolePermissions<'a> {
     /// Sets the `implicit` query parameter.
@@ -6603,13 +6603,13 @@ impl<'a> GetChannelRolePermissions<'a> {
         self,
     ) -> crate::request::Request<
         'a,
-        crate::client::Response<rda_model::guild::Permissions>,
+        crate::client::Response<rda_model::guild::PermissionsResponse>,
     > {
         self.0.with_headers()
     }
 }
 impl<'a> std::future::IntoFuture for GetChannelRolePermissions<'a> {
-    type Output = Result<rda_model::guild::Permissions, crate::error::HttpError>;
+    type Output = Result<rda_model::guild::PermissionsResponse, crate::error::HttpError>;
     type IntoFuture = rda_base::rt::BoxFuture<'a, Self::Output>;
     fn into_future(self) -> Self::IntoFuture {
         self.0.into_future()

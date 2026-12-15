@@ -16,7 +16,7 @@ use rda_store::{Expect, Kv, LeaseStore, StoreError};
 
 use super::consumer::LogConsumer;
 use super::{Append, LogEntry, LogReader, PartitionLog, Topic};
-use crate::shard::outbound::CommandError;
+use crate::shard::outbound::GatewayCommandError;
 use crate::source::command::{self, CommandKind, CommandSink, ShardCommand};
 use crate::source::partition::{DEFAULT_PARTITIONS, PartitionKey};
 use crate::source::{EnvelopeKeys, EventEnvelope, codec};
@@ -451,14 +451,14 @@ impl CommandSink for LogCommands {
         Box::pin(async move { self.broker.shard_count().await.ok().flatten() })
     }
 
-    fn send(&self, mut command: ShardCommand) -> BoxFuture<'_, Result<(), CommandError>> {
+    fn send(&self, mut command: ShardCommand) -> BoxFuture<'_, Result<(), GatewayCommandError>> {
         Box::pin(async move {
             if command.kind == CommandKind::RequestMembers && command.reply_partition.is_none() {
                 command.reply_partition = self.reply_partition(&command);
             }
             self.broker.send_command(&command).await.map_err(|error| {
                 tracing::warn!(%error, "cannot publish a gateway command to the broker");
-                CommandError::Unavailable
+                GatewayCommandError::Unavailable
             })
         })
     }

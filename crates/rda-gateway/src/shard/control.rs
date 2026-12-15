@@ -10,7 +10,7 @@ use bytes::Bytes;
 use tokio::sync::{mpsc, oneshot};
 
 use super::command::{BotPresence, MemberRequest, VoiceStateRequest};
-use super::outbound::CommandError;
+use super::outbound::GatewayCommandError;
 use super::outbox::Reply;
 
 /// How a requested reconnect continues.
@@ -108,10 +108,10 @@ impl ShardHandle {
     ///
     /// # Errors
     ///
-    /// [`CommandError::PayloadTooLarge`] for a presence over 4096 bytes
-    /// serialized, and [`CommandError::ShardStopped`] when the shard is not
+    /// [`GatewayCommandError::PayloadTooLarge`] for a presence over 4096 bytes
+    /// serialized, and [`GatewayCommandError::ShardStopped`] when the shard is not
     /// running.
-    pub async fn set_presence(&self, presence: BotPresence) -> Result<(), CommandError> {
+    pub async fn set_presence(&self, presence: BotPresence) -> Result<(), GatewayCommandError> {
         let payload = presence.payload()?;
         self.command(CommandKind::Presence(presence, payload)).await
     }
@@ -127,12 +127,15 @@ impl ShardHandle {
     ///
     /// # Errors
     ///
-    /// [`CommandError::PayloadTooLarge`] for a request over 4096 bytes,
-    /// [`CommandError::SessionInactive`] when the shard is not connected
+    /// [`GatewayCommandError::PayloadTooLarge`] for a request over 4096 bytes,
+    /// [`GatewayCommandError::SessionInactive`] when the shard is not connected
     /// or the connection ended before the request went out,
-    /// [`CommandError::QueueFull`] when too many commands wait, and
-    /// [`CommandError::ShardStopped`] when the shard is not running.
-    pub async fn request_members(&self, request: &MemberRequest) -> Result<(), CommandError> {
+    /// [`GatewayCommandError::QueueFull`] when too many commands wait, and
+    /// [`GatewayCommandError::ShardStopped`] when the shard is not running.
+    pub async fn request_members(
+        &self,
+        request: &MemberRequest,
+    ) -> Result<(), GatewayCommandError> {
         let payload = request.payload()?;
         self.command(CommandKind::Send(payload)).await
     }
@@ -143,14 +146,14 @@ impl ShardHandle {
     ///
     /// # Errors
     ///
-    /// [`CommandError::SessionInactive`] when the shard is not connected or
+    /// [`GatewayCommandError::SessionInactive`] when the shard is not connected or
     /// the connection ended before the command went out,
-    /// [`CommandError::QueueFull`] when too many commands wait, and
-    /// [`CommandError::ShardStopped`] when the shard is not running.
+    /// [`GatewayCommandError::QueueFull`] when too many commands wait, and
+    /// [`GatewayCommandError::ShardStopped`] when the shard is not running.
     pub async fn update_voice_state(
         &self,
         request: &VoiceStateRequest,
-    ) -> Result<(), CommandError> {
+    ) -> Result<(), GatewayCommandError> {
         let payload = request.payload()?;
         self.command(CommandKind::Send(payload)).await
     }
@@ -163,8 +166,11 @@ impl ShardHandle {
     ///
     /// # Errors
     ///
-    /// [`CommandError::ShardStopped`] when the shard is not running.
-    pub fn queue_voice_state(&self, request: &VoiceStateRequest) -> Result<(), CommandError> {
+    /// [`GatewayCommandError::ShardStopped`] when the shard is not running.
+    pub fn queue_voice_state(
+        &self,
+        request: &VoiceStateRequest,
+    ) -> Result<(), GatewayCommandError> {
         let payload = request.payload()?;
         // Nobody waits for the outcome: the dropped receiver makes the
         // shard's reply a no-op.
@@ -174,15 +180,17 @@ impl ShardHandle {
                 kind: CommandKind::Send(payload),
                 reply,
             })
-            .map_err(|_| CommandError::ShardStopped)
+            .map_err(|_| GatewayCommandError::ShardStopped)
     }
 
-    pub(crate) async fn command(&self, kind: CommandKind) -> Result<(), CommandError> {
+    pub(crate) async fn command(&self, kind: CommandKind) -> Result<(), GatewayCommandError> {
         let (reply, outcome) = oneshot::channel();
         self.sender
             .send(Request::Command { kind, reply })
-            .map_err(|_| CommandError::ShardStopped)?;
-        outcome.await.unwrap_or(Err(CommandError::ShardStopped))
+            .map_err(|_| GatewayCommandError::ShardStopped)?;
+        outcome
+            .await
+            .unwrap_or(Err(GatewayCommandError::ShardStopped))
     }
 
     /// Whether the shard has stopped reading requests.
@@ -245,7 +253,7 @@ mod tests {
         assert!(!handle.reconnect(Reconnect::Resume));
         assert_eq!(
             handle.set_presence(BotPresence::online()).await,
-            Err(CommandError::ShardStopped)
+            Err(GatewayCommandError::ShardStopped)
         );
     }
 
@@ -268,8 +276,13 @@ mod tests {
             panic!("expected a command");
         };
         assert!(payload.starts_with(br#"{"#), "serialized");
-        reply.send(Err(CommandError::SessionInactive)).unwrap();
-        assert_eq!(sending.await.unwrap(), Err(CommandError::SessionInactive));
+        reply
+            .send(Err(GatewayCommandError::SessionInactive))
+            .unwrap();
+        assert_eq!(
+            sending.await.unwrap(),
+            Err(GatewayCommandError::SessionInactive)
+        );
 
         let presence = tokio::spawn({
             let handle = handle.clone();
@@ -285,7 +298,7 @@ mod tests {
         drop(reply);
         assert_eq!(
             presence.await.unwrap(),
-            Err(CommandError::ShardStopped),
+            Err(GatewayCommandError::ShardStopped),
             "a dropped reply means the shard stopped"
         );
     }
@@ -321,7 +334,7 @@ mod tests {
         drop(control);
         assert_eq!(
             handle.queue_voice_state(&join),
-            Err(CommandError::ShardStopped)
+            Err(GatewayCommandError::ShardStopped)
         );
     }
 

@@ -13,11 +13,11 @@ use bytes::Bytes;
 use rda_base::time::Mono;
 use tokio::sync::oneshot;
 
-use super::outbound::CommandError;
+use super::outbound::GatewayCommandError;
 use super::session::Session;
 
 /// How many commands may wait; more are refused with
-/// [`CommandError::QueueFull`].
+/// [`GatewayCommandError::QueueFull`].
 pub(crate) const QUEUE_CAP: usize = 128;
 
 /// One presence update per this interval on average.
@@ -27,7 +27,7 @@ const PRESENCE_INTERVAL: Duration = Duration::from_secs(15);
 const PRESENCE_BURST: u32 = 5;
 
 /// Where a queued command's outcome goes.
-pub(crate) type Reply = oneshot::Sender<Result<(), CommandError>>;
+pub(crate) type Reply = oneshot::Sender<Result<(), GatewayCommandError>>;
 
 /// What the shard task does next with the outbox.
 #[derive(Debug)]
@@ -60,7 +60,7 @@ impl Outbox {
     /// Queues a command, or refuses it when the queue is full.
     pub(crate) fn push(&mut self, payload: Bytes, reply: Reply) {
         if self.queue.len() >= QUEUE_CAP {
-            let _ = reply.send(Err(CommandError::QueueFull));
+            let _ = reply.send(Err(GatewayCommandError::QueueFull));
         } else {
             self.queue.push_back((payload, reply));
         }
@@ -80,7 +80,7 @@ impl Outbox {
     /// presence slot is kept for the next connection.
     pub(crate) fn fail_queued(&mut self) {
         for (_, reply) in self.queue.drain(..) {
-            let _ = reply.send(Err(CommandError::SessionInactive));
+            let _ = reply.send(Err(GatewayCommandError::SessionInactive));
         }
     }
 
@@ -100,7 +100,7 @@ impl Outbox {
                             reply: None,
                         };
                     }
-                    Err(CommandError::RateLimited { retry_at }) => {
+                    Err(GatewayCommandError::RateLimited { retry_at }) => {
                         return Next::WaitUntil(retry_at);
                     }
                     Err(_) => return Next::Idle,
@@ -118,7 +118,7 @@ impl Outbox {
                         };
                     }
                 }
-                Err(CommandError::RateLimited { retry_at }) => {
+                Err(GatewayCommandError::RateLimited { retry_at }) => {
                     wait = Some(wait.map_or(retry_at, |at| at.min(retry_at)));
                 }
                 Err(_) => return Next::Idle,
@@ -223,11 +223,14 @@ mod tests {
         }
         let (reply, mut refused) = oneshot::channel();
         outbox.push(Bytes::new(), reply);
-        assert_eq!(refused.try_recv().unwrap(), Err(CommandError::QueueFull));
+        assert_eq!(
+            refused.try_recv().unwrap(),
+            Err(GatewayCommandError::QueueFull)
+        );
         outbox.fail_queued();
         assert_eq!(
             receivers[0].try_recv().unwrap(),
-            Err(CommandError::SessionInactive)
+            Err(GatewayCommandError::SessionInactive)
         );
     }
 

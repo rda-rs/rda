@@ -122,13 +122,13 @@ impl ClockSkew {
     ///
     /// ```
     /// use rda_base::skew::ClockSkew;
-    /// use rda_base::time::{Wall, millis};
+    /// use rda_base::time::{Wall, ms};
     ///
     /// let skew = ClockSkew::from_millis(100);
     /// let created = Wall::from_unix_millis(5_000);
-    /// assert_eq!(skew.age_at_receipt(Wall::from_unix_millis(6_100), created), millis(1_000));
+    /// assert_eq!(skew.age_at_receipt(Wall::from_unix_millis(6_100), created), ms(1_000));
     /// // Never negative.
-    /// assert_eq!(skew.age_at_receipt(Wall::from_unix_millis(5_050), created), millis(0));
+    /// assert_eq!(skew.age_at_receipt(Wall::from_unix_millis(5_050), created), ms(0));
     /// ```
     pub fn age_at_receipt(self, received_wall: Wall, created_at: Wall) -> Duration {
         let age = received_wall
@@ -288,7 +288,7 @@ fn bucket_of(instant: Mono) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::time::millis;
+    use crate::time::ms;
 
     fn wall(ms: i64) -> Wall {
         Wall::from_unix_millis(ms)
@@ -366,11 +366,8 @@ mod tests {
             estimator.valid(newest + SKEW_STALENESS),
             Some(ClockSkew::from_millis(80))
         );
-        assert_eq!(estimator.valid(newest + SKEW_STALENESS + millis(1)), None);
-        assert_eq!(
-            estimator.estimate(newest + SKEW_STALENESS + millis(1)),
-            None
-        );
+        assert_eq!(estimator.valid(newest + SKEW_STALENESS + ms(1)), None);
+        assert_eq!(estimator.estimate(newest + SKEW_STALENESS + ms(1)), None);
         // A new sample makes it fresh again.
         sample(&mut estimator, secs(1000), 90);
         assert_eq!(
@@ -400,7 +397,7 @@ mod tests {
         assert_eq!(skew, ClockSkew::from_millis(-700));
         // Arrived "200 ms before it was created" by the local clock: really
         // 500 ms old.
-        assert_eq!(skew.age_at_receipt(wall(9_800), wall(10_000)), millis(500));
+        assert_eq!(skew.age_at_receipt(wall(9_800), wall(10_000)), ms(500));
         assert_eq!(skew.to_string(), "-0.700 s");
     }
 
@@ -426,7 +423,7 @@ mod tests {
     fn memory_stays_bounded() {
         let mut estimator = SkewEstimator::new();
         for step in 0..100_000u64 {
-            sample(&mut estimator, millis(step * 37), 100);
+            sample(&mut estimator, ms(step * 37), 100);
         }
         assert!(estimator.buckets.len() <= usize::try_from(BUCKETS).unwrap());
     }
@@ -435,8 +432,8 @@ mod tests {
     fn display_and_conversions() {
         let skew = ClockSkew::from_millis(1234);
         assert_eq!(skew.to_string(), "+1.234 s");
-        assert_eq!(skew.magnitude(), millis(1234));
+        assert_eq!(skew.magnitude(), ms(1234));
         assert!((skew.as_secs_f64() - 1.234).abs() < 1e-9);
-        assert_eq!(ClockSkew::from_millis(-5).magnitude(), millis(5));
+        assert_eq!(ClockSkew::from_millis(-5).magnitude(), ms(5));
     }
 }

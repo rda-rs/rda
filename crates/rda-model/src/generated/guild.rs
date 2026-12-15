@@ -7738,7 +7738,7 @@ impl<'de> serde_core::Deserialize<'de> for PartialGuildSubscriptionIntegration {
 /// Discord's `PermissionsResponse` object.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
-pub struct Permissions {
+pub struct PermissionsResponse {
     /// The `permissions` field.
     pub permissions: crate::permissions::Permissions,
     /// Keys Discord sent that this version of RDA has no field for, in
@@ -7747,7 +7747,7 @@ pub struct Permissions {
     /// otherwise. Serializing writes these keys back after the known fields.
     pub extra: Option<Box<crate::raw::RawObject>>,
 }
-impl serde_core::Serialize for Permissions {
+impl serde_core::Serialize for PermissionsResponse {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,
@@ -7763,7 +7763,7 @@ impl serde_core::Serialize for Permissions {
         state.end()
     }
 }
-impl<'de> serde_core::Deserialize<'de> for Permissions {
+impl<'de> serde_core::Deserialize<'de> for PermissionsResponse {
     fn deserialize<D: serde_core::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Self, D::Error> {
@@ -7775,14 +7775,14 @@ impl<'de> serde_core::Deserialize<'de> for Permissions {
         }
         struct Visitor;
         impl<'de> serde_core::de::Visitor<'de> for Visitor {
-            type Value = Permissions;
+            type Value = PermissionsResponse;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.write_str("a Discord Permissions object")
+                f.write_str("a Discord PermissionsResponse object")
             }
             fn visit_map<A: serde_core::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<Permissions, A::Error> {
+            ) -> Result<PermissionsResponse, A::Error> {
                 let mut field_0: Option<crate::permissions::Permissions> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -7793,7 +7793,7 @@ impl<'de> serde_core::Deserialize<'de> for Permissions {
                         _ => extra.value(&mut map)?,
                     }
                 }
-                Ok(Permissions {
+                Ok(PermissionsResponse {
                     permissions: field_0
                         .ok_or_else(|| serde_core::de::Error::missing_field(
                             "permissions",

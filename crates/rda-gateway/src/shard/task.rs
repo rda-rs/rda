@@ -34,7 +34,7 @@ use super::control::{self, CommandKind, Reconnect, Request, ShardControl};
 use super::governor::{Failure, Governor, Plan};
 use super::identify::{SessionStartGate, StartRefused, describe_wait};
 use super::interaction::{InteractionFrame, InteractionSender};
-use super::outbound::CommandError;
+use super::outbound::GatewayCommandError;
 use super::outbox::{Next, Outbox, Reply};
 use super::overlap::FrameFilter;
 use super::peek::peek;
@@ -592,7 +592,7 @@ impl Shard {
             }
             CommandKind::Send(payload) if connected => self.outbox.push(payload, reply),
             CommandKind::Send(_) => {
-                let _ = reply.send(Err(CommandError::SessionInactive));
+                let _ = reply.send(Err(GatewayCommandError::SessionInactive));
             }
         }
     }
@@ -742,7 +742,7 @@ impl Shard {
                             let _ = reply.send(if sent {
                                 Ok(())
                             } else {
-                                Err(CommandError::SessionInactive)
+                                Err(GatewayCommandError::SessionInactive)
                             });
                         }
                         if !sent {

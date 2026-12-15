@@ -48,10 +48,11 @@ pub enum Sender {
     User,
 }
 
-/// A command could not be sent.
+/// A gateway command (presence, voice state, member request) could not be
+/// sent to a shard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum CommandError {
+pub enum GatewayCommandError {
     /// The serialized command is larger than [`MAX_PAYLOAD`] bytes.
     PayloadTooLarge {
         /// Its size in bytes.
@@ -78,7 +79,7 @@ pub enum CommandError {
     Unavailable,
 }
 
-impl fmt::Display for CommandError {
+impl fmt::Display for GatewayCommandError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::PayloadTooLarge { size } => write!(
@@ -107,16 +108,16 @@ impl fmt::Display for CommandError {
     }
 }
 
-impl std::error::Error for CommandError {}
+impl std::error::Error for GatewayCommandError {}
 
 /// Checks a serialized command against [`MAX_PAYLOAD`].
 ///
 /// # Errors
 ///
-/// [`CommandError::PayloadTooLarge`] when it is too large.
-pub fn check_size(payload: &[u8]) -> Result<(), CommandError> {
+/// [`GatewayCommandError::PayloadTooLarge`] when it is too large.
+pub fn check_size(payload: &[u8]) -> Result<(), GatewayCommandError> {
     if payload.len() > MAX_PAYLOAD {
-        Err(CommandError::PayloadTooLarge {
+        Err(GatewayCommandError::PayloadTooLarge {
             size: payload.len(),
         })
     } else {
@@ -153,8 +154,8 @@ impl Outbound {
     ///
     /// # Errors
     ///
-    /// [`CommandError::RateLimited`] when its share is used up.
-    pub fn try_acquire(&mut self, sender: Sender, now: Mono) -> Result<(), CommandError> {
+    /// [`GatewayCommandError::RateLimited`] when its share is used up.
+    pub fn try_acquire(&mut self, sender: Sender, now: Mono) -> Result<(), GatewayCommandError> {
         while let Some(first) = self.sent.front() {
             if now.saturating_duration_since(*first) >= WINDOW {
                 self.sent.pop_front();
@@ -167,7 +168,7 @@ impl Outbound {
             // The slot that frees up first for this share.
             let index = self.sent.len() - share;
             let retry_at = self.sent[index].saturating_add(WINDOW);
-            return Err(CommandError::RateLimited { retry_at });
+            return Err(GatewayCommandError::RateLimited { retry_at });
         }
         self.sent.push_back(now);
         Ok(())
@@ -217,7 +218,7 @@ mod tests {
         }
         assert_eq!(
             limiter.try_acquire(Sender::User, at(200)),
-            Err(CommandError::RateLimited {
+            Err(GatewayCommandError::RateLimited {
                 retry_at: at(60_000)
             })
         );
@@ -244,7 +245,7 @@ mod tests {
         assert!(check_size(&[b'x'; MAX_PAYLOAD]).is_ok());
         assert_eq!(
             check_size(&[b'x'; MAX_PAYLOAD + 1]),
-            Err(CommandError::PayloadTooLarge {
+            Err(GatewayCommandError::PayloadTooLarge {
                 size: MAX_PAYLOAD + 1
             })
         );

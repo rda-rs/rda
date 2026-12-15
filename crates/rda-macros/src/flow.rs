@@ -155,7 +155,7 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
         impl #private::IntoFlow for #ident {
             fn into_flow(self) -> #private::FlowDef {
                 #[allow(unused_imports)]
-                use #private::{hours, millis, mins, secs};
+                use #private::{hours, ms, mins, secs};
                 #builder.run(|flow: #private::Flow| async move {
                     #(let #names = <#types as #private::FlowExtract>::extract(&flow)?;)*
                     #ident::run(flow, #(#names),*)

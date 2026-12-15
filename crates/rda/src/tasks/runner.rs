@@ -14,7 +14,7 @@ use tokio::task::{JoinError, JoinSet};
 
 use super::ctx::Run;
 use super::{Entry, Overlap, TaskCtx, Tasks, Trigger};
-use super::{Scope, TaskOccurrences};
+use super::{TaskOccurrences, TaskScope};
 use crate::interaction::ctx::States;
 use crate::jobs::{JobHandler, Jobs};
 use crate::store::Store;
@@ -71,7 +71,7 @@ impl Runner {
     }
 
     /// The jobs that run the occurrences of
-    /// [cluster](super::Scope::Cluster) tasks, with
+    /// [cluster](super::TaskScope::Cluster) tasks, with
     /// [`Tasks::occurrences`] registered; without them cluster tasks do
     /// not run (an error is logged). Its store also holds singleton leases
     /// when the runner has no [`store`](Self::store).
@@ -128,7 +128,7 @@ impl Runner {
         .into();
         for entry in self.tasks.entries.iter() {
             let (entry, common, stop) = (Arc::clone(entry), self.common.clone(), root.child());
-            if entry.options.scope == Scope::Cluster {
+            if entry.options.scope == TaskScope::Cluster {
                 let jobs = self
                     .jobs
                     .as_ref()

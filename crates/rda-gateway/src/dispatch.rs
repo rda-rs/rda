@@ -33,7 +33,7 @@ pub struct RawDispatch {
 /// errors can still look at the raw payload.
 #[derive(Debug)]
 #[non_exhaustive]
-pub struct EventParseError {
+pub struct DispatchParseError {
     /// The event.
     pub kind: EventKind,
     /// The raw frame.
@@ -69,7 +69,7 @@ pub enum Payload {
     /// A dispatch of an unknown type.
     Unknown(Box<RawDispatch>),
     /// A known dispatch that failed to parse.
-    ParseError(Box<EventParseError>),
+    ParseError(Box<DispatchParseError>),
     /// A connection-level event.
     Lifecycle(Lifecycle),
     /// An event the cache produced in place of the dispatch that caused it

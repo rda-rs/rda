@@ -242,7 +242,7 @@ impl TopLevel {
             quote! {
                 __ctx.command_cooldown(::core::any::TypeId::of::<Self>(), || {
                     #[allow(unused_imports)]
-                    use #private::{hours, millis, mins, secs};
+                    use #private::{hours, ms, mins, secs};
                     #private::Cooldown::#expr
                 })
                 .await?;

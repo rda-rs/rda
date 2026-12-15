@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
-use rda_gateway::shard::outbound::CommandError;
+use rda_gateway::shard::outbound::GatewayCommandError;
 use rda_gateway::source::command::{self, CommandKind, CommandSink, ShardCommand};
 use rda_gateway::source::partition::PartitionKey;
 use rda_store::StoreError;
@@ -303,14 +303,14 @@ impl CommandSink for RedisCommands {
         Box::pin(async move { self.broker.shard_count().await.ok().flatten() })
     }
 
-    fn send(&self, mut command: ShardCommand) -> BoxFuture<'_, Result<(), CommandError>> {
+    fn send(&self, mut command: ShardCommand) -> BoxFuture<'_, Result<(), GatewayCommandError>> {
         Box::pin(async move {
             if command.kind == CommandKind::RequestMembers && command.reply_partition.is_none() {
                 command.reply_partition = self.reply_partition(&command);
             }
             self.broker.send_command(&command).await.map_err(|error| {
                 tracing::warn!(%error, "cannot publish a gateway command to the broker");
-                CommandError::Unavailable
+                GatewayCommandError::Unavailable
             })
         })
     }

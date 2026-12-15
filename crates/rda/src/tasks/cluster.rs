@@ -11,12 +11,12 @@ use rda_store::{Expect, Kv, StoreError};
 
 use super::ctx::Run;
 use super::runner::{Common, jitter};
-use super::{Entry, Misfire, TaskCtx, Tasks, Trigger};
+use super::{Entry, TaskCtx, TaskMisfire, Tasks, Trigger};
 use crate::error::{Error, Result};
 use crate::jobs::{Backoff, JobCtx, JobHandler, JobOptions, Jobs, Misfire as JobMisfire};
 
 /// How late an occurrence may be found before it counts as missed and the
-/// task's [`Misfire`] policy applies.
+/// task's [`TaskMisfire`] policy applies.
 const ON_TIME: Duration = Duration::from_secs(60);
 
 /// The longest a scheduler sleeps before reading the store again, which
@@ -183,7 +183,7 @@ fn due(trigger: &Trigger, last: Wall, now: Wall) -> (Vec<Wall>, u64) {
 
 /// Which occurrences to enqueue, with the missed count of each, for the
 /// `due` ones of which there are `count`.
-fn plan(misfire: Misfire, due: &[Wall], count: u64, now: Wall) -> Vec<(Wall, u64)> {
+fn plan(misfire: TaskMisfire, due: &[Wall], count: u64, now: Wall) -> Vec<(Wall, u64)> {
     let Some(&newest) = due.last() else {
         return Vec::new();
     };
@@ -192,10 +192,10 @@ fn plan(misfire: Misfire, due: &[Wall], count: u64, now: Wall) -> Vec<(Wall, u64
         return vec![(newest, 0)];
     }
     match misfire {
-        Misfire::Skip if on_time => vec![(newest, 0)],
-        Misfire::Skip => Vec::new(),
-        Misfire::Coalesce => vec![(newest, count - 1)],
-        Misfire::FireAll { max } => {
+        TaskMisfire::Skip if on_time => vec![(newest, 0)],
+        TaskMisfire::Skip => Vec::new(),
+        TaskMisfire::Coalesce => vec![(newest, count - 1)],
+        TaskMisfire::FireAll { max } => {
             let take = due
                 .len()
                 .min(usize::try_from(max.max(1)).unwrap_or(usize::MAX));
@@ -382,14 +382,17 @@ mod tests {
         let due = [wall(60), wall(120), wall(180)];
         let now = wall(500);
         assert_eq!(
-            plan(Misfire::Coalesce, &due[2..], 1, wall(185)),
+            plan(TaskMisfire::Coalesce, &due[2..], 1, wall(185)),
             [(wall(180), 0)]
         );
-        assert_eq!(plan(Misfire::Skip, &due, 3, now), []);
-        assert_eq!(plan(Misfire::Skip, &due, 3, wall(190)), [(wall(180), 0)]);
-        assert_eq!(plan(Misfire::Coalesce, &due, 3, now), [(wall(180), 2)]);
+        assert_eq!(plan(TaskMisfire::Skip, &due, 3, now), []);
         assert_eq!(
-            plan(Misfire::FireAll { max: 2 }, &due, 3, now),
+            plan(TaskMisfire::Skip, &due, 3, wall(190)),
+            [(wall(180), 0)]
+        );
+        assert_eq!(plan(TaskMisfire::Coalesce, &due, 3, now), [(wall(180), 2)]);
+        assert_eq!(
+            plan(TaskMisfire::FireAll { max: 2 }, &due, 3, now),
             [(wall(120), 0), (wall(180), 0)]
         );
     }

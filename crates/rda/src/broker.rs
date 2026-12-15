@@ -70,7 +70,7 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 #[cfg(feature = "broker")]
 use rda_base::time::Clock;
-use rda_gateway::shard::outbound::CommandError;
+use rda_gateway::shard::outbound::GatewayCommandError;
 use rda_gateway::source::command::{CommandSink, ShardCommand};
 #[cfg(feature = "broker")]
 use rda_gateway::source::{Deliveries, EventSource, SourceError};
@@ -528,11 +528,11 @@ impl CommandSink for LazyCommands {
         })
     }
 
-    fn send(&self, command: ShardCommand) -> BoxFuture<'_, Result<(), CommandError>> {
+    fn send(&self, command: ShardCommand) -> BoxFuture<'_, Result<(), GatewayCommandError>> {
         Box::pin(async move {
             match self.current() {
                 Some(commands) => commands.send(command).await,
-                None => Err(CommandError::ShardStopped),
+                None => Err(GatewayCommandError::ShardStopped),
             }
         })
     }

@@ -402,7 +402,7 @@ impl Process {
 }
 
 fn cluster(every: Duration) -> TaskOptions {
-    TaskOptions::every(every).scope(Scope::Cluster)
+    TaskOptions::every(every).scope(TaskScope::Cluster)
 }
 
 #[tokio::test(start_paused = true)]
@@ -428,10 +428,10 @@ async fn cluster_occurrences_run_once_across_processes() {
 #[tokio::test(start_paused = true)]
 async fn missed_cluster_occurrences_follow_the_misfire_policy() {
     for (misfire, expected) in [
-        (Misfire::Coalesce, vec![(60, 0), (660, 9)]),
-        (Misfire::Skip, vec![(60, 0), (660, 0)]),
+        (TaskMisfire::Coalesce, vec![(60, 0), (660, 9)]),
+        (TaskMisfire::Skip, vec![(60, 0), (660, 0)]),
         (
-            Misfire::FireAll { max: 2 },
+            TaskMisfire::FireAll { max: 2 },
             vec![(60, 0), (600, 0), (660, 0)],
         ),
     ] {
@@ -475,7 +475,7 @@ fn cluster_options_are_checked() {
     let run = |_ctx: TaskCtx| async { Ok(()) };
     for (options, message) in [
         (
-            TaskOptions::fixed_delay(secs(1)).scope(Scope::Cluster),
+            TaskOptions::fixed_delay(secs(1)).scope(TaskScope::Cluster),
             "not `fixed_delay`",
         ),
         (cluster(secs(1)).singleton(), "drop `singleton`"),
@@ -517,8 +517,8 @@ async fn cluster_cron_occurrences_run_once() {
     let clock = clock();
     let store = crate::store::Store::memory(Arc::new(clock.clone()));
     let occurred = Occurred::default();
-    let options =
-        TaskOptions::cron(Cron::new("0 * * * * *", "Europe/Berlin").unwrap()).scope(Scope::Cluster);
+    let options = TaskOptions::cron(Cron::new("0 * * * * *", "Europe/Berlin").unwrap())
+        .scope(TaskScope::Cluster);
     let a = Process::start(&clock, &store, "a", options.clone(), &occurred);
     let b = Process::start(&clock, &store, "b", options, &occurred);
     clock.sleep(secs(185)).await;

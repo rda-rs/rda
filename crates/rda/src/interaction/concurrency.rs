@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use crate::sync::{OwnedSemaphorePermit, Semaphore};
 use rda_model::id::{ChannelId, GuildId, UserId};
 
-use super::cooldown::{CooldownKey, Scope};
+use super::cooldown::{CooldownKey, CooldownScope};
 
 /// The message for a use rejected by a full [`Concurrency`] limit.
 pub const ALREADY_RUNNING: &str = "This is already running here. Try again when it finishes.";
@@ -31,14 +31,14 @@ pub const ALREADY_RUNNING: &str = "This is already running here. Try again when 
 /// A limit of `limit` uses running at once for each key. See the
 /// [module documentation](self).
 pub struct Concurrency {
-    scope: Scope,
+    scope: CooldownScope,
     limit: NonZeroU32,
     queue: bool,
     slots: Arc<Mutex<HashMap<CooldownKey, Arc<Semaphore>>>>,
 }
 
 impl Concurrency {
-    fn new(scope: Scope, limit: u32) -> Self {
+    fn new(scope: CooldownScope, limit: u32) -> Self {
         Self {
             scope,
             limit: NonZeroU32::new(limit).unwrap_or(NonZeroU32::MIN),
@@ -49,27 +49,27 @@ impl Concurrency {
 
     /// `limit` uses at once for everyone together. Zero counts as one.
     pub fn global(limit: u32) -> Self {
-        Self::new(Scope::Global, limit)
+        Self::new(CooldownScope::Global, limit)
     }
 
     /// `limit` uses at once for each user.
     pub fn per_user(limit: u32) -> Self {
-        Self::new(Scope::User, limit)
+        Self::new(CooldownScope::User, limit)
     }
 
     /// `limit` uses at once for each user in each server (per user in DMs).
     pub fn per_member(limit: u32) -> Self {
-        Self::new(Scope::Member, limit)
+        Self::new(CooldownScope::Member, limit)
     }
 
     /// `limit` uses at once in each channel.
     pub fn per_channel(limit: u32) -> Self {
-        Self::new(Scope::Channel, limit)
+        Self::new(CooldownScope::Channel, limit)
     }
 
     /// `limit` uses at once in each server (per user in DMs).
     pub fn per_guild(limit: u32) -> Self {
-        Self::new(Scope::Guild, limit)
+        Self::new(CooldownScope::Guild, limit)
     }
 
     /// Makes a use over the limit wait for a slot instead of being
@@ -81,7 +81,7 @@ impl Concurrency {
     }
 
     /// What uses are counted by.
-    pub fn scope(&self) -> Scope {
+    pub fn scope(&self) -> CooldownScope {
         self.scope
     }
 

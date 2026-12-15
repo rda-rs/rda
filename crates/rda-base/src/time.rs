@@ -14,7 +14,7 @@
 //! system clock can be stepped by NTP or by an administrator at any moment, while
 //! [`Mono`] only moves forward.
 //!
-//! The functions [`millis`], [`secs`], [`mins`] and [`hours`] build
+//! The functions [`ms`], [`secs`], [`mins`] and [`hours`] build
 //! [`Duration`] values tersely.
 
 use std::fmt;
@@ -231,8 +231,8 @@ impl<'de> serde_core::Deserialize<'de> for Wall {
     }
 }
 
-/// A [`Duration`] of `n` milliseconds.
-pub const fn millis(n: u64) -> Duration {
+/// A [`Duration`] of `n` milliseconds: `ms(250)`.
+pub const fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
 }
 
@@ -265,11 +265,6 @@ pub const fn days(n: u64) -> Duration {
         Some(s) => Duration::from_secs(s),
         None => Duration::MAX,
     }
-}
-
-/// A [`Duration`] of `n` milliseconds: a short name for [`millis`].
-pub const fn ms(n: u64) -> Duration {
-    millis(n)
 }
 
 /// The timer behind a [`Sleep`], provided by a [`Clock`] implementation.
@@ -575,8 +570,8 @@ mod tests {
         assert_eq!(sleep.deadline(), Mono::ZERO + secs(1));
         assert!(poll(&mut sleep).is_pending());
 
-        let mut own = now.sleep(millis(10));
-        now.0.store(nanos(millis(10)), Ordering::SeqCst);
+        let mut own = now.sleep(ms(10));
+        now.0.store(nanos(ms(10)), Ordering::SeqCst);
         assert!(poll(&mut own).is_ready());
         own.reset(Mono::ZERO + secs(1));
         assert!(

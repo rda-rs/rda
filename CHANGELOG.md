@@ -2617,6 +2617,25 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- Renamed types whose names clashed with other public types:
+  `rda_model::guild::Permissions` (Discord's `PermissionsResponse`, the
+  answer of the command permission endpoints) is now
+  `rda_model::guild::PermissionsResponse`, next to the
+  `rda_model::permissions::Permissions` bit set;
+  `rda_model::utils::args::Token` is now `ArgToken`, next to the bot
+  token `rda_model::secret::Token`;
+  `rda_gateway::dispatch::EventParseError` is now `DispatchParseError`,
+  next to the `rda::event::EventParseError` event;
+  `rda_gateway::shard::outbound::CommandError` (re-exported as
+  `rda::client::CommandError`) is now `GatewayCommandError`, next to the
+  slash command definition error `rda_model::command::CommandError`;
+  `rda::interaction::cooldown::Scope` is now `CooldownScope`;
+  `rda::tasks::Scope` and `rda::tasks::Misfire` are now `TaskScope` and
+  `TaskMisfire`, next to `rda::interaction::scope::Scope` and
+  `rda::jobs::Misfire`.
+- `rda_base::time::millis` is removed (also from `rda::prelude`): use
+  `ms`, which is the same function. Duration expressions in macro
+  attributes use `ms(..)` as well.
 - `rda_store`: the records backends return and the growable enums are
   `#[non_exhaustive]` (`KvEntry`, `Lease`, `NewJob`, `ClaimedJob`,
   `JobInfo`, `DeadJob`, `Retry`, `AttemptError`, `JobPriority`,

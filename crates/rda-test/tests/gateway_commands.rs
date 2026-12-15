@@ -2,7 +2,7 @@
 
 mod support;
 
-use rda::client::{BotActivity, BotPresence, Client, CommandError, Reconnect};
+use rda::client::{BotActivity, BotPresence, Client, GatewayCommandError, Reconnect};
 use rda::event::Ready;
 use rda::members::{ChunkError, MemberRequest, MemberRequestError};
 use rda_model::id::GuildId;
@@ -36,8 +36,8 @@ async fn presences_go_out_with_identify_and_on_request() {
         .await
         .unwrap_err();
     assert_eq!(
-        error.downcast_ref::<CommandError>(),
-        Some(&CommandError::ShardStopped)
+        error.downcast_ref::<GatewayCommandError>(),
+        Some(&GatewayCommandError::ShardStopped)
     );
     let mut ready = client.events::<Ready>();
     let mut running = connected(&client).await;

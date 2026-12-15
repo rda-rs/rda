@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rda_base::time::{Clock, Wall, millis, secs};
+use rda_base::time::{Clock, Wall, ms, secs};
 use rda_http::client::Priority;
 use rda_http::ratelimit::{AcquireError, RateLimitHeaders, RateLimiter};
 use rda_http::route::{Major, Method, Route, RouteKind};
@@ -114,12 +114,12 @@ async fn an_abandoned_request_gives_its_slot_back() {
         .complete(Some(headers(0, "1")), None);
     // Waits for the reset, then is dropped before it is granted.
     let abandoned = tokio::time::timeout(
-        millis(500),
+        ms(500),
         limiter.acquire(&route, Priority::Realtime, secs(5)),
     )
     .await;
     assert!(abandoned.is_err());
-    clock.advance(millis(600)).await;
+    clock.advance(ms(600)).await;
     let a = limiter
         .acquire(&route, Priority::Realtime, Duration::ZERO)
         .await

@@ -36,7 +36,7 @@ use serde_json::Value;
 use super::codec::{self, DecodeError, EnvelopeKeys, FLAG_MAC, Reader};
 use crate::shard::command::BotPresence;
 use crate::shard::control::{self, CommandKind as Queued, Request, ShardControl, ShardHandle};
-use crate::shard::outbound::{CommandError, check_size};
+use crate::shard::outbound::{GatewayCommandError, check_size};
 
 /// The leading byte of an encoded command: a different value from an
 /// envelope's version byte, so a signed envelope never decodes as a
@@ -113,15 +113,15 @@ impl ShardCommand {
     ///
     /// # Errors
     ///
-    /// [`CommandError::PayloadTooLarge`] for a payload over 4096 bytes;
-    /// [`CommandError::Unsupported`] when it is not a JSON object whose
+    /// [`GatewayCommandError::PayloadTooLarge`] for a payload over 4096 bytes;
+    /// [`GatewayCommandError::Unsupported`] when it is not a JSON object whose
     /// `op` is 3, 4 or 8.
-    pub fn new(shard: u32, payload: Bytes, sent_at: Wall) -> Result<Self, CommandError> {
+    pub fn new(shard: u32, payload: Bytes, sent_at: Wall) -> Result<Self, GatewayCommandError> {
         check_size(&payload)?;
         let kind = parse(&payload)
             .and_then(|value| value.get("op").and_then(Value::as_u64))
             .and_then(CommandKind::from_opcode)
-            .ok_or(CommandError::Unsupported)?;
+            .ok_or(GatewayCommandError::Unsupported)?;
         Ok(Self {
             shard,
             kind,
@@ -252,8 +252,8 @@ pub trait CommandSink: Send + Sync + 'static {
     ///
     /// # Errors
     ///
-    /// [`CommandError::Unavailable`] when the broker cannot be reached.
-    fn send(&self, command: ShardCommand) -> BoxFuture<'_, Result<(), CommandError>>;
+    /// [`GatewayCommandError::Unavailable`] when the broker cannot be reached.
+    fn send(&self, command: ShardCommand) -> BoxFuture<'_, Result<(), GatewayCommandError>>;
 }
 
 /// Handles for the `total` shards of the gateway processes whose commands
@@ -304,7 +304,7 @@ pub fn remote_shards(
             };
             let outcome = match ShardCommand::new(shard, payload, clock.wall()) {
                 Ok(command) => tokio::select! {
-                    () = cancel.cancelled() => Err(CommandError::ShardStopped),
+                    () = cancel.cancelled() => Err(GatewayCommandError::ShardStopped),
                     sent = sink.send(command) => sent,
                 },
                 Err(error) => Err(error),
@@ -353,13 +353,16 @@ fn poll_any(
 ///
 /// # Errors
 ///
-/// The [`CommandError`] the shard reports; [`CommandError::Unsupported`]
+/// The [`GatewayCommandError`] the shard reports; [`GatewayCommandError::Unsupported`]
 /// for a presence payload that does not read back as a presence.
-pub async fn deliver(handle: &ShardHandle, command: ShardCommand) -> Result<(), CommandError> {
+pub async fn deliver(
+    handle: &ShardHandle,
+    command: ShardCommand,
+) -> Result<(), GatewayCommandError> {
     let kind = match command.kind {
         CommandKind::Presence => {
-            let presence =
-                BotPresence::from_payload(&command.payload).ok_or(CommandError::Unsupported)?;
+            let presence = BotPresence::from_payload(&command.payload)
+                .ok_or(GatewayCommandError::Unsupported)?;
             Queued::Presence(presence, command.payload)
         }
         CommandKind::VoiceState | CommandKind::RequestMembers => Queued::Send(command.payload),
@@ -414,11 +417,11 @@ mod tests {
         let identify = Bytes::from_static(br#"{"op":2,"d":{"token":"x"}}"#);
         assert_eq!(
             ShardCommand::new(0, identify, at),
-            Err(CommandError::Unsupported)
+            Err(GatewayCommandError::Unsupported)
         );
         assert_eq!(
             ShardCommand::new(0, Bytes::from_static(b"[3]"), at),
-            Err(CommandError::Unsupported)
+            Err(GatewayCommandError::Unsupported)
         );
         let voice = VoiceStateRequest::join(GuildId::new(5).unwrap(), ChannelId::new(6).unwrap());
         let voice = ShardCommand::new(0, voice.payload().unwrap(), at).unwrap();
@@ -440,7 +443,7 @@ mod tests {
             Box::pin(async { Some(2) })
         }
 
-        fn send(&self, command: ShardCommand) -> BoxFuture<'_, Result<(), CommandError>> {
+        fn send(&self, command: ShardCommand) -> BoxFuture<'_, Result<(), GatewayCommandError>> {
             Box::pin(async move {
                 self.0.lock().await.push(command);
                 Ok(())
@@ -476,7 +479,7 @@ mod tests {
         running.await.unwrap();
         assert_eq!(
             handles[0].request_members(&request).await,
-            Err(CommandError::ShardStopped)
+            Err(GatewayCommandError::ShardStopped)
         );
     }
 

@@ -169,7 +169,7 @@ impl<'a> Args<'a> {
         rest
     }
 
-    /// Reads the next argument as a [`Token`], or `None` when only
+    /// Reads the next argument as an [`ArgToken`], or `None` when only
     /// whitespace is left.
     ///
     /// # Errors
@@ -177,7 +177,7 @@ impl<'a> Args<'a> {
     /// [`ArgErrorKind::UnclosedQuote`] for a quote without its closing
     /// quote, and [`ArgErrorKind::TooManyArguments`] if [`MAX_ARGUMENTS`]
     /// arguments were read already. The cursor does not move.
-    pub fn token(&mut self) -> Result<Option<Token<'a>>, ArgError> {
+    pub fn token(&mut self) -> Result<Option<ArgToken<'a>>, ArgError> {
         let token = self.peek_token()?;
         if let Some(token) = &token {
             self.offset = token.span.end;
@@ -191,7 +191,7 @@ impl<'a> Args<'a> {
     /// # Errors
     ///
     /// The same as [`token`](Self::token).
-    pub fn peek_token(&self) -> Result<Option<Token<'a>>, ArgError> {
+    pub fn peek_token(&self) -> Result<Option<ArgToken<'a>>, ArgError> {
         let lexed = lex::next(self.input, self.offset).map_err(|kind| self.error(kind, None))?;
         let Some(lexed) = lexed else {
             return Ok(None);
@@ -199,7 +199,7 @@ impl<'a> Args<'a> {
         if self.read >= MAX_ARGUMENTS {
             return Err(self.error(ArgErrorKind::TooManyArguments { max: MAX_ARGUMENTS }, None));
         }
-        Ok(Some(Token {
+        Ok(Some(ArgToken {
             text: lexed.text,
             raw: &self.input[lexed.start..lexed.end],
             span: lexed.start..lexed.end,
@@ -217,7 +217,7 @@ impl<'a> Args<'a> {
     /// [`ArgErrorKind::Missing`] when no argument is left, and the errors of
     /// [`token`](Self::token).
     pub fn string(&mut self) -> Result<Cow<'a, str>, ArgError> {
-        self.required("a text argument").map(Token::into_text)
+        self.required("a text argument").map(ArgToken::into_text)
     }
 
     /// Reads the next argument as a `T`.
@@ -387,7 +387,7 @@ impl<'a> Args<'a> {
     }
 
     /// Reads the next argument, which must exist.
-    fn required(&mut self, expected: &'static str) -> Result<Token<'a>, ArgError> {
+    fn required(&mut self, expected: &'static str) -> Result<ArgToken<'a>, ArgError> {
         self.token()?
             .ok_or_else(|| self.error(ArgErrorKind::Missing { expected }, None))
     }
@@ -400,14 +400,14 @@ impl<'a> Args<'a> {
 
 /// One argument read by [`Args::token`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Token<'a> {
+pub struct ArgToken<'a> {
     text: Cow<'a, str>,
     raw: &'a str,
     span: Range<usize>,
     quoted: bool,
 }
 
-impl<'a> Token<'a> {
+impl<'a> ArgToken<'a> {
     /// The text, with quotes and escapes removed.
     pub fn text(&self) -> &str {
         &self.text

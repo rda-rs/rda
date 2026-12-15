@@ -28,7 +28,7 @@ use rda_rt::tokio::Cancellation;
 use tokio::sync::{AcquireError, OwnedSemaphorePermit, TryAcquireError, mpsc, oneshot};
 
 use crate::dispatch::{
-    Dispatch, Envelope, EventParseError, Lifecycle, Overflow, Payload, RawDispatch,
+    Dispatch, DispatchParseError, Envelope, Lifecycle, Overflow, Payload, RawDispatch,
 };
 use crate::pipeline::parse_pool::{LARGE_PAYLOAD_BYTES, ParsePool, Parsed};
 use crate::pipeline::quarantine::{QuarantineLog, QuarantineRecord};
@@ -662,7 +662,7 @@ pub fn parse(frame: Bytes) -> Payload {
     let mut buffer = data.to_vec();
     match DispatchEvent::from_json(kind, &mut buffer) {
         Ok(event) => Payload::Event(event),
-        Err(error) => Payload::ParseError(Box::new(EventParseError {
+        Err(error) => Payload::ParseError(Box::new(DispatchParseError {
             kind,
             raw: frame,
             error,

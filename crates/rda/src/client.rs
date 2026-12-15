@@ -72,7 +72,7 @@ use crate::interaction::router::{ErrorHandler, Router};
 
 pub use rda_gateway::shard::command::{BotActivity, BotPresence};
 pub use rda_gateway::shard::control::Reconnect;
-pub use rda_gateway::shard::outbound::CommandError;
+pub use rda_gateway::shard::outbound::GatewayCommandError;
 
 pub use crate::setup::{BuildError, IntoCommands, IntoComponents};
 use crate::setup::{check_commands, check_prefixes};
@@ -1699,13 +1699,13 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// [`CommandError::PayloadTooLarge`] for a presence over Discord's
-    /// 4096-byte limit, and [`CommandError::ShardStopped`] when the client
+    /// [`GatewayCommandError::PayloadTooLarge`] for a presence over Discord's
+    /// 4096-byte limit, and [`GatewayCommandError::ShardStopped`] when the client
     /// is not running.
     pub async fn set_presence(&self, presence: BotPresence) -> Result {
         let shards = self.shard_handles();
         if shards.is_empty() {
-            return Err(CommandError::ShardStopped.into());
+            return Err(GatewayCommandError::ShardStopped.into());
         }
         // Only the shards this process runs; the others belong to other
         // processes.
@@ -1733,14 +1733,14 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// [`CommandError::PayloadTooLarge`] for a presence over Discord's
-    /// 4096-byte limit, and [`CommandError::ShardStopped`] when the client
+    /// [`GatewayCommandError::PayloadTooLarge`] for a presence over Discord's
+    /// 4096-byte limit, and [`GatewayCommandError::ShardStopped`] when the client
     /// is not running or has no shard with that number.
     pub async fn set_shard_presence(&self, shard: u32, presence: BotPresence) -> Result {
         let handle = usize::try_from(shard)
             .ok()
             .and_then(|index| self.shard_handles().get(index).cloned())
-            .ok_or(CommandError::ShardStopped)?;
+            .ok_or(GatewayCommandError::ShardStopped)?;
         handle.set_presence(presence).await?;
         Ok(())
     }
@@ -1763,7 +1763,7 @@ impl Client {
     /// GUILD_MEMBERS intent); a [`ChunkError`](crate::members::ChunkError)
     /// when the client is not running, the whole list is rate limited or
     /// already being requested, or the answer stops coming (10 seconds
-    /// without a chunk, 120 in all); a [`CommandError`] when the shard is
+    /// without a chunk, 120 in all); a [`GatewayCommandError`] when the shard is
     /// not connected or too many commands wait.
     ///
     /// [`MemberRequest::validate`]: crate::members::MemberRequest::validate

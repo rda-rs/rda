@@ -16,7 +16,7 @@ use serde::Deserialize;
 use super::command::BotPresence;
 use super::governor::Failure;
 use super::heartbeat::{Beat, Heartbeat, SeqCheck, Sequence};
-use super::outbound::{CommandError, MAX_PAYLOAD, Outbound, Sender};
+use super::outbound::{GatewayCommandError, MAX_PAYLOAD, Outbound, Sender};
 use super::peek::Envelope;
 
 /// The gateway API version RDA speaks.
@@ -230,15 +230,15 @@ impl Session {
     ///
     /// # Errors
     ///
-    /// [`CommandError::SessionInactive`] unless the session is connected
-    /// (READY or RESUMED arrived), and [`CommandError::RateLimited`] when
+    /// [`GatewayCommandError::SessionInactive`] unless the session is connected
+    /// (READY or RESUMED arrived), and [`GatewayCommandError::RateLimited`] when
     /// the user share of the window is used up.
-    pub(crate) fn acquire_user(&mut self, now: Mono) -> Result<(), CommandError> {
+    pub(crate) fn acquire_user(&mut self, now: Mono) -> Result<(), GatewayCommandError> {
         match &mut self.outbound {
             Some(outbound) if self.phase == Phase::Connected => {
                 outbound.try_acquire(Sender::User, now)
             }
-            _ => Err(CommandError::SessionInactive),
+            _ => Err(GatewayCommandError::SessionInactive),
         }
     }
 

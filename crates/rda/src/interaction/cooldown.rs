@@ -53,7 +53,7 @@ const SWEEP_EVERY: Duration = Duration::from_secs(30);
 /// What a [`Cooldown`] counts uses by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum Scope {
+pub enum CooldownScope {
     /// One count for everyone.
     Global,
     /// One count per user, everywhere.
@@ -114,7 +114,7 @@ pub enum CooldownKey {
 /// assert!(cooldown.check(key, start.saturating_add(secs(5))).is_ok());
 /// ```
 pub struct Cooldown {
-    scope: Scope,
+    scope: CooldownScope,
     period: Duration,
     uses: NonZeroU32,
     store: CooldownStore,
@@ -132,7 +132,7 @@ struct Keys {
 }
 
 impl Cooldown {
-    fn new(scope: Scope, period: Duration) -> Self {
+    fn new(scope: CooldownScope, period: Duration) -> Self {
         Self {
             scope,
             period,
@@ -146,28 +146,28 @@ impl Cooldown {
 
     /// One use per `period` for everyone together.
     pub fn global(period: Duration) -> Self {
-        Self::new(Scope::Global, period)
+        Self::new(CooldownScope::Global, period)
     }
 
     /// One use per `period` for each user.
     pub fn per_user(period: Duration) -> Self {
-        Self::new(Scope::User, period)
+        Self::new(CooldownScope::User, period)
     }
 
     /// One use per `period` for each user in each server (per user in
     /// DMs).
     pub fn per_member(period: Duration) -> Self {
-        Self::new(Scope::Member, period)
+        Self::new(CooldownScope::Member, period)
     }
 
     /// One use per `period` in each channel.
     pub fn per_channel(period: Duration) -> Self {
-        Self::new(Scope::Channel, period)
+        Self::new(CooldownScope::Channel, period)
     }
 
     /// One use per `period` in each server (per user in DMs).
     pub fn per_guild(period: Duration) -> Self {
-        Self::new(Scope::Guild, period)
+        Self::new(CooldownScope::Guild, period)
     }
 
     /// Allows `uses` uses per period instead of one: up to `uses` at once,
@@ -215,7 +215,7 @@ impl Cooldown {
     }
 
     /// What uses are counted by.
-    pub fn scope(&self) -> Scope {
+    pub fn scope(&self) -> CooldownScope {
         self.scope
     }
 
@@ -365,16 +365,16 @@ fn store_key(name: &str, key: CooldownKey) -> String {
 
 /// The key for `scope`: see [`Cooldown::key`].
 pub(crate) fn key_for(
-    scope: Scope,
+    scope: CooldownScope,
     user: UserId,
     guild: Option<GuildId>,
     channel: Option<ChannelId>,
 ) -> CooldownKey {
     match (scope, guild, channel) {
-        (Scope::Global, ..) => CooldownKey::Global,
-        (Scope::Guild, Some(guild), _) => CooldownKey::Guild(guild),
-        (Scope::Member, Some(guild), _) => CooldownKey::Member(guild, user),
-        (Scope::Channel, _, Some(channel)) => CooldownKey::Channel(channel),
+        (CooldownScope::Global, ..) => CooldownKey::Global,
+        (CooldownScope::Guild, Some(guild), _) => CooldownKey::Guild(guild),
+        (CooldownScope::Member, Some(guild), _) => CooldownKey::Member(guild, user),
+        (CooldownScope::Channel, _, Some(channel)) => CooldownKey::Channel(channel),
         _ => CooldownKey::User(user),
     }
 }

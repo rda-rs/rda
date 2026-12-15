@@ -327,7 +327,7 @@ async fn interactions_bypass_the_event_channel_and_are_shed_when_their_channel_i
 async fn commands_go_out_on_a_connected_session_and_the_presence_survives_reconnects() {
     use rda_gateway::shard::command::{BotActivity, BotPresence, MemberRequest};
     use rda_gateway::shard::control;
-    use rda_gateway::shard::outbound::CommandError;
+    use rda_gateway::shard::outbound::GatewayCommandError;
     use rda_model::id::GuildId;
 
     let (handle, control) = control::channel();
@@ -342,7 +342,7 @@ async fn commands_go_out_on_a_connected_session_and_the_presence_survives_reconn
     // Not connected yet: a member request has no session to go on.
     assert_eq!(
         handle.request_members(&request).await,
-        Err(CommandError::SessionInactive)
+        Err(GatewayCommandError::SessionInactive)
     );
     send(&mut server, Message::text(HELLO)).await;
     let identify = receive_skipping_heartbeats(&mut server).await;
@@ -392,7 +392,7 @@ async fn commands_go_out_on_a_connected_session_and_the_presence_survives_reconn
     timeout(LIMIT, harness.shard).await.unwrap().unwrap();
     assert_eq!(
         handle.set_presence(BotPresence::online()).await,
-        Err(CommandError::ShardStopped)
+        Err(GatewayCommandError::ShardStopped)
     );
 }
 

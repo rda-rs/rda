@@ -14,7 +14,7 @@ use rda_model::gateway::{ActivityType, Intents, PresenceStatus};
 use rda_model::id::{ChannelId, GuildId, UserId};
 use serde_json::{Map, Value, json};
 
-use super::outbound::{CommandError, check_size};
+use super::outbound::{GatewayCommandError, check_size};
 
 /// The name Discord expects on a custom status activity.
 // discord: discord-api-docs developers/events/gateway-events.mdx,
@@ -219,9 +219,9 @@ impl BotPresence {
     ///
     /// # Errors
     ///
-    /// [`CommandError::PayloadTooLarge`] when it is larger than Discord
+    /// [`GatewayCommandError::PayloadTooLarge`] when it is larger than Discord
     /// accepts (for example many long activity names).
-    pub fn payload(&self) -> Result<Bytes, CommandError> {
+    pub fn payload(&self) -> Result<Bytes, GatewayCommandError> {
         // discord: discord-api-docs developers/topics/opcodes-and-status-codes.mdx,
         // "Gateway Opcodes": 3 is Presence Update.
         encode(3, self.to_json())
@@ -417,9 +417,9 @@ impl MemberRequest {
     ///
     /// # Errors
     ///
-    /// [`CommandError::PayloadTooLarge`] when it is larger than Discord
+    /// [`GatewayCommandError::PayloadTooLarge`] when it is larger than Discord
     /// accepts.
-    pub fn payload(&self) -> Result<Bytes, CommandError> {
+    pub fn payload(&self) -> Result<Bytes, GatewayCommandError> {
         let mut d = Map::new();
         d.insert(
             "guild_id".to_owned(),
@@ -582,7 +582,7 @@ impl VoiceStateRequest {
     ///
     /// Never in practice: the command is far below Discord's size limit.
     /// The `Result` keeps it in line with the other commands.
-    pub fn payload(&self) -> Result<Bytes, CommandError> {
+    pub fn payload(&self) -> Result<Bytes, GatewayCommandError> {
         // discord: discord-api-docs developers/events/gateway-events.mdx,
         // "Update Voice State": guild_id, channel_id (null to disconnect),
         // self_mute, self_deaf; developers/topics/opcodes-and-status-codes.mdx:
@@ -599,7 +599,7 @@ impl VoiceStateRequest {
     }
 }
 
-fn encode(op: u8, d: Value) -> Result<Bytes, CommandError> {
+fn encode(op: u8, d: Value) -> Result<Bytes, GatewayCommandError> {
     let payload = json!({ "op": op, "d": d }).to_string();
     check_size(payload.as_bytes())?;
     Ok(Bytes::from(payload))
@@ -666,7 +666,7 @@ mod tests {
         let huge = BotPresence::online().activity(BotActivity::playing("x".repeat(MAX_PAYLOAD)));
         assert!(matches!(
             huge.payload(),
-            Err(CommandError::PayloadTooLarge { .. })
+            Err(GatewayCommandError::PayloadTooLarge { .. })
         ));
     }
 

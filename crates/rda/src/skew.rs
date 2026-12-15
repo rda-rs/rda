@@ -212,7 +212,7 @@ impl Dispatch for SkewObserved {
 #[cfg(all(test, feature = "gateway"))]
 mod tests {
     use super::*;
-    use rda_base::time::millis;
+    use rda_base::time::ms;
     use rda_rt::test::TestClock;
 
     const NOW: i64 = 1_800_000_000_000;
@@ -249,14 +249,14 @@ mod tests {
         let clock = TestClock::new(Wall::from_unix_millis(NOW));
         let tracker = ClockSkewTracker::new(Arc::new(clock.clone()));
         let received = clock.mono();
-        clock.advance(millis(700)).await;
+        clock.advance(ms(700)).await;
         // Received at local NOW, created 50 ms earlier: skew 50 ms, even
         // though it is recorded 700 ms later.
         tracker.record(0, received, Wall::from_unix_millis(NOW - 50));
         assert_eq!(tracker.valid(), Some(ClockSkew::from_millis(50)));
         assert_eq!(
             tracker.age_at_receipt(received, Wall::from_unix_millis(NOW - 1050)),
-            Some(millis(1000))
+            Some(ms(1000))
         );
         // Capped at Discord's whole window.
         assert_eq!(

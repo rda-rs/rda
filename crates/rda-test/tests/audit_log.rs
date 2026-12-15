@@ -7,7 +7,7 @@ mod support;
 
 use rda::client::Client;
 use rda::event::{ChannelDelete, EventCtx, GuildBanAdd};
-use rda_base::time::{millis, secs};
+use rda_base::time::{ms, secs};
 use rda_model::gateway::Intents;
 use rda_model::id::GuildId;
 use rda_model::secret::Token;
@@ -106,7 +106,7 @@ async fn entries_before_or_after_the_event_are_matched() {
 
 #[tokio::test]
 async fn actions_without_an_entry_give_none() {
-    let (client, mut received) = client(millis(200));
+    let (client, mut received) = client(ms(200));
     let mut bot = connected(&client).await;
     bot.connection
         .dispatch("GUILD_BAN_ADD", &banned(44))

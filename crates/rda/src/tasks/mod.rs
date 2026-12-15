@@ -73,7 +73,7 @@
 //!
 //! # Cluster tasks
 //!
-//! A task with [`Scope::Cluster`] runs once per occurrence across all
+//! A task with [`TaskScope::Cluster`] runs once per occurrence across all
 //! the processes that share the bot's store, whichever of them is free:
 //! a weekly report, an hourly sync with another service. Its schedule is
 //! tied to the clock, not to the start of a process: `every(hours(1))`
@@ -91,12 +91,12 @@
 //! use rda::jobs::Jobs;
 //! use rda::prelude::*;
 //! use rda::store::Store;
-//! use rda::tasks::{Scope, TaskCtx, TaskOptions, Tasks};
+//! use rda::tasks::{TaskScope, TaskCtx, TaskOptions, Tasks};
 //!
 //! # fn demo(store: Store) {
 //! let tasks = Tasks::new().add(
 //!     "hourly-sync",
-//!     TaskOptions::every(hours(1)).scope(Scope::Cluster),
+//!     TaskOptions::every(hours(1)).scope(TaskScope::Cluster),
 //!     async |ctx: TaskCtx| Ok(()),
 //! );
 //! let jobs = Jobs::new(store).register(tasks.occurrences());
@@ -108,7 +108,7 @@
 //! Each occurrence is scheduled exactly once and runs at least once: as a
 //! job, it is retried (three attempts) when a run fails or its process
 //! dies, so make it safe to repeat. Occurrences missed while no process
-//! ran are handled by the task's [`Misfire`] policy when a process starts
+//! ran are handled by the task's [`TaskMisfire`] policy when a process starts
 //! again; [`TaskCtx::scheduled_for`], [`late_by`](TaskCtx::late_by) and
 //! [`missed`](TaskCtx::missed) tell a run which occurrence it is. A run
 //! may take up to an hour. Two occurrences can overlap when a run takes
@@ -232,7 +232,7 @@ pub enum Overlap {
 /// Where a task runs when the bot runs in several processes.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum Scope {
+pub enum TaskScope {
     /// In every process, on its own schedule (the default).
     #[default]
     Process,
@@ -241,13 +241,13 @@ pub enum Scope {
     Cluster,
 }
 
-/// What a [cluster](Scope::Cluster) task does with occurrences that were
+/// What a [cluster](TaskScope::Cluster) task does with occurrences that were
 /// missed because no process ran (an outage, a deploy at the wrong
 /// moment). An occurrence counts as missed when it is found more than a
 /// minute after its time.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum Misfire {
+pub enum TaskMisfire {
     /// Runs once for all of them (the default); [`TaskCtx::missed`] says
     /// how many runs it stands in for. For aggregating work: statistics,
     /// cleanups.
@@ -300,11 +300,11 @@ pub struct TaskOptions {
     /// of that; it bounds how long a crashed holder blocks the task.
     pub lease_ttl: Duration,
     /// Whether the task runs in every process or once across them.
-    /// Default [`Scope::Process`].
-    pub scope: Scope,
-    /// What a [cluster](Scope::Cluster) task does with missed
-    /// occurrences. Default [`Misfire::Coalesce`].
-    pub misfire: Misfire,
+    /// Default [`TaskScope::Process`].
+    pub scope: TaskScope,
+    /// What a [cluster](TaskScope::Cluster) task does with missed
+    /// occurrences. Default [`TaskMisfire::Coalesce`].
+    pub misfire: TaskMisfire,
 }
 
 impl TaskOptions {
@@ -326,11 +326,11 @@ impl TaskOptions {
     /// # Examples
     ///
     /// ```
-    /// use rda::tasks::{Cron, Scope, TaskOptions};
+    /// use rda::tasks::{Cron, TaskScope, TaskOptions};
     ///
     /// // Weekdays at 09:00 in Berlin, once across all processes.
     /// let options = TaskOptions::cron(Cron::new("0 9 * * MON-FRI", "Europe/Berlin")?)
-    ///     .scope(Scope::Cluster);
+    ///     .scope(TaskScope::Cluster);
     /// # let _ = options;
     /// # Ok::<(), rda::tasks::CronError>(())
     /// ```
@@ -347,8 +347,8 @@ impl TaskOptions {
             jitter: Duration::ZERO,
             singleton: false,
             lease_ttl: LEASE_TTL,
-            scope: Scope::Process,
-            misfire: Misfire::Coalesce,
+            scope: TaskScope::Process,
+            misfire: TaskMisfire::Coalesce,
         }
     }
 
@@ -390,21 +390,21 @@ impl TaskOptions {
 
     /// Sets [`scope`](Self::scope).
     #[must_use]
-    pub const fn scope(mut self, scope: Scope) -> Self {
+    pub const fn scope(mut self, scope: TaskScope) -> Self {
         self.scope = scope;
         self
     }
 
     /// Sets [`misfire`](Self::misfire).
     #[must_use]
-    pub const fn misfire(mut self, misfire: Misfire) -> Self {
+    pub const fn misfire(mut self, misfire: TaskMisfire) -> Self {
         self.misfire = misfire;
         self
     }
 
     /// Why the options cannot work, if they cannot.
     fn problem(&self) -> Option<&'static str> {
-        if self.scope == Scope::Cluster {
+        if self.scope == TaskScope::Cluster {
             match self.trigger {
                 Trigger::FixedDelay(_) => {
                     return Some(
@@ -535,7 +535,7 @@ impl Tasks {
 
     /// The job that runs the occurrences of these tasks' cluster tasks.
     /// Register it on the bot's [`Jobs`](crate::jobs::Jobs) when a task
-    /// has [`Scope::Cluster`]; see [cluster tasks](self#cluster-tasks).
+    /// has [`TaskScope::Cluster`]; see [cluster tasks](self#cluster-tasks).
     pub fn occurrences(&self) -> TaskOccurrences {
         TaskOccurrences::new(self.clone())
     }

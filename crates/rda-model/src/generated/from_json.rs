@@ -477,9 +477,9 @@ impl crate::json::FromJson for Vec<crate::guild::MyGuild> {
         crate::json::parse(json, "list of MyGuild")
     }
 }
-impl crate::json::FromJson for crate::guild::Permissions {
+impl crate::json::FromJson for crate::guild::PermissionsResponse {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::parse(json, "Permissions")
+        crate::json::parse(json, "PermissionsResponse")
     }
 }
 impl crate::json::FromJson for crate::guild::PrivateGuildMember {

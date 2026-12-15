@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use rda::client::Client;
 use rda::interaction::ctx::{Ctx, State};
-use rda_base::time::{Clock as _, millis, mins, secs};
+use rda_base::time::{Clock as _, mins, ms, secs};
 use rda_gateway::waiter::EndReason;
 use rda_model::id::GuildId;
 use rda_model::secret::Token;
@@ -139,7 +139,7 @@ async fn brief(ctx: Ctx, State(report): State<Report>) -> rda::Result {
     ctx.reply("Quick!").await?;
     let click = ctx
         .wait_for_component("brief-click")
-        .timeout(millis(100))
+        .timeout(ms(100))
         .await?;
     report.send(if click.is_some() {
         "clicked"

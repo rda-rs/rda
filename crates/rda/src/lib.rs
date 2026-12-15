@@ -253,7 +253,7 @@ pub mod prelude {
     pub use rda_model::user::User;
 
     pub use core::time::Duration;
-    pub use rda_base::time::{days, hours, millis, mins, ms, secs};
+    pub use rda_base::time::{days, hours, mins, ms, secs};
 }
 
 /// The Discord data model: IDs, payload types, permissions, limits and the
@@ -881,7 +881,7 @@ pub mod __private {
     pub use crate::interaction::command::{Defer, RequiredPermissions, ResponseSettings};
     pub use crate::interaction::concurrency::Concurrency;
     pub use crate::interaction::cooldown::Cooldown;
-    pub use rda_base::time::{hours, millis, mins, secs};
+    pub use rda_base::time::{hours, mins, ms, secs};
     pub use rda_model::application::ApplicationIntegrationType;
     pub use rda_model::command::{ChoiceValue, CommandOption, CommandSpec, OptionKind};
     pub use rda_model::interaction::InteractionContextType;
@@ -918,9 +918,7 @@ pub mod __private {
     };
     pub use crate::middleware::command as command_middleware;
     #[cfg(feature = "gateway")]
-    pub use crate::tasks::{
-        Misfire as TaskMisfire, Overlap, Scope as TaskScope, TaskCtx, TaskHandler, TaskOptions,
-    };
+    pub use crate::tasks::{Overlap, TaskCtx, TaskHandler, TaskMisfire, TaskOptions, TaskScope};
 
     /// The options of `#[task(cron = pattern, tz = zone)]` for task
     /// `name`.

@@ -1234,9 +1234,9 @@ fn my_guild_list() {
     );
 }
 #[test]
-fn permissions() {
-    round_trip::<rda_model::guild::Permissions>("{\"permissions\":\"8\"}");
-    round_trip::<rda_model::guild::Permissions>("{\"permissions\":\"8\"}");
+fn permissions_response() {
+    round_trip::<rda_model::guild::PermissionsResponse>("{\"permissions\":\"8\"}");
+    round_trip::<rda_model::guild::PermissionsResponse>("{\"permissions\":\"8\"}");
 }
 #[test]
 fn private_guild_member() {

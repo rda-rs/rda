@@ -7,7 +7,7 @@ use bytes::Bytes;
 use rda::interaction::{Interaction, InteractionWorker, WorkerConfig};
 use rda::skew::ClockSkewTracker;
 use rda_base::skew::ClockSkew;
-use rda_base::time::{Clock, Wall, millis, secs};
+use rda_base::time::{Clock, Wall, ms, secs};
 use rda_gateway::shard::interaction::InteractionFrame;
 use rda_http::client::Http;
 use rda_http::route::Method;
@@ -104,9 +104,9 @@ async fn an_interaction_that_aged_before_arriving_is_deferred_earlier() {
     // Created 1.1 s before it arrived: 1 s old on arrival after the
     // skew, so 1.5 s are left before the plain 2.5 s deadline.
     worker.accept(command(&clock, NOW - 1100));
-    clock.advance(millis(1400)).await;
+    clock.advance(ms(1400)).await;
     assert_eq!(defers(&discord).await, 0, "not deferred before 1.5 s");
-    clock.advance(millis(200)).await;
+    clock.advance(ms(200)).await;
     assert_eq!(defers(&discord).await, 1, "deferred at 1.5 s");
     // The interaction's own sample does not lower the minimum.
     assert_eq!(skew.estimate(), Some(ClockSkew::from_millis(100)));
@@ -126,9 +126,9 @@ async fn an_interaction_older_than_the_window_is_deferred_at_once() {
     // Arrived 4 s after Discord created it (a backlog after a resume):
     // deferred after the 50 ms minimum.
     worker.accept(command(&clock, NOW - 4000));
-    clock.advance(millis(40)).await;
+    clock.advance(ms(40)).await;
     assert_eq!(defers(&discord).await, 0);
-    clock.advance(millis(20)).await;
+    clock.advance(ms(20)).await;
     assert_eq!(defers(&discord).await, 1);
 }
 
@@ -155,9 +155,9 @@ async fn with_an_invalid_skew_the_plain_rule_applies_and_a_warning_is_given_once
     // Looks 3.5 s old by the local clock, but the skew cannot be trusted:
     // the interaction is never dropped and is deferred at 2.5 s.
     worker.accept(command(&clock, NOW - 3500));
-    clock.advance(millis(2400)).await;
+    clock.advance(ms(2400)).await;
     assert_eq!(defers(&discord).await, 0, "not deferred early");
-    clock.advance(millis(200)).await;
+    clock.advance(ms(200)).await;
     assert_eq!(defers(&discord).await, 1, "deferred at 2.5 s");
     assert_eq!(worker.stats().handled, 1);
     assert!(skew.take_warning().is_none(), "still only once");
@@ -176,8 +176,8 @@ async fn without_any_sample_the_worker_estimates_from_interactions_alone() {
     // The first interaction is its own minimum: 0 s old, plain 2.5 s.
     worker.accept(command(&clock, NOW - 1200));
     assert_eq!(skew.estimate(), Some(ClockSkew::from_millis(1200)));
-    clock.advance(millis(2400)).await;
+    clock.advance(ms(2400)).await;
     assert_eq!(defers(&discord).await, 0);
-    clock.advance(millis(200)).await;
+    clock.advance(ms(200)).await;
     assert_eq!(defers(&discord).await, 1);
 }
