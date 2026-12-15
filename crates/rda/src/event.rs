@@ -1225,6 +1225,15 @@ impl FromEventCtx for Arc<rda_cache::Cache> {
     }
 }
 
+/// The resolver chain (cache, external store, REST); the same as
+/// [`EventCtx::resolve`].
+#[cfg(feature = "cache")]
+impl FromEventCtx for crate::resolve::Resolver {
+    async fn from_event_ctx(ctx: &EventCtx) -> Result<Self> {
+        Ok(ctx.resolve())
+    }
+}
+
 impl FromEventCtx for Http {
     async fn from_event_ctx(ctx: &EventCtx) -> Result<Self> {
         Ok(ctx.http.clone())

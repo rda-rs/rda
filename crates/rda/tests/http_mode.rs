@@ -397,3 +397,91 @@ async fn replicas_sharing_a_replay_store_refuse_each_others_replays() {
         handler.shutdown().await;
     }
 }
+
+/// Has every role, named "projected".
+#[cfg(feature = "cache")]
+struct Projection;
+
+#[cfg(feature = "cache")]
+impl rda_cache::ExternalStore for Projection {
+    fn guild(
+        &self,
+        _: rda_model::id::GuildId,
+    ) -> rda_base::rt::BoxFuture<
+        '_,
+        Result<Option<rda_model::guild::Guild>, rda_cache::ExternalStoreError>,
+    > {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn channel(
+        &self,
+        _: rda_model::id::ChannelId,
+    ) -> rda_base::rt::BoxFuture<
+        '_,
+        Result<Option<rda_model::guild::GuildChannel>, rda_cache::ExternalStoreError>,
+    > {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn role(
+        &self,
+        _: rda_model::id::GuildId,
+        role: rda_model::id::RoleId,
+    ) -> rda_base::rt::BoxFuture<
+        '_,
+        Result<Option<rda_model::guild::GuildRole>, rda_cache::ExternalStoreError>,
+    > {
+        let json = format!(
+            r#"{{"id":"{role}","name":"projected","color":0,"colors":{{"primary_color":0,"secondary_color":null,"tertiary_color":null}},"hoist":false,"position":1,"permissions":"0","managed":false,"mentionable":false,"flags":0}}"#
+        );
+        Box::pin(async move {
+            Ok(Some(
+                rda_model::json::from_slice(&mut json.into_bytes()).unwrap(),
+            ))
+        })
+    }
+
+    fn member(
+        &self,
+        _: rda_model::id::GuildId,
+        _: rda_model::id::UserId,
+    ) -> rda_base::rt::BoxFuture<
+        '_,
+        Result<Option<rda_model::guild::GuildMember>, rda_cache::ExternalStoreError>,
+    > {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+/// Names a role of this server
+#[cfg(feature = "cache")]
+#[rda::command]
+async fn rolename(ctx: Ctx) -> rda::Result {
+    let role = rda_model::id::RoleId::new(77).unwrap();
+    let found = ctx.resolve().role(ctx.guild_id()?, role).await?;
+    ctx.reply(format!("role {}", found.name)).await?;
+    Ok(())
+}
+
+#[cfg(feature = "cache")]
+#[tokio::test]
+async fn http_mode_resolves_through_the_external_store() {
+    let signer = Signer::new();
+    let discord = MockDiscord::new();
+    let handler = HttpBot::builder(signer.public_key())
+        .commands(rolename)
+        .external_store(Projection)
+        .build()
+        .unwrap()
+        .into_handler(http(&discord));
+
+    let body = command(21, "rolename");
+    let reply = handler.handle(handler_request(&signer, &body, 0)).await;
+    assert_eq!(reply.status(), 200, "{reply:?}");
+    let text = String::from_utf8(reply.into_body()).unwrap();
+    assert!(text.contains(r#""content":"role projected""#), "{text}");
+    // No gateway cache, so the store answered and Discord was not asked.
+    assert!(discord.calls().is_empty(), "{:?}", discord.calls());
+    handler.shutdown().await;
+}

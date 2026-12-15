@@ -550,6 +550,25 @@ impl Router {
         self
     }
 
+    /// Gives the resolver chain an [`ExternalStore`](rda_cache::ExternalStore)
+    /// to ask when the local cache does not have a guild's data, before a
+    /// REST request: every handler context's `resolve()` (such as
+    /// [`Ctx::resolve`](super::ctx::Ctx::resolve)) and `Resolver`
+    /// parameter then use it. A second call replaces the first store.
+    ///
+    /// A typical store is the cache projection a gateway proxy writes to
+    /// Redis (`rda::redis::RedisCacheProjection`, feature `redis`), read by
+    /// workers whose partitions do not hold a guild and by HTTP-mode bots,
+    /// which have no gateway cache. A store that cannot answer is treated
+    /// like a miss: the lookup goes on to Discord.
+    ///
+    /// This is not the bot's durable [`Store`](crate::store::Store) for
+    /// its own state; the external store only holds Discord's guild data.
+    #[cfg(feature = "cache")]
+    pub fn external_store(self, store: impl rda_cache::ExternalStore) -> Self {
+        self.state(crate::resolve::ExternalSource(Arc::new(store)))
+    }
+
     /// Registers `command`: routes its uses and its autocomplete requests
     /// to it and adds its definition to [`specs`](Self::specs), for command
     /// sync.

@@ -171,6 +171,28 @@ pub trait Context: sealed::Sealed + MaybeSend + MaybeSync + 'static {
     /// See `Ctx::t`.
     #[cfg(feature = "i18n")]
     fn t<M: crate::i18n::Message>(&self, message: M) -> String;
+
+    /// A [`Resolver`](crate::resolve::Resolver) that looks guild data up
+    /// in the client's cache, then in the client's external store, then
+    /// at Discord; see `Ctx::resolve`.
+    ///
+    /// Most contexts always have a REST client, and their inherent
+    /// `resolve` returns the resolver directly; `TaskCtx` and `JobCtx`
+    /// have none when their runner or worker was started by hand without
+    /// one, so the common form is a `Result`.
+    ///
+    /// # Errors
+    ///
+    /// An internal error when the context has no REST client (see
+    /// [`http`](Self::http)).
+    #[cfg(feature = "cache")]
+    fn resolve(&self) -> Result<crate::resolve::Resolver> {
+        Ok(crate::resolve::Resolver::from_context(
+            self.http()?.clone(),
+            self.state().ok(),
+            self.state().ok(),
+        ))
+    }
 }
 
 /// What the contexts that answer a user have: who used the command,
@@ -433,6 +455,93 @@ macro_rules! run_tasks {
 run_tasks!(crate::tasks::TaskCtx, "task");
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 run_tasks!(crate::jobs::JobCtx, "job");
+
+/// Adds the inherent `resolve` to a context type with inherent `http`
+/// and `state` methods, `http` returning `&Http` (`infallible`) or a
+/// `Result`.
+#[cfg(feature = "cache")]
+macro_rules! resolver {
+    ($type:ty, $path:literal, infallible) => {
+        impl $type {
+            /// A [`Resolver`](crate::resolve::Resolver) for guild data
+            /// the handler needs but the event or interaction did not
+            /// carry: it answers from the client's cache when the guild is
+            /// cached and ready, else from the external store given with
+            /// [`external_store`](crate::interaction::router::Router::external_store),
+            /// else with a REST request. A channel or role fetched from
+            /// Discord is added to the cache, so the next lookup is local.
+            ///
+            /// The resolver is cheap to build and to clone, and holds no
+            /// data of its own, so it can be kept and reused. With the cache
+            /// off (and in HTTP mode, which has no gateway cache) it starts
+            /// at the external store, and without a store it asks Discord.
+            ///
+            /// # Examples
+            ///
+            /// ```no_run
+            #[doc = concat!("# async fn run(ctx: ", $path, ", guild: rda::model::id::GuildId, role: rda::model::id::RoleId) -> rda::Result {")]
+            /// let role = ctx.resolve().role(guild, role).await?;
+            /// println!("{}", role.name);
+            /// # Ok(()) }
+            /// ```
+            pub fn resolve(&self) -> crate::resolve::Resolver {
+                crate::resolve::Resolver::from_context(
+                    <$type>::http(self).clone(),
+                    <$type>::state(self).ok(),
+                    <$type>::state(self).ok(),
+                )
+            }
+        }
+    };
+    ($type:ty, fallible) => {
+        impl $type {
+            /// A [`Resolver`](crate::resolve::Resolver) that looks guild
+            /// data up in the client's cache, then in its external store,
+            /// then at Discord; see [`Ctx::resolve`].
+            ///
+            /// # Errors
+            ///
+            /// An internal error when the runner or worker was started by
+            /// hand without a REST client.
+            pub fn resolve(&self) -> Result<crate::resolve::Resolver> {
+                Ok(crate::resolve::Resolver::from_context(
+                    <$type>::http(self)?.clone(),
+                    <$type>::state(self).ok(),
+                    <$type>::state(self).ok(),
+                ))
+            }
+        }
+    };
+}
+
+#[cfg(feature = "cache")]
+resolver!(Ctx, "rda::interaction::ctx::Ctx", infallible);
+// `ComponentCtx` and `ModalCtx` deref to `Ctx`, but the trait's `resolve`
+// would be found before `Ctx::resolve`.
+#[cfg(feature = "cache")]
+resolver!(
+    ComponentCtx,
+    "rda::interaction::component::ComponentCtx",
+    infallible
+);
+#[cfg(feature = "cache")]
+resolver!(ModalCtx, "rda::interaction::modal::ModalCtx", infallible);
+#[cfg(feature = "cache")]
+resolver!(
+    AutocompleteCtx,
+    "rda::interaction::autocomplete::AutocompleteCtx",
+    infallible
+);
+#[cfg(feature = "cache")]
+resolver!(ErrorCtx, "rda::interaction::router::ErrorCtx", infallible);
+#[cfg(all(feature = "cache", feature = "gateway", not(target_arch = "wasm32")))]
+resolver!(crate::event::EventCtx, "rda::event::EventCtx", infallible);
+#[cfg(all(feature = "cache", feature = "gateway", not(target_arch = "wasm32")))]
+resolver!(crate::tasks::TaskCtx, fallible);
+#[cfg(all(feature = "cache", feature = "gateway", not(target_arch = "wasm32")))]
+resolver!(crate::jobs::JobCtx, fallible);
+#[cfg(all(feature = "cache", feature = "flows", not(target_arch = "wasm32")))]
+resolver!(crate::flow::Flow, "rda::flow::Flow", infallible);
 
 /// Adds the inherent `t` to a context type whose texts `$translator`
 /// picks from `$ctx`.

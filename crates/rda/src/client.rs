@@ -411,6 +411,34 @@ impl ClientBuilder {
         self
     }
 
+    /// Gives the resolver chain an external store to ask between the
+    /// in-memory cache and a REST request, such as the cache projection a
+    /// gateway proxy writes to Redis; see [`Router::external_store`].
+    /// Without one, `ctx.resolve()` asks the cache, then Discord.
+    ///
+    /// # Examples
+    ///
+    /// A worker that reads the guilds its partitions do not hold from the
+    /// gateway proxy's projection passes
+    /// `rda::redis::RedisCacheProjection::new(redis_store)` (feature
+    /// `redis`) here; any [`ExternalStore`](rda_cache::ExternalStore)
+    /// works:
+    ///
+    /// ```no_run
+    /// use rda::cache::ExternalStore;
+    /// use rda::client::Client;
+    /// use rda::model::secret::Token;
+    ///
+    /// fn client(token: Token, store: impl ExternalStore) -> Result<Client, rda::client::BuildError> {
+    ///     Client::builder(token).external_store(store).build()
+    /// }
+    /// ```
+    #[cfg(feature = "cache")]
+    pub fn external_store(mut self, store: impl rda_cache::ExternalStore) -> Self {
+        self.change_router(|router| router.external_store(store));
+        self
+    }
+
     /// Gives the bot a durable [`Store`](crate::store::Store), which
     /// features that keep state use, such as
     /// [`GuildConfig`](crate::config::GuildConfig) and plugin toggles.

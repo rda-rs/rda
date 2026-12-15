@@ -248,6 +248,17 @@ impl HttpBotBuilder {
         self
     }
 
+    /// Gives the resolver chain an external store, such as the cache
+    /// projection a gateway proxy writes to Redis; see
+    /// [`Router::external_store`]. HTTP mode has no gateway cache, so
+    /// `ctx.resolve()` asks this store first and then Discord; without a
+    /// store it always asks Discord.
+    #[cfg(feature = "cache")]
+    pub fn external_store(mut self, store: impl rda_cache::ExternalStore) -> Self {
+        self.router = self.router.external_store(store);
+        self
+    }
+
     /// Sets the global error handler; see [`Router::on_error`].
     pub fn on_error(mut self, handler: impl ErrorHandler) -> Self {
         self.router = self.router.on_error(handler);
