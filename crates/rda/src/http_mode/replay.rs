@@ -82,6 +82,9 @@ impl ReplayStore for Store {
 /// The SQL of the D1 replay store of `rda::workers`, here so its logic is
 /// tested on every target.
 #[cfg(any(test, all(feature = "worker-09", target_arch = "wasm32")))]
+// Test builds without the Postgres store run no SQL, so only `is_new` is
+// used there.
+#[cfg_attr(test, allow(dead_code))]
 pub(crate) mod d1 {
     /// Creates the table (and its expiry index) if it is missing.
     pub(crate) const SCHEMA: &str = "\
