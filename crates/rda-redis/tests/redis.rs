@@ -621,3 +621,215 @@ mod shared_rate_limits {
         cleanup(&s.url, &s.prefix).await;
     }
 }
+
+#[cfg(feature = "projection")]
+mod projection {
+    //! `RedisCacheProjection`: written from gateway events, read back as
+    //! model types, ordered by position, bounded and self-cleaning.
+
+    use super::*;
+    use rda_cache::{EventPosition, ExternalStore};
+    use rda_model::gateway::{DispatchEvent, EventKind};
+    use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
+    use rda_redis::RedisCacheProjection;
+
+    const FIXTURE: &str = include_str!("../../rda-model/tests/fixtures/guild_create.json");
+    const GUILD: u64 = 197_038_439_483_310_086;
+    const TEXT: u64 = 41_771_983_423_143_937;
+    const VOICE: u64 = 41_771_983_423_143_938;
+    const THREAD: u64 = 41_771_983_423_143_939;
+    const MEMBER: u64 = 80_351_110_224_678_912;
+
+    fn event(kind: EventKind, json: &str) -> DispatchEvent {
+        DispatchEvent::from_json(kind, &mut json.as_bytes().to_vec()).unwrap()
+    }
+
+    /// The fixture's `GUILD_CREATE` with the @everyone role.
+    fn guild_create() -> DispatchEvent {
+        let everyone = format!(
+            r#"{{"id":"{GUILD}","name":"@everyone","color":0,"colors":{{"primary_color":0,"secondary_color":null,"tertiary_color":null}},"hoist":false,"position":0,"permissions":"3072","managed":false,"mentionable":false,"flags":0}}"#
+        );
+        let json = FIXTURE.replacen(
+            "\n  \"roles\": [],",
+            &format!("\n  \"roles\": [{everyone}],"),
+            1,
+        );
+        assert_ne!(json, FIXTURE, "the fixture's roles line moved");
+        event(EventKind::GuildCreate, &json)
+    }
+
+    fn at(seq: u64) -> EventPosition {
+        EventPosition::new(1_700_000_000_000, seq)
+    }
+
+    fn guild() -> GuildId {
+        GuildId::new(GUILD).unwrap()
+    }
+
+    fn channel(id: u64) -> ChannelId {
+        ChannelId::new(id).unwrap()
+    }
+
+    fn user_json(id: u64) -> String {
+        format!(
+            r#"{{"id":"{id}","username":"u{id}","discriminator":"0","global_name":null,"avatar":null}}"#
+        )
+    }
+
+    fn member_add(user: u64) -> DispatchEvent {
+        event(
+            EventKind::GuildMemberAdd,
+            &format!(
+                r#"{{"guild_id":"{GUILD}","roles":[],"user":{},"nick":null,"avatar":null,"premium_since":null,"joined_at":"2026-01-02T03:04:05.678+00:00","pending":false,"deaf":false,"mute":false,"flags":0}}"#,
+                user_json(user)
+            ),
+        )
+    }
+
+    fn text_channel(id: u64) -> String {
+        format!(
+            r#"{{"id":"{id}","guild_id":"{GUILD}","name":"c{id}","type":0,"position":1,"permission_overwrites":[],"flags":0}}"#
+        )
+    }
+
+    async fn apply(projection: &RedisCacheProjection, events: &[(DispatchEvent, EventPosition)]) {
+        let events: Vec<_> = events.iter().map(|(event, at)| (event, *at)).collect();
+        projection.apply(&events).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn guilds_channels_roles_and_members_are_projected_in_order() {
+        let Some(url) = url() else { return };
+        let prefix = prefix("projection");
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        let projection = RedisCacheProjection::new(store.clone()).members_per_guild(2);
+        apply(&projection, &[(guild_create(), at(1))]).await;
+        // A reader in another process, through the trait.
+        let reader: Box<dyn ExternalStore> = Box::new(RedisCacheProjection::new(store.clone()));
+        let projected = reader.guild(guild()).await.unwrap().unwrap();
+        assert_eq!(projected.id, guild());
+        assert!(
+            !projected.roles.is_empty(),
+            "roles come from their own hash"
+        );
+        let text = reader.channel(channel(TEXT)).await.unwrap().unwrap();
+        assert_eq!((text.name.as_ref(), text.guild_id), ("general", guild()));
+        assert!(
+            reader.channel(channel(THREAD)).await.unwrap().is_none(),
+            "no threads"
+        );
+        let member = reader
+            .member(guild(), UserId::new(MEMBER).unwrap())
+            .await
+            .unwrap();
+        assert!(member.is_some());
+        assert_eq!(projection.position(guild()).await.unwrap(), Some(at(1)));
+
+        let role = r#"{"id":"5","name":"mods","color":0,"colors":{"primary_color":0,"secondary_color":null,"tertiary_color":null},"hoist":false,"position":1,"permissions":"8","managed":false,"mentionable":false,"flags":0}"#;
+        apply(
+            &projection,
+            &[
+                (event(EventKind::ChannelDelete, &text_channel(TEXT)), at(2)),
+                (
+                    event(
+                        EventKind::GuildRoleCreate,
+                        &format!(r#"{{"guild_id":"{GUILD}","role":{role}}}"#),
+                    ),
+                    at(3),
+                ),
+                // Older than the guild's position: ignored.
+                (event(EventKind::ChannelCreate, &text_channel(77)), at(2)),
+                // Over the member limit of two: skipped.
+                (member_add(6), at(4)),
+                (member_add(7), at(5)),
+            ],
+        )
+        .await;
+        assert!(reader.channel(channel(TEXT)).await.unwrap().is_none());
+        assert!(
+            reader.channel(channel(77)).await.unwrap().is_none(),
+            "older event"
+        );
+        let role = RoleId::new(5).unwrap();
+        assert!(reader.role(guild(), role).await.unwrap().is_some());
+        let roles = reader.guild(guild()).await.unwrap().unwrap().roles;
+        assert!(roles.iter().any(|kept| kept.id == role));
+        let kept = |id| reader.member(guild(), UserId::new(id).unwrap());
+        assert!(kept(6).await.unwrap().is_some());
+        assert!(kept(7).await.unwrap().is_none(), "the limit is two members");
+
+        // An update without `joined_at` keeps the stored one.
+        let update = format!(
+            r#"{{"guild_id":"{GUILD}","roles":["5"],"user":{},"nick":"n","avatar":null,"premium_since":null,"pending":false,"deaf":false,"mute":false,"flags":0}}"#,
+            user_json(6)
+        );
+        apply(
+            &projection,
+            &[(event(EventKind::GuildMemberUpdate, &update), at(6))],
+        )
+        .await;
+        let member = kept(6).await.unwrap().unwrap();
+        assert_eq!(member.nick.as_deref(), Some("n"));
+        assert_eq!(member.roles, [role]);
+
+        // The bot leaves: everything goes, the index too.
+        let gone = format!(r#"{{"id":"{GUILD}"}}"#);
+        apply(
+            &projection,
+            &[(event(EventKind::GuildDelete, &gone), at(7))],
+        )
+        .await;
+        assert!(reader.guild(guild()).await.unwrap().is_none());
+        assert!(reader.channel(channel(VOICE)).await.unwrap().is_none());
+        let client = redis::Client::open(url.as_str()).unwrap();
+        let mut connection = client.get_multiplexed_async_connection().await.unwrap();
+        let indexed: i64 = redis::cmd("HLEN")
+            .arg(format!("{prefix}proj:channels"))
+            .query_async(&mut connection)
+            .await
+            .unwrap();
+        assert_eq!(indexed, 0);
+        cleanup(&url, &prefix).await;
+    }
+
+    #[tokio::test]
+    async fn a_guild_whose_write_failed_is_removed_and_entries_expire() {
+        let Some(url) = url() else { return };
+        let prefix = prefix("projection-dirty");
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        let projection = RedisCacheProjection::new(store.clone()).ttl(Duration::from_secs(120));
+        apply(&projection, &[(guild_create(), at(1))]).await;
+        let client = redis::Client::open(url.as_str()).unwrap();
+        let mut connection = client.get_multiplexed_async_connection().await.unwrap();
+        let meta = format!("{prefix}proj:{{g{GUILD}}}:meta");
+        let ttl: i64 = redis::cmd("PTTL")
+            .arg(&meta)
+            .query_async(&mut connection)
+            .await
+            .unwrap();
+        assert!((110_000..=120_000).contains(&ttl), "{ttl}");
+        // Break the guild's record so the next write fails.
+        let _: () = redis::cmd("SET")
+            .arg(&meta)
+            .arg("not a hash")
+            .query_async(&mut connection)
+            .await
+            .unwrap();
+        let update = event(EventKind::ChannelUpdate, &text_channel(TEXT));
+        let events = [(&update, at(2))];
+        assert!(projection.apply(&events).await.is_err());
+        // The next call deletes the guild before anything else.
+        projection.apply(&[]).await.unwrap();
+        assert!(projection.guild(guild()).await.unwrap().is_none());
+        assert!(projection.channel(channel(VOICE)).await.unwrap().is_none());
+        cleanup(&url, &prefix).await;
+    }
+}

@@ -75,7 +75,15 @@ pub(crate) const ALLOWED: &[(&str, &[&str])] = &[
     ),
     (
         "rda-redis",
-        &["rda-base", "rda-rt", "rda-store", "rda-gateway", "rda-http"],
+        &[
+            "rda-base",
+            "rda-rt",
+            "rda-store",
+            "rda-gateway",
+            "rda-http",
+            "rda-model",
+            "rda-cache",
+        ],
     ),
     ("rda-postgres", &["rda-base", "rda-rt", "rda-store"]),
     (

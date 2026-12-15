@@ -10,6 +10,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_redis::RedisCacheProjection` (feature `projection`): a read-only
+  copy of guild metadata, guild channels, roles and (up to a limit per
+  guild, off by default) members in Redis, written from gateway events
+  by the process that receives them and read by any other process, also
+  as an `rda_cache::ExternalStore`. Each event is one Lua script; events
+  older than a guild's stored position are ignored, a guild whose write
+  failed is deleted once Redis answers again, and guilds expire a day
+  (configurable) after their last write. Values are Discord's JSON.
+
 - `rda_cache::ExternalStore`: an asynchronous second place to look up
   guilds, guild channels, roles and members the local cache does not
   hold, such as a cache projection another process keeps in a shared
