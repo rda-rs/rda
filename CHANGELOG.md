@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_store::tables::TableStore`: `Kv`, `LeaseStore` and `QueueStore`
+  with the exact semantics of `Memory` on any synchronous, transactional
+  ordered key-value storage. A backend implements `Tables` (run a closure
+  in one `Transaction` over the store's `Table`s); the store records and
+  checks the format version on `open` and passes the conformance suite by
+  construction.
 - Every argument-less flag setter of the message, component, modal and
   command builders has a `_if(bool)` variant that sets the flag from a
   value known only at runtime, so no `if` around the builder is needed:
