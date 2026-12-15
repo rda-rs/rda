@@ -34,6 +34,7 @@ pub mod command;
 #[cfg(feature = "conformance")]
 pub mod conformance;
 pub mod control;
+pub mod log;
 pub mod partition;
 pub mod router;
 

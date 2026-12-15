@@ -22,10 +22,10 @@ http = ["dep:rda-http"]
 # Events from an external source such as a broker (`rda_gateway::source`):
 # the envelope, its codec and MAC, partitioning and the router into the
 # pipeline. Unstable: may change in a minor release.
-unstable-event-source = ["rda-rt/crypto"]
+unstable-event-source = ["rda-rt/crypto", "tokio/rt"]
 # The conformance suite every broker backend runs from its tests
 # (`rda_gateway::source::conformance`).
-conformance = ["unstable-event-source", "tokio/rt"]
+conformance = ["unstable-event-source"]
 
 [dependencies]
 bytes = { workspace = true }

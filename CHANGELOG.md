@@ -16,6 +16,15 @@ All crates in the workspace share one version and one changelog.
   redelivery, quarantine, envelope MACs, worker commands and reply
   partitions, partition hooks and cache positions). The Redis broker's
   tests now run it.
+- Log brokers: `rda_gateway::source::log` builds the event broker on any
+  partitioned append-only log (`PartitionLog`: append, read from an
+  offset). `LogBroker` publishes envelopes (with a per-event message ID
+  for logs that deduplicate) and carries worker commands; `LogConsumer`
+  is the worker's event source, with partition leases, compare-and-set
+  progress commits, crash redelivery with delivery counts, quarantine
+  and a recent-event window, all coordinated through the `rda-store`
+  traits. `MemoryLog` is an in-process log for tests and single-process
+  setups. Passes the broker conformance suite.
 
 - HTTP mode: `HttpBotBuilder::replay_store` refuses replayed interaction
   requests across replicas through a shared `ReplayStore`; implemented

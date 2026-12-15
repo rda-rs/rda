@@ -1,0 +1,1156 @@
+//! [`LogConsumer`]: the worker side of the log broker, an
+//! [`EventSource`].
+
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::fmt;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use rda_base::rt::BoxFuture;
+use rda_base::time::{Clock, Mono};
+use rda_rt::tokio::Cancellation;
+use rda_store::{Expect, Lease, StoreError};
+use tokio::sync::mpsc;
+
+use super::broker::{LogBroker, LogCommands, Owned};
+use super::record::{Commit, decode_members, encode_members};
+use super::{Append, LogEntry, Topic};
+use crate::pipeline::watermark::SeqToken;
+use crate::source::command::CommandSink;
+use crate::source::{Deliveries, Delivery, EventSource, PartitionHooks, SourceError, codec};
+
+/// How long a stopping consumer waits for events still being handled.
+const ACK_GRACE: Duration = Duration::from_secs(10);
+/// How long to wait before retrying after the log or the store failed.
+const RETRY: Duration = Duration::from_secs(1);
+/// How often a paused reader looks whether it may read again.
+const SETTLE: Duration = Duration::from_millis(20);
+/// Acknowledgements handled in one go at most.
+const ACK_BATCH: usize = 512;
+/// Compare-and-set attempts on the member list before giving up a round.
+const MEMBER_TRIES: usize = 8;
+
+/// Counters of a [`LogConsumer`], for metrics and tests; see
+/// [`LogConsumer::stats`].
+#[derive(Debug, Default)]
+pub struct LogConsumerStats {
+    delivered: AtomicU64,
+    acknowledged: AtomicU64,
+    duplicates: AtomicU64,
+    rejected: AtomicU64,
+    quarantined: AtomicU64,
+    redelivered: AtomicU64,
+    fenced: AtomicU64,
+    partitions: AtomicUsize,
+}
+
+impl LogConsumerStats {
+    /// Events handed to the pipeline (redeliveries included).
+    pub fn delivered(&self) -> u64 {
+        self.delivered.load(Ordering::Relaxed)
+    }
+
+    /// Events whose token was dropped after handling.
+    pub fn acknowledged(&self) -> u64 {
+        self.acknowledged.load(Ordering::Relaxed)
+    }
+
+    /// Events dropped because their `(shard, session, seq)` was delivered
+    /// recently (a publisher's retry that the log stored twice).
+    pub fn duplicates(&self) -> u64 {
+        self.duplicates.load(Ordering::Relaxed)
+    }
+
+    /// Records dropped because they were not valid envelopes or their MAC
+    /// was missing or wrong. Anything above zero needs a look.
+    pub fn rejected(&self) -> u64 {
+        self.rejected.load(Ordering::Relaxed)
+    }
+
+    /// Events moved to the quarantine log after failing too often.
+    pub fn quarantined(&self) -> u64 {
+        self.quarantined.load(Ordering::Relaxed)
+    }
+
+    /// Events delivered again because an earlier owner of their partition
+    /// did not finish them.
+    pub fn redelivered(&self) -> u64 {
+        self.redelivered.load(Ordering::Relaxed)
+    }
+
+    /// How often a partition stopped being read because its lease could
+    /// not be renewed in time (self-fencing).
+    pub fn fenced(&self) -> u64 {
+        self.fenced.load(Ordering::Relaxed)
+    }
+
+    /// The partitions this consumer holds now.
+    pub fn partitions(&self) -> usize {
+        self.partitions.load(Ordering::Relaxed)
+    }
+}
+
+/// A worker's consumer of a [`LogBroker`] in one consumer group: an
+/// [`EventSource`] for a client. Make it with [`LogBroker::consumer`].
+///
+/// While it runs, the consumer
+///
+/// 1. renews its entry in the group's member list every third of the
+///    [lease TTL](Self::lease_ttl) and takes the leases of its share of the
+///    partitions (partition `p` goes to the `p mod n`-th of the `n` live
+///    members, ordered by name), giving up those that now belong to
+///    another member once their events are handled;
+/// 2. on taking a partition, reads the group's progress there; the oldest
+///    unfinished event, once handed out [too often](Self::max_attempts),
+///    is copied to the quarantine log and skipped;
+/// 3. reads the partition from the committed offset, skipping events
+///    finished already, and hands the rest to the pipeline, recording how
+///    far it handed events out before it does;
+/// 4. marks an event done when its token is dropped, and commits the
+///    offset below which every event is done after each batch of
+///    acknowledgements.
+///
+/// A partition whose lease was not renewed within 60% of the TTL is not
+/// read until a renewal succeeds (self-fencing). Progress is written with
+/// compare-and-set: once another member took a partition over, this one's
+/// writes fail and it stops reading there.
+///
+/// When stopped, it waits up to 10 seconds for the events still being
+/// handled, commits, gives up its partitions and leaves the group. The
+/// partitions of a consumer that crashed move after one lease TTL.
+///
+/// Clones share their counters; each clone joins as a member of its own
+/// when run.
+#[derive(Clone)]
+pub struct LogConsumer {
+    broker: LogBroker,
+    group: Box<str>,
+    name: Option<Box<str>>,
+    lease_ttl: Duration,
+    max_attempts: u32,
+    batch: usize,
+    recent: usize,
+    stats: Arc<LogConsumerStats>,
+    hooks: Option<Arc<dyn PartitionHooks>>,
+    owned: Owned,
+}
+
+impl LogConsumer {
+    pub(super) fn new(broker: LogBroker, group: &str) -> Self {
+        Self {
+            broker,
+            group: group.into(),
+            name: None,
+            lease_ttl: Duration::from_secs(15),
+            max_attempts: 3,
+            batch: 128,
+            recent: 4096,
+            stats: Arc::default(),
+            hooks: None,
+            owned: Owned::default(),
+        }
+    }
+
+    /// Names the consumer in the group (by default `consumer-<n>` with a
+    /// number unique in the store). Names must be unique among the live
+    /// members of a group.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `name` is empty.
+    #[must_use]
+    pub fn name(mut self, name: &str) -> Self {
+        assert!(!name.is_empty(), "a consumer name must not be empty");
+        self.name = Some(name.into());
+        self
+    }
+
+    /// How long a partition lease and the member entry last without
+    /// renewal (default 15 s, at least 1 s).
+    #[must_use]
+    pub fn lease_ttl(mut self, ttl: Duration) -> Self {
+        self.lease_ttl = ttl.max(Duration::from_secs(1));
+        self
+    }
+
+    /// After how many deliveries that were never finished the oldest
+    /// unfinished event of a partition is quarantined instead of being
+    /// delivered again (default 3, at least 1).
+    #[must_use]
+    pub fn max_attempts(mut self, attempts: u32) -> Self {
+        self.max_attempts = attempts.max(1);
+        self
+    }
+
+    /// How many records one read of a partition takes at most (default
+    /// 128).
+    #[must_use]
+    pub fn batch(mut self, batch: usize) -> Self {
+        self.batch = batch.max(1);
+        self
+    }
+
+    /// How many recent `(shard, session, seq)` keys each partition
+    /// remembers to drop a publisher's repeats (default 4096).
+    #[must_use]
+    pub fn dedup_window(mut self, events: usize) -> Self {
+        self.recent = events;
+        self
+    }
+
+    /// Calls `hooks` when the consumer takes a partition (and waits for it
+    /// before reading the partition) and when it gives one up.
+    #[must_use]
+    pub fn hooks(mut self, hooks: Arc<dyn PartitionHooks>) -> Self {
+        self.hooks = Some(hooks);
+        self
+    }
+
+    /// The consumer's counters; take the `Arc` before handing the consumer
+    /// to a client.
+    pub fn stats(&self) -> Arc<LogConsumerStats> {
+        Arc::clone(&self.stats)
+    }
+
+    /// The sink for this consumer's gateway commands (see
+    /// [`LogCommands`]). The client takes it through
+    /// [`EventSource::commands`] by itself.
+    pub fn commands(&self) -> LogCommands {
+        LogCommands::new(self.broker.clone(), Arc::clone(&self.owned))
+    }
+}
+
+impl fmt::Debug for LogConsumer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LogConsumer")
+            .field("broker", &self.broker)
+            .field("group", &self.group)
+            .field("name", &self.name)
+            .field("lease_ttl", &self.lease_ttl)
+            .finish_non_exhaustive()
+    }
+}
+
+impl EventSource for LogConsumer {
+    fn run(
+        self: Box<Self>,
+        deliveries: Deliveries,
+        cancel: Cancellation,
+    ) -> BoxFuture<'static, Result<(), SourceError>> {
+        Box::pin(async move {
+            let Some((run, received)) = Run::start(*self, &cancel).await else {
+                return Ok(());
+            };
+            let run = Arc::new(run);
+            // A source dropped mid-run (a crash, an aborted task) takes its
+            // readers with it.
+            let _readers = AbortReaders(Arc::clone(&run));
+            tokio::join!(
+                Arc::clone(&run).assign(deliveries, &cancel),
+                run.acknowledge(received, &cancel),
+            );
+            run.leave().await;
+            Ok(())
+        })
+    }
+
+    fn commands(&self) -> Option<Arc<dyn CommandSink>> {
+        Some(Arc::new(LogConsumer::commands(self)))
+    }
+}
+
+/// Aborts the partition readers of a run that is dropped before it left
+/// the group.
+struct AbortReaders(Arc<Run>);
+
+impl Drop for AbortReaders {
+    fn drop(&mut self) {
+        let readers = self
+            .0
+            .readers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        for reader in readers.iter() {
+            reader.abort();
+        }
+    }
+}
+
+/// One acknowledgement for the acknowledging loop.
+struct Ack {
+    partition: u32,
+    /// The fence of the holding the event was delivered under: a later
+    /// holding of the same partition ignores it.
+    fence: u64,
+    offset: u64,
+    /// Whether a handler ran (a skipped record is done without one).
+    handled: bool,
+}
+
+/// A partition's progress in this holding.
+struct Progress {
+    commit: Commit,
+    /// The store version of the commit record; `None` when there is none.
+    version: Option<u64>,
+    /// Offsets read and not yet below `commit.next`, with whether each is
+    /// done, in ascending order.
+    queue: VecDeque<(u64, bool)>,
+    /// Offsets finished by an earlier holding and not read yet.
+    skip: BTreeSet<u64>,
+    /// Bumped on every change; a commit clears `dirty` only if nothing
+    /// changed while it was written.
+    changes: u64,
+    written: u64,
+    /// Recent `(shard, session, seq)` keys, oldest first.
+    recent: VecDeque<(u32, Box<str>, u64)>,
+    recent_set: HashSet<(u32, Box<str>, u64)>,
+}
+
+impl Progress {
+    /// Marks `offset` done and advances the committed offset over the
+    /// done prefix.
+    fn done(&mut self, offset: u64) {
+        if let Ok(index) = self.queue.binary_search_by_key(&offset, |&(o, _)| o) {
+            self.queue[index].1 = true;
+        }
+        while let Some(&(offset, true)) = self.queue.front() {
+            self.queue.pop_front();
+            self.commit.next = offset + 1;
+        }
+        self.changes += 1;
+    }
+
+    /// The commit record as of now.
+    fn record(&self) -> Commit {
+        let mut commit = self.commit.clone();
+        commit.above = self
+            .queue
+            .iter()
+            .filter(|(_, done)| *done)
+            .map(|&(offset, _)| offset)
+            .chain(self.skip.iter().copied())
+            .collect();
+        commit.above.sort_unstable();
+        commit
+    }
+}
+
+/// A partition this consumer holds.
+struct Part {
+    partition: u32,
+    fence: u64,
+    lease: Mutex<Lease>,
+    /// When the lease was last taken or renewed.
+    renewed: Mutex<Mono>,
+    /// Set when the partition belongs to another member now.
+    leaving: Mutex<Option<Mono>>,
+    fenced: AtomicBool,
+    /// Set when a write found another owner's progress.
+    lost: AtomicBool,
+    /// Stops the partition's reader.
+    cancel: Cancellation,
+    in_flight: Arc<AtomicUsize>,
+    progress: Mutex<Progress>,
+    /// Serializes the commit writes.
+    writing: tokio::sync::Mutex<()>,
+}
+
+impl Part {
+    fn progress(&self) -> MutexGuard<'_, Progress> {
+        self.progress.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A running consumer.
+struct Run {
+    config: LogConsumer,
+    name: String,
+    clock: Arc<dyn Clock>,
+    held: Mutex<BTreeMap<u32, Arc<Part>>>,
+    acks: mpsc::UnboundedSender<Ack>,
+    /// Tokens not yet dropped, over all partitions.
+    outstanding: Arc<AtomicUsize>,
+    readers: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+}
+
+impl Run {
+    /// Names the consumer, retrying until the store answers; `None` when
+    /// cancelled first.
+    async fn start(
+        config: LogConsumer,
+        cancel: &Cancellation,
+    ) -> Option<(Self, mpsc::UnboundedReceiver<Ack>)> {
+        let clock = Arc::clone(&config.broker.clock);
+        loop {
+            let named = async {
+                match &config.name {
+                    Some(name) => Ok(name.to_string()),
+                    None => next_number(&config.broker)
+                        .await
+                        .map(|number| format!("consumer-{number}")),
+                }
+            };
+            let result = tokio::select! {
+                () = cancel.cancelled() => return None,
+                result = named => result,
+            };
+            match result {
+                Ok(name) => {
+                    tracing::info!(consumer = %name, group = %config.group, "joined the broker");
+                    let (acks, received) = mpsc::unbounded_channel();
+                    let run = Self {
+                        config,
+                        name,
+                        clock,
+                        held: Mutex::default(),
+                        acks,
+                        outstanding: Arc::default(),
+                        readers: Mutex::default(),
+                    };
+                    return Some((run, received));
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "cannot join the broker yet; retrying");
+                    tokio::select! {
+                        () = cancel.cancelled() => return None,
+                        () = clock.sleep(RETRY) => {}
+                    }
+                }
+            }
+        }
+    }
+
+    fn held(&self) -> MutexGuard<'_, BTreeMap<u32, Arc<Part>>> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn broker(&self) -> &LogBroker {
+        &self.config.broker
+    }
+
+    fn commit_key(&self, partition: u32) -> String {
+        self.broker()
+            .key(&format!("{}:commit:{partition}", self.config.group))
+    }
+
+    fn lease_key(&self, partition: u32) -> String {
+        self.broker()
+            .key(&format!("{}:partition:{partition}", self.config.group))
+    }
+
+    /// Whether `part` may be read: not being given up, not lost, and its
+    /// lease renewed recently enough that no other member can have it.
+    fn live(&self, part: &Part, now: Mono) -> bool {
+        let renewed = *part.renewed.lock().unwrap_or_else(PoisonError::into_inner);
+        let leaving = part
+            .leaving
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some();
+        // 0.6 of the TTL: the rest is margin for clock drift.
+        let fence_at = renewed.saturating_add(self.config.lease_ttl.mul_f64(0.6));
+        !leaving && !part.lost.load(Ordering::Acquire) && now < fence_at
+    }
+
+    /// The membership and lease loop; spawns a reader per partition taken.
+    async fn assign(self: Arc<Self>, deliveries: Deliveries, cancel: &Cancellation) {
+        let every = self.config.lease_ttl / 3;
+        while !cancel.is_cancelled() && !deliveries.is_closed() {
+            if let Err(error) = self.rebalance(&deliveries, cancel).await {
+                tracing::warn!(%error, "assigning the broker's partitions failed; retrying");
+            }
+            let dirty: Vec<Arc<Part>> = self.held().values().cloned().collect();
+            for part in dirty {
+                self.commit(&part).await;
+            }
+            tokio::select! {
+                () = cancel.cancelled() => return,
+                () = self.clock.sleep(every) => {}
+            }
+        }
+    }
+
+    /// Renews the member entry and the leases, and moves partitions
+    /// towards this consumer's share.
+    async fn rebalance(
+        self: &Arc<Self>,
+        deliveries: &Deliveries,
+        cancel: &Cancellation,
+    ) -> Result<(), StoreError> {
+        let members = self.heartbeat(false).await?;
+        let Some(index) = members.iter().position(|member| *member == self.name) else {
+            return Ok(());
+        };
+        let count = u32::try_from(members.len()).unwrap_or(u32::MAX);
+        let index = u32::try_from(index).unwrap_or(0);
+        let mine = |partition: u32| partition % count == index;
+        let ttl = self.config.lease_ttl;
+        let now = self.clock.mono();
+        let held: Vec<Arc<Part>> = self.held().values().cloned().collect();
+        for part in held {
+            let partition = part.partition;
+            let leaving = {
+                let mut leaving = part.leaving.lock().unwrap_or_else(PoisonError::into_inner);
+                if leaving.is_none() && !mine(partition) {
+                    // Stop reading, and give it up once its events are
+                    // handled (or after half a TTL).
+                    *leaving = Some(now.saturating_add(ttl / 2));
+                }
+                *leaving
+            };
+            let idle = part.in_flight.load(Ordering::Acquire) == 0;
+            if part.lost.load(Ordering::Acquire) {
+                self.drop_part(&part, false).await;
+                continue;
+            }
+            if let Some(deadline) = leaving
+                && (idle || now >= deadline)
+            {
+                self.drop_part(&part, true).await;
+                continue;
+            }
+            let lease = part
+                .lease
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            match self.broker().leases.renew(&lease, ttl).await {
+                Ok(lease) => {
+                    *part.lease.lock().unwrap_or_else(PoisonError::into_inner) = lease;
+                    *part.renewed.lock().unwrap_or_else(PoisonError::into_inner) = now;
+                    part.fenced.store(false, Ordering::Release);
+                }
+                Err(error) if error.is_conflict() => {
+                    tracing::warn!(partition, "lost a broker partition's lease; stopping there");
+                    part.lost.store(true, Ordering::Release);
+                    self.drop_part(&part, false).await;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        for partition in (0..self.broker().partitions).filter(|&p| mine(p)) {
+            if self.held().contains_key(&partition) {
+                continue;
+            }
+            let lease = self
+                .broker()
+                .leases
+                .acquire(&self.lease_key(partition), &self.name, ttl)
+                .await?;
+            let Some(lease) = lease else { continue };
+            tracing::debug!(partition, fence = lease.fence, "took a broker partition");
+            let part = Arc::new(Part {
+                partition,
+                fence: lease.fence,
+                lease: Mutex::new(lease),
+                renewed: Mutex::new(self.clock.mono()),
+                leaving: Mutex::default(),
+                fenced: AtomicBool::new(false),
+                lost: AtomicBool::new(false),
+                cancel: cancel.child(),
+                in_flight: Arc::default(),
+                progress: Mutex::new(Progress {
+                    commit: Commit::default(),
+                    version: None,
+                    queue: VecDeque::new(),
+                    skip: BTreeSet::new(),
+                    changes: 0,
+                    written: 0,
+                    recent: VecDeque::new(),
+                    recent_set: HashSet::new(),
+                }),
+                writing: tokio::sync::Mutex::new(()),
+            });
+            self.held().insert(partition, Arc::clone(&part));
+            let reader = tokio::spawn(Arc::clone(self).read(part, deliveries.clone()));
+            self.readers
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(reader);
+        }
+        self.publish_owned();
+        Ok(())
+    }
+
+    /// Stops reading `part`, commits its progress (when `graceful`), gives
+    /// up its lease and tells the hooks.
+    async fn drop_part(&self, part: &Arc<Part>, graceful: bool) {
+        part.cancel.cancel();
+        self.held().remove(&part.partition);
+        if graceful {
+            self.commit(part).await;
+            let lease = part
+                .lease
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            if let Err(error) = self.broker().leases.release(&lease).await {
+                tracing::warn!(%error, partition = part.partition, "cannot release a partition lease");
+            }
+        }
+        if let Some(hooks) = &self.config.hooks {
+            hooks.released(part.partition, self.broker().partitions);
+        }
+        self.publish_owned();
+    }
+
+    /// Writes the member entry (or with `leave`, removes it) and returns
+    /// the live members, sorted.
+    async fn heartbeat(&self, leave: bool) -> Result<Vec<String>, StoreError> {
+        let kv = &self.broker().kv;
+        let key = self.broker().key(&format!("{}:members", self.config.group));
+        let ttl = self.config.lease_ttl;
+        let ttl_ms = i64::try_from(ttl.as_millis()).unwrap_or(i64::MAX);
+        for _ in 0..MEMBER_TRIES {
+            let now = kv.now().await?.as_unix_millis();
+            let entry = kv.get(&key).await?;
+            let (mut members, expect) = match entry {
+                Some(entry) => (
+                    decode_members(&entry.value).unwrap_or_default(),
+                    Expect::Version(entry.version),
+                ),
+                None => (Vec::new(), Expect::Absent),
+            };
+            let now = u64::try_from(now).unwrap_or(0);
+            members.retain(|(name, expires)| *expires > now && *name != self.name);
+            if !leave {
+                let expires = now.saturating_add(u64::try_from(ttl_ms).unwrap_or(u64::MAX));
+                members.push((self.name.clone(), expires));
+            }
+            match kv
+                .put(&key, encode_members(&members), Some(ttl * 4), expect)
+                .await
+            {
+                Ok(_) => {
+                    let mut names: Vec<String> =
+                        members.into_iter().map(|(name, _)| name).collect();
+                    names.sort_unstable();
+                    return Ok(names);
+                }
+                Err(error) if error.is_conflict() => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Err(StoreError::conflict(
+            "the broker's member list kept changing; retrying",
+        ))
+    }
+
+    /// Shares the partitions held now with the command sink and the stats.
+    fn publish_owned(&self) {
+        let now = self.clock.mono();
+        let (count, live) = {
+            let held = self.held();
+            let live: BTreeSet<u32> = held
+                .values()
+                .filter(|part| self.live(part, now))
+                .map(|part| part.partition)
+                .collect();
+            (held.len(), live)
+        };
+        self.config.stats.partitions.store(count, Ordering::Relaxed);
+        *self
+            .config
+            .owned
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = live;
+    }
+
+    /// Writes `part`'s progress if it changed. A conflict means another
+    /// member owns the partition now: this one stops reading there.
+    async fn commit(&self, part: &Part) -> bool {
+        let _writing = part.writing.lock().await;
+        let (record, version, changes) = {
+            let progress = part.progress();
+            // Until the take-over wrote the record there is nothing of
+            // this holding to write.
+            if progress.version.is_none() {
+                return !part.lost.load(Ordering::Acquire);
+            }
+            if progress.written == progress.changes {
+                return true;
+            }
+            (progress.record(), progress.version, progress.changes)
+        };
+        if part.lost.load(Ordering::Acquire) {
+            return false;
+        }
+        let expect = version.map_or(Expect::Absent, Expect::Version);
+        let key = self.commit_key(part.partition);
+        match self
+            .broker()
+            .kv
+            .put(&key, record.encode(), None, expect)
+            .await
+        {
+            Ok(version) => {
+                let mut progress = part.progress();
+                progress.version = Some(version);
+                progress.written = changes;
+                true
+            }
+            Err(error) if error.is_conflict() => {
+                tracing::warn!(
+                    partition = part.partition,
+                    "another consumer took over a broker partition; stopping there"
+                );
+                part.lost.store(true, Ordering::Release);
+                part.cancel.cancel();
+                false
+            }
+            Err(error) => {
+                tracing::warn!(%error, partition = part.partition, "cannot commit broker progress; retrying");
+                false
+            }
+        }
+    }
+
+    /// Reads the group's progress in `part` and takes it over: warms the
+    /// hooks, quarantines the oldest unfinished event if it failed too
+    /// often, and records this holding. Returns the head's delivery count
+    /// and how far events were handed out before; `None` when the
+    /// partition was lost or the reader cancelled.
+    async fn take_over(&self, part: &Arc<Part>) -> Option<(u32, u64)> {
+        if let Some(hooks) = &self.config.hooks {
+            tokio::select! {
+                () = part.cancel.cancelled() => return None,
+                () = hooks.acquired(part.partition, self.broker().partitions) => {}
+            }
+        }
+        loop {
+            match self.try_take_over(part).await {
+                Ok(taken) => return taken,
+                Err(error) => {
+                    tracing::warn!(%error, partition = part.partition, "cannot take over a broker partition yet; retrying");
+                }
+            }
+            tokio::select! {
+                () = part.cancel.cancelled() => return None,
+                () = self.clock.sleep(RETRY) => {}
+            }
+        }
+    }
+
+    async fn try_take_over(&self, part: &Arc<Part>) -> Result<Option<(u32, u64)>, StoreError> {
+        let key = self.commit_key(part.partition);
+        let entry = self.broker().kv.get(&key).await?;
+        let (mut commit, version) = match entry {
+            Some(entry) => {
+                let commit = Commit::decode(&entry.value)
+                    .ok_or_else(|| StoreError::corrupt("a broker commit record does not decode"))?;
+                (commit, Some(entry.version))
+            }
+            None => (Commit::default(), None),
+        };
+        let mut attempts = 0;
+        if commit.delivered_to > commit.next {
+            let before = if commit.attempts_at == commit.next {
+                commit.attempts
+            } else {
+                0
+            };
+            attempts = before.saturating_add(1);
+        }
+        if attempts >= self.config.max_attempts
+            && let Some(head) = self.head(part.partition, commit.next).await?
+            && head.offset < commit.delivered_to
+        {
+            self.quarantine(part.partition, &head, attempts).await?;
+            commit.next = head.offset + 1;
+            commit.above.retain(|&offset| offset > head.offset);
+            attempts = 0;
+        }
+        commit.attempts_at = commit.next;
+        commit.attempts = attempts;
+        let delivered_to = commit.delivered_to;
+        let expect = version.map_or(Expect::Absent, Expect::Version);
+        match self
+            .broker()
+            .kv
+            .put(&key, commit.encode(), None, expect)
+            .await
+        {
+            Ok(version) => {
+                let mut progress = part.progress();
+                progress.skip = commit.above.iter().copied().collect();
+                progress.commit = commit;
+                progress.version = Some(version);
+                Ok(Some((attempts, delivered_to)))
+            }
+            Err(error) if error.is_conflict() => {
+                part.lost.store(true, Ordering::Release);
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The first record of `partition` at or after `offset`, if the log
+    /// has one now.
+    async fn head(&self, partition: u32, offset: u64) -> Result<Option<LogEntry>, StoreError> {
+        let mut reader = self
+            .broker()
+            .log
+            .open(Topic::Events, partition, Some(offset))
+            .await?;
+        tokio::select! {
+            read = reader.next(1) => Ok(read?.into_iter().next()),
+            // Nothing there: the head was trimmed away.
+            () = self.clock.sleep(Duration::from_millis(250)) => Ok(None),
+        }
+    }
+
+    /// Copies `entry` to the quarantine log of `partition`.
+    async fn quarantine(
+        &self,
+        partition: u32,
+        entry: &LogEntry,
+        attempts: u32,
+    ) -> Result<(), StoreError> {
+        tracing::error!(
+            partition,
+            offset = entry.offset,
+            attempts,
+            "a broker event failed too often and was quarantined"
+        );
+        let id = format!("{}:{partition}:{}", self.config.group, entry.offset);
+        let record = [Append::new(partition, Some(&id), &entry.data)];
+        self.broker().log.append(Topic::Quarantine, &record).await?;
+        self.config
+            .stats
+            .quarantined
+            .fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// The reader of one partition: takes it over, then hands its events
+    /// to the pipeline until the partition is given up or lost.
+    async fn read(self: Arc<Self>, part: Arc<Part>, deliveries: Deliveries) {
+        let Some((head_attempts, delivered_to)) = self.take_over(&part).await else {
+            return;
+        };
+        let mut position = part.progress().commit.next;
+        let mut head = true;
+        let mut reader = None;
+        loop {
+            if part.cancel.is_cancelled() || deliveries.is_closed() {
+                return;
+            }
+            let now = self.clock.mono();
+            if !self.live(&part, now) {
+                if !part.fenced.swap(true, Ordering::AcqRel)
+                    && part
+                        .leaving
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .is_none()
+                    && !part.lost.load(Ordering::Acquire)
+                {
+                    tracing::warn!(
+                        partition = part.partition,
+                        "a broker partition's lease was not renewed in time; not reading it until it is"
+                    );
+                    self.config.stats.fenced.fetch_add(1, Ordering::Relaxed);
+                }
+                tokio::select! {
+                    () = part.cancel.cancelled() => return,
+                    () = self.clock.sleep(SETTLE) => continue,
+                }
+            }
+            let open = match reader.take() {
+                Some(open) => Ok(open),
+                None => {
+                    self.broker()
+                        .log
+                        .open(Topic::Events, part.partition, Some(position))
+                        .await
+                }
+            };
+            let mut open = match open {
+                Ok(open) => open,
+                Err(error) => {
+                    tracing::warn!(%error, partition = part.partition, "cannot read a broker partition; retrying");
+                    tokio::select! {
+                        () = part.cancel.cancelled() => return,
+                        () = self.clock.sleep(RETRY) => continue,
+                    }
+                }
+            };
+            // Wake now and then to notice a lost lease.
+            let read = tokio::select! {
+                () = part.cancel.cancelled() => return,
+                read = open.next(self.config.batch) => Some(read),
+                () = self.clock.sleep(self.config.lease_ttl / 3) => None,
+            };
+            let entries = match read {
+                None => {
+                    reader = Some(open);
+                    continue;
+                }
+                Some(Ok(entries)) => entries,
+                Some(Err(error)) => {
+                    tracing::warn!(%error, partition = part.partition, "reading a broker partition failed; retrying");
+                    tokio::select! {
+                        () = part.cancel.cancelled() => return,
+                        () = self.clock.sleep(RETRY) => continue,
+                    }
+                }
+            };
+            reader = Some(open);
+            let Some(last) = entries.last().map(|entry| entry.offset) else {
+                continue;
+            };
+            position = last + 1;
+            if !self.handed_out(&part, last + 1).await {
+                return;
+            }
+            for entry in entries {
+                let attempt = if entry.offset < delivered_to {
+                    if std::mem::take(&mut head) {
+                        head_attempts.max(1)
+                    } else {
+                        1
+                    }
+                } else {
+                    head = false;
+                    0
+                };
+                if !self.deliver(&part, entry, attempt, &deliveries).await {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Records that events below `to` were handed out, before they are;
+    /// `false` when the partition was lost.
+    async fn handed_out(&self, part: &Arc<Part>, to: u64) -> bool {
+        {
+            let mut progress = part.progress();
+            if progress.commit.delivered_to >= to {
+                return true;
+            }
+            progress.commit.delivered_to = to;
+            progress.changes += 1;
+        }
+        loop {
+            if self.commit(part).await {
+                return true;
+            }
+            if part.lost.load(Ordering::Acquire) || part.cancel.is_cancelled() {
+                return false;
+            }
+            tokio::select! {
+                () = part.cancel.cancelled() => return false,
+                () = self.clock.sleep(RETRY) => {}
+            }
+        }
+    }
+
+    /// Hands one record to the pipeline, or marks it done when it is to be
+    /// skipped; `false` once the pipeline stopped.
+    async fn deliver(
+        &self,
+        part: &Arc<Part>,
+        entry: LogEntry,
+        attempt: u32,
+        deliveries: &Deliveries,
+    ) -> bool {
+        let partition = part.partition;
+        let offset = entry.offset;
+        let skip = |handled| Ack {
+            partition,
+            fence: part.fence,
+            offset,
+            handled,
+        };
+        let finished = {
+            let mut progress = part.progress();
+            progress.queue.push_back((offset, false));
+            let finished = progress.skip.remove(&offset);
+            // Everything below the oldest skip still listed was read.
+            let stale: Vec<u64> = progress.skip.range(..offset).copied().collect();
+            for offset in stale {
+                progress.skip.remove(&offset);
+            }
+            finished
+        };
+        if finished {
+            let _ = self.acks.send(skip(false));
+            return true;
+        }
+        let mut envelope = match codec::decode(&entry.data, self.broker().keys.as_ref()) {
+            Ok(envelope) => envelope,
+            Err(error) => {
+                tracing::warn!(partition, offset, %error, "dropped a broker record");
+                self.config.stats.rejected.fetch_add(1, Ordering::Relaxed);
+                let _ = self.acks.send(skip(false));
+                return true;
+            }
+        };
+        envelope.partition = partition;
+        envelope.attempt = attempt;
+        let key = (envelope.shard, envelope.session_id.clone(), envelope.seq);
+        let repeat = {
+            let mut progress = part.progress();
+            if progress.recent_set.contains(&key) {
+                true
+            } else if self.config.recent > 0 {
+                progress.recent.push_back(key.clone());
+                progress.recent_set.insert(key);
+                while progress.recent.len() > self.config.recent {
+                    if let Some(old) = progress.recent.pop_front() {
+                        progress.recent_set.remove(&old);
+                    }
+                }
+                false
+            } else {
+                false
+            }
+        };
+        if repeat {
+            self.config.stats.duplicates.fetch_add(1, Ordering::Relaxed);
+            let _ = self.acks.send(skip(false));
+            return true;
+        }
+        if attempt > 0 {
+            self.config
+                .stats
+                .redelivered
+                .fetch_add(1, Ordering::Relaxed);
+        }
+        part.in_flight.fetch_add(1, Ordering::AcqRel);
+        self.outstanding.fetch_add(1, Ordering::AcqRel);
+        let counters = (Arc::clone(&part.in_flight), Arc::clone(&self.outstanding));
+        let acks = self.acks.clone();
+        let fence = part.fence;
+        let token = SeqToken::external(envelope.session_epoch, envelope.seq, move || {
+            let _ = acks.send(Ack {
+                partition,
+                fence,
+                offset,
+                handled: true,
+            });
+            counters.0.fetch_sub(1, Ordering::AcqRel);
+            counters.1.fetch_sub(1, Ordering::AcqRel);
+        })
+        // The offset orders the guild's events for the cache: the
+        // publisher's cache records the same positions.
+        .ordered_at(offset, 0);
+        self.config.stats.delivered.fetch_add(1, Ordering::Relaxed);
+        if let Err(delivery) = deliveries.send(Delivery::new(envelope, token)).await {
+            delivery.leave_unfinished();
+            return false;
+        }
+        true
+    }
+
+    /// The acknowledging loop. After cancellation it goes on until every
+    /// token was dropped, for at most [`ACK_GRACE`].
+    async fn acknowledge(&self, mut received: mpsc::UnboundedReceiver<Ack>, cancel: &Cancellation) {
+        let mut deadline: Option<Mono> = None;
+        loop {
+            if deadline.is_none() && cancel.is_cancelled() {
+                deadline = Some(self.clock.mono().saturating_add(ACK_GRACE));
+            }
+            let first = match deadline {
+                None => tokio::select! {
+                    () = cancel.cancelled() => continue,
+                    ack = received.recv() => ack,
+                },
+                Some(deadline) => {
+                    if self.outstanding.load(Ordering::Acquire) == 0 {
+                        // Every token was dropped; take what is queued.
+                        received.try_recv().ok()
+                    } else if self.clock.mono() >= deadline {
+                        return;
+                    } else {
+                        tokio::select! {
+                            ack = received.recv() => ack,
+                            () = self.clock.sleep(SETTLE) => continue,
+                        }
+                    }
+                }
+            };
+            let Some(first) = first else { return };
+            let mut batch = vec![first];
+            while batch.len() < ACK_BATCH
+                && let Ok(ack) = received.try_recv()
+            {
+                batch.push(ack);
+            }
+            let mut touched: BTreeMap<u32, Arc<Part>> = BTreeMap::new();
+            for ack in batch {
+                let Some(part) = self.held().get(&ack.partition).cloned() else {
+                    // Given up or lost: the next owner delivers it again.
+                    continue;
+                };
+                if part.fence != ack.fence {
+                    continue;
+                }
+                part.progress().done(ack.offset);
+                if ack.handled {
+                    self.config
+                        .stats
+                        .acknowledged
+                        .fetch_add(1, Ordering::Relaxed);
+                }
+                touched.insert(ack.partition, part);
+            }
+            for part in touched.values() {
+                // A failed write is retried by the assignment loop.
+                self.commit(part).await;
+            }
+        }
+    }
+
+    /// Stops the readers, commits, gives up every partition and leaves the
+    /// group.
+    async fn leave(&self) {
+        let readers =
+            std::mem::take(&mut *self.readers.lock().unwrap_or_else(PoisonError::into_inner));
+        for reader in readers {
+            let _ = reader.await;
+        }
+        let held: Vec<Arc<Part>> = self.held().values().cloned().collect();
+        for part in held {
+            let graceful = !part.lost.load(Ordering::Acquire);
+            self.drop_part(&part, graceful).await;
+        }
+        if let Err(error) = self.heartbeat(true).await {
+            tracing::warn!(%error, "cannot leave the broker's member list; it expires by itself");
+        }
+        tracing::info!(consumer = %self.name, "left the broker");
+    }
+}
+
+/// A number unique in the store, for a default consumer name.
+async fn next_number(broker: &LogBroker) -> Result<u64, StoreError> {
+    let key = broker.key("consumers");
+    loop {
+        let entry = broker.kv.get(&key).await?;
+        let (number, expect) = match entry {
+            Some(entry) => {
+                let bytes: [u8; 8] = entry
+                    .value
+                    .try_into()
+                    .map_err(|_| StoreError::corrupt("the broker's consumer counter is corrupt"))?;
+                (
+                    u64::from_be_bytes(bytes) + 1,
+                    Expect::Version(entry.version),
+                )
+            }
+            None => (1, Expect::Absent),
+        };
+        match broker
+            .kv
+            .put(&key, number.to_be_bytes().to_vec(), None, expect)
+            .await
+        {
+            Ok(_) => return Ok(number),
+            Err(error) if error.is_conflict() => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
