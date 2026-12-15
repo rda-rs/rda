@@ -152,6 +152,9 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo +stable clippy -p rda-examples -p rda-bench --all-targets -- -D warnings
+      # The small shard simulation, timer and job runs of rda-bench (a few
+      # seconds); the full benchmarks run in the Benchmarks workflow.
+      - run: cargo +stable test -p rda-bench
 
   layers:
     name: Crate layering and generated code

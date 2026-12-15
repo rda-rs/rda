@@ -1,0 +1,154 @@
+# rda-bench
+
+RDA's large-scale simulation and benchmarks. Internal crate, never
+published. Everything runs from one binary:
+
+```sh
+cargo run --release -p rda-bench -- help
+cargo run --release -p rda-bench -- shards            # 512 shards
+cargo run --release -p rda-bench -- shards --full     # 10,000 shards
+cargo run --release -p rda-bench -- timers            # 1,000,000 timers
+cargo run --release -p rda-bench -- jobs              # 1,000,000 jobs in memory
+cargo run --release -p rda-bench -- jobs --full       # 10,000,000 jobs in memory
+cargo run --release -p rda-bench -- jobs --backend local
+RDA_BENCH_REDIS_URL=redis://127.0.0.1:6379/15 \
+  cargo run --release -p rda-bench -- jobs --backend redis
+RDA_BENCH_POSTGRES_URL=postgres://user:password@127.0.0.1:5432/db \
+  cargo run --release -p rda-bench -- jobs --backend postgres
+```
+
+Every benchmark prints a summary, writes JSON with `--json <PATH>` and
+exits with 1 when an invariant or a budget is broken. `--count`,
+`--shards`, `--max-concurrency` and `--seed` change the size and the
+seed. Build with `--release`: debug builds are 10-50 times slower.
+
+`cargo test -p rda-bench` runs small versions of all three in a few
+seconds (part of the "Examples and benchmarks" CI job). The full set runs
+nightly and on demand in the **Benchmarks** workflow
+(`.github/workflows/bench.yml`, with Redis and Postgres service
+containers), which uploads the JSON files as an artifact. Choose `full`
+when starting it by hand for the large sizes.
+
+## Shard simulation (`shards`)
+
+Thousands of shards against a fake Discord on tokio's paused clock: a
+simulated hour takes a few seconds and the same seed gives the same run
+(up to tokio's millisecond timer granularity; repeated runs are
+identical in practice).
+
+**What is real.** Every shard runs RDA's gateway session state machine,
+reconnect governor and session start accounting, and waits for one
+shared in-memory identify queue with `max_concurrency` buckets, driven
+the way the shard IO task drives them. Only the socket is replaced:
+frames pass in memory with a 40 ms one-way latency. Discord's side of
+each shard (its session, sequence numbers and the events it keeps for a
+resume) lives in the shard's task. Events are generated every 20 s per
+shard; heartbeats use Discord's usual 41.25 s interval.
+
+**Scenarios**, played one after another once every shard is connected:
+
+| Scenario | What happens |
+|---|---|
+| cold start | every shard identifies through the identify queue |
+| reconnect storm | Discord sends RECONNECT (op 7) to every shard at once |
+| zombie connections | 5% of the connections go silent (no frames, no heartbeat ACKs) |
+| invalid sessions | 5% of the sessions are invalidated (op 9 `d=false`); 20% of those get their next IDENTIFY refused again |
+| Discord outage | every connection drops and connecting fails for 3 minutes; afterwards 30% of the sessions are gone and their RESUME is refused |
+
+**Invariants** checked after the run:
+
+- no identify bucket identifies twice within 5 seconds;
+- Discord never counts more session starts than its limit
+  (`max(1000, 5 × shards)`), and a mass identify stops at the client's
+  reserve (a unit test runs a tight limit);
+- every event of a session is processed exactly once and in order,
+  including two already delivered events Discord replays on every
+  resume; events of a session Discord invalidated are counted as lost,
+  never silently dropped;
+- every scenario recovers within its bound: identify pacing of its
+  busiest bucket plus 10 s; for zombies two heartbeat intervals; for the
+  outage its length plus the one-minute backoff cap;
+- the events Discord holds per shard and the heap per shard
+  (16 KiB) stay bounded;
+- no shard stops for good.
+
+## Coarse timers (`timers`)
+
+1,000,000 timers in one `TimerService` shard on a current-thread
+runtime, so the numbers are per core:
+
+- **heap per waiting timer**: the service's own share, without the
+  caller's 16-byte handle and its callback; budget 100 B (above it, a
+  timer structure of RDA's own would be worth writing);
+- **insert, reset and cancel cost per timer**, end to end until a
+  barrier timer queued behind them has fired; budget 1 µs;
+- **lateness** of timers whose deadlines are spread over two seconds:
+  the 250 ms resolution plus scheduling; budget p99 ≤ 350 ms, none early.
+
+## Job soak (`jobs`)
+
+Jobs flow through a queue store until every one completed: workers
+enqueue while at most a backlog waits (a tenth of the jobs, at most
+1,000,000), claim batches of 32 and complete them. Payloads are 64 bytes.
+In-process stores run one worker, Redis and Postgres eight. Measured:
+jobs per second, enqueue / claim (per batch) / complete latency
+percentiles, heap per waiting job and the peak (in-process stores).
+Checked: every job completes exactly once, on its first attempt, and a
+waiting job costs the memory store at most 400 B.
+
+## Current numbers
+
+Machine: Intel Core i5-12400F (6 cores, 12 threads), 16 GB RAM,
+Windows 11, Rust 1.95, release profile. Redis 8 and PostgreSQL 18 run
+in WSL 2 on the same machine. Another build was running at the same time,
+so timings are approximate; heap numbers are exact (counted by the
+allocator).
+
+### Shard simulation
+
+| | 512 shards (default) | 10,000 shards (full) |
+|---|---|---|
+| real time | 0.1 s | 5 s |
+| simulated time | 803 s | 4,933 s |
+| heap per shard / peak | 2.9 KiB / 1.7 MiB | 3.0 KiB / 33 MiB |
+| cold start (`max_concurrency` 16) | 155 s (bound 170 s) | 3,120 s (bound 3,135 s) |
+| reconnect storm | 0.2 s, 0 identifies | 0.3 s, 0 identifies |
+| zombie connections | 83 s (30 shards) | 83 s (524 shards) |
+| invalid sessions | 23 s (23 shards) | 241 s (507 shards) |
+| Discord outage (3 min) | 242 s (bound 315 s) | 1,187 s (bound 1,265 s) |
+| session starts used / limit | 695 / 2,560 | 13,621 / 50,000 |
+| events processed / lost with their session | 16,870 / 1,568 | 1,584,865 / 30,265 |
+| duplicates, gaps, pacing violations | 0, 0, 0 | 0, 0, 0 |
+
+The cold start of 10,000 shards takes 52 minutes of simulated time
+because 16 buckets identify once every 5 seconds: it is bound by
+Discord's identify pacing, not by RDA. After the outage, 3,000 lost
+sessions have to identify again (about 16 minutes at the same pace);
+the 7,000 others resume at once.
+
+### Coarse timers
+
+| | 1,000,000 timers | 10,000,000 timers (full) | budget |
+|---|---|---|---|
+| heap per timer (service) | 37 B | 60 B | ≤ 100 B: pass |
+| insert / reset / cancel | 79 / 45 / 21 ns | 84 / 45 / 21 ns | ≤ 1 µs: pass |
+| lateness p50 / p99 / max | 141 / 260 / 266 ms | 183 / 268 / 274 ms | p99 ≤ 350 ms: pass |
+| heap peak | 65 MiB | 953 MiB | |
+
+At 10,000,000 timers the slot array has grown to 16.7 million entries,
+hence 60 B; between powers of two the cost per timer is lower.
+
+### Job soak
+
+| Backend | Jobs | Jobs/s | enqueue p50 / p99 | claim (32) p50 / p99 | complete p50 / p99 | heap per waiting job |
+|---|---|---|---|---|---|---|
+| memory | 1,000,000 | 228,000 | 1.3 / 1.6 µs | 60 / 79 µs | 1.0 / 1.4 µs | 370 B (budget 400 B: pass) |
+| memory (full) | 10,000,000 | 190,000 | 1.4 / 2.7 µs | 70 / 137 µs | 1.2 / 2.4 µs | 370 B, peak 354 MiB |
+| LocalStore | 20,000 | 286 | 1.0 / 17 ms | 1.3 / 17 ms | 1.0 / 17 ms | (redb cache) |
+| Redis (8 workers) | 20,000 | 8,950 | 0.36 / 0.72 ms | 3.1 / 5.6 ms | 0.23 / 0.51 ms | |
+| Postgres (8 workers) | 20,000 | 991 | 5.8 / 9.0 ms | 3.1 / 9.2 ms | 1.6 / 4.7 ms | |
+
+Every job completed exactly once on its first attempt in every run.
+`LocalStore` commits every operation durably (one disk sync each), which
+bounds it to a few hundred jobs per second on this disk; Redis and
+Postgres are bound by round trips into WSL.
