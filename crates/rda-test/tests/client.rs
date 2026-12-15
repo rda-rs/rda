@@ -538,7 +538,11 @@ async fn messages_reply_in_their_channel_without_pinging() {
             let sent = sent.clone();
             async move {
                 if &*message.content == "!ping" {
-                    let reply = message.reply("Pong!").await?;
+                    let again = rda::builders::component::Button::primary("Again", "again");
+                    let reply = message
+                        .reply("Pong!")
+                        .component(rda::builders::component::Component::row([again]))
+                        .await?;
                     let _ = sent.send(reply.id.get());
                 }
                 Ok(())
@@ -563,6 +567,7 @@ async fn messages_reply_in_their_channel_without_pinging() {
     assert!(calls[0].path_and_query.ends_with("/channels/20/messages"));
     let body: serde_json::Value = serde_json::from_slice(&calls[0].body).unwrap();
     assert_eq!(body["content"], "Pong!");
+    assert_eq!(body["components"][0]["components"][0]["custom_id"], "again");
     assert_eq!(body["message_reference"]["message_id"], "100");
     assert_eq!(body["allowed_mentions"], serde_json::json!({"parse": []}));
     stop.send(()).unwrap();

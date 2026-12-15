@@ -511,8 +511,19 @@ impl MessageCreate {
 
     /// Replies to the message in its channel. The reply does not ping the
     /// message's author unless you add [`ping_reply`](MessageReply::ping_reply),
-    /// and pings nobody else unless the [`Reply`] says so. Await it for the
-    /// sent message.
+    /// and pings nobody else unless the [`Reply`] says so. Chain more
+    /// options on the returned [`MessageReply`], as on a command's
+    /// [`ReplyBuilder`](crate::interaction::ReplyBuilder), and await it for
+    /// the sent message:
+    ///
+    /// ```ignore
+    /// message.reply("Here is the file.").file(upload).ping_reply().await?;
+    /// ```
+    ///
+    /// The answer is a plain channel message, so it has no
+    /// [`ReplyHandle`](crate::interaction::ReplyHandle): edit or delete the
+    /// returned [`Message`](rda_model::message::Message) with
+    /// [`MessageExt`](crate::ext::MessageExt) (`sent.edit(&ctx, ..)`).
     ///
     /// The reply passes the client's
     /// [outgoing middleware](crate::middleware::point::Outgoing) first, as
@@ -583,6 +594,74 @@ impl MessageReply {
     pub fn ping_reply(mut self) -> Self {
         self.ping_reply = true;
         self
+    }
+
+    /// Changes the reply with `change`, for options this builder has no
+    /// method for.
+    pub fn with(mut self, change: impl FnOnce(Reply) -> Reply) -> Self {
+        self.reply = change(self.reply);
+        self
+    }
+
+    /// The reply as built so far.
+    pub fn reply(&self) -> &Reply {
+        &self.reply
+    }
+
+    /// Sets the text of the message; see [`Reply::content`].
+    pub fn content(self, content: impl Into<rda_model::str::Str>) -> Self {
+        self.with(|reply| reply.content(content))
+    }
+
+    /// Adds an embed; see [`Reply::embed`].
+    pub fn embed(self, embed: rda_http::api::RichEmbed) -> Self {
+        self.with(|reply| reply.embed(embed))
+    }
+
+    /// Adds every embed of `embeds`, in order; see [`Reply::embed`].
+    pub fn embeds(self, embeds: impl IntoIterator<Item = rda_http::api::RichEmbed>) -> Self {
+        self.with(|reply| embeds.into_iter().fold(reply, Reply::embed))
+    }
+
+    /// Adds a top-level component; see [`Reply::component`].
+    pub fn component(self, component: impl Into<rda_http::builders::component::Component>) -> Self {
+        self.with(|reply| reply.component(component))
+    }
+
+    /// Adds every component of `components`, in order; see
+    /// [`Reply::component`].
+    pub fn components<C: Into<rda_http::builders::component::Component>>(
+        self,
+        components: impl IntoIterator<Item = C>,
+    ) -> Self {
+        self.with(|reply| components.into_iter().fold(reply, Reply::component))
+    }
+
+    /// Attaches a file; see [`Reply::file`].
+    pub fn file(self, file: rda_http::builders::upload::Upload) -> Self {
+        self.with(|reply| reply.file(file))
+    }
+
+    /// Attaches a poll; see [`Reply::poll`].
+    pub fn poll(self, poll: rda_http::builders::poll::Poll) -> Self {
+        self.with(|reply| reply.poll(poll))
+    }
+
+    /// Lets the message ping `target`; see [`Reply::ping`].
+    pub fn ping(self, target: rda_model::format::Mention) -> Self {
+        self.with(|reply| reply.ping(target))
+    }
+
+    /// Sets who the message may ping; see [`Reply::mentions`]. The author
+    /// of the answered message is pinged only with
+    /// [`ping_reply`](Self::ping_reply).
+    pub fn mentions(self, mentions: rda_http::builders::AllowedMentions) -> Self {
+        self.with(|reply| reply.mentions(mentions))
+    }
+
+    /// Sends the message as text-to-speech; see [`Reply::tts`].
+    pub fn tts(self) -> Self {
+        self.with(Reply::tts)
     }
 }
 

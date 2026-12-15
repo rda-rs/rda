@@ -16,6 +16,11 @@ All crates in the workspace share one version and one changelog.
   (`only_invoker`, `user`, `filter`, `timeout`, `max`, `idle`, `stream`).
   A followup sent through such a handle keeps the handler's context, so
   its own handle can wait as well.
+- `MessageReply` (from `MessageCreate::reply`) takes the same chained
+  options as a command's reply builder: `content`, `embed`, `embeds`,
+  `component`, `components`, `file`, `poll`, `ping`, `mentions`, `tts`
+  and `with`, so `msg.reply("x").file(upload).await?` works without
+  building a `Reply` first.
 - The alert of a used-up reconnect budget: the counter
   `rda_gateway_reconnect_budget_exhausted_total{shard}`, the shard event
   `ShardEvent::ReconnectBudgetExhausted { retry_after }` and its
