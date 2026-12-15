@@ -407,6 +407,28 @@ impl Breaker {
     }
 }
 
+/// The definitions of a router's commands, kept in its states so that
+/// handlers (the built-in `/help`) can list them. Updated as commands are
+/// registered and translated.
+#[derive(Debug, Default)]
+pub(crate) struct Catalog(std::sync::RwLock<Vec<CommandSpec>>);
+
+impl Catalog {
+    /// A copy of the definitions.
+    pub(crate) fn specs(&self) -> Vec<CommandSpec> {
+        self.0
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn write(&self) -> std::sync::RwLockWriteGuard<'_, Vec<CommandSpec>> {
+        self.0
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
 /// Routes interactions to handlers by command name or custom ID prefix.
 /// Build it, then give it to the
 /// [`InteractionWorker`](super::InteractionWorker) as its handler.
@@ -460,6 +482,7 @@ impl Router {
                 let mut states = States::default();
                 states.insert(super::cooldown::CommandCooldowns::default());
                 states.insert(super::concurrency::CommandConcurrency::default());
+                states.insert(Catalog::default());
                 states
             },
         }
@@ -509,6 +532,9 @@ impl Router {
     pub fn register(mut self, command: impl Command) -> Self {
         let spec = command.spec();
         let name = spec.name().to_owned();
+        if let Ok(catalog) = self.states.get::<Catalog>() {
+            catalog.write().push(spec.clone());
+        }
         self.specs.push(spec);
         self.bot_permissions |= command.all_bot_permissions();
         let command = Arc::new(command);
@@ -599,6 +625,9 @@ impl Router {
             .into_iter()
             .map(&mut change)
             .collect();
+        if let Ok(catalog) = self.states.get::<Catalog>() {
+            *catalog.write() = self.specs.clone();
+        }
     }
 
     /// The registered commands that also run from messages.

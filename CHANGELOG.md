@@ -27,6 +27,15 @@ All crates in the workspace share one version and one changelog.
   the client manages (credentials, user agent, content type) are refused.
 - `RawResponse::json` parses a response body into any deserializable
   type, such as `serde_json::Value`.
+- `rda::builtins::help()` and `rda::builtins::ping()`: ready-made
+  commands, registered like any other (`.commands((help(), ping()))`).
+  `/help` lists the registered slash commands and subcommands with their
+  descriptions, in pages of 20, or shows one command's options; `/ping`
+  shows the gateway heartbeat latency and the REST round trip. Their
+  texts ship in English and German and can be replaced through Fluent
+  files with `rda-help-*` and `rda-ping-*` keys.
+- `ShardHandle::latency` in `rda-gateway`: the shard's last measured
+  heartbeat latency.
 - `ReplyHandle::wait_for_click` and `ReplyHandle::clicks`: wait for the
   next click on a sent answer, or collect its clicks, with the filters and
   limits of `Ctx::wait_for_component` and `Ctx::collect_components`

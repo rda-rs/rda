@@ -107,6 +107,8 @@ use rda_store as _;
 mod base64url;
 #[cfg(all(feature = "unstable-event-source", not(target_arch = "wasm32")))]
 pub mod broker;
+#[cfg(feature = "framework")]
+pub mod builtins;
 pub mod capabilities;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod client;

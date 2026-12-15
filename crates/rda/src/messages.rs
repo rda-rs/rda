@@ -25,6 +25,9 @@
 //! | `rda-view-expired` | | This menu expired. |
 //! | `rda-component-invalid` | | This button is no longer valid. |
 //!
+//! The texts of the ready-made `/help` and `/ping` commands have
+//! `rda-help-` and `rda-ping-` keys, listed in `rda::builtins`.
+//!
 //! A user error's text is shown after `❌ `, which is not part of the
 //! translation. Permission names stay in English in every language.
 //!
@@ -346,6 +349,30 @@ fn german(text: &Text) -> Option<String> {
         ALREADY_RUNNING => {
             "Das läuft hier schon. Versuche es noch einmal, wenn es fertig ist.".to_owned()
         }
+        #[cfg(feature = "framework")]
+        crate::builtins::HELP_TITLE => "Befehle".to_owned(),
+        #[cfg(feature = "framework")]
+        crate::builtins::HELP_PAGE => format!(
+            "Seite {} von {}",
+            number(text, "page"),
+            number(text, "pages")
+        ),
+        #[cfg(feature = "framework")]
+        crate::builtins::HELP_EMPTY => "Dieser Bot hat keine Slash-Befehle.".to_owned(),
+        #[cfg(feature = "framework")]
+        crate::builtins::HELP_UNKNOWN => "Diesen Befehl gibt es nicht.".to_owned(),
+        #[cfg(feature = "framework")]
+        crate::builtins::HELP_OPTIONS => "Optionen".to_owned(),
+        #[cfg(feature = "framework")]
+        crate::builtins::HELP_REQUIRED => "erforderlich".to_owned(),
+        #[cfg(feature = "framework")]
+        crate::builtins::GATEWAY => {
+            format!("Gateway-Heartbeat: {} ms", number(text, "milliseconds"))
+        }
+        #[cfg(feature = "framework")]
+        crate::builtins::GATEWAY_UNKNOWN => "Gateway-Heartbeat: noch nicht gemessen".to_owned(),
+        #[cfg(feature = "framework")]
+        crate::builtins::REST => format!("REST-Umlaufzeit: {} ms", number(text, "milliseconds")),
         TEMPORARILY_UNAVAILABLE => {
             "Das ist vorübergehend nicht verfügbar. Bitte versuche es später noch einmal."
                 .to_owned()

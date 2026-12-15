@@ -933,6 +933,13 @@ impl Shard {
         if let Some(metrics) = &self.metrics {
             metrics.frame(envelope.op, envelope.event_name(&frame), &self.session);
         }
+        // discord: developers/events/gateway.mdx, "Sending Heartbeats":
+        // opcode 11 acknowledges a heartbeat.
+        if envelope.op == 11
+            && let (Some(control), Some(latency)) = (&self.control, self.session.latency())
+        {
+            control.record_latency(latency);
+        }
         let after = self.session.phase();
         if before != after {
             tracing::debug!(shard = self.number, phase = ?after, "the gateway session changed phase");
