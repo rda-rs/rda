@@ -1,14 +1,16 @@
-//! Workers fed by the Redis broker (feature `broker`).
+//! Workers fed by an event broker (feature `unstable-event-source`, with
+//! `broker` for Redis, `nats` for NATS JetStream and `kafka` for Kafka).
 //!
 //! In a split deployment, `rda-proxy gateway` runs the shards and publishes
-//! every event to Redis Streams; any number of worker processes run the
-//! bot's handlers on them. A worker is an ordinary client with an event
+//! every event to a broker; any number of worker processes run the bot's
+//! handlers on them. A worker is an ordinary client with an event
 //! [`source`](crate::client::ClientBuilder::source):
 //!
 //! ```no_run
 //! use rda::broker::Broker;
 //! use rda::prelude::*;
 //!
+//! # #[cfg(feature = "broker")]
 //! # async fn run(token: rda::model::secret::Token) -> rda::Result {
 //! Client::builder(token)
 //!     .source(Broker::redis("redis://127.0.0.1:6379").group("bot"))
@@ -17,11 +19,23 @@
 //! # }
 //! ```
 //!
+//! The brokers:
+//!
+//! - [`Broker::redis`] (feature `broker`): Redis Streams, one stream per
+//!   partition, consumer groups. The simplest choice when Redis is already
+//!   the bot's store.
+//! - [`Broker::nats`] (feature `nats`): NATS JetStream, coordinated
+//!   through the bot's [`Store`](crate::store::Store) (Redis, Postgres).
+//! - `Broker::kafka` (feature `kafka`): Apache Kafka or Redpanda, through
+//!   a pure-Rust client, coordinated through the bot's store.
+//! - [`Broker::log`]: any [`PartitionLog`] of your own, such as the
+//!   in-process [`MemoryLog`](rda_gateway::source::log::MemoryLog).
+//!
 //! Workers of one bot share a consumer group and split the partitions
 //! between them; each guild's events go to one worker at a time, in order.
 //! Gateway commands (presence updates, member requests, voice joins) go the
-//! other way, through each shard's command stream to the gateway proxy.
-//! Every worker and the gateway proxy must use the same Redis prefix,
+//! other way, through each shard's command channel to the gateway proxy.
+//! Every worker and the gateway proxy must use the same broker, prefix,
 //! partition count and envelope keys.
 //!
 //! # Warming the cache
@@ -29,36 +43,47 @@
 //! A worker that takes over a partition (at start, or when another worker
 //! joins, leaves or crashes) did not see the `GUILD_CREATE`s of its guilds.
 //! With the cache on, it first loads the partition's guilds from each
-//! gateway proxy's snapshot endpoint ([`RedisSource::snapshots`]) and only
-//! then reads the partition. Every cached guild carries the stream position
-//! of the last event applied to it, so the events the worker reads next are
-//! applied only if the snapshot does not reflect them already; handlers
-//! receive every event once either way. The snapshot holds the guild
-//! structure (metadata, roles, channels, threads, emojis, stickers) and the
-//! bot's own member; other members refill from events and member requests.
-//! A partition the worker gives up is dropped from its cache.
+//! gateway proxy's snapshot endpoint (`snapshots(url)` on the sources) and
+//! only then reads the partition. Every cached guild carries the broker
+//! position of the last event applied to it, so the events the worker
+//! reads next are applied only if the snapshot does not reflect them
+//! already; handlers receive every event once either way. The snapshot
+//! holds the guild structure (metadata, roles, channels, threads, emojis,
+//! stickers) and the bot's own member; other members refill from events
+//! and member requests. A partition the worker gives up is dropped from its
+//! cache.
 //!
-//! See
-//! [`rda_redis::broker`](crate::redis::broker) for how delivery, failover
-//! and deduplication work, and for the lower-level types this wraps.
+//! See [`rda_gateway::source::log`] and, with `broker`, the Redis broker
+//! module of `rda-redis` for how delivery, failover and deduplication work.
 
+mod log;
+
+pub use log::LogSource;
+pub use rda_gateway::source::log::PartitionLog;
+
+#[cfg(feature = "broker")]
 use std::fmt;
 use std::sync::Arc;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use std::sync::{Mutex, PoisonError};
-
 use rda_base::rt::BoxFuture;
+#[cfg(feature = "broker")]
 use rda_base::time::Clock;
 use rda_gateway::shard::outbound::CommandError;
 use rda_gateway::source::command::{CommandSink, ShardCommand};
+#[cfg(feature = "broker")]
 use rda_gateway::source::{Deliveries, EventSource, SourceError};
+#[cfg(feature = "broker")]
 use rda_http::proxy::ProxySecret;
+#[cfg(feature = "broker")]
 use rda_redis::RedisStore;
-use rda_redis::broker::{DEFAULT_PARTITIONS, EnvelopeKeys, RedisBroker, RedisCommands};
+#[cfg(feature = "broker")]
+use rda_redis::broker::{DEFAULT_PARTITIONS, EnvelopeKeys, RedisBroker};
+#[cfg(feature = "broker")]
 use rda_rt::tokio::{Cancellation, RealClock};
 
-/// How long to wait before connecting to Redis again.
+/// How long to wait before connecting to the broker again.
 const RECONNECT: Duration = Duration::from_secs(2);
 
 /// Event sources of brokers.
@@ -74,6 +99,7 @@ impl Broker {
     ///
     /// Nothing connects until the client runs; while Redis cannot be
     /// reached, the worker keeps retrying and receives no events.
+    #[cfg(feature = "broker")]
     pub fn redis(url: &str) -> RedisSource {
         RedisSource {
             url: url.into(),
@@ -93,6 +119,7 @@ impl Broker {
 }
 
 /// A worker's source on the Redis broker; see [`Broker::redis`].
+#[cfg(feature = "broker")]
 #[derive(Clone)]
 #[must_use = "a source does nothing until it is given to `ClientBuilder::source`"]
 pub struct RedisSource {
@@ -104,7 +131,7 @@ pub struct RedisSource {
     lease_ttl: Option<Duration>,
     clock: Option<Arc<dyn Clock>>,
     /// The command sink of the running consumer, once connected.
-    commands: Arc<Mutex<Option<RedisCommands>>>,
+    commands: Shared,
     /// The management URLs of the gateway proxies to load partition
     /// snapshots from.
     snapshots: Vec<String>,
@@ -114,6 +141,7 @@ pub struct RedisSource {
     cache: Option<Arc<rda_cache::Cache>>,
 }
 
+#[cfg(feature = "broker")]
 impl RedisSource {
     /// The consumer group (default `bot`). The workers of one bot use one
     /// group; a second group receives every event again, for a separate
@@ -206,6 +234,7 @@ impl RedisSource {
     }
 }
 
+#[cfg(feature = "broker")]
 impl fmt::Debug for RedisSource {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // The URL may hold a password.
@@ -219,6 +248,7 @@ impl fmt::Debug for RedisSource {
     }
 }
 
+#[cfg(feature = "broker")]
 impl EventSource for RedisSource {
     fn run(
         self: Box<Self>,
@@ -278,7 +308,7 @@ impl EventSource for RedisSource {
             #[cfg(not(feature = "cache"))]
             let _ = (partitions, clock);
             *self.commands.lock().unwrap_or_else(PoisonError::into_inner) =
-                Some(consumer.commands());
+                Some(Arc::new(consumer.commands()));
             let result = Box::new(consumer).run(deliveries, cancel).await;
             self.commands
                 .lock()
@@ -471,12 +501,16 @@ mod warm {
     }
 }
 
-/// The command sink of a [`RedisSource`]: the running consumer's, once it
-/// connected.
-struct LazyCommands(Arc<Mutex<Option<RedisCommands>>>);
+/// The command sink of a running consumer, once it connected.
+type Shared = Arc<Mutex<Option<Arc<dyn CommandSink>>>>;
+
+/// The command sink of a source: the running consumer's, once it
+/// connected; until then, and after it stopped, commands fail as "shard
+/// not running".
+struct LazyCommands(Shared);
 
 impl LazyCommands {
-    fn current(&self) -> Option<RedisCommands> {
+    fn current(&self) -> Option<Arc<dyn CommandSink>> {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

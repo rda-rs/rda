@@ -32,11 +32,12 @@ use rda_gateway::source::EventEnvelope;
 use rda_gateway::source::control::{SHARD_GUILDS, ShardGuilds};
 use rda_model::gateway::DispatchEvent;
 use rda_redis::RedisCacheProjection;
-use rda_redis::broker::{EntryId, RedisBroker};
+use rda_redis::broker::EntryId;
 use rda_rt::tokio::Cancellation;
 use serde::Deserialize;
 use tokio::sync::mpsc;
 
+use super::bus::Bus;
 use super::commands::Routes;
 use super::health::GatewayStats;
 
@@ -136,7 +137,7 @@ pub(crate) struct Caches {
 pub(crate) async fn run(
     (shard, total): (u32, u32),
     mut events: mpsc::Receiver<ShardEvent>,
-    broker: RedisBroker,
+    broker: Bus,
     caches: Caches,
     mut session_id: Option<String>,
     clock: Arc<dyn Clock>,
@@ -254,7 +255,7 @@ pub(crate) async fn run(
 /// dispatch (it cannot be, as the shard task peeked it).
 fn envelope(
     shard: u32,
-    broker: &RedisBroker,
+    broker: &Bus,
     frame: &bytes::Bytes,
     seq: Option<&SeqToken>,
     session_id: &mut Option<String>,
@@ -378,7 +379,7 @@ fn reply_route(
 /// Publishes `envelopes`, retrying with backoff until Redis stores them,
 /// and returns their entry IDs; `None` if `stop` fired first.
 async fn publish(
-    broker: &RedisBroker,
+    broker: &Bus,
     envelopes: &[EventEnvelope],
     clock: &dyn Clock,
     stats: &GatewayStats,

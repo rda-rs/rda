@@ -1,0 +1,591 @@
+//! The RDA event broker on Apache Kafka (and Kafka-compatible servers such
+//! as Redpanda).
+//!
+//! In a split deployment, gateway processes (`rda-proxy gateway`) run the
+//! shards and publish every dispatch; worker processes consume them and run
+//! the handlers. This crate provides the log that carries the events:
+//! [`KafkaLog`], a [`PartitionLog`] on Kafka topics, through the pure-Rust
+//! client `rskafka` (no librdkafka, no C toolchain). The broker logic itself
+//! (partition ownership, progress, redelivery, quarantine, worker commands)
+//! is RDA's log broker, [`LogBroker`] and [`LogConsumer`], coordinated
+//! through any `rda-store` backend, so Kafka consumer groups are not used:
+//!
+//! ```no_run
+//! # async fn demo(store: rda_store::Memory) -> Result<(), rda_store::StoreError> {
+//! use std::sync::Arc;
+//!
+//! use rda_kafka::{KafkaLog, LogBroker};
+//!
+//! let log = KafkaLog::builder(["kafka-0:9092", "kafka-1:9092"])
+//!     .partitions(256)
+//!     .connect()
+//!     .await?;
+//! let broker = LogBroker::new(Arc::new(log), Arc::new(store.clone()), Arc::new(store))
+//!     .partitions(256);
+//! let consumer = broker.consumer("bot"); // an `EventSource` for a worker
+//! # let _ = consumer;
+//! # Ok(()) }
+//! ```
+//!
+//! Most bots do not use this crate directly: a worker takes
+//! `rda::broker::Broker::kafka(..)` (feature `kafka` of `rda`) and the
+//! gateway process runs `rda-proxy gateway --broker kafka://...`.
+//!
+//! # Layout in Kafka
+//!
+//! Three topics, created on [connect](KafkaLogBuilder::connect) when they
+//! do not exist (an existing topic is left alone):
+//!
+//! | Topic | Kafka partitions | Holds |
+//! |---|---|---|
+//! | `<prefix>.events` | [`partitions`](KafkaLogBuilder::partitions) | gateway events |
+//! | `<prefix>.quarantine` | [`partitions`](KafkaLogBuilder::partitions) | events that failed too often |
+//! | `<prefix>.commands` | [`command_partitions`](KafkaLogBuilder::command_partitions) | worker commands |
+//!
+//! The prefix defaults to `rda`. Broker partition `p` (and the commands of
+//! shard `p`) go to Kafka partition `p mod n` of the topic, keyed by `p`;
+//! a reader skips records of other keys. Give the events topic as many
+//! Kafka partitions as the broker has partitions (256 by default), so no
+//! reader skips anything. A partition's offsets are the Kafka offsets of
+//! its records.
+//!
+//! Topics are created with the server's default retention: set
+//! `retention.ms` or `retention.bytes` on them for how long workers may
+//! fall behind (this client cannot set topic configuration). Records
+//! carry the [clock](KafkaLogBuilder::clock)'s wall time as their
+//! timestamp, which time-based retention uses.
+//!
+//! # Delivery
+//!
+//! A publish returns once the partition leader acknowledged the records
+//! (`acks=all` is the server default for `rskafka`'s produce requests:
+//! every in-sync replica). The client has no idempotent producer, so a
+//! gateway process that publishes an event again after a failed
+//! acknowledgement stores it twice; workers drop the copy through the log
+//! broker's window of recent `(shard, session, seq)` keys.
+//!
+//! # Security
+//!
+//! Anyone who can produce to the topics can make workers handle events of
+//! their choosing: give publishers and workers the same
+//! [`EnvelopeKeys`](rda_gateway::source::EnvelopeKeys) (envelopes and
+//! commands are then signed), and restrict the topics with ACLs. SASL
+//! (`PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512`) is supported through
+//! [`sasl`](KafkaLogBuilder::sasl); TLS is not available in this build
+//! (the client's TLS feature needs `ring`), so run Kafka on a private
+//! network or behind a TLS-terminating sidecar, and prefer SCRAM over
+//! `PLAIN`.
+
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use bytes::Bytes;
+use rda_base::rt::BoxFuture;
+use rda_base::time::Clock;
+use rda_rt::tokio::RealClock;
+use rda_store::StoreError;
+use rskafka::BackoffConfig;
+use rskafka::chrono::DateTime;
+use rskafka::client::error::{Error as KafkaError, ProtocolError};
+use rskafka::client::partition::{Compression, OffsetAt, PartitionClient, UnknownTopicHandling};
+use rskafka::client::{Client, ClientBuilder, Credentials, SaslConfig};
+use rskafka::record::Record;
+
+pub use rda_gateway::source::log::{
+    Append, LogBroker, LogCommandReader, LogCommands, LogConsumer, LogConsumerStats, LogEntry,
+    LogReader, PartitionLog, Topic,
+};
+
+/// The Kafka partitions of the events and quarantine topics by default:
+/// the log broker's default partition count.
+pub const DEFAULT_PARTITIONS: u32 = 256;
+/// The Kafka partitions of the commands topic by default.
+pub const DEFAULT_COMMAND_PARTITIONS: u32 = 16;
+/// The record header that carries the record's deduplication ID.
+const ID_HEADER: &str = "rda-id";
+/// How long a fetch waits on the server for new records.
+const FETCH_WAIT_MS: i32 = 500;
+/// The most bytes one fetch returns.
+const FETCH_BYTES: i32 = 4 * 1024 * 1024;
+
+/// The Kafka log; see the [crate docs](crate). Cheap to clone.
+#[derive(Clone)]
+pub struct KafkaLog {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    client: Client,
+    prefix: String,
+    partitions: u32,
+    command_partitions: u32,
+    clock: Arc<dyn Clock>,
+    /// Partition clients by topic and Kafka partition, created on first use.
+    clients: Mutex<HashMap<(Topic, i32), Arc<PartitionClient>>>,
+}
+
+impl KafkaLog {
+    /// Settings for a log on the Kafka cluster reachable through
+    /// `bootstrap` (`host:port` of one or more brokers).
+    pub fn builder<I, S>(bootstrap: I) -> KafkaLogBuilder
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        KafkaLogBuilder {
+            bootstrap: bootstrap.into_iter().map(Into::into).collect(),
+            prefix: "rda".to_owned(),
+            partitions: DEFAULT_PARTITIONS,
+            command_partitions: DEFAULT_COMMAND_PARTITIONS,
+            replication: 1,
+            sasl: None,
+            clock: None,
+        }
+    }
+
+    /// Deletes the log's three topics with everything in them. For tests
+    /// and for taking a bot down for good.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] (`Unavailable`) when Kafka cannot be reached or
+    /// refuses (topic deletion may be turned off on the server).
+    pub async fn delete_topics(&self) -> Result<(), StoreError> {
+        let controller = self.inner.client.controller_client().map_err(unavailable)?;
+        for topic in [Topic::Events, Topic::Quarantine, Topic::Commands] {
+            controller
+                .delete_topic(self.inner.topic(topic), 30_000)
+                .await
+                .map_err(unavailable)?;
+        }
+        lock(&self.inner.clients).clear();
+        Ok(())
+    }
+
+    /// Kafka partition and key of broker partition `partition` of `topic`.
+    fn place(&self, topic: Topic, partition: u32) -> (i32, Vec<u8>) {
+        place(self.inner.count(topic), partition)
+    }
+
+    /// The client of Kafka partition `kafka` of `topic`.
+    async fn partition_client(
+        &self,
+        topic: Topic,
+        kafka: i32,
+    ) -> Result<Arc<PartitionClient>, StoreError> {
+        if let Some(client) = lock(&self.inner.clients).get(&(topic, kafka)) {
+            return Ok(Arc::clone(client));
+        }
+        let client = self
+            .inner
+            .client
+            .partition_client(self.inner.topic(topic), kafka, UnknownTopicHandling::Retry)
+            .await
+            .map_err(unavailable)?;
+        let client = Arc::new(client);
+        lock(&self.inner.clients).insert((topic, kafka), Arc::clone(&client));
+        Ok(client)
+    }
+}
+
+impl Inner {
+    fn topic(&self, topic: Topic) -> String {
+        format!("{}.{}", self.prefix, topic.name())
+    }
+
+    fn count(&self, topic: Topic) -> u32 {
+        match topic {
+            Topic::Commands => self.command_partitions,
+            _ => self.partitions,
+        }
+    }
+}
+
+impl fmt::Debug for KafkaLog {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("KafkaLog")
+            .field("prefix", &self.inner.prefix)
+            .field("partitions", &self.inner.partitions)
+            .field("command_partitions", &self.inner.command_partitions)
+            .finish_non_exhaustive()
+    }
+}
+
+/// SASL mechanisms; see [`KafkaLogBuilder::sasl`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SaslMechanism {
+    /// `PLAIN`: the password is sent as is. Only over a trusted network.
+    Plain,
+    /// `SCRAM-SHA-256`.
+    ScramSha256,
+    /// `SCRAM-SHA-512`.
+    ScramSha512,
+}
+
+/// Settings of a [`KafkaLog`]; see [`KafkaLog::builder`].
+#[derive(Clone)]
+#[must_use = "the settings do nothing until `connect` is called"]
+pub struct KafkaLogBuilder {
+    bootstrap: Vec<String>,
+    prefix: String,
+    partitions: u32,
+    command_partitions: u32,
+    replication: i16,
+    sasl: Option<(SaslMechanism, String, String)>,
+    clock: Option<Arc<dyn Clock>>,
+}
+
+impl KafkaLogBuilder {
+    /// The topic name prefix (default `rda`): the topics are
+    /// `<prefix>.events`, `<prefix>.quarantine` and `<prefix>.commands`.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `prefix` is empty, longer than 200 bytes or holds a
+    /// character other than ASCII letters, digits, `.`, `_` and `-`, which
+    /// Kafka topic names cannot.
+    pub fn prefix(mut self, prefix: &str) -> Self {
+        assert!(
+            valid_prefix(prefix),
+            "a Kafka topic prefix must be 1 to 200 ASCII letters, digits, `.`, `_` or `-`; got \
+             `{prefix}`"
+        );
+        self.prefix = prefix.to_owned();
+        self
+    }
+
+    /// The Kafka partitions of the events and quarantine topics (default
+    /// 256, at least 1). Use the broker's partition count. Applies when the
+    /// topics are created; with an existing topic, give its partition count.
+    pub fn partitions(mut self, partitions: u32) -> Self {
+        self.partitions = partitions.clamp(1, i32::MAX.unsigned_abs());
+        self
+    }
+
+    /// The Kafka partitions of the commands topic (default 16, at least 1).
+    /// Applies when the topic is created; with an existing topic, give its
+    /// partition count.
+    pub fn command_partitions(mut self, partitions: u32) -> Self {
+        self.command_partitions = partitions.clamp(1, i32::MAX.unsigned_abs());
+        self
+    }
+
+    /// How many brokers store each partition (default 1; 3 in a
+    /// production cluster). Applies when the topics are created.
+    pub fn replication(mut self, replication: u16) -> Self {
+        self.replication = i16::try_from(replication.max(1)).unwrap_or(i16::MAX);
+        self
+    }
+
+    /// Authenticates with SASL `mechanism` as `username`.
+    pub fn sasl(mut self, mechanism: SaslMechanism, username: &str, password: &str) -> Self {
+        self.sasl = Some((mechanism, username.to_owned(), password.to_owned()));
+        self
+    }
+
+    /// The clock for record timestamps (default the system clock).
+    pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = Some(clock);
+        self
+    }
+
+    /// Connects and creates the topics that do not exist yet.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] (`Unavailable`) when no bootstrap broker can be
+    /// reached within about 30 seconds, authentication fails, or a topic
+    /// cannot be created.
+    pub async fn connect(self) -> Result<KafkaLog, StoreError> {
+        let mut builder = ClientBuilder::new(self.bootstrap)
+            .client_id("rda")
+            .backoff_config(backoff());
+        if let Some((mechanism, username, password)) = self.sasl {
+            let credentials = Credentials::new(username, password);
+            builder = builder.sasl_config(match mechanism {
+                SaslMechanism::Plain => SaslConfig::Plain(credentials),
+                SaslMechanism::ScramSha256 => SaslConfig::ScramSha256(credentials),
+                SaslMechanism::ScramSha512 => SaslConfig::ScramSha512(credentials),
+            });
+        }
+        let client = builder.build().await.map_err(unavailable)?;
+        let inner = Inner {
+            client,
+            prefix: self.prefix,
+            partitions: self.partitions,
+            command_partitions: self.command_partitions,
+            clock: self.clock.unwrap_or_else(|| Arc::new(RealClock::new())),
+            clients: Mutex::default(),
+        };
+        let controller = inner.client.controller_client().map_err(unavailable)?;
+        for topic in [Topic::Events, Topic::Quarantine, Topic::Commands] {
+            let count = i32::try_from(inner.count(topic)).unwrap_or(i32::MAX);
+            match controller
+                .create_topic(inner.topic(topic), count, self.replication, 30_000)
+                .await
+            {
+                Ok(()) => {}
+                Err(error) if code(&error) == Some(ProtocolError::TopicAlreadyExists) => {}
+                Err(error) => return Err(unavailable(error)),
+            }
+        }
+        Ok(KafkaLog {
+            inner: Arc::new(inner),
+        })
+    }
+}
+
+impl fmt::Debug for KafkaLogBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Never the password.
+        f.debug_struct("KafkaLogBuilder")
+            .field("bootstrap", &self.bootstrap)
+            .field("prefix", &self.prefix)
+            .field("partitions", &self.partitions)
+            .field("command_partitions", &self.command_partitions)
+            .field("replication", &self.replication)
+            .field("sasl", &self.sasl.as_ref().map(|(mechanism, ..)| mechanism))
+            .finish_non_exhaustive()
+    }
+}
+
+impl PartitionLog for KafkaLog {
+    fn append<'a>(
+        &'a self,
+        topic: Topic,
+        records: &'a [Append<'a>],
+    ) -> BoxFuture<'a, Result<Vec<u64>, StoreError>> {
+        Box::pin(async move {
+            let millis = self.inner.clock.wall().as_unix_millis();
+            let timestamp = DateTime::from_timestamp_millis(millis).unwrap_or_default();
+            // One produce request per Kafka partition, keeping each record's
+            // place in `records` to return the offsets in order.
+            let mut batches: BTreeMap<i32, (Vec<usize>, Vec<Record>)> = BTreeMap::new();
+            for (index, append) in records.iter().enumerate() {
+                let (kafka, key) = self.place(topic, append.partition);
+                let mut headers = BTreeMap::new();
+                if let Some(id) = append.id {
+                    headers.insert(ID_HEADER.to_owned(), id.as_bytes().to_vec());
+                }
+                let batch = batches.entry(kafka).or_default();
+                batch.0.push(index);
+                batch.1.push(Record {
+                    key: Some(key),
+                    value: Some(append.data.to_vec()),
+                    headers,
+                    timestamp,
+                });
+            }
+            let mut offsets = vec![0; records.len()];
+            for (kafka, (indexes, batch)) in batches {
+                let client = self.partition_client(topic, kafka).await?;
+                let stored = client
+                    .produce(batch, Compression::NoCompression)
+                    .await
+                    .map_err(unavailable)?;
+                if stored.len() != indexes.len() {
+                    return Err(StoreError::unavailable(
+                        "kafka: the broker acknowledged a different number of records",
+                    ));
+                }
+                for (index, offset) in indexes.into_iter().zip(stored) {
+                    offsets[index] = u64::try_from(offset).unwrap_or(0);
+                }
+            }
+            Ok(offsets)
+        })
+    }
+
+    fn open(
+        &self,
+        topic: Topic,
+        partition: u32,
+        from: Option<u64>,
+    ) -> BoxFuture<'_, Result<Box<dyn LogReader>, StoreError>> {
+        Box::pin(async move {
+            let (kafka, key) = self.place(topic, partition);
+            let client = self.partition_client(topic, kafka).await?;
+            let offset = match from {
+                Some(from) => {
+                    let earliest = client
+                        .get_offset(OffsetAt::Earliest)
+                        .await
+                        .map_err(unavailable)?;
+                    i64::try_from(from).unwrap_or(i64::MAX).max(earliest)
+                }
+                None => client
+                    .get_offset(OffsetAt::Latest)
+                    .await
+                    .map_err(unavailable)?,
+            };
+            Ok(Box::new(Reader {
+                client,
+                key,
+                offset,
+            }) as Box<dyn LogReader>)
+        })
+    }
+}
+
+/// One broker partition read from its Kafka partition.
+struct Reader {
+    client: Arc<PartitionClient>,
+    /// The key of the broker partition's records.
+    key: Vec<u8>,
+    /// The next Kafka offset to fetch.
+    offset: i64,
+}
+
+impl LogReader for Reader {
+    fn next(&mut self, max: usize) -> BoxFuture<'_, Result<Vec<LogEntry>, StoreError>> {
+        Box::pin(async move {
+            loop {
+                let fetched = self
+                    .client
+                    .fetch_records(self.offset, 1..FETCH_BYTES, FETCH_WAIT_MS)
+                    .await;
+                let records = match fetched {
+                    Ok((records, _high_watermark)) => records,
+                    // Retention removed what was next: go on from what is
+                    // left, as the log contract asks.
+                    Err(error) if code(&error) == Some(ProtocolError::OffsetOutOfRange) => {
+                        let earliest = self
+                            .client
+                            .get_offset(OffsetAt::Earliest)
+                            .await
+                            .map_err(unavailable)?;
+                        if earliest <= self.offset {
+                            // Past the end instead: wait for new records.
+                            let latest = self
+                                .client
+                                .get_offset(OffsetAt::Latest)
+                                .await
+                                .map_err(unavailable)?;
+                            self.offset = latest.min(self.offset);
+                            continue;
+                        }
+                        tracing::warn!(
+                            skipped = earliest - self.offset,
+                            "kafka: records were removed by retention before they were read"
+                        );
+                        self.offset = earliest;
+                        continue;
+                    }
+                    Err(error) => return Err(unavailable(error)),
+                };
+                // Everything fetched is either returned from this future or
+                // skipped as another key's: a future dropped while fetching
+                // loses nothing, as the offset moves only here.
+                let mut out = Vec::new();
+                for record in records {
+                    if record.offset < self.offset {
+                        continue;
+                    }
+                    if out.len() >= max.max(1) {
+                        break;
+                    }
+                    self.offset = record.offset + 1;
+                    if record.record.key.as_deref() != Some(self.key.as_slice()) {
+                        continue;
+                    }
+                    let data = Bytes::from(record.record.value.unwrap_or_default());
+                    out.push(LogEntry::new(
+                        u64::try_from(record.offset).unwrap_or(0),
+                        data,
+                    ));
+                }
+                if !out.is_empty() {
+                    return Ok(out);
+                }
+            }
+        })
+    }
+}
+
+/// Kafka partition (of `count`) and record key of broker partition (or
+/// shard) `partition`.
+fn place(count: u32, partition: u32) -> (i32, Vec<u8>) {
+    let kafka = i32::try_from(partition % count.max(1)).unwrap_or(0);
+    (kafka, partition.to_string().into_bytes())
+}
+
+/// Retries inside the client: quick at first, giving up after 30 seconds
+/// so a broker outage surfaces as an error the log broker retries on.
+fn backoff() -> BackoffConfig {
+    BackoffConfig {
+        init_backoff: Duration::from_millis(100),
+        max_backoff: Duration::from_secs(5),
+        base: 2.0,
+        deadline: Some(Duration::from_secs(30)),
+    }
+}
+
+/// The protocol error code of `error`, if the server answered with one.
+fn code(error: &KafkaError) -> Option<ProtocolError> {
+    match error {
+        KafkaError::ServerError { protocol_error, .. } => Some(*protocol_error),
+        _ => None,
+    }
+}
+
+/// Whether `prefix` is a valid topic name prefix.
+fn valid_prefix(prefix: &str) -> bool {
+    // Kafka topic names are at most 249 characters of [a-zA-Z0-9._-]
+    // (Apache Kafka's `Topic.validate`); the longest suffix added here is
+    // `.quarantine`.
+    (1..=200).contains(&prefix.len())
+        && prefix
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A Kafka failure as a store error. The client's errors hold broker
+/// addresses but never the SASL password.
+fn unavailable(error: impl fmt::Display) -> StoreError {
+    StoreError::unavailable(format!("kafka: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn topic_prefixes_are_checked() {
+        assert!(valid_prefix("rda") && valid_prefix("bot-prod_1.events"));
+        assert!(!valid_prefix("") && !valid_prefix("a b") && !valid_prefix("a/b"));
+        assert!(!valid_prefix(&"x".repeat(201)));
+    }
+
+    #[test]
+    fn partitions_map_onto_kafka_partitions_by_key() {
+        assert_eq!(place(256, 7), (7, b"7".to_vec()));
+        assert_eq!(place(16, 300), (12, b"300".to_vec()));
+        assert_eq!(place(1, 5).0, 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "topic prefix")]
+    fn invalid_prefixes_are_refused() {
+        let _ = KafkaLog::builder(["127.0.0.1:9092"]).prefix("a b");
+    }
+
+    #[test]
+    fn the_builder_never_shows_the_password() {
+        let builder = KafkaLog::builder(["127.0.0.1:9092"])
+            .sasl(SaslMechanism::ScramSha512, "bot", "hunter2")
+            .partitions(0)
+            .replication(3);
+        let debug = format!("{builder:?}");
+        assert!(!debug.contains("hunter2"), "{debug}");
+        assert!(debug.contains("partitions: 1"), "{debug}");
+    }
+}

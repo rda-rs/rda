@@ -71,6 +71,8 @@ pub(crate) const ALLOWED: &[(&str, &[&str])] = &[
             "rda-lavalink",
             "rda-redis",
             "rda-postgres",
+            "rda-nats",
+            "rda-kafka",
         ],
     ),
     (
@@ -86,6 +88,14 @@ pub(crate) const ALLOWED: &[(&str, &[&str])] = &[
         ],
     ),
     ("rda-postgres", &["rda-base", "rda-rt", "rda-store"]),
+    (
+        "rda-nats",
+        &["rda-base", "rda-rt", "rda-store", "rda-gateway"],
+    ),
+    (
+        "rda-kafka",
+        &["rda-base", "rda-rt", "rda-store", "rda-gateway"],
+    ),
     (
         "rda-test",
         &[
@@ -109,6 +119,8 @@ pub(crate) const ALLOWED: &[(&str, &[&str])] = &[
             "rda-cache",
             "rda-store",
             "rda-redis",
+            "rda-nats",
+            "rda-kafka",
         ],
     ),
     ("rda-cli", &["rda-rt", "rda-model", "rda-http", "rda-store"]),

@@ -256,6 +256,42 @@ Things to know:
   (`Persistence::max_snapshot_age`). Keep the store file private, like
   your token.
 
+## Resharding
+
+When a bot grows into more guilds than its shard count allows, Discord
+closes a shard with close code 4011 (sharding required). With automatic
+sharding (no shard range), the client reshards on its own, without
+downtime:
+
+1. It reads the shard count Discord now recommends (`GET /gateway/bot`;
+   at least one more than before, and a multiple of `shard_multiple`
+   when set) and starts a new generation of shards with it, next to the
+   running ones.
+2. While both generations run, every event reaches the bot twice. Each
+   dispatch is handled once, from whichever generation delivered it
+   first (recognized by its event name and payload). The guilds of the
+   closed shard receive nothing until the new generation is connected.
+3. Once every new shard received `READY`, the client cuts over:
+   commands, voice, health and shard-affine jobs move to the new shards,
+   and the old shards close. What they had already received is still
+   handled.
+4. For 30 seconds after the cut-over, late copies from the new
+   generation of events the old one delivered are dropped.
+
+Around the cut-over, events of one guild may arrive from both
+generations, so one can overtake an earlier one by the lag between the
+connections. The new shards identify at the pace of the identify queue,
+so a large bot takes a while to cut over; the log shows the start
+(`Discord requires more shards`) and the cut-over.
+
+With a shard range (shards split across processes) or persisted
+sessions, 4011 stays fatal: `run` returns an error, and the processes
+must be restarted with the new shard count (as with the gateway proxy,
+whose shard ranges are fixed). `ClientBuilder::auto_reshard(false)`
+makes it fatal always. The broker partitions of a split deployment do
+not depend on the shard count, so workers are not affected by a
+reshard of the gateway proxy.
+
 ## Choosing a store
 
 The store holds what must outlive a handler call: [jobs](jobs.md), task
@@ -759,6 +795,93 @@ interactions and commands anyway). Interactions work as usual; REST goes to
 Discord or the [REST proxy](#several-processes-the-rest-proxy). Redis
 Cluster is not supported by the broker yet. `rda-proxy gateway --help`
 lists every option; each has an `RDA_PROXY_*` variable.
+
+### Choosing a broker
+
+The events can travel over Redis Streams (the default), NATS JetStream
+or Apache Kafka (or Redpanda). All three behave the same towards
+handlers: partitions, order per
+guild, at-least-once delivery, redelivery after a crash, quarantine
+after three failed deliveries, signed envelopes and gateway commands.
+
+| | Redis Streams | NATS JetStream | Kafka |
+|---|---|---|---|
+| Worker | `Broker::redis(url)` (feature `broker`) | `Broker::nats(url, &store)` (feature `nats`) | `Broker::kafka(brokers, &store)` (feature `kafka`) |
+| Proxy | `--redis` only | `--broker nats://...` (or `--broker-file`), plus `--redis` | `--broker kafka://host:9092,...` (or `--broker-file`), plus `--redis` |
+| Events stored in | one Redis stream per partition | three JetStream streams (`RDA_EVENTS`, `RDA_QUARANTINE`, `RDA_COMMANDS`) | three topics (`rda.events`, `rda.quarantine`, `rda.commands`) |
+| Republished events | dropped by the workers' dedup records | dropped by JetStream (`Nats-Msg-Id`, 2-minute window) | stored twice, dropped by the workers' recent-event window |
+| Progress kept in | the consumer group's pending lists | the store, per group and partition | the store, per group and partition |
+| Good for | bots that already run Redis | high event rates, clustered and replicated storage | teams that already run Kafka |
+
+The NATS and Kafka brokers still need a shared store for coordination: partition
+leases, each group's progress, the member list, the shard count and the
+last presence of each shard. The proxy keeps them in its Redis (with its
+sessions and identify queue); give workers a `Store` on the same Redis
+and prefix:
+
+```rust,ignore
+use rda::broker::Broker;
+use rda::store::Store;
+
+let store = Store::redis("redis://redis:6379").await?;
+Client::builder(token)
+    .store(store.clone())
+    .source(Broker::nats("nats://nats:4222", &store).group("bot"))
+    .run()
+    .await
+```
+
+```sh
+rda-proxy gateway --redis redis://redis:6379 \
+    --broker nats://nats:4222 --intents 37377 --shards 0..16/16
+```
+
+The streams are created on first connect (file storage, one replica;
+create them yourself with more replicas, or use
+`Broker::nats_with(NatsLog::builder(url).replicas(3), &store)` from the
+first process that starts). `--nats-stream`/`--nats-subject` (and
+`NatsLog::builder(..).stream(..).subject(..)`) change the names, so
+several bots share a NATS account; `--nats-creds-file` authenticates
+with a `.creds` file. Each partition keeps `--stream-max-len` events.
+Workers read each partition with an ordered consumer from the group's
+committed offset; nothing is acknowledged to JetStream, so the streams
+need no durable consumers. Restrict the NATS accounts as for Redis: the
+proxy publishes to `rda.events.>` and reads `rda.commands.>`, workers
+read `rda.events.>` and publish to `rda.commands.>` and
+`rda.quarantine.>`.
+
+**Kafka** works the same way, through a pure-Rust client (no
+librdkafka):
+
+```rust,ignore
+Client::builder(token)
+    .store(store.clone())
+    .source(Broker::kafka(["kafka-0:9092", "kafka-1:9092"], &store).group("bot"))
+    .run()
+    .await
+```
+
+```sh
+rda-proxy gateway --redis redis://redis:6379 \
+    --broker kafka://kafka-0:9092,kafka-1:9092 --intents 37377 --shards 0..16/16
+```
+
+The topics are created on first connect, the events and quarantine
+topics with `--partitions` Kafka partitions (one per broker partition)
+and the commands topic with 16, using the server's default replication
+factor of one and its default retention; create them yourself with
+more replicas, or set `retention.ms`/`retention.bytes` on them, for how
+far workers may fall behind (`--stream-max-len` does not apply).
+`--kafka-prefix` changes the topic names. Authentication is SASL
+SCRAM (or `PLAIN` with `--kafka-sasl plain`) with the user in the URL,
+`kafka://user:password@host:9092` (put it in `--broker-file`). TLS is
+not available yet: keep Kafka on a private network. Consumer groups
+and offsets of Kafka itself are not used; workers keep their progress
+in the store like the NATS broker.
+
+The NATS and Kafka conformance tests run against a server when
+`RDA_TEST_NATS_URL` or `RDA_TEST_KAFKA_BROKERS` is set; without one they
+are skipped.
 
 ## Errors at start-up
 

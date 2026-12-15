@@ -80,6 +80,27 @@ spec:
             - name: RDA_PROXY_PROJECTION_TTL
               value: {{ int .Values.gatewayProxy.projection.ttlSeconds | quote }}
             {{- end }}
+            {{- if ne .Values.gatewayProxy.broker.kind "redis" }}
+            {{- if .Values.gatewayProxy.broker.urlFromSecret }}
+            - name: RDA_PROXY_BROKER_FILE
+              value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.brokerUrlKey) | quote }}
+            {{- else }}
+            - name: RDA_PROXY_BROKER
+              value: {{ required "gatewayProxy.broker.url is required for a NATS or Kafka broker" .Values.gatewayProxy.broker.url | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if eq .Values.gatewayProxy.broker.kind "kafka" }}
+            - name: RDA_PROXY_KAFKA_PREFIX
+              value: {{ .Values.gatewayProxy.broker.kafkaPrefix | quote }}
+            - name: RDA_PROXY_KAFKA_SASL
+              value: {{ .Values.gatewayProxy.broker.kafkaSasl | quote }}
+            {{- end }}
+            {{- if eq .Values.gatewayProxy.broker.kind "nats" }}
+            - name: RDA_PROXY_NATS_STREAM
+              value: {{ .Values.gatewayProxy.broker.natsStream | quote }}
+            - name: RDA_PROXY_NATS_SUBJECT
+              value: {{ .Values.gatewayProxy.broker.natsSubject | quote }}
+            {{- end }}
             {{- if .Values.gatewayProxy.signEnvelopes }}
             - name: RDA_PROXY_MAC_KEY_FILE
               value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.macKeyKey) | quote }}

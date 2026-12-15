@@ -395,3 +395,55 @@ async fn commands_go_out_on_a_connected_session_and_the_presence_survives_reconn
         Err(CommandError::ShardStopped)
     );
 }
+
+#[tokio::test]
+async fn an_open_overlap_drops_repeated_dispatches_and_epochs_start_at_the_base() {
+    let overlap = rda_gateway::shard::overlap::Overlap::new(
+        Arc::new(RealClock::new()),
+        Duration::from_secs(30),
+    );
+    // A dispatch the other generation already delivered.
+    let earlier = r#"{"op":0,"s":77,"t":"MESSAGE_CREATE","d":{"id":"5"}}"#;
+    overlap.open();
+    assert!(rda_gateway::shard::overlap::FrameFilter::admit(
+        &overlap,
+        3,
+        earlier.as_bytes()
+    ));
+    let filter = overlap.clone();
+    let mut harness = start_with(move |options| {
+        options.filter = Some(Arc::new(filter));
+        options.epoch_base = 1 << 16;
+    })
+    .await;
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    receive(&mut server).await;
+    let ready = r#"{"op":0,"s":1,"t":"READY","d":{"session_id":"abc","resume_gateway_url":"","guilds":[]}}"#;
+    send(&mut server, Message::text(ready)).await;
+    let repeat = r#"{"op":0,"s":2,"t":"MESSAGE_CREATE","d":{"id":"5"}}"#;
+    send(&mut server, Message::text(repeat)).await;
+    let fresh = r#"{"op":0,"s":3,"t":"MESSAGE_CREATE","d":{"id":"6"}}"#;
+    send(&mut server, Message::text(fresh)).await;
+
+    let mut seen = Vec::new();
+    while seen.len() < 2 {
+        match timeout(LIMIT, harness.events.recv())
+            .await
+            .unwrap()
+            .unwrap()
+        {
+            ShardEvent::Dispatch { seq, .. } => {
+                let token = seq.unwrap();
+                seen.push((token.epoch(), token.seq()));
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    assert_eq!(
+        seen,
+        [((1 << 16) + 1, 1), ((1 << 16) + 1, 3)],
+        "the repeat is dropped; the first session's epoch is above the base"
+    );
+    harness.cancel.cancel();
+}

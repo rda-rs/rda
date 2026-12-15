@@ -58,6 +58,29 @@ spec:
             - name: BOT_SNAPSHOT_SECRET_FILE
               value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.snapshotSecretKey) | quote }}
             {{- end }}
+            {{- if ne .Values.gatewayProxy.broker.kind "redis" }}
+            - name: BOT_BROKER
+              value: {{ .Values.gatewayProxy.broker.kind | quote }}
+            {{- if .Values.gatewayProxy.broker.urlFromSecret }}
+            - name: BOT_BROKER_URL_FILE
+              value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.brokerUrlKey) | quote }}
+            {{- else }}
+            - name: BOT_BROKER_URL
+              value: {{ .Values.gatewayProxy.broker.url | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if eq .Values.gatewayProxy.broker.kind "kafka" }}
+            - name: BOT_KAFKA_PREFIX
+              value: {{ .Values.gatewayProxy.broker.kafkaPrefix | quote }}
+            - name: BOT_KAFKA_SASL
+              value: {{ .Values.gatewayProxy.broker.kafkaSasl | quote }}
+            {{- end }}
+            {{- if eq .Values.gatewayProxy.broker.kind "nats" }}
+            - name: BOT_NATS_STREAM
+              value: {{ .Values.gatewayProxy.broker.natsStream | quote }}
+            - name: BOT_NATS_SUBJECT
+              value: {{ .Values.gatewayProxy.broker.natsSubject | quote }}
+            {{- end }}
             {{- if .Values.gatewayProxy.signEnvelopes }}
             - name: BOT_MAC_KEY_FILE
               value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.macKeyKey) | quote }}

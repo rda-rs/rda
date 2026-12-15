@@ -75,11 +75,18 @@ tokio-postgres-07 = ["postgres", "rda-postgres/tokio-postgres-07"]
 # Events from an external source instead of the client's own shards
 # (`ClientBuilder::source`): workers of a split deployment. Unstable: may
 # change in a minor release.
-unstable-event-source = ["gateway", "rda-gateway/unstable-event-source"]
+# Also `rda::broker::Broker::log` (workers on a log of your own); with
+# `cache`, a worker loads the guilds of a partition it takes over from the
+# gateway proxy's snapshot endpoint.
+unstable-event-source = ["gateway", "rda-gateway/unstable-event-source", "rda-cache?/snapshot", "dep:bytes", "dep:http"]
 # Workers fed by the Redis broker of `rda-proxy gateway` (`rda::broker`).
-# With `cache`, a worker loads the guilds of a partition it takes over from
-# the gateway proxy's snapshot endpoint.
-broker = ["unstable-event-source", "redis", "rda-redis/broker", "rda-cache?/snapshot", "dep:bytes", "dep:http"]
+broker = ["unstable-event-source", "redis", "rda-redis/broker"]
+# Workers fed by the NATS JetStream broker of `rda-proxy gateway`
+# (`rda::broker::Broker::nats`, `rda::nats`).
+nats = ["unstable-event-source", "dep:rda-nats"]
+# Workers fed by the Kafka broker of `rda-proxy gateway`
+# (`rda::broker::Broker::kafka`, `rda::kafka`).
+kafka = ["unstable-event-source", "dep:rda-kafka"]
 # Record a running bot's gateway dispatches and REST exchanges, redacted,
 # to a file (`rda::record`, `ClientBuilder::record`), for replay in tests.
 record = ["gateway", "dep:serde_json", "dep:bytes", "dep:http"]
@@ -90,7 +97,7 @@ rda-base = { workspace = true }
 # The framework's locks and notifications (`framework`), on every target.
 async-lock = { workspace = true, optional = true }
 event-listener = { workspace = true, optional = true }
-# The snapshot requests of broker workers (`broker`), through rda-http's
+# The snapshot requests of broker workers (`unstable-event-source`), through rda-http's
 # transport, whose interface uses these types.
 bytes = { workspace = true, optional = true }
 http = { workspace = true, optional = true }
@@ -105,6 +112,8 @@ rda-macros = { workspace = true }
 rda-postgres = { workspace = true, optional = true }
 rda-redis = { workspace = true, optional = true }
 rda-model = { workspace = true }
+rda-nats = { workspace = true, optional = true }
+rda-kafka = { workspace = true, optional = true }
 rda-rt = { workspace = true }
 rda-store = { workspace = true }
 # The recording file format (`record`).

@@ -40,7 +40,7 @@ use rda_store as _;
     not(target_arch = "wasm32")
 ))]
 mod base64url;
-#[cfg(all(feature = "broker", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "unstable-event-source", not(target_arch = "wasm32")))]
 pub mod broker;
 pub mod capabilities;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
@@ -206,6 +206,17 @@ pub use rda_lavalink as lavalink;
 /// [`Store::redis`](crate::store::Store::redis).
 #[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
 pub use rda_redis as redis;
+
+/// The NATS JetStream event broker (feature `nats`; the `rda-nats`
+/// crate). Most workers only need
+/// [`Broker::nats`](crate::broker::Broker::nats).
+#[cfg(all(feature = "nats", not(target_arch = "wasm32")))]
+pub use rda_nats as nats;
+
+/// The Apache Kafka event broker (feature `kafka`; the `rda-kafka`
+/// crate). Most workers only need `Broker::kafka`.
+#[cfg(all(feature = "kafka", not(target_arch = "wasm32")))]
+pub use rda_kafka as kafka;
 
 /// Postgres backends (feature `postgres`): the store of bots that keep
 /// their state in a PostgreSQL database (the `rda-postgres` crate). Most

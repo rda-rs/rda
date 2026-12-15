@@ -28,6 +28,7 @@ use std::sync::Arc;
 mod jobs_tool;
 mod leader;
 mod metrics;
+mod reshard;
 mod tooling;
 #[cfg(feature = "unstable-event-source")]
 mod worker;
@@ -40,11 +41,11 @@ use crate::interaction::mention::CommandIds;
 use rda_base::metrics::MetricsSink as _;
 use rda_base::time::Clock;
 use rda_gateway::pipeline::parse_pool::ParsePool;
-use rda_gateway::pipeline::process::{self, Stages};
-use rda_gateway::shard::control::{self, ShardHandle};
+use rda_gateway::pipeline::process::Stages;
+use rda_gateway::shard::close::FatalReason;
+use rda_gateway::shard::control::ShardHandle;
 use rda_gateway::shard::interaction;
-use rda_gateway::shard::session::{SessionConfig, ShardId};
-use rda_gateway::shard::task::{self, ShardExit, ShardOptions};
+use rda_gateway::shard::task::ShardExit;
 use rda_http::client::Http;
 use rda_http::commands::CommandSync;
 use rda_http::dry_run::DryRun;
@@ -132,6 +133,8 @@ pub struct ClientBuilder {
     /// The shard number of large bot sharding the total must be a
     /// multiple of.
     shard_multiple: Option<u32>,
+    /// Whether close code 4011 starts a new generation of shards.
+    auto_reshard: bool,
     /// Makes the identify queue, set in code (wins over the store's).
     identify_queue: Option<IdentifyQueues>,
     /// Where a worker takes its events from, instead of shards.
@@ -899,6 +902,41 @@ impl ClientBuilder {
         self
     }
 
+    /// Whether the client reshards on its own when Discord requires more
+    /// shards (default on).
+    ///
+    /// Discord closes a shard with close code 4011 (sharding required)
+    /// when the bot has grown into more guilds than its shard count
+    /// allows. With automatic sharding (no [shard range](Self::shards)),
+    /// the client then starts a new generation of shards with the count
+    /// Discord now recommends next to the running ones, and cuts over once
+    /// every new shard is connected:
+    ///
+    /// - No event is lost: the old shards keep delivering until the cut-over,
+    ///   and the processing of what they received finishes after it.
+    /// - No event is handled twice: while both generations run, a dispatch
+    ///   is handled once, from whichever generation delivered it first (by
+    ///   its event name and payload, for 30 seconds after the cut-over).
+    /// - Events of one guild may arrive from both generations around the
+    ///   cut-over, so one can overtake an earlier one by the lag between the
+    ///   two connections.
+    /// - Commands (presence, member requests, voice) go to the new shards
+    ///   after the cut-over; health reports and shard-affine jobs follow the
+    ///   new shard count.
+    ///
+    /// The guilds of the shard that was closed receive no events until the
+    /// new generation is connected. The new shards identify at the pace of
+    /// the identify queue, so the cut-over of a large bot takes a while.
+    ///
+    /// With a shard range (shards split across processes) or with
+    /// persisted sessions (`persist`), 4011 stays fatal: [`Client::run`]
+    /// returns an error, and the processes must be restarted with the new
+    /// shard count. Turn this off to get that behaviour always.
+    pub fn auto_reshard(mut self, enabled: bool) -> Self {
+        self.auto_reshard = enabled;
+        self
+    }
+
     /// Paces IDENTIFY with the queue `make` returns for the bot's
     /// `max_concurrency` (from Discord, read when the client starts),
     /// instead of the [store](Self::store)'s shared queue or the in-memory
@@ -1108,6 +1146,7 @@ impl ClientBuilder {
                 dev_guild,
                 shard_range: shards,
                 shard_multiple: self.shard_multiple,
+                auto_reshard: self.auto_reshard,
                 identify_queue: self.identify_queue,
                 source: self.source,
                 #[cfg(feature = "record")]
@@ -1328,6 +1367,8 @@ struct Inner {
     shard_range: Option<crate::config::ShardRange>,
     /// The large bot sharding multiple the total must be a multiple of.
     shard_multiple: Option<u32>,
+    /// Whether close code 4011 starts a new generation of shards.
+    auto_reshard: bool,
     /// Makes the identify queue, when set in the builder.
     identify_queue: Option<IdentifyQueues>,
     /// Where a worker takes its events from, instead of shards.
@@ -1460,6 +1501,7 @@ impl Client {
             voice: None,
             shards: None,
             shard_multiple: None,
+            auto_reshard: true,
             identify_queue: None,
             source: None,
             #[cfg(feature = "record")]
@@ -2279,15 +2321,20 @@ impl Client {
             None => executor,
         };
         // The health monitor sees each event first: READY, guilds and
-        // disconnects move the shards through their readiness.
+        // disconnects move the shards through their readiness. Each
+        // generation of shards wraps the executor itself (see `reshard`).
+        let unobserved = executor.clone();
         let executor: Option<Arc<dyn rda_gateway::dispatch::Dispatch>> = executor.map(
             |inner_dispatch| -> Arc<dyn rda_gateway::dispatch::Dispatch> {
                 Arc::new(crate::health::Observed {
                     monitor: Arc::clone(&inner.health),
                     inner: inner_dispatch,
+                    generation: None,
                 })
             },
         );
+        // Asked again for the shard count when Discord requires more shards.
+        let reshard_http = http.clone();
         let worker = InteractionWorker::new(
             http,
             Arc::clone(&inner.router),
@@ -2334,71 +2381,44 @@ impl Client {
                     concurrency,
                 ))
             });
-        let (exits, mut exited) = mpsc::unbounded_channel();
-        // Indexed by shard number: shards of other processes get a handle
-        // whose shard never runs, so commands for them fail as stopped.
-        let mut handles = Vec::new();
-        for number in 0..total {
-            if !range.contains(number) {
-                handles.push(control::channel().0);
-                continue;
-            }
-            let mut session = SessionConfig::new(
-                inner.token.clone(),
-                ShardId { number, total },
-                inner.intents,
-            );
-            session.presence = inner.presence.clone();
-            let mut options = ShardOptions::new(session, gateway_url.clone());
-            options.interactions = Some(sender.clone());
-            options.metrics = Some(inner.metrics.registry.clone());
-            #[cfg(feature = "record")]
-            {
-                options.tap = inner.recorder.as_ref().map(crate::record::Recorder::tap);
-            }
-            #[cfg(feature = "persist")]
-            if let Some((_, started)) = &mut persisted {
-                let index = (number - range.start()) as usize;
-                options.resume = started.resume[index].take();
-                options.park = Some(started.parks[index].clone());
-            }
-            let (handle, control) = control::channel();
-            options.control = Some(control);
-            handles.push(handle);
-            let (events, mut received) = mpsc::channel(64);
-            match &executor {
-                Some(executor) => {
-                    let processing = process::run(
-                        number,
-                        received,
-                        Arc::clone(executor),
-                        inner.stages(),
-                        Arc::clone(&inner.clock),
-                        cancel.clone(),
-                    );
-                    // Tracked: shutdown waits for it.
-                    let _ = tracker.spawn(processing);
-                }
-                None => {
-                    // No event handlers: release every frame's budget and
-                    // sequence number at once.
-                    // Tracked: shutdown waits for it.
-                    let _ = tracker.spawn(async move { while received.recv().await.is_some() {} });
-                }
-            }
-            let run = task::run(
-                options,
-                Arc::clone(&inner.clock),
-                Arc::clone(&queue),
-                events,
-                cancel.clone(),
-            );
-            let exits = exits.clone();
-            // Tracked: shutdown waits for it.
-            let _ = tracker.spawn(async move {
-                let _ = exits.send(run.await);
-            });
-        }
+        let (exits, mut exited) = mpsc::unbounded_channel::<reshard::Exit>();
+        let overlap = rda_gateway::shard::overlap::Overlap::new(
+            Arc::clone(&inner.clock),
+            rda_gateway::shard::overlap::DEFAULT_OVERLAP_WINDOW,
+        );
+        let launcher = Arc::new(reshard::Launcher {
+            inner: Arc::clone(inner),
+            executor: unobserved,
+            queue,
+            gateway_url,
+            interactions: sender.clone(),
+            tracker: tracker.clone(),
+            stop: cancel.clone(),
+            overlap: overlap.clone(),
+            current: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            exits: exits.clone(),
+        });
+        // A worker runs no shards of its own.
+        let mut active = source.is_none().then(|| {
+            launcher.launch(
+                0,
+                range,
+                Arc::new(overlap.clone()),
+                &mut |number, options| {
+                    #[cfg(feature = "persist")]
+                    if let Some((_, started)) = &mut persisted {
+                        let index = (number - range.start()) as usize;
+                        options.resume = started.resume[index].take();
+                        options.park = Some(started.parks[index].clone());
+                    }
+                    let _ = (number, options);
+                },
+            )
+        });
+        let handles = active
+            .as_mut()
+            .map(|generation| std::mem::take(&mut generation.handles))
+            .unwrap_or_default();
         // The processing tasks hold the executor now. Keeping it here would
         // keep its REST client, and so the client's own task, alive through
         // shutdown.
@@ -2462,23 +2482,107 @@ impl Client {
             std::future::pending::<()>().await;
         };
         let mut source_failed: Option<String> = None;
-        let fatal = tokio::select! {
-            () = &mut signal => None,
-            () = cancel.cancelled() => None,
-            exit = exited.recv(), if source.is_none() => match exit {
-                Some(ShardExit::Fatal(reason)) => Some(reason),
-                _ => None,
-            },
-            stopped = async { source_stopped.as_mut().expect("guarded").await },
-                if source_stopped.is_some() => match stopped {
-                Ok(Err(error)) => {
-                    source_failed = Some(error.to_string());
-                    None
+        // Resharding replaces the whole shard set, so it needs automatic
+        // sharding in one process; a persisted session belongs to a shard
+        // count, and is not carried into a new generation.
+        #[cfg(feature = "persist")]
+        let persisting = persisted.is_some();
+        #[cfg(not(feature = "persist"))]
+        let persisting = false;
+        let reshards = inner.auto_reshard && inner.shard_range.is_none() && !persisting;
+        let mut reloads = Box::pin(reloads);
+        let mut preparing: Option<reshard::Preparing> = None;
+        let fatal = loop {
+            let current = active.as_ref().map_or(0, |generation| generation.number);
+            tokio::select! {
+                () = &mut signal => break None,
+                () = cancel.cancelled() => break None,
+                exit = exited.recv(), if source.is_none() => match exit {
+                    Some((generation, ShardExit::Fatal(FatalReason::ShardingRequired)))
+                        if generation == current && reshards =>
+                    {
+                        if preparing.is_some() {
+                            // Another old shard: the new generation is on its way.
+                            continue;
+                        }
+                        let old = active.as_ref().map_or(1, |generation| generation.range.total());
+                        let (launcher, http) = (Arc::clone(&launcher), reshard_http.clone());
+                        preparing = Some(Box::pin(async move {
+                            launcher.prepare(http, current + 1, old).await
+                        }));
+                    }
+                    // A shard of the running or the preparing generation.
+                    Some((generation, ShardExit::Fatal(reason))) if generation >= current => {
+                        break Some(reason);
+                    }
+                    // A replaced generation's shards closing.
+                    Some((generation, _)) if generation != current => {}
+                    _ => break None,
+                },
+                generation = async { preparing.as_mut().expect("guarded").await },
+                    if preparing.is_some() =>
+                {
+                    preparing = None;
+                    let mut generation = match generation {
+                        Ok(generation) => generation,
+                        Err(error) => {
+                            tracing::error!(%error, "cannot reshard");
+                            break Some(FatalReason::ShardingRequired);
+                        }
+                    };
+                    let range = generation.range;
+                    tracing::info!(
+                        shards = range.total(),
+                        "every shard of the new generation is connected: cutting over"
+                    );
+                    launcher.current.store(generation.number, std::sync::atomic::Ordering::Release);
+                    inner.health.reshard(range.shards());
+                    *inner
+                        .shards
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                        std::mem::take(&mut generation.handles);
+                    if let Ok(jobs) = inner.router.states().get::<crate::jobs::Jobs>() {
+                        jobs.set_shard_total(range.total());
+                        let old = active.as_ref().map_or(0, |generation| generation.range.total());
+                        // The old shards' workers stay for the jobs queued
+                        // under the old count.
+                        for worker in jobs.workers(old..range.total()) {
+                            let worker = worker
+                                .http(reshard_http.clone())
+                                .states(inner.router.states());
+                            let stop = cancel.clone();
+                            // Tracked: shutdown waits for the running jobs.
+                            let _ = tracker.spawn(async move { worker.run(stop.cancelled()).await });
+                        }
+                    }
+                    if let Some(old) = active.replace(generation) {
+                        old.cancel.cancel();
+                    }
+                    let (overlap, clock, stop) =
+                        (overlap.clone(), Arc::clone(&inner.clock), cancel.clone());
+                    // Tracked: it ends with the window or at shutdown.
+                    let _ = tracker.spawn(async move {
+                        tokio::select! {
+                            () = clock.sleep(rda_gateway::shard::overlap::DEFAULT_OVERLAP_WINDOW) => {}
+                            () = stop.cancelled() => {}
+                        }
+                        overlap.close();
+                    });
                 }
-                _ => None,
-            },
-            () = reloads => None,
+                stopped = async { source_stopped.as_mut().expect("guarded").await },
+                    if source_stopped.is_some() => match stopped {
+                    Ok(Err(error)) => {
+                        source_failed = Some(error.to_string());
+                        break None;
+                    }
+                    _ => break None,
+                },
+                () = &mut reloads => break None,
+            }
         };
+        // They hold the REST client, whose task shutdown waits for.
+        drop((preparing, reloads, launcher, reshard_http));
         match (&fatal, &source_failed) {
             (Some(reason), _) => {
                 inner.metrics.fatal(metrics::fatal_reason(*reason));

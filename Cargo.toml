@@ -28,6 +28,8 @@ rda-http = { path = "crates/rda-http", version = "=0.1.0" }
 rda-lavalink = { path = "crates/rda-lavalink", version = "=0.1.0" }
 rda-macros = { path = "crates/rda-macros", version = "=0.1.0" }
 rda-model = { path = "crates/rda-model", version = "=0.1.0" }
+rda-kafka = { path = "crates/rda-kafka", version = "=0.1.0" }
+rda-nats = { path = "crates/rda-nats", version = "=0.1.0" }
 rda-postgres = { path = "crates/rda-postgres", version = "=0.1.0", default-features = false }
 rda-redis = { path = "crates/rda-redis", version = "=0.1.0", default-features = false }
 rda-rt = { path = "crates/rda-rt", version = "=0.1.0" }
@@ -90,6 +92,13 @@ quote = "1.0.47"
 # Redis client of rda-redis, kept out of its public API. Script support
 # (EVALSHA with EVAL fallback) and the reconnecting connection manager.
 redis = { version = "1.8.5", default-features = false, features = ["script", "tokio-comp", "connection-manager"] }
+# NATS client of rda-nats (JetStream, `.creds` files, TLS through rustls
+# with aws-lc-rs), kept out of its public API.
+async-nats = { version = "0.53.0", default-features = false, features = ["jetstream", "nkeys", "server_2_10", "aws-lc-rs"] }
+# Kafka client of rda-kafka, pure Rust (no librdkafka), kept out of its
+# public API. No compression and no TLS: both would pull in C code (zstd,
+# lz4, ring).
+rskafka = { version = "0.6.0", default-features = false }
 # Postgres client of rda-postgres, kept out of its public API.
 tokio-postgres = { version = "0.7.19", default-features = false, features = ["runtime"] }
 # TLS for rda-postgres (feature `tls`): rustls streams for tokio-postgres,

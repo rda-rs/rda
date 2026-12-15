@@ -10,6 +10,65 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Broker conformance suite: `rda_gateway::source::conformance` (feature
+  `conformance`) drives a broker backend's publisher and consumer through
+  the event source contract (partition sharing and order, repeats, crash
+  redelivery, quarantine, envelope MACs, worker commands and reply
+  partitions, partition hooks and cache positions). The Redis broker's
+  tests now run it.
+- Log brokers: `rda_gateway::source::log` builds the event broker on any
+  partitioned append-only log (`PartitionLog`: append, read from an
+  offset). `LogBroker` publishes envelopes (with a per-event message ID
+  for logs that deduplicate) and carries worker commands; `LogConsumer`
+  is the worker's event source, with partition leases, compare-and-set
+  progress commits, crash redelivery with delivery counts, quarantine
+  and a recent-event window, all coordinated through the `rda-store`
+  traits. `MemoryLog` is an in-process log for tests and single-process
+  setups. Passes the broker conformance suite.
+- NATS JetStream broker: new crate `rda-nats` with `NatsLog`, the log
+  broker's `PartitionLog` on three JetStream streams (events, quarantine,
+  commands) with per-partition subjects and length limits. Events are
+  published with `Nats-Msg-Id`, so a republished event is stored once
+  within the duplicate window. The conformance suite runs against a NATS
+  server when `RDA_TEST_NATS_URL` is set.
+- Workers on NATS JetStream: `rda::broker::Broker::nats(url, &store)` and
+  `Broker::nats_with(NatsLog::builder(..), &store)` (feature `nats`,
+  `rda::nats`), and `Broker::log(log, &store)` for a `PartitionLog` of
+  your own; all return a `LogSource` with the same settings as the Redis
+  source (group, partitions, keys, lease TTL, snapshots). The broker
+  module is now available with `unstable-event-source`.
+- `rda-proxy gateway --broker nats://...` (or `--broker-file`,
+  `RDA_PROXY_BROKER`) publishes to NATS JetStream instead of Redis
+  Streams, with `--nats-creds-file`, `--nats-stream` and
+  `--nats-subject`; Redis still holds the sessions, leases and the
+  broker's coordination. The Helm chart gains `gatewayProxy.broker`
+  (`kind: redis | nats`, NATS URL or Secret key, stream and subject
+  prefixes) for the gateway proxy and the workers.
+- Kafka broker: new crate `rda-kafka` with `KafkaLog`, the log broker's
+  `PartitionLog` on three Kafka topics through the pure-Rust `rskafka`
+  client (no librdkafka, no C toolchain), with SASL PLAIN/SCRAM.
+  Workers use `rda::broker::Broker::kafka(brokers, &store)` or
+  `Broker::kafka_with(KafkaLog::builder(..), &store)` (feature `kafka`,
+  `rda::kafka`); `rda-proxy gateway --broker kafka://host:port,...`
+  publishes to it, with `--kafka-prefix` and `--kafka-sasl`. The Helm
+  chart's `gatewayProxy.broker.kind` accepts `kafka`; its NATS URL
+  settings are now `url`, `urlFromSecret` and `secrets.brokerUrlKey`.
+  The conformance suite runs against a cluster when
+  `RDA_TEST_KAFKA_BROKERS` is set.
+- Live resharding: when Discord closes a shard with 4011 (sharding
+  required), a client with automatic sharding starts a new generation of
+  shards with the recommended count next to the running one, cuts over
+  once every new shard is connected and closes the old shards, with no
+  event lost or handled twice across the overlap. Commands, voice,
+  health and shard-affine jobs follow the new shard count.
+  `ClientBuilder::auto_reshard(false)` keeps 4011 fatal; with a shard
+  range or persisted sessions it stays fatal.
+- Gateway building blocks for live resharding: `rda_gateway::shard::overlap::Overlap`
+  (admits each dispatch once while two generations run, a
+  `FrameFilter`), `ShardOptions::filter`, `ShardOptions::epoch_base` (a
+  generation's cache positions start above the old one's) and
+  `Stages::unordered_while` (cache positions off during the overlap).
+
 - HTTP mode: `HttpBotBuilder::replay_store` refuses replayed interaction
   requests across replicas through a shared `ReplayStore`; implemented
   for `Store` (any key-value backend, one compare-and-set write with a
