@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `HttpBot::into_handler` turns an HTTP-mode bot into an
+  `InteractionHandler` that answers `InteractionRequest`s from any HTTP
+  server or serverless request handler with an `InteractionResponse`
+  (status, content type, body): the same pipeline as `serve` (method and
+  size checks, signature and time window, `PING`, replay refusal,
+  routing, initial response in the body), plus `shutdown` and `running`.
+
 - `rda_http::transport::FetchTransport` (feature `fetch` of `rda-http`,
   enabled by `rda`'s `http-mode`): the default transport on `wasm32`,
   sending requests through the JavaScript runtime's global `fetch`

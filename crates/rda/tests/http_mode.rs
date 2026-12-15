@@ -8,7 +8,7 @@ mod signed_http;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rda::http_mode::HttpBot;
+use rda::http_mode::{HttpBot, InteractionRequest};
 use rda::interaction::ctx::Ctx;
 use rda_base::time::{Clock, Wall};
 use rda_http::client::Http;
@@ -260,6 +260,65 @@ async fn webhook_events_share_the_port() {
 
     stop.send(()).unwrap();
     server.await.unwrap().unwrap();
+}
+
+/// A request for the handler, signed `age` seconds before now.
+fn handler_request(signer: &Signer, body: &str, age: i64) -> InteractionRequest {
+    let clock = RealClock::new();
+    let timestamp = (clock.wall().as_unix_millis() / 1000 - age).to_string();
+    InteractionRequest::new("POST", body, clock.mono())
+        .header("X-Signature-Ed25519", signer.sign(&timestamp, body))
+        .header("X-Signature-Timestamp", timestamp)
+}
+
+#[tokio::test]
+async fn the_handler_answers_requests_from_any_server() {
+    let signer = Signer::new();
+    let discord = MockDiscord::new();
+    let handler = HttpBot::builder(signer.public_key())
+        .commands((ping, slow))
+        .build()
+        .unwrap()
+        .into_handler(http(&discord));
+
+    let ping_body = r#"{"id":"1","application_id":"3","type":1,"token":"t","version":1}"#;
+    let pong = handler.handle(handler_request(&signer, ping_body, 0)).await;
+    assert_eq!(pong.status(), 200);
+    assert_eq!(pong.content_type(), Some("application/json"));
+    assert_eq!(pong.body(), br#"{"type":1}"#);
+
+    let body = command(11, "ping");
+    let reply = handler.handle(handler_request(&signer, &body, 0)).await;
+    assert_eq!(reply.status(), 200, "{reply:?}");
+    let text = String::from_utf8(reply.into_body()).unwrap();
+    assert!(text.contains(r#""content":"Pong!""#), "{text}");
+    assert!(discord.calls_to(Method::Post, CALLBACK).is_empty());
+
+    // A replay runs nothing; a stale, a forged or an unsigned request is
+    // refused before parsing.
+    let replay = handler.handle(handler_request(&signer, &body, 0)).await;
+    assert_eq!((replay.status(), replay.body().len()), (200, 0));
+    let stale = handler
+        .handle(handler_request(&signer, ping_body, 60))
+        .await;
+    assert_eq!(stale.status(), 401);
+    let clock = RealClock::new();
+    let timestamp = (clock.wall().as_unix_millis() / 1000).to_string();
+    let forged = InteractionRequest::new("POST", command(12, "ping"), clock.mono())
+        .header("X-Signature-Ed25519", signer.sign(&timestamp, ping_body))
+        .header("X-Signature-Timestamp", timestamp);
+    assert_eq!(handler.handle(forged).await.status(), 401);
+    let unsigned = InteractionRequest::new("POST", ping_body, RealClock::new().mono());
+    assert_eq!(handler.handle(unsigned).await.status(), 401);
+
+    // Only POST, and no oversized bodies.
+    let get = InteractionRequest::new("GET", "", RealClock::new().mono());
+    assert_eq!(handler.handle(get).await.status(), 405);
+    let huge = handler_request(&signer, &"x".repeat(1024 * 1024 + 1), 0);
+    assert_eq!(handler.handle(huge).await.status(), 413);
+
+    handler.shutdown().await;
+    assert_eq!(handler.running(), 0);
 }
 
 #[test]

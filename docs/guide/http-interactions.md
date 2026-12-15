@@ -121,6 +121,36 @@ Two things to keep in mind:
 - Discord returns no message for the HTTP response, so the first
   `ctx.reply` returns `None` instead of the message.
 
+### Your own HTTP server
+
+`serve` runs RDA's small built-in server. To answer interactions from a
+server you already have (a web framework, a serverless platform's
+request handler), turn the bot into a handler instead and route the
+interactions path to it:
+
+```rust
+use rda::http_mode::{HttpBot, InteractionHandler, InteractionRequest};
+
+let handler: InteractionHandler = bot.into_handler(http);
+
+// For every request to the interactions path:
+let request = InteractionRequest::new(method, raw_body, clock.mono())
+    .header("X-Signature-Ed25519", signature)
+    .header("X-Signature-Timestamp", timestamp);
+let response = handler.handle(request).await;
+// Write response.status(), response.content_type() and response.body()
+// back to the client.
+
+// Before the process exits:
+handler.shutdown().await;
+```
+
+Pass the body exactly as received: the signature covers the raw bytes.
+The handler does everything `serve` does for interactions (method and
+size checks, the signature, `PING`, replays, the answer in the body); it
+does not serve webhook events. Put the same limits in front of it as in
+front of the built-in server.
+
 ### What is not available
 
 There is no gateway connection in HTTP mode, so there is no cache, no

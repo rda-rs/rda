@@ -436,22 +436,15 @@ impl HttpBot {
         shutdown: impl Future<Output = ()>,
     ) -> Result {
         let tracker = TaskTracker::new();
-        let window = self.window.unwrap_or(DEFAULT_TIMESTAMP_WINDOW);
-        let verifier =
-            RequestVerifier::new(self.key, Arc::clone(&self.clock)).timestamp_window(window);
-        let worker = InteractionWorker::new(
+        let endpoint = Arc::new(Interactions::new(
+            self.key,
+            self.window,
             http,
             self.router,
             Arc::clone(&self.clock),
             tracker.clone(),
             self.config,
-        );
-        let endpoint = Arc::new(Interactions {
-            verifier,
-            worker,
-            clock: Arc::clone(&self.clock),
-            seen: Mutex::new(Seen::new(replay_window(window))),
-        });
+        ));
         #[cfg_attr(not(feature = "webhook-events"), allow(unused_mut))]
         let mut routes: Routes = vec![(self.path, endpoint)];
         #[cfg(feature = "webhook-events")]
@@ -467,6 +460,234 @@ impl HttpBot {
         crate::server::serve_until(listener, routes, self.clock, tracker, shutdown)
             .await
             .map_err(|error| Error::internal(format!("serving interactions failed: {error}")))
+    }
+}
+
+impl HttpBot {
+    /// Turns the bot into an [`InteractionHandler`] that answers requests
+    /// from an HTTP server of your choice instead of the built-in one: an
+    /// existing web framework, a serverless platform's request handler or
+    /// a test. `http` sends every answer after the first one, as with
+    /// [`serve_listener`](Self::serve_listener).
+    ///
+    /// The handler runs the whole interaction pipeline: method and size
+    /// checks, the signature and its time window, `PING`, refusing
+    /// replays, routing, and the initial response in the HTTP body. The
+    /// [path](HttpBotBuilder::path) is not checked; route only the
+    /// interactions path to it. Webhook events set with
+    /// [`HttpBotBuilder::webhook_events`] are served by
+    /// [`serve`](Self::serve) only, not by the handler.
+    ///
+    /// Handlers keep running in the background after their first answer;
+    /// call [`InteractionHandler::shutdown`] before the process exits to
+    /// let them finish.
+    #[must_use]
+    pub fn into_handler(self, http: Http) -> InteractionHandler {
+        #[cfg(feature = "webhook-events")]
+        if self.webhook_events.is_some() {
+            tracing::warn!(
+                "webhook events are served by `HttpBot::serve` only; the interaction handler \
+                 ignores them"
+            );
+        }
+        let tracker = TaskTracker::new();
+        let endpoint = Interactions::new(
+            self.key,
+            self.window,
+            http,
+            self.router,
+            Arc::clone(&self.clock),
+            tracker.clone(),
+            self.config,
+        );
+        InteractionHandler {
+            endpoint: Arc::new(endpoint),
+            clock: self.clock,
+            tracker,
+        }
+    }
+}
+
+/// One request to the interactions endpoint, as received by any HTTP
+/// server; answered by [`InteractionHandler::handle`].
+///
+/// Give it the method, every header (or at least
+/// [`SIGNATURE_HEADER`] and [`TIMESTAMP_HEADER`]) and the body exactly as
+/// received: the signature covers the raw bytes, so a body parsed and
+/// serialized again no longer verifies.
+#[derive(Clone, Debug)]
+pub struct InteractionRequest {
+    method: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+    received_at: Mono,
+}
+
+impl InteractionRequest {
+    /// A request with `method` and `body`, received at `received_at` on
+    /// the bot's clock (normally `clock.mono()` as the request arrives;
+    /// the response budget and the automatic defer count from it).
+    pub fn new(method: impl Into<String>, body: impl Into<Vec<u8>>, received_at: Mono) -> Self {
+        Self {
+            method: method.into(),
+            headers: Vec::new(),
+            body: body.into(),
+            received_at,
+        }
+    }
+
+    /// Adds a header. Names are compared without regard to case; the first
+    /// of several headers with the same name counts.
+    #[must_use]
+    pub fn header(mut self, name: &str, value: impl Into<String>) -> Self {
+        self.headers.push((name.to_ascii_lowercase(), value.into()));
+        self
+    }
+}
+
+/// The answer to an [`InteractionRequest`]: write its status, content type
+/// and body back to the client.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InteractionResponse {
+    status: u16,
+    content_type: Option<&'static str>,
+    body: Vec<u8>,
+}
+
+impl InteractionResponse {
+    /// The HTTP status code: `200` for answers, `401` for a bad signature
+    /// or timestamp, `400`, `405`, `413` or `503` for the other refusals.
+    #[must_use]
+    pub fn status(&self) -> u16 {
+        self.status
+    }
+
+    /// The body's `Content-Type`, when there is a body:
+    /// `application/json`, `multipart/form-data; boundary=..` for answers
+    /// with files, or plain text for refusals.
+    #[must_use]
+    pub fn content_type(&self) -> Option<&'static str> {
+        self.content_type
+    }
+
+    /// The body; empty for a replayed request.
+    #[must_use]
+    pub fn body(&self) -> &[u8] {
+        &self.body
+    }
+
+    /// The body, taken out.
+    #[must_use]
+    pub fn into_body(self) -> Vec<u8> {
+        self.body
+    }
+
+    fn from_server(response: Response) -> Self {
+        // The status line starts with the three-digit code.
+        let status = response
+            .status
+            .get(..3)
+            .and_then(|code| code.parse().ok())
+            .unwrap_or(500);
+        Self {
+            status,
+            content_type: response.content_type,
+            body: response.body,
+        }
+    }
+}
+
+/// An [`HttpBot`] that answers requests handed to it by any HTTP server;
+/// made by [`HttpBot::into_handler`].
+///
+/// It is cheap to clone: clones share the bot.
+///
+/// # Examples
+///
+/// ```no_run
+/// use rda::http_mode::{HttpBot, InteractionHandler, InteractionRequest};
+/// use rda_base::time::Clock;
+///
+/// # async fn run(handler: InteractionHandler, clock: &dyn Clock, body: Vec<u8>,
+/// #              signature: String, timestamp: String) {
+/// // In the HTTP server's request handler:
+/// let request = InteractionRequest::new("POST", body, clock.mono())
+///     .header("X-Signature-Ed25519", signature)
+///     .header("X-Signature-Timestamp", timestamp);
+/// let response = handler.handle(request).await;
+/// // ...write response.status(), response.content_type() and
+/// // response.body() back to the client.
+/// # let _ = response;
+/// # }
+/// ```
+#[derive(Clone)]
+pub struct InteractionHandler {
+    endpoint: Arc<Interactions>,
+    clock: Arc<dyn Clock>,
+    tracker: TaskTracker,
+}
+
+impl fmt::Debug for InteractionHandler {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("InteractionHandler")
+            .field("running", &self.tracker.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl InteractionHandler {
+    /// Answers one request. The future resolves with the initial response
+    /// at the latest [`RESPONSE_BUDGET`] after the request was received;
+    /// a handler still running then continues in the background.
+    pub fn handle(
+        &self,
+        request: InteractionRequest,
+    ) -> impl Future<Output = InteractionResponse> + Send + 'static {
+        let response = if !request.method.eq_ignore_ascii_case("POST") {
+            Err(Response::text("405 Method Not Allowed", "use POST"))
+        } else if request.body.len() > crate::server::MAX_BODY {
+            Err(Response::text(
+                "413 Content Too Large",
+                "the body is too large",
+            ))
+        } else {
+            Ok(self.endpoint.receive(Request {
+                headers: request.headers,
+                body: request.body,
+                received_at: request.received_at,
+            }))
+        };
+        async move {
+            let response = match response {
+                Ok(pending) => pending.await,
+                Err(refused) => refused,
+            };
+            InteractionResponse::from_server(response)
+        }
+    }
+
+    /// The number of handlers still running.
+    #[must_use]
+    pub fn running(&self) -> usize {
+        self.tracker.len()
+    }
+
+    /// Cancels the running handlers and waits up to ten seconds for them
+    /// to stop, like the built-in server does when it shuts down; call it
+    /// before the process exits. Requests handled afterwards are still
+    /// verified, but their handlers do not run.
+    pub async fn shutdown(&self) {
+        if self
+            .tracker
+            .shutdown(&*self.clock, crate::server::SHUTDOWN_ALLOWANCE)
+            .await
+            .is_err()
+        {
+            tracing::warn!(
+                "interaction handlers were still running {:?} after the shutdown began",
+                crate::server::SHUTDOWN_ALLOWANCE
+            );
+        }
     }
 }
 
@@ -518,6 +739,27 @@ const PONG: &[u8] = br#"{"type":1}"#;
 const NO_CHOICES: &[u8] = br#"{"type":8,"data":{"choices":[]}}"#;
 
 impl Interactions {
+    /// The endpoint for the bot's parts, with handlers in `tracker`.
+    fn new(
+        key: PublicKey,
+        window: Option<Duration>,
+        http: Http,
+        router: Arc<Router>,
+        clock: Arc<dyn Clock>,
+        tracker: TaskTracker,
+        config: WorkerConfig,
+    ) -> Self {
+        let window = window.unwrap_or(DEFAULT_TIMESTAMP_WINDOW);
+        let verifier = RequestVerifier::new(key, Arc::clone(&clock)).timestamp_window(window);
+        let worker = InteractionWorker::new(http, router, Arc::clone(&clock), tracker, config);
+        Self {
+            verifier,
+            worker,
+            clock,
+            seen: Mutex::new(Seen::new(replay_window(window))),
+        }
+    }
+
     /// Whether `id` was not seen within the replay window; records it.
     fn first_time(&self, id: InteractionId, now: Mono) -> bool {
         self.seen
