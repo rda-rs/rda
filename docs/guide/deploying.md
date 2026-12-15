@@ -732,6 +732,19 @@ How it works:
   last event. Threads, emojis and stickers changed after the last
   `GUILD_UPDATE`, voice states and presences are not projected. Failed
   writes are counted in `rda_proxy_gateway_projection_failures_total`.
+  In a worker, `rda::resolve::Resolver` looks values up along the chain
+  local cache, projection, REST:
+
+  ```rust,ignore
+  use rda::redis::{RedisCacheProjection, RedisStore};
+  use rda::resolve::Resolver;
+
+  let store = RedisStore::builder(&url).prefix("rda:").connect().await?;
+  let resolver = Resolver::new(http)
+      .cache(cache) // the worker's Arc<Cache>
+      .external(Arc::new(RedisCacheProjection::new(store)));
+  let channel = resolver.channel(channel_id).await?;
+  ```
 - **Health and metrics.** The proxy serves `/healthz`, `/readyz` and
   `/metrics` on `--metrics-listen` (default `127.0.0.1:9091`).
   `/healthz` answers as long as the process runs; `/readyz` once every

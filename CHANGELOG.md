@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda::resolve::Resolver` (feature `cache`): looks guilds, guild
+  channels, roles and members up in the local cache, then in an
+  `ExternalStore` such as the Redis cache projection, then over REST,
+  and offers channels and roles fetched over REST to the cache. A store
+  that fails is skipped. The `redis` feature now includes the projection
+  reader (`rda::redis::RedisCacheProjection`).
+
 - `rda-proxy gateway --project-cache on` writes guild metadata, guild
   channels and roles to a `RedisCacheProjection` after each published
   event, at the event's stream position; `--project-members <N>` keeps up

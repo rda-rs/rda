@@ -87,6 +87,8 @@ pub mod persist;
 pub mod plugin;
 #[cfg(all(feature = "record", not(target_arch = "wasm32")))]
 pub mod record;
+#[cfg(feature = "cache")]
+pub mod resolve;
 #[cfg(all(
     any(feature = "http-mode", feature = "webhook-events"),
     not(target_arch = "wasm32")

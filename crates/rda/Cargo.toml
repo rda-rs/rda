@@ -61,8 +61,9 @@ lavalink = ["gateway", "dep:rda-lavalink"]
 cron = ["gateway", "dep:croner", "dep:jiff"]
 # Redis as the bot's store (`Store::redis`, `rda::redis`): key-value
 # state, leases, queues and identify pacing shared by several processes;
-# `rediss://` URLs use TLS.
-redis = ["dep:rda-redis", "rda-redis/tls"]
+# `rediss://` URLs use TLS. Also reads the cache projection
+# (`rda::redis::RedisCacheProjection`) for `rda::resolve`.
+redis = ["dep:rda-redis", "rda-redis/tls", "rda-redis/projection"]
 # Postgres as the bot's store (`Store::postgres`, `rda::postgres`):
 # key-value state, leases and queues shared by several processes;
 # `sslmode=require` URLs use TLS.
