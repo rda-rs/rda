@@ -21,7 +21,7 @@ rda-cache = { workspace = true, features = ["snapshot"] }
 rda-gateway = { workspace = true, features = ["unstable-event-source"] }
 rda-http = { workspace = true }
 rda-model = { workspace = true }
-rda-redis = { workspace = true, features = ["ratelimit", "broker"] }
+rda-redis = { workspace = true, features = ["ratelimit", "broker", "projection"] }
 rda-rt = { workspace = true, features = ["crypto"] }
 rda-store = { workspace = true }
 bytes = { workspace = true }

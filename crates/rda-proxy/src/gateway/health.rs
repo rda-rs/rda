@@ -39,6 +39,8 @@ pub(crate) struct GatewayStats {
     pub(crate) published: AtomicU64,
     /// Publish round trips that failed (and were retried).
     pub(crate) failures: AtomicU64,
+    /// Cache projection writes that failed.
+    pub(crate) projection_failures: AtomicU64,
     /// Worker commands.
     pub(crate) commands: CommandStats,
     /// The shards' metrics (reconnects, latency, events), from the shard
@@ -97,6 +99,12 @@ impl GatewayStats {
             "rda_proxy_gateway_publish_failures_total",
             "Publish round trips to the broker that failed and were retried.",
             self.failures.load(Ordering::Relaxed),
+        );
+        counter(
+            &mut out,
+            "rda_proxy_gateway_projection_failures_total",
+            "Batches of events the proxy could not write to the cache projection in Redis.",
+            self.projection_failures.load(Ordering::Relaxed),
         );
         let name = "rda_proxy_gateway_commands_total";
         text::header(

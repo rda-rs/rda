@@ -202,6 +202,13 @@ impl RedisCacheProjection {
         self
     }
 
+    /// Whether the projection keeps members
+    /// ([`members_per_guild`](Self::members_per_guild) above zero): the
+    /// writer then has to parse `GUILD_MEMBERS_CHUNK` events for it.
+    pub fn keeps_members(&self) -> bool {
+        self.members > 0
+    }
+
     /// Applies the events, in order, each at its position. Events that do
     /// not change projected data are skipped without a round trip.
     ///

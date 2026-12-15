@@ -102,7 +102,31 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
         "RDA_PROXY_SNAPSHOT_SECRET_FILE",
         "File with the secret workers send for /snapshot/{partition} (required off loopback)",
     ),
+    (
+        "--project-cache",
+        "RDA_PROXY_PROJECT_CACHE",
+        "`on` writes guilds, channels and roles to a read-only cache projection in Redis [default: off]",
+    ),
+    (
+        "--project-members",
+        "RDA_PROXY_PROJECT_MEMBERS",
+        "Members the projection keeps per guild (needs --project-cache) [default: 0]",
+    ),
+    (
+        "--projection-ttl",
+        "RDA_PROXY_PROJECTION_TTL",
+        "Seconds a guild stays in the projection after its last event [default: 86400]",
+    ),
 ];
+
+/// The settings of the cache projection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Projection {
+    /// The most members kept per guild.
+    pub(crate) members: u32,
+    /// How long a guild stays after its last write.
+    pub(crate) ttl: Duration,
+}
 
 /// A range of shards: `start..end` of `total`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,6 +173,8 @@ pub(crate) struct GatewayConfig {
     pub(crate) metrics_listen: SocketAddr,
     /// The secret workers must send for partition snapshots, if any.
     pub(crate) snapshot_secret: Option<ProxySecret>,
+    /// The cache projection, when it is on.
+    pub(crate) projection: Option<Projection>,
 }
 
 impl GatewayConfig {
@@ -324,7 +350,34 @@ impl GatewayConfig {
             }
             None => None,
         };
+        let projection =
+            match value("--project-cache").map(|(source, text)| (source, text.trim().to_owned())) {
+                Some((_, text)) if text == "on" => Some(Projection {
+                    members: number("--project-members")?
+                        .map_or(Ok(0), u32::try_from)
+                        .map_err(|_| {
+                            ConfigError::Invalid("`--project-members` is too large".to_owned())
+                        })?,
+                    ttl: Duration::from_secs(number("--projection-ttl")?.unwrap_or(86_400).max(60)),
+                }),
+                Some((_, text)) if text == "off" => None,
+                Some((source, _)) => {
+                    return Err(ConfigError::Invalid(format!(
+                        "`{source}` must be `on` or `off`"
+                    )));
+                }
+                None => None,
+            };
+        if projection.is_none()
+            && let Some((source, _)) =
+                value("--project-members").or_else(|| value("--projection-ttl"))
+        {
+            return Err(ConfigError::Invalid(format!(
+                "`{source}` only applies to the cache projection; set `--project-cache on`"
+            )));
+        }
         Ok(Self {
+            projection,
             token: token_from_env(sources)?,
             intents,
             shards,
@@ -502,6 +555,32 @@ mod tests {
         );
         let debug = format!("{:?}", load(&["--redis-file", "redis.txt"], &BASE[..1]));
         assert!(!debug.contains("hunter2"), "{debug}");
+    }
+
+    #[test]
+    fn the_cache_projection_is_off_unless_turned_on() {
+        assert_eq!(load(&[], BASE).unwrap().projection, None);
+        let config = load(&["--project-cache", "on", "--project-members", "500"], BASE).unwrap();
+        assert_eq!(
+            config.projection,
+            Some(Projection {
+                members: 500,
+                ttl: Duration::from_secs(86_400)
+            })
+        );
+        let env = [BASE[0], BASE[1], BASE[2], ("RDA_PROXY_PROJECTION_TTL", "5")];
+        let config = load(&["--project-cache=on"], &env).unwrap();
+        assert_eq!(
+            config.projection.unwrap().ttl,
+            Duration::from_secs(60),
+            "at least a minute"
+        );
+        assert!(load(&["--project-cache", "yes"], BASE).is_err());
+        assert!(
+            load(&["--project-members", "5"], BASE).is_err(),
+            "needs the projection"
+        );
+        assert!(load(&["--project-cache", "off", "--projection-ttl", "60"], BASE).is_err());
     }
 
     #[test]

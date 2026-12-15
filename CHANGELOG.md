@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-proxy gateway --project-cache on` writes guild metadata, guild
+  channels and roles to a `RedisCacheProjection` after each published
+  event, at the event's stream position; `--project-members <N>` keeps up
+  to `N` members per guild (member chunks included) and
+  `--projection-ttl` sets how long a guild stays after its last event.
+  New metric `rda_proxy_gateway_projection_failures_total`.
+
 - `rda_redis::RedisCacheProjection` (feature `projection`): a read-only
   copy of guild metadata, guild channels, roles and (up to a limit per
   guild, off by default) members in Redis, written from gateway events

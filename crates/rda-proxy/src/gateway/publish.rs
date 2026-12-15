@@ -13,7 +13,8 @@
 //! which events it already reflects. After a `READY`, the publisher adds a
 //! control envelope per partition with the shard's guilds there (see
 //! [`rda_gateway::source::control`]), so workers drop guilds the new
-//! session no longer has.
+//! session no longer has. With the cache projection on, the same events
+//! are then written to it.
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -29,6 +30,8 @@ use rda_gateway::shard::peek::peek;
 use rda_gateway::shard::task::ShardEvent;
 use rda_gateway::source::EventEnvelope;
 use rda_gateway::source::control::{SHARD_GUILDS, ShardGuilds};
+use rda_model::gateway::DispatchEvent;
+use rda_redis::RedisCacheProjection;
 use rda_redis::broker::{EntryId, RedisBroker};
 use rda_rt::tokio::Cancellation;
 use serde::Deserialize;
@@ -111,9 +114,16 @@ struct LimitedMeta<'a> {
     nonce: Option<Cow<'a, str>>,
 }
 
+/// Where the published events are applied: the proxy's own cache and,
+/// when it is on, the cache projection in Redis.
+pub(crate) struct Caches {
+    pub(crate) cache: Arc<Cache>,
+    pub(crate) projection: Option<Arc<RedisCacheProjection>>,
+}
+
 /// Publishes the dispatches of shard `shard` of `total` from `events` until
 /// the shard task ends and everything it sent is published, and applies
-/// them to `cache`. `session_id` is the session the shard resumes, if any;
+/// them to `caches`. `session_id` is the session the shard resumes, if any;
 /// READY replaces it.
 ///
 /// The answers to member requests of workers go to the partition `routes`
@@ -127,7 +137,7 @@ pub(crate) async fn run(
     (shard, total): (u32, u32),
     mut events: mpsc::Receiver<ShardEvent>,
     broker: RedisBroker,
-    cache: Arc<Cache>,
+    caches: Caches,
     mut session_id: Option<String>,
     clock: Arc<dyn Clock>,
     stats: Arc<GatewayStats>,
@@ -138,6 +148,13 @@ pub(crate) async fn run(
     // Per envelope: whether to apply it to the cache once stored.
     let mut apply = Vec::with_capacity(BATCH);
     let mut held = Vec::with_capacity(BATCH);
+    // Members in chunks are not parsed for the cache, but the projection
+    // keeps them when it keeps members.
+    let chunks = caches
+        .projection
+        .as_ref()
+        .is_some_and(|projection| projection.keeps_members());
+    let mut projected = Vec::new();
     loop {
         let first = tokio::select! {
             biased;
@@ -173,7 +190,10 @@ pub(crate) async fn run(
                     } else {
                         Vec::new()
                     };
-                    apply.push(!NOT_CACHED.contains(&&*envelope.t));
+                    apply.push(
+                        !NOT_CACHED.contains(&&*envelope.t)
+                            || (chunks && &*envelope.t == "GUILD_MEMBERS_CHUNK"),
+                    );
                     envelopes.push(envelope);
                     // Right behind READY in every partition, before the
                     // new session's other events.
@@ -192,9 +212,27 @@ pub(crate) async fn run(
             break;
         };
         for ((envelope, id), apply) in envelopes.iter().zip(ids).zip(&apply) {
-            if *apply {
-                apply_to(&cache, envelope, id);
+            if *apply
+                && let Some(event) = apply_to(&caches.cache, envelope, id)
+                && caches.projection.is_some()
+            {
+                projected.push((event, EventPosition::new(id.millis, id.seq)));
             }
+        }
+        if let Some(projection) = &caches.projection
+            && !projected.is_empty()
+        {
+            let events: Vec<_> = projected.iter().map(|(event, at)| (event, *at)).collect();
+            if let Err(error) = projection.apply(&events).await {
+                stats.projection_failures.fetch_add(1, Ordering::Relaxed);
+                tracing::warn!(
+                    %error,
+                    shard,
+                    "cannot write to the cache projection; its guilds are removed from it once \
+                     Redis answers again"
+                );
+            }
+            projected.clear();
         }
         envelopes.clear();
         apply.clear();
@@ -288,22 +326,25 @@ fn controls(ready: &EventEnvelope, total: u32, partitions: u32) -> Vec<EventEnve
         .collect()
 }
 
-/// Applies the stored event `envelope` to `cache` at its entry ID `id`.
-fn apply_to(cache: &Cache, envelope: &EventEnvelope, id: EntryId) {
-    if let Payload::Event(event) = parse(envelope.raw.clone()) {
-        let at = EventPosition::new(id.millis, id.seq);
-        let applied = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _ = cache.apply_at(&event, at);
-        }));
-        if applied.is_err() {
-            // The guild's data may be torn; a worker that loads it would
-            // inherit that, so the guild is marked and refills.
-            if let Some(guild) = event.guild_id() {
-                cache.mark_suspect(guild);
-            }
-            tracing::error!(shard = envelope.shard, event = %envelope.t, "applying an event to the cache panicked");
+/// Applies the stored event `envelope` to `cache` at its entry ID `id`;
+/// returns the parsed event.
+fn apply_to(cache: &Cache, envelope: &EventEnvelope, id: EntryId) -> Option<DispatchEvent> {
+    let Payload::Event(event) = parse(envelope.raw.clone()) else {
+        return None;
+    };
+    let at = EventPosition::new(id.millis, id.seq);
+    let applied = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = cache.apply_at(&event, at);
+    }));
+    if applied.is_err() {
+        // The guild's data may be torn; a worker that loads it would
+        // inherit that, so the guild is marked and refills.
+        if let Some(guild) = event.guild_id() {
+            cache.mark_suspect(guild);
         }
+        tracing::error!(shard = envelope.shard, event = %envelope.t, "applying an event to the cache panicked");
     }
+    Some(event)
 }
 
 /// The partition a worker asked the answer to its member request in, for

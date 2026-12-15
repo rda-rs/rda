@@ -715,6 +715,23 @@ How it works:
   each `READY`, the proxy publishes the shard's guild list of every
   partition to that partition; workers apply it to their caches and
   drop the guilds it no longer names. Handlers never see these lists.
+- **Cache projection.** With `--project-cache on` the proxy also writes
+  every guild's metadata, guild channels and roles to Redis after each
+  event, and with `--project-members <N>` up to `N` members per guild
+  (including chunks workers requested). Workers whose partitions do not
+  hold a guild, HTTP-mode replicas and services in other languages read
+  it there instead of asking Discord, with
+  `rda_redis::RedisCacheProjection` (or its keys directly: Discord's
+  JSON in `<prefix>proj:{g<guild>}:meta` (field `guild`), `:channels`,
+  `:roles` and `:members`, and a channel-to-guild index in
+  `<prefix>proj:channels`). It is read-only for readers and lags the
+  proxy by a round trip. Each guild stores the stream position of its
+  last event and older writes are ignored; a guild whose write failed
+  is deleted once Redis answers again (readers then fall back to REST);
+  guilds expire `--projection-ttl` seconds (default a day) after their
+  last event. Threads, emojis and stickers changed after the last
+  `GUILD_UPDATE`, voice states and presences are not projected. Failed
+  writes are counted in `rda_proxy_gateway_projection_failures_total`.
 - **Health and metrics.** The proxy serves `/healthz`, `/readyz` and
   `/metrics` on `--metrics-listen` (default `127.0.0.1:9091`).
   `/healthz` answers as long as the process runs; `/readyz` once every
