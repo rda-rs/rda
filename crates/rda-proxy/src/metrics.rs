@@ -6,7 +6,7 @@
 //! IDs, tokens or client addresses.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use rda_base::metrics::{self, MetricKind, text};
@@ -26,6 +26,15 @@ pub(crate) struct Metrics {
     upstream_errors: AtomicU64,
     /// Invalid requests in the current ten-minute window.
     invalid_window: AtomicU32,
+    /// Whether the shared rate limits are in use (a cluster is configured);
+    /// their series are only rendered then.
+    shared: AtomicBool,
+    /// Whether the last call to the shared rate limits succeeded.
+    shared_reachable: AtomicBool,
+    /// Times a request waited for the shared rate limits.
+    shared_waits: AtomicU64,
+    /// Failed calls to the shared rate limits.
+    shared_errors: AtomicU64,
 }
 
 fn bump<K: Ord>(map: &Mutex<BTreeMap<K, u64>>, key: K) {
@@ -64,6 +73,23 @@ impl Metrics {
     /// Sets the invalid request window gauge.
     pub(crate) fn invalid_window(&self, count: u32) {
         self.invalid_window.store(count, Ordering::Relaxed);
+    }
+
+    /// Counts a wait for the shared rate limits (a bucket or the global
+    /// limit was used up across the cluster).
+    pub(crate) fn shared_wait(&self) {
+        self.shared_waits.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Counts a failed call to the shared rate limits.
+    pub(crate) fn shared_error(&self) {
+        self.shared_errors.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Records whether the shared rate limits answered.
+    pub(crate) fn shared_reachable(&self, reachable: bool) {
+        self.shared.store(true, Ordering::Relaxed);
+        self.shared_reachable.store(reachable, Ordering::Relaxed);
     }
 
     /// The Prometheus text exposition of every counter.
@@ -136,7 +162,40 @@ impl Metrics {
             &[],
             f64::from(self.invalid_window.load(Ordering::Relaxed)),
         );
+        if self.shared.load(Ordering::Relaxed) {
+            self.render_shared(&mut out);
+        }
         out
+    }
+
+    /// The series of the shared rate limits of a cluster.
+    fn render_shared(&self, out: &mut String) {
+        let series: [(&str, MetricKind, &str, f64); 3] = [
+            (
+                "rda_proxy_shared_limits_up",
+                MetricKind::Gauge,
+                "Whether the last call to the rate limits shared in Redis succeeded (1) \
+                 or the proxy uses its fallback (0).",
+                f64::from(u8::from(self.shared_reachable.load(Ordering::Relaxed))),
+            ),
+            (
+                "rda_proxy_shared_limit_waits_total",
+                MetricKind::Counter,
+                "Times a request waited because a bucket or the global limit was used up \
+                 across the proxy cluster.",
+                value(self.shared_waits.load(Ordering::Relaxed)),
+            ),
+            (
+                "rda_proxy_shared_limit_errors_total",
+                MetricKind::Counter,
+                "Calls to the rate limits shared in Redis that failed.",
+                value(self.shared_errors.load(Ordering::Relaxed)),
+            ),
+        ];
+        for (name, kind, help, sample) in series {
+            text::header(out, name, kind, help);
+            text::sample(out, name, &[], sample);
+        }
     }
 }
 
@@ -172,5 +231,20 @@ mod tests {
         assert!(text.contains("rda_rest_invalid_requests_window 3"));
         assert!(text.contains("# HELP rda_rest_429_total "), "{text}");
         assert!(text.contains("# TYPE rda_proxy_refusals_total counter\n"));
+        assert!(!text.contains("rda_proxy_shared"), "no cluster, no series");
+    }
+
+    #[test]
+    fn shared_limit_series_appear_with_a_cluster() {
+        let metrics = Metrics::default();
+        metrics.shared_reachable(false);
+        metrics.shared_wait();
+        metrics.shared_error();
+        metrics.shared_error();
+        let text = metrics.render();
+        assert!(text.contains("rda_proxy_shared_limits_up 0"), "{text}");
+        assert!(text.contains("rda_proxy_shared_limit_waits_total 1"));
+        assert!(text.contains("rda_proxy_shared_limit_errors_total 2"));
+        assert!(text.contains("# TYPE rda_proxy_shared_limits_up gauge\n"));
     }
 }

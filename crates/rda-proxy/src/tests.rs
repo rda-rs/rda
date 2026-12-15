@@ -20,6 +20,8 @@ use tokio::net::TcpListener;
 use crate::forward::Proxy;
 use crate::server::{Handler, Management, serve};
 
+mod cluster;
+
 const TOKEN: &str = "bot-token-value.abc";
 const SECRET: &str = "proxy-secret-value";
 

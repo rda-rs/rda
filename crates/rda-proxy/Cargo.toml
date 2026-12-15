@@ -40,7 +40,7 @@ rda = { path = "../rda", features = ["broker", "test-util"] }
 redis = { workspace = true }
 rda-rt = { path = "../rda-rt", features = ["crypto", "test-util"] }
 rda-test = { path = "../rda-test" }
-tokio = { workspace = true, features = ["rt-multi-thread", "net", "signal", "macros", "time", "sync", "test-util"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "signal", "macros", "time", "sync", "test-util", "io-util"] }
 
 [lints]
 workspace = true

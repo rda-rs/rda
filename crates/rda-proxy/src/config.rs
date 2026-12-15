@@ -15,6 +15,8 @@ use rda_http::proxy::ProxySecret;
 use rda_http::ratelimit::{DEFAULT_GLOBAL_PER_SECOND, INVALID_REQUEST_LIMIT};
 use rda_model::secret::{TOKEN_VARIABLES, Token};
 
+use crate::cluster::Unavailable;
+
 /// The most bot tokens one proxy forwards for. The token list is fixed at
 /// start-up and never grows with traffic.
 pub(crate) const MAX_TOKENS: usize = 64;
@@ -81,7 +83,21 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
         "RDA_PROXY_REDIS_COUNTER",
         "Name of the shared counter; one per egress IP address [default: default]",
     ),
+    (
+        "--cluster-size",
+        "RDA_PROXY_CLUSTER_SIZE",
+        "Number of proxies sharing the bots' buckets and global limits in Redis (needs --redis); unset: limits stay in this process",
+    ),
+    (
+        "--redis-unavailable",
+        "RDA_PROXY_REDIS_UNAVAILABLE",
+        "While a cluster cannot reach Redis: `local` (a 1/cluster-size share of the global limit) or `refuse` (503) [default: local]",
+    ),
 ];
+
+/// The most proxies a cluster is configured for; the fallback share of the
+/// global limit would round to almost nothing beyond it.
+pub(crate) const MAX_CLUSTER_SIZE: u32 = 50;
 
 /// Where the invalid request count is shared with other processes.
 pub(crate) struct SharedCounter {
@@ -122,6 +138,10 @@ pub(crate) struct RestConfig {
     pub(crate) upstream: String,
     /// The shared invalid request counter, if one is configured.
     pub(crate) shared: Option<SharedCounter>,
+    /// Set when the buckets and global limits are shared with other proxies
+    /// (in the Redis of [`shared`](Self::shared)): what to do while Redis
+    /// cannot be reached.
+    pub(crate) cluster: Option<Unavailable>,
 }
 
 /// Why the settings were refused. The message names options, variables
@@ -220,12 +240,19 @@ impl RestConfig {
             ));
         }
         let shared = shared_counter(&value, &read)?;
+        let global_limit = in_range(parse("--global-limit")?, DEFAULT_GLOBAL_PER_SECOND.into())?;
+        let cluster = cluster(
+            &value,
+            parse("--cluster-size")?,
+            global_limit,
+            shared.is_some(),
+        )?;
         let config = Self {
             listen,
             metrics_listen,
             secret,
             tokens,
-            global_limit: in_range(parse("--global-limit")?, DEFAULT_GLOBAL_PER_SECOND.into())?,
+            global_limit,
             invalid_request_limit: in_range(
                 parse("--invalid-request-limit")?,
                 INVALID_REQUEST_LIMIT.into(),
@@ -237,6 +264,7 @@ impl RestConfig {
             shutdown_grace: Duration::from_secs(parse("--shutdown-grace")?.unwrap_or(30)),
             upstream,
             shared,
+            cluster,
         };
         config.check_exposure()?;
         Ok(config)
@@ -294,6 +322,45 @@ fn shared_counter(
         ));
     }
     Ok(Some(SharedCounter { url, name }))
+}
+
+/// The cluster settings from `--cluster-size` and `--redis-unavailable`.
+fn cluster(
+    value: &dyn Fn(&str) -> Option<(String, String)>,
+    size: Option<u64>,
+    global_limit: u32,
+    has_redis: bool,
+) -> Result<Option<Unavailable>, ConfigError> {
+    let policy = value("--redis-unavailable");
+    let Some(size) = size else {
+        if let Some((source, _)) = policy {
+            return Err(ConfigError::Invalid(format!(
+                "`{source}` only applies to a cluster; set `--cluster-size`"
+            )));
+        }
+        return Ok(None);
+    };
+    if !has_redis {
+        return Err(ConfigError::Invalid(
+            "`--cluster-size` shares the limits in Redis; set `--redis` or `--redis-file`"
+                .to_owned(),
+        ));
+    }
+    let size = in_range(Some(size), 1)?;
+    if size > MAX_CLUSTER_SIZE {
+        return Err(ConfigError::Invalid(format!(
+            "`--cluster-size` is {size}; at most {MAX_CLUSTER_SIZE} proxies share one bot's limits"
+        )));
+    }
+    match policy.as_ref().map(|(source, text)| (source, text.trim())) {
+        None | Some((_, "local")) => Ok(Some(Unavailable::Local {
+            per_second: (global_limit / size).max(1),
+        })),
+        Some((_, "refuse")) => Ok(Some(Unavailable::Refuse)),
+        Some((source, _)) => Err(ConfigError::Invalid(format!(
+            "`{source}` must be `local` or `refuse`"
+        ))),
+    }
 }
 
 /// The options on the command line `args`, each checked against
@@ -532,6 +599,46 @@ mod tests {
         assert_eq!(shared.url, "redis://:hunter2@10.0.0.5:6379/2");
         assert_eq!(shared.name, "egress-1");
         assert!(!format!("{shared:?}").contains("hunter2"));
+    }
+
+    #[test]
+    fn a_cluster_size_shares_the_limits_with_a_fallback_share() {
+        let base = ("RDA_TOKEN", "abc.def");
+        let redis = ["--redis", "redis://127.0.0.1:6379/0"];
+        assert_eq!(load(&redis, &[base]).unwrap().cluster, None);
+        let config = load(&[&redis[..], &["--cluster-size", "3"]].concat(), &[base]).unwrap();
+        assert_eq!(
+            config.cluster,
+            Some(Unavailable::Local { per_second: 16 }),
+            "50 / 3, rounded down"
+        );
+        let config = load(
+            &redis,
+            &[
+                base,
+                ("RDA_PROXY_CLUSTER_SIZE", "2"),
+                ("RDA_PROXY_REDIS_UNAVAILABLE", "refuse"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(config.cluster, Some(Unavailable::Refuse));
+        // Without Redis, with a wrong policy, or a policy without a cluster.
+        assert!(load(&["--cluster-size", "2"], &[base]).is_err());
+        let wrong = [
+            &redis[..],
+            &["--cluster-size", "2", "--redis-unavailable", "x"],
+        ]
+        .concat();
+        assert!(load(&wrong, &[base]).is_err());
+        assert!(
+            load(
+                &[&redis[..], &["--redis-unavailable", "refuse"]].concat(),
+                &[base]
+            )
+            .is_err()
+        );
+        assert!(load(&[&redis[..], &["--cluster-size", "51"]].concat(), &[base]).is_err());
+        assert!(load(&[&redis[..], &["--cluster-size", "0"]].concat(), &[base]).is_err());
     }
 
     #[test]

@@ -25,6 +25,7 @@ use rda_http::route::{Method, Route, RouteKind};
 use rda_http::transport::{Transport, TransportErrorKind};
 use rda_model::secret::Token;
 
+use crate::cluster::{Cluster, Held, Passed, SharedBot, Unavailable};
 use crate::metrics::Metrics;
 
 /// The path prefix clients send: the API version the proxy speaks.
@@ -57,6 +58,8 @@ struct Bot {
     /// `Authorization: Bot <token>`, marked sensitive.
     authorization: HeaderValue,
     limiter: RateLimiter,
+    /// The bot's limits shared with the other proxies of a cluster.
+    shared: Option<SharedBot>,
 }
 
 /// How often the shared invalid request count is read: one small script
@@ -75,6 +78,11 @@ pub(crate) struct Proxy {
     /// The count across processes, when a shared counter is configured.
     shared: Option<Arc<dyn SharedCounters>>,
     shared_total: AtomicU32,
+    /// Requests per second per bot, also across a cluster.
+    global_limit: u32,
+    /// Set when the buckets and global limits are shared with other
+    /// proxies.
+    cluster: Option<Cluster>,
     /// Cleared on shutdown: new requests are refused as `unavailable`.
     accepting: AtomicBool,
     pub(crate) metrics: Metrics,
@@ -117,6 +125,7 @@ impl Proxy {
                     tag,
                     authorization,
                     limiter,
+                    shared: None,
                 }
             })
             .collect();
@@ -129,6 +138,8 @@ impl Proxy {
             invalid: Mutex::new(InvalidRequests::new(invalid_request_limit)),
             shared: None,
             shared_total: AtomicU32::new(0),
+            global_limit,
+            cluster: None,
             accepting: AtomicBool::new(true),
             metrics: Metrics::default(),
         };
@@ -139,6 +150,23 @@ impl Proxy {
     /// the local and the shared count.
     pub(crate) fn with_shared_counters(mut self, shared: Arc<dyn SharedCounters>) -> Self {
         self.shared = Some(shared);
+        self
+    }
+
+    /// Shares every bot's buckets and global limit with the other proxies
+    /// that use `store`, the same store prefix and the same tokens; while
+    /// the store cannot be reached, `unavailable` says what to do.
+    pub(crate) fn with_cluster(
+        mut self,
+        store: &rda_redis::RedisStore,
+        unavailable: Unavailable,
+    ) -> Self {
+        for bot in &mut self.bots {
+            let name = crate::cluster::bot_name(&bot.token);
+            let limits = rda_redis::RedisRateLimits::new(store.clone(), &name, self.global_limit);
+            bot.shared = Some(SharedBot::new(limits));
+        }
+        self.cluster = Some(Cluster::new(unavailable));
         self
     }
 
@@ -233,6 +261,7 @@ impl Proxy {
         );
         let _entered = span.enter();
         self.brake(interaction, priority)?;
+        let deadline = self.clock.mono() + priority.default_max_wait();
         let permit = bot
             .limiter
             .acquire(&route, priority, priority.default_max_wait())
@@ -243,11 +272,26 @@ impl Proxy {
                 }
                 _ => Refusal::new(ProxyRefusal::Unavailable),
             })?;
+        // The local limiter keeps this proxy's order and priorities; the
+        // shared limits keep the cluster within Discord's.
+        let passed = match (&self.cluster, &bot.shared) {
+            (Some(cluster), Some(shared)) => cluster
+                .acquire(shared, &route, deadline, &*self.clock, &self.metrics)
+                .await
+                .map_err(|held| match held {
+                    Held::TooLong(wait) => {
+                        Refusal::new(ProxyRefusal::RateLimited).retry_after(wait)
+                    }
+                    Held::Unavailable => Refusal::new(ProxyRefusal::Unavailable),
+                })?,
+            _ => Passed::Local,
+        };
         let upstream = self.upstream_request(&route, bot, request)?;
         let response = match self.transport.send(upstream).await {
             Ok(response) => response,
             Err(error) => {
                 drop(permit);
+                self.report_shared(bot, &route, passed, None, None).await;
                 self.metrics.upstream_error();
                 tracing::warn!(%error, "the request could not be exchanged with Discord");
                 let status = if error.kind() == TransportErrorKind::Connect {
@@ -276,8 +320,12 @@ impl Proxy {
                 TooManyKind::Shared => tracing::debug!("hit a shared rate limit"),
                 kind => tracing::warn!(?kind, "hit a rate limit the limiter did not predict"),
             }
+            self.report_shared(bot, &route, passed, limits.as_ref(), Some(too_many))
+                .await;
             permit.complete(limits, Some(too_many));
         } else {
+            self.report_shared(bot, &route, passed, limits.as_ref(), None)
+                .await;
             permit.complete(limits, None);
             if status == 401 || status == 403 {
                 self.record_invalid().await;
@@ -293,6 +341,34 @@ impl Proxy {
             .headers
             .insert(RETRIED_HEADER, HeaderValue::from_static("0"));
         Ok(Response::from_parts(parts, body))
+    }
+
+    /// Reports a response to the shared limits, if the request went through
+    /// them. Awaited before the answer goes out, so the next request of any
+    /// proxy sees what this one learned.
+    async fn report_shared(
+        &self,
+        bot: &Bot,
+        route: &Route,
+        passed: Passed,
+        headers: Option<&RateLimitHeaders>,
+        too_many: Option<rda_http::ratelimit::TooMany>,
+    ) {
+        if passed != Passed::Shared {
+            return;
+        }
+        if let (Some(cluster), Some(shared)) = (&self.cluster, &bot.shared) {
+            cluster
+                .complete(
+                    shared,
+                    route,
+                    headers,
+                    too_many,
+                    &*self.clock,
+                    &self.metrics,
+                )
+                .await;
+        }
     }
 
     /// Refuses non-interaction requests near the invalid request limit:

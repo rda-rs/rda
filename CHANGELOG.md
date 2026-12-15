@@ -10,6 +10,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda-proxy rest` runs as a cluster: with `--redis` and
+  `--cluster-size <N>`, several proxies share each bot's per-route
+  buckets and global limit in Redis, so they can serve one bot side by
+  side. `--redis-unavailable local|refuse` chooses what a proxy does
+  while Redis cannot be reached: go on with `1/N` of the global limit
+  (default) or answer `503`. New metrics `rda_proxy_shared_limits_up`,
+  `rda_proxy_shared_limit_waits_total` and
+  `rda_proxy_shared_limit_errors_total`.
 - `rda_redis::RedisRateLimits` (feature `ratelimit`): a bot's buckets and
   global limit kept in Redis for several processes sending with its
   token. `acquire` and `complete` are atomic Lua scripts timed by the

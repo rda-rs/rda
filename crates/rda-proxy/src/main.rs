@@ -4,7 +4,9 @@
 //! processes and owns their rate limits: one rate limiter per bot token
 //! (buckets and the global limit) and one invalid request counter for the
 //! IP address, optionally shared in Redis with other processes behind the
-//! same address (`--redis`). Clients point their `Http` at it with
+//! same address (`--redis`). With `--cluster-size`, several proxies share
+//! the bots' buckets and global limits in Redis too, so they can run side
+//! by side behind one service. Clients point their `Http` at it with
 //! `HttpBuilder::rest_proxy`.
 //!
 //! `rda-proxy gateway` runs a range of shards and publishes their events to
@@ -17,6 +19,7 @@
 //! unreadable secret, or a non-loopback address without a proxy secret),
 //! so an orchestrator can tell a crash from a setup that will never work.
 
+mod cluster;
 mod config;
 mod forward;
 mod gateway;
@@ -323,6 +326,16 @@ async fn run(config: RestConfig) -> u8 {
         Some(shared) => match RedisStore::connect(&shared.url).await {
             Ok(store) => {
                 tracing::info!(counter = %shared.name, "sharing the invalid request count in Redis");
+                let proxy = match config.cluster {
+                    Some(unavailable) => {
+                        tracing::info!(
+                            ?unavailable,
+                            "sharing the bots' buckets and global limits in Redis"
+                        );
+                        proxy.with_cluster(&store, unavailable)
+                    }
+                    None => proxy,
+                };
                 proxy.with_shared_counters(Arc::new(RedisSharedCounters::new(store, &shared.name)))
             }
             Err(error) => {

@@ -491,6 +491,8 @@ can also be set with its `RDA_PROXY_*` variable:
 | `--redis` | `RDA_PROXY_REDIS_URL` | none: the invalid request count is not shared |
 | `--redis-file` | `RDA_PROXY_REDIS_URL_FILE` | none (a file with the Redis URL, for one with a password) |
 | `--redis-counter` | `RDA_PROXY_REDIS_COUNTER` | `default` |
+| `--cluster-size` | `RDA_PROXY_CLUSTER_SIZE` | none: buckets and the global limit stay in this proxy |
+| `--redis-unavailable` | `RDA_PROXY_REDIS_UNAVAILABLE` | `local` (only with `--cluster-size`) |
 
 Security rules, all on by default:
 
@@ -557,6 +559,33 @@ Things to know:
   exits with code 1; if it fails later, the proxy logs a warning and
   goes on with its own count. Without Redis, give each proxy a share of
   the limit with `--invalid-request-limit`.
+- **Several proxies side by side.** One proxy is a single point of
+  failure, and above some traffic one is not enough. Run several with
+  `--redis` and `--cluster-size <N>` (the number of proxies) and put them
+  behind one service: they then share each bot's buckets and global
+  limit in Redis, so together they stay within what Discord allows one
+  bot. Every request asks Redis once before it goes out and reports its
+  response once (two small atomic Lua scripts, timed by the Redis
+  server's clock): a route's bucket is learned from Discord's
+  `X-RateLimit-Bucket` header by one request across all proxies, a
+  bucket's remaining requests are taken atomically, and a 429 one proxy
+  gets (a bucket's or the global one) holds the others' requests too.
+  The invalid request count is shared as described above. All proxies
+  must use the same Redis database, the same tokens and the same
+  `--global-limit`. All keys of one bot share a hash tag, so Redis
+  Cluster works.
+- **When Redis fails in a cluster.** Asking an unreachable Redis can
+  take seconds, so after a failed call a proxy stops asking for one
+  second and uses its fallback, then tries again. With
+  `--redis-unavailable local` (the default) each proxy goes on with
+  `1/N` of the global limit and its own view of the buckets: all of
+  them together still stay within the global limit, but a bucket may be
+  overrun up to `N` times until Discord's 429s (which every proxy
+  learns from) close it. With `refuse` the proxies answer `503` with
+  `X-Rda-Proxy: unavailable` until Redis answers again. The metrics
+  `rda_proxy_shared_limits_up`, `rda_proxy_shared_limit_waits_total` and
+  `rda_proxy_shared_limit_errors_total` show the state; alert on the
+  first being 0.
 - **Plain HTTP carries the token.** Clients send the bot token to the
   proxy in each request; over plain `http://` it crosses that network
   unencrypted. Keep the proxy on loopback or a private network (the
