@@ -1,0 +1,16 @@
+# The Cloudflare Workers configuration (see README.md).
+name = "{{name}}"
+main = "build/worker/shim.mjs"
+compatibility_date = "2026-12-01"
+
+[build]
+command = "cargo install -q worker-build && worker-build --release"
+
+[vars]
+# The app's public key, from the Developer Portal's General Information
+# page. It is not a secret.
+DISCORD_PUBLIC_KEY = ""
+
+# The bot token is a secret and never goes into this file. Add it with
+#   npx wrangler secret put DISCORD_TOKEN
+# and, for `wrangler dev`, in `.dev.vars` (see .dev.vars.example).

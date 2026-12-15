@@ -22,12 +22,14 @@ sample /ping command, .env.example, .gitignore and a CI workflow. The
 folder must not exist or be empty; nothing is overwritten.
 
 Templates:
-  standard   Commands in their own module, a store on disk and session
-             persistence, so restarts (rda dev) resume (default)
-  minimal    One file with one command
+  standard     Commands in their own module, a store on disk and session
+               persistence, so restarts (rda dev) resume (default)
+  minimal      One file with one command
+  http-worker  A Cloudflare Worker that receives interactions over HTTP,
+               with wrangler.toml; the token is a Worker secret
 
 Options:
-  --template <NAME>   minimal or standard [default: standard]
+  --template <NAME>   standard, minimal or http-worker [default: standard]
   --path <DIR>        Create the project in DIR instead of ./NAME
   --rda-path <DIR>    Depend on a local RDA checkout (its root folder)
                       instead of the crates.io release
@@ -40,6 +42,8 @@ pub(crate) enum Template {
     Minimal,
     /// Commands in a module, a `LocalStore` and session persistence.
     Standard,
+    /// A Cloudflare Worker in HTTP mode, with `wrangler.toml`.
+    HttpWorker,
 }
 
 /// The files every template has: (path in the project, template text).
@@ -77,6 +81,44 @@ const STANDARD: &[(&str, &str)] = &[
         include_str!("../../templates/standard/commands.rs.tmpl"),
     ),
 ];
+
+/// Every file of the Cloudflare Workers template, which shares none of
+/// [`COMMON`]: it builds for wasm32 and keeps its token in a Worker
+/// secret instead of `.env`.
+const HTTP_WORKER: &[(&str, &str)] = &[
+    (
+        "Cargo.toml",
+        include_str!("../../templates/http-worker/Cargo.toml.tmpl"),
+    ),
+    (
+        "wrangler.toml",
+        include_str!("../../templates/http-worker/wrangler.toml.tmpl"),
+    ),
+    (
+        ".dev.vars.example",
+        include_str!("../../templates/http-worker/dev.vars.example.tmpl"),
+    ),
+    (
+        ".gitignore",
+        include_str!("../../templates/http-worker/gitignore.tmpl"),
+    ),
+    (
+        ".github/workflows/ci.yml",
+        include_str!("../../templates/http-worker/ci.yml.tmpl"),
+    ),
+    (
+        "README.md",
+        include_str!("../../templates/http-worker/README.md.tmpl"),
+    ),
+    (
+        "src/lib.rs",
+        include_str!("../../templates/http-worker/lib.rs.tmpl"),
+    ),
+];
+
+/// The `worker` release the Workers template depends on, matching RDA's
+/// `worker-09` feature.
+const WORKER_REQUIREMENT: &str = "0.9";
 
 /// Names a new package may not have: Rust keywords (Cargo refuses them)
 /// and crates the generated project depends on, whose names would clash.
@@ -141,6 +183,7 @@ const RESERVED: &[&str] = &[
     "rda_rt",
     "rda_store",
     "tokio",
+    "worker",
 ];
 
 /// Where the generated project gets RDA from.
@@ -175,11 +218,12 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
     let template = match args.value("--template").unwrap_or("standard") {
         "standard" => Template::Standard,
         "minimal" => Template::Minimal,
+        "http-worker" => Template::HttpWorker,
         other => {
             return usage_error(
                 streams,
                 USAGE,
-                &format!("unknown template `{other}`; use `standard` or `minimal`"),
+                &format!("unknown template `{other}`; use `standard`, `minimal` or `http-worker`"),
             );
         }
     };
@@ -201,11 +245,20 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
     if let Err(message) = write_project(&dir, &files) {
         return fail(streams, &message);
     }
+    let next = match template {
+        Template::HttpWorker => {
+            "set DISCORD_PUBLIC_KEY in wrangler.toml\n  \
+             npx wrangler secret put DISCORD_TOKEN\n  \
+             npx wrangler deploy  (then see README.md)"
+        }
+        Template::Minimal | Template::Standard => {
+            "copy .env.example to .env and set DISCORD_TOKEN (and RDA_DEV_GUILD)\n  \
+             rda dev"
+        }
+    };
     let _ = writeln!(
         streams.out,
-        "Created the bot `{name}` in {}.\n\nNext steps:\n  cd {}\n  \
-         copy .env.example to .env and set DISCORD_TOKEN (and RDA_DEV_GUILD)\n  \
-         rda dev",
+        "Created the bot `{name}` in {}.\n\nNext steps:\n  cd {}\n  {next}",
         dir.display(),
         dir.display()
     );
@@ -262,11 +315,12 @@ pub(crate) fn render(
 ) -> Result<Vec<(&'static str, String)>, String> {
     let dependencies = dependencies(template, source)?;
     let crate_name = name.replace('-', "_");
-    let specific = match template {
-        Template::Minimal => MINIMAL,
-        Template::Standard => STANDARD,
+    let (common, specific) = match template {
+        Template::Minimal => (COMMON, MINIMAL),
+        Template::Standard => (COMMON, STANDARD),
+        Template::HttpWorker => (&[][..], HTTP_WORKER),
     };
-    Ok(COMMON
+    Ok(common
         .iter()
         .chain(specific)
         .map(|(path, text)| {
@@ -288,7 +342,7 @@ fn dependencies(template: Template, source: &Source) -> Result<String, String> {
         [major, ..] => (*major).to_owned(),
         [] => version.to_owned(),
     };
-    let dependency = |name: &str, features: &[&str]| -> Result<String, String> {
+    let dependency = |name: &str, defaults: bool, features: &[&str]| -> Result<String, String> {
         let location = match source {
             Source::Registry => format!("version = \"{requirement}\""),
             Source::Path(root) => {
@@ -304,8 +358,13 @@ fn dependencies(template: Template, source: &Source) -> Result<String, String> {
                 format!("path = '{path}'")
             }
         };
+        let location = if defaults {
+            location
+        } else {
+            format!("{location}, default-features = false")
+        };
         Ok(
-            if features.is_empty() && matches!(source, Source::Registry) {
+            if features.is_empty() && defaults && matches!(source, Source::Registry) {
                 format!("{name} = \"{requirement}\"\n")
             } else if features.is_empty() {
                 format!("{name} = {{ {location} }}\n")
@@ -321,12 +380,19 @@ fn dependencies(template: Template, source: &Source) -> Result<String, String> {
     };
     let tokio = "tokio = { version = \"1\", features = [\"macros\", \"rt-multi-thread\"] }\n";
     Ok(match template {
-        Template::Minimal => dependency("rda", &[])? + tokio,
+        Template::Minimal => dependency("rda", true, &[])? + tokio,
         Template::Standard => {
-            dependency("rda", &["persist"])?
-                + &dependency("rda-rt", &[])?
-                + &dependency("rda-store", &["local"])?
+            dependency("rda", true, &["persist"])?
+                + &dependency("rda-rt", true, &[])?
+                + &dependency("rda-store", true, &["local"])?
                 + tokio
+        }
+        // No gateway, no tokio: the Worker runs on the JavaScript event
+        // loop.
+        Template::HttpWorker => {
+            dependency("rda", false, &["worker-09"])?
+                + &dependency("rda-rt", true, &["crypto"])?
+                + &format!("worker = \"{WORKER_REQUIREMENT}\"\n")
         }
     })
 }

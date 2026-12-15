@@ -1,0 +1,28 @@
+# {{name}}
+
+A Discord bot on Cloudflare Workers, built with
+[RDA](https://github.com/rda-rs/rda). Discord sends every interaction to
+the Worker as an HTTP request; there is no gateway connection.
+
+## Deploying it
+
+1. Create an application in the Discord Developer Portal. Copy the public
+   key from its General Information page into `DISCORD_PUBLIC_KEY` in
+   `wrangler.toml`.
+2. Add the bot token from the Bot page as a secret (it never goes into a
+   file): `npx wrangler secret put DISCORD_TOKEN`.
+3. Deploy: `npx wrangler deploy`. The build needs the
+   `wasm32-unknown-unknown` target
+   (`rustup target add wasm32-unknown-unknown`).
+4. Set the Worker's URL as the *Interactions Endpoint URL* on the General
+   Information page. Discord checks it with a signed `PING` at once.
+5. Register the commands with Discord: HTTP mode does not do it at
+   startup. `HttpBot::commands()` returns their definitions.
+
+Then type `/ping` in a server the app is installed in.
+
+For local testing, copy `.dev.vars.example` to `.dev.vars`, set the token
+and run `npx wrangler dev`.
+
+Work that runs after the first answer gets about 25 seconds on Workers;
+hand longer work to a Cloudflare Queue or a Durable Object.

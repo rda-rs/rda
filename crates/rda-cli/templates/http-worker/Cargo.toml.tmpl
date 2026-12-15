@@ -1,0 +1,22 @@
+[package]
+name = "{{name}}"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# A Cloudflare Worker is a WebAssembly module.
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+{{dependencies}}
+[profile.release]
+# Smaller modules load faster on Workers.
+opt-level = "s"
+lto = true
+codegen-units = 1
+
+[lints.rust]
+# A request whose result is ignored is usually a bug, such as a reply that
+# was never awaited.
+unused_must_use = "deny"

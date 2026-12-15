@@ -115,3 +115,56 @@ fn a_local_checkout_becomes_path_dependencies() {
     let error = render(Template::Minimal, "bot", &quoted).unwrap_err();
     assert!(error.contains("without quotes"), "{error}");
 }
+
+#[test]
+fn the_worker_template_builds_for_workers_without_secrets_in_files() {
+    let files = render(Template::HttpWorker, "edge-bot", &Source::Registry).unwrap();
+    let paths: Vec<_> = files.iter().map(|(path, _)| *path).collect();
+    assert_eq!(
+        paths,
+        [
+            "Cargo.toml",
+            "wrangler.toml",
+            ".dev.vars.example",
+            ".gitignore",
+            ".github/workflows/ci.yml",
+            "README.md",
+            "src/lib.rs",
+        ]
+    );
+    for (path, content) in &files {
+        assert!(!content.contains("{{"), "{path} has a placeholder left");
+        assert!(content.ends_with('\n'), "{path}");
+    }
+    let manifest = file(&files, "Cargo.toml");
+    assert!(manifest.contains("crate-type = [\"cdylib\"]"), "{manifest}");
+    assert!(
+        manifest.contains("default-features = false, features = [\"worker-09\"] }\n"),
+        "{manifest}"
+    );
+    assert!(manifest.contains("\nworker = \"0.9\"\n"), "{manifest}");
+    assert!(!manifest.contains("tokio"), "{manifest}");
+    let wrangler = file(&files, "wrangler.toml");
+    assert!(wrangler.starts_with("# "), "{wrangler}");
+    assert!(wrangler.contains("\nname = \"edge-bot\"\n"), "{wrangler}");
+    assert!(wrangler.contains("wrangler secret put DISCORD_TOKEN"));
+    assert!(
+        !wrangler.contains("DISCORD_TOKEN ="),
+        "no token in the file"
+    );
+    assert!(file(&files, ".gitignore").contains("\n.dev.vars\n"));
+    assert!(file(&files, "src/lib.rs").contains("rda::workers::handle("));
+    assert!(file(&files, ".github/workflows/ci.yml").contains("wasm32-unknown-unknown"));
+
+    let root = std::path::absolute("checkout").unwrap();
+    let files = render(Template::HttpWorker, "bot", &Source::Path(root.clone())).unwrap();
+    let rda = root.join("crates").join("rda");
+    assert!(
+        file(&files, "Cargo.toml").contains(&format!(
+            "rda = {{ path = '{}', default-features = false, features = [\"worker-09\"] }}\n",
+            rda.display()
+        )),
+        "{}",
+        file(&files, "Cargo.toml")
+    );
+}

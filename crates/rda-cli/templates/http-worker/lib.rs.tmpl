@@ -1,0 +1,26 @@
+use rda::http_mode::HttpBot;
+use rda::prelude::*;
+use rda_rt::crypto::PublicKey;
+use worker::{Context, Env, Request, Response, event};
+
+/// Checks that the bot is online
+// The first line of the doc comment is the description shown in Discord;
+// the function name is the command name: `/ping`.
+#[command]
+async fn ping(ctx: Ctx) -> Result {
+    ctx.reply("Pong!").await?;
+    Ok(())
+}
+
+/// Every request to the Worker: Discord's interactions, signed with the
+/// app's key.
+#[event(fetch)]
+async fn fetch(request: Request, env: Env, context: Context) -> worker::Result<Response> {
+    // Builds the bot for the request. The bot token comes from the
+    // `DISCORD_TOKEN` secret.
+    rda::workers::handle(request, env, context, |env| {
+        let key: PublicKey = env.var("DISCORD_PUBLIC_KEY")?.to_string().parse()?;
+        Ok(HttpBot::builder(key).commands(ping))
+    })
+    .await
+}
