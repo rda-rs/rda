@@ -371,6 +371,9 @@ fn emit_one(
         let field = format_ident!("{rust}");
         let inner = http_tokens(&ty);
         let doc = format!(" The `{json}` field.");
+        let deprecated = overrides
+            .deprecations
+            .attribute(&format!("{}.{json}", def.source));
         let required = def.required.iter().any(|r| r == json);
         let (arg, convert) = argument(&ty, &field, &requests.unions);
         if required {
@@ -399,6 +402,7 @@ fn emit_one(
             inits.push(quote! { #field: rda_model::patch::Patch::Absent, });
             setters.push(quote! {
                 #[doc = #doc]
+                #deprecated
                 pub fn #field(mut self, #field: #arg) -> Self {
                     self.#field = rda_model::patch::Patch::Set(#convert);
                     self
@@ -419,6 +423,7 @@ fn emit_one(
             inits.push(quote! { #field: None, });
             setters.push(quote! {
                 #[doc = #doc]
+                #deprecated
                 pub fn #field(mut self, #field: #arg) -> Self {
                     self.#field = Some(#convert);
                     self

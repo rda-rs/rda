@@ -354,9 +354,11 @@ fn endpoint(
         #( #required )*
         #body_call
     };
+    let deprecated = overrides.deprecations.attribute(&operation.id);
     if setters.is_empty() {
         let method = quote! {
             #[doc = #doc]
+            #deprecated
             pub fn #method_name(&self, #( #arguments ),*) -> crate::request::Request<'_, #output> {
                 #request
             }
@@ -370,6 +372,7 @@ fn endpoint(
     );
     let method = quote! {
         #[doc = #doc]
+        #deprecated
         pub fn #method_name(&self, #( #arguments ),*) -> #builder<'_> {
             #builder(#request)
         }

@@ -12,7 +12,10 @@
 //! 4. [`overrides`] and [`naming`]: naming and placement decisions.
 //! 5. [`emit`] and [`generate`]: Rust code for the model crate, written to
 //!    `crates/rda-model/src/generated/` and committed.
+//!
+//! [`deprecations`] marks the API Discord has announced to remove.
 
+pub mod deprecations;
 pub mod emit;
 pub mod endpoint_emit;
 pub mod event_emit;

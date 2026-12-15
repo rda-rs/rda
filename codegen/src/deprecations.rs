@@ -1,0 +1,189 @@
+//! `deprecations.toml`: Discord's deprecation schedule, turned into
+//! `#[deprecated]` attributes on the generated API.
+//!
+//! The OpenAPI document carries no `deprecated` markers, so removals Discord
+//! announces (in its changelog or the `@deprecated` markers of
+//! discord-api-types) are written down by hand, one `[[deprecation]]` entry
+//! each:
+//!
+//! ```toml
+//! [[deprecation]]
+//! item = "MessageCreateRequest.sticker_ids"   # or an operation ID
+//! since = "2026-11-01"                        # when Discord announced it
+//! removal = "2027-03-01"                      # when Discord removes it
+//! link = "https://discord.com/developers/docs/change-log#..."
+//! replacement = "stickers"                    # optional
+//! ```
+//!
+//! An `item` is either an operation ID (the endpoint method of `Http` and its
+//! request builder are marked) or `Schema.field` of a request body (its
+//! setter is marked). Every item must exist in the pinned schema, so a stale
+//! entry fails generation instead of being ignored.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use proc_macro2::TokenStream;
+use quote::quote;
+use serde::Deserialize;
+
+use crate::openapi::{Schema, Spec};
+
+/// One announced removal.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Deprecation {
+    /// An operation ID or a request body's `Schema.field`.
+    pub item: String,
+    /// When Discord announced the deprecation (`YYYY-MM-DD`).
+    pub since: String,
+    /// When Discord removes the item (`YYYY-MM-DD`).
+    pub removal: String,
+    /// The announcement.
+    pub link: String,
+    /// What to use instead, if anything.
+    #[serde(default)]
+    pub replacement: Option<String>,
+}
+
+impl Deprecation {
+    /// The note of the attribute: `Discord: removal <date> · use <X> · <link>`.
+    pub fn note(&self) -> String {
+        let mut note = format!("Discord: removal {}", self.removal);
+        if let Some(replacement) = &self.replacement {
+            note.push_str(&format!(" · use {replacement}"));
+        }
+        note.push_str(&format!(" · {}", self.link));
+        note
+    }
+}
+
+/// The contents of `deprecations.toml`, by item.
+#[derive(Clone, Debug, Default)]
+pub struct Deprecations {
+    by_item: BTreeMap<String, Deprecation>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    #[serde(default)]
+    deprecation: Vec<Deprecation>,
+}
+
+impl Deprecations {
+    /// Reads `deprecations.toml` from `dir`; a missing file is empty.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be read or parsed, or names an item twice.
+    pub fn load(dir: &Path) -> Result<Self, String> {
+        let path = dir.join("deprecations.toml");
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Self::default());
+            }
+            Err(error) => return Err(format!("cannot read {}: {error}", path.display())),
+        };
+        Self::parse(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Parses the text of `deprecations.toml`.
+    ///
+    /// # Errors
+    ///
+    /// When the text is not valid or names an item twice.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let file: File = toml::from_str(text).map_err(|e| e.to_string())?;
+        let mut by_item = BTreeMap::new();
+        for entry in file.deprecation {
+            let item = entry.item.clone();
+            if by_item.insert(item.clone(), entry).is_some() {
+                return Err(format!("`{item}` is listed twice"));
+            }
+        }
+        Ok(Self { by_item })
+    }
+
+    /// Checks that every item names an operation or a request body field of
+    /// `spec`.
+    ///
+    /// # Errors
+    ///
+    /// One line per item that does not exist.
+    pub fn check(&self, spec: &Spec) -> Result<(), String> {
+        let missing: Vec<String> = self
+            .by_item
+            .keys()
+            .filter(|item| !exists(spec, item))
+            .map(|item| format!("deprecations.toml: `{item}` is no operation ID or `Schema.field`"))
+            .collect();
+        if missing.is_empty() {
+            Ok(())
+        } else {
+            Err(missing.join("\n"))
+        }
+    }
+
+    /// The `#[deprecated]` attribute for `item`, or nothing.
+    pub fn attribute(&self, item: &str) -> TokenStream {
+        match self.by_item.get(item) {
+            Some(entry) => {
+                let since = &entry.since;
+                let note = entry.note();
+                quote! { #[deprecated(since = #since, note = #note)] }
+            }
+            None => TokenStream::new(),
+        }
+    }
+}
+
+/// Whether `item` is an operation ID or `Schema.field` of an object schema.
+fn exists(spec: &Spec, item: &str) -> bool {
+    if spec.operations.iter().any(|operation| operation.id == item) {
+        return true;
+    }
+    let Some((schema, field)) = item.split_once('.') else {
+        return false;
+    };
+    matches!(
+        spec.schemas.get(schema),
+        Some(Schema::Object { properties, .. }) if properties.iter().any(|(name, _)| name == field)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ENTRY: &str = r#"
+[[deprecation]]
+item = "get_thing"
+since = "2026-11-01"
+removal = "2027-03-01"
+link = "https://example.com/change"
+replacement = "get_other_thing"
+"#;
+
+    #[test]
+    fn makes_the_attribute_with_the_note() {
+        let deprecations = Deprecations::parse(ENTRY).unwrap();
+        let attribute = deprecations.attribute("get_thing").to_string();
+        assert!(attribute.contains("since = \"2026-11-01\""), "{attribute}");
+        assert!(
+            attribute.contains(
+                "Discord: removal 2027-03-01 · use get_other_thing · https://example.com/change"
+            ),
+            "{attribute}"
+        );
+        assert!(deprecations.attribute("other").is_empty());
+    }
+
+    #[test]
+    fn rejects_duplicates_and_unknown_keys() {
+        assert!(Deprecations::parse(&format!("{ENTRY}{ENTRY}")).is_err());
+        assert!(Deprecations::parse("[[deprecation]]\nitem = \"a\"\nwhen = \"b\"\n").is_err());
+        assert!(Deprecations::parse("").unwrap().by_item.is_empty());
+    }
+}

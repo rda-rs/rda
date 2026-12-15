@@ -1,0 +1,13 @@
+# Discord's deprecation schedule. The OpenAPI document has no `deprecated`
+# markers, so announced removals are listed here by hand; codegen marks the
+# generated API with `#[deprecated]` from them. One entry per item:
+#
+# [[deprecation]]
+# item = "MessageCreateRequest.sticker_ids"  # an operation ID or a request
+#                                            # body's `Schema.field`
+# since = "2026-11-01"                       # when Discord announced it
+# removal = "2027-03-01"                     # when Discord removes it
+# link = "https://discord.com/developers/docs/change-log#..."
+# replacement = "stickers"                   # optional
+#
+# Every item must exist in the pinned schema; a stale entry fails generation.

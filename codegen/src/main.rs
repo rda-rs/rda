@@ -69,6 +69,8 @@ fn generate(check_only: bool) -> Result<(), String> {
     let (lock, mut spec) = rda_codegen::load_spec(&dir)?;
     let mut overrides = rda_codegen::overrides::Overrides::load(&dir)?;
     overrides.load_lock(&dir)?;
+    overrides.deprecations = rda_codegen::deprecations::Deprecations::load(&dir)?;
+    overrides.deprecations.check(&spec)?;
     let events = rda_codegen::events::Events::load(&dir)?;
     rda_codegen::events::inject(&events, &mut spec, &mut overrides)?;
     let limits = rda_codegen::limits::load(&dir)?;

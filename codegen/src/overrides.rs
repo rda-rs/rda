@@ -46,6 +46,10 @@ pub struct Overrides {
     /// [`Overrides::custom_type`].
     #[serde(default)]
     pub custom_type: BTreeMap<String, String>,
+    /// Discord's deprecation schedule, read from `deprecations.toml` (not
+    /// from `overrides.toml`).
+    #[serde(skip)]
+    pub deprecations: crate::deprecations::Deprecations,
     /// Optional ID fields where Discord sends `"0"` for none (`Schema.field`).
     #[serde(default)]
     pub zero_is_none: Vec<String>,
