@@ -2680,6 +2680,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- Gateway: a Discord outage longer than about half a minute stopped
+  every shard for good (`ReconnectBudgetExhausted`) and shut the bot
+  down: failed connection attempts escalated like other repeated
+  failures, first throwing the resumable session away and then giving
+  up. A shard with a session now keeps resuming at the capped one-minute
+  backoff while Discord cannot be reached, so the sessions survive and
+  no session starts are spent when Discord returns.
 - A broker worker could handle a repeated event twice when the original
   was acknowledged between the two duplicate checks.
 - Redis store: job IDs are unique in the store, as `JobId` documents,

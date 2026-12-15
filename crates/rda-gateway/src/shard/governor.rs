@@ -152,6 +152,21 @@ impl Governor {
             };
         }
 
+        // A connection that could not be established while a session
+        // exists spends nothing scarce: the retry is a RESUME, which uses no
+        // session start, and Discord keeps the session. Escalating would
+        // throw the session away (losing its events and making every shard
+        // identify at once when Discord is back) and, after a few
+        // attempts, stop the shard: a Discord outage longer than about
+        // half a minute would end the bot. Keep backing off instead.
+        if failure == Failure::Connect && has_session {
+            self.consecutive = self.consecutive.saturating_add(1);
+            return Plan {
+                action: CloseAction::Resume,
+                delay: self.backoff(jitter),
+            };
+        }
+
         self.recent
             .retain(|(_, at)| now.saturating_duration_since(*at) < REPEAT_WINDOW);
         self.recent.push_back((failure, now));
@@ -282,6 +297,32 @@ mod tests {
                 CloseAction::Identify,
                 CloseAction::Fatal(FatalReason::ReconnectBudgetExhausted),
             ]
+        );
+    }
+
+    #[test]
+    fn an_outage_keeps_the_session_and_never_stops_the_shard() {
+        let mut governor = Governor::new();
+        // The connection drops, then Discord stays unreachable for 30
+        // minutes; the shard retries at the capped backoff all along.
+        let drop = governor.on_failure(Failure::Closed(None), true, at(0), 1.0);
+        assert_eq!(drop.action, CloseAction::Resume);
+        let mut now = drop.delay.as_secs();
+        while now < 30 * 60 {
+            let plan = governor.on_failure(Failure::Connect, true, at(now), 1.0);
+            assert_eq!(plan.action, CloseAction::Resume, "at {now} s");
+            assert!(plan.delay <= MAX_BACKOFF);
+            now += plan.delay.as_secs().max(1);
+        }
+        // Without a session the retry is an IDENTIFY, which spends a
+        // session start: that still escalates.
+        let mut fresh = Governor::new();
+        let actions: Vec<_> = (0..5)
+            .map(|i| fresh.on_failure(Failure::Connect, false, at(i), 0.0).action)
+            .collect();
+        assert_eq!(
+            actions.last(),
+            Some(&CloseAction::Fatal(FatalReason::ReconnectBudgetExhausted))
         );
     }
 
