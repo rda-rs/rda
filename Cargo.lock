@@ -2771,7 +2771,15 @@ dependencies = [
 name = "rda-bench"
 version = "0.1.0"
 dependencies = [
- "rda",
+ "allocation-counter",
+ "fastrand",
+ "rda-base",
+ "rda-gateway",
+ "rda-model",
+ "rda-rt",
+ "rda-store",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

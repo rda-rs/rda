@@ -1,6 +1,6 @@
 [package]
 name = "rda-bench"
-description = "Benchmarks for RDA (not published)."
+description = "Benchmarks and large-scale simulations for RDA (not published)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,7 +8,17 @@ license.workspace = true
 publish = false
 
 [dependencies]
-rda = { workspace = true }
+# Counts the heap bytes of the measured code: the memory numbers of every
+# benchmark and of the shard simulation.
+allocation-counter = { workspace = true }
+fastrand = { workspace = true }
+rda-base = { workspace = true }
+rda-gateway = { workspace = true }
+rda-model = { workspace = true }
+rda-rt = { workspace = true, features = ["test-util"] }
+rda-store = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["rt", "time", "sync", "macros", "test-util"] }
 
 [lints]
 workspace = true
