@@ -86,6 +86,19 @@ pub enum HttpError {
         /// When the breaker lets a request through again (as a probe).
         retry_after: Duration,
     },
+    /// The guild answered `403 Forbidden` ten times within a minute, so
+    /// requests to it (except interaction responses) are paused for five
+    /// minutes and this one was not sent: every 403 counts toward
+    /// Discord's invalid request limit. Usually the bot lost a permission
+    /// in that guild; fix it there, then retry after `retry_after`.
+    GuildForbidden {
+        /// The route, as `METHOD /template`.
+        route: String,
+        /// The paused guild.
+        guild_id: rda_model::id::GuildId,
+        /// When requests to the guild go out again.
+        retry_after: Duration,
+    },
     /// The rate limiter is not running (the client is shutting down).
     RateLimiterUnavailable,
     /// Discord rejected the bot token (a 401, confirmed by `GET /users/@me`).
@@ -226,6 +239,16 @@ impl fmt::Display for HttpError {
                 "{route} was not sent: requests of the `{class}` circuit keep failing on \
                  Discord's side (server errors or timeouts), so they are paused; retry after \
                  {retry_after:?}"
+            ),
+            Self::GuildForbidden {
+                route,
+                guild_id,
+                retry_after,
+            } => write!(
+                f,
+                "{route} was not sent: guild {guild_id} answered 403 Forbidden ten times within a \
+                 minute, so requests to it are paused for another {retry_after:?}; check the \
+                 bot's permissions in that guild"
             ),
             Self::RateLimiterUnavailable => {
                 f.write_str("the REST client is shutting down; the request was not sent")

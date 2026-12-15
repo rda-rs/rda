@@ -292,3 +292,52 @@ async fn breakers_can_be_turned_off() {
         CircuitState::Closed
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_guild_answering_403_ten_times_a_minute_is_paused() {
+    const ROLES: &str = "/guilds/{guild_id}/roles";
+    let roles = |guild: u64| {
+        Route::new(
+            Method::Get,
+            ROLES,
+            Major::Guild(guild),
+            RouteKind::Standard,
+            format!("/guilds/{guild}/roles"),
+        )
+    };
+    let discord = MockDiscord::new();
+    let (http, clock, _registry) = client(&discord, true);
+    discord.respond_always(
+        Method::Get,
+        ROLES,
+        MockResponse::error(403, 50013, "Missing Permissions"),
+    );
+    for _ in 0..10 {
+        let error = http.request(&roles(1), None, WAIT).await.unwrap_err();
+        assert_eq!(error.status(), Some(403));
+    }
+    let paused = http.request(&roles(1), None, WAIT).await.unwrap_err();
+    let HttpError::GuildForbidden {
+        guild_id,
+        retry_after,
+        ..
+    } = &paused
+    else {
+        panic!("{paused}");
+    };
+    assert_eq!(guild_id.get(), 1);
+    assert_eq!(*retry_after, secs(300));
+    assert_eq!(discord.calls_to(Method::Get, ROLES).len(), 10);
+    // 403s say nothing about an outage.
+    assert_eq!(
+        http.circuit_state(CircuitClass::GuildAdmin),
+        CircuitState::Closed
+    );
+
+    // Other guilds are not affected, and the pause ends.
+    let other = http.request(&roles(2), None, WAIT).await.unwrap_err();
+    assert_eq!(other.status(), Some(403));
+    clock.advance(secs(300)).await;
+    let again = http.request(&roles(1), None, WAIT).await.unwrap_err();
+    assert_eq!(again.status(), Some(403));
+}

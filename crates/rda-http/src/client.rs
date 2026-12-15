@@ -27,8 +27,8 @@ use crate::proxy::{
     INVALID_REQUESTS_HEADER, PRIORITY_HEADER, PROXY_HEADER, ProxyRefusal, RestProxy,
 };
 use crate::ratelimit::{
-    AcquireError, BrakeLevel, DEFAULT_GLOBAL_PER_SECOND, INVALID_REQUEST_LIMIT, InvalidRequests,
-    RateLimitHeaders, RateLimitStats, RateLimiter, TooManyKind, classify_429,
+    AcquireError, BrakeLevel, DEFAULT_GLOBAL_PER_SECOND, ForbiddenGuilds, INVALID_REQUEST_LIMIT,
+    InvalidRequests, RateLimitHeaders, RateLimitStats, RateLimiter, TooManyKind, classify_429,
 };
 use crate::route::{Major, Method, Route, RouteKind};
 use crate::sync::{Sender, oneshot};
@@ -68,6 +68,8 @@ struct Guard {
     invalid: InvalidRequests,
     /// `None` when the client was built without circuit breakers.
     breakers: Option<Breakers>,
+    /// The per-guild 403 breaker; `None` without circuit breakers.
+    forbidden: Option<ForbiddenGuilds>,
 }
 
 /// A request body with its content type.
@@ -347,6 +349,12 @@ impl HttpBuilder {
     /// waiting for the same failure, until a probe request succeeds. On by
     /// default.
     ///
+    /// The same setting controls the per-guild 403 breaker: a guild that
+    /// answers `403 Forbidden` ten times within a minute gets no requests
+    /// but interaction responses for five minutes
+    /// ([`HttpError::GuildForbidden`]), because every 403 counts toward
+    /// Discord's invalid request limit.
+    ///
     /// Turn them off only when something else already guards the client,
     /// for example a test that scripts long runs of server errors.
     pub fn circuit_breakers(mut self, enabled: bool) -> Self {
@@ -554,6 +562,7 @@ impl HttpBuilder {
                 auth: Auth::Valid,
                 invalid: InvalidRequests::new(self.invalid_request_limit),
                 breakers: self.circuit_breakers.then(Breakers::default),
+                forbidden: self.circuit_breakers.then(ForbiddenGuilds::default),
             }),
         };
         Ok((Http(Arc::new(inner)), task))
@@ -642,7 +651,9 @@ struct Inner {
 /// - [Circuit breakers](crate::circuit) stop sending a group of routes
 ///   whose requests keep failing on Discord's side (`5xx`, timeouts);
 ///   while one is open, its requests fail at once with
-///   [`HttpError::CircuitOpen`]. See [`HttpBuilder::circuit_breakers`].
+///   [`HttpError::CircuitOpen`]. A guild that answers `403 Forbidden` ten
+///   times within a minute is paused for five minutes
+///   ([`HttpError::GuildForbidden`]). See [`HttpBuilder::circuit_breakers`].
 #[derive(Clone)]
 pub struct Http(Arc<Inner>);
 
@@ -1040,6 +1051,9 @@ impl Http {
             if status == 401 || status == 403 {
                 inner.record_invalid();
             }
+            if status == 403 {
+                inner.record_forbidden(route);
+            }
             if status == 401 && route.kind() == RouteKind::Standard && !inner.verify().await {
                 tracing::error!("the bot token is invalid (reset or revoked); requests stop");
                 return Err(HttpError::Unauthorized);
@@ -1123,6 +1137,27 @@ impl Inner {
     fn record_invalid(&self) {
         let now = self.clock.mono();
         self.lock().invalid.record(now);
+    }
+
+    /// Counts a 403 toward the per-guild 403 breaker.
+    fn record_forbidden(&self, route: &Route) {
+        let Some(guild) = forbidden_guild(route) else {
+            return;
+        };
+        let now = self.clock.mono();
+        let paused = self
+            .lock()
+            .forbidden
+            .as_mut()
+            .is_some_and(|forbidden| forbidden.record(guild.get(), now));
+        if paused {
+            tracing::warn!(
+                guild = guild.get(),
+                "a guild answered 403 Forbidden ten times within a minute; requests to it \
+                 (except interaction responses) are paused for five minutes. Check the bot's \
+                 permissions there"
+            );
+        }
     }
 
     /// The breakers `route` passes: its route group's and its host's;
@@ -1241,6 +1276,18 @@ impl Inner {
             if refused {
                 return Err(HttpError::InvalidRequestBrake {
                     count: guard.invalid.count(now),
+                });
+            }
+            if let Some(guild) = forbidden_guild(route)
+                && let Some(retry_after) = guard
+                    .forbidden
+                    .as_mut()
+                    .and_then(|forbidden| forbidden.paused(guild.get(), now))
+            {
+                return Err(HttpError::GuildForbidden {
+                    route: route.to_string(),
+                    guild_id: guild,
+                    retry_after,
                 });
             }
             match &mut guard.auth {
@@ -1415,6 +1462,17 @@ impl Inner {
         self.clock
             .sleep(Duration::from_millis(fastrand::u64(..=millis)))
             .await;
+    }
+}
+
+/// The guild the per-guild 403 breaker counts `route` toward: routes whose
+/// major parameter is a guild, except interaction responses.
+fn forbidden_guild(route: &Route) -> Option<rda_model::id::GuildId> {
+    match route.major() {
+        Major::Guild(id) if route.kind() != RouteKind::Interaction => {
+            rda_model::id::GuildId::new(id)
+        }
+        _ => None,
     }
 }
 

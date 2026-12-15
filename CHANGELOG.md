@@ -27,6 +27,10 @@ All crates in the workspace share one version and one changelog.
   `rda_rest_circuit_state{class}` and `Http::circuit_state`;
   `Http::rest_unavailable` tells when the bot's REST calls cannot go out.
   `HttpBuilder::circuit_breakers(false)` turns them off.
+- REST: per-guild 403 breaker. A guild that answers `403 Forbidden` ten
+  times within a minute gets no requests but interaction responses for
+  five minutes; they fail with the new `HttpError::GuildForbidden`
+  without being sent, keeping the invalid request counter clear.
 - Health: the `gateway_only` degraded mode is now reported, while the
   REST client's circuit breakers keep the bot's REST calls from going
   out (`Http::rest_unavailable`).

@@ -743,8 +743,15 @@ for five groups of routes (`messages`, `members`, `guild-admin`,
 - The state of every breaker is the `rda_rest_circuit_state{class}`
   metric (0 closed, 1 half-open, 2 open) and `Http::circuit_state`.
 
+A second breaker protects the invalid request limit (Discord bans the
+IP address after 10,000 responses of 401, 403 or 429 in ten minutes): a
+guild that answers `403 Forbidden` ten times within a minute, usually
+because the bot lost a permission there, gets no requests but
+interaction responses for five minutes. They fail with
+`HttpError::GuildForbidden` instead.
+
 Breakers are on by default; `HttpBuilder::circuit_breakers(false)` turns
-them off.
+both kinds off.
 
 ## Logs
 
