@@ -2955,9 +2955,13 @@ name = "rda-rt"
 version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
+ "ed25519-dalek",
+ "hmac 0.13.0",
  "js-sys",
  "pin-project-lite",
  "rda-base",
+ "sha2 0.11.3",
+ "subtle",
  "tokio",
  "tokio-util",
  "wasm-bindgen",

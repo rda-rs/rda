@@ -45,6 +45,7 @@ fluent-bundle = "0.16.0"
 futures-core = { version = "0.3.34", default-features = false }
 futures-sink = { version = "0.3.34", default-features = false }
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+hmac = "0.13.0"
 http = "1.6.0"
 # The REST proxy's server only (`rda-proxy`); already in the tree through reqwest.
 http-body-util = "0.1.5"
@@ -58,6 +59,9 @@ aws-lc-rs = { version = "1.20.0", default-features = false }
 # DAVE (end-to-end encryption of voice) for rda-voice: the MLS group and
 # the media frame cryptor. Kept out of rda-voice's public API.
 davey = { version = "0.2.1", default-features = false }
+# Ed25519 verification of rda-rt's `crypto` on wasm32 (strict checks, no
+# precomputed tables to keep the wasm module small).
+ed25519-dalek = { version = "2.2.0", default-features = false }
 # Test-only: rda-voice's fake voice server plays the MLS external sender.
 openmls = { version = "0.8.3", default-features = false }
 openmls_basic_credential = "0.5.0"

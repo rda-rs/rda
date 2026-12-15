@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_rt::crypto` builds on `wasm32`: interaction signatures are
+  verified with `ed25519-dalek`'s strict check and custom IDs signed with
+  the pure-Rust `hmac` and `sha2` crates there, with the same results as
+  the aws-lc-rs backend on native targets.
+
 - Metrics: `rda_jobs_enqueued_total{kind}` per enqueue that saved a job
   (`Jobs::attach_metrics` for jobs used without a client),
   `rda_executor_active_keys`, and with `memstats`

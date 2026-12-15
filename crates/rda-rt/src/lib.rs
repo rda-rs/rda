@@ -11,7 +11,7 @@
 //! - [`test`](mod@crate::test) (feature `test-util`): [`TestClock`](crate::test::TestClock),
 //!   a clock tests move by hand.
 //!
-//! - [`crypto`](mod@crate::crypto) (feature `crypto`, native targets):
+//! - [`crypto`](mod@crate::crypto) (feature `crypto`, every target):
 //!   Ed25519 verification of Discord's signed HTTP requests and HMAC-SHA256.
 //!
 //! - `wasm` (on `wasm32` only): the JavaScript clock and event loop runtime.
@@ -22,7 +22,7 @@
 
 mod jumps;
 
-#[cfg(all(feature = "crypto", not(target_arch = "wasm32")))]
+#[cfg(feature = "crypto")]
 pub mod crypto;
 
 #[cfg(not(target_arch = "wasm32"))]
