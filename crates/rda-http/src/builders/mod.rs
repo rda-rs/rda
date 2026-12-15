@@ -19,6 +19,24 @@ use std::fmt;
 
 pub use self::mentions::AllowedMentions;
 
+/// An embed to send: the rich box with a title, description, fields and
+/// images that [`Reply::embed`] adds. It is the request type
+/// [`RichEmbed`](crate::api::RichEmbed) under the short name messages are
+/// built with; incoming embeds are
+/// [`MessageEmbed`](rda_model::message::MessageEmbed)s.
+///
+/// ```
+/// use rda_http::builders::Embed;
+/// use rda_model::color::Color;
+///
+/// let embed = Embed::new()
+///     .title("Release notes")
+///     .description("Select menus name their kind now.")
+///     .color(Color::BLURPLE);
+/// # let _ = embed;
+/// ```
+pub type Embed = RichEmbed;
+
 use self::component::Component;
 use rda_model::format::Mention;
 use rda_model::str::Str;

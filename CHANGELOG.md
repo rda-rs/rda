@@ -29,6 +29,12 @@ All crates in the workspace share one version and one changelog.
   be retried (and when) and who is responsible for it, from the REST or
   store error underneath or else the error's kind. `rda::error` re-exports
   `RetryClass` and `Culprit`.
+- `rda::builders::Embed`, the outgoing embed (`RichEmbed`) under its
+  short name.
+- The prelude gains `ErrorCtx`, `TaskCtx`, `JobCtx`, `Job`, `Flow`
+  (feature `flows`), `GuildConfig`, `View`, `Ui`, `Embed`, `Upload`,
+  `TextInput`, `Attachment`, `Channel`, `Guild`, `Emoji`, `Color` and
+  `Timestamp`.
 - The alert of a used-up reconnect budget: the counter
   `rda_gateway_reconnect_budget_exhausted_total{shard}`, the shard event
   `ShardEvent::ReconnectBudgetExhausted { retry_after }` and its
@@ -2655,6 +2661,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `Config` and `ConfigWatch` left the prelude: the names
+  clash with a bot's own configuration type. Import them from
+  `rda::config`.
 - **Breaking:** `Select::min` and `Select::max` replace
   `Select::values(min, max)`, and `Select::string(id).options(..)`
   replaces `Select::strings(id, options)`.
