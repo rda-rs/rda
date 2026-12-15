@@ -21,6 +21,8 @@ pub(super) struct ClientMetrics {
     http: Mutex<Option<WeakHttp>>,
     /// Whether the current run recorded a fatal reason.
     fatal: AtomicBool,
+    /// The event executor of the current run, for its queue gauges.
+    executor: Mutex<Option<crate::executor::Executor>>,
 }
 
 impl ClientMetrics {
@@ -36,6 +38,7 @@ impl ClientMetrics {
             public,
             http: Mutex::new(None),
             fatal: AtomicBool::new(false),
+            executor: Mutex::new(None),
         }
     }
 
@@ -51,6 +54,12 @@ impl ClientMetrics {
     /// Remembers the REST client of the current run (`None` once it ends).
     pub(super) fn set_http(&self, http: Option<WeakHttp>) {
         *self.http.lock().unwrap_or_else(PoisonError::into_inner) = http;
+    }
+
+    /// Remembers the event executor of the current run (`None` once it
+    /// ends).
+    pub(super) fn set_executor(&self, executor: Option<crate::executor::Executor>) {
+        *self.executor.lock().unwrap_or_else(PoisonError::into_inner) = executor;
     }
 
     /// Records that the client stopped for good, with a bounded `reason`.
@@ -191,6 +200,17 @@ async fn collect(inner: &Inner) {
             f64::from(http.invalid_requests()),
         );
     }
+    let executor = inner
+        .metrics
+        .executor
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .map(crate::executor::Executor::stats);
+    if let Some(stats) = executor {
+        #[allow(clippy::cast_precision_loss)]
+        registry.set(metrics::EXECUTOR_ACTIVE_KEYS, &[], stats.active_keys as f64);
+    }
     #[cfg(feature = "cache")]
     if let Some(cache) = &inner.cache {
         collect_cache(registry, &cache.stats());
@@ -223,9 +243,19 @@ fn state_name(readiness: ShardReadiness) -> &'static str {
     }
 }
 
-/// Sets `rda_cache_entities` per resource from the cache's counts.
+/// Sets `rda_cache_entities` per resource from the cache's counts and,
+/// with the `memstats` feature, `rda_cache_bytes_estimate` per resource.
 #[cfg(feature = "cache")]
 fn collect_cache(registry: &Registry, stats: &rda_cache::CacheStats) {
+    #[cfg(feature = "memstats")]
+    for (resource, bytes) in stats.bytes_by_resource() {
+        #[allow(clippy::cast_precision_loss)]
+        registry.set(
+            metrics::CACHE_BYTES_ESTIMATE,
+            &[resource_label(resource)],
+            bytes as f64,
+        );
+    }
     let resources = [
         ("guild", stats.guilds),
         ("channel", stats.channels),
@@ -253,5 +283,80 @@ fn collect_cache(registry: &Registry, stats: &rda_cache::CacheStats) {
     #[allow(clippy::cast_precision_loss)]
     for (resource, count) in resources {
         registry.set(metrics::CACHE_ENTITIES, &[resource], count as f64);
+    }
+}
+
+/// The `resource` label of a cache resource, as `rda_cache_entities` uses
+/// it (singular).
+#[cfg(feature = "memstats")]
+fn resource_label(resource: rda_cache::CacheResource) -> &'static str {
+    use rda_cache::CacheResource as R;
+    match resource {
+        R::Guilds => "guild",
+        R::Channels => "channel",
+        R::Roles => "role",
+        R::Threads => "thread",
+        R::ThreadMembers => "thread_member",
+        R::Members => "member",
+        R::Users => "user",
+        R::Emojis => "emoji",
+        R::Stickers => "sticker",
+        R::StageInstances => "stage_instance",
+        R::ScheduledEvents => "scheduled_event",
+        R::Entitlements => "entitlement",
+        R::Subscriptions => "subscription",
+        R::SoundboardSounds => "soundboard_sound",
+        R::AutoModerationRules => "automod_rule",
+        R::Integrations => "integration",
+        R::Presences => "presence",
+        R::VoiceStates => "voice_state",
+        R::Bans => "ban",
+        R::Invites => "invite",
+        R::DmChannels => "dm_channel",
+        R::Messages => "message",
+        // A resource added later keeps its own name.
+        other => other.name(),
+    }
+}
+
+#[cfg(all(test, feature = "cache"))]
+mod tests {
+    use rda_model::gateway::{DispatchEvent, EventKind};
+
+    use super::*;
+
+    #[test]
+    fn cache_gauges_follow_the_cache() {
+        let cache = rda_cache::Cache::new();
+        let mut data = br#"{"id":"1","unavailable":true}"#.to_vec();
+        cache.apply(&DispatchEvent::from_json(EventKind::GuildCreate, &mut data).unwrap());
+        let registry = Registry::new();
+        collect_cache(&registry, &cache.stats());
+        assert_eq!(
+            registry.value(metrics::CACHE_ENTITIES, &["guild"]),
+            Some(1.0)
+        );
+        assert_eq!(
+            registry.value(metrics::CACHE_ENTITIES, &["member"]),
+            Some(0.0)
+        );
+        #[cfg(feature = "memstats")]
+        {
+            use rda_cache::CacheResource;
+            #[allow(clippy::cast_precision_loss)]
+            let guild = CacheResource::Guilds.entry_bytes() as f64;
+            assert_eq!(
+                registry.value(metrics::CACHE_BYTES_ESTIMATE, &["guild"]),
+                Some(guild)
+            );
+            // Both gauges use the same labels.
+            for resource in CacheResource::ALL {
+                let label = resource_label(resource);
+                assert!(
+                    registry.value(metrics::CACHE_ENTITIES, &[label]).is_some(),
+                    "{label}"
+                );
+            }
+        }
     }
 }

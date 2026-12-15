@@ -862,6 +862,8 @@ struct Shared {
     wakes: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
     /// The bot's number of shards, for shard routing; 0 until known.
     shard_total: AtomicU32,
+    /// Where enqueues are recorded, once attached.
+    metrics: std::sync::OnceLock<Arc<dyn rda_base::metrics::MetricsSink>>,
 }
 
 impl Shared {
@@ -881,10 +883,21 @@ impl Jobs {
                 counters: counters::Counters::default(),
                 wakes: Mutex::default(),
                 shard_total: AtomicU32::new(0),
+                metrics: std::sync::OnceLock::new(),
             }),
             registry: Arc::default(),
             settings: Arc::default(),
         }
+    }
+
+    /// Records enqueues in `sink` from now on, as
+    /// [`JOBS_ENQUEUED_TOTAL`](crate::metrics::JOBS_ENQUEUED_TOTAL) by job
+    /// name, for every clone of these jobs. The client attaches its
+    /// [registry](crate::client::Client::metrics) when it starts; attach
+    /// your own sink to jobs you enqueue without a client. Returns whether
+    /// the sink was attached: only the first one is.
+    pub fn attach_metrics(&self, sink: Arc<dyn rda_base::metrics::MetricsSink>) -> bool {
+        self.shared.metrics.set(sink).is_ok()
     }
 
     /// Registers `job`, so it can be enqueued and run. Register every job
@@ -1247,6 +1260,9 @@ impl<J: JobHandler> Schedule<'_, J> {
         let enqueued = jobs.shared.store.queues().enqueue(&queue, job).await?;
         if let Enqueued::Created(_) = enqueued {
             counters::bump(&jobs.shared.counters.enqueued, 1);
+            if let Some(sink) = jobs.shared.metrics.get() {
+                sink.increment(rda_base::metrics::JOBS_ENQUEUED_TOTAL, &[J::NAME]);
+            }
         }
         jobs.shared.wake(&queue).notify_one();
         Ok(enqueued)

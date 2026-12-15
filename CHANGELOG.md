@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Metrics: `rda_jobs_enqueued_total{kind}` per enqueue that saved a job
+  (`Jobs::attach_metrics` for jobs used without a client),
+  `rda_executor_active_keys`, and with `memstats`
+  `rda_cache_bytes_estimate{resource}`.
+
 - Bulk pacer: `JobCtx::pacer()` sends a job's REST requests with bulk
   priority and at most until the job's timeout, and adapts how many run
   at once on each route by AIMD (one more after 20 requests without a

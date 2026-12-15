@@ -2030,6 +2030,7 @@ impl Client {
             self.inner.metrics.fatal("startup");
         }
         self.inner.metrics.set_http(None);
+        self.inner.metrics.set_executor(None);
         result
     }
 
@@ -2264,6 +2265,7 @@ impl Client {
         }
         if let Ok(jobs) = inner.router.states().get::<crate::jobs::Jobs>() {
             jobs.set_shard_total(total);
+            jobs.attach_metrics(inner.metrics.registry.clone());
             for worker in jobs.workers(range.shards()) {
                 let worker = worker.http(http.clone()).states(inner.router.states());
                 let stop = cancel.clone();
@@ -2290,17 +2292,19 @@ impl Client {
         // this run's REST client.
         let signals = inner.events.with_http(http.clone());
         let (sender, frames) = interaction::channel(INTERACTION_SLOTS);
+        let events = Executor::new(
+            inner.events.with_http(http.clone()),
+            Arc::clone(&inner.clock),
+            tracker.clone(),
+            ExecutorConfig::default(),
+        );
+        inner.metrics.set_executor(Some(events.clone()));
         let executor: Option<Arc<dyn rda_gateway::dispatch::Dispatch>> =
             Some(Arc::new(crate::event::WaitingDispatch {
                 waiters: inner.router.states().get()?,
                 http: http.clone(),
                 outgoing: inner.router.middleware_chain(),
-                executor: Arc::new(Executor::new(
-                    inner.events.with_http(http.clone()),
-                    Arc::clone(&inner.clock),
-                    tracker.clone(),
-                    ExecutorConfig::default(),
-                )),
+                executor: Arc::new(events),
             }));
         // The skew tracker sees live MESSAGE_CREATEs and where replays
         // begin and end.

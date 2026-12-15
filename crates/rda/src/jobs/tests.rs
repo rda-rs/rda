@@ -640,6 +640,36 @@ async fn unregistered_jobs_cannot_be_enqueued() {
     assert!(error.to_string().contains("not registered"), "{error}");
 }
 
+#[tokio::test(start_paused = true)]
+async fn enqueues_are_counted_per_job_name_in_an_attached_sink() {
+    let s = setup(Act::Succeed, fast());
+    let registry = Arc::new(rda_base::metrics::Registry::new());
+    assert!(s.jobs.attach_metrics(registry.clone()));
+    assert!(
+        !s.jobs.attach_metrics(registry.clone()),
+        "only the first sink is attached"
+    );
+    let name = rda_base::metrics::JOBS_ENQUEUED_TOTAL;
+    s.jobs
+        .enqueue_as::<Probe>("a".into())
+        .unique("k")
+        .await
+        .unwrap();
+    // Returns the existing job: nothing new was saved.
+    s.jobs
+        .enqueue_as::<Probe>("a".into())
+        .unique("k")
+        .await
+        .unwrap();
+    s.jobs
+        .clone()
+        .enqueue_as::<Probe>("b".into())
+        .await
+        .unwrap();
+    assert_eq!(registry.value(name, &[Probe::NAME]), Some(2.0));
+    assert_eq!(s.jobs.counters().enqueued, 2);
+}
+
 #[test]
 fn envelopes_round_trip() {
     let mut bytes = envelope::encode("remind", 1, br#"{"a":1}"#);
