@@ -7,6 +7,7 @@
 //! whether the interaction was deferred.
 
 pub mod autocomplete;
+pub(crate) mod background;
 pub mod builder;
 #[cfg(feature = "gateway")]
 pub mod collect;

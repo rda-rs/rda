@@ -110,6 +110,14 @@ All crates in the workspace share one version and one changelog.
 - `ComponentCtx`, `ModalCtx`, `AutocompleteCtx` and `ErrorCtx` gain
   inherent `http()`, and `ComponentCtx`, `ModalCtx` and `ErrorCtx`
   inherent `state::<T>()`.
+- Every context (and the `Context` trait) gains `spawn(task)`, which
+  starts a background task tracked by the client (or the HTTP-mode
+  endpoint) so shutdown waits for it, and `cancelled()`, a future that
+  completes when the bot begins to shut down. With `i18n`, every context
+  has `t(message)`: the user's language where there is a user, the
+  default locale for events, tasks and jobs. `spawn` returns the task's
+  handle; on `TaskCtx`, `JobCtx` and the trait it returns a `Result`,
+  since a task runner or job worker started by hand has no tracker.
 - `GuildState<T>` (`rda::interaction::ctx`, in the prelude): a handler
   parameter giving the in-memory value of type `T` for the guild the
   command is used in, made with `T::default()` on first use and shared by

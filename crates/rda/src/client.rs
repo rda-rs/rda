@@ -2146,6 +2146,16 @@ impl Client {
             f64::from(u8::from(self.inner.dry_run.is_some())),
         );
         self.start_background_tasks(&tracker);
+        // Tasks spawned from prefix commands, event handlers, tasks and
+        // jobs belong to this run and stop with it.
+        if let Ok(background) = self
+            .inner
+            .router
+            .states()
+            .get::<crate::interaction::background::Background>()
+        {
+            background.attach(tracker.clone());
+        }
         let registry: Arc<dyn rda_base::metrics::MetricsSink> = self.inner.metrics.registry.clone();
         http.attach_metrics(registry);
         self.inner.metrics.start(&http);
