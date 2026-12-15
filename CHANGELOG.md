@@ -10,6 +10,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- HTTP mode: `HttpBotBuilder::replay_store` refuses replayed interaction
+  requests across replicas through a shared `ReplayStore`; implemented
+  for `Store` (any key-value backend, one compare-and-set write with a
+  time to live per interaction). A failing store degrades to the
+  per-process check with a warning.
 - Jobs in your own Postgres transaction: `Schedule::transactional(&postgres)`
   resolves a typed job (name, payload, unique key, priority, run time,
   queue) into an `rda_postgres::TransactionalJob`, which adds it inside a

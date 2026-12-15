@@ -54,7 +54,10 @@
 //!    URL is saved in the Developer Portal) gets a `PONG`.
 //! 4. An interaction ID seen before within twice the timestamp window (30
 //!    seconds by default; a replay its signature would still pass) gets an
-//!    empty `200` and runs nothing. This check lives in this process only.
+//!    empty `200` and runs nothing. This check lives in this process,
+//!    and, with a [`ReplayStore`] set
+//!    ([`HttpBotBuilder::replay_store`]), also in a store every replica
+//!    shares.
 //! 5. Everything else goes to the same [`Router`] and interaction worker a
 //!    gateway client uses: middleware, checks, cooldowns, error handlers
 //!    and the automatic defer all work unchanged.
@@ -145,9 +148,14 @@ use crate::interaction::{
 #[cfg(not(target_arch = "wasm32"))]
 use crate::server::Routes;
 pub use crate::setup::{BuildError, IntoCommands, IntoComponents};
+
+mod replay;
 use crate::setup::{check_commands, check_prefixes};
 use crate::sync::{Either, SystemClock, TaskTracker, first, oneshot};
 use rda_model::interaction::InteractionType;
+pub use replay::ReplayStore;
+#[cfg(all(feature = "worker-09", target_arch = "wasm32"))]
+pub(crate) use replay::d1;
 
 /// How long after a request arrived its HTTP response may wait for the
 /// handler's first answer; after it, the server defers. A little less
@@ -182,6 +190,7 @@ pub struct HttpBotBuilder {
     components: Vec<&'static str>,
     modals: Vec<&'static str>,
     config: WorkerConfig,
+    replay_store: Option<Arc<dyn ReplayStore>>,
     #[cfg(feature = "webhook-events")]
     webhook_events: Option<crate::webhook_events::WebhookEvents>,
 }
@@ -278,6 +287,33 @@ impl HttpBotBuilder {
         self
     }
 
+    /// Also records every interaction ID in `store`, so a replayed request
+    /// is refused by every replica of the bot (servers behind a load
+    /// balancer, Cloudflare Worker isolates), not only by the process
+    /// that received the original; see [`ReplayStore`].
+    ///
+    /// Without it, replays are refused per process (per request on
+    /// Workers, where the bot is built for each one), and Discord's
+    /// signature window alone limits a replay sent elsewhere.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::http_mode::HttpBot;
+    ///
+    /// # async fn setup(key: rda_rt::crypto::PublicKey) -> Result<(), rda_store::StoreError> {
+    /// # #[cfg(feature = "redis")] {
+    /// let store = rda::store::Store::redis("redis://cache.internal").await?;
+    /// let bot = HttpBot::builder(key).replay_store(store);
+    /// # let _ = bot;
+    /// # }
+    /// # Ok(()) }
+    /// ```
+    pub fn replay_store(mut self, store: impl ReplayStore) -> Self {
+        self.replay_store = Some(Arc::new(store));
+        self
+    }
+
     /// Whether interactions without an answer are deferred 2.5 seconds
     /// after they arrived. Default on; a command's own `defer` setting
     /// overrides it. With it off, the server still defers at
@@ -351,6 +387,7 @@ impl HttpBotBuilder {
             path: self.path,
             window: self.window,
             config: self.config,
+            replay_store: self.replay_store,
             #[cfg(feature = "webhook-events")]
             webhook_events: self.webhook_events,
         })
@@ -367,6 +404,7 @@ pub struct HttpBot {
     path: String,
     window: Option<Duration>,
     config: WorkerConfig,
+    replay_store: Option<Arc<dyn ReplayStore>>,
     #[cfg(feature = "webhook-events")]
     webhook_events: Option<crate::webhook_events::WebhookEvents>,
 }
@@ -394,6 +432,7 @@ impl HttpBot {
             components: Vec::new(),
             modals: Vec::new(),
             config: WorkerConfig::default(),
+            replay_store: None,
             #[cfg(feature = "webhook-events")]
             webhook_events: None,
         }
@@ -465,15 +504,18 @@ impl HttpBot {
         shutdown: impl Future<Output = ()>,
     ) -> Result {
         let tracker = TaskTracker::new();
-        let endpoint = Arc::new(Interactions::new(
-            self.key,
-            self.window,
-            http,
-            self.router,
-            Arc::clone(&self.clock),
-            tracker.clone(),
-            self.config,
-        ));
+        let endpoint = Arc::new(
+            Interactions::new(
+                self.key,
+                self.window,
+                http,
+                self.router,
+                Arc::clone(&self.clock),
+                tracker.clone(),
+                self.config,
+            )
+            .replay_store(self.replay_store),
+        );
         #[cfg_attr(not(feature = "webhook-events"), allow(unused_mut))]
         let mut routes: Routes = vec![(self.path, endpoint)];
         #[cfg(feature = "webhook-events")]
@@ -528,7 +570,8 @@ impl HttpBot {
             Arc::clone(&self.clock),
             tracker.clone(),
             self.config,
-        );
+        )
+        .replay_store(self.replay_store);
         InteractionHandler {
             endpoint: Arc::new(endpoint),
             clock: self.clock,
@@ -746,6 +789,10 @@ struct Interactions {
     clock: Arc<dyn Clock>,
     /// Interaction IDs of the replay window.
     seen: Mutex<Seen>,
+    /// How long IDs are remembered.
+    replay_window: Duration,
+    /// The store shared with the other replicas, if any.
+    replay_store: Option<Arc<dyn ReplayStore>>,
 }
 
 /// The interaction IDs received within the replay window, with their
@@ -805,7 +852,15 @@ impl Interactions {
             worker,
             clock,
             seen: Mutex::new(Seen::new(replay_window(window))),
+            replay_window: replay_window(window),
+            replay_store: None,
         }
+    }
+
+    /// Also checks interaction IDs in `store`, when given.
+    fn replay_store(mut self, store: Option<Arc<dyn ReplayStore>>) -> Self {
+        self.replay_store = store;
+        self
     }
 
     /// Whether `id` was not seen within the replay window; records it.
@@ -850,25 +905,59 @@ impl Interactions {
             );
             return ready(Response::empty("200 OK"));
         }
-        let autocomplete =
-            core.is_some_and(|core| core.kind == InteractionType::ApplicationCommandAutocomplete);
-        let Some((responder, receiver)) = self.worker.accept_http(payload, request.received_at)
-        else {
-            return ready(Response::text(
-                "400 Bad Request",
-                "not an interaction RDA handles",
-            ));
-        };
+        let autocomplete = core
+            .as_ref()
+            .is_some_and(|core| core.kind == InteractionType::ApplicationCommandAutocomplete);
+        let worker = self.worker.clone();
         let clock = Arc::clone(&self.clock);
-        let deadline = request.received_at.saturating_add(RESPONSE_BUDGET);
-        Box::pin(initial_response(
-            responder,
-            receiver,
-            clock,
-            deadline,
-            autocomplete,
-        ))
+        let received_at = request.received_at;
+        let (Some(store), Some(id)) = (&self.replay_store, core.map(|core| core.id)) else {
+            return route(&worker, clock, payload, received_at, autocomplete);
+        };
+        let (store, window) = (Arc::clone(store), self.replay_window);
+        Box::pin(async move {
+            match store.first_time(id, window).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    tracing::debug!(
+                        interaction = id.get(),
+                        "ignored an interaction another replica received"
+                    );
+                    return Response::empty("200 OK");
+                }
+                Err(error) => tracing::warn!(
+                    %error,
+                    "the replay store failed; handling the interaction after the local check only"
+                ),
+            }
+            route(&worker, clock, payload, received_at, autocomplete).await
+        })
     }
+}
+
+/// Hands an interaction that passed every check to the worker; the
+/// response is its first answer, or a defer.
+fn route(
+    worker: &InteractionWorker,
+    clock: Arc<dyn Clock>,
+    payload: RawValue,
+    received_at: Mono,
+    autocomplete: bool,
+) -> BoxFuture<'static, Response> {
+    let Some((responder, receiver)) = worker.accept_http(payload, received_at) else {
+        return Box::pin(std::future::ready(Response::text(
+            "400 Bad Request",
+            "not an interaction RDA handles",
+        )));
+    };
+    let deadline = received_at.saturating_add(RESPONSE_BUDGET);
+    Box::pin(initial_response(
+        responder,
+        receiver,
+        clock,
+        deadline,
+        autocomplete,
+    ))
 }
 
 /// Waits for the handler's first answer until `deadline`, then defers;

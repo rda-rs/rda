@@ -157,7 +157,25 @@ There is no gateway connection in HTTP mode, so there is no cache, no
 gateway events and no inline waiting (`ctx.modal()`, `wait_for`,
 `collect`): use routed `#[component]` and `#[modal]` handlers. Commands are
 not synced at start-up; register `bot.commands()` with Discord from a
-deploy step. A replayed request is refused only within one process.
+deploy step.
+
+### Several replicas
+
+Each bot refuses a replayed request it received before. With several
+replicas behind a load balancer, a replay could reach another one within
+the signature window; give every replica the same store to refuse it
+there too:
+
+```rust
+let store = Store::redis("redis://cache.internal").await?;
+let bot = HttpBot::builder(key).commands(ping).replay_store(store.clone());
+```
+
+Any `Store` works (Redis, Postgres, a local file); each interaction ID is
+recorded with a compare-and-set write that expires after the replay
+window. If the store fails, the interaction is handled after the local
+check and a warning is logged. On Cloudflare Workers, use
+[`D1ReplayStore`](workers.md#refusing-replays-across-requests).
 
 ## Webhook events
 

@@ -331,3 +331,69 @@ fn a_bad_setup_is_refused_at_build() {
         .unwrap_err();
     assert_eq!(error.problems().len(), 2, "{error}");
 }
+
+/// A replay store that fails, as one whose server is down.
+struct Broken;
+
+impl rda::http_mode::ReplayStore for Broken {
+    fn first_time(
+        &self,
+        _: rda_model::id::InteractionId,
+        _: Duration,
+    ) -> rda_base::rt::BoxFuture<'_, Result<bool, rda_store::StoreError>> {
+        Box::pin(async { Err(rda_store::StoreError::unavailable("the server is down")) })
+    }
+}
+
+#[tokio::test]
+async fn replicas_sharing_a_replay_store_refuse_each_others_replays() {
+    let signer = Signer::new();
+    let discord = MockDiscord::new();
+    let store = rda::store::Store::memory(Arc::new(RealClock::new()));
+    let replica = || {
+        HttpBot::builder(signer.public_key())
+            .commands(ping)
+            .replay_store(store.clone())
+            .build()
+            .unwrap()
+            .into_handler(http(&discord))
+    };
+    let (first, second) = (replica(), replica());
+    let body = command(21, "ping");
+    let reply = first.handle(handler_request(&signer, &body, 0)).await;
+    assert_eq!(reply.status(), 200);
+    assert!(!reply.body().is_empty());
+    // The same request at another replica: refused there too.
+    let replay = second.handle(handler_request(&signer, &body, 0)).await;
+    assert_eq!((replay.status(), replay.body().len()), (200, 0));
+    // A new interaction still runs on either.
+    let other = second
+        .handle(handler_request(&signer, &command(22, "ping"), 0))
+        .await;
+    assert!(
+        String::from_utf8(other.into_body())
+            .unwrap()
+            .contains("Pong!")
+    );
+
+    // A failing store does not take the bot down: the local check still
+    // refuses its own replays.
+    let degraded = HttpBot::builder(signer.public_key())
+        .commands(ping)
+        .replay_store(Broken)
+        .build()
+        .unwrap()
+        .into_handler(http(&discord));
+    let body = command(23, "ping");
+    let reply = degraded.handle(handler_request(&signer, &body, 0)).await;
+    assert!(
+        String::from_utf8(reply.into_body())
+            .unwrap()
+            .contains("Pong!")
+    );
+    let replay = degraded.handle(handler_request(&signer, &body, 0)).await;
+    assert_eq!((replay.status(), replay.body().len()), (200, 0));
+    for handler in [first, second, degraded] {
+        handler.shutdown().await;
+    }
+}
