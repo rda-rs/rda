@@ -981,7 +981,7 @@ Plan around these limits:
   interactions on an Interactions Endpoint URL (see
   [HTTP interactions and webhook events](http-interactions.md)), but
   replay protection is per process and there is no serverless adapter
-  yet.
+  yet (see [Serverless and Cloudflare Workers](workers.md)).
 - **No voice** in the core client (music goes through
   [Lavalink](music.md)).
 
