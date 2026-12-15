@@ -292,6 +292,10 @@ metrics! {
     FATAL_STATE = "fatal_state", Gauge, ["reason"];
     /// Always `1`; its labels carry the RDA version and enabled features.
     BUILD_INFO = "build_info", Gauge, ["version", "features"];
+    /// `1` while the bot writes a recording of its traffic, `0` otherwise.
+    RECORDING_ACTIVE = "recording_active", Gauge, [];
+    /// Entries a recording dropped because its writer fell behind.
+    RECORDING_DROPPED_TOTAL = "recording_dropped_total", Counter, [];
 
     // Cache.
     /// Cached entities, by resource type.

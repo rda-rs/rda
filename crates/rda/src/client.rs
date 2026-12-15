@@ -263,6 +263,9 @@ pub struct ClientBuilder {
     identify_queue: Option<IdentifyQueues>,
     /// Where a worker takes its events from, instead of shards.
     source: Option<SourceFactory>,
+    /// Records the gateway dispatches and REST exchanges.
+    #[cfg(feature = "record")]
+    recorder: Option<crate::record::Recorder>,
 }
 
 /// Makes the event source of a worker's run.
@@ -841,6 +844,23 @@ impl ClientBuilder {
         self
     }
 
+    /// Records the client's traffic with `recorder` (feature `record`):
+    /// every gateway dispatch the shards receive and, when the client
+    /// builds its own REST client ([`Client::run`] and
+    /// [`run_until`](Client::run_until)), every REST exchange, redacted,
+    /// to the recorder's file. With
+    /// [`run_with_http`](Client::run_with_http), wrap the transport of
+    /// your REST client with
+    /// [`Recorder::transport`](crate::record::Recorder::transport) to
+    /// record its exchanges too. See [`record`](crate::record).
+    ///
+    /// The `rda_recording_active` gauge is `1` while it records.
+    #[cfg(feature = "record")]
+    pub fn record(mut self, recorder: crate::record::Recorder) -> Self {
+        self.recorder = Some(recorder);
+        self
+    }
+
     /// Connects a voice backend: while the client runs, it can send the
     /// bot's voice state on the right shard, and receives the bot's voice
     /// events before any handler queue; see [`voice`](crate::voice). Adds
@@ -1169,6 +1189,8 @@ impl ClientBuilder {
                 shard_multiple: self.shard_multiple,
                 identify_queue: self.identify_queue,
                 source: self.source,
+                #[cfg(feature = "record")]
+                recorder: self.recorder,
                 config,
                 allow_mass_delete: self.allow_mass_delete,
                 clear_commands_if_none: self.clear_commands_if_none,
@@ -1455,6 +1477,9 @@ struct Inner {
     identify_queue: Option<IdentifyQueues>,
     /// Where a worker takes its events from, instead of shards.
     source: Option<SourceFactory>,
+    /// Records the gateway dispatches and REST exchanges.
+    #[cfg(feature = "record")]
+    recorder: Option<crate::record::Recorder>,
     health: Arc<HealthMonitor>,
     health_address: Option<SocketAddr>,
     /// The registry the subsystems report to, and the `/metrics` settings.
@@ -1580,6 +1605,8 @@ impl Client {
             shard_multiple: None,
             identify_queue: None,
             source: None,
+            #[cfg(feature = "record")]
+            recorder: None,
         }
     }
 
@@ -1921,8 +1948,18 @@ impl Client {
         let inner = &self.inner;
         let tracker = TaskTracker::new();
         let runtime = TokioRuntime::new(tracker.clone());
-        let (http, _http_task) = Http::builder(inner.token.clone())
-            .strict_accessibility(inner.strict_accessibility)
+        #[cfg_attr(not(feature = "record"), allow(unused_mut))]
+        let mut builder =
+            Http::builder(inner.token.clone()).strict_accessibility(inner.strict_accessibility);
+        #[cfg(feature = "record")]
+        if let Some(recorder) = &inner.recorder {
+            let transport = rda_http::transport::ReqwestTransport::new(
+                &rda_http::transport::TransportConfig::default(),
+            )
+            .map_err(|error| Error::from(error).context("building the HTTP client"))?;
+            builder = builder.transport(recorder.transport(Arc::new(transport)));
+        }
+        let (http, _http_task) = builder
             .build(&runtime, Arc::clone(&inner.clock))
             .map_err(|error| Error::from(error).context("building the HTTP client"))?;
         self.run_on(http, tracker, signal).await
@@ -2414,6 +2451,10 @@ impl Client {
             let mut options = ShardOptions::new(session, gateway_url.clone());
             options.interactions = Some(sender.clone());
             options.metrics = Some(inner.metrics.registry.clone());
+            #[cfg(feature = "record")]
+            {
+                options.tap = inner.recorder.as_ref().map(crate::record::Recorder::tap);
+            }
             #[cfg(feature = "persist")]
             if let Some((_, started)) = &mut persisted {
                 let index = (number - range.start()) as usize;

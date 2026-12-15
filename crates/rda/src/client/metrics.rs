@@ -69,7 +69,7 @@ impl ClientMetrics {
 /// The enabled crate features that change what a bot does, sorted and
 /// comma-separated, for the `features` label of `rda_build_info`.
 fn features() -> String {
-    let features: [(&str, bool); 13] = [
+    let features: [(&str, bool); 14] = [
         ("cache", cfg!(feature = "cache")),
         ("compress-zlib", cfg!(feature = "compress-zlib")),
         ("compress-zstd", cfg!(feature = "compress-zstd")),
@@ -81,6 +81,7 @@ fn features() -> String {
         ("lavalink", cfg!(feature = "lavalink")),
         ("persist", cfg!(feature = "persist")),
         ("persistent-views", cfg!(feature = "persistent-views")),
+        ("record", cfg!(feature = "record")),
         ("redis", cfg!(feature = "redis")),
         ("webhook-events", cfg!(feature = "webhook-events")),
     ];
@@ -174,6 +175,20 @@ async fn collect(inner: &Inner) {
             (vec![mode], f64::from(u8::from(on)))
         }),
     );
+    #[cfg(feature = "record")]
+    if let Some(recorder) = &inner.recorder {
+        registry.set(
+            metrics::RECORDING_ACTIVE,
+            &[],
+            f64::from(u8::from(recorder.is_active())),
+        );
+        #[allow(clippy::cast_precision_loss)]
+        registry.set(
+            metrics::RECORDING_DROPPED_TOTAL,
+            &[],
+            recorder.dropped() as f64,
+        );
+    }
     if let Some(skew) = inner.clock_skew.estimate() {
         registry.set(metrics::CLOCK_SKEW_SECONDS, &[], skew.as_secs_f64());
     }
