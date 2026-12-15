@@ -40,6 +40,9 @@ All crates in the workspace share one version and one changelog.
   as well as a `Tasks` registry (`IntoTasks`); later calls and plugins
   add to the tasks given before instead of replacing them.
   `Tasks::merge` joins two registries.
+- `CommandOption::string`, `integer`, `number`, `boolean`, `user`,
+  `channel`, `role`, `mentionable` and `attachment`: hand-written
+  command options named by their kind.
 - The alert of a used-up reconnect budget: the counter
   `rda_gateway_reconnect_budget_exhausted_total{shard}`, the shard event
   `ShardEvent::ReconnectBudgetExhausted { retry_after }` and its

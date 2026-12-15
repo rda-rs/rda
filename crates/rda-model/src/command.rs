@@ -177,6 +177,66 @@ impl CommandOption {
         }
     }
 
+    /// A text parameter; limit its length with
+    /// [`min_length`](Self::min_length) and
+    /// [`max_length`](Self::max_length).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::command::{CommandOption, CommandSpec};
+    ///
+    /// let roll = CommandSpec::slash("roll", "Rolls a die")
+    ///     .option(CommandOption::integer("sides", "Number of sides").min_value(2.0).max_value(100.0))
+    ///     .option(CommandOption::string("label", "Shown with the result").max_length(50));
+    /// assert!(roll.validate().is_ok());
+    /// ```
+    pub fn string(name: impl Into<String>, description: impl Into<String>) -> Self {
+        Self::new(OptionKind::String, name, description)
+    }
+
+    /// A whole-number parameter; limit it with
+    /// [`min_value`](Self::min_value) and [`max_value`](Self::max_value).
+    pub fn integer(name: impl Into<String>, description: impl Into<String>) -> Self {
+        Self::new(OptionKind::Integer, name, description)
+    }
+
+    /// A number parameter (a double).
+    pub fn number(name: impl Into<String>, description: impl Into<String>) -> Self {
+        Self::new(OptionKind::Number, name, description)
+    }
+
+    /// A true-or-false parameter.
+    pub fn boolean(name: impl Into<String>, description: impl Into<String>) -> Self {
+        Self::new(OptionKind::Boolean, name, description)
+    }
+
+    /// A user parameter.
+    pub fn user(name: impl Into<String>, description: impl Into<String>) -> Self {
+        Self::new(OptionKind::User, name, description)
+    }
+
+    /// A channel parameter; limit the kinds with
+    /// [`channel_types`](Self::channel_types).
+    pub fn channel(name: impl Into<String>, description: impl Into<String>) -> Self {
+        Self::new(OptionKind::Channel, name, description)
+    }
+
+    /// A role parameter.
+    pub fn role(name: impl Into<String>, description: impl Into<String>) -> Self {
+        Self::new(OptionKind::Role, name, description)
+    }
+
+    /// A user-or-role parameter.
+    pub fn mentionable(name: impl Into<String>, description: impl Into<String>) -> Self {
+        Self::new(OptionKind::Mentionable, name, description)
+    }
+
+    /// An uploaded-file parameter.
+    pub fn attachment(name: impl Into<String>, description: impl Into<String>) -> Self {
+        Self::new(OptionKind::Attachment, name, description)
+    }
+
     /// Makes the parameter required. Required parameters must come before
     /// optional ones.
     pub fn required(mut self) -> Self {

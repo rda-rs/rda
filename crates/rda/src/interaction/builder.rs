@@ -11,11 +11,11 @@
 //! ```
 //! use rda::interaction::builder::CommandBuilder;
 //! use rda::interaction::ctx::Ctx;
-//! use rda::model::command::{CommandOption, OptionKind};
+//! use rda::model::command::CommandOption;
 //!
 //! let roll = CommandBuilder::slash("roll", "Rolls a die")
 //!     .option(
-//!         CommandOption::new(OptionKind::Integer, "sides", "Number of sides")
+//!         CommandOption::integer("sides", "Number of sides")
 //!             .value_range(Some(2.0), Some(100.0)),
 //!     )
 //!     .handler(async |ctx: Ctx| {

@@ -19,7 +19,7 @@ use rda::interaction::builder::{CommandBuilder, ComponentBuilder};
 use rda::interaction::command::Defer;
 use rda::interaction::component::ComponentCtx;
 use rda::interaction::ctx::{Ctx, State};
-use rda::model::command::{ChoiceValue, CommandOption, OptionKind};
+use rda::model::command::{ChoiceValue, CommandOption};
 use rda::model::secret::Token;
 
 /// How many conversions were made, shared by every handler.
@@ -43,12 +43,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let convert = CommandBuilder::slash("convert", "Converts a temperature")
         .option(
-            CommandOption::new(OptionKind::Number, "degrees", "The temperature to convert")
+            CommandOption::number("degrees", "The temperature to convert")
                 .required()
                 .value_range(Some(-273.0), Some(10_000.0)),
         )
         .option(
-            CommandOption::new(OptionKind::String, "from", "The unit it is in")
+            CommandOption::string("from", "The unit it is in")
                 .required()
                 .choice("Celsius", ChoiceValue::String("celsius".into()))
                 .choice("Fahrenheit", ChoiceValue::String("fahrenheit".into())),

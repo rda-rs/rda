@@ -21,7 +21,7 @@ pub use self::mentions::AllowedMentions;
 
 /// An embed to send: the rich box with a title, description, fields and
 /// images that [`Reply::embed`] adds. It is the request type
-/// [`RichEmbed`](crate::api::RichEmbed) under the short name messages are
+/// [`RichEmbed`] under the short name messages are
 /// built with; incoming embeds are
 /// [`MessageEmbed`](rda_model::message::MessageEmbed)s.
 ///
