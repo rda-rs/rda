@@ -716,6 +716,31 @@ Temporary problems (network errors, Discord restarting a gateway
 connection, rate limits) are handled inside the client: it reconnects and
 resumes the session, and it waits out rate limits before sending.
 
+### REST outages and circuit breakers
+
+When part of Discord's API has an outage, requests fail slowly: each
+waits for a timeout or a server error, and reads are tried up to three
+times. To keep a bot responsive, the REST client has circuit breakers
+for five groups of routes (`messages`, `members`, `guild-admin`,
+`webhooks`, `other`) and for the host it sends to (`discord.com`, or
+`proxy` with a [REST proxy](#several-processes-the-rest-proxy)):
+
+- When at least 20 requests of a group were sent in the last 30 seconds
+  and half of them failed on Discord's side (a `5xx` status, a timeout or
+  a connection error), its breaker opens. Requests of the group then fail
+  at once with `HttpError::CircuitOpen` (with a `retry_after`) instead of
+  being sent, and failed requests are no longer retried.
+- After 15 seconds, one request goes out as a probe. If Discord answers
+  it, the breaker closes; if it fails, the breaker stays open twice as
+  long, up to five minutes.
+- Rate limits (`429`) and client errors (`4xx`) never open a breaker.
+  Interaction responses never pass one: they are always attempted.
+- The state of every breaker is the `rda_rest_circuit_state{class}`
+  metric (0 closed, 1 half-open, 2 open) and `Http::circuit_state`.
+
+Breakers are on by default; `HttpBuilder::circuit_breakers(false)` turns
+them off.
+
 ## Logs
 
 RDA reports what happens through the [`tracing`](https://docs.rs/tracing)
@@ -806,6 +831,7 @@ What the bot exports, and where each value comes from:
 | Process | `rda_build_info{version,features}`, `rda_fatal_state{reason}`, `rda_degraded_mode{mode}`, `rda_clock_skew_seconds` | at start-up, on a fatal stop, on each scrape |
 | REST | `rda_rest_requests_total{route,method,status}`, `rda_rest_request_duration_seconds{route}`, `rda_rest_ratelimit_wait_seconds{priority}`, `rda_rest_429_total{scope}`, `rda_cloudflare_ban_total`, `rda_rest_retries_total`, `rda_rest_timeouts_total` | per request |
 | | `rda_rest_invalid_requests_window` | on each scrape |
+| | `rda_rest_circuit_state{class}` | when a [circuit breaker](#rest-outages-and-circuit-breakers) changes state |
 | Executor | `rda_executor_active_keys` | on each scrape |
 | | `rda_rest_dry_run_blocked_total{method}` | per request a [dry run](debugging.md#dry-runs) refused |
 | Tooling | `rda_dry_run`, `rda_recording_active`, `rda_recording_dropped_total` | at start-up and on each scrape |
@@ -856,8 +882,8 @@ above (a workspace test keeps them to names RDA reports):
     latency, fatal and degraded states, versions.
   - **RDA / REST**: requests by status and route, 429s by scope, the
     invalid request window and Cloudflare bans (from the bot or the
-    proxy), proxy refusals and upstream errors (proxy only). The circuit
-    state panel stays empty: this version has no REST circuit breakers.
+    proxy), proxy refusals and upstream errors (proxy only), and the state
+    of the [circuit breakers](#rest-outages-and-circuit-breakers).
   - **RDA / Interactions and jobs**: acknowledgement latency, expired
     interactions, handler errors and panics (needs the bot's `/metrics`),
     and jobs due, running and dead, finished by outcome and lost claims

@@ -18,6 +18,7 @@ use rda_model::json::{FromJson, JsonError};
 use rda_model::secret::Token;
 use tracing::Instrument;
 
+use crate::circuit::{Admit, Breakers, CircuitClass, CircuitState};
 use crate::coalesce::{FlightKey, Flights};
 use crate::dry_run::DryRun;
 use crate::error::{DiscordError, HttpError};
@@ -65,6 +66,8 @@ enum Auth {
 struct Guard {
     auth: Auth,
     invalid: InvalidRequests,
+    /// `None` when the client was built without circuit breakers.
+    breakers: Option<Breakers>,
 }
 
 /// A request body with its content type.
@@ -333,9 +336,24 @@ pub struct HttpBuilder {
     rest_proxy: Option<RestProxy>,
     metrics: Option<Arc<dyn MetricsSink>>,
     dry_run: Option<DryRun>,
+    circuit_breakers: bool,
 }
 
 impl HttpBuilder {
+    /// Whether the client uses [circuit breakers](crate::circuit): when
+    /// half of a group of routes' requests fail on Discord's side (`5xx`,
+    /// timeouts, connection errors) over 30 seconds, further requests of
+    /// the group fail at once with [`HttpError::CircuitOpen`] instead of
+    /// waiting for the same failure, until a probe request succeeds. On by
+    /// default.
+    ///
+    /// Turn them off only when something else already guards the client,
+    /// for example a test that scripts long runs of server errors.
+    pub fn circuit_breakers(mut self, enabled: bool) -> Self {
+        self.circuit_breakers = enabled;
+        self
+    }
+
     /// Runs the client as a [dry run](crate::dry_run): reads are sent,
     /// changing requests fail with [`HttpError::DryRun`] without being
     /// sent (interaction responses are sent unless `dry_run` blocks them
@@ -535,6 +553,7 @@ impl HttpBuilder {
             guard: Mutex::new(Guard {
                 auth: Auth::Valid,
                 invalid: InvalidRequests::new(self.invalid_request_limit),
+                breakers: self.circuit_breakers.then(Breakers::default),
             }),
         };
         Ok((Http(Arc::new(inner)), task))
@@ -620,6 +639,10 @@ struct Inner {
 ///   priority and `max_wait` of the caller that started it, and it keeps
 ///   running for the others if that caller is dropped. Requests with a body
 ///   and other methods are never shared.
+/// - [Circuit breakers](crate::circuit) stop sending a group of routes
+///   whose requests keep failing on Discord's side (`5xx`, timeouts);
+///   while one is open, its requests fail at once with
+///   [`HttpError::CircuitOpen`]. See [`HttpBuilder::circuit_breakers`].
 #[derive(Clone)]
 pub struct Http(Arc<Inner>);
 
@@ -721,6 +744,7 @@ impl Http {
             rest_proxy: None,
             metrics: None,
             dry_run: None,
+            circuit_breakers: true,
         }
     }
 
@@ -885,6 +909,7 @@ impl Http {
         let mut attempt = 0;
         loop {
             attempt += 1;
+            let ticket = inner.pass_breakers(route)?;
             inner.admit(route, priority).await?;
             // Behind a proxy, the proxy rate limits the request.
             let permit = if inner.proxied(route) {
@@ -913,7 +938,11 @@ impl Http {
             let sent = match inner.transport.send(request).await {
                 Ok(response) if inner.proxied(route) => match proxy_outcome(route, &response) {
                     None => Ok(response),
-                    Some(ProxyOutcome::Fail(error)) => return Err(error),
+                    Some(ProxyOutcome::Fail(error)) => {
+                        // The proxy answered: it is up.
+                        ticket.settle(false);
+                        return Err(error);
+                    }
                     Some(ProxyOutcome::Upstream(kind)) => Err(TransportError::new(
                         kind,
                         Some("the REST proxy could not exchange the request with Discord".into()),
@@ -929,7 +958,11 @@ impl Http {
                     if source.kind() == TransportErrorKind::Timeout {
                         inner.metrics.timeout();
                     }
-                    if attempt < MAX_ATTEMPTS && route.method().is_idempotent() {
+                    ticket.settle(true);
+                    if attempt < MAX_ATTEMPTS
+                        && route.method().is_idempotent()
+                        && inner.may_retry(route)
+                    {
                         inner.metrics.retry();
                         inner.backoff(attempt).await;
                         continue;
@@ -949,6 +982,9 @@ impl Http {
             };
             let headers = RateLimitHeaders::parse(lookup);
             let status = parts.status.as_u16();
+            // Only Discord's own failures count: a 429 or a 4xx is an
+            // answer from a working API.
+            ticket.settle(status >= 500);
             inner.metrics.response(
                 route,
                 status,
@@ -1019,7 +1055,11 @@ impl Http {
             if status >= 500 {
                 tracing::debug!(status, attempt, "Discord answered with a server error");
             }
-            if status >= 500 && attempt < MAX_ATTEMPTS && route.method().is_idempotent() {
+            if status >= 500
+                && attempt < MAX_ATTEMPTS
+                && route.method().is_idempotent()
+                && inner.may_retry(route)
+            {
                 inner.metrics.retry();
                 inner.backoff(attempt).await;
                 continue;
@@ -1038,6 +1078,40 @@ impl Http {
         let now = self.0.clock.mono();
         self.0.lock().invalid.level(now)
     }
+
+    /// The state of the [circuit breaker](crate::circuit) of `class`;
+    /// always [`CircuitState::Closed`] for a client built without circuit
+    /// breakers.
+    ///
+    /// An open breaker whose wait is over reads as
+    /// [`CircuitState::HalfOpen`]: the next request is its probe.
+    pub fn circuit_state(&self, class: CircuitClass) -> CircuitState {
+        let now = self.0.clock.mono();
+        self.0
+            .lock()
+            .breakers
+            .as_ref()
+            .map_or(CircuitState::Closed, |breakers| {
+                breakers.get(class).state(now)
+            })
+    }
+
+    /// Whether REST requests sent with the bot token cannot go out now: the
+    /// breakers of all five route groups are open, or the breaker of the
+    /// host the bot's requests go to (Discord, or the REST proxy if the
+    /// client uses one). Interaction responses are still sent.
+    ///
+    /// A bot reports this as the `gateway_only` degraded mode: it still
+    /// receives events, but its REST calls fail.
+    pub fn rest_unavailable(&self) -> bool {
+        let host = if self.0.proxy.is_some() {
+            CircuitClass::ProxyHost
+        } else {
+            CircuitClass::DiscordHost
+        };
+        let open = |class| self.circuit_state(class) == CircuitState::Open;
+        open(host) || CircuitClass::ROUTES.into_iter().all(open)
+    }
 }
 
 impl Inner {
@@ -1049,6 +1123,105 @@ impl Inner {
     fn record_invalid(&self) {
         let now = self.clock.mono();
         self.lock().invalid.record(now);
+    }
+
+    /// The breakers `route` passes: its route group's and its host's;
+    /// none for interaction-token routes.
+    fn breakers_of(&self, route: &Route) -> Option<[CircuitClass; 2]> {
+        let class = CircuitClass::of(route)?;
+        let host = if self.proxied(route) {
+            CircuitClass::ProxyHost
+        } else {
+            CircuitClass::DiscordHost
+        };
+        Some([host, class])
+    }
+
+    /// Lets an attempt on `route` through the circuit breakers, or fails it
+    /// with [`HttpError::CircuitOpen`] without sending it.
+    fn pass_breakers(&self, route: &Route) -> Result<Ticket<'_>, HttpError> {
+        let mut ticket = Ticket {
+            inner: self,
+            probes: Vec::new(),
+            passed: None,
+        };
+        let Some(classes) = self.breakers_of(route) else {
+            return Ok(ticket);
+        };
+        let now = self.clock.mono();
+        let mut guard = self.lock();
+        let Some(breakers) = guard.breakers.as_mut() else {
+            return Ok(ticket);
+        };
+        for class in classes {
+            match breakers.get_mut(class).admit(now) {
+                Admit::Pass => {}
+                Admit::Probe => {
+                    self.metrics.circuit(class, CircuitState::HalfOpen);
+                    ticket.probes.push(class);
+                }
+                Admit::Refuse(retry_after) => {
+                    // A probe taken on the other breaker was never sent.
+                    for probe in ticket.probes.drain(..) {
+                        breakers.get_mut(probe).cancel_probe();
+                    }
+                    return Err(HttpError::CircuitOpen {
+                        route: route.to_string(),
+                        class,
+                        retry_after,
+                    });
+                }
+            }
+        }
+        drop(guard);
+        ticket.passed = Some(classes);
+        Ok(ticket)
+    }
+
+    /// Records an attempt's outcome on the breakers it passed.
+    fn record_breakers(&self, classes: [CircuitClass; 2], probes: &[CircuitClass], failed: bool) {
+        let now = self.clock.mono();
+        let mut guard = self.lock();
+        let Some(breakers) = guard.breakers.as_mut() else {
+            return;
+        };
+        for class in classes {
+            let breaker = breakers.get_mut(class);
+            let before = breaker.state(now);
+            breaker.record(now, failed, probes.contains(&class));
+            let after = breaker.state(now);
+            if after != before {
+                match after {
+                    CircuitState::Open => tracing::warn!(
+                        class = class.as_str(),
+                        "REST circuit breaker opened: requests are failing on Discord's side; \
+                         they fail fast until a probe succeeds"
+                    ),
+                    CircuitState::Closed => tracing::info!(
+                        class = class.as_str(),
+                        "REST circuit breaker closed: requests work again"
+                    ),
+                    _ => {}
+                }
+                self.metrics.circuit(class, after);
+            }
+        }
+    }
+
+    /// Whether a failed attempt on `route` may be retried: not while one
+    /// of its breakers is open, so an outage is not made worse by retries.
+    fn may_retry(&self, route: &Route) -> bool {
+        let Some(classes) = self.breakers_of(route) else {
+            return true;
+        };
+        let now = self.clock.mono();
+        let guard = self.lock();
+        let Some(breakers) = guard.breakers.as_ref() else {
+            return true;
+        };
+        classes
+            .into_iter()
+            .all(|class| breakers.get(class).state(now) == CircuitState::Closed)
     }
 
     /// Fails requests that must not be sent: all of them once the token is
@@ -1242,6 +1415,44 @@ impl Inner {
         self.clock
             .sleep(Duration::from_millis(fastrand::u64(..=millis)))
             .await;
+    }
+}
+
+/// The circuit breakers one attempt passed. Settle it with the attempt's
+/// outcome; dropped unsettled (the attempt failed before it was sent, or
+/// the caller went away), it gives back any probe it took so that the next
+/// request probes instead.
+struct Ticket<'a> {
+    inner: &'a Inner,
+    /// The breakers whose half-open probe this attempt is.
+    probes: Vec<CircuitClass>,
+    /// The breakers passed; `None` when none guard the route, or once
+    /// settled.
+    passed: Option<[CircuitClass; 2]>,
+}
+
+impl Ticket<'_> {
+    /// Records the outcome: `failed` when Discord failed (a `5xx`, or no
+    /// response at all).
+    fn settle(mut self, failed: bool) {
+        if let Some(classes) = self.passed.take() {
+            self.inner.record_breakers(classes, &self.probes, failed);
+        }
+        self.probes.clear();
+    }
+}
+
+impl Drop for Ticket<'_> {
+    fn drop(&mut self) {
+        if self.probes.is_empty() {
+            return;
+        }
+        let mut guard = self.inner.lock();
+        if let Some(breakers) = guard.breakers.as_mut() {
+            for class in self.probes.drain(..) {
+                breakers.get_mut(class).cancel_probe();
+            }
+        }
     }
 }
 

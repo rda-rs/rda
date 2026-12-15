@@ -3,6 +3,8 @@
 //!
 //! This crate is in early development. Available so far:
 //!
+//! - [`circuit`]: the circuit breakers that stop sending requests that
+//!   keep failing on Discord's side.
 //! - [`client`]: [`Http`](client::Http), the bot's REST client.
 //! - [`error`](mod@error): the [`HttpError`](error::HttpError) type.
 //! - [`monetization`]: SKUs and test entitlements
@@ -43,6 +45,7 @@
 #[path = "generated/api/mod.rs"]
 pub mod api;
 pub mod builders;
+pub mod circuit;
 pub mod client;
 mod coalesce;
 pub mod commands;

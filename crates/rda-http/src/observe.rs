@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use rda_base::metrics::{self, MetricsSink};
 
+use crate::circuit::{CircuitClass, CircuitState};
 use crate::client::Priority;
 use crate::ratelimit::TooManyKind;
 use crate::route::Route;
@@ -78,6 +79,17 @@ impl RestMetrics {
     pub(crate) fn timeout(&self) {
         if let Some(sink) = self.sink() {
             sink.increment(metrics::REST_TIMEOUTS_TOTAL, &[]);
+        }
+    }
+
+    /// The circuit breaker of `class` changed to `state`.
+    pub(crate) fn circuit(&self, class: CircuitClass, state: CircuitState) {
+        if let Some(sink) = self.sink() {
+            sink.set(
+                metrics::REST_CIRCUIT_STATE,
+                &[class.as_str()],
+                state.gauge(),
+            );
         }
     }
 

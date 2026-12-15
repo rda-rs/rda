@@ -1,0 +1,294 @@
+//! REST circuit breakers against the mock Discord API, on a test clock.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use rda_base::metrics::{self, Registry};
+use rda_base::time::{Wall, secs};
+use rda_http::circuit::{CircuitClass, CircuitState};
+use rda_http::client::Http;
+use rda_http::error::HttpError;
+use rda_http::route::{Major, Method, Route, RouteKind};
+use rda_model::secret::Token;
+use rda_rt::test::TestClock;
+use rda_rt::tokio::{TaskTracker, TokioRuntime};
+use rda_test::mock::{MockDiscord, MockResponse};
+
+const MESSAGES: &str = "/channels/{channel_id}/messages";
+const ME: &str = "/users/@me";
+const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
+const WAIT: Duration = Duration::from_secs(60);
+
+fn client(discord: &MockDiscord, breakers: bool) -> (Http, TestClock, Arc<Registry>) {
+    let clock = TestClock::new(Wall::from_unix_millis(0));
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let registry = Arc::new(Registry::new());
+    let (http, _task) = Http::builder(Token::new("test.token").unwrap())
+        .transport(discord.transport())
+        .metrics(registry.clone())
+        .circuit_breakers(breakers)
+        .build(&runtime, Arc::new(clock.clone()))
+        .unwrap();
+    (http, clock, registry)
+}
+
+fn messages(method: Method) -> Route {
+    Route::new(
+        method,
+        MESSAGES,
+        Major::Channel(10),
+        RouteKind::Standard,
+        "/channels/10/messages".to_owned(),
+    )
+}
+
+fn me() -> Route {
+    Route::new(
+        Method::Get,
+        ME,
+        Major::None,
+        RouteKind::Standard,
+        ME.to_owned(),
+    )
+}
+
+fn callback() -> Route {
+    Route::new(
+        Method::Post,
+        CALLBACK,
+        Major::None,
+        RouteKind::Interaction,
+        "/interactions/5/token/callback".to_owned(),
+    )
+}
+
+fn gauge(registry: &Registry, class: CircuitClass) -> Option<f64> {
+    registry.value(metrics::REST_CIRCUIT_STATE, &[class.as_str()])
+}
+
+/// Sends `GET messages` until the breaker refuses one; returns the refusal.
+async fn fail_until_open(http: &Http) -> HttpError {
+    for _ in 0..30 {
+        match http.request(&messages(Method::Get), None, WAIT).await {
+            Err(error @ HttpError::CircuitOpen { .. }) => return error,
+            Err(error) => assert_eq!(error.status(), Some(500), "{error}"),
+            Ok(_) => panic!("the mock answers 500"),
+        }
+    }
+    panic!("the breaker never opened");
+}
+
+#[tokio::test(start_paused = true)]
+async fn sustained_server_errors_open_only_the_failing_group() {
+    let discord = MockDiscord::new();
+    let (http, _clock, registry) = client(&discord, true);
+    discord.respond_always(Method::Get, ME, MockResponse::json(200, "{}"));
+    discord.respond_always(
+        Method::Get,
+        MESSAGES,
+        MockResponse::error(500, 0, "500: Internal Server Error"),
+    );
+    // Enough working traffic that the host as a whole stays healthy.
+    for _ in 0..25 {
+        http.request(&me(), None, WAIT).await.unwrap();
+    }
+
+    let refused = fail_until_open(&http).await;
+    let HttpError::CircuitOpen {
+        class, retry_after, ..
+    } = &refused
+    else {
+        unreachable!()
+    };
+    assert_eq!(*class, CircuitClass::Messages);
+    assert!(*retry_after <= secs(15), "{retry_after:?}");
+    assert!(
+        refused.to_string().contains("`messages` circuit"),
+        "{refused}"
+    );
+    assert_eq!(
+        discord.calls_to(Method::Get, MESSAGES).len(),
+        20,
+        "it opened at 20 failed attempts and stopped retrying"
+    );
+    assert_eq!(
+        http.circuit_state(CircuitClass::Messages),
+        CircuitState::Open
+    );
+    assert_eq!(gauge(&registry, CircuitClass::Messages), Some(2.0));
+    assert_eq!(
+        http.circuit_state(CircuitClass::DiscordHost),
+        CircuitState::Closed
+    );
+    assert!(!http.rest_unavailable());
+
+    // Other groups are unaffected.
+    http.request(&me(), None, WAIT).await.unwrap();
+    // While open, nothing more is sent on the group.
+    let before = discord.calls().len();
+    let again = http.request(&messages(Method::Post), None, WAIT).await;
+    assert!(
+        matches!(again, Err(HttpError::CircuitOpen { .. })),
+        "{again:?}"
+    );
+    assert_eq!(discord.calls().len(), before);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_probe_closes_the_breaker_or_doubles_the_wait() {
+    let discord = MockDiscord::new();
+    let (http, clock, registry) = client(&discord, true);
+    discord.respond_always(Method::Get, ME, MockResponse::json(200, "{}"));
+    for _ in 0..25 {
+        http.request(&me(), None, WAIT).await.unwrap();
+    }
+    discord.respond_always(
+        Method::Get,
+        MESSAGES,
+        MockResponse::error(503, 0, "503: Service Unavailable"),
+    );
+    // A 503 is a server error like a 500.
+    for _ in 0..30 {
+        if let Err(HttpError::CircuitOpen { .. }) =
+            http.request(&messages(Method::Get), None, WAIT).await
+        {
+            break;
+        }
+    }
+    assert_eq!(
+        http.circuit_state(CircuitClass::Messages),
+        CircuitState::Open
+    );
+
+    // After 15 seconds the next request is the probe. It fails: the breaker
+    // opens again for twice as long, and the probe is not retried.
+    clock.advance(secs(15)).await;
+    assert_eq!(
+        http.circuit_state(CircuitClass::Messages),
+        CircuitState::HalfOpen
+    );
+    let sent = discord.calls_to(Method::Get, MESSAGES).len();
+    let probe = http.request(&messages(Method::Get), None, WAIT).await;
+    assert_eq!(probe.unwrap_err().status(), Some(503));
+    assert_eq!(discord.calls_to(Method::Get, MESSAGES).len(), sent + 1);
+    let refused = http.request(&messages(Method::Get), None, WAIT).await;
+    assert!(
+        matches!(refused, Err(HttpError::CircuitOpen { retry_after, .. }) if retry_after == secs(30)),
+        "{refused:?}"
+    );
+    assert_eq!(gauge(&registry, CircuitClass::Messages), Some(2.0));
+
+    // The next probe succeeds: the breaker closes.
+    clock.advance(secs(30)).await;
+    discord.respond(Method::Get, MESSAGES, MockResponse::json(200, "[]"));
+    http.request(&messages(Method::Get), None, WAIT)
+        .await
+        .unwrap();
+    assert_eq!(
+        http.circuit_state(CircuitClass::Messages),
+        CircuitState::Closed
+    );
+    assert_eq!(gauge(&registry, CircuitClass::Messages), Some(0.0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn rate_limits_and_client_errors_never_open_a_breaker() {
+    let discord = MockDiscord::new();
+    let (http, _clock, _registry) = client(&discord, true);
+    discord.respond_always(
+        Method::Get,
+        MESSAGES,
+        MockResponse::error(404, 10003, "Unknown Channel"),
+    );
+    for _ in 0..40 {
+        let error = http
+            .request(&messages(Method::Get), None, WAIT)
+            .await
+            .unwrap_err();
+        assert_eq!(error.status(), Some(404));
+    }
+    // Sublimit 429s, each absorbed by a retry.
+    for _ in 0..30 {
+        discord.respond(
+            Method::Post,
+            MESSAGES,
+            MockResponse::json(
+                429,
+                r#"{"message": "You are being rate limited.", "retry_after": 0.01, "global": false}"#,
+            )
+            .header("via", "1.1 google"),
+        );
+        discord.respond(Method::Post, MESSAGES, MockResponse::json(200, "{}"));
+        http.request(&messages(Method::Post), None, WAIT)
+            .await
+            .unwrap();
+    }
+    assert_eq!(discord.calls_to(Method::Get, MESSAGES).len(), 40);
+    for class in CircuitClass::ALL {
+        assert_eq!(http.circuit_state(class), CircuitState::Closed, "{class}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn interaction_callbacks_pass_even_when_the_host_is_open() {
+    let discord = MockDiscord::new();
+    let (http, _clock, registry) = client(&discord, true);
+    discord.respond_always(
+        Method::Get,
+        MESSAGES,
+        MockResponse::transport_error(rda_http::transport::TransportErrorKind::Timeout),
+    );
+    discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+    for _ in 0..30 {
+        if let Err(HttpError::CircuitOpen { .. }) =
+            http.request(&messages(Method::Get), None, WAIT).await
+        {
+            break;
+        }
+    }
+    // Every request failed, so the host's breaker opened with the group's:
+    // the bot's REST is unavailable.
+    assert_eq!(
+        http.circuit_state(CircuitClass::DiscordHost),
+        CircuitState::Open
+    );
+    assert_eq!(gauge(&registry, CircuitClass::DiscordHost), Some(2.0));
+    assert!(http.rest_unavailable());
+    let other = http.request(&me(), None, WAIT).await;
+    assert!(
+        matches!(
+            &other,
+            Err(HttpError::CircuitOpen {
+                class: CircuitClass::DiscordHost,
+                ..
+            })
+        ),
+        "{other:?}"
+    );
+
+    http.request(&callback(), None, WAIT).await.unwrap();
+    assert_eq!(discord.calls_to(Method::Post, CALLBACK).len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn breakers_can_be_turned_off() {
+    let discord = MockDiscord::new();
+    let (http, _clock, _registry) = client(&discord, false);
+    discord.respond_always(
+        Method::Post,
+        MESSAGES,
+        MockResponse::error(500, 0, "500: Internal Server Error"),
+    );
+    for _ in 0..30 {
+        let error = http
+            .request(&messages(Method::Post), None, WAIT)
+            .await
+            .unwrap_err();
+        assert_eq!(error.status(), Some(500));
+    }
+    assert_eq!(discord.calls_to(Method::Post, MESSAGES).len(), 30);
+    assert_eq!(
+        http.circuit_state(CircuitClass::Messages),
+        CircuitState::Closed
+    );
+}

@@ -16,6 +16,17 @@ All crates in the workspace share one version and one changelog.
   by retrying (sublimits counted separately) and how many attempts it
   took; `Request::send_with_stats()` returns them for failed requests
   too.
+- REST circuit breakers (`rda_http::circuit`), on by default: one per
+  route group (`messages`, `members`, `guild-admin`, `webhooks`, `other`)
+  and per host (`discord.com`, `proxy`). At least half of 20 or more
+  attempts failing with a `5xx`, a timeout or a connection error within
+  30 seconds opens a breaker; its requests then fail at once with the
+  new `HttpError::CircuitOpen` and are not retried, until a probe after
+  15 seconds (doubling up to five minutes) succeeds. 429s and 4xx never
+  open one, and interaction callbacks are exempt. States are reported by
+  `rda_rest_circuit_state{class}` and `Http::circuit_state`;
+  `Http::rest_unavailable` tells when the bot's REST calls cannot go out.
+  `HttpBuilder::circuit_breakers(false)` turns them off.
 
 - Metrics: `rda_jobs_enqueued_total{kind}` per enqueue that saved a job
   (`Jobs::attach_metrics` for jobs used without a client),

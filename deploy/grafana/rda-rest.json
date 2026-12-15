@@ -259,7 +259,7 @@
       "id": 8,
       "type": "timeseries",
       "title": "Circuit state",
-      "description": "Reserved for REST circuit breakers (0 closed, 1 half-open, 2 open); this version of RDA has none, so the panel stays empty.",
+      "description": "REST circuit breakers by route group and host (0 closed, 1 half-open, 2 open). An open breaker fails its requests at once until a probe succeeds; a series appears once its breaker first changes state.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

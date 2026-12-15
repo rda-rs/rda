@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 
+use crate::circuit::CircuitClass;
 use crate::proxy::ProxyRefusal;
 use crate::transport::TransportError;
 
@@ -70,6 +71,19 @@ pub enum HttpError {
     /// but interaction responses should be sent until `retry_after` has passed.
     CloudflareBan {
         /// How long the block lasts.
+        retry_after: Duration,
+    },
+    /// The [circuit breaker](crate::circuit) guarding the request is open:
+    /// so many requests of its group (or to its host) failed on Discord's
+    /// side lately (`5xx`, timeouts) that the request was not sent, and is
+    /// not retried. Try again after `retry_after`; the breaker closes once a
+    /// probe request gets through.
+    CircuitOpen {
+        /// The route, as `METHOD /template`.
+        route: String,
+        /// The breaker that refused the request.
+        class: CircuitClass,
+        /// When the breaker lets a request through again (as a probe).
         retry_after: Duration,
     },
     /// The rate limiter is not running (the client is shutting down).
@@ -202,6 +216,16 @@ impl fmt::Display for HttpError {
                 f,
                 "Cloudflare blocked this IP for {retry_after:?} after too many invalid requests \
                  (401, 403 or 429); fix the failing requests before sending more"
+            ),
+            Self::CircuitOpen {
+                route,
+                class,
+                retry_after,
+            } => write!(
+                f,
+                "{route} was not sent: requests of the `{class}` circuit keep failing on \
+                 Discord's side (server errors or timeouts), so they are paused; retry after \
+                 {retry_after:?}"
             ),
             Self::RateLimiterUnavailable => {
                 f.write_str("the REST client is shutting down; the request was not sent")
