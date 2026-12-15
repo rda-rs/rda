@@ -245,7 +245,7 @@ impl Check {
                 }
             }
             Component::Select(select) => {
-                if let Some(options) = select.options()
+                if let Some(options) = select.choices()
                     && options.len() > 25
                 {
                     return Err(ValidationError::new(
@@ -585,7 +585,11 @@ impl From<ChannelId> for DefaultValue {
 }
 
 impl Select {
-    /// A select menu of `kind` sending `custom_id`.
+    /// A select menu of `kind` sending `custom_id`. The constructors that
+    /// name the kind ([`string`](Self::string), [`users`](Self::users),
+    /// [`roles`](Self::roles), [`mentionables`](Self::mentionables),
+    /// [`channels`](Self::channels)) read better; this one suits code
+    /// that picks the kind at run time.
     pub fn new(custom_id: impl Into<Str>, kind: SelectKind) -> Self {
         Self {
             kind,
@@ -602,7 +606,8 @@ impl Select {
     /// Items shown as selected when the menu appears, such as the roles a
     /// member has already: `UserId`, `RoleId` and `ChannelId` values, or
     /// [`DefaultValue`]s. They must fit the menu's kind (users and roles
-    /// in a mentionable menu) and its [`values`](Self::values) range; a
+    /// in a mentionable menu) and its [`min`](Self::min)/[`max`](Self::max)
+    /// range; a
     /// string menu marks its choices with
     /// [`SelectOption::selected`] instead.
     pub fn default_values<V: Into<DefaultValue>>(
@@ -658,12 +663,64 @@ impl Select {
         Ok(())
     }
 
-    /// A string select menu with `options`.
-    pub fn strings(
-        custom_id: impl Into<Str>,
-        options: impl IntoIterator<Item = SelectOption>,
-    ) -> Self {
-        Self::new(custom_id, SelectKind::String(options.into_iter().collect()))
+    /// A string select menu: choices the bot defines, added with
+    /// [`option`](Self::option) or [`options`](Self::options). Discord
+    /// requires at least one choice.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::component::{Select, SelectOption};
+    ///
+    /// let menu = Select::string("toppings")
+    ///     .options([
+    ///         SelectOption::new("Cheese", "cheese").selected(),
+    ///         SelectOption::new("Olives", "olives"),
+    ///     ])
+    ///     .placeholder("Pick toppings")
+    ///     .min(1)
+    ///     .max(2);
+    /// # let _ = menu;
+    /// ```
+    pub fn string(custom_id: impl Into<Str>) -> Self {
+        Self::new(custom_id, SelectKind::String(Vec::new()))
+    }
+
+    /// A menu of the guild's users (members in a guild, the recipients in
+    /// a DM).
+    pub fn users(custom_id: impl Into<Str>) -> Self {
+        Self::new(custom_id, SelectKind::User)
+    }
+
+    /// A menu of the guild's roles.
+    pub fn roles(custom_id: impl Into<Str>) -> Self {
+        Self::new(custom_id, SelectKind::Role)
+    }
+
+    /// A menu of users and roles.
+    pub fn mentionables(custom_id: impl Into<Str>) -> Self {
+        Self::new(custom_id, SelectKind::Mentionable)
+    }
+
+    /// A menu of the guild's channels; limit the types with
+    /// [`channel_types`](Self::channel_types).
+    pub fn channels(custom_id: impl Into<Str>) -> Self {
+        Self::new(custom_id, SelectKind::Channel)
+    }
+
+    /// Adds a choice to a string menu; other kinds ignore it (their items
+    /// come from Discord).
+    pub fn option(mut self, option: SelectOption) -> Self {
+        if let SelectKind::String(options) = &mut self.kind {
+            options.push(option);
+        }
+        self
+    }
+
+    /// Adds every choice of `options` to a string menu, in order; other
+    /// kinds ignore it.
+    pub fn options(self, options: impl IntoIterator<Item = SelectOption>) -> Self {
+        options.into_iter().fold(self, Self::option)
     }
 
     /// Text shown while nothing is selected.
@@ -672,9 +729,17 @@ impl Select {
         self
     }
 
-    /// How many items may be selected (Discord allows 0 to 25).
-    pub fn values(mut self, min: u8, max: u8) -> Self {
+    // discord: developers/components/reference.mdx, "String Select
+    // Structure": min_values 0-25 and max_values 1-25, both default 1.
+    /// The fewest items the user must select: 0 to 25, default 1. With 0
+    /// the user can clear the selection.
+    pub fn min(mut self, min: u8) -> Self {
         self.min_values = Some(min);
+        self
+    }
+
+    /// The most items the user may select: 1 to 25, default 1.
+    pub fn max(mut self, max: u8) -> Self {
         self.max_values = Some(max);
         self
     }
@@ -689,7 +754,7 @@ impl Select {
         &self.custom_id
     }
 
-    pub(crate) fn options(&self) -> Option<&[SelectOption]> {
+    pub(crate) fn choices(&self) -> Option<&[SelectOption]> {
         match &self.kind {
             SelectKind::String(options) => Some(options),
             _ => None,
@@ -950,7 +1015,7 @@ impl serde_core::Serialize for Component {
                 };
                 map.serialize_entry("type", &kind)?;
                 map.serialize_entry("custom_id", &select.custom_id)?;
-                if let Some(options) = select.options() {
+                if let Some(options) = select.choices() {
                     map.serialize_entry("options", options)?;
                 }
                 if let Some(placeholder) = &select.placeholder {
@@ -1186,8 +1251,9 @@ mod tests {
     fn select_defaults_fit_the_kind_and_range() {
         let user = UserId::new(1).unwrap();
         let role = RoleId::new(2).unwrap();
-        let menu = Select::new("who", SelectKind::Mentionable)
-            .values(1, 2)
+        let menu = Select::mentionables("who")
+            .min(1)
+            .max(2)
             .default_values([DefaultValue::User(user), DefaultValue::Role(role)]);
         assert_eq!(
             json(&Component::from(menu.clone())),
@@ -1225,7 +1291,7 @@ mod tests {
         );
 
         let crowded = Component::row([
-            Component::from(Select::strings("s", [SelectOption::new("a", "a")])),
+            Component::from(Select::string("s").option(SelectOption::new("a", "a"))),
             Button::primary("b", "b").into(),
         ]);
         assert!(validate(&[crowded]).is_err(), "a select sits alone");

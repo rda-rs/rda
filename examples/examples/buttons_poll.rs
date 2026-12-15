@@ -100,16 +100,15 @@ async fn vote(ctx: ComponentCtx, State(polls): State<Polls>, number: u64, yes: b
 /// The colour menu: a string select where one or two options can be
 /// chosen.
 fn color_menu() -> Select {
-    Select::strings(
-        pick_colors::id(),
-        [
+    Select::string(pick_colors::id())
+        .options([
             SelectOption::new("Red", "red"),
             SelectOption::new("Green", "green"),
             SelectOption::new("Blue", "blue").description("The best one"),
-        ],
-    )
-    .placeholder("Choose up to two")
-    .values(1, 2)
+        ])
+        .placeholder("Choose up to two")
+        .min(1)
+        .max(2)
 }
 
 /// Picks your favourite colours

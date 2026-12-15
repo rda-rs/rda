@@ -99,20 +99,19 @@ keep long-lived data in a database and only its key in the custom ID.
 
 ## Select menus
 
-A string select offers a list of options; `values(min, max)` sets how
-many can be chosen:
+A string select offers a list of options; `min` and `max` set how many
+can be chosen (both default to 1):
 
 ```rust
-let menu = Select::strings(
-    pick_colors::id(),
-    [
+let menu = Select::string(pick_colors::id())
+    .options([
         SelectOption::new("Red", "red"),
         SelectOption::new("Green", "green"),
         SelectOption::new("Blue", "blue").description("The best one"),
-    ],
-)
-.placeholder("Choose up to two")
-.values(1, 2);
+    ])
+    .placeholder("Choose up to two")
+    .min(1)
+    .max(2);
 ctx.reply("Which colours do you like?")
     .component(Component::row([menu]))
     .await?;
@@ -131,12 +130,13 @@ async fn pick_colors(ctx: ComponentCtx, Selected(picked): Selected<String>) -> R
 }
 ```
 
-For user, role, channel and mentionable selects (`Select::new(id,
-SelectKind::..)`), use `Selected<UserId>`, `Selected<RoleId>` and so on.
+For user, role, channel and mentionable selects (`Select::users(id)`,
+`Select::roles(id)`, `Select::channels(id)`, `Select::mentionables(id)`),
+use `Selected<UserId>`, `Selected<RoleId>` and so on.
 `.default_values([role_a, role_b])` shows items as already selected (for
 example the roles a member has), and `.channel_types([ChannelType::GuildText])`
 limits a channel select. RDA checks that the defaults fit the menu's kind
-and its `values` range.
+and its `min`/`max` range.
 
 ## Modals
 

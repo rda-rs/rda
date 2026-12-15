@@ -21,6 +21,9 @@ All crates in the workspace share one version and one changelog.
   `component`, `components`, `file`, `poll`, `ping`, `mentions`, `tts`
   and `with`, so `msg.reply("x").file(upload).await?` works without
   building a `Reply` first.
+- `Select::string`, `Select::users`, `Select::roles`,
+  `Select::mentionables` and `Select::channels` name the menu's kind;
+  `Select::option` and `Select::options` add a string menu's choices.
 - The alert of a used-up reconnect budget: the counter
   `rda_gateway_reconnect_budget_exhausted_total{shard}`, the shard event
   `ShardEvent::ReconnectBudgetExhausted { retry_after }` and its
@@ -2647,6 +2650,9 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `Select::min` and `Select::max` replace
+  `Select::values(min, max)`, and `Select::string(id).options(..)`
+  replaces `Select::strings(id, options)`.
 - **Breaking:** the answers of a handler return an awaited builder and a
   handle to the sent message. `Ctx::reply`, `Ctx::followup`,
   `ComponentCtx::update`, `ModalCtx::update` and `ErrorCtx::reply` now
