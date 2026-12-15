@@ -2474,6 +2474,22 @@ impl Client {
                 })
             },
         );
+        // A guild the bot left loses its `GuildState` values.
+        let executor: Option<Arc<dyn rda_gateway::dispatch::Dispatch>> = executor.map(
+            |inner_dispatch| -> Arc<dyn rda_gateway::dispatch::Dispatch> {
+                match inner
+                    .router
+                    .states()
+                    .get::<crate::interaction::guild_state::GuildValues>()
+                {
+                    Ok(values) => Arc::new(crate::interaction::guild_state::GuildStateEviction {
+                        values,
+                        inner: inner_dispatch,
+                    }),
+                    Err(_) => inner_dispatch,
+                }
+            },
+        );
         // The voice backend gets the bot's voice events before the lanes,
         // so a join does not wait behind a busy guild's queue.
         let executor = match &inner.voice {

@@ -33,8 +33,21 @@ use crate::sync::SharedAny;
 /// The values are not saved: they start again from `T::default()` after
 /// a restart, and processes of a bot split into several do not share
 /// them. Use [`GuildConfig`] for per-guild
-/// settings kept in the bot's store. A value stays until the bot stops,
-/// also after the bot left its guild, so keep `T` small.
+/// settings kept in the bot's store.
+///
+/// # When values are dropped
+///
+/// A gateway bot drops every value of a guild (of every `T`) when it
+/// leaves the guild: when the guild is deleted, or the bot is kicked,
+/// banned or removed. The next use, after the bot was added again, starts
+/// from `T::default()`. A guild that only becomes unavailable during a
+/// Discord outage keeps its values, since it comes back with the same
+/// state. Handlers that still hold the `Arc<T>` of a dropped value keep
+/// it until they finish.
+///
+/// An HTTP-mode bot has no gateway and learns nothing about leaving a
+/// guild, so there the values stay for the life of the process (or Worker
+/// isolate); keep `T` small.
 ///
 /// [`State`]: super::ctx::State
 #[cfg_attr(
@@ -124,6 +137,56 @@ impl GuildValues {
             None => unreachable!("a guild value is stored under its own type"),
         }
     }
+
+    /// Drops every value of `guild`, of every type.
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
+    pub(crate) fn evict(&self, guild: GuildId) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(_, of), _| *of != guild);
+    }
+}
+
+/// A [`Dispatch`] that drops a guild's [`GuildState`] values when the bot
+/// leaves the guild, before handing each event on.
+///
+/// [`Dispatch`]: rda_gateway::dispatch::Dispatch
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+pub(crate) struct GuildStateEviction {
+    pub(crate) values: crate::interaction::ctx::State<GuildValues>,
+    pub(crate) inner: Arc<dyn rda_gateway::dispatch::Dispatch>,
+}
+
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+impl rda_gateway::dispatch::Dispatch for GuildStateEviction {
+    fn try_dispatch(
+        &self,
+        envelope: rda_gateway::dispatch::Envelope,
+    ) -> std::result::Result<(), rda_gateway::dispatch::Overflow> {
+        use rda_gateway::dispatch::Payload;
+        use rda_model::gateway::DispatchEvent;
+
+        // discord: developers/events/gateway-events.mdx, "Guild Delete":
+        // sent when a guild becomes unavailable in an outage (`unavailable`
+        // is true; a Guild Create follows when it is back) or when the user
+        // leaves or is removed from the guild (`unavailable` is not set).
+        if let Payload::Event(DispatchEvent::GuildDelete(guild)) = &envelope.payload
+            && guild.unavailable != Some(true)
+        {
+            // An event offered again after an overflow evicts again, which
+            // changes nothing.
+            self.values.evict(guild.id);
+        }
+        self.inner.try_dispatch(envelope)
+    }
+
+    fn abandon_heaviest_key(&self) -> usize {
+        self.inner.abandon_heaviest_key()
+    }
 }
 
 #[cfg(test)]
@@ -162,5 +225,98 @@ mod tests {
             &values.get_or_default::<Count>(two),
             &values.get_or_default::<Count>(two)
         ));
+    }
+
+    #[test]
+    fn eviction_drops_only_the_guilds_values() {
+        let values = GuildValues::default();
+        let (one, two) = (GuildId::new(1).unwrap(), GuildId::new(2).unwrap());
+        values
+            .get_or_default::<Count>(one)
+            .0
+            .fetch_add(1, Ordering::Relaxed);
+        values.get_or_default::<String>(one);
+        values
+            .get_or_default::<Count>(two)
+            .0
+            .fetch_add(2, Ordering::Relaxed);
+        values.evict(one);
+        let count = |guild| {
+            values
+                .get_or_default::<Count>(guild)
+                .0
+                .load(Ordering::Relaxed)
+        };
+        assert_eq!(count(one), 0);
+        assert_eq!(count(two), 2);
+    }
+
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    #[test]
+    fn a_left_guild_loses_its_values_and_an_outage_keeps_them() {
+        use rda_base::time::Mono;
+        use rda_gateway::dispatch::{Dispatch, Envelope, Overflow, Payload};
+        use rda_model::gateway::DispatchEvent;
+
+        /// Takes every event.
+        struct Accept;
+
+        impl Dispatch for Accept {
+            fn try_dispatch(&self, _: Envelope) -> std::result::Result<(), Overflow> {
+                Ok(())
+            }
+        }
+
+        fn guild_delete(json: &str) -> Envelope {
+            let guild = rda_model::json::FromJson::from_json(&mut json.as_bytes().to_vec())
+                .expect("a valid unavailable guild");
+            Envelope::new(
+                0,
+                Mono::ZERO,
+                Payload::Event(DispatchEvent::GuildDelete(Box::new(guild))),
+            )
+        }
+
+        let mut states = crate::interaction::ctx::States::default();
+        states.insert(GuildValues::default());
+        let values = states.get::<GuildValues>().unwrap();
+        let eviction = GuildStateEviction {
+            values: states.get::<GuildValues>().unwrap(),
+            inner: Arc::new(Accept),
+        };
+        let guild = GuildId::new(81_384_788_765_712_384).unwrap();
+        let count = || {
+            values
+                .get_or_default::<Count>(guild)
+                .0
+                .load(Ordering::Relaxed)
+        };
+        values
+            .get_or_default::<Count>(guild)
+            .0
+            .fetch_add(5, Ordering::Relaxed);
+
+        eviction
+            .try_dispatch(guild_delete(
+                r#"{"id": "81384788765712384", "unavailable": true}"#,
+            ))
+            .unwrap();
+        assert_eq!(count(), 5, "an outage keeps the values");
+
+        eviction
+            .try_dispatch(guild_delete(r#"{"id": "81384788765712384"}"#))
+            .unwrap();
+        assert_eq!(count(), 0, "leaving the guild drops them");
+
+        values
+            .get_or_default::<Count>(guild)
+            .0
+            .fetch_add(1, Ordering::Relaxed);
+        eviction
+            .try_dispatch(guild_delete(
+                r#"{"id": "81384788765712384", "unavailable": false}"#,
+            ))
+            .unwrap();
+        assert_eq!(count(), 0, "`unavailable: false` is a removal too");
     }
 }

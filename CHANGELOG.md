@@ -105,6 +105,10 @@ All crates in the workspace share one version and one changelog.
   command is used in, made with `T::default()` on first use and shared by
   every later use there. Outside a guild it is the user error "This only
   works in a server."; `Option<GuildState<T>>` is `None` there instead.
+  A gateway bot drops every value of a guild when it leaves the guild
+  (`GUILD_DELETE` without `unavailable`); a guild that is only
+  unavailable during an outage keeps them. In HTTP mode the values stay
+  for the life of the process.
 - `ClientBuilder::jobs` and the new `App::jobs` take `#[job]` functions
   directly, alone or in a tuple (`.jobs((remind, cleanup))`), as well as
   a `Jobs` registry (`IntoJobs`). Job functions are saved in the bot's
