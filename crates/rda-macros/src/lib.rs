@@ -13,6 +13,7 @@ mod flow;
 mod group;
 mod i18n;
 mod job;
+mod main_fn;
 mod modal;
 mod settings;
 mod skus;
@@ -115,6 +116,16 @@ pub fn flow(
     item: proc_macro::TokenStream,
 ) -> proc_macro::TokenStream {
     flow::expand(attr.into(), item.into()).into()
+}
+
+/// Runs an `async fn main` on a multi-threaded runtime; see `rda::main`
+/// for the documentation.
+#[proc_macro_attribute]
+pub fn main(
+    attr: proc_macro::TokenStream,
+    item: proc_macro::TokenStream,
+) -> proc_macro::TokenStream {
+    main_fn::expand(attr.into(), item.into()).into()
 }
 
 /// Runs an `async fn` test on a runtime with a paused clock; see

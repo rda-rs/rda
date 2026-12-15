@@ -137,6 +137,8 @@ pub mod i18n;
 pub mod interaction;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod jobs;
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
+mod main_entry;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod members;
 pub mod messages;
@@ -827,6 +829,84 @@ pub use rda_macros::include_skus;
 #[cfg(feature = "framework")]
 pub use rda_macros::Args;
 
+/// Runs `async fn main` on a multi-threaded async runtime, so a bot needs
+/// no runtime crate of its own:
+///
+/// ```no_run
+/// use rda::prelude::*;
+///
+/// /// Replies with pong
+/// #[command]
+/// async fn ping(ctx: Ctx) -> Result {
+///     ctx.reply("Pong!").await?;
+///     Ok(())
+/// }
+///
+/// #[rda::main]
+/// async fn main() -> Result {
+///     Client::builder(Token::from_env()?).commands(ping).run().await
+/// }
+/// ```
+///
+/// The function returns [`Result`] (or a `Result` whose error converts
+/// into [`Error`]), or nothing. An `Err` is written to standard error and
+/// to the log, and sets the process exit code from the error's
+/// [`culprit`](Error::culprit) and [`retry_class`](Error::retry_class),
+/// so a supervisor can tell a wrong setup from a passing outage:
+///
+/// | Exit code | When |
+/// |---|---|
+/// | 0 | `main` returned `Ok` (a normal shutdown, after Ctrl-C or SIGTERM) |
+/// | 78 (`EX_CONFIG`) | the configuration is at fault: an invalid token, a privileged intent the application may not use, an invalid shard setup |
+/// | 75 (`EX_TEMPFAIL`) | trying again later may work: the daily session start limit is used up, the store is unreachable, Discord rate-limits the bot |
+/// | 70 (`EX_SOFTWARE`) | any other error |
+///
+/// Logging is not set up: call
+#[cfg_attr(
+    feature = "telemetry",
+    doc = "[`telemetry::init`](crate::telemetry::init)"
+)]
+#[cfg_attr(not(feature = "telemetry"), doc = "`rda::telemetry::init()`")]
+/// (feature `telemetry`) first in `main`, or install a `tracing`
+/// subscriber of your own.
+///
+/// The macro takes no arguments, and the function no parameters. Without
+/// it, the same `main` is written as:
+///
+/// ```ignore
+/// fn main() -> std::process::ExitCode {
+///     let runtime = tokio::runtime::Builder::new_multi_thread()
+///         .enable_all()
+///         .build()
+///         .expect("the runtime starts");
+///     match runtime.block_on(Client::builder(Token::from_env()?).run()) {
+///         Ok(()) => std::process::ExitCode::SUCCESS,
+///         Err(error) => {
+///             eprintln!("Error: {error}");
+///             std::process::ExitCode::from(70) // or 75, 78 as above
+///         }
+///     }
+/// }
+/// ```
+///
+/// It goes on an `async fn`:
+///
+/// ```compile_fail
+/// #[rda::main]
+/// fn main() {}
+/// ```
+///
+/// and the function returns `()` or a `Result` of `()`:
+///
+/// ```compile_fail
+/// #[rda::main]
+/// async fn main() -> u32 {
+///     7
+/// }
+/// ```
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
+pub use rda_macros::main;
+
 /// Runs an `async fn` as a test on a single-threaded runtime whose clock
 /// starts paused, like `#[tokio::test(start_paused = true)]`.
 ///
@@ -882,8 +962,11 @@ macro_rules! __test_runtime {
 pub mod __private {
     pub use rda_base::rt::BoxFuture;
 
-    #[cfg(feature = "test-util")]
+    #[cfg(any(feature = "test-util", not(target_arch = "wasm32")))]
     pub use tokio;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub use crate::main_entry::{MainOutput, run_main};
 
     pub use crate::error::bail::{UserError, UserErrorFromMessage, UserErrorFromText};
 

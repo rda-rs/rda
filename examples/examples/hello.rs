@@ -27,8 +27,11 @@ async fn hello(ctx: Ctx) -> Result {
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+// `#[rda::main]` starts the async runtime; the bot needs no `tokio`
+// dependency of its own. An error ends the process with an exit code that
+// says whether the setup is wrong (78) or a retry may work (75).
+#[rda::main]
+async fn main() -> Result {
     // `Token::from_env` reads `RDA_TOKEN`, `RDA_TOKEN_FILE` or
     // `DISCORD_TOKEN`, and explains what to do when none is set.
     Client::builder(Token::from_env()?)
@@ -42,6 +45,4 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Runs until Ctrl-C, then shuts down cleanly.
         .run()
         .await
-        .map_err(|error| error.to_string())?;
-    Ok(())
 }

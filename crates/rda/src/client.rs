@@ -2828,9 +2828,7 @@ impl Client {
         }
         inner.events.close_streams();
         if let Some(reason) = fatal {
-            return Err(Error::internal(format!(
-                "a shard stopped for good: {reason}"
-            )));
+            return Err(Error::from(ShardStopped(reason)));
         }
         if let Some(error) = source_failed {
             return Err(Error::internal(format!(
@@ -2845,6 +2843,20 @@ impl Client {
         })
     }
 }
+
+/// The error of [`Client::run`] after a shard stopped for good: its
+/// [`Culprit`](crate::error::Culprit) is the configuration, except for a
+/// used-up session start limit, which may be retried after its reset.
+#[derive(Debug)]
+pub(crate) struct ShardStopped(pub(crate) FatalReason);
+
+impl std::fmt::Display for ShardStopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "a shard stopped for good: {}", self.0)
+    }
+}
+
+impl std::error::Error for ShardStopped {}
 
 impl Client {
     /// The shards to run: the range, the total, the bot's

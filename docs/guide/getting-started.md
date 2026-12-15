@@ -53,13 +53,12 @@ cargo new my-bot
 cd my-bot
 ```
 
-Add RDA and the Tokio runtime to `Cargo.toml`. RDA is not on crates.io
-yet, so depend on the repository:
+Add RDA to `Cargo.toml`; it brings its own async runtime. RDA is not on
+crates.io yet, so depend on the repository:
 
 ```toml
 [dependencies]
 rda = { git = "https://github.com/rda-rs/rda" }
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
 The default TLS backend compiles a small C library, so you need a C
@@ -79,8 +78,8 @@ async fn hello(ctx: Ctx) -> Result {
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+#[rda::main]
+async fn main() -> Result {
     Client::builder(Token::from_env()?)
         .commands(hello)
         .on(async |ready: Ready| {
@@ -89,8 +88,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .run()
         .await
-        .map_err(|error| error.to_string())?;
-    Ok(())
 }
 ```
 
@@ -100,6 +97,10 @@ What happens here:
   `Ctx`, `Result`, the macros, the event types and the builders.
 - `#[command]` turns the function into the slash command `/hello`. The
   first paragraph of the doc comment is the description users see.
+- `#[rda::main]` starts the async runtime the bot runs on (no `tokio`
+  dependency needed). When `main` returns an error, it is printed and the
+  process exits with a code that tells a wrong setup (78) from a failure
+  worth retrying later (75).
 - `Client::builder(..)` sets up the bot; `.commands(..)` registers
   commands, `.on(..)` registers an event handler.
 - `.run()` connects, makes Discord's list of commands match yours (only

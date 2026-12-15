@@ -131,7 +131,7 @@ tracing-subscriber = { workspace = true, optional = true, features = ["std", "fm
 worker = { workspace = true, optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-tokio = { workspace = true, optional = true, features = ["macros", "net", "rt", "signal", "sync"] }
+tokio = { workspace = true, optional = true, features = ["macros", "net", "rt", "rt-multi-thread", "signal", "sync"] }
 
 [dev-dependencies]
 serde = { workspace = true }

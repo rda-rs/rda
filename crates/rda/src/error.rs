@@ -23,6 +23,8 @@ use std::fmt;
 use std::time::Duration;
 
 use rda_base::rt::{MaybeSend, MaybeSync};
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+use rda_gateway::shard::close::FatalReason;
 use rda_http::error::HttpError;
 
 /// A handler's result. `Result` alone means `Result<(), rda::Error>`.
@@ -474,6 +476,15 @@ impl Error {
         if let Some(error) = self.downcast_ref::<rda_store::StoreError>() {
             return error.retry_class();
         }
+        #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+        if let Some(crate::client::ShardStopped(reason)) = self.downcast_ref() {
+            return match reason {
+                FatalReason::SessionStartsExhausted { reset_after } => {
+                    RetryClass::After(*reset_after)
+                }
+                _ => RetryClass::Never,
+            };
+        }
         match self.inner.kind {
             ErrorKind::RateLimited { retry_after } => RetryClass::After(retry_after),
             ErrorKind::Cooldown { remaining } => RetryClass::After(remaining),
@@ -483,7 +494,9 @@ impl Error {
     }
 
     /// Who is responsible for the error: the [`Culprit`] of the REST or
-    /// store error it came from, or else one read from its
+    /// store error it came from ([`Config`](Culprit::Config) for a shard
+    /// that stopped for good, such as on an invalid token or a privileged
+    /// intent the application may not use), or else one read from its
     /// [kind](Self::kind): [`User`](Culprit::User) for
     /// [user errors](Self::is_user) and a wait the user let time out,
     /// [`Permissions`](Culprit::Permissions) for missing permissions or
@@ -496,6 +509,13 @@ impl Error {
         }
         if let Some(error) = self.downcast_ref::<rda_store::StoreError>() {
             return error.culprit();
+        }
+        #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+        if let Some(crate::client::ShardStopped(reason)) = self.downcast_ref() {
+            return match reason {
+                FatalReason::SessionStartsExhausted { .. } => Culprit::Infra,
+                _ => Culprit::Config,
+            };
         }
         match self.inner.kind {
             ErrorKind::MissingPermissions { .. } | ErrorKind::MissingAccess => Culprit::Permissions,

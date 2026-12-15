@@ -35,6 +35,15 @@ All crates in the workspace share one version and one changelog.
   (feature `flows`), `GuildConfig`, `View`, `Ui`, `Embed`, `Upload`,
   `TextInput`, `Attachment`, `Channel`, `Guild`, `Emoji`, `Color` and
   `Timestamp`.
+- `#[rda::main]` runs `async fn main` on a multi-threaded runtime, so a
+  bot needs no `tokio` dependency of its own. `main` returns
+  `rda::Result` (or nothing); an error is printed and logged and sets the
+  exit code: 78 when the configuration is at fault, 75 when a retry later
+  may work, 70 otherwise.
+- A shard that stops for good (an invalid token, a disallowed intent, a
+  used-up session start limit) now ends `Client::run` with an error whose
+  `culprit` is `Config` (`Infra` for the session start limit, retryable
+  after its reset) instead of a plain internal error.
 - `ClientBuilder::jobs` and the new `App::jobs` take `#[job]` functions
   directly, alone or in a tuple (`.jobs((remind, cleanup))`), as well as
   a `Jobs` registry (`IntoJobs`). Job functions are saved in the bot's
