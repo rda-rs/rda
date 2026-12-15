@@ -361,3 +361,263 @@ async fn workers_hear_of_jobs_from_other_processes() {
     drop((listener, worker, other));
     cleanup(&url, &prefix).await;
 }
+
+#[cfg(feature = "ratelimit")]
+mod shared_rate_limits {
+    //! `RedisRateLimits`: two "processes" (two connections with one prefix)
+    //! share buckets and the global limit. The store clock stands still
+    //! unless moved, so every wait is exact.
+
+    use super::*;
+    use rda_http::ratelimit::{RateLimitHeaders, TooMany, TooManyKind};
+    use rda_http::route::{Major, Method, RouteKey, RouteKind};
+    use rda_redis::{RedisRateLimits, SharedGrant};
+
+    const MESSAGES: RouteKey = RouteKey {
+        method: Method::Post,
+        template: "/channels/{channel_id}/messages",
+        major: Major::Channel(1),
+    };
+
+    fn headers(bucket: &str, limit: u32, remaining: u32, reset_after_ms: u64) -> RateLimitHeaders {
+        let pairs = [
+            ("x-ratelimit-bucket", bucket.to_owned()),
+            ("x-ratelimit-limit", limit.to_string()),
+            ("x-ratelimit-remaining", remaining.to_string()),
+            (
+                "x-ratelimit-reset-after",
+                format!("{:.3}", reset_after_ms as f64 / 1000.0),
+            ),
+        ];
+        RateLimitHeaders::parse(|name| {
+            pairs
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.as_str())
+        })
+        .unwrap()
+    }
+
+    struct Setup {
+        url: String,
+        prefix: String,
+        clock: Arc<Frozen>,
+        one: RedisRateLimits,
+        two: RedisRateLimits,
+    }
+
+    async fn setup(test: &str, global: u32) -> Option<Setup> {
+        let url = url()?;
+        let prefix = prefix(test);
+        let clock = Arc::new(Frozen {
+            inner: TestClock::new(Wall::from_unix_millis(0)),
+            wall: AtomicI64::new(1_700_000_000_000),
+        });
+        let connect = || async {
+            let store = RedisStore::builder(&url)
+                .prefix(&prefix)
+                .clock(clock.clone())
+                .connect()
+                .await
+                .unwrap();
+            RedisRateLimits::new(store, "bot", global)
+        };
+        let (one, two) = (connect().await, connect().await);
+        Some(Setup {
+            url,
+            prefix,
+            clock,
+            one,
+            two,
+        })
+    }
+
+    async fn go(limits: &RedisRateLimits, key: RouteKey) -> SharedGrant {
+        limits.acquire(key, RouteKind::Standard).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_route_is_learned_by_one_request_and_its_bucket_shared() {
+        let Some(s) = setup("rl-bucket", 50).await else {
+            return;
+        };
+        assert_eq!(go(&s.one, MESSAGES).await, SharedGrant::Go);
+        // The other process waits for the first response.
+        let SharedGrant::Wait(wait) = go(&s.two, MESSAGES).await else {
+            panic!("a second request on an unknown route must wait");
+        };
+        assert!(wait <= Duration::from_millis(25), "{wait:?}");
+        s.one
+            .complete(
+                MESSAGES,
+                RouteKind::Standard,
+                Some(&headers("abc", 5, 4, 2000)),
+                None,
+            )
+            .await
+            .unwrap();
+        // Four left in the window, taken by both processes together.
+        let mut granted = 0;
+        for limits in [&s.two, &s.one, &s.two, &s.one] {
+            if go(limits, MESSAGES).await == SharedGrant::Go {
+                granted += 1;
+            }
+        }
+        assert_eq!(granted, 4);
+        assert_eq!(
+            go(&s.two, MESSAGES).await,
+            SharedGrant::Wait(Duration::from_millis(2000))
+        );
+        // Another channel is another bucket of the same hash.
+        let other = RouteKey {
+            major: Major::Channel(2),
+            ..MESSAGES
+        };
+        assert_eq!(go(&s.one, other).await, SharedGrant::Go);
+        s.clock.advance(Duration::from_millis(2000));
+        assert_eq!(go(&s.one, MESSAGES).await, SharedGrant::Go, "refilled");
+        cleanup(&s.url, &s.prefix).await;
+    }
+
+    #[tokio::test]
+    async fn concurrent_requests_never_take_more_than_the_bucket_holds() {
+        let Some(s) = setup("rl-race", 1000).await else {
+            return;
+        };
+        assert_eq!(go(&s.one, MESSAGES).await, SharedGrant::Go);
+        s.one
+            .complete(
+                MESSAGES,
+                RouteKind::Standard,
+                Some(&headers("abc", 10, 7, 5000)),
+                None,
+            )
+            .await
+            .unwrap();
+        let (one, two) = (Arc::new(s.one), Arc::new(s.two));
+        let mut tasks = Vec::new();
+        for index in 0..40 {
+            let limits = if index % 2 == 0 {
+                one.clone()
+            } else {
+                two.clone()
+            };
+            tasks.push(tokio::spawn(async move { go(&limits, MESSAGES).await }));
+        }
+        let mut granted = 0;
+        for task in tasks {
+            if task.await.unwrap() == SharedGrant::Go {
+                granted += 1;
+            }
+        }
+        assert_eq!(granted, 7, "exactly the remaining requests went");
+        cleanup(&s.url, &s.prefix).await;
+    }
+
+    #[tokio::test]
+    async fn the_global_limit_and_its_429s_are_shared() {
+        let Some(s) = setup("rl-global", 3).await else {
+            return;
+        };
+        let me = RouteKey {
+            method: Method::Get,
+            template: "/users/@me",
+            major: Major::None,
+        };
+        assert_eq!(go(&s.one, me).await, SharedGrant::Go);
+        s.one
+            .complete(
+                me,
+                RouteKind::Standard,
+                Some(&headers("me", 100, 99, 1000)),
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(go(&s.two, me).await, SharedGrant::Go);
+        assert_eq!(go(&s.one, me).await, SharedGrant::Go);
+        assert_eq!(
+            go(&s.two, me).await,
+            SharedGrant::Wait(Duration::from_secs(1)),
+            "three per second across both"
+        );
+        // Interactions are not limited here at all.
+        let callback = RouteKey {
+            method: Method::Post,
+            template: "/interactions/{interaction_id}/{interaction_token}/callback",
+            major: Major::None,
+        };
+        assert_eq!(
+            s.two
+                .acquire(callback, RouteKind::Interaction)
+                .await
+                .unwrap(),
+            SharedGrant::Go
+        );
+        s.clock.advance(Duration::from_secs(1));
+        // A global 429 seen by one closes the limit for the other.
+        let global = TooMany {
+            kind: TooManyKind::Global,
+            retry_after: Duration::from_secs(3),
+        };
+        s.one
+            .complete(me, RouteKind::Standard, None, Some(global))
+            .await
+            .unwrap();
+        assert_eq!(
+            go(&s.two, me).await,
+            SharedGrant::Wait(Duration::from_secs(3))
+        );
+        s.clock.advance(Duration::from_secs(3));
+        assert_eq!(go(&s.two, me).await, SharedGrant::Go);
+        cleanup(&s.url, &s.prefix).await;
+    }
+
+    #[tokio::test]
+    async fn a_bucket_429_closes_the_bucket_for_every_process() {
+        let Some(s) = setup("rl-429", 50).await else {
+            return;
+        };
+        assert_eq!(go(&s.one, MESSAGES).await, SharedGrant::Go);
+        s.one
+            .complete(
+                MESSAGES,
+                RouteKind::Standard,
+                Some(&headers("abc", 5, 4, 1000)),
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(go(&s.two, MESSAGES).await, SharedGrant::Go);
+        let bucket = TooMany {
+            kind: TooManyKind::Bucket,
+            retry_after: Duration::from_secs(4),
+        };
+        s.two
+            .complete(
+                MESSAGES,
+                RouteKind::Standard,
+                Some(&headers("abc", 5, 0, 1000)),
+                Some(bucket),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            go(&s.one, MESSAGES).await,
+            SharedGrant::Wait(Duration::from_secs(4))
+        );
+        // A response without headers (a network error) only ends learning.
+        let other = RouteKey {
+            method: Method::Get,
+            template: "/guilds/{guild_id}",
+            major: Major::Guild(7),
+        };
+        assert_eq!(go(&s.one, other).await, SharedGrant::Go);
+        s.one
+            .complete(other, RouteKind::Standard, None, None)
+            .await
+            .unwrap();
+        assert_eq!(go(&s.two, other).await, SharedGrant::Go, "learning again");
+        cleanup(&s.url, &s.prefix).await;
+    }
+}

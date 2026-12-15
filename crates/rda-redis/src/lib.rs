@@ -11,6 +11,9 @@
 //! [`RedisIdentifyQueue`] paces IDENTIFY for shards spread over several
 //! processes, and `RedisSharedCounters` (feature `ratelimit`) adds up the
 //! invalid requests of processes that send from one IP address.
+//! `RedisRateLimits` (feature `ratelimit`) keeps a bot's per-route buckets
+//! and global limit for several processes sending with its token, such as
+//! a cluster of REST proxies.
 //! [`broker`] (feature `broker`) carries gateway events from gateway
 //! processes to workers over Redis Streams.
 //!
@@ -65,6 +68,8 @@
 
 #[cfg(feature = "broker")]
 pub mod broker;
+#[cfg(feature = "ratelimit")]
+mod buckets;
 mod identify;
 mod kv;
 mod lease;
@@ -73,6 +78,8 @@ mod queue;
 #[cfg(feature = "ratelimit")]
 mod ratelimit;
 
+#[cfg(feature = "ratelimit")]
+pub use buckets::{RedisRateLimits, SharedGrant};
 pub use identify::RedisIdentifyQueue;
 #[cfg(feature = "ratelimit")]
 pub use ratelimit::RedisSharedCounters;

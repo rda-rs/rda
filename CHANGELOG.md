@@ -10,6 +10,12 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- `rda_redis::RedisRateLimits` (feature `ratelimit`): a bot's buckets and
+  global limit kept in Redis for several processes sending with its
+  token. `acquire` and `complete` are atomic Lua scripts timed by the
+  server's clock; a route's bucket is learned by one request across all
+  processes, and 429s close buckets or the global limit for everyone.
+
 - REST: per-request rate limit statistics. `Response::rate_limit()` and
   `RawResponse::rate_limit()` return a `RateLimitStats` with how long the
   request waited for the rate limiter, how many 429s the client absorbed
