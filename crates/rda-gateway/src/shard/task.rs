@@ -35,6 +35,7 @@ use super::governor::{Failure, Governor, Plan};
 use super::interaction::{InteractionFrame, InteractionSender};
 use super::outbound::CommandError;
 use super::outbox::{Next, Outbox, Reply};
+use super::overlap::FrameFilter;
 use super::peek::peek;
 use super::session::{Phase, Session, SessionConfig, Step};
 use crate::persist::{ParkedSession, SessionPark, StoredSession};
@@ -105,6 +106,19 @@ pub struct ShardOptions {
     /// is processed: for a recorder of the gateway stream. `None` (the
     /// default) shows the frames to no one.
     pub tap: Option<Arc<dyn FrameTap>>,
+    /// Decides which dispatch frames the shard passes on; refused frames
+    /// are dropped as handled. For two generations of shards running side
+    /// by side while a bot is resharded, give both the same
+    /// [`Overlap`](super::overlap::Overlap). `None` (the default) passes
+    /// every frame.
+    pub filter: Option<Arc<dyn FrameFilter>>,
+    /// The session epoch the shard counts up from (default 0): its first
+    /// session has epoch `epoch_base + 1`. Event positions in the cache
+    /// order by `(epoch, seq)`, so a generation of shards that replaces
+    /// another starts above every epoch the old generation reached, and
+    /// the new generation's events are never mistaken for older ones.
+    /// Ignored when [`resume`](Self::resume) restores a stored session.
+    pub epoch_base: u64,
 }
 
 /// Sees the dispatch frames of a shard, for example to record them.
@@ -144,6 +158,8 @@ impl ShardOptions {
             park: None,
             metrics: None,
             tap: None,
+            filter: None,
+            epoch_base: 0,
         }
     }
 }
@@ -238,7 +254,11 @@ pub async fn run(
         events,
         metrics,
         tap: options.tap,
+        filter: options.filter,
     };
+    if options.epoch_base > 0 {
+        shard.watermark.resume_at(options.epoch_base, 0);
+    }
     if let Some(stored) = options.resume {
         shard.watermark.resume_at(stored.epoch, stored.seq);
         shard
@@ -351,6 +371,7 @@ struct Shard {
     events: mpsc::Sender<ShardEvent>,
     metrics: Option<ShardMetrics>,
     tap: Option<Arc<dyn FrameTap>>,
+    filter: Option<Arc<dyn FrameFilter>>,
 }
 
 /// The metrics sink of a shard and the shard's label value.
@@ -751,6 +772,12 @@ impl Shard {
                 tap.dispatch(self.number, &frame);
             }
             let seq = envelope.seq.and_then(|seq| self.watermark.issue(seq, now));
+            // A refused frame counts as handled: dropping its token
+            // completes the sequence number, and the unused room is freed.
+            let room = match &self.filter {
+                Some(filter) if !filter.admit(self.number, &frame) => Room::None,
+                _ => room,
+            };
             match room {
                 Room::Event(permit, charge) => permit.send(ShardEvent::Dispatch {
                     frame,

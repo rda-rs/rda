@@ -55,6 +55,11 @@ All crates in the workspace share one version and one changelog.
   settings are now `url`, `urlFromSecret` and `secrets.brokerUrlKey`.
   The conformance suite runs against a cluster when
   `RDA_TEST_KAFKA_BROKERS` is set.
+- Gateway building blocks for live resharding: `rda_gateway::shard::overlap::Overlap`
+  (admits each dispatch once while two generations run, a
+  `FrameFilter`), `ShardOptions::filter`, `ShardOptions::epoch_base` (a
+  generation's cache positions start above the old one's) and
+  `Stages::unordered_while` (cache positions off during the overlap).
 
 - HTTP mode: `HttpBotBuilder::replay_store` refuses replayed interaction
   requests across replicas through a shared `ReplayStore`; implemented

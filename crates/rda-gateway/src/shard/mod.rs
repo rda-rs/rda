@@ -12,6 +12,7 @@ pub mod identify;
 pub mod interaction;
 pub mod outbound;
 mod outbox;
+pub mod overlap;
 pub mod peek;
 pub mod session;
 pub mod task;

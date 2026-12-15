@@ -65,6 +65,8 @@ pub struct Stages {
     cache: Option<Arc<rda_cache::Cache>>,
     quarantine: Arc<QuarantineLog>,
     parse_pool: Option<ParsePool>,
+    /// While set, events apply to the cache without their positions.
+    unordered: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// Test hook: runs before the other stages.
     #[cfg(test)]
     probe: Option<Arc<Probe>>,
@@ -143,6 +145,18 @@ impl Stages {
         self
     }
 
+    /// While `flag` is set, applies events to the cache in the order they
+    /// arrive instead of by their `(epoch, seq)` positions, so the cache
+    /// skips no event as a repeat. For two generations of shards running
+    /// side by side while a bot is resharded, whose positions cannot be
+    /// compared: give both generations' stages the flag of their shared
+    /// [`Overlap`](crate::shard::overlap::Overlap).
+    #[must_use]
+    pub fn unordered_while(mut self, flag: Arc<std::sync::atomic::AtomicBool>) -> Self {
+        self.unordered = Some(flag);
+        self
+    }
+
     /// Runs the queued cache commands of `shard`; returns how many ran.
     fn run_commands(&self, shard: u32) -> usize {
         #[cfg(feature = "cache")]
@@ -194,8 +208,13 @@ impl Stages {
             }
             // A shard's own positions order its events; an external
             // source's only when it gives an order of its own.
+            let unordered = self
+                .unordered
+                .as_ref()
+                .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire));
             let at = seq
                 .and_then(SeqToken::cache_position)
+                .filter(|_| !unordered)
                 .map(|(epoch, seq)| rda_cache::EventPosition::new(epoch, seq));
             // Read first: applying replaces it.
             let old = cache.old_value(event, at);
