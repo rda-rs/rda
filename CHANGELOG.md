@@ -2679,6 +2679,14 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** closures are no longer plugins through
+  `ClientBuilder::plugin`; add them with the new
+  `ClientBuilder::plugin_fn` (and `App::plugin_fn` inside a plugin).
+  `Plugin` lost its hidden `is_closure` method, so implementing the trait
+  needs only `build` (and optionally `name`). Closure plugins keep their
+  behaviour: they are named after the enclosing function and may share
+  that name. Migration: replace `.plugin(|app: &mut App| ..)` with
+  `.plugin_fn(|app: &mut App| ..)`.
 - **Breaking:** `Config` and `ConfigWatch` left the prelude: the names
   clash with a bot's own configuration type. Import them from
   `rda::config`.

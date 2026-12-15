@@ -141,11 +141,11 @@ fn a_plugin_registers_commands_state_and_handler_intents() {
 #[test]
 fn closures_are_plugins() {
     let client = builder()
-        .plugin(|app: &mut App<'_>| {
+        .plugin_fn(|app: &mut App<'_>| {
             app.commands(leaderboard);
             Ok(())
         })
-        .plugin(|app: &mut App<'_>| {
+        .plugin_fn(|app: &mut App<'_>| {
             app.listen::<GuildMemberAdd>();
             Ok(())
         })
@@ -220,13 +220,13 @@ fn a_missing_dependency_names_both_plugins() {
 #[test]
 fn plugin_intents_are_combined_and_survive_intents() {
     let client = builder()
-        .plugin(|app: &mut App<'_>| {
+        .plugin_fn(|app: &mut App<'_>| {
             app.intents(Intents::GUILD_MESSAGES);
             Ok(())
         })
-        .plugin(|app: &mut App<'_>| {
+        .plugin_fn(|app: &mut App<'_>| {
             app.intents(Intents::GUILD_MESSAGE_REACTIONS)
-                .plugin(|nested: &mut App<'_>| {
+                .plugin_fn(|nested: &mut App<'_>| {
                     nested.intents(Intents::DIRECT_MESSAGES);
                     Ok(())
                 });
@@ -394,7 +394,7 @@ async fn a_plugin_error_handler_and_middleware_cover_its_commands_only() {
     let seen = Arc::new(AtomicUsize::new(0));
     let plugin_seen = Arc::clone(&seen);
     let client = builder()
-        .plugin(move |app: &mut App<'_>| {
+        .plugin_fn(move |app: &mut App<'_>| {
             app.commands(daily)
                 .middleware(counting(&plugin_seen))
                 .on_error(async |ctx: ErrorCtx| {

@@ -251,8 +251,45 @@ impl ClientBuilder {
     /// ```
     /// use rda::prelude::*;
     ///
+    /// struct Greeter;
+    ///
+    /// impl Plugin for Greeter {
+    ///     fn build(self, app: &mut App) -> Result {
+    ///         app.intents(Intents::GUILD_MEMBERS);
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
     /// let client = Client::builder(Token::new("token").unwrap())
-    ///     .plugin(|app: &mut App| {
+    ///     .plugin(Greeter)
+    ///     .build()
+    ///     .expect("a valid setup");
+    /// assert!(client.intents().contains(Intents::GUILD_MEMBERS));
+    /// ```
+    pub fn plugin(mut self, plugin: impl crate::plugin::Plugin) -> Self {
+        crate::plugin::add(&mut self, plugin);
+        self
+    }
+
+    /// Adds a closure as a plugin: a setup that needs no type of its own.
+    /// It runs at once, like a [`plugin`](Self::plugin)'s
+    /// [`build`](crate::plugin::Plugin::build), and everything it registers
+    /// belongs to its own plugin scope (its middleware and error handlers
+    /// apply to its own commands).
+    ///
+    /// The closure is named after its type, which is the path of the
+    /// function it is written in, in [`BuildError`] messages. Several
+    /// closures may share that name, so closures are not checked for being
+    /// added twice, and no plugin can
+    /// [depend on](crate::plugin::App::depends_on) one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// let client = Client::builder(Token::new("token").unwrap())
+    ///     .plugin_fn(|app: &mut App| {
     ///         app.intents(Intents::GUILD_MESSAGES);
     ///         Ok(())
     ///     })
@@ -260,8 +297,11 @@ impl ClientBuilder {
     ///     .expect("a valid setup");
     /// assert!(client.intents().contains(Intents::GUILD_MESSAGES));
     /// ```
-    pub fn plugin(mut self, plugin: impl crate::plugin::Plugin) -> Self {
-        crate::plugin::add(&mut self, plugin);
+    pub fn plugin_fn(
+        mut self,
+        build: impl FnOnce(&mut crate::plugin::App<'_>) -> Result + 'static,
+    ) -> Self {
+        crate::plugin::add_fn(&mut self, build);
         self
     }
 

@@ -930,8 +930,8 @@ impl Plugin for Leveling {
 // Client::builder(token).plugin(Leveling { xp_per_message: 5 })
 ```
 
-A closure is a plugin too:
-`.plugin(|app: &mut App| { app.commands(ping); Ok(()) })`.
+A closure is a plugin too, added with `plugin_fn`:
+`.plugin_fn(|app: &mut App| { app.commands(ping); Ok(()) })`.
 
 - A plugin's `build` runs when it is added, so plugins set up in the
   order they are added. Lifecycle work goes into ordinary event

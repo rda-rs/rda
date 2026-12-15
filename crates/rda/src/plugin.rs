@@ -1,10 +1,11 @@
 //! Plugins: a feature packaged as one value that registers its commands,
 //! components, event handlers, middleware and state on the client.
 //!
-//! A plugin is any type that implements [`Plugin`], or a closure taking
-//! `&mut App`. Its [`build`](Plugin::build) gets an [`App`], which has the
-//! same registration methods as [`ClientBuilder`], as `&mut self` chains.
-//! Add a plugin with [`ClientBuilder::plugin`]:
+//! A plugin is any type that implements [`Plugin`]. Its
+//! [`build`](Plugin::build) gets an [`App`], which has the same
+//! registration methods as [`ClientBuilder`], as `&mut self` chains. Add a
+//! plugin with [`ClientBuilder::plugin`], or a closure taking `&mut App`
+//! with [`ClientBuilder::plugin_fn`]:
 //!
 //! ```
 //! use rda::prelude::*;
@@ -31,7 +32,7 @@
 //! let client = Client::builder(Token::new("token").unwrap())
 //!     .plugin(Leveling { xp_per_message: 5 })
 //!     // A closure is a plugin too.
-//!     .plugin(|app: &mut App| {
+//!     .plugin_fn(|app: &mut App| {
 //!         app.listen::<GuildMemberAdd>();
 //!         Ok(())
 //!     })
@@ -85,10 +86,10 @@ pub use toggle::{PluginToggles, Toggle};
 /// modals, event handlers, middleware, shared state and intents.
 ///
 /// Implement it for a type that holds the plugin's settings, and register
-/// everything in [`build`](Self::build). A closure
-/// `FnOnce(&mut App) -> Result` is a plugin too, for small setups that need
-/// no type. Add a plugin with [`ClientBuilder::plugin`]; see the
-/// [module](self) for an example and the setup order.
+/// everything in [`build`](Self::build). Add a plugin with
+/// [`ClientBuilder::plugin`]; see the [module](self) for an example and the
+/// setup order. For small setups that need no type, give a closure
+/// `FnOnce(&mut App) -> Result` to [`ClientBuilder::plugin_fn`] instead.
 ///
 /// The trait has no async methods: `build` only registers things. Work
 /// that needs the connection belongs in an event handler, such as one for
@@ -99,9 +100,10 @@ pub trait Plugin: MaybeSend + 'static {
     /// path, such as `my_bot::leveling::Leveling`.
     ///
     /// Two plugins with the same name are a build error, so override it
-    /// only with a name that is unique among the bot's plugins. Closure
-    /// plugins are exempt from this check: their default name is the
-    /// enclosing function's, which several closures can share.
+    /// only with a name that is unique among the bot's plugins. (Closures
+    /// added with [`ClientBuilder::plugin_fn`] are exempt from this check:
+    /// their name is the enclosing function's, which several closures can
+    /// share.)
     fn name(&self) -> &'static str {
         core::any::type_name::<Self>()
     }
@@ -116,25 +118,6 @@ pub trait Plugin: MaybeSend + 'static {
     /// [`BuildError`](crate::client::BuildError) naming the plugin and
     /// quoting the error.
     fn build(self, app: &mut App<'_>) -> Result;
-
-    /// Whether this plugin is a closure, which has no name of its own.
-    #[doc(hidden)]
-    fn is_closure(&self) -> bool {
-        false
-    }
-}
-
-impl<F> Plugin for F
-where
-    F: FnOnce(&mut App<'_>) -> Result + MaybeSend + 'static,
-{
-    fn build(self, app: &mut App<'_>) -> Result {
-        self(app)
-    }
-
-    fn is_closure(&self) -> bool {
-        true
-    }
 }
 
 /// What the client keeps about one added plugin, for the checks of
@@ -151,14 +134,40 @@ pub(crate) struct PluginRecord {
 
 /// Adds `plugin` to `builder`: records it and runs its `build`.
 pub(crate) fn add<P: Plugin>(builder: &mut ClientBuilder, plugin: P) {
-    let index = builder.plugins.len();
-    builder.plugins.push(PluginRecord {
+    let record = PluginRecord {
         name: plugin.name(),
-        closure: plugin.is_closure(),
+        closure: false,
         type_id: TypeId::of::<P>(),
         needs: Vec::new(),
         failure: None,
-    });
+    };
+    set_up(builder, record, |app| plugin.build(app));
+}
+
+/// Adds the closure plugin `build` to `builder`: records it, named after
+/// the closure's type (the enclosing function's path), and runs it.
+pub(crate) fn add_fn<F>(builder: &mut ClientBuilder, build: F)
+where
+    F: FnOnce(&mut App<'_>) -> Result + 'static,
+{
+    let record = PluginRecord {
+        name: core::any::type_name::<F>(),
+        closure: true,
+        type_id: TypeId::of::<F>(),
+        needs: Vec::new(),
+        failure: None,
+    };
+    set_up(builder, record, build);
+}
+
+/// Records the plugin `record` and runs its `build` in its own scope.
+fn set_up(
+    builder: &mut ClientBuilder,
+    record: PluginRecord,
+    build: impl FnOnce(&mut App<'_>) -> Result,
+) {
+    let index = builder.plugins.len();
+    builder.plugins.push(record);
     // Everything the plugin registers belongs to its scope, inside the
     // scope of the plugin that added it, if any.
     let (outer, scope) = builder.router_mut().open_scope();
@@ -167,7 +176,7 @@ pub(crate) fn add<P: Plugin>(builder: &mut ClientBuilder, plugin: P) {
         index,
         scope,
     };
-    let built = plugin.build(&mut app);
+    let built = build(&mut app);
     builder.router_mut().close_scope(outer);
     if let Err(error) = built {
         builder.plugins[index].failure = Some(error.to_string());
@@ -482,6 +491,14 @@ impl App<'_> {
     /// runs at once, before the rest of this plugin's.
     pub fn plugin(&mut self, plugin: impl Plugin) -> &mut Self {
         add(self.builder, plugin);
+        self
+    }
+
+    /// Adds a closure as another plugin, like
+    /// [`ClientBuilder::plugin_fn`]: it runs at once, before the rest of
+    /// this plugin's `build`.
+    pub fn plugin_fn(&mut self, build: impl FnOnce(&mut App<'_>) -> Result + 'static) -> &mut Self {
+        add_fn(self.builder, build);
         self
     }
 
