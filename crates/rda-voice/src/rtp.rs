@@ -173,6 +173,49 @@ mod tests {
         assert_eq!(&packet[4..8], &(2 * FRAME_SAMPLES).to_be_bytes());
     }
 
+    fn hex(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
+            .collect()
+    }
+
+    /// Golden frames: whole packets for a fixed key, SSRC and start
+    /// counters, compared byte for byte with packets built by independent
+    /// implementations (Python's `cryptography` for AES-256-GCM, libsodium
+    /// through PyNaCl for XChaCha20-Poly1305), with the RTP header as
+    /// additional data and the 32-bit nonce at the start of the AEAD
+    /// nonce, the rest zero.
+    #[test]
+    fn packets_match_the_golden_frames() {
+        let key: Vec<u8> = (0..32).collect();
+        let frames: [&[u8]; 2] = [&SILENCE_FRAME, b"opus frame"];
+        for (mode, golden) in [
+            (
+                Mode::Aes256Gcm,
+                [
+                    "80781234000056780a0b0c0df6434b51759163e274769f6c827993f3f58b5e00000000",
+                    "8078123500005a380a0b0c0d2b46b8d92c3c86c932590ef6d12fb03779ab0fa04cf44b84fb7200000001",
+                ],
+            ),
+            (
+                Mode::XChaCha20Poly1305,
+                [
+                    "80781234000056780a0b0c0d6df972558fff5b24909ebb6cd8516393ff86c100000000",
+                    "8078123500005a380a0b0c0d66d724534f66e3bea382d464e2bf2880877fcf7fe2aa91c570b000000001",
+                ],
+            ),
+        ] {
+            let cipher = Cipher::new(mode, &key).unwrap();
+            let mut rtp = RtpState::new(0x0a0b_0c0d, [0x12, 0x34, 0, 0, 0x56, 0x78]);
+            let mut packet = Vec::new();
+            for (opus, golden) in frames.iter().zip(golden) {
+                rtp.write(&cipher, opus, &mut packet).unwrap();
+                assert_eq!(packet, hex(golden), "{mode:?}");
+            }
+        }
+    }
+
     #[cfg(feature = "receive")]
     #[test]
     fn opens_received_packets_with_csrcs_extensions_and_padding() {
