@@ -97,8 +97,11 @@ impl DegradedReasons {
     /// Discord sends payloads whose shape RDA does not expect. Reserved:
     /// not reported by this version yet.
     pub const SCHEMA_DRIFT: Self = Self(1 << 3);
-    /// The bot only reads; it sends nothing. Reserved: not reported by this
-    /// version yet.
+    /// The bot only reads: it runs a dry run
+    /// ([`ClientBuilder::dry_run`](crate::client::ClientBuilder::dry_run)),
+    /// so REST calls that change something are not sent. Reported for as
+    /// long as the dry run lasts, so a dry run is never mistaken for a
+    /// live bot.
     pub const READ_ONLY: Self = Self(1 << 4);
     /// REST calls are unavailable; only gateway events are processed.
     /// Reserved: not reported by this version yet.
@@ -501,6 +504,8 @@ pub(crate) struct HealthMonitor {
     address: Mutex<Option<SocketAddr>>,
     /// The share of presence updates in the dispatched events.
     presences: PresenceTraffic,
+    /// Whether the client runs a dry run.
+    read_only: std::sync::atomic::AtomicBool,
 }
 
 impl fmt::Debug for HealthMonitor {
@@ -525,7 +530,15 @@ impl HealthMonitor {
             }),
             address: Mutex::new(None),
             presences: PresenceTraffic::default(),
+            read_only: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// Records whether the client runs a dry run (reported as
+    /// [`DegradedReasons::READ_ONLY`]).
+    pub(crate) fn set_read_only(&self, read_only: bool) {
+        self.read_only
+            .store(read_only, std::sync::atomic::Ordering::Relaxed);
     }
 
     fn lock(&self) -> MutexGuard<'_, Monitor> {
@@ -695,6 +708,9 @@ impl HealthMonitor {
                 let mut reasons = DegradedReasons::empty();
                 if monitor.shards.iter().any(|slot| slot.stage != Stage::Ready) {
                     reasons |= DegradedReasons::SHARDS_NOT_READY;
+                }
+                if self.read_only.load(std::sync::atomic::Ordering::Relaxed) {
+                    reasons |= DegradedReasons::READ_ONLY;
                 }
                 if reasons.is_empty() {
                     HealthState::Ready

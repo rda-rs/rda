@@ -25,15 +25,17 @@ pub(super) enum Key {
     Shards,
     LogFilter,
     LogFormat,
+    Mode,
 }
 
 impl Key {
-    pub(super) const ALL: [Self; 5] = [
+    pub(super) const ALL: [Self; 6] = [
         Self::TokenFile,
         Self::DevGuild,
         Self::Shards,
         Self::LogFilter,
         Self::LogFormat,
+        Self::Mode,
     ];
 
     /// The key in `rda.toml`.
@@ -44,6 +46,7 @@ impl Key {
             Self::Shards => "shards",
             Self::LogFilter => "log_filter",
             Self::LogFormat => "log_format",
+            Self::Mode => "mode",
         }
     }
 
@@ -56,6 +59,7 @@ impl Key {
             // The variable every `tracing` filter already reads.
             Self::LogFilter => "RUST_LOG",
             Self::LogFormat => "RDA_LOG_FORMAT",
+            Self::Mode => "RDA_MODE",
         }
     }
 
@@ -67,6 +71,7 @@ impl Key {
             Self::Shards => "--shards",
             Self::LogFilter => "--log-filter",
             Self::LogFormat => "--log-format",
+            Self::Mode => "--mode",
         }
     }
 }
@@ -402,6 +407,27 @@ impl FromStr for ShardRange {
     }
 }
 
+/// Whether a bot sends the REST calls that change something on Discord.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Mode {
+    /// Everything is sent: the normal mode.
+    Live,
+    /// Reads are sent, changes are not (see
+    /// [`ClientBuilder::dry_run`](crate::client::ClientBuilder::dry_run)).
+    DryRun,
+}
+
+impl Mode {
+    /// The mode's name in configuration: `live` or `dry-run`.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Live => "live",
+            Self::DryRun => "dry-run",
+        }
+    }
+}
+
 /// RDA's own settings, after validation.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Settings {
@@ -409,6 +435,7 @@ pub(super) struct Settings {
     pub(super) shards: Option<ShardRange>,
     pub(super) log_filter: Option<String>,
     pub(super) log_format: Option<&'static str>,
+    pub(super) mode: Option<Mode>,
 }
 
 impl Settings {
@@ -426,6 +453,9 @@ impl Settings {
         }
         if self.log_format != other.log_format {
             changed.push(Key::LogFormat.name());
+        }
+        if self.mode != other.mode {
+            changed.push(Key::Mode.name());
         }
         changed
     }
@@ -660,6 +690,17 @@ impl ConfigLoader {
                     )),
                 })
                 .transpose()?,
+            mode: pick(Key::Mode)
+                .map(|raw| match raw.value.trim().to_ascii_lowercase().as_str() {
+                    "live" => Ok(Mode::Live),
+                    "dry-run" => Ok(Mode::DryRun),
+                    _ => Err(invalid(
+                        raw.origin,
+                        Key::Mode,
+                        format!("expected `live` or `dry-run`, found {:?}", raw.value),
+                    )),
+                })
+                .transpose()?,
         };
 
         // The token: `--token-file`, then the variables in the order
@@ -884,6 +925,7 @@ fn read_token(raw: Raw) -> Result<Token, ConfigError> {
 /// | [shards](Self::shards) | `shards` | `RDA_SHARDS` | `--shards` |
 /// | [log filter](Self::log_filter) | `log_filter` | `RUST_LOG` | `--log-filter` |
 /// | [log format](Self::log_format) | `log_format` | `RDA_LOG_FORMAT` | `--log-format` |
+/// | [mode](Self::mode) | `mode` | `RDA_MODE` | `--mode` |
 /// | the file itself | | `RDA_CONFIG` | `--config` |
 ///
 /// Configuration that is wrong or ambiguous stops the bot before it
@@ -1019,6 +1061,15 @@ impl Config {
     /// used by `Telemetry::from_config` (feature `telemetry`).
     pub fn log_format(&self) -> Option<&str> {
         self.inner.settings.log_format
+    }
+
+    /// The run mode, `live` or `dry-run`, if set: whether the bot sends
+    /// changing REST calls (see
+    /// [`ClientBuilder::dry_run`](crate::client::ClientBuilder::dry_run)).
+    /// `None` when no layer sets it; the client then runs live unless
+    /// its code asks for a dry run.
+    pub fn mode(&self) -> Option<Mode> {
+        self.inner.settings.mode
     }
 
     /// The configuration file that was read, if any.
