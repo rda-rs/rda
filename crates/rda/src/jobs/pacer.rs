@@ -10,13 +10,15 @@ use rda_base::rt::MaybeSend;
 use rda_base::time::{Clock, Mono};
 use rda_http::client::{Priority, Response};
 use rda_http::error::HttpError;
+use rda_http::ratelimit::RateLimitStats;
 use rda_http::request::{FromResponse, Request};
 use rda_http::route::{Route, RouteKey};
 use tokio::sync::Notify;
 
 use crate::error::Result;
 
-/// A request that took longer than this waited for its bucket.
+/// A request that waited longer than this for the rate limiter was slowed
+/// by its bucket.
 const WAIT_THRESHOLD: Duration = Duration::from_secs(1);
 /// Successes without waiting that raise a route's concurrency by one.
 const STREAK: u32 = 20;
@@ -37,9 +39,15 @@ pub const MAX_CONCURRENCY: u32 = 16;
 ///   more may run at once, up to the `X-RateLimit-Remaining` count of the
 ///   last response (more would only queue) and at most
 ///   [`MAX_CONCURRENCY`];
-/// - a request that took over a second (it waited for its bucket, or was
-///   answered 429 and retried after the wait Discord asked for) or failed
-///   with [`HttpError::RateLimited`] halves it, down to one.
+/// - a request that waited over a second for the rate limiter, was
+///   answered `429 Too Many Requests` (even once, even when the client
+///   then retried it successfully, sublimits included), or failed with
+///   [`HttpError::RateLimited`] halves it, down to one.
+///
+/// The pacer reads what the REST client reports about each request
+/// ([`RateLimitStats`](rda_http::ratelimit::RateLimitStats)), not how long
+/// the request took: a slow answer from Discord or the network never
+/// halves a window, and a short 429 always does.
 ///
 /// Requests go out with [`Priority::Bulk`], so replies to users and other
 /// work always go first, and they wait for the rate limit at most for the
@@ -193,23 +201,13 @@ impl Pacer {
     {
         let key = request.route().key();
         let slot = self.acquire(key).await;
-        let started = self.shared.clock.mono();
-        let result = request
+        let (result, stats) = request
             .priority(Priority::Bulk)
             .max_wait(self.max_wait())
             .with_headers()
+            .send_with_stats()
             .await;
-        let took = self.shared.clock.mono().saturating_duration_since(started);
-        let feedback = match &result {
-            Ok(_) if took > WAIT_THRESHOLD => Feedback::Limited,
-            Ok(response) => Feedback::Fast {
-                remaining: remaining(response),
-            },
-            Err(HttpError::RateLimited { .. }) => Feedback::Limited,
-            Err(_) if took > WAIT_THRESHOLD => Feedback::Limited,
-            Err(_) => Feedback::Neutral,
-        };
-        slot.finish(feedback);
+        slot.finish(feedback(&result, stats));
         result.map(Response::into_body)
     }
 
@@ -337,6 +335,18 @@ impl Drop for Slot<'_> {
     }
 }
 
+/// What a finished request says about its route's rate limit.
+fn feedback<T>(result: &Result<Response<T>, HttpError>, stats: RateLimitStats) -> Feedback {
+    match result {
+        Err(HttpError::RateLimited { .. }) => Feedback::Limited,
+        _ if stats.was_limited(WAIT_THRESHOLD) => Feedback::Limited,
+        Ok(response) => Feedback::Fast {
+            remaining: remaining(response),
+        },
+        Err(_) => Feedback::Neutral,
+    }
+}
+
 /// The `X-RateLimit-Remaining` count of `response`.
 fn remaining<T>(response: &Response<T>) -> Option<u32> {
     // discord: developers/topics/rate-limits.mdx, "Header Format"
@@ -402,6 +412,41 @@ mod tests {
             window.record(Feedback::Fast { remaining: None });
         }
         assert_eq!(window.limit, MAX_CONCURRENCY);
+    }
+
+    #[test]
+    fn feedback_comes_from_the_clients_rate_limit_statistics() {
+        let ok = || Ok(Response::new(204, http::HeaderMap::new(), ()));
+        let quiet = RateLimitStats::default();
+        assert_eq!(feedback(&ok(), quiet), Feedback::Fast { remaining: None });
+
+        let mut answered_429 = RateLimitStats::default();
+        answered_429.too_many_requests = 1;
+        answered_429.sublimits = 1;
+        assert_eq!(feedback(&ok(), answered_429), Feedback::Limited);
+
+        let mut waited = RateLimitStats::default();
+        waited.waited = WAIT_THRESHOLD + Duration::from_millis(1);
+        assert_eq!(feedback(&ok(), waited), Feedback::Limited);
+        waited.waited = WAIT_THRESHOLD;
+        assert_eq!(
+            feedback(&ok(), waited),
+            Feedback::Fast { remaining: None },
+            "a wait up to the threshold is normal pacing"
+        );
+
+        let refused: Result<Response<()>, _> = Err(HttpError::RateLimited {
+            route: "PUT /x".to_owned(),
+            retry_after: Duration::from_secs(5),
+        });
+        assert_eq!(feedback(&refused, quiet), Feedback::Limited);
+        let failed: Result<Response<()>, _> = Err(HttpError::InvalidRequestBrake { count: 1 });
+        assert_eq!(feedback(&failed, quiet), Feedback::Neutral);
+        assert_eq!(
+            feedback(&failed, answered_429),
+            Feedback::Limited,
+            "a 429 before another failure still counts"
+        );
     }
 
     mod with_discord {
@@ -482,6 +527,101 @@ mod tests {
                 .unwrap();
             assert_eq!(pacer.concurrency(route), 1);
             assert_eq!(discord.calls_to(Method::Put, ROLE_ROUTE).len(), 42);
+        }
+
+        /// A transport that answers after `delay` on the clock, like a slow
+        /// network.
+        struct Slow {
+            inner: Arc<dyn rda_http::transport::Transport>,
+            clock: TestClock,
+            delay: Duration,
+        }
+
+        impl rda_http::transport::Transport for Slow {
+            fn send(
+                &self,
+                request: http::Request<bytes::Bytes>,
+            ) -> rda_base::rt::BoxFuture<
+                'static,
+                Result<http::Response<bytes::Bytes>, rda_http::transport::TransportError>,
+            > {
+                let answer = self.inner.send(request);
+                let delay = self.clock.sleep(self.delay);
+                Box::pin(async move {
+                    delay.await;
+                    answer.await
+                })
+            }
+        }
+
+        async fn grow(pacer: &Pacer, http: &Http, discord: &MockDiscord, to: u32) {
+            let (guild, user, role) = ids(2);
+            discord.respond_always(Method::Put, ROLE_ROUTE, ok(90));
+            for _ in 0..STREAK * (to - 1) {
+                pacer
+                    .send(http.add_guild_member_role(guild, user, role))
+                    .await
+                    .unwrap();
+            }
+            let probe = http.add_guild_member_role(guild, user, role);
+            assert_eq!(pacer.concurrency(probe.route()), to);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn a_short_sublimit_429_halves_the_window() {
+            let (discord, http, clock) = setup();
+            let pacer = Pacer::new(
+                Arc::new(clock.clone()),
+                clock.mono().saturating_add(hours(1)),
+            );
+            grow(&pacer, &http, &discord, 4).await;
+            // A sublimit: no rate limit headers, and a wait far below the
+            // one-second threshold. The client absorbs it and the request
+            // succeeds quickly, but the route is limited.
+            discord.respond(
+                Method::Put,
+                ROLE_ROUTE,
+                MockResponse::json(
+                    429,
+                    r#"{"message": "You are being rate limited.", "retry_after": 0.05, "global": false}"#,
+                )
+                .header("via", "1.1 google"),
+            );
+            let (guild, user, role) = ids(2);
+            let started = clock.mono();
+            pacer
+                .send(http.add_guild_member_role(guild, user, role))
+                .await
+                .unwrap();
+            assert!(clock.mono().saturating_duration_since(started) < WAIT_THRESHOLD);
+            let probe = http.add_guild_member_role(guild, user, role);
+            assert_eq!(pacer.concurrency(probe.route()), 2);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn a_slow_answer_without_a_wait_does_not_halve_the_window() {
+            let discord = MockDiscord::new();
+            let clock = TestClock::new(Wall::from_unix_millis(0));
+            let runtime = TokioRuntime::new(TaskTracker::new());
+            let slow = Arc::new(Slow {
+                inner: discord.transport(),
+                clock: clock.clone(),
+                delay: secs(3),
+            });
+            let (http, _limiter) = Http::builder(rda_model::secret::Token::new("token").unwrap())
+                .transport(slow)
+                .build(&runtime, Arc::new(clock.clone()))
+                .unwrap();
+            let pacer = Pacer::new(
+                Arc::new(clock.clone()),
+                clock.mono().saturating_add(hours(10)),
+            );
+            let start = clock.mono();
+            grow(&pacer, &http, &discord, 3).await;
+            assert!(
+                clock.mono().saturating_duration_since(start) > secs(60),
+                "every answer took three seconds"
+            );
         }
 
         #[tokio::test(start_paused = true)]

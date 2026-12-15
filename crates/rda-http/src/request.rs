@@ -10,6 +10,7 @@ use rda_base::rt::{BoxFuture, MaybeSend};
 
 use crate::client::{Body, ExtraHeaders, Http, Priority, RawResponse, Response};
 use crate::error::HttpError;
+use crate::ratelimit::RateLimitStats;
 use crate::route::Route;
 
 /// A response type an endpoint can return.
@@ -43,8 +44,9 @@ impl<T: FromResponse> FromResponse for Response<T> {
     fn from_response(route: &Route, response: RawResponse) -> Result<Self, HttpError> {
         let status = response.status();
         let headers = response.headers().clone();
+        let stats = response.rate_limit();
         let body = T::from_response(route, response)?;
-        Ok(Self::new(status, headers, body))
+        Ok(Self::new(status, headers, body).with_rate_limit(stats))
     }
 }
 
@@ -313,33 +315,73 @@ impl<'a, T> Request<'a, T> {
     }
 }
 
+impl<'a, T: FromResponse + MaybeSend + 'a> Request<'a, T> {
+    /// Sends the request like awaiting it does, and returns its outcome
+    /// together with how the rate limit affected it ([`RateLimitStats`]),
+    /// also when it failed.
+    ///
+    /// A successful [`Response`] carries the same numbers
+    /// ([`Response::rate_limit`]); use this method when failures matter
+    /// too, for example to slow down after a request that waited a long
+    /// time for its bucket and then failed for another reason.
+    ///
+    /// ```no_run
+    /// # async fn run(http: rda_http::client::Http) -> Result<(), rda_http::error::HttpError> {
+    /// use std::time::Duration;
+    /// use rda_model::id::ChannelId;
+    ///
+    /// let (result, stats) = http
+    ///     .get_channel(ChannelId::new(80351110224678912).unwrap())
+    ///     .send_with_stats()
+    ///     .await;
+    /// if stats.was_limited(Duration::from_secs(1)) {
+    ///     // Slow down: the route's bucket is busy.
+    /// }
+    /// let channel = result?;
+    /// # let _ = channel;
+    /// # Ok(()) }
+    /// ```
+    pub fn send_with_stats(self) -> BoxFuture<'a, (Result<T, HttpError>, RateLimitStats)> {
+        Box::pin(async move {
+            let mut stats = RateLimitStats::default();
+            let result = self.run(&mut stats).await;
+            (result, stats)
+        })
+    }
+
+    /// Sends the request, recording into `stats` how the rate limit
+    /// affected it.
+    async fn run(self, stats: &mut RateLimitStats) -> Result<T, HttpError> {
+        if let Some(message) = self.invalid {
+            return Err(HttpError::InvalidBody {
+                route: self.route.to_string(),
+                message,
+            });
+        }
+        let priority = self.priority.unwrap_or_else(|| Priority::of(&self.route));
+        let max_wait = self.max_wait.unwrap_or(priority.default_max_wait());
+        let response = self
+            .http
+            .execute(
+                &self.route,
+                &self.query,
+                self.body,
+                self.headers,
+                priority,
+                max_wait,
+                stats,
+            )
+            .await?;
+        T::from_response(&self.route, response)
+    }
+}
+
 impl<'a, T: FromResponse + MaybeSend + 'a> IntoFuture for Request<'a, T> {
     type Output = Result<T, HttpError>;
     type IntoFuture = BoxFuture<'a, Result<T, HttpError>>;
 
     fn into_future(self) -> Self::IntoFuture {
-        Box::pin(async move {
-            if let Some(message) = self.invalid {
-                return Err(HttpError::InvalidBody {
-                    route: self.route.to_string(),
-                    message,
-                });
-            }
-            let priority = self.priority.unwrap_or_else(|| Priority::of(&self.route));
-            let max_wait = self.max_wait.unwrap_or(priority.default_max_wait());
-            let response = self
-                .http
-                .execute(
-                    &self.route,
-                    &self.query,
-                    self.body,
-                    self.headers,
-                    priority,
-                    max_wait,
-                )
-                .await?;
-            T::from_response(&self.route, response)
-        })
+        Box::pin(async move { self.run(&mut RateLimitStats::default()).await })
     }
 }
 

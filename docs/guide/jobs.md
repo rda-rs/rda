@@ -162,7 +162,10 @@ finds the speed in between. Send the requests through it and it decides
 how many run at once on each route: one at first, one more after every
 20 requests that did not wait for the rate limit (up to the remaining
 count Discord reports), half as many after a request that waited over a
-second or was refused for the rate limit. Its requests go out with bulk
+second for the rate limiter, was answered with a 429 (even one the client
+retried successfully) or was refused for the rate limit. It reads these
+from what the REST client reports about each request, so a slow network
+never slows the job down by mistake. Its requests go out with bulk
 priority, so users' commands always go first, and never wait past the
 job's timeout. `each` runs a batch of items through it:
 

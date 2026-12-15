@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- REST: per-request rate limit statistics. `Response::rate_limit()` and
+  `RawResponse::rate_limit()` return a `RateLimitStats` with how long the
+  request waited for the rate limiter, how many 429s the client absorbed
+  by retrying (sublimits counted separately) and how many attempts it
+  took; `Request::send_with_stats()` returns them for failed requests
+  too.
+
 - Metrics: `rda_jobs_enqueued_total{kind}` per enqueue that saved a job
   (`Jobs::attach_metrics` for jobs used without a client),
   `rda_executor_active_keys`, and with `memstats`
@@ -19,7 +26,8 @@ All crates in the workspace share one version and one changelog.
   priority and at most until the job's timeout, and adapts how many run
   at once on each route by AIMD (one more after 20 requests without a
   rate limit wait, capped by `X-RateLimit-Remaining`; halved after a
-  wait over a second or a rate limit refusal). `Pacer::each` runs a batch
+  rate limiter wait over a second, any 429, or a rate limit refusal, as
+  reported by `RateLimitStats`, so slow responses do not count). `Pacer::each` runs a batch
   of items through it.
 
 - Custom cache models: `CachePolicy::member_model::<M>(selection)` keeps

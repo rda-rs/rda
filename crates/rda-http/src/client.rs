@@ -27,7 +27,7 @@ use crate::proxy::{
 };
 use crate::ratelimit::{
     AcquireError, BrakeLevel, DEFAULT_GLOBAL_PER_SECOND, INVALID_REQUEST_LIMIT, InvalidRequests,
-    RateLimitHeaders, RateLimiter, TooManyKind, classify_429,
+    RateLimitHeaders, RateLimitStats, RateLimiter, TooManyKind, classify_429,
 };
 use crate::route::{Major, Method, Route, RouteKind};
 use crate::sync::{Sender, oneshot};
@@ -192,6 +192,7 @@ pub struct RawResponse {
     status: u16,
     headers: http::HeaderMap,
     body: Bytes,
+    rate_limit: RateLimitStats,
 }
 
 impl RawResponse {
@@ -208,6 +209,12 @@ impl RawResponse {
     /// The raw body.
     pub fn bytes(&self) -> &Bytes {
         &self.body
+    }
+
+    /// How the rate limit affected the request: how long it waited for the
+    /// limiter and how many 429s the client absorbed before this response.
+    pub fn rate_limit(&self) -> RateLimitStats {
+        self.rate_limit
     }
 
     /// Parses the body as `T`.
@@ -254,16 +261,33 @@ pub struct Response<T> {
     status: u16,
     headers: http::HeaderMap,
     body: T,
+    rate_limit: RateLimitStats,
 }
 
 impl<T> Response<T> {
-    /// A response with `status`, `headers` and the parsed `body`.
+    /// A response with `status`, `headers` and the parsed `body`, and empty
+    /// [`rate_limit`](Self::rate_limit) statistics (for tests and custom
+    /// transports; the client fills them in for the responses it returns).
     pub fn new(status: u16, headers: http::HeaderMap, body: T) -> Self {
         Self {
             status,
             headers,
             body,
+            rate_limit: RateLimitStats::default(),
         }
+    }
+
+    /// How the rate limit affected the request: how long it waited for the
+    /// limiter, and how many 429s the client absorbed by waiting and
+    /// sending it again. See [`RateLimitStats`].
+    pub fn rate_limit(&self) -> RateLimitStats {
+        self.rate_limit
+    }
+
+    /// The response with `stats` as its rate limit statistics.
+    pub(crate) fn with_rate_limit(mut self, stats: RateLimitStats) -> Self {
+        self.rate_limit = stats;
+        self
     }
 
     /// The HTTP status (2xx: unsuccessful responses are errors).
@@ -721,6 +745,7 @@ impl Http {
             ExtraHeaders::default(),
             Priority::of(route),
             max_wait,
+            &mut RateLimitStats::default(),
         )
         .await
     }
@@ -729,6 +754,10 @@ impl Http {
     /// encoded), used by [`Request`](crate::request::Request).
     ///
     /// Joins an identical `GET` already in flight instead of sending another.
+    /// Records into `stats` how the rate limit affected the request; a
+    /// joined `GET` reports the statistics of the shared request when it
+    /// succeeds, and nothing when it fails.
+    #[allow(clippy::too_many_arguments)] // internal; each argument is distinct
     pub(crate) async fn execute(
         &self,
         route: &Route,
@@ -737,6 +766,7 @@ impl Http {
         headers: ExtraHeaders,
         priority: Priority,
         max_wait: Duration,
+        stats: &mut RateLimitStats,
     ) -> Result<RawResponse, HttpError> {
         // Only a body-less GET is safe to share: it has no effect on Discord's
         // side, so one response answers every caller.
@@ -746,7 +776,7 @@ impl Http {
             || !headers.is_empty()
         {
             return self
-                .send(route, query, body, headers, priority, max_wait)
+                .send(route, query, body, headers, priority, max_wait, stats)
                 .await;
         }
         let key = FlightKey {
@@ -774,12 +804,18 @@ impl Http {
                     ExtraHeaders::default(),
                     priority,
                     max_wait,
+                    &mut RateLimitStats::default(),
                 )
                 .await
             })
         });
         match waiter.await {
-            Some(outcome) => outcome,
+            Some(outcome) => {
+                if let Ok(response) = &outcome {
+                    *stats = response.rate_limit;
+                }
+                outcome
+            }
             // The shared request panicked in another caller; send our own.
             None => {
                 self.send(
@@ -789,6 +825,7 @@ impl Http {
                     ExtraHeaders::default(),
                     priority,
                     max_wait,
+                    stats,
                 )
                 .await
             }
@@ -797,6 +834,7 @@ impl Http {
 
     /// Sends one request, with rate limiting, retries and 401 verification
     /// but without coalescing, inside a `rest.request` span.
+    #[allow(clippy::too_many_arguments)] // internal; each argument is distinct
     async fn send(
         &self,
         route: &Route,
@@ -805,6 +843,7 @@ impl Http {
         headers: ExtraHeaders,
         priority: Priority,
         max_wait: Duration,
+        stats: &mut RateLimitStats,
     ) -> Result<RawResponse, HttpError> {
         // The template, never the path: webhook and interaction paths hold
         // tokens.
@@ -826,11 +865,12 @@ impl Http {
             method = %route.method(),
             route = route.template(),
         );
-        self.send_once(route, query, body, headers, priority, max_wait)
+        self.send_once(route, query, body, headers, priority, max_wait, stats)
             .instrument(span)
             .await
     }
 
+    #[allow(clippy::too_many_arguments)] // internal; each argument is distinct
     async fn send_once(
         &self,
         route: &Route,
@@ -839,6 +879,7 @@ impl Http {
         headers: ExtraHeaders,
         priority: Priority,
         max_wait: Duration,
+        stats: &mut RateLimitStats,
     ) -> Result<RawResponse, HttpError> {
         let inner = &*self.0;
         let mut attempt = 0;
@@ -861,13 +902,13 @@ impl Http {
                         },
                         _ => HttpError::RateLimiterUnavailable,
                     })?;
-                inner.metrics.waited(
-                    priority,
-                    inner.clock.mono().saturating_duration_since(asked),
-                );
+                let waited = inner.clock.mono().saturating_duration_since(asked);
+                stats.waited = stats.waited.saturating_add(waited);
+                inner.metrics.waited(priority, waited);
                 Some(permit)
             };
             let request = inner.build(route, query, body.as_ref(), &headers, priority)?;
+            stats.attempts += 1;
             let started = inner.clock.mono();
             let sent = match inner.transport.send(request).await {
                 Ok(response) if inner.proxied(route) => match proxy_outcome(route, &response) {
@@ -916,6 +957,10 @@ impl Http {
             if status == 429 {
                 let too_many = classify_429(lookup, &bytes);
                 inner.metrics.too_many(too_many.kind);
+                stats.too_many_requests += 1;
+                if too_many.kind == TooManyKind::Sublimit {
+                    stats.sublimits += 1;
+                }
                 if too_many.is_invalid_request() {
                     inner.record_invalid();
                 }
@@ -968,6 +1013,7 @@ impl Http {
                     status,
                     headers: parts.headers,
                     body: bytes,
+                    rate_limit: *stats,
                 });
             }
             if status >= 500 {

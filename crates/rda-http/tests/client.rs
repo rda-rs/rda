@@ -362,3 +362,88 @@ async fn requests_429s_retries_and_bans_are_counted_by_route_template() {
         "the two 429s; a 404 is not an invalid request"
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn responses_report_the_rate_limit_waits_and_429s_they_absorbed() {
+    let limited = [
+        ("x-ratelimit-bucket", "abc"),
+        ("x-ratelimit-limit", "5"),
+        ("x-ratelimit-remaining", "0"),
+        ("x-ratelimit-reset-after", "2"),
+        ("via", "1.1 google"),
+    ];
+    let script = Script::new([
+        response(429, &limited, r#"{"retry_after": 2}"#),
+        // A sublimit: no rate limit headers, a JSON body.
+        response(
+            429,
+            &[("via", "1.1 google")],
+            r#"{"message": "You are being rate limited.", "retry_after": 0.5, "global": false}"#,
+        ),
+        response(200, &[], "{}"),
+        response(200, &[], "{}"),
+    ]);
+    let (http, _clock) = client(&script);
+    let response = http
+        .request(&route(Method::Post, RouteKind::Standard), None, secs(5))
+        .await
+        .unwrap();
+    let stats = response.rate_limit();
+    assert_eq!(stats.too_many_requests, 2);
+    assert_eq!(stats.sublimits, 1);
+    assert_eq!(stats.attempts, 3);
+    assert!(stats.waited >= secs(2), "{stats:?}");
+    assert!(stats.was_limited(secs(10)));
+
+    let response = http
+        .request(&route(Method::Post, RouteKind::Standard), None, secs(5))
+        .await
+        .unwrap();
+    let stats = response.rate_limit();
+    assert_eq!((stats.too_many_requests, stats.attempts), (0, 1));
+    assert!(!stats.was_limited(secs(5)), "{stats:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn send_with_stats_reports_failed_requests_too() {
+    let limited = || {
+        response(
+            429,
+            &[
+                ("x-ratelimit-bucket", "abc"),
+                ("x-ratelimit-limit", "5"),
+                ("x-ratelimit-remaining", "0"),
+                ("x-ratelimit-reset-after", "1"),
+                ("via", "1.1 google"),
+            ],
+            r#"{"retry_after": 1}"#,
+        )
+    };
+    let script = Script::new([limited(), limited(), limited(), response(200, &[], "{}")]);
+    let (http, _clock) = client(&script);
+    let (result, stats) = rda_http::request::Request::<rda_http::client::Response<()>>::new(
+        &http,
+        route(Method::Post, RouteKind::Standard),
+    )
+    .max_wait(secs(30))
+    .send_with_stats()
+    .await;
+    assert!(
+        matches!(result, Err(HttpError::RateLimited { .. })),
+        "{result:?}"
+    );
+    assert_eq!((stats.too_many_requests, stats.attempts), (3, 3));
+    assert_eq!(stats.sublimits, 0);
+    assert!(stats.waited >= secs(2), "{stats:?}");
+
+    // The typed response carries the same numbers as the raw one.
+    let (result, stats) = rda_http::request::Request::<rda_http::client::Response<()>>::new(
+        &http,
+        route(Method::Post, RouteKind::Standard),
+    )
+    .send_with_stats()
+    .await;
+    let response = result.unwrap();
+    assert_eq!(response.rate_limit(), stats);
+    assert_eq!(stats.attempts, 1);
+}

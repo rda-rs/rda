@@ -5,6 +5,7 @@ mod actor;
 mod brakes;
 mod headers;
 mod state;
+mod stats;
 
 pub use actor::{AcquireError, DEFAULT_GLOBAL_PER_SECOND, Permit, RateLimiter};
 pub use brakes::{
@@ -12,3 +13,4 @@ pub use brakes::{
 };
 pub(crate) use headers::seconds;
 pub use headers::{RateLimitHeaders, Scope, TooMany, TooManyKind, classify_429};
+pub use stats::RateLimitStats;
