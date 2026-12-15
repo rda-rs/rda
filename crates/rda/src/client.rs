@@ -364,8 +364,16 @@ impl ClientBuilder {
     /// called with the bare [`Http`] client never
     /// check.
     #[cfg(feature = "cache")]
-    pub fn preflight(mut self) -> Self {
-        self.preflight = true;
+    pub fn preflight(self) -> Self {
+        self.preflight_if(true)
+    }
+
+    /// Turns the [permission preflight](Self::preflight) on if `condition`
+    /// is true and leaves it off if it is false. Use it when a setting of
+    /// the deployment decides.
+    #[cfg(feature = "cache")]
+    pub fn preflight_if(mut self, condition: bool) -> Self {
+        self.preflight = condition;
         self
     }
 
@@ -579,8 +587,15 @@ impl ClientBuilder {
     /// Lets the bot's own messages reach
     /// [`MessageCreate`](crate::event::MessageCreate) handlers. Off by
     /// default, so a bot that answers messages cannot answer itself.
-    pub fn include_own_messages(mut self) -> Self {
-        self.include_own_messages = true;
+    pub fn include_own_messages(self) -> Self {
+        self.include_own_messages_if(true)
+    }
+
+    /// Lets the bot's own messages reach `MessageCreate` handlers like
+    /// [`include_own_messages`](Self::include_own_messages) if `condition`
+    /// is true and filters them out (the default) if it is false.
+    pub fn include_own_messages_if(mut self, condition: bool) -> Self {
+        self.include_own_messages = condition;
         self
     }
 
@@ -668,8 +683,17 @@ impl ClientBuilder {
     /// startup with an error, which protects against a deployment that
     /// lost most of its commands by mistake. Turn it on for the deployment
     /// that removes them on purpose.
-    pub fn allow_command_mass_delete(mut self) -> Self {
-        self.allow_mass_delete = true;
+    pub fn allow_command_mass_delete(self) -> Self {
+        self.allow_command_mass_delete_if(true)
+    }
+
+    /// Allows a mass delete like
+    /// [`allow_command_mass_delete`](Self::allow_command_mass_delete) if
+    /// `condition` is true and keeps the guard if it is false. Use it when
+    /// the deployment decides, for example through an environment
+    /// variable set for the one release that removes commands.
+    pub fn allow_command_mass_delete_if(mut self, condition: bool) -> Self {
+        self.allow_mass_delete = condition;
         self
     }
 
@@ -684,8 +708,26 @@ impl ClientBuilder {
     /// [`run_with_http`](Client::run_with_http), set
     /// [`HttpBuilder::strict_accessibility`](rda_http::client::HttpBuilder::strict_accessibility)
     /// on your client instead.
-    pub fn strict_accessibility(mut self) -> Self {
-        self.strict_accessibility = true;
+    pub fn strict_accessibility(self) -> Self {
+        self.strict_accessibility_if(true)
+    }
+
+    /// Turns the [strict accessibility check](Self::strict_accessibility)
+    /// on if `condition` is true and leaves it off (warnings only) if it is
+    /// false. Use it to make CI strict while production only warns, for
+    /// example from an environment variable.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// let in_ci = std::env::var_os("CI").is_some();
+    /// let builder = Client::builder(Token::new("token").unwrap()).strict_accessibility_if(in_ci);
+    /// # let _ = builder;
+    /// ```
+    pub fn strict_accessibility_if(mut self, condition: bool) -> Self {
+        self.strict_accessibility = condition;
         self
     }
 
@@ -772,8 +814,17 @@ impl ClientBuilder {
     /// machine unless asked for. Turn this on when Prometheus scrapes the
     /// bot over a private network, such as a pod IP in Kubernetes or a
     /// container network, and keep the port unreachable from the internet.
-    pub fn metrics_public(mut self) -> Self {
-        self.metrics_public = true;
+    pub fn metrics_public(self) -> Self {
+        self.metrics_public_if(true)
+    }
+
+    /// Serves `/metrics` beyond the machine like
+    /// [`metrics_public`](Self::metrics_public) if `condition` is true and
+    /// only on loopback (the default) if it is false. Use it when the
+    /// deployment decides, such as in a container but not on a developer
+    /// machine.
+    pub fn metrics_public_if(mut self, condition: bool) -> Self {
+        self.metrics_public = condition;
         self
     }
 
@@ -1046,8 +1097,17 @@ impl ClientBuilder {
     /// saying when the limit resets. Turn it on only when you know the
     /// limit will last, for example for one deployment right after it
     /// reset.
-    pub fn allow_mass_identify(mut self) -> Self {
-        self.allow_mass_identify = true;
+    pub fn allow_mass_identify(self) -> Self {
+        self.allow_mass_identify_if(true)
+    }
+
+    /// Lets the shards use the reserve like
+    /// [`allow_mass_identify`](Self::allow_mass_identify) if `condition` is
+    /// true and keeps the reserve (the default) if it is false. Use it
+    /// when an operator decides for one deployment, for example through
+    /// an environment variable.
+    pub fn allow_mass_identify_if(mut self, condition: bool) -> Self {
+        self.allow_mass_identify = condition;
         self
     }
 
@@ -3131,6 +3191,36 @@ mod tests {
 
     fn builder() -> ClientBuilder {
         Client::builder(Token::new("token").unwrap())
+    }
+
+    #[test]
+    fn flag_setters_with_a_condition_match_the_plain_ones() {
+        let on = builder()
+            .include_own_messages_if(true)
+            .allow_command_mass_delete_if(true)
+            .strict_accessibility_if(true)
+            .metrics_public_if(true)
+            .allow_mass_identify_if(true);
+        assert!(on.include_own_messages && on.allow_mass_delete && on.strict_accessibility);
+        assert!(on.metrics_public && on.allow_mass_identify);
+        let off = builder()
+            .include_own_messages()
+            .allow_command_mass_delete()
+            .strict_accessibility()
+            .metrics_public()
+            .allow_mass_identify()
+            .include_own_messages_if(false)
+            .allow_command_mass_delete_if(false)
+            .strict_accessibility_if(false)
+            .metrics_public_if(false)
+            .allow_mass_identify_if(false);
+        assert!(!off.include_own_messages && !off.allow_mass_delete && !off.strict_accessibility);
+        assert!(!off.metrics_public && !off.allow_mass_identify);
+        #[cfg(feature = "cache")]
+        {
+            assert!(builder().preflight_if(true).preflight);
+            assert!(!builder().preflight().preflight_if(false).preflight);
+        }
     }
 
     struct Fake(CommandSpec);

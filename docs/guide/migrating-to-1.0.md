@@ -280,8 +280,10 @@ argument:
 | `NodeConfig::secure(true)` (`rda-lavalink`) | `NodeConfig::secure()` |
 | `VoiceBuilder::receive(true)` (`rda-voice`) | `VoiceBuilder::receive()` |
 
-Drop the call where you passed `false`. Settings that are on by default
-keep their `bool`.
+Drop the call where you passed `false`. Where the value is decided at
+runtime, use the `_if` variant that every such switch has:
+`ClientBuilder::preflight_if(enabled)` turns it on when `enabled` is
+true. Settings that are on by default keep their `bool`.
 
 ## Client setup
 

@@ -53,6 +53,13 @@ pub(super) fn spawn(runner: Runner) -> (oneshot::Sender<()>, tokio::task::JoinHa
     (stop, handle)
 }
 
+#[test]
+fn singleton_with_a_condition_matches_the_plain_setter() {
+    let every = || TaskOptions::every(secs(60));
+    assert_eq!(every().singleton_if(true), every().singleton());
+    assert_eq!(every().singleton().singleton_if(false), every());
+}
+
 async fn runs_of(options: TaskOptions, work: Duration, for_: Duration) -> Vec<i64> {
     let clock = clock();
     let log = Log::default();

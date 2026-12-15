@@ -376,8 +376,15 @@ impl TaskOptions {
     /// Makes the task a [singleton](Self::singleton): it runs in one
     /// process at a time.
     #[must_use]
-    pub const fn singleton(mut self) -> Self {
-        self.singleton = true;
+    pub const fn singleton(self) -> Self {
+        self.singleton_if(true)
+    }
+
+    /// Makes the task a [singleton](Self::singleton) if `condition` is true
+    /// and lets every process run it if it is false.
+    #[must_use]
+    pub const fn singleton_if(mut self, condition: bool) -> Self {
+        self.singleton = condition;
         self
     }
 

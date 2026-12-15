@@ -75,8 +75,15 @@ impl Concurrency {
     /// Makes a use over the limit wait for a slot instead of being
     /// rejected.
     #[must_use]
-    pub fn queue(mut self) -> Self {
-        self.queue = true;
+    pub fn queue(self) -> Self {
+        self.queue_if(true)
+    }
+
+    /// Makes a use over the limit wait like [`queue`](Self::queue) if
+    /// `condition` is true and rejects it if it is false.
+    #[must_use]
+    pub fn queue_if(mut self, condition: bool) -> Self {
+        self.queue = condition;
         self
     }
 
@@ -206,6 +213,12 @@ impl CommandConcurrency {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queue_with_a_condition_matches_the_plain_setter() {
+        assert!(Concurrency::per_user(1).queue_if(true).queues());
+        assert!(!Concurrency::per_user(1).queue().queue_if(false).queues());
+    }
 
     fn user(id: u64) -> CooldownKey {
         CooldownKey::User(UserId::new(id).unwrap())

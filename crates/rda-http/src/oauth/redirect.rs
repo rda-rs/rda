@@ -107,8 +107,18 @@ impl Redirect {
     /// the query string, drops the parameter, and only if Discord is the
     /// only provider the redirect URI serves.
     #[must_use]
-    pub fn allow_missing_issuer(mut self) -> Self {
-        self.issuer_optional = true;
+    pub fn allow_missing_issuer(self) -> Self {
+        self.allow_missing_issuer_if(true)
+    }
+
+    /// Accepts a redirect without `iss` like
+    /// [`allow_missing_issuer`](Self::allow_missing_issuer) if `condition`
+    /// is true and refuses it (the default) if it is false. Use it when a
+    /// deployment setting decides whether the proxy in front of the app
+    /// drops the parameter; the same caution applies.
+    #[must_use]
+    pub fn allow_missing_issuer_if(mut self, condition: bool) -> Self {
+        self.issuer_optional = condition;
         self
     }
 
@@ -325,6 +335,20 @@ fn decode(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn allowing_a_missing_issuer_with_a_condition_matches_the_plain_setter() {
+        let redirect = || Redirect::from_query("code=c&state=s");
+        assert!(redirect().allow_missing_issuer_if(true).verify("s").is_ok());
+        assert!(redirect().allow_missing_issuer().verify("s").is_ok());
+        assert!(
+            redirect()
+                .allow_missing_issuer()
+                .allow_missing_issuer_if(false)
+                .verify("s")
+                .is_err()
+        );
+    }
 
     #[test]
     fn query_components_are_decoded() {

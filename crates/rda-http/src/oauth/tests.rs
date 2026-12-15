@@ -30,6 +30,17 @@ fn bare_link_uses_default_install_settings() {
 }
 
 #[test]
+fn guild_select_with_a_condition_matches_the_plain_setter() {
+    let url = || AuthorizationUrl::new(app()).guild(guild());
+    assert_eq!(
+        url().disable_guild_select_if(true),
+        url().disable_guild_select()
+    );
+    let unlocked = url().disable_guild_select().disable_guild_select_if(false);
+    assert_eq!(query(&unlocked), "&guild_id=290926792226357250");
+}
+
+#[test]
 fn bot_invite_matches_the_docs_example() {
     // discord: developers/topics/oauth2.mdx, "Bot Authorization Flow" URL example
     let url = AuthorizationUrl::bot(app()).permissions(Permissions::CREATE_INSTANT_INVITE);

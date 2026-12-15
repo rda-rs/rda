@@ -101,8 +101,16 @@ impl RecordOptions {
     /// text (such as prefix commands). Secrets, IDs, names and contact
     /// details are still redacted.
     #[must_use]
-    pub fn keep_content(mut self) -> Self {
-        self.keep_content = true;
+    pub fn keep_content(self) -> Self {
+        self.keep_content_if(true)
+    }
+
+    /// Keeps message content and embeds like
+    /// [`keep_content`](Self::keep_content) if `condition` is true and
+    /// redacts them (the default) if it is false.
+    #[must_use]
+    pub fn keep_content_if(mut self, condition: bool) -> Self {
+        self.keep_content = condition;
         self
     }
 
@@ -386,4 +394,20 @@ fn delete_expired(dir: &Path, now: Wall, retention: Duration) -> io::Result<()> 
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keep_content_with_a_condition_matches_the_plain_setter() {
+        assert!(RecordOptions::new("rec").keep_content_if(true).keep_content);
+        assert!(
+            !RecordOptions::new("rec")
+                .keep_content()
+                .keep_content_if(false)
+                .keep_content
+        );
+    }
 }

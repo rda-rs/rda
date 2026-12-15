@@ -32,6 +32,23 @@ All crates in the workspace share one version and one changelog.
   `GroupBuilder::{ephemeral_if, owners_only_if}`,
   `RequiredPermissions::owners_only_if` and
   `PrefixSpec::{guild_only_if, dm_only_if, nsfw_if}`.
+- The same `_if(bool)` variants for the switches of the client and its
+  parts, so a deployment setting can turn them on without an `if`:
+  `ClientBuilder::{preflight_if, include_own_messages_if,
+  allow_command_mass_delete_if, strict_accessibility_if,
+  metrics_public_if, allow_mass_identify_if}`,
+  `HttpBuilder::strict_accessibility_if`,
+  `CommandSync::{allow_mass_delete_if, force_if, dry_run_if}`,
+  `DryRun::block_interaction_responses_if`,
+  `AuthorizationUrl::disable_guild_select_if`,
+  `Redirect::allow_missing_issuer_if`, `Prune::confirm_if`,
+  `BulkBan::confirm_if`, `FlowBuilder::shared_if`,
+  `Concurrency::queue_if`, `Backoff::without_jitter_if`,
+  `Jobs::shard_affine_if`, `TaskOptions::singleton_if`,
+  `RecordOptions::keep_content_if`,
+  `SessionStartGate::allow_mass_identify_if` (`rda-gateway`),
+  `NodeConfig::secure_if` (`rda-lavalink`), `VoiceBuilder::receive_if`
+  (`rda-voice`) and `Retry::refund_if` (`rda-store`).
 - Endpoints and request fields Discord announced to remove are marked
   `#[deprecated]` (the note gives the removal date, the replacement and
   Discord's announcement) and report their use at runtime: the first use

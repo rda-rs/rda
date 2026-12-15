@@ -1800,8 +1800,15 @@ impl BulkBan {
     /// guild. Checking costs one extra request (the member count) when
     /// more than 3 users are banned. Call it once a moderator has
     /// confirmed, for example with a button.
-    pub fn confirm(mut self) -> Self {
-        self.confirmed = true;
+    pub fn confirm(self) -> Self {
+        self.confirm_if(true)
+    }
+
+    /// Confirms the ban like [`confirm`](Self::confirm) if `condition` is
+    /// true and keeps the size check if it is false. Use it with the
+    /// moderator's answer, such as whether the confirm button was pressed.
+    pub fn confirm_if(mut self, condition: bool) -> Self {
+        self.confirmed = condition;
         self
     }
 

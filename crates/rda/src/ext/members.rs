@@ -70,8 +70,15 @@ impl Prune {
     /// days cannot empty the guild. The check costs two extra requests;
     /// a confirmed prune skips it. Call it once a moderator has confirmed,
     /// for example with a button.
-    pub fn confirm(mut self) -> Self {
-        self.confirmed = true;
+    pub fn confirm(self) -> Self {
+        self.confirm_if(true)
+    }
+
+    /// Confirms the prune like [`confirm`](Self::confirm) if `condition`
+    /// is true and keeps the dry-run check if it is false. Use it with the
+    /// moderator's answer, such as whether the confirm button was pressed.
+    pub fn confirm_if(mut self, condition: bool) -> Self {
+        self.confirmed = condition;
         self
     }
 

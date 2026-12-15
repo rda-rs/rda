@@ -453,8 +453,17 @@ impl HttpBuilder {
     /// message fails with a
     /// [`ValidationError`](crate::builders::ValidationError) and nothing is
     /// sent, so a test suite or CI run catches it.
-    pub fn strict_accessibility(mut self) -> Self {
-        self.strict_accessibility = true;
+    pub fn strict_accessibility(self) -> Self {
+        self.strict_accessibility_if(true)
+    }
+
+    /// Turns the [strict accessibility check](Self::strict_accessibility)
+    /// on if `condition` is true and leaves it off (warnings only) if it is
+    /// false. Use it to decide at runtime, such as
+    /// `.strict_accessibility_if(cfg!(test))` or from an environment
+    /// variable read in CI.
+    pub fn strict_accessibility_if(mut self, condition: bool) -> Self {
+        self.strict_accessibility = condition;
         self
     }
 
@@ -1942,5 +1951,25 @@ impl fmt::Debug for Http {
         f.debug_struct("Http")
             .field("base_url", &self.0.base_url)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strict_accessibility_with_a_condition_matches_the_plain_setter() {
+        assert!(
+            Http::builder_with(None)
+                .strict_accessibility_if(true)
+                .strict_accessibility
+        );
+        assert!(
+            !Http::builder_with(None)
+                .strict_accessibility()
+                .strict_accessibility_if(false)
+                .strict_accessibility
+        );
     }
 }

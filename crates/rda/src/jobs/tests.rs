@@ -714,6 +714,8 @@ fn backoff_doubles_up_to_the_cap() {
         assert!(backoff.delay(3, random) <= secs(20));
     }
     assert_eq!(backoff.without_jitter().delay(3, 7), secs(20));
+    assert_eq!(backoff.without_jitter_if(true), backoff.without_jitter());
+    assert_eq!(backoff.without_jitter().without_jitter_if(false), backoff);
 }
 
 #[test]
@@ -1331,6 +1333,13 @@ fn jobs_come_one_by_one_in_tuples_or_as_registries() {
     assert_eq!(names(&jobs), ["first", "second", "third"]);
     assert!(jobs.settings.shard_affine);
     assert_eq!(jobs.global_limit_of("default"), Some(3));
+    assert!(!jobs.clone().shard_affine_if(false).settings.shard_affine);
+    assert!(
+        jobs.shard_affine_if(false)
+            .shard_affine_if(true)
+            .settings
+            .shard_affine
+    );
 }
 
 #[test]

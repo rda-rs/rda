@@ -42,8 +42,16 @@ impl DryRun {
 
     /// Refuses interaction responses as well.
     #[must_use]
-    pub const fn block_interaction_responses(mut self) -> Self {
-        self.interaction_responses = false;
+    pub const fn block_interaction_responses(self) -> Self {
+        self.block_interaction_responses_if(true)
+    }
+
+    /// Refuses interaction responses as well if `condition` is true and
+    /// lets them through if it is false, undoing an earlier
+    /// [`block_interaction_responses`](Self::block_interaction_responses).
+    #[must_use]
+    pub const fn block_interaction_responses_if(mut self, condition: bool) -> Self {
+        self.interaction_responses = !condition;
         self
     }
 
@@ -68,6 +76,20 @@ mod tests {
 
     fn route(method: Method, template: &'static str, kind: RouteKind) -> Route {
         Route::new(method, template, Major::None, kind, "/x".to_owned())
+    }
+
+    #[test]
+    fn blocking_with_a_condition_matches_the_plain_setter() {
+        assert_eq!(
+            DryRun::new().block_interaction_responses_if(true),
+            DryRun::new().block_interaction_responses()
+        );
+        assert_eq!(
+            DryRun::new()
+                .block_interaction_responses()
+                .block_interaction_responses_if(false),
+            DryRun::new()
+        );
     }
 
     #[test]

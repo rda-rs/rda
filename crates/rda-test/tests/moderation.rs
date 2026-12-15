@@ -680,6 +680,22 @@ async fn mass_prunes_and_bans_need_confirmation() {
     assert!(error.to_string().contains("30 of about 100"), "{error}");
     let error = guild.bulk_ban(&http, users(1..=25)).await.unwrap_err();
     assert!(error.to_string().contains("25 of about 100"), "{error}");
+    // A confirmation withdrawn with `confirm_if(false)` checks again.
+    let error = guild
+        .prune(&http)
+        .days(1)
+        .confirm()
+        .confirm_if(false)
+        .await
+        .unwrap_err();
+    assert!(error.is_user(), "{error}");
+    let error = guild
+        .bulk_ban(&http, users(1..=25))
+        .confirm()
+        .confirm_if(false)
+        .await
+        .unwrap_err();
+    assert!(error.is_user(), "{error}");
     assert!(
         discord.calls_to(Method::Post, PRUNE).is_empty(),
         "nobody pruned"
@@ -691,10 +707,16 @@ async fn mass_prunes_and_bans_need_confirmation() {
 
     // Confirmed, or small enough, they go ahead.
     guild.prune(&http).days(1).confirm().await.unwrap();
+    guild.prune(&http).days(1).confirm_if(true).await.unwrap();
     guild.bulk_ban(&http, users(1..=20)).await.unwrap();
     guild.bulk_ban(&http, users(1..=3)).await.unwrap();
-    assert_eq!(discord.calls_to(Method::Post, PRUNE).len(), 1);
-    assert_eq!(discord.calls_to(Method::Post, BULK_BAN).len(), 2);
+    guild
+        .bulk_ban(&http, users(1..=25))
+        .confirm_if(true)
+        .await
+        .unwrap();
+    assert_eq!(discord.calls_to(Method::Post, PRUNE).len(), 2);
+    assert_eq!(discord.calls_to(Method::Post, BULK_BAN).len(), 3);
 }
 
 #[tokio::test(start_paused = true)]

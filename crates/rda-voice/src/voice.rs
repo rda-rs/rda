@@ -133,8 +133,17 @@ impl VoiceBuilder {
     /// consent can take their audio.
     #[cfg(feature = "receive")]
     #[must_use]
-    pub fn receive(mut self) -> Self {
-        self.receive = true;
+    pub fn receive(self) -> Self {
+        self.receive_if(true)
+    }
+
+    /// Lets calls receive audio like [`receive`](Self::receive) if
+    /// `condition` is true and joins deafened (the default) if it is
+    /// false. Use it when a setting of the bot decides whether it listens.
+    #[cfg(feature = "receive")]
+    #[must_use]
+    pub fn receive_if(mut self, condition: bool) -> Self {
+        self.receive = condition;
         self
     }
 
@@ -377,5 +386,16 @@ impl VoiceConnector for Voice {
                 Control::ShardClosed
             });
         }
+    }
+}
+
+#[cfg(all(test, feature = "receive"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn receive_with_a_condition_matches_the_plain_setter() {
+        assert!(Voice::builder().receive_if(true).receive);
+        assert!(!Voice::builder().receive().receive_if(false).receive);
     }
 }

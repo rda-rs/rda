@@ -298,8 +298,17 @@ impl SessionStartGate {
     /// right after it reset; running out makes Discord end every session
     /// and reset the bot token. Off by default.
     #[must_use]
-    pub fn allow_mass_identify(mut self) -> Self {
-        self.allow_mass_identify = true;
+    pub fn allow_mass_identify(self) -> Self {
+        self.allow_mass_identify_if(true)
+    }
+
+    /// Lets a mass identify use the reserve like
+    /// [`allow_mass_identify`](Self::allow_mass_identify) if `condition` is
+    /// true and keeps the reserve (the default) if it is false. Use it
+    /// when an operator setting decides.
+    #[must_use]
+    pub fn allow_mass_identify_if(mut self, condition: bool) -> Self {
+        self.allow_mass_identify = condition;
         self
     }
 
@@ -692,7 +701,12 @@ mod tests {
         assert_eq!(gate.remaining(), 2);
 
         let shared: Arc<dyn Clock> = Arc::new(clock.clone());
-        let allowed = Arc::new(SessionStartGate::new(&limit(3), shared, 10).allow_mass_identify());
+        let withdrawn = SessionStartGate::new(&limit(3), Arc::clone(&shared), 10)
+            .allow_mass_identify()
+            .allow_mass_identify_if(false);
+        assert!(!withdrawn.allow_mass_identify);
+        let allowed =
+            Arc::new(SessionStartGate::new(&limit(3), shared, 10).allow_mass_identify_if(true));
         let (_a, _b) = (allowed.waiting(), allowed.waiting());
         for shard in 0..3 {
             allowed.take(shard).unwrap();

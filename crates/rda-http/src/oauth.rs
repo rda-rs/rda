@@ -301,8 +301,15 @@ impl AuthorizationUrl {
 
     /// Stops the user from picking a different server than the one set with
     /// [`guild`](Self::guild) (`disable_guild_select=true`).
-    pub fn disable_guild_select(mut self) -> Self {
-        self.disable_guild_select = true;
+    pub fn disable_guild_select(self) -> Self {
+        self.disable_guild_select_if(true)
+    }
+
+    /// Locks the server choice like
+    /// [`disable_guild_select`](Self::disable_guild_select) if `condition`
+    /// is true and lets the user pick another server if it is false.
+    pub fn disable_guild_select_if(mut self, condition: bool) -> Self {
+        self.disable_guild_select = condition;
         self
     }
 

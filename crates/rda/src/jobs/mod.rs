@@ -651,8 +651,17 @@ impl Backoff {
     /// Waits exactly the computed time, without jitter (for tests, or
     /// when retries must be predictable).
     #[must_use]
-    pub const fn without_jitter(mut self) -> Self {
-        self.jitter = false;
+    pub const fn without_jitter(self) -> Self {
+        self.without_jitter_if(true)
+    }
+
+    /// Waits exactly the computed time like
+    /// [`without_jitter`](Self::without_jitter) if `condition` is true and
+    /// adds jitter (the default) if it is false, such as
+    /// `.without_jitter_if(cfg!(test))`.
+    #[must_use]
+    pub const fn without_jitter_if(mut self, condition: bool) -> Self {
+        self.jitter = !condition;
         self
     }
 
@@ -1060,8 +1069,18 @@ impl Jobs {
     /// Every process of the bot must make the same choice. Without it,
     /// [`Schedule::guild`] and [`Schedule::shard`] do nothing.
     #[must_use]
-    pub fn shard_affine(mut self) -> Self {
-        Arc::make_mut(&mut self.settings).shard_affine = true;
+    pub fn shard_affine(self) -> Self {
+        self.shard_affine_if(true)
+    }
+
+    /// Routes jobs to their shard's process like
+    /// [`shard_affine`](Self::shard_affine) if `condition` is true and
+    /// lets any process run them if it is false. Use it when the
+    /// deployment decides; every process of the bot must still make the
+    /// same choice.
+    #[must_use]
+    pub fn shard_affine_if(mut self, condition: bool) -> Self {
+        Arc::make_mut(&mut self.settings).shard_affine = condition;
         self
     }
 

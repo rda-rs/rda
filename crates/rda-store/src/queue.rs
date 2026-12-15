@@ -399,8 +399,16 @@ impl Retry {
 
     /// Takes back the attempt the claim counted.
     #[must_use]
-    pub fn refund(mut self) -> Self {
-        self.refund_attempt = true;
+    pub fn refund(self) -> Self {
+        self.refund_if(true)
+    }
+
+    /// Takes back the attempt like [`refund`](Self::refund) if `condition`
+    /// is true and counts it if it is false, such as
+    /// `.refund_if(shutting_down)`.
+    #[must_use]
+    pub fn refund_if(mut self, condition: bool) -> Self {
+        self.refund_attempt = condition;
         self
     }
 }
@@ -930,5 +938,17 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
             }
             Ok(stats)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refund_with_a_condition_matches_the_plain_setter() {
+        let at = || Retry::at(Wall::from_unix_millis(0));
+        assert_eq!(at().refund_if(true), at().refund());
+        assert_eq!(at().refund().refund_if(false), at());
     }
 }

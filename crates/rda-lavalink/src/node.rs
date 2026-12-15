@@ -83,8 +83,17 @@ impl NodeConfig {
 
     /// Uses HTTPS and WSS (for a node behind a TLS proxy).
     #[must_use]
-    pub fn secure(mut self) -> Self {
-        self.secure = true;
+    pub fn secure(self) -> Self {
+        self.secure_if(true)
+    }
+
+    /// Uses HTTPS and WSS like [`secure`](Self::secure) if `condition` is
+    /// true and plain HTTP and WS if it is false. Use it when the node list
+    /// comes from configuration, where each node says whether it is
+    /// behind TLS.
+    #[must_use]
+    pub fn secure_if(mut self, condition: bool) -> Self {
+        self.secure = condition;
         self
     }
 
@@ -512,6 +521,14 @@ mod tests {
         let plain = NodeConfig::new("a", "localhost:2333", "p");
         assert_eq!(plain.websocket_url(), "ws://localhost:2333/v4/websocket");
         assert_eq!(plain.clone().secure().rest_base(), "https://localhost:2333");
+        assert_eq!(
+            plain.clone().secure_if(true).rest_base(),
+            "https://localhost:2333"
+        );
+        assert_eq!(
+            plain.clone().secure().secure_if(false).rest_base(),
+            plain.rest_base()
+        );
         assert!(
             !format!("{plain:?}").contains("\"p\""),
             "the password is not shown"

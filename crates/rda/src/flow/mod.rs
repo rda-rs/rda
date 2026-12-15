@@ -180,8 +180,14 @@ impl FlowBuilder {
 
     /// Lets anyone answer the flow's prompts, not only the user who
     /// started it.
-    pub const fn shared(mut self) -> Self {
-        self.shared = true;
+    pub const fn shared(self) -> Self {
+        self.shared_if(true)
+    }
+
+    /// Lets anyone answer like [`shared`](Self::shared) if `condition` is
+    /// true and only the starting user if it is false.
+    pub const fn shared_if(mut self, condition: bool) -> Self {
+        self.shared = condition;
         self
     }
 
@@ -527,5 +533,21 @@ impl crate::interaction::ctx::Ctx {
         let interaction = self.interaction().ok_or_else(Error::needs_interaction)?;
         let input = rda_model::json::to_vec(input)?;
         Turn::start(&flow.into_flow(), interaction.clone(), input).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_with_a_condition_matches_the_plain_setter() {
+        assert!(FlowBuilder::new("survey", 1).shared_if(true).shared);
+        assert!(
+            !FlowBuilder::new("survey", 1)
+                .shared()
+                .shared_if(false)
+                .shared
+        );
     }
 }

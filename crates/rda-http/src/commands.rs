@@ -68,8 +68,16 @@ impl CommandSync {
 
     /// Allows a sync that removes more than 20% (and more than three) of
     /// the registered commands.
-    pub fn allow_mass_delete(mut self) -> Self {
-        self.allow_mass_delete = true;
+    pub fn allow_mass_delete(self) -> Self {
+        self.allow_mass_delete_if(true)
+    }
+
+    /// Allows a mass delete like [`allow_mass_delete`](Self::allow_mass_delete)
+    /// if `condition` is true and keeps the guard if it is false. Use it
+    /// when the choice comes from outside the code, such as a flag of a
+    /// deployment script.
+    pub fn allow_mass_delete_if(mut self, condition: bool) -> Self {
+        self.allow_mass_delete = condition;
         self
     }
 
@@ -96,8 +104,15 @@ impl CommandSync {
     /// let sync = CommandSync::guild(guild).force();
     /// # let _ = sync;
     /// ```
-    pub fn force(mut self) -> Self {
-        self.force = true;
+    pub fn force(self) -> Self {
+        self.force_if(true)
+    }
+
+    /// Overwrites like [`force`](Self::force) if `condition` is true and
+    /// compares first if it is false. Use it when the choice comes from
+    /// outside the code, such as a `--force` flag of a deployment script.
+    pub fn force_if(mut self, condition: bool) -> Self {
+        self.force = condition;
         self
     }
 
@@ -111,8 +126,26 @@ impl CommandSync {
     ///
     /// Use it to preview a sync, for example in a deployment pipeline
     /// before the real one.
-    pub fn dry_run(mut self) -> Self {
-        self.dry_run = true;
+    pub fn dry_run(self) -> Self {
+        self.dry_run_if(true)
+    }
+
+    /// Only reports, like [`dry_run`](Self::dry_run), if `condition` is
+    /// true and syncs for real if it is false. Use it when the choice
+    /// comes from outside the code, such as a `--dry-run` flag of a
+    /// deployment script.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::commands::CommandSync;
+    ///
+    /// let preview = std::env::args().any(|arg| arg == "--dry-run");
+    /// let sync = CommandSync::global().dry_run_if(preview);
+    /// # let _ = sync;
+    /// ```
+    pub fn dry_run_if(mut self, condition: bool) -> Self {
+        self.dry_run = condition;
         self
     }
 }
@@ -453,4 +486,30 @@ fn parse(body: &[u8]) -> Result<Vec<Remote>, SyncError> {
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flag_setters_with_a_condition_match_the_plain_ones() {
+        assert_eq!(
+            CommandSync::global()
+                .allow_mass_delete_if(true)
+                .force_if(true)
+                .dry_run_if(true),
+            CommandSync::global().allow_mass_delete().force().dry_run()
+        );
+        assert_eq!(
+            CommandSync::global()
+                .allow_mass_delete()
+                .force()
+                .dry_run()
+                .allow_mass_delete_if(false)
+                .force_if(false)
+                .dry_run_if(false),
+            CommandSync::global()
+        );
+    }
 }
