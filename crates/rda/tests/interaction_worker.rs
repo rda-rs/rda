@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
-use rda::interaction::{Interaction, InteractionWorker, WorkerConfig};
+use rda::interaction::{IncomingInteraction, InteractionWorker, WorkerConfig};
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Wall};
 use rda_gateway::shard::interaction::{InteractionFrame, channel};
@@ -25,7 +25,7 @@ fn frame(clock: &dyn Clock, data: &str) -> InteractionFrame {
 
 fn worker(
     discord: &MockDiscord,
-    handler: impl Fn(Interaction) -> BoxFuture<'static, ()> + Send + Sync + 'static,
+    handler: impl Fn(IncomingInteraction) -> BoxFuture<'static, ()> + Send + Sync + 'static,
 ) -> (InteractionWorker, Arc<dyn Clock>) {
     let tracker = TaskTracker::new();
     let runtime = TokioRuntime::new(tracker.clone());
@@ -57,7 +57,7 @@ async fn a_command_reaches_the_handler_with_its_core_and_a_slow_one_is_deferred(
     let seen = Arc::new(Mutex::new(Vec::new()));
     let (worker, clock) = worker(&discord, {
         let seen = Arc::clone(&seen);
-        move |interaction: Interaction| {
+        move |interaction: IncomingInteraction| {
             seen.lock().unwrap().push(interaction.core.clone());
             Box::pin(async move {
                 // Slow: the worker defers for it at 2.5 s.
@@ -99,13 +99,13 @@ const DETAILED: &str = r#"{"id":"7","application_id":"3","type":2,"token":"tok",
 
 /// Runs one interaction through a worker and returns it as the handler
 /// saw it, with the worker's counters.
-async fn received(payload: &str) -> (Interaction, rda::interaction::WorkerStats) {
+async fn received(payload: &str) -> (IncomingInteraction, rda::interaction::WorkerStats) {
     let discord = MockDiscord::new();
     discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
     let seen = Arc::new(Mutex::new(None));
     let (worker, clock) = worker(&discord, {
         let seen = Arc::clone(&seen);
-        move |interaction: Interaction| {
+        move |interaction: IncomingInteraction| {
             *seen.lock().unwrap() = Some(interaction);
             Box::pin(async {})
         }
@@ -219,7 +219,7 @@ async fn a_collector_claims_a_click_before_the_handler_sees_it() {
         http,
         {
             let handled = Arc::clone(&handled);
-            move |_: Interaction| {
+            move |_: IncomingInteraction| {
                 *handled.lock().unwrap() += 1;
                 Box::pin(async {}) as BoxFuture<'static, ()>
             }
@@ -285,7 +285,7 @@ async fn a_slow_autocomplete_handler_is_cancelled_at_its_deadline() {
     let finished = Arc::new(Mutex::new(false));
     let (worker, clock) = worker(&discord, {
         let finished = Arc::clone(&finished);
-        move |interaction: Interaction| {
+        move |interaction: IncomingInteraction| {
             let finished = Arc::clone(&finished);
             Box::pin(async move {
                 RealClock::new().sleep(Duration::from_secs(4)).await;

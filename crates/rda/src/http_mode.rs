@@ -261,11 +261,11 @@ impl HttpBotBuilder {
     ///
     /// ```
     /// use rda::http_mode::HttpBot;
-    /// use rda::interaction::Interaction;
+    /// use rda::interaction::IncomingInteraction;
     ///
     /// # fn setup(key: rda_rt::crypto::PublicKey) {
     /// let bot = HttpBot::builder(key).router(|router| {
-    ///     router.command("hello", |interaction: Interaction| async move {
+    ///     router.command("hello", |interaction: IncomingInteraction| async move {
     ///         interaction.responder.reply("Hello!".into()).await?;
     ///         Ok(())
     ///     })

@@ -2997,7 +2997,7 @@ mod tests {
 
         fn call(
             &self,
-            _: crate::interaction::Interaction,
+            _: crate::interaction::IncomingInteraction,
         ) -> rda_base::rt::BoxFuture<'static, crate::error::Result> {
             Box::pin(async { Ok(()) })
         }
@@ -3012,7 +3012,7 @@ mod tests {
 
         fn call(
             &self,
-            _: crate::interaction::Interaction,
+            _: crate::interaction::IncomingInteraction,
         ) -> rda_base::rt::BoxFuture<'static, crate::error::Result> {
             Box::pin(async { Ok(()) })
         }

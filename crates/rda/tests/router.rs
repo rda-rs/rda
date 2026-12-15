@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rda::interaction::router::{ErrorCtx, Router};
-use rda::interaction::{Interaction, InteractionWorker, WorkerConfig};
+use rda::interaction::{IncomingInteraction, InteractionWorker, WorkerConfig};
 use rda::{Result, bail};
 use rda_base::time::{Clock, Wall};
 use rda_gateway::shard::interaction::InteractionFrame;
@@ -44,25 +44,25 @@ fn frame(clock: &dyn Clock, body: &str) -> InteractionFrame {
     InteractionFrame::new(0, Bytes::from(frame), clock.mono(), None)
 }
 
-async fn ban(_: Interaction) -> Result {
+async fn ban(_: IncomingInteraction) -> Result {
     bail!("You can't ban yourself.")
 }
 
-async fn parse(_: Interaction) -> Result {
+async fn parse(_: IncomingInteraction) -> Result {
     let number: u32 = "x".parse()?;
     let _ = number;
     Ok(())
 }
 
-async fn crash(_: Interaction) -> Result {
+async fn crash(_: IncomingInteraction) -> Result {
     panic!("handler bug");
 }
 
-async fn silent(_: Interaction) -> Result {
+async fn silent(_: IncomingInteraction) -> Result {
     Ok(())
 }
 
-async fn vote(interaction: Interaction) -> Result {
+async fn vote(interaction: IncomingInteraction) -> Result {
     let choice = interaction.core.custom_id.clone().unwrap_or_default();
     interaction
         .responder

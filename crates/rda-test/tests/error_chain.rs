@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 
 use rda::error::ErrorKind;
-use rda::interaction::Interaction;
+use rda::interaction::IncomingInteraction;
 use rda::interaction::builder::{CommandBuilder, GroupBuilder};
 use rda::interaction::command::Command;
 use rda::interaction::ctx::Ctx;
@@ -22,7 +22,7 @@ fn entries(log: &Log) -> Vec<String> {
 }
 
 /// A handler that never finishes on its own.
-async fn stuck(_: Interaction) -> Result {
+async fn stuck(_: IncomingInteraction) -> Result {
     std::future::pending::<()>().await;
     Ok(())
 }
@@ -68,7 +68,7 @@ async fn a_timeout_without_an_error_handler_gets_the_default_answer() {
     );
 }
 
-async fn failing(_: Interaction) -> Result {
+async fn failing(_: IncomingInteraction) -> Result {
     Err(Error::user("Not now."))
 }
 
@@ -77,7 +77,7 @@ async fn a_panicking_error_handler_falls_back_to_the_default_answer() {
     let bot = TestBot::new(|router| {
         router
             .command("report", failing)
-            .command("ping", async |interaction: Interaction| {
+            .command("ping", async |interaction: IncomingInteraction| {
                 interaction
                     .responder
                     .reply(Reply::new().content("Pong!"))
@@ -299,7 +299,7 @@ async fn a_panicking_error_handler_is_skipped_and_the_bot_keeps_working() {
     let bot = TestBot::new(|router| {
         router
             .register(command)
-            .command("ping", async |interaction: Interaction| {
+            .command("ping", async |interaction: IncomingInteraction| {
                 interaction
                     .responder
                     .reply(Reply::new().content("Pong!"))

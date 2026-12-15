@@ -2640,6 +2640,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `rda::interaction::Interaction` is renamed to
+  `rda::interaction::IncomingInteraction`, so it no longer shares its
+  name with the data object `rda_model::interaction::Interaction`. It is
+  the received interaction with its responder, taken by handlers that
+  use the raw interaction instead of `Ctx`. Migration: replace
+  `use rda::interaction::Interaction` and `interaction: Interaction`
+  parameters with `IncomingInteraction`; nothing else changes.
 - **Breaking:** `rda::event::Event`, `rda::interaction::ctx::Entry` and
   `rda::interaction::resolved::FileTypes` are sealed. They stay usable as
   bounds (`fn f<E: Event>()`), and `Event::KINDS` and

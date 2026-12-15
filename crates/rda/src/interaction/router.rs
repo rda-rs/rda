@@ -42,7 +42,7 @@ use super::ctx::{Ctx, States, take_interaction};
 use super::modal::ModalCtx;
 use super::reply::{ReplyBuilder, ReplyKind};
 use super::scope::Scope;
-use super::{Interaction, InteractionCore, InteractionHandler, Responder, ResponseState};
+use super::{IncomingInteraction, InteractionCore, InteractionHandler, Responder, ResponseState};
 use crate::error::{Error, ErrorKind, Result};
 use crate::middleware::{Chain, Invocation, Middleware, Middlewares, point};
 use crate::sync::SharedFn;
@@ -56,18 +56,18 @@ const BREAKER_BASE: Duration = Duration::from_secs(30);
 const BREAKER_MAX: Duration = Duration::from_secs(15 * 60);
 
 /// A handler the [`Router`] calls. Implemented for async closures taking an
-/// [`Interaction`] and returning [`Result`].
+/// [`IncomingInteraction`] and returning [`Result`].
 pub trait RouteHandler: MaybeSend + MaybeSync + 'static {
     /// Handles `interaction`.
-    fn call(&self, interaction: Interaction) -> BoxFuture<'static, Result>;
+    fn call(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result>;
 }
 
 impl<F, Fut> RouteHandler for F
 where
-    F: Fn(Interaction) -> Fut + MaybeSend + MaybeSync + 'static,
+    F: Fn(IncomingInteraction) -> Fut + MaybeSend + MaybeSync + 'static,
     Fut: Future<Output = Result> + MaybeSend + 'static,
 {
-    fn call(&self, interaction: Interaction) -> BoxFuture<'static, Result> {
+    fn call(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result> {
         Box::pin(self(interaction))
     }
 }
@@ -354,8 +354,8 @@ pub(crate) fn log_handler_error(handler: Option<&str>, error: &Error) {
     }
 }
 
-type SettingsFn = Box<dyn for<'a> SharedFn<&'a Interaction, ResponseSettings>>;
-type ScopesFn = Arc<dyn for<'a> SharedFn<&'a Interaction, Vec<Scope>>>;
+type SettingsFn = Box<dyn for<'a> SharedFn<&'a IncomingInteraction, ResponseSettings>>;
+type ScopesFn = Arc<dyn for<'a> SharedFn<&'a IncomingInteraction, Vec<Scope>>>;
 
 /// A route: a handler, the scopes it belongs to and its panic breaker.
 struct Route {
@@ -528,11 +528,11 @@ impl Router {
         let for_settings = Arc::clone(&command);
         let for_scopes = Arc::clone(&command);
         let scopes: ScopesFn =
-            Arc::new(move |interaction: &Interaction| for_scopes.scopes_at(interaction, 0));
+            Arc::new(move |interaction: &IncomingInteraction| for_scopes.scopes_at(interaction, 0));
         // The permission built-ins run on autocomplete too (innermost,
         // like on a use), unless the focused option opted out; a refusal
         // is an empty list.
-        let mut autocomplete = self.route(move |interaction: Interaction| {
+        let mut autocomplete = self.route(move |interaction: IncomingInteraction| {
             if for_autocomplete.autocomplete_checks_at(&interaction, 0)
                 && let Err(error) = for_autocomplete
                     .permissions_at(&interaction, 0)
@@ -549,13 +549,13 @@ impl Router {
         self.autocomplete
             .insert(name.clone(), Arc::new(autocomplete));
         let route = Route {
-            handler: Box::new(move |interaction: Interaction| {
+            handler: Box::new(move |interaction: IncomingInteraction| {
                 if let Err(error) = command.permissions_at(&interaction, 0).check(&interaction) {
                     return Box::pin(async move { Err(error) }) as BoxFuture<'static, Result>;
                 }
                 command.call(interaction)
             }),
-            settings: Some(Box::new(move |interaction: &Interaction| {
+            settings: Some(Box::new(move |interaction: &IncomingInteraction| {
                 for_settings.settings_at(interaction, 0)
             })),
             scopes: Some(scopes),
@@ -572,8 +572,9 @@ impl Router {
     pub fn register_component(mut self, component: impl Component) -> Self {
         let prefix = component.prefix();
         let settings = component.settings();
-        let mut route = self.route(move |interaction: Interaction| component.call(interaction));
-        route.settings = Some(Box::new(move |_: &Interaction| settings));
+        let mut route =
+            self.route(move |interaction: IncomingInteraction| component.call(interaction));
+        route.settings = Some(Box::new(move |_: &IncomingInteraction| settings));
         self.components.push((prefix.into(), Arc::new(route)));
         self
     }
@@ -583,8 +584,9 @@ impl Router {
     pub fn register_modal(mut self, handler: impl Component) -> Self {
         let prefix = handler.prefix();
         let settings = handler.settings();
-        let mut route = self.route(move |interaction: Interaction| handler.call(interaction));
-        route.settings = Some(Box::new(move |_: &Interaction| settings));
+        let mut route =
+            self.route(move |interaction: IncomingInteraction| handler.call(interaction));
+        route.settings = Some(Box::new(move |_: &IncomingInteraction| settings));
         self.modals.push((prefix.into(), Arc::new(route)));
         self
     }
@@ -678,12 +680,12 @@ impl Router {
     /// ```
     /// use std::sync::Arc;
     ///
-    /// use rda::interaction::Interaction;
+    /// use rda::interaction::IncomingInteraction;
     /// use rda::interaction::router::{ErrorCtx, Router};
     /// use rda::interaction::scope::Scope;
     /// use rda_rt::tokio::RealClock;
     ///
-    /// async fn export(_: Interaction) -> rda::Result {
+    /// async fn export(_: IncomingInteraction) -> rda::Result {
     ///     Err(rda::Error::internal("the export service is down"))
     /// }
     ///
@@ -742,7 +744,7 @@ impl Router {
 
     /// The non-empty scopes `route` belongs to for `interaction`,
     /// outermost first: its plugins', then its command's.
-    fn scopes_of(&self, route: &Route, interaction: &Interaction) -> Vec<Scope> {
+    fn scopes_of(&self, route: &Route, interaction: &IncomingInteraction) -> Vec<Scope> {
         let mut scopes = self.plugin_scopes_of(route.plugin);
         if let Some(own) = &route.scopes {
             scopes.extend(own(interaction));
@@ -835,7 +837,7 @@ impl Router {
     /// Makes `interaction`'s responder pass its replies through the
     /// global outgoing middleware and those of `scopes`, the global ones
     /// outermost. Only the first call per interaction counts.
-    fn attach_outgoing(&self, interaction: &Interaction, scopes: &[Scope]) {
+    fn attach_outgoing(&self, interaction: &IncomingInteraction, scopes: &[Scope]) {
         let chain = Chain::concat(
             std::iter::once(self.middlewares.chain::<point::Outgoing>())
                 .chain(scopes.iter().map(Scope::chain::<point::Outgoing>)),
@@ -892,7 +894,7 @@ impl Router {
 }
 
 impl InteractionHandler for Router {
-    fn settings(&self, interaction: &Interaction) -> ResponseSettings {
+    fn settings(&self, interaction: &IncomingInteraction) -> ResponseSettings {
         // The worker asks for the settings of every interaction, also of
         // those a View or a waiting handler takes instead of a route, so
         // their replies pass the outgoing middleware too.
@@ -912,7 +914,7 @@ impl InteractionHandler for Router {
             .unwrap_or_default()
     }
 
-    fn handle(&self, mut interaction: Interaction) -> BoxFuture<'static, ()> {
+    fn handle(&self, mut interaction: IncomingInteraction) -> BoxFuture<'static, ()> {
         interaction.states = self.states.clone();
         let route = self.find(&interaction.core);
         let scopes = route
@@ -1095,7 +1097,7 @@ struct Chains {
 /// submissions and autocomplete middleware for autocomplete requests.
 fn invoke(
     route: Arc<Route>,
-    interaction: Interaction,
+    interaction: IncomingInteraction,
     chains: &Chains,
 ) -> BoxFuture<'static, Result> {
     let empty = match interaction.core.kind {

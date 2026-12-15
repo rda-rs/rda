@@ -50,7 +50,7 @@ use rda_http::builders::modal::Modal as Form;
 use rda_model::id::AttachmentId;
 use rda_model::interaction::{ModalComponent, ModalSubmitData, Parsed};
 
-use super::Interaction;
+use super::IncomingInteraction;
 use super::component::ComponentId;
 use super::ctx::{Ctx, Entry};
 use super::reply::{ReplyBuilder, ReplyKind};
@@ -76,24 +76,30 @@ pub trait Modal: Sized {
     ///
     /// An internal [`Error`] when a required field is missing: the form
     /// sent and the struct no longer match.
-    fn read(submission: &Interaction) -> Result<Self>;
+    fn read(submission: &IncomingInteraction) -> Result<Self>;
 }
 
 /// The submitted input with `custom_id`, if the submission has it: in a
 /// label or, in the older layout, in an action row.
-fn submitted<'a>(submission: &'a Interaction, custom_id: &str) -> Option<&'a ModalComponent> {
+fn submitted<'a>(
+    submission: &'a IncomingInteraction,
+    custom_id: &str,
+) -> Option<&'a ModalComponent> {
     submission.data().as_modal_submit()?.component(custom_id)
 }
 
 /// The text submitted for the input `custom_id` (a text input's text, a
 /// radio group's choice), if the submission has it.
-pub(crate) fn submitted_text<'a>(submission: &'a Interaction, custom_id: &str) -> Option<&'a str> {
+pub(crate) fn submitted_text<'a>(
+    submission: &'a IncomingInteraction,
+    custom_id: &str,
+) -> Option<&'a str> {
     submitted(submission, custom_id)?.text()
 }
 
 /// The `values` submitted for `custom_id` (selects, checkbox groups,
 /// file uploads); empty when missing.
-fn submitted_values<'a>(submission: &'a Interaction, custom_id: &str) -> Vec<&'a str> {
+fn submitted_values<'a>(submission: &'a IncomingInteraction, custom_id: &str) -> Vec<&'a str> {
     submitted(submission, custom_id)
         .map(|input| input.values().iter().map(String::as_str).collect())
         .unwrap_or_default()
@@ -104,7 +110,7 @@ fn submitted_values<'a>(submission: &'a Interaction, custom_id: &str) -> Vec<&'a
 /// # Errors
 ///
 /// An internal [`Error`] when the submission does not have it.
-pub(crate) fn required_text(submission: &Interaction, custom_id: &str) -> Result<String> {
+pub(crate) fn required_text(submission: &IncomingInteraction, custom_id: &str) -> Result<String> {
     submitted_text(submission, custom_id)
         .map(str::to_owned)
         .ok_or_else(|| {
@@ -115,7 +121,7 @@ pub(crate) fn required_text(submission: &Interaction, custom_id: &str) -> Result
 }
 
 /// Reads an optional text field: `None` when missing or left empty.
-pub(crate) fn optional_text(submission: &Interaction, custom_id: &str) -> Option<String> {
+pub(crate) fn optional_text(submission: &IncomingInteraction, custom_id: &str) -> Option<String> {
     submitted_text(submission, custom_id)
         .filter(|text| !text.is_empty())
         .map(str::to_owned)
@@ -127,7 +133,7 @@ pub(crate) fn optional_text(submission: &Interaction, custom_id: &str) -> Option
 pub struct ModalCtx {
     ctx: Ctx,
     /// The submission; the same interaction `ctx` answers.
-    interaction: Arc<Interaction>,
+    interaction: Arc<IncomingInteraction>,
 }
 
 impl ModalCtx {
@@ -146,7 +152,7 @@ impl ModalCtx {
 
     /// The submission itself: the raw interaction, for anything the other
     /// methods do not cover.
-    pub fn interaction(&self) -> &Interaction {
+    pub fn interaction(&self) -> &IncomingInteraction {
         &self.interaction
     }
 

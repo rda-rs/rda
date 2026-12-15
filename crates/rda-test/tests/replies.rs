@@ -2,7 +2,7 @@
 
 use bytes::Bytes;
 use rda::Result;
-use rda::interaction::Interaction;
+use rda::interaction::IncomingInteraction;
 use rda_http::builders::Reply;
 use rda_http::builders::upload::Upload;
 use rda_http::route::Method;
@@ -11,7 +11,7 @@ use rda_test::mock::MockResponse;
 
 const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
 
-async fn close_vote(interaction: Interaction) -> Result {
+async fn close_vote(interaction: IncomingInteraction) -> Result {
     interaction
         .responder
         .update(
@@ -39,7 +39,7 @@ async fn an_update_can_remove_every_component() {
     );
 }
 
-async fn chart(interaction: Interaction) -> Result {
+async fn chart(interaction: IncomingInteraction) -> Result {
     let file = || Upload::bytes("chart.png", "png bytes");
     let responder = &interaction.responder;
     responder
@@ -55,7 +55,7 @@ async fn chart(interaction: Interaction) -> Result {
     Ok(())
 }
 
-async fn slow_chart(interaction: Interaction) -> Result {
+async fn slow_chart(interaction: IncomingInteraction) -> Result {
     interaction.responder.defer(false).await?;
     interaction
         .responder
@@ -64,7 +64,7 @@ async fn slow_chart(interaction: Interaction) -> Result {
     Ok(())
 }
 
-async fn refresh(interaction: Interaction) -> Result {
+async fn refresh(interaction: IncomingInteraction) -> Result {
     interaction
         .responder
         .update(Reply::new().file(Upload::bytes("new.png", "new")))
@@ -161,7 +161,7 @@ async fn an_initial_response_retried_after_a_server_error_resends_the_files() {
 
 const ORIGINAL: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/@original";
 
-async fn retried_fill(interaction: Interaction) -> Result {
+async fn retried_fill(interaction: IncomingInteraction) -> Result {
     interaction.responder.defer(false).await?;
     let first = interaction
         .responder

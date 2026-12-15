@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rda::Result;
-use rda::interaction::Interaction;
+use rda::interaction::IncomingInteraction;
 use rda_http::builders::Reply;
 use rda_test::bot::TestBot;
 use tracing::field::{Field, Visit};
@@ -44,7 +44,7 @@ impl Subscriber for Recorder {
     fn exit(&self, _: &Id) {}
 }
 
-async fn ping(interaction: Interaction) -> Result {
+async fn ping(interaction: IncomingInteraction) -> Result {
     interaction
         .responder
         .reply(Reply::new().content("Pong"))

@@ -261,7 +261,7 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
             }
 
             fn read(
-                submission: &#private::Interaction,
+                submission: &#private::IncomingInteraction,
             ) -> #private::Result<Self> {
                 ::core::result::Result::Ok(Self { #(#reads),* })
             }

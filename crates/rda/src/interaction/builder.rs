@@ -34,7 +34,7 @@ use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_model::command::{CommandOption, CommandSpec};
 use rda_model::permissions::Permissions;
 
-use super::Interaction;
+use super::IncomingInteraction;
 use super::autocomplete::{
     AutocompleteCtx, IntoSuggestions, Suggestion, suggest, withhold_suggestions,
 };
@@ -366,7 +366,7 @@ impl Command for BuiltCommand {
         self.spec.clone()
     }
 
-    fn call(&self, interaction: Interaction) -> BoxFuture<'static, Result> {
+    fn call(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result> {
         let handler = Arc::clone(&self.handler);
         let guards = self.guards.clone();
         Box::pin(async move {
@@ -376,7 +376,7 @@ impl Command for BuiltCommand {
         })
     }
 
-    fn autocomplete(&self, interaction: Interaction) -> BoxFuture<'static, Result> {
+    fn autocomplete(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result> {
         let completers = Arc::clone(&self.completers);
         let checked = self.autocomplete_checks_at(&interaction, 0);
         let guards = self.guards.clone();
@@ -400,7 +400,7 @@ impl Command for BuiltCommand {
         })
     }
 
-    fn autocomplete_checks_at(&self, interaction: &Interaction, _depth: usize) -> bool {
+    fn autocomplete_checks_at(&self, interaction: &IncomingInteraction, _depth: usize) -> bool {
         let Some(focused) = Options::of(interaction).focused() else {
             return true;
         };
@@ -541,7 +541,7 @@ impl Component for BuiltComponent {
         self.prefix
     }
 
-    fn call(&self, interaction: Interaction) -> BoxFuture<'static, Result> {
+    fn call(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result> {
         let handler = Arc::clone(&self.handler);
         Box::pin(async move { handler.run(Ctx::new(interaction)?).await })
     }
@@ -750,7 +750,7 @@ impl fmt::Debug for BuiltGroup {
 }
 
 impl BuiltGroup {
-    fn child(&self, interaction: &Interaction, depth: usize) -> Result<Arc<dyn Command>> {
+    fn child(&self, interaction: &IncomingInteraction, depth: usize) -> Result<Arc<dyn Command>> {
         let name = subcommand_at(interaction, depth)?;
         self.children
             .iter()
@@ -765,15 +765,19 @@ impl Command for BuiltGroup {
         self.spec.clone()
     }
 
-    fn call(&self, interaction: Interaction) -> BoxFuture<'static, Result> {
+    fn call(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result> {
         self.call_at(interaction, 0)
     }
 
-    fn autocomplete(&self, interaction: Interaction) -> BoxFuture<'static, Result> {
+    fn autocomplete(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result> {
         self.autocomplete_at(interaction, 0)
     }
 
-    fn call_at(&self, interaction: Interaction, depth: usize) -> BoxFuture<'static, Result> {
+    fn call_at(
+        &self,
+        interaction: IncomingInteraction,
+        depth: usize,
+    ) -> BoxFuture<'static, Result> {
         let child = self.child(&interaction, depth);
         let guards = self.guards.clone();
         Box::pin(async move {
@@ -786,7 +790,7 @@ impl Command for BuiltGroup {
 
     fn autocomplete_at(
         &self,
-        interaction: Interaction,
+        interaction: IncomingInteraction,
         depth: usize,
     ) -> BoxFuture<'static, Result> {
         let child = self.child(&interaction, depth);
@@ -808,7 +812,7 @@ impl Command for BuiltGroup {
         })
     }
 
-    fn autocomplete_checks_at(&self, interaction: &Interaction, depth: usize) -> bool {
+    fn autocomplete_checks_at(&self, interaction: &IncomingInteraction, depth: usize) -> bool {
         self.child(interaction, depth).map_or(true, |child| {
             child.autocomplete_checks_at(interaction, depth + 1)
         })
@@ -818,7 +822,7 @@ impl Command for BuiltGroup {
         self.settings
     }
 
-    fn settings_at(&self, interaction: &Interaction, depth: usize) -> ResponseSettings {
+    fn settings_at(&self, interaction: &IncomingInteraction, depth: usize) -> ResponseSettings {
         match self.child(interaction, depth) {
             Ok(child) => child.settings_at(interaction, depth + 1).or(self.settings),
             Err(_) => self.settings,
@@ -829,7 +833,11 @@ impl Command for BuiltGroup {
         self.permissions
     }
 
-    fn permissions_at(&self, interaction: &Interaction, depth: usize) -> RequiredPermissions {
+    fn permissions_at(
+        &self,
+        interaction: &IncomingInteraction,
+        depth: usize,
+    ) -> RequiredPermissions {
         match self.child(interaction, depth) {
             Ok(child) => self
                 .permissions
@@ -842,7 +850,7 @@ impl Command for BuiltGroup {
         self.scope.clone()
     }
 
-    fn scopes_at(&self, interaction: &Interaction, depth: usize) -> Vec<Scope> {
+    fn scopes_at(&self, interaction: &IncomingInteraction, depth: usize) -> Vec<Scope> {
         let mut scopes = vec![self.scope.clone()];
         if let Ok(child) = self.child(interaction, depth) {
             scopes.extend(child.scopes_at(interaction, depth + 1));

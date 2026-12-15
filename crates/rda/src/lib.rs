@@ -306,12 +306,12 @@ pub use rda_base::metrics;
 /// Turns an async function into a slash or context-menu command.
 ///
 /// ```
-/// use rda::interaction::Interaction;
+/// use rda::interaction::IncomingInteraction;
 ///
 /// /// Rolls a die
 /// #[rda::command]
 /// async fn roll(
-///     interaction: Interaction,
+///     interaction: IncomingInteraction,
 ///     #[option(desc = "Number of sides", min = 2, max = 100)] sides: Option<i64>,
 /// ) -> rda::Result {
 ///     let _ = (interaction, sides.unwrap_or(6));
@@ -328,7 +328,7 @@ pub use rda_base::metrics;
 /// function's name, which implements
 /// [`Command`](crate::interaction::command::Command). The first parameter
 /// is the context: [`Ctx`](crate::interaction::ctx::Ctx) or the raw
-/// [`Interaction`](crate::interaction::Interaction). Every other parameter
+/// [`IncomingInteraction`](crate::interaction::IncomingInteraction). Every other parameter
 /// is an option read through
 /// [`SlashOption`](crate::interaction::command::SlashOption) (`Option<T>`
 /// makes it optional), a group of options (`#[derive(Args)]`) or an
@@ -499,7 +499,7 @@ pub use rda_macros::Modal;
 ///
 /// The template works as in [`component`]; the first parameter is
 /// [`ModalCtx`](crate::interaction::modal::ModalCtx), `Ctx` or
-/// `Interaction`, and a parameter whose type derives
+/// `IncomingInteraction`, and a parameter whose type derives
 /// [`Modal`](crate::interaction::modal::Modal) receives the parsed form.
 /// Register it with
 /// [`Router::register_modal`](crate::interaction::router::Router::register_modal).
@@ -516,7 +516,7 @@ pub use rda_macros::modal;
 /// [`IdSegment`](crate::interaction::component::IdSegment); placeholders
 /// are separated by fixed text. The first parameter is the context
 /// ([`ComponentCtx`](crate::interaction::component::ComponentCtx), `Ctx` or
-/// `Interaction`); the other parameters are extractors. Keys after the
+/// `IncomingInteraction`); the other parameters are extractors. Keys after the
 /// template: `unbounded` (allows a last `String` placeholder),
 /// `defer = update | reply | off` and `crate = path`. A template whose
 /// longest ID exceeds 100 characters does not compile.
@@ -533,7 +533,7 @@ pub use rda_macros::component;
 /// Makes a unit struct a slash command made of subcommands.
 ///
 /// ```
-/// use rda::interaction::Interaction;
+/// use rda::interaction::IncomingInteraction;
 ///
 /// /// Manage tags
 /// #[rda::group(subcommands(tag_add, tag_config))]
@@ -541,7 +541,7 @@ pub use rda_macros::component;
 ///
 /// /// Add a tag
 /// #[rda::command(name = "add")]
-/// async fn tag_add(interaction: Interaction, name: String) -> rda::Result {
+/// async fn tag_add(interaction: IncomingInteraction, name: String) -> rda::Result {
 ///     let _ = (interaction, name);
 ///     Ok(())
 /// }
@@ -552,7 +552,7 @@ pub use rda_macros::component;
 ///
 /// /// Reset the settings
 /// #[rda::command(name = "reset")]
-/// async fn tag_config_reset(interaction: Interaction) -> rda::Result {
+/// async fn tag_config_reset(interaction: IncomingInteraction) -> rda::Result {
 ///     let _ = interaction;
 ///     Ok(())
 /// }
@@ -783,7 +783,7 @@ pub use rda_macros::include_skus;
 /// its fields are flattened into the command's options.
 ///
 /// ```
-/// use rda::interaction::Interaction;
+/// use rda::interaction::IncomingInteraction;
 ///
 /// #[derive(rda::Args)]
 /// struct Location {
@@ -796,7 +796,7 @@ pub use rda_macros::include_skus;
 ///
 /// /// Shows the weather
 /// #[rda::command]
-/// async fn weather(interaction: Interaction, location: Location) -> rda::Result {
+/// async fn weather(interaction: IncomingInteraction, location: Location) -> rda::Result {
 ///     let _ = (interaction, location.city, location.country);
 ///     Ok(())
 /// }
@@ -884,7 +884,7 @@ pub mod __private {
 
     #[cfg(feature = "flows")]
     pub use crate::flow::{Flow, FlowBuilder, FlowDef, FlowExtract, IntoFlow};
-    pub use crate::interaction::Interaction;
+    pub use crate::interaction::IncomingInteraction;
     pub use crate::interaction::autocomplete::{
         AutocompleteCtx, IntoSuggestions, Suggestion, suggest,
     };
@@ -946,7 +946,7 @@ pub mod __private {
     /// # Errors
     ///
     /// When the interaction has no subcommand there.
-    pub fn subcommand_at(interaction: &Interaction, depth: usize) -> Result<String> {
+    pub fn subcommand_at(interaction: &IncomingInteraction, depth: usize) -> Result<String> {
         crate::interaction::command::subcommand_at(interaction, depth)
     }
 
@@ -978,7 +978,7 @@ pub mod __private {
     /// # Errors
     ///
     /// For a prefix command.
-    pub fn require_interaction(ctx: &Ctx) -> Result<&Interaction> {
+    pub fn require_interaction(ctx: &Ctx) -> Result<&IncomingInteraction> {
         crate::interaction::ctx::require_interaction(ctx)
     }
 
@@ -987,7 +987,7 @@ pub mod __private {
     /// # Errors
     ///
     /// For a prefix command.
-    pub fn take_interaction(ctx: Ctx) -> Result<Interaction> {
+    pub fn take_interaction(ctx: Ctx) -> Result<IncomingInteraction> {
         crate::interaction::ctx::take_interaction(ctx)
     }
 
@@ -996,12 +996,12 @@ pub mod __private {
     /// # Errors
     ///
     /// When the field is missing.
-    pub fn required_text(submission: &Interaction, custom_id: &str) -> Result<String> {
+    pub fn required_text(submission: &IncomingInteraction, custom_id: &str) -> Result<String> {
         crate::interaction::modal::required_text(submission, custom_id)
     }
 
     /// The text of an optional modal field.
-    pub fn optional_text(submission: &Interaction, custom_id: &str) -> Option<String> {
+    pub fn optional_text(submission: &IncomingInteraction, custom_id: &str) -> Option<String> {
         crate::interaction::modal::optional_text(submission, custom_id)
     }
 
@@ -1011,7 +1011,7 @@ pub mod __private {
     ///
     /// When the answer cannot be sent.
     pub async fn withhold_suggestions(
-        interaction: &Interaction,
+        interaction: &IncomingInteraction,
         error: Error,
     ) -> core::result::Result<(), crate::interaction::ResponseError> {
         crate::interaction::autocomplete::withhold_suggestions(interaction, error).await

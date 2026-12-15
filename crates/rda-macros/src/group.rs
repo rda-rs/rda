@@ -166,21 +166,21 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 
             fn call(
                 &self,
-                interaction: #private::Interaction,
+                interaction: #private::IncomingInteraction,
             ) -> #private::BoxFuture<'static, #private::Result> {
                 self.call_at(interaction, 0)
             }
 
             fn autocomplete(
                 &self,
-                interaction: #private::Interaction,
+                interaction: #private::IncomingInteraction,
             ) -> #private::BoxFuture<'static, #private::Result> {
                 self.autocomplete_at(interaction, 0)
             }
 
             fn call_at(
                 &self,
-                interaction: #private::Interaction,
+                interaction: #private::IncomingInteraction,
                 depth: usize,
             ) -> #private::BoxFuture<'static, #private::Result> {
                 #call
@@ -188,7 +188,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 
             fn autocomplete_at(
                 &self,
-                interaction: #private::Interaction,
+                interaction: #private::IncomingInteraction,
                 depth: usize,
             ) -> #private::BoxFuture<'static, #private::Result> {
                 #checked
@@ -197,7 +197,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 
             fn autocomplete_checks_at(
                 &self,
-                interaction: &#private::Interaction,
+                interaction: &#private::IncomingInteraction,
                 depth: usize,
             ) -> bool {
                 let ::core::result::Result::Ok(name) = #private::subcommand_at(interaction, depth)
@@ -222,7 +222,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 
             fn settings_at(
                 &self,
-                interaction: &#private::Interaction,
+                interaction: &#private::IncomingInteraction,
                 depth: usize,
             ) -> #private::ResponseSettings {
                 let own = #private::Command::settings(self);
@@ -245,7 +245,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 
             fn permissions_at(
                 &self,
-                interaction: &#private::Interaction,
+                interaction: &#private::IncomingInteraction,
                 depth: usize,
             ) -> #private::RequiredPermissions {
                 let own = #private::Command::permissions(self);
@@ -267,7 +267,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 
             fn scopes_at(
                 &self,
-                interaction: &#private::Interaction,
+                interaction: &#private::IncomingInteraction,
                 depth: usize,
             ) -> ::std::vec::Vec<#private::Scope> {
                 let mut scopes = ::std::vec![#private::Command::scope(self)];

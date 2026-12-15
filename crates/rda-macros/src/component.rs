@@ -188,7 +188,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
             errors.at(
                 function.sig.paren_token.span.join(),
                 format!(
-                    "a {what} handler takes `{}`, `Ctx` or `Interaction` as its first parameter",
+                    "a {what} handler takes `{}`, `Ctx` or `IncomingInteraction` as its first parameter",
                     routed.context()
                 ),
             );
@@ -360,7 +360,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
 
             fn call(
                 &self,
-                interaction: #private::Interaction,
+                interaction: #private::IncomingInteraction,
             ) -> #private::BoxFuture<'static, #private::Result> {
                 ::std::boxed::Box::pin(async move {
                     let __ctx = #private::Ctx::new(interaction)?;

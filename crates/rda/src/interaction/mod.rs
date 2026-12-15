@@ -38,5 +38,6 @@ pub use self::responder::{
 };
 pub use self::worker::{
     AUTOCOMPLETE_TIMEOUT, DEFAULT_INTERACTION_TIMEOUT, DEFAULT_MAX_CONCURRENT_INTERACTIONS,
-    Interaction, InteractionCore, InteractionHandler, InteractionWorker, WorkerConfig, WorkerStats,
+    IncomingInteraction, InteractionCore, InteractionHandler, InteractionWorker, WorkerConfig,
+    WorkerStats,
 };
