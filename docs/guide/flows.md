@@ -127,8 +127,7 @@ and replaying them takes microseconds.
   with the bot's [jobs](jobs.md):
 
   ```rust
-  let jobs = Jobs::new(store.clone()).register(FlowTimeouts);
-  let client = Client::builder(token).store(store).jobs(jobs) /* .. */;
+  let client = Client::builder(token).store(store).jobs(FlowTimeouts) /* .. */;
   ```
 
 - A second click on a prompt that was already answered (a double click,

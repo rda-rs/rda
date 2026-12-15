@@ -111,10 +111,9 @@ async fn weekly_report(ctx: TaskCtx) -> Result {
 }
 
 let tasks = Tasks::new().register(weekly_report);
-let jobs = Jobs::new(store.clone()).register(tasks.occurrences());
 let client = Client::builder(token)
     .store(store)
-    .jobs(jobs)
+    .jobs(tasks.occurrences())
     .tasks(tasks)
     .build()?;
 ```

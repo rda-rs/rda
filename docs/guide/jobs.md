@@ -58,20 +58,31 @@ day again.
 
 ## Running jobs
 
-Register the jobs on a `Jobs` made from the store, and give it to the
-client. The client starts a worker with the shards:
+Give the bot a store and its jobs. The client saves the jobs in the
+store and starts a worker with the shards:
+
+```rust
+use rda::store::Store;
+
+let client = Client::builder(token)
+    .store(Store::redis(url).await?)
+    .jobs((remind, cleanup))
+    .commands(remindme)
+    .build()?;
+```
+
+`.jobs(..)` takes one job function, a tuple of them or a `Jobs`
+registry, and adds to the jobs given before, so plugins can register
+their own with `app.jobs(..)`. The bot has one `Jobs`; a handler takes it
+as `State<Jobs>`. Without a store, `build()` reports the missing store.
+For settings of the whole registry (shard affinity, global limits), make
+a `Jobs` yourself and give that; its store is then used:
 
 ```rust
 use rda::jobs::Jobs;
-use rda::store::Store;
 
-let store = Store::memory(clock);
-let jobs = Jobs::new(store.clone()).register(remind);
-let client = Client::builder(token)
-    .store(store)
-    .jobs(jobs)
-    .command(remindme)
-    .build()?;
+let jobs = Jobs::new(store).register(remind).global_limit("default", 4);
+let client = Client::builder(token).jobs(jobs).build()?;
 ```
 
 ## Enqueueing

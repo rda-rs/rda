@@ -1300,3 +1300,60 @@ async fn a_job_exists_only_when_its_postgres_transaction_commits() {
         .unwrap_err();
     assert!(error.to_string().contains("not registered"), "{error}");
 }
+
+/// A job that does nothing, named after `N`.
+struct Noop<const N: u8>;
+
+impl<const N: u8> JobHandler for Noop<N> {
+    type Payload = ();
+    const NAME: &'static str = ["first", "second", "third"][N as usize];
+
+    fn run(&self, _ctx: JobCtx, (): ()) -> BoxFuture<'static, Result> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+fn names(jobs: &Jobs) -> Vec<&'static str> {
+    let mut names: Vec<_> = jobs.registry.keys().copied().collect();
+    names.sort_unstable();
+    names
+}
+
+#[test]
+fn jobs_come_one_by_one_in_tuples_or_as_registries() {
+    let clock = TestClock::new(Wall::from_unix_millis(START));
+    let store = Store::memory(Arc::new(clock));
+    let registry = Jobs::new(store.clone())
+        .register(Noop::<2>)
+        .shard_affine()
+        .global_limit("default", 3);
+    let jobs = (Noop::<0>, (Noop::<1>, registry)).add_to(Jobs::new(store));
+    assert_eq!(names(&jobs), ["first", "second", "third"]);
+    assert!(jobs.settings.shard_affine);
+    assert_eq!(jobs.global_limit_of("default"), Some(3));
+}
+
+#[test]
+fn unbound_jobs_take_the_store_of_a_merged_registry() {
+    let clock = Arc::new(TestClock::new(Wall::from_unix_millis(START)));
+    let store = Store::memory(clock.clone());
+    let registry = Jobs::new(store.clone()).register(Noop::<1>);
+    let jobs = Noop::<0>.add_to(Jobs::unbound(clock.clone()));
+    assert!(!jobs.is_bound());
+    let jobs = registry.add_to(jobs);
+    assert!(jobs.is_bound());
+    assert!(Arc::ptr_eq(jobs.store().kv(), store.kv()));
+    assert_eq!(names(&jobs), ["first", "second"]);
+
+    let bound = Noop::<2>.add_to(Jobs::unbound(clock)).bind(store.clone());
+    assert!(bound.is_bound());
+    assert!(Arc::ptr_eq(bound.store().kv(), store.kv()));
+    assert_eq!(names(&bound), ["third"]);
+}
+
+#[test]
+#[should_panic(expected = "two jobs are named `first`")]
+fn merging_a_taken_name_panics() {
+    let store = Store::memory(Arc::new(TestClock::new(Wall::from_unix_millis(START))));
+    let _ = (Noop::<0>, Jobs::new(store.clone()).register(Noop::<0>)).add_to(Jobs::new(store));
+}

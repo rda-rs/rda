@@ -375,8 +375,43 @@ impl ClientBuilder {
     /// [`JobCtx`](crate::jobs::JobCtx), and on shutdown it lets running
     /// jobs finish for up to 5 seconds and puts the rest back. Handlers
     /// enqueue with a `State<Jobs>` parameter. See [`jobs`](crate::jobs).
-    pub fn jobs(self, jobs: crate::jobs::Jobs) -> Self {
-        self.state(jobs)
+    ///
+    /// `jobs` is one [`job`](crate::job) function, a tuple of them
+    /// (`.jobs((remind, cleanup))`) or a [`Jobs`](crate::jobs::Jobs)
+    /// registry. Later calls, and plugins, add to the jobs given before;
+    /// the bot has one `Jobs`. Its store is the one of the first `Jobs`
+    /// registry given, or else the bot's [`store`](Self::store), which may
+    /// be given before or after this call.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::jobs::{Job, JobCtx};
+    /// use rda::prelude::*;
+    /// use rda::store::Store;
+    ///
+    /// /// Sends a reminder.
+    /// #[rda::job]
+    /// async fn remind(ctx: JobCtx, Job(text): Job<String>) -> Result {
+    ///     let _ = (ctx, text);
+    ///     Ok(())
+    /// }
+    ///
+    /// # async fn run(token: rda::model::secret::Token) -> rda::Result {
+    /// let store = Store::redis("redis://127.0.0.1/").await?;
+    /// Client::builder(token).store(store).jobs(remind).run().await
+    /// # }
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When two jobs have the same name, a name is invalid or a payload
+    /// version is 0 (see [`Jobs::register`](crate::jobs::Jobs::register)).
+    /// A job function given without any store is reported by
+    /// [`build`](Self::build).
+    pub fn jobs(mut self, jobs: impl crate::jobs::IntoJobs) -> Self {
+        self.add_jobs(jobs);
+        self
     }
 
     /// Runs `tasks` while the client runs: a
@@ -1039,8 +1074,9 @@ impl ClientBuilder {
     /// would reject, two commands of the same kind with the same name, more
     /// commands than Discord allows, or two component (or modal) templates
     /// where one prefix starts the other, so one would take the other's
-    /// clicks; and for [plugins](Self::plugin), a plugin whose setup
-    /// failed, a plugin added twice, or a missing plugin dependency.
+    /// clicks; [job functions](Self::jobs) without a store to save them
+    /// in; and for [plugins](Self::plugin), a plugin whose setup failed, a
+    /// plugin added twice, or a missing plugin dependency.
     #[cfg_attr(not(feature = "i18n"), allow(unused_mut))]
     pub fn build(mut self) -> Result<Client, BuildError> {
         #[cfg(feature = "i18n")]
@@ -1049,6 +1085,7 @@ impl ClientBuilder {
             self.router = self.router.state(locales);
         }
         let mut problems = Vec::new();
+        self.bind_jobs(&mut problems);
         check_commands(self.router.specs(), &mut problems);
         check_prefixes("component", &self.components, &mut problems);
         check_prefixes("modal", &self.modals, &mut problems);
@@ -1352,6 +1389,39 @@ impl ClientBuilder {
         for modal in modals.into_components() {
             self.modals.push(modal.prefix());
             self.change_router(|router| router.register_modal(modal));
+        }
+    }
+
+    pub(crate) fn add_jobs(&mut self, jobs: impl crate::jobs::IntoJobs) {
+        let known = self
+            .router
+            .states()
+            .get::<crate::jobs::Jobs>()
+            .map(|known| (*known).clone())
+            .unwrap_or_else(|_| crate::jobs::Jobs::unbound(Arc::clone(&self.clock)));
+        self.add_state(jobs.add_to(known));
+    }
+
+    /// Gives job functions registered without a `Jobs` registry the bot's
+    /// store, or reports that there is none.
+    fn bind_jobs(&mut self, problems: &mut Vec<String>) {
+        let Ok(jobs) = self.router.states().get::<crate::jobs::Jobs>() else {
+            return;
+        };
+        if jobs.is_bound() {
+            return;
+        }
+        match self.router.states().get::<crate::store::Store>() {
+            Ok(store) => {
+                let jobs = (*jobs).clone().bind((*store).clone());
+                self.add_state(jobs);
+            }
+            Err(_) => problems.push(
+                "jobs were registered with `jobs(..)` but the bot has no store to save them in; \
+                 add one with `store(..)` (for example `Store::redis(..)`), or give a `Jobs` \
+                 made from a store"
+                    .to_owned(),
+            ),
         }
     }
 
@@ -3069,6 +3139,41 @@ mod tests {
         assert!(text.contains("`ping` is registered 2 times"), "{text}");
         assert!(text.contains("`Bad Name`"), "{text}");
         assert!(text.contains("`vote:` and `vote:yes:` overlap"), "{text}");
+    }
+
+    /// A job that does nothing.
+    struct Remind;
+
+    impl crate::jobs::JobHandler for Remind {
+        type Payload = ();
+        const NAME: &'static str = "remind";
+
+        fn run(
+            &self,
+            _ctx: crate::jobs::JobCtx,
+            (): (),
+        ) -> rda_base::rt::BoxFuture<'static, Result> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[test]
+    fn job_functions_need_a_store() {
+        let text = builder().jobs(Remind).build().unwrap_err().to_string();
+        assert!(text.contains("no store to save them in"), "{text}");
+    }
+
+    #[test]
+    fn job_functions_are_saved_in_the_store_given_later() {
+        let store = crate::store::Store::memory(Arc::new(RealClock::new()));
+        let mut builder = builder().jobs((Remind,)).store(store.clone());
+        let mut problems = Vec::new();
+        builder.bind_jobs(&mut problems);
+        assert!(problems.is_empty(), "{problems:?}");
+        let jobs = builder.router.states().get::<crate::jobs::Jobs>().unwrap();
+        assert!(jobs.is_bound());
+        assert!(jobs.is_registered("remind"));
+        assert!(Arc::ptr_eq(jobs.store().kv(), store.kv()));
     }
 
     #[test]

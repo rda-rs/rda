@@ -23,9 +23,11 @@
 //! # let _ = remind;
 //! ```
 //!
-//! Register the jobs on a [`Jobs`] made from the store, give it to the
-//! client with [`ClientBuilder::jobs`](crate::client::ClientBuilder::jobs),
-//! and enqueue from any handler that takes `State<Jobs>`:
+//! Give the job functions to the client with
+//! [`ClientBuilder::jobs`](crate::client::ClientBuilder::jobs) (alone, in
+//! a tuple, or registered on a [`Jobs`] made from a store); the client
+//! saves them in the bot's [`store`](crate::client::ClientBuilder::store).
+//! Enqueue from any handler that takes `State<Jobs>`:
 //!
 //! ```
 //! # use rda::jobs::{Job, JobCtx, Jobs};
@@ -835,6 +837,53 @@ impl<J: JobHandler> Erased for J {
     }
 }
 
+/// Jobs to give the client
+/// ([`ClientBuilder::jobs`](crate::client::ClientBuilder::jobs)): one
+/// [`job`](crate::job) function (any [`JobHandler`]), a tuple of up to 16
+/// (tuples nest, so `((a, b), c)` works for more), or a [`Jobs`]
+/// registry.
+pub trait IntoJobs {
+    /// Adds the jobs to `jobs`: registers a job function, or
+    /// [merges](Jobs::merge) a registry.
+    ///
+    /// # Panics
+    ///
+    /// As for [`Jobs::register`]: an invalid or taken name, or a payload
+    /// version of 0.
+    fn add_to(self, jobs: Jobs) -> Jobs;
+}
+
+impl<J: JobHandler> IntoJobs for J {
+    fn add_to(self, jobs: Jobs) -> Jobs {
+        jobs.register(self)
+    }
+}
+
+impl IntoJobs for Jobs {
+    fn add_to(self, jobs: Jobs) -> Jobs {
+        jobs.merge(self)
+    }
+}
+
+macro_rules! job_tuples {
+    ($first:ident $($rest:ident)*) => {
+        impl<$first: IntoJobs, $($rest: IntoJobs),*> IntoJobs for ($first, $($rest,)*) {
+            #[allow(non_snake_case)]
+            fn add_to(self, jobs: Jobs) -> Jobs {
+                let ($first, $($rest,)*) = self;
+                let jobs = $first.add_to(jobs);
+                $(let jobs = $rest.add_to(jobs);)*
+                jobs
+            }
+        }
+
+        job_tuples!($($rest)*);
+    };
+    () => {};
+}
+
+job_tuples!(A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 A14 A15 A16);
+
 /// The bot's jobs: the registered job types and the store they are saved
 /// in. Enqueue with [`enqueue`](Self::enqueue); run them with a
 /// [`Worker`] (the client starts one). Cheap to clone.
@@ -843,6 +892,10 @@ pub struct Jobs {
     shared: Arc<Shared>,
     registry: Arc<HashMap<&'static str, Arc<dyn Erased>>>,
     settings: Arc<Settings>,
+    /// Whether the store was chosen: false only for the jobs the client
+    /// builder collects from job functions before it knows the bot's
+    /// store, which it binds at `build`.
+    bound: bool,
 }
 
 /// What is set up with the builder methods of [`Jobs`].
@@ -886,7 +939,68 @@ impl Jobs {
             }),
             registry: Arc::default(),
             settings: Arc::default(),
+            bound: true,
         }
+    }
+
+    /// No jobs yet, with no store chosen: what the client builder adds job
+    /// functions to before it knows the bot's store. The store given here
+    /// is a placeholder that [`bind`](Self::bind) replaces.
+    pub(crate) fn unbound(clock: Arc<dyn rda_base::time::Clock>) -> Self {
+        Self {
+            bound: false,
+            ..Self::new(Store::memory(clock))
+        }
+    }
+
+    /// Whether the store of these jobs was chosen (see
+    /// [`unbound`](Self::unbound)).
+    pub(crate) fn is_bound(&self) -> bool {
+        self.bound
+    }
+
+    /// These jobs, saved in `store`: binds [unbound](Self::unbound) jobs
+    /// to the bot's store.
+    pub(crate) fn bind(self, store: Store) -> Self {
+        Self {
+            registry: self.registry,
+            settings: self.settings,
+            ..Self::new(store)
+        }
+    }
+
+    /// Adds every job of `other` and its settings: the queues `other`
+    /// gives a [global limit](Self::global_limit) that these jobs do not,
+    /// and [shard affinity](Self::shard_affine) when `other` has it. The
+    /// store stays the one of `self`. Merge before the `Jobs` is cloned or
+    /// given to the client.
+    ///
+    /// # Panics
+    ///
+    /// When a job of `other` has the name of one already registered.
+    #[must_use]
+    pub fn merge(self, other: Jobs) -> Self {
+        // Jobs the client builder collected without a store take the
+        // store of the first registry merged into them.
+        let (mut base, other) = if !self.bound && other.bound {
+            (other, self)
+        } else {
+            (self, other)
+        };
+        let registry = Arc::make_mut(&mut base.registry);
+        for (name, job) in other.registry.iter() {
+            let previous = registry.insert(name, Arc::clone(job));
+            assert!(
+                previous.is_none(),
+                "two jobs are named `{name}`; give one another name"
+            );
+        }
+        let settings = Arc::make_mut(&mut base.settings);
+        settings.shard_affine |= other.settings.shard_affine;
+        for (queue, limit) in &other.settings.limits {
+            settings.limits.entry(queue).or_insert(*limit);
+        }
+        base
     }
 
     /// Records enqueues in `sink` from now on, as

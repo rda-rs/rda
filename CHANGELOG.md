@@ -35,6 +35,12 @@ All crates in the workspace share one version and one changelog.
   (feature `flows`), `GuildConfig`, `View`, `Ui`, `Embed`, `Upload`,
   `TextInput`, `Attachment`, `Channel`, `Guild`, `Emoji`, `Color` and
   `Timestamp`.
+- `ClientBuilder::jobs` and the new `App::jobs` take `#[job]` functions
+  directly, alone or in a tuple (`.jobs((remind, cleanup))`), as well as
+  a `Jobs` registry (`IntoJobs`). Job functions are saved in the bot's
+  store (`ClientBuilder::store`, given before or after); `build()`
+  reports a missing store. Later calls and plugins add to the jobs given
+  before instead of replacing them. `Jobs::merge` joins two registries.
 - `ClientBuilder::tasks` and the new `App::tasks` take `#[task]`
   functions directly, alone or in a tuple (`.tasks((cleanup, report))`),
   as well as a `Tasks` registry (`IntoTasks`); later calls and plugins

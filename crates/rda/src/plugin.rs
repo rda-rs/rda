@@ -318,6 +318,20 @@ impl App<'_> {
         self
     }
 
+    /// Registers jobs: one [`job`](crate::job) function, a tuple of them
+    /// or a [`Jobs`](crate::jobs::Jobs) registry. Works like
+    /// [`ClientBuilder::jobs`]: the bot has one `Jobs`, so job names must
+    /// be unique across the whole bot, plugins included, and the jobs are
+    /// saved in the bot's [store](ClientBuilder::store).
+    ///
+    /// # Panics
+    ///
+    /// As for [`ClientBuilder::jobs`].
+    pub fn jobs(&mut self, jobs: impl crate::jobs::IntoJobs) -> &mut Self {
+        self.builder.add_jobs(jobs);
+        self
+    }
+
     /// Provides a shared value to every handler (a `State<T>` parameter),
     /// like [`ClientBuilder::state`]. There is one value per type for the
     /// whole bot: a later value of the same type, from any plugin or the
