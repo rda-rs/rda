@@ -4,10 +4,9 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use aws_lc_rs::hmac;
 use rda_base::time::{Clock, Wall};
 
-use super::constant_time_eq;
+use super::{backend, constant_time_eq};
 
 /// The longest custom ID Discord accepts on a component, in characters.
 // discord: developers/components/reference.mdx, "custom_id" ("a string of 1
@@ -53,7 +52,7 @@ const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx
 #[derive(Clone)]
 pub struct SigningKey {
     id: u8,
-    key: hmac::Key,
+    key: backend::HmacKey,
 }
 
 impl SigningKey {
@@ -77,7 +76,7 @@ impl SigningKey {
         }
         Ok(Self {
             id: id as u8,
-            key: hmac::Key::new(hmac::HMAC_SHA256, secret),
+            key: backend::HmacKey::new(secret),
         })
     }
 
@@ -465,22 +464,23 @@ fn expiry_minutes(at: Wall) -> Result<u32, SignError> {
 /// The MAC input is unambiguous: a domain label, the context with its length,
 /// the key ID, an expiry flag with the expiry, then the body to the end.
 fn push_tag(out: &mut String, key: &SigningKey, context: &[u8], minutes: Option<u32>, body: &str) {
-    let mut mac = hmac::Context::with_key(&key.key);
-    mac.update(DOMAIN);
-    mac.update(&(context.len() as u64).to_be_bytes());
-    mac.update(context);
-    mac.update(&[key.id]);
-    match minutes {
-        Some(minutes) => {
-            mac.update(&[1]);
-            mac.update(&minutes.to_be_bytes());
-        }
-        None => mac.update(&[0]),
-    }
-    mac.update(body.as_bytes());
-    let tag = mac.sign();
+    let length = (context.len() as u64).to_be_bytes();
+    let minutes = minutes.map(u32::to_be_bytes);
+    let (flag, expiry): (&[u8], &[u8]) = match &minutes {
+        Some(minutes) => (&[1], minutes),
+        None => (&[0], &[]),
+    };
+    let tag = key.key.tag(&[
+        DOMAIN,
+        &length,
+        context,
+        &[key.id],
+        flag,
+        expiry,
+        body.as_bytes(),
+    ]);
     let mut first = [0; 8];
-    first.copy_from_slice(&tag.as_ref()[..8]);
+    first.copy_from_slice(&tag[..8]);
     // 64 bits in 11 characters (66 bits): the last two bits are zero.
     push_sextets(out, u128::from(u64::from_be_bytes(first)) << 2, TAG_LEN);
 }

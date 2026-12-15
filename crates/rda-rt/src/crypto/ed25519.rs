@@ -5,10 +5,9 @@ use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
 use rda_base::time::{Clock, Wall};
 
-use super::hex;
+use super::{backend, hex};
 
 /// The request header that carries the Ed25519 signature, as lowercase hex.
 ///
@@ -96,9 +95,7 @@ impl PublicKey {
     /// rejected, so a valid signature cannot be altered into a second one.
     #[must_use]
     pub fn verify(&self, message: &[u8], signature: &[u8; 64]) -> bool {
-        UnparsedPublicKey::new(&ED25519, &self.bytes)
-            .verify(message, signature)
-            .is_ok()
+        backend::verify_ed25519(&self.bytes, message, signature)
     }
 }
 

@@ -79,6 +79,7 @@ pub(crate) fn count(http: &Http, name: &'static str) {
 }
 
 /// Increments the counter `name` with `labels`.
+#[cfg_attr(not(feature = "gateway"), allow(dead_code))]
 pub(crate) fn count_with(http: &Http, name: &'static str, labels: &[&str]) {
     if let Some(sink) = sink(http) {
         sink.increment(name, labels);

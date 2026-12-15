@@ -26,7 +26,9 @@ use std::time::Duration;
 
 use rda_base::skew::{ClockSkew, SkewEstimator, SkewWarning};
 use rda_base::time::{Clock, Mono, Wall};
+#[cfg(feature = "gateway")]
 use rda_gateway::dispatch::{Dispatch, Envelope, Lifecycle, Overflow, Payload};
+#[cfg(feature = "gateway")]
 use rda_model::gateway::DispatchEvent;
 
 /// The most an interaction's age at receipt is taken to be: Discord's
@@ -156,6 +158,7 @@ impl ClockSkewTracker {
 
     /// Updates the replay state from an event on its way to the handlers
     /// and records a live `MESSAGE_CREATE`.
+    #[cfg(feature = "gateway")]
     pub(crate) fn observe(&self, envelope: &Envelope) {
         let shard = envelope.shard;
         match &envelope.payload {
@@ -173,6 +176,7 @@ impl ClockSkewTracker {
     }
 }
 
+#[cfg(feature = "gateway")]
 /// A [`Dispatch`] that shows each event to a [`ClockSkewTracker`] before
 /// handing it on.
 pub(crate) struct SkewObserved {
@@ -180,6 +184,7 @@ pub(crate) struct SkewObserved {
     pub(crate) inner: Arc<dyn Dispatch>,
 }
 
+#[cfg(feature = "gateway")]
 impl Dispatch for SkewObserved {
     fn try_dispatch(&self, envelope: Envelope) -> Result<(), Overflow> {
         // An event offered again after an overflow is recorded again; a
@@ -193,7 +198,7 @@ impl Dispatch for SkewObserved {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gateway"))]
 mod tests {
     use super::*;
     use rda_base::time::millis;

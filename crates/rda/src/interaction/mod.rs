@@ -8,6 +8,7 @@
 
 pub mod autocomplete;
 pub mod builder;
+#[cfg(feature = "gateway")]
 pub mod collect;
 pub mod command;
 pub mod component;

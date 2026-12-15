@@ -108,6 +108,7 @@ pub(crate) enum ErrorSource {
         responder: Responder,
     },
     /// A prefix command's message, answered through its context.
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
     Message(Ctx),
 }
 
@@ -439,6 +440,7 @@ impl Router {
     }
 
     /// The shared values, for event handlers.
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
     pub(crate) fn states(&self) -> States {
         self.states.clone()
     }
@@ -776,6 +778,7 @@ impl Router {
     }
 
     /// The registered middleware of point `I`.
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
     pub(crate) fn middleware_chain<I: Invocation>(&self) -> Chain<I> {
         self.middlewares.chain()
     }

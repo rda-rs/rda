@@ -38,6 +38,25 @@ All crates in the workspace share one version and one changelog.
 - Health: the `gateway_only` degraded mode is now reported, while the
   REST client's circuit breakers keep the bot's REST calls from going
   out (`Http::rest_unavailable`).
+- `HttpBot::into_handler` turns an HTTP-mode bot into an
+  `InteractionHandler` that answers `InteractionRequest`s from any HTTP
+  server or serverless request handler with an `InteractionResponse`
+  (status, content type, body): the same pipeline as `serve` (method and
+  size checks, signature and time window, `PING`, replay refusal,
+  routing, initial response in the body), plus `shutdown` and `running`.
+
+- `rda_http::transport::FetchTransport` (feature `fetch` of `rda-http`,
+  enabled by `rda`'s `http-mode`): the default transport on `wasm32`,
+  sending requests through the JavaScript runtime's global `fetch`
+  (Cloudflare Workers, Deno, Node.js) without following redirects, with
+  the configured timeout (`AbortSignal.timeout`) and body limit. `rda`
+  with `default-features = false, features = ["http-mode"]` now builds
+  for `wasm32-unknown-unknown` without tokio.
+
+- `rda_rt::crypto` builds on `wasm32`: interaction signatures are
+  verified with `ed25519-dalek`'s strict check and custom IDs signed with
+  the pure-Rust `hmac` and `sha2` crates there, with the same results as
+  the aws-lc-rs backend on native targets.
 
 - Metrics: `rda_jobs_enqueued_total{kind}` per enqueue that saved a job
   (`Jobs::attach_metrics` for jobs used without a client),
@@ -2424,6 +2443,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- The `http-mode` feature of `rda` no longer enables `gateway`: an
+  HTTP-interactions-only bot builds with `default-features = false,
+  features = ["http-mode"]` and contains no gateway client. The command
+  and component framework moved behind a new `framework` feature, which
+  both `gateway` and `http-mode` enable (and the defaults include), so
+  existing feature sets keep compiling. Without `gateway`, event
+  handlers, prefix commands, tasks, jobs, collectors and awaited modals
+  are not compiled. `IntoCommands`, `IntoComponents` and `BuildError` are
+  also exported from `rda::http_mode`.
 - **Breaking (unstable broker API):** `RedisBroker::publish` returns the
   stream entry IDs of the published envelopes. A worker no longer
   applies an external source's `READY` to its cache's guild list; the

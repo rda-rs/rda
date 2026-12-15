@@ -36,9 +36,11 @@
 //! Field types: `String` is a required text input, `Option<String>` an
 //! optional one (`None` when left empty).
 
+#[cfg(feature = "gateway")]
 use std::future::IntoFuture;
 use std::ops::Deref;
 use std::sync::Arc;
+#[cfg(feature = "gateway")]
 use std::time::Duration;
 
 use rda_http::builders::Reply;
@@ -248,6 +250,7 @@ impl ModalCtx {
     }
 }
 
+#[cfg(feature = "gateway")]
 /// The default time [`Ctx::modal`] waits for the submission.
 pub const DEFAULT_MODAL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
@@ -255,8 +258,10 @@ pub const DEFAULT_MODAL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// minutes.
 // discord: developers/interactions/receiving-and-responding.mdx,
 // "Interaction tokens are valid for 15 minutes".
+#[cfg(feature = "gateway")]
 const MAX_MODAL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
+#[cfg(feature = "gateway")]
 impl Ctx {
     /// Opens the modal `M` and waits for the user to send it: `.await`
     /// gives the filled-in form and a [`ModalCtx`] to answer the
@@ -282,6 +287,7 @@ impl Ctx {
 }
 
 /// A modal to open and wait for: see [`Ctx::modal`].
+#[cfg(feature = "gateway")]
 #[must_use = "a modal request does nothing until it is awaited"]
 pub struct ModalRequest<'a, M> {
     ctx: &'a Ctx,
@@ -289,6 +295,7 @@ pub struct ModalRequest<'a, M> {
     prefill: Option<M>,
 }
 
+#[cfg(feature = "gateway")]
 impl<M> ModalRequest<'_, M> {
     /// How long to wait for the submission, at most 15 minutes.
     pub fn timeout(mut self, timeout: Duration) -> Self {
@@ -303,6 +310,7 @@ impl<M> ModalRequest<'_, M> {
     }
 }
 
+#[cfg(feature = "gateway")]
 impl<'a, M: Modal + Send + 'a> IntoFuture for ModalRequest<'a, M> {
     type Output = Result<(M, ModalCtx)>;
     type IntoFuture = rda_base::rt::BoxFuture<'a, Self::Output>;

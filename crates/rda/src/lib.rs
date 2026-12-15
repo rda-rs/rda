@@ -5,16 +5,26 @@
 //! event handlers in parallel across entities and in order within one, and
 //! [`helpers`] (with the `cache` feature).
 
+// `framework` alone has the router but nothing that feeds it: `gateway`
+// and `http-mode` add the two receivers. Their shared parts are unused
+// until one of them is enabled.
+#![cfg_attr(
+    all(
+        feature = "framework",
+        not(feature = "gateway"),
+        not(feature = "http-mode")
+    ),
+    allow(dead_code, unreachable_pub)
+)]
+
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.
 use rda_base as _;
+#[cfg(all(feature = "gateway", target_arch = "wasm32"))]
+use rda_gateway as _;
 use rda_macros as _;
 use rda_rt as _;
 use rda_store as _;
-#[cfg(all(feature = "webhook-events", target_arch = "wasm32"))]
-use tokio as _;
-#[cfg(all(feature = "gateway", target_arch = "wasm32"))]
-use {rda_gateway as _, tokio as _};
 
 #[cfg(all(
     any(feature = "persistent-views", feature = "flows"),
@@ -33,7 +43,7 @@ pub mod error;
 pub mod event;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod executor;
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 pub mod ext;
 #[cfg(all(feature = "flows", not(target_arch = "wasm32")))]
 pub mod flow;
@@ -44,18 +54,18 @@ pub mod helpers;
 pub mod http_mode;
 #[cfg(feature = "i18n")]
 pub mod i18n;
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 pub mod interaction;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod jobs;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub mod members;
 pub mod messages;
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 pub mod middleware;
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 pub mod monetization;
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 mod observe;
 #[cfg(all(feature = "persist", not(target_arch = "wasm32")))]
 pub mod persist;
@@ -68,7 +78,9 @@ pub mod record;
     not(target_arch = "wasm32")
 ))]
 mod server;
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
+mod setup;
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 pub mod skew;
 pub mod store;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
@@ -76,7 +88,7 @@ pub mod tasks;
 #[cfg(feature = "telemetry")]
 pub mod telemetry;
 #[cfg(all(
-    any(feature = "gateway", feature = "webhook-events"),
+    any(feature = "framework", feature = "webhook-events"),
     not(target_arch = "wasm32")
 ))]
 mod unwind;
@@ -107,10 +119,13 @@ pub use self::error::{Error, ErrorKind, OrUser, Result, ResultExt};
 /// }
 /// # let _ = ping;
 /// ```
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 pub mod prelude {
+    #[cfg(feature = "gateway")]
     pub use crate::client::{Client, ClientBuilder};
+    #[cfg(feature = "gateway")]
     pub use crate::config::{Config, ConfigWatch};
+    #[cfg(feature = "gateway")]
     pub use crate::event::*;
     pub use crate::ext::{
         AsHttp as _, ChannelIdExt, GuildIdExt, MessageExt, PermissionsExt, UserIdExt,
@@ -119,12 +134,14 @@ pub mod prelude {
     pub use crate::interaction::component::ComponentCtx;
     pub use crate::interaction::ctx::{Ctx, Origin, State, Target};
     pub use crate::interaction::modal::{Modal, ModalCtx};
+    #[cfg(feature = "gateway")]
     pub use crate::interaction::prefix::{EphemeralFallback, PrefixConfig};
     pub use crate::interaction::resolved::Member;
     pub use crate::monetization::{ApplicationIdExt, EntitlementExt};
     // The derive; the trait of the same name comes from `interaction::modal`.
     pub use crate::Modal;
     pub use crate::interaction::component::Selected;
+    #[cfg(feature = "gateway")]
     pub use crate::plugin::{App, Plugin};
     pub use crate::{Args, Choice, command, component, group, modal};
     pub use crate::{Error, OrUser, Result, ResultExt, bail, ensure};
@@ -318,7 +335,7 @@ pub use rda_base::metrics;
 /// [`Command::autocomplete_checks_at`](crate::interaction::command::Command::autocomplete_checks_at)).
 /// Names, descriptions, option counts and
 /// option order are checked at compile time.
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 pub use rda_macros::command;
 
 /// Makes a fieldless enum a slash command option with one predefined
@@ -361,7 +378,7 @@ pub use rda_macros::command;
 ///
 /// assert_eq!(Size::Large.choice_value(), 40);
 /// ```
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 pub use rda_macros::Choice;
 
 /// Makes a struct with named fields a typed modal form
@@ -375,7 +392,7 @@ pub use rda_macros::Choice;
 /// (up to 100), `paragraph` (a multi-line box), `min_length`,
 /// `max_length` (up to 4000). At most 5 fields. `#[modal(crate = path)]`
 /// changes the `rda` path.
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 pub use rda_macros::Modal;
 
 /// Makes an `async fn` a modal submission handler routed by a custom ID
@@ -387,7 +404,7 @@ pub use rda_macros::Modal;
 /// [`Modal`](crate::interaction::modal::Modal) receives the parsed form.
 /// Register it with
 /// [`Router::register_modal`](crate::interaction::router::Router::register_modal).
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 pub use rda_macros::modal;
 
 /// Makes an `async fn` a component handler routed by a custom ID template,
@@ -411,7 +428,7 @@ pub use rda_macros::modal;
 /// "thinking…" message that the handler's reply fills; `off` does nothing,
 /// for a handler that opens a modal late or answers in time itself.
 /// `#[modal]` takes the same key.
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 pub use rda_macros::component;
 
 /// Makes a unit struct a slash command made of subcommands.
@@ -453,7 +470,7 @@ pub use rda_macros::component;
 /// command can have (`guild_only`, `nsfw`) go on the top group. Keys:
 /// `subcommands(..)`, `name`, `desc` (default: the first doc paragraph),
 /// the top-level keys of [`command`], and `crate`.
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 pub use rda_macros::group;
 
 /// Makes an `async fn` a background job: a unit struct of the same name
@@ -690,7 +707,7 @@ pub use rda_macros::include_skus;
 /// `channel_types`, `types`, `autocomplete`, `checks`). Several `Args` and plain options can be mixed in one
 /// command; overlapping option names are rejected when the command is
 /// validated. `#[args(crate = path)]` changes the `rda` path.
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 pub use rda_macros::Args;
 
 /// Runs an `async fn` as a test on a single-threaded runtime whose clock
@@ -744,7 +761,7 @@ macro_rules! __test_runtime {
 
 /// Items the macros' generated code refers to. Not a public API.
 #[doc(hidden)]
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "framework", not(target_arch = "wasm32")))]
 pub mod __private {
     pub use rda_base::rt::BoxFuture;
 
@@ -787,10 +804,12 @@ pub mod __private {
     };
     pub use crate::interaction::resolved::FileTypes;
     pub use crate::interaction::scope::Scope;
+    #[cfg(feature = "gateway")]
     pub use crate::jobs::{
         Backoff, Job, JobCtx, JobHandler, JobOptions, JobPriority, Misfire, unsupported_version,
     };
     pub use crate::middleware::command as command_middleware;
+    #[cfg(feature = "gateway")]
     pub use crate::tasks::{
         Misfire as TaskMisfire, Overlap, Scope as TaskScope, TaskCtx, TaskHandler, TaskOptions,
     };
@@ -802,7 +821,7 @@ pub mod __private {
     ///
     /// When the pattern or the zone is invalid; the task is registered at
     /// startup, so the mistake shows at once.
-    #[cfg(feature = "cron")]
+    #[cfg(all(feature = "cron", feature = "gateway"))]
     pub fn cron_task(pattern: &str, zone: &str, name: &str) -> TaskOptions {
         match crate::tasks::Cron::new(pattern, zone) {
             Ok(cron) => TaskOptions::cron(cron),
@@ -812,12 +831,12 @@ pub mod __private {
 
     /// Without the `cron` feature, a `#[task(cron = ..)]` fails to compile
     /// with this type in the message.
-    #[cfg(not(feature = "cron"))]
+    #[cfg(all(not(feature = "cron"), feature = "gateway"))]
     #[derive(Debug)]
     pub struct EnableTheCronFeatureOfRda;
 
     /// See [`EnableTheCronFeatureOfRda`].
-    #[cfg(not(feature = "cron"))]
+    #[cfg(all(not(feature = "cron"), feature = "gateway"))]
     pub fn cron_task(pattern: &str, zone: &str, name: &str) -> EnableTheCronFeatureOfRda {
         let _ = (pattern, zone, name);
         EnableTheCronFeatureOfRda
@@ -828,6 +847,6 @@ pub mod __private {
 }
 #[cfg(not(any(
     feature = "cache",
-    all(feature = "gateway", not(target_arch = "wasm32"))
+    all(feature = "framework", not(target_arch = "wasm32"))
 )))]
 use rda_model as _;

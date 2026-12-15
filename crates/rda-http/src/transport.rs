@@ -105,7 +105,8 @@ impl std::error::Error for TransportError {
     }
 }
 
-/// Connection settings of [`ReqwestTransport`].
+/// Connection settings of the built-in transports (`ReqwestTransport` on
+/// native targets, `FetchTransport` on `wasm32`).
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct TransportConfig {
@@ -132,6 +133,11 @@ impl Default for TransportConfig {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::ReqwestTransport;
+
+#[cfg(any(all(feature = "fetch", target_arch = "wasm32"), test))]
+mod fetch;
+#[cfg(all(feature = "fetch", target_arch = "wasm32"))]
+pub use fetch::FetchTransport;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {

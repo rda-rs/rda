@@ -1,9 +1,12 @@
 //! Cryptography for Discord-facing code: request signatures and signed IDs.
 //!
-//! Every primitive comes from [aws-lc-rs](https://docs.rs/aws-lc-rs), the
-//! same library the default TLS stack uses; nothing here implements
-//! cryptography by hand. Its types never appear in this API, so the backend
-//! can change without breaking callers.
+//! On native targets every primitive comes from
+//! [aws-lc-rs](https://docs.rs/aws-lc-rs), the same library the default TLS
+//! stack uses. On `wasm32`, where aws-lc-rs does not build, the same
+//! operations come from pure-Rust crates: `ed25519-dalek` (strict
+//! verification), `hmac` with `sha2`, and `subtle`. Nothing here implements
+//! cryptography by hand, and no backend type appears in this API, so the
+//! backend can change without breaking callers.
 //!
 //! - [`RequestVerifier`] checks the Ed25519 signature Discord puts on every
 //!   HTTP interaction and every webhook event, together with a replay window
@@ -16,9 +19,11 @@
 //! - [`hmac_sha256`] and [`constant_time_eq`] are the building blocks for
 //!   message authentication codes (MACs) elsewhere in RDA.
 //!
-//! The module needs the `crypto` feature and is not available on `wasm32`,
-//! where aws-lc-rs does not build.
+//! The module needs the `crypto` feature. It works the same on every
+//! target, so an HTTP interactions endpoint on a serverless `wasm32`
+//! platform checks requests exactly like a native server.
 
+mod backend;
 mod ed25519;
 mod hex;
 mod signed_id;
@@ -33,8 +38,6 @@ pub use signed_id::{
     MIN_SECRET_LEN, SIGNATURE_LEN, SignError, SignedIdError, SigningKey, SigningKeyError,
     VerifiedId,
 };
-
-use aws_lc_rs::{constant_time, hmac};
 
 /// The HMAC-SHA256 tag of `data` under `key` (RFC 2104 with SHA-256).
 ///
@@ -57,11 +60,7 @@ use aws_lc_rs::{constant_time, hmac};
 /// ```
 #[must_use]
 pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
-    let key = hmac::Key::new(hmac::HMAC_SHA256, key);
-    let tag = hmac::sign(&key, data);
-    let mut out = [0; 32];
-    out.copy_from_slice(tag.as_ref());
-    out
+    backend::HmacKey::new(key).tag(&[data])
 }
 
 /// Whether `a` and `b` are equal, in time that does not depend on their
@@ -72,7 +71,7 @@ pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
 /// of MACs are public, so this leaks nothing.
 #[must_use]
 pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    constant_time::verify_slices_are_equal(a, b).is_ok()
+    backend::constant_time_eq(a, b)
 }
 
 #[cfg(test)]

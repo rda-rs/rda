@@ -54,6 +54,9 @@ can run.
     bot's traffic (redacted), replay an incident in a test with a fake
     clock, and run a new version against real traffic without sending
     changes.
+18. [Serverless and Cloudflare Workers](workers.md): HTTP-mode bots
+    without the gateway, what builds for `wasm32` today, and the
+    platform's limits.
 
 Reference:
 

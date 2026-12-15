@@ -16,8 +16,8 @@ categories = ["api-bindings", "asynchronous", "wasm"]
 # it in production builds.
 test-util = ["tokio/test-util"]
 # Ed25519 request verification and HMAC signing (`rda_rt::crypto`), backed by
-# aws-lc-rs. Native targets only: on wasm32 the feature enables nothing.
-crypto = ["dep:aws-lc-rs"]
+# aws-lc-rs on native targets and by pure-Rust crates on wasm32.
+crypto = ["dep:aws-lc-rs", "dep:ed25519-dalek", "dep:hmac", "dep:sha2", "dep:subtle"]
 
 [dependencies]
 rda-base = { workspace = true }
@@ -29,12 +29,23 @@ tokio = { workspace = true, features = ["rt", "time", "sync"] }
 tokio-util = { workspace = true, features = ["rt", "time"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# The `crypto` backend on wasm32, where aws-lc-rs does not build. Kept out
+# of the public API.
+ed25519-dalek = { workspace = true, optional = true }
+hmac = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+subtle = { workspace = true, optional = true }
 js-sys = { workspace = true }
 wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 aws-lc-rs = { workspace = true, features = ["aws-lc-sys", "prebuilt-nasm"] }
+# The wasm32 `crypto` backend, tested on native targets against aws-lc-rs.
+ed25519-dalek = { workspace = true }
+hmac = { workspace = true }
+sha2 = { workspace = true }
+subtle = { workspace = true }
 tokio = { workspace = true, features = ["rt", "time", "sync", "macros", "test-util"] }
 
 [lints]

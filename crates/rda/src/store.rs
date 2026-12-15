@@ -28,6 +28,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use rda_base::rt::{MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono};
 use rda_store::identify::IdentifyQueue;
 use rda_store::{Kv, LeaseStore, Memory, QueueStore};
@@ -110,15 +111,18 @@ impl Store {
     /// the cache.
     pub fn new<B>(backend: B, clock: Arc<dyn Clock>) -> Self
     where
-        B: Kv + LeaseStore + QueueStore + Send + Sync,
+        B: Kv + LeaseStore + QueueStore + MaybeSend + MaybeSync,
     {
         Self::with_identify(backend, clock, None)
     }
 
     /// A store on `backend` with the identify queue it shares, if any.
+    // On wasm32 the backend and clock need not be `Send`: everything runs
+    // on the one JavaScript thread.
+    #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
     fn with_identify<B>(backend: B, clock: Arc<dyn Clock>, identify: Option<IdentifyQueues>) -> Self
     where
-        B: Kv + LeaseStore + QueueStore + Send + Sync,
+        B: Kv + LeaseStore + QueueStore + MaybeSend + MaybeSync,
     {
         let backend = Arc::new(backend);
         Self {

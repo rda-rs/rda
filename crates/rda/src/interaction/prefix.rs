@@ -64,7 +64,11 @@
 //! - Messages from bots (the bot itself included), webhooks and system
 //!   messages never invoke a command.
 
+// Without the gateway no message reaches the dispatcher; its routes are
+// still built so commands register the same way in every build.
+#[cfg_attr(not(feature = "gateway"), allow(dead_code, unused_imports))]
 mod dispatch;
+#[cfg_attr(not(feature = "gateway"), allow(dead_code))]
 mod overwrites;
 #[doc(hidden)]
 pub mod param;
@@ -78,7 +82,9 @@ use rda_model::gateway::MessageCreate;
 use rda_model::message::Message;
 use rda_model::permissions::Permissions;
 
-pub(crate) use self::dispatch::{PrefixDispatch, PrefixRoute, present};
+#[cfg(feature = "gateway")]
+pub(crate) use self::dispatch::PrefixDispatch;
+pub(crate) use self::dispatch::{PrefixRoute, present};
 
 use super::ctx::{Ctx, States};
 use crate::error::{Error, Result};

@@ -27,6 +27,20 @@ tracing = { workspace = true }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 reqwest = { workspace = true, features = ["rustls", "http2"] }
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# `FetchTransport` (feature `fetch`): the JavaScript runtime's `fetch`.
+# Kept out of the public API.
+js-sys = { workspace = true, optional = true }
+wasm-bindgen = { workspace = true, optional = true }
+wasm-bindgen-futures = { workspace = true, optional = true }
+web-sys = { workspace = true, optional = true, features = ["AbortSignal", "Headers", "Request", "RequestInit", "RequestRedirect", "Response"] }
+
+[features]
+# `transport::FetchTransport`, the default transport on wasm32: requests
+# through the JavaScript runtime's `fetch` (Cloudflare Workers, Deno,
+# Node.js). On native targets the feature enables nothing.
+fetch = ["dep:js-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys"]
+
 [dev-dependencies]
 rda-rt = { path = "../rda-rt", features = ["test-util"] }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "time", "macros", "test-util"] }

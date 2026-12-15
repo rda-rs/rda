@@ -31,6 +31,7 @@ pub struct CommandIds(Arc<RwLock<HashMap<(u64, String), CommandId>>>);
 
 impl CommandIds {
     /// Replaces the registry with `commands`, the result of a sync.
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
     pub(crate) fn replace(&self, commands: &[RegisteredCommand]) {
         let ids = commands
             .iter()

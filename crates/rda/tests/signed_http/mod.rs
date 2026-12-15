@@ -29,6 +29,18 @@ impl Signer {
         PublicKey::from_bytes(self.pair.public_key().as_ref().try_into().unwrap())
     }
 
+    /// The hex signature of `body` signed at `timestamp` (Unix seconds).
+    pub(crate) fn sign(&self, timestamp: &str, body: &str) -> String {
+        let mut message = timestamp.as_bytes().to_vec();
+        message.extend_from_slice(body.as_bytes());
+        self.pair
+            .sign(&message)
+            .as_ref()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
     /// The signature and timestamp headers for `body`, signed now.
     pub(crate) fn headers(&self, body: &str) -> String {
         let timestamp = (RealClock::new().wall().as_unix_millis() / 1000).to_string();

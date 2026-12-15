@@ -42,13 +42,14 @@ Fields Discord adds later do not break parsing.
 
 | Feature | Default | What it enables |
 |---|---|---|
-| `gateway` | yes | The gateway `Client`, event handlers, commands, components, modals and the prelude (native targets). |
+| `gateway` | yes | The gateway `Client`, event handlers, prefix commands, tasks and jobs (native targets). Implies `framework`. |
+| `framework` | yes | Commands, components, modals, middleware and the prelude: the part gateway bots and HTTP-mode bots share. |
 | `cache` | yes | The in-memory cache (`rda::cache`, `Arc<Cache>` parameters, old values on update events). |
 | `compress-zlib` | yes | zlib-stream compression of gateway traffic (pure Rust). |
 | `compress-zstd` | no | zstd-stream compression of gateway traffic; compiles the C zstd library. |
 | `i18n` | no | Translations from Fluent files: command names, descriptions and choices for every Discord locale, and `Ctx::t` for replies in the user's language. |
 | `telemetry` | no | `rda::telemetry::init()` and `init_with(Telemetry::json())`: installs a log subscriber writing text or JSON lines to standard error, filtered by `RUST_LOG`. |
-| `http-mode` | no | `rda::http_mode::HttpBot`: receive interactions on an Interactions Endpoint URL with the same commands, components and modals (implies `gateway`). |
+| `http-mode` | no | `rda::http_mode::HttpBot`: receive interactions on an Interactions Endpoint URL with the same commands, components and modals. Implies `framework`, not `gateway`: an HTTP-only bot builds without the gateway stack; enable both for a bot that runs either way. |
 | `webhook-events` | no | `rda::webhook_events`: receive webhook events (app authorizations, entitlements and more) over HTTP. |
 | `lavalink` | no | `rda::lavalink` and `ClientBuilder::lavalink`: play music through Lavalink v4 servers (implies `gateway`). See [Music with Lavalink](music.md). |
 | `record` | no | `rda::record` and `ClientBuilder::record`: write a redacted recording of the bot's gateway dispatches and REST calls, for replay with the `replay` feature of `rda-test`. See [Recording, replay and dry runs](debugging.md). |

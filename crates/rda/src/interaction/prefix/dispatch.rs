@@ -15,6 +15,7 @@ use rda_model::utils::args::find_trigger;
 use super::overwrites::Overwrites;
 use super::{MessageSource, PrefixConfig, PrefixSpec};
 use crate::error::{Error, ErrorKind, Result};
+#[cfg(feature = "gateway")]
 use crate::event::EventCtx;
 use crate::interaction::command::{Owners, RequiredPermissions};
 use crate::interaction::ctx::{Ctx, GUILD_ONLY};
@@ -140,6 +141,7 @@ impl PrefixDispatch {
     /// with errors going through the command's, plugins' and global error
     /// handlers before the default answer, a reply. The returned future
     /// always succeeds.
+    #[cfg(feature = "gateway")]
     pub(crate) fn handle(
         &self,
         message: crate::event::MessageCreate,
@@ -208,6 +210,7 @@ impl PrefixDispatch {
     }
 
     /// The route `message` invokes and the text after the command name.
+    #[cfg(feature = "gateway")]
     fn find(
         &self,
         message: &crate::event::MessageCreate,

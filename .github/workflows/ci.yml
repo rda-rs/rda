@@ -50,6 +50,10 @@ jobs:
       # on rda's), so the facade is also checked on its own.
       - name: Clippy (rda without default features)
         run: cargo +stable clippy -p rda --no-default-features -- -D warnings
+      - name: Clippy (rda, HTTP mode without the gateway)
+        run: cargo +stable clippy -p rda --no-default-features --features http-mode -- -D warnings
+      - name: Clippy (rda, gateway without the defaults)
+        run: cargo +stable clippy -p rda --no-default-features --features gateway -- -D warnings
 
   test:
     name: Test (${{ matrix.os }})
@@ -125,6 +129,11 @@ jobs:
       - run: >-
           cargo +stable check --target wasm32-unknown-unknown
           -p rda-base -p rda-rt -p rda-model -p rda-cache -p rda-store -p rda-http
+      - run: cargo +stable check --target wasm32-unknown-unknown -p rda-rt --features crypto
+      - run: cargo +stable clippy --target wasm32-unknown-unknown -p rda-http --features fetch -- -D warnings
+      - run: >-
+          cargo +stable clippy --target wasm32-unknown-unknown
+          -p rda --no-default-features --features http-mode -- -D warnings
 
   examples:
     name: Examples and benchmarks

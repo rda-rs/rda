@@ -569,7 +569,12 @@ impl HttpBuilder {
                 budget: RetryBudget::default(),
             }),
         };
-        Ok((Http(Arc::new(inner)), task))
+        // On wasm32 the transport and clock need not be `Send`: everything
+        // runs on the one JavaScript thread, so the shared state is never
+        // sent anywhere.
+        #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
+        let inner = Arc::new(inner);
+        Ok((Http(inner), task))
     }
 }
 
@@ -580,11 +585,20 @@ fn default_transport() -> Result<Arc<dyn Transport>, TransportError> {
     Ok(Arc::new(transport))
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "fetch"))]
+fn default_transport() -> Result<Arc<dyn Transport>, TransportError> {
+    Ok(Arc::new(crate::transport::FetchTransport::default()))
+}
+
+#[cfg(all(target_arch = "wasm32", not(feature = "fetch")))]
 fn default_transport() -> Result<Arc<dyn Transport>, TransportError> {
     Err(TransportError::new(
         TransportErrorKind::Other,
-        Some("no default transport on wasm32 yet; pass one with `transport`".into()),
+        Some(
+            "no transport on wasm32 without the `fetch` feature of rda-http; enable it or pass \
+             one with `transport`"
+                .into(),
+        ),
     ))
 }
 

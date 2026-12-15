@@ -44,6 +44,20 @@ Enable the `http-mode` feature:
 rda = { version = "0.1", features = ["http-mode"] }
 ```
 
+The default features still include the gateway. A bot that only receives
+interactions over HTTP can leave it out, which compiles less and drops
+the WebSocket stack:
+
+```toml
+[dependencies]
+rda = { version = "0.1", default-features = false, features = ["http-mode"] }
+```
+
+Without the gateway, what needs gateway events does not exist: event
+handlers, prefix commands, tasks, jobs, the cache, and waiting for a click
+or a modal (`ctx.modal::<T>()`, `wait_for_component`, collectors). Use
+routed components and `#[modal]` handlers instead.
+
 The commands, components and modals are the same ones a gateway bot uses:
 
 ```rust
@@ -106,6 +120,36 @@ Two things to keep in mind:
 - A modal can only be the first answer, so open it right away.
 - Discord returns no message for the HTTP response, so the first
   `ctx.reply` returns `None` instead of the message.
+
+### Your own HTTP server
+
+`serve` runs RDA's small built-in server. To answer interactions from a
+server you already have (a web framework, a serverless platform's
+request handler), turn the bot into a handler instead and route the
+interactions path to it:
+
+```rust
+use rda::http_mode::{HttpBot, InteractionHandler, InteractionRequest};
+
+let handler: InteractionHandler = bot.into_handler(http);
+
+// For every request to the interactions path:
+let request = InteractionRequest::new(method, raw_body, clock.mono())
+    .header("X-Signature-Ed25519", signature)
+    .header("X-Signature-Timestamp", timestamp);
+let response = handler.handle(request).await;
+// Write response.status(), response.content_type() and response.body()
+// back to the client.
+
+// Before the process exits:
+handler.shutdown().await;
+```
+
+Pass the body exactly as received: the signature covers the raw bytes.
+The handler does everything `serve` does for interactions (method and
+size checks, the signature, `PING`, replays, the answer in the body); it
+does not serve webhook events. Put the same limits in front of it as in
+front of the built-in server.
 
 ### What is not available
 
