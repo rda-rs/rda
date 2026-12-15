@@ -322,7 +322,7 @@ pub struct LobbyMessage {
     /// The `content` field.
     pub content: crate::str::Str,
     /// The `flags` field.
-    pub flags: i64,
+    pub flags: crate::message::MessageFlags,
     /// The `id` field.
     pub id: crate::id::Id<crate::id::marker::MessageMarker>,
     /// The `lobby_id` field.
@@ -415,7 +415,7 @@ impl<'de> serde_core::Deserialize<'de> for LobbyMessage {
                     crate::id::Id<crate::id::marker::ChannelMarker>,
                 > = None;
                 let mut field_3: Option<crate::str::Str> = None;
-                let mut field_4: Option<i64> = None;
+                let mut field_4: Option<crate::message::MessageFlags> = None;
                 let mut field_5: Option<
                     crate::id::Id<crate::id::marker::MessageMarker>,
                 > = None;

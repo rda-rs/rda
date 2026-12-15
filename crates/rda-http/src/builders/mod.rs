@@ -21,6 +21,7 @@ pub use self::mentions::AllowedMentions;
 
 use self::component::Component;
 use rda_model::format::Mention;
+use rda_model::message::MessageFlags;
 use rda_model::str::Str;
 
 use crate::api::{
@@ -28,15 +29,6 @@ use crate::api::{
     IncomingWebhookUpdateForInteractionCallbackRequestPartial, IncomingWebhookUpdateRequestPartial,
     MessageAllowedMentionsRequest, RichEmbed,
 };
-
-// discord: developers/resources/message.mdx, "Message Flags".
-/// The `EPHEMERAL` message flag: only the user who triggered the interaction
-/// sees the message.
-pub const EPHEMERAL: i64 = 1 << 6;
-
-/// The `IS_COMPONENTS_V2` message flag: the message is laid out with
-/// components only. [`Reply`] sets it by itself when a component needs it.
-pub const IS_COMPONENTS_V2: i64 = 1 << 15;
 
 // discord: developers/interactions/receiving-and-responding.mdx and
 // resources/webhook.mdx: interaction and webhook message content is up to
@@ -174,7 +166,7 @@ pub struct Reply {
     replace_embeds: bool,
     /// Send `components` even when empty (set by `clear_components`).
     replace_components: bool,
-    flags: i64,
+    flags: MessageFlags,
     mentions: Option<AllowedMentions>,
     pings: Vec<Mention>,
     tts: bool,
@@ -312,7 +304,8 @@ impl Reply {
 
     /// Whether the message uses Components V2.
     pub fn is_v2(&self) -> bool {
-        self.flags & IS_COMPONENTS_V2 != 0 || self.components.iter().any(Component::is_v2)
+        self.flags.contains(MessageFlags::IS_COMPONENTS_V2)
+            || self.components.iter().any(Component::is_v2)
     }
 
     /// Checks the message against Discord's limits, so a mistake fails here
@@ -505,9 +498,9 @@ impl Reply {
     }
 
     /// The flags to send: the chosen ones, plus V2 when needed.
-    pub(crate) fn effective_flags(&self) -> i64 {
+    pub(crate) fn effective_flags(&self) -> MessageFlags {
         if self.is_v2() {
-            self.flags | IS_COMPONENTS_V2
+            self.flags | MessageFlags::IS_COMPONENTS_V2
         } else {
             self.flags
         }
@@ -520,17 +513,25 @@ impl Reply {
     /// public message ephemeral or the other way around, so the flag is left
     /// out of edits.
     pub fn ephemeral(mut self) -> Self {
-        self.flags |= EPHEMERAL;
+        self.flags |= MessageFlags::EPHEMERAL;
         self
     }
 
     /// Whether the message is ephemeral.
     pub fn is_ephemeral(&self) -> bool {
-        self.flags & EPHEMERAL != 0
+        self.flags.contains(MessageFlags::EPHEMERAL)
     }
 
-    /// Adds raw message `flags` (a bit set of Discord's message flags).
-    pub fn flags(mut self, flags: i64) -> Self {
+    /// Adds message `flags`, such as
+    /// [`MessageFlags::SUPPRESS_EMBEDS`] or
+    /// [`MessageFlags::SUPPRESS_NOTIFICATIONS`]; flags set earlier stay.
+    ///
+    /// [`ephemeral`](Self::ephemeral) is the same as adding
+    /// [`MessageFlags::EPHEMERAL`], and [`MessageFlags::IS_COMPONENTS_V2`]
+    /// is added by itself when a component needs it. Flags an endpoint
+    /// does not accept are left out where RDA knows it (`EPHEMERAL` on
+    /// channel messages and edits); Discord rejects or ignores the others.
+    pub fn flags(mut self, flags: MessageFlags) -> Self {
         self.flags |= flags;
         self
     }
@@ -663,7 +664,7 @@ impl From<Reply> for IncomingWebhookInteractionRequest {
         if let Some(poll) = poll {
             body = body.poll(poll.into());
         }
-        if flags != 0 {
+        if !flags.is_empty() {
             body = body.flags(flags);
         }
         if tts {
@@ -681,7 +682,7 @@ impl From<Reply> for IncomingWebhookRequestPartial {
         if let Some(poll) = poll {
             body = body.poll(poll.into());
         }
-        if flags != 0 {
+        if !flags.is_empty() {
             body = body.flags(flags);
         }
         if tts {
@@ -702,7 +703,7 @@ impl Reply {
         reference: Option<crate::api::MessageReferenceRequest>,
         ping_reply: bool,
     ) -> crate::api::MessageCreateRequest {
-        let flags = self.effective_flags() & !EPHEMERAL;
+        let flags = self.effective_flags().difference(MessageFlags::EPHEMERAL);
         let tts = self.tts;
         let mentions = self.allowed_mentions();
         let poll = self.poll.take();
@@ -716,7 +717,7 @@ impl Reply {
         if let Some(reference) = reference {
             body = body.message_reference(reference);
         }
-        if flags != 0 {
+        if !flags.is_empty() {
             body = body.flags(flags);
         }
         if tts {
@@ -735,7 +736,7 @@ impl From<Reply> for IncomingWebhookUpdateRequestPartial {
     /// A poll is sent too: Discord accepts it only when the edit fills in
     /// a deferred response.
     fn from(mut reply: Reply) -> Self {
-        let flags = reply.effective_flags() & !EPHEMERAL;
+        let flags = reply.effective_flags().difference(MessageFlags::EPHEMERAL);
         let v2 = reply.is_v2();
         let poll = reply.poll.take();
         let mut body = fill!(Self::new(), reply);
@@ -745,7 +746,7 @@ impl From<Reply> for IncomingWebhookUpdateRequestPartial {
         if v2 {
             body = body.clear_content().clear_embeds().clear_poll();
         }
-        if flags != 0 {
+        if !flags.is_empty() {
             body = body.flags(flags);
         }
         body
@@ -759,13 +760,13 @@ impl From<Reply> for crate::api::MessageEditRequestPartial {
     /// content and embeds explicitly, which Discord requires. A poll cannot
     /// be edited and is left out; see [`Reply::validate_edit`].
     fn from(reply: Reply) -> Self {
-        let flags = reply.effective_flags() & !EPHEMERAL;
+        let flags = reply.effective_flags().difference(MessageFlags::EPHEMERAL);
         let v2 = reply.is_v2();
         let mut body = fill!(Self::new(), reply);
         if v2 {
             body = body.clear_content().clear_embeds();
         }
-        if flags != 0 {
+        if !flags.is_empty() {
             body = body.flags(flags);
         }
         body
@@ -777,9 +778,9 @@ impl From<Reply> for IncomingWebhookUpdateForInteractionCallbackRequestPartial {
     /// cannot be added by an update and is left out; see
     /// [`Reply::validate_edit`].
     fn from(reply: Reply) -> Self {
-        let flags = reply.effective_flags() & !EPHEMERAL;
+        let flags = reply.effective_flags().difference(MessageFlags::EPHEMERAL);
         let mut body = fill!(Self::new(), reply);
-        if flags != 0 {
+        if !flags.is_empty() {
             body = body.flags(flags);
         }
         body

@@ -46,6 +46,12 @@ pub struct Overrides {
     /// [`Overrides::custom_type`].
     #[serde(default)]
     pub custom_type: BTreeMap<String, String>,
+    /// Hand-written bit set types for integer fields, by `Schema.field`
+    /// (`"MessageResponse.flags"` = `message::MessageFlags`). Unlike
+    /// [`custom_type`](Self::custom_type), these types default to the empty
+    /// set, so a missing field in a tolerant schema falls back to it.
+    #[serde(default)]
+    pub flags_type: BTreeMap<String, String>,
     /// Discord's deprecation schedule, read from `deprecations.toml` (not
     /// from `overrides.toml`).
     #[serde(skip)]
@@ -220,6 +226,21 @@ impl Overrides {
             .or_else(|| self.custom_type.get(json))
     }
 
+    /// The hand-written bit set type of field `json` of schema `owner`, as
+    /// a `(module, name)` pair.
+    ///
+    /// # Errors
+    ///
+    /// An entry that is not written as `module::Type`.
+    pub fn flags_type(&self, owner: &str, json: &str) -> Result<Option<(String, String)>, String> {
+        let Some(path) = self.flags_type.get(&format!("{owner}.{json}")) else {
+            return Ok(None);
+        };
+        path.split_once("::")
+            .map(|(module, name)| Some((module.to_owned(), name.to_owned())))
+            .ok_or_else(|| format!("[flags_type] {owner}.{json}: write the type as `module::Type`"))
+    }
+
     /// Reads `names.lock` from the codegen package directory into
     /// [`locked`](Self::locked). A missing lock is empty (the first run
     /// creates it).
@@ -318,6 +339,20 @@ mod tests {
         assert_eq!(ty("RichEmbed"), Some("color::Color"));
         assert_eq!(ty("Role"), Some("a::Any"));
         assert_eq!(overrides.custom_type("Role", "name"), None);
+    }
+
+    #[test]
+    fn flags_types_apply_to_one_schema_field() {
+        let overrides: Overrides = toml::from_str(
+            "[flags_type]\n\"MessageResponse.flags\" = \"message::MessageFlags\"\n\"A.b\" = \"bad\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            overrides.flags_type("MessageResponse", "flags"),
+            Ok(Some(("message".to_owned(), "MessageFlags".to_owned())))
+        );
+        assert_eq!(overrides.flags_type("UserResponse", "flags"), Ok(None));
+        assert!(overrides.flags_type("A", "b").is_err());
     }
 
     #[test]

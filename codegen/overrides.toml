@@ -227,6 +227,28 @@ nonce = "message::Nonce"
 # `color` fields include strings.
 "RichEmbed.color" = "color::Color"
 
+# Hand-written bit set types for integer fields, by `Schema.field`:
+# `module::Type`. Missing fields of tolerant schemas fall back to the empty set.
+[flags_type]
+# discord: discord-api-docs developers/resources/message.mdx, "Message Flags"
+# (Message Object, Create Message, Edit Message); webhook.mdx (Execute
+# Webhook, Edit Webhook Message); lobby.mdx (Lobby Message Object);
+# interactions/receiving-and-responding.mdx (Messages callback data).
+"BaseCreateMessageCreateRequest.flags" = "message::MessageFlags"
+"BasicMessageResponse.flags" = "message::MessageFlags"
+"IncomingWebhookInteractionRequest.flags" = "message::MessageFlags"
+"IncomingWebhookRequestPartial.flags" = "message::MessageFlags"
+"IncomingWebhookUpdateForInteractionCallbackRequestPartial.flags" = "message::MessageFlags"
+"IncomingWebhookUpdateRequestPartial.flags" = "message::MessageFlags"
+"LobbyMessageResponse.flags" = "message::MessageFlags"
+"MessageCreate.flags" = "message::MessageFlags"
+"MessageCreateRequest.flags" = "message::MessageFlags"
+"MessageEditRequestPartial.flags" = "message::MessageFlags"
+"MessageResponse.flags" = "message::MessageFlags"
+"MinimalContentMessageResponse.flags" = "message::MessageFlags"
+"SDKMessageRequest.flags" = "message::MessageFlags"
+"SearchMessageResponse.flags" = "message::MessageFlags"
+
 # Rust field names for JSON keys that are Rust keywords or read badly.
 [field_rename]
 type = "kind"

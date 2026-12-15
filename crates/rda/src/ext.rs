@@ -61,7 +61,7 @@ use rda_http::paginate::AnswerVoters;
 use rda_model::channel::{DmChannel, Thread};
 use rda_model::guild::GuildMember;
 use rda_model::id::{ChannelId, GuildId, MessageId, UserId};
-use rda_model::message::{Message, MessageReferenceType};
+use rda_model::message::{Message, MessageFlags, MessageReferenceType};
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::{ChannelAction, MemberAction};
 use rda_model::timestamp::Timestamp;
@@ -1002,11 +1002,12 @@ pub trait MessageExt {
 // Message".
 const PIN: ChannelAction = ChannelAction::Require(Permissions::PIN_MESSAGES);
 
-// discord: developers/resources/message.mdx, "Message Flags".
-const SUPPRESS_EMBEDS: i64 = 1 << 2;
 // discord: developers/resources/message.mdx, "Edit Message": only these
 // flags can be set on an edit.
-const EDITABLE_FLAGS: i64 = (1 << 2) | (1 << 12) | (1 << 13) | (1 << 15);
+const EDITABLE_FLAGS: MessageFlags = MessageFlags::SUPPRESS_EMBEDS
+    .union(MessageFlags::SUPPRESS_NOTIFICATIONS)
+    .union(MessageFlags::IS_VOICE_MESSAGE)
+    .union(MessageFlags::IS_COMPONENTS_V2);
 
 impl MessageExt for Message {
     fn edit(
@@ -1144,9 +1145,12 @@ impl MessageExt for Message {
         suppress: bool,
     ) -> BoxFuture<'static, Result<Message>> {
         let (http, channel, message) = (via.as_http().clone(), self.channel_id, self.id);
-        let kept = self.flags & EDITABLE_FLAGS & !SUPPRESS_EMBEDS;
+        let kept = self
+            .flags
+            .intersection(EDITABLE_FLAGS)
+            .difference(MessageFlags::SUPPRESS_EMBEDS);
         let flags = if suppress {
-            kept | SUPPRESS_EMBEDS
+            kept | MessageFlags::SUPPRESS_EMBEDS
         } else {
             kept
         };

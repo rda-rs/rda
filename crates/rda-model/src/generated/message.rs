@@ -1442,7 +1442,7 @@ pub struct BasicMessage {
     /// The `embeds` field.
     pub embeds: Vec<crate::message::MessageEmbed>,
     /// The `flags` field.
-    pub flags: i64,
+    pub flags: crate::message::MessageFlags,
     /// The `id` field.
     pub id: crate::id::Id<crate::id::marker::MessageMarker>,
     /// The `interaction` field.
@@ -1673,7 +1673,7 @@ impl<'de> serde_core::Deserialize<'de> for BasicMessage {
                 let mut field_9: Option<crate::str::Str> = None;
                 let mut field_10: Option<crate::timestamp::Timestamp> = None;
                 let mut field_11: Option<Vec<crate::message::MessageEmbed>> = None;
-                let mut field_12: Option<i64> = None;
+                let mut field_12: Option<crate::message::MessageFlags> = None;
                 let mut field_13: Option<
                     crate::id::Id<crate::id::marker::MessageMarker>,
                 > = None;
@@ -2084,7 +2084,7 @@ pub struct Message {
     /// The `embeds` field.
     pub embeds: Vec<crate::message::MessageEmbed>,
     /// The `flags` field.
-    pub flags: i64,
+    pub flags: crate::message::MessageFlags,
     /// The `id` field.
     pub id: crate::id::Id<crate::id::marker::MessageMarker>,
     /// The `interaction` field.
@@ -2327,7 +2327,7 @@ impl<'de> serde_core::Deserialize<'de> for Message {
                 let mut field_9: Option<crate::str::Str> = None;
                 let mut field_10: Option<crate::timestamp::Timestamp> = None;
                 let mut field_11: Option<Vec<crate::message::MessageEmbed>> = None;
-                let mut field_12: Option<i64> = None;
+                let mut field_12: Option<crate::message::MessageFlags> = None;
                 let mut field_13: Option<
                     crate::id::Id<crate::id::marker::MessageMarker>,
                 > = None;
@@ -4854,7 +4854,7 @@ pub struct MinimalContentMessage {
     /// The `embeds` field.
     pub embeds: Vec<crate::message::MessageEmbed>,
     /// The `flags` field.
-    pub flags: i64,
+    pub flags: crate::message::MessageFlags,
     /// The `mention_roles` field.
     pub mention_roles: Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
     /// The `mentions` field.
@@ -4942,7 +4942,7 @@ impl<'de> serde_core::Deserialize<'de> for MinimalContentMessage {
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<crate::timestamp::Timestamp> = None;
                 let mut field_4: Option<Vec<crate::message::MessageEmbed>> = None;
-                let mut field_5: Option<i64> = None;
+                let mut field_5: Option<crate::message::MessageFlags> = None;
                 let mut field_6: Option<
                     Vec<crate::id::Id<crate::id::marker::RoleMarker>>,
                 > = None;
@@ -5895,7 +5895,7 @@ pub struct SearchMessage {
     /// The `embeds` field.
     pub embeds: Vec<crate::message::MessageEmbed>,
     /// The `flags` field.
-    pub flags: i64,
+    pub flags: crate::message::MessageFlags,
     /// The `forward_source_author_id` field.
     pub forward_source_author_id: Option<crate::id::Id<crate::id::marker::UserMarker>>,
     /// The `hit` field.
@@ -6165,7 +6165,7 @@ impl<'de> serde_core::Deserialize<'de> for SearchMessage {
                 let mut field_10: Option<crate::str::Str> = None;
                 let mut field_11: Option<crate::timestamp::Timestamp> = None;
                 let mut field_12: Option<Vec<crate::message::MessageEmbed>> = None;
-                let mut field_13: Option<i64> = None;
+                let mut field_13: Option<crate::message::MessageFlags> = None;
                 let mut field_14: Option<crate::id::Id<crate::id::marker::UserMarker>> = None;
                 let mut field_15: Option<bool> = None;
                 let mut field_16: Option<

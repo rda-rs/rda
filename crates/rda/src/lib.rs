@@ -241,7 +241,7 @@ pub mod prelude {
     pub use rda_http::client::Http;
     pub use rda_model::gateway::Intents;
     pub use rda_model::id::{ChannelId, GuildId, MessageId, RoleId, UserId};
-    pub use rda_model::message::Message;
+    pub use rda_model::message::{Message, MessageFlags};
     pub use rda_model::permissions::Permissions;
     pub use rda_model::secret::Token;
     pub use rda_model::user::User;

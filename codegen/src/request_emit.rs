@@ -484,7 +484,8 @@ fn emit_one(
 /// Adjusts a resolved type for a request: images are uploaded as data URIs
 /// (strings), not hashes, permission sets are sent as strings even where
 /// the spec says integer (discord-api-spec#11), and fields with a
-/// hand-written model type (`[custom_type]`, such as the nonce) use it.
+/// hand-written model type (`[custom_type]`, such as the nonce, or
+/// `[flags_type]`, such as message flags) use it.
 fn request_type(
     ty: RustType,
     owner: &str,
@@ -499,6 +500,9 @@ fn request_type(
             module: module.to_owned(),
             name: name.to_owned(),
         });
+    }
+    if let Some((module, name)) = overrides.flags_type(owner, json)? {
+        return Ok(RustType::Flags { module, name });
     }
     let permissions = matches!(
         overrides.field_type.get(json),
@@ -591,6 +595,11 @@ pub fn http_tokens(ty: &RustType) -> TokenStream {
         RustType::Int => quote! { i64 },
         RustType::Float => quote! { f64 },
         RustType::Raw => quote! { rda_model::raw::RawValue },
+        RustType::Flags { module, name } => {
+            let module = format_ident!("{module}");
+            let name = format_ident!("{name}");
+            quote! { rda_model::#module::#name }
+        }
         RustType::Named { module, name } => type_path(&Location {
             module: module.clone(),
             name: name.clone(),

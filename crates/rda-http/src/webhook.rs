@@ -22,12 +22,12 @@ use std::time::Duration;
 use rda_base::rt::{BoxFuture, MaybeSend, Runtime, TaskHandle};
 use rda_base::time::Clock;
 use rda_model::id::{ChannelId, MessageId, TagId, WebhookId};
-use rda_model::message::Message;
+use rda_model::message::{Message, MessageFlags};
 use rda_model::secret::Secret;
 use rda_model::str::Str;
 
 use crate::api::{IncomingWebhookRequestPartial, IncomingWebhookUpdateRequestPartial};
-use crate::builders::{EPHEMERAL, Reply};
+use crate::builders::Reply;
 use crate::client::{Http, HttpBuilder, Priority};
 use crate::error::HttpError;
 use crate::request::{FromResponse, Request, join, segment};
@@ -617,8 +617,8 @@ impl<'a, T> SendWebhookMessage<'a, T> {
         let files = reply.take_files();
         let (flags, components) = (reply.effective_flags(), reply.has_components());
         let mut body = IncomingWebhookRequestPartial::from(reply);
-        if flags & EPHEMERAL != 0 {
-            body = body.flags(flags & !EPHEMERAL);
+        if flags.contains(MessageFlags::EPHEMERAL) {
+            body = body.flags(flags.difference(MessageFlags::EPHEMERAL));
         }
         if let Some(username) = self.username {
             body = body.username(username);

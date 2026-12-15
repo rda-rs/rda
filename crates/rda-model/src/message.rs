@@ -133,3 +133,132 @@ impl<'de> serde_core::Deserialize<'de> for Nonce {
         deserializer.deserialize_any(NonceVisitor)
     }
 }
+
+bitflags::bitflags! {
+    /// The flags of a message: a bit set of Discord's message flags.
+    ///
+    /// Received messages carry the flags Discord set ([`HAS_THREAD`],
+    /// [`IS_CROSSPOST`], ...). When sending, only a few flags can be set,
+    /// and which ones depends on the endpoint:
+    ///
+    /// - creating a channel message: [`SUPPRESS_EMBEDS`],
+    ///   [`SUPPRESS_NOTIFICATIONS`], [`IS_VOICE_MESSAGE`] and
+    ///   [`IS_COMPONENTS_V2`];
+    /// - editing a message: [`SUPPRESS_EMBEDS`] (and [`IS_COMPONENTS_V2`],
+    ///   which can be added but never removed);
+    /// - an interaction response or followup: additionally [`EPHEMERAL`].
+    ///
+    /// Bits RDA does not know are kept, so a newer flag survives a
+    /// round trip through this type.
+    ///
+    /// [`HAS_THREAD`]: Self::HAS_THREAD
+    /// [`IS_CROSSPOST`]: Self::IS_CROSSPOST
+    /// [`SUPPRESS_EMBEDS`]: Self::SUPPRESS_EMBEDS
+    /// [`SUPPRESS_NOTIFICATIONS`]: Self::SUPPRESS_NOTIFICATIONS
+    /// [`IS_VOICE_MESSAGE`]: Self::IS_VOICE_MESSAGE
+    /// [`IS_COMPONENTS_V2`]: Self::IS_COMPONENTS_V2
+    /// [`EPHEMERAL`]: Self::EPHEMERAL
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::message::MessageFlags;
+    ///
+    /// let flags = MessageFlags::EPHEMERAL | MessageFlags::SUPPRESS_EMBEDS;
+    /// assert_eq!(flags.bits(), 68);
+    /// assert!(flags.contains(MessageFlags::EPHEMERAL));
+    ///
+    /// let received: MessageFlags = serde_json::from_str("32").unwrap();
+    /// assert_eq!(received, MessageFlags::HAS_THREAD);
+    /// ```
+    // discord: discord-api-docs developers/resources/message.mdx, "Message Flags";
+    // which flags can be sent: message.mdx "Create Message", webhook.mdx
+    // "Execute Webhook" and interactions/receiving-and-responding.mdx
+    // "Messages".
+    #[derive(Copy, Clone, PartialEq, Eq, Hash, Default)]
+    pub struct MessageFlags: u64 {
+        /// The message was published to the channels that follow this
+        /// announcement channel.
+        const CROSSPOSTED = 1 << 0;
+        /// The message is a copy of a message from a followed announcement
+        /// channel.
+        const IS_CROSSPOST = 1 << 1;
+        /// The message shows no embeds. Can be set when sending and editing.
+        const SUPPRESS_EMBEDS = 1 << 2;
+        /// The source message of this crosspost has been deleted.
+        const SOURCE_MESSAGE_DELETED = 1 << 3;
+        /// The message came from Discord's urgent message system.
+        const URGENT = 1 << 4;
+        /// The message has a thread with the same ID as the message.
+        const HAS_THREAD = 1 << 5;
+        /// Only the user who triggered the interaction can see the message.
+        /// Can be set on interaction responses and followups only.
+        const EPHEMERAL = 1 << 6;
+        /// The message is a deferred interaction response: the bot is
+        /// "thinking".
+        const LOADING = 1 << 7;
+        /// Some mentioned roles could not be mentioned and their members
+        /// not added to the thread.
+        const FAILED_TO_MENTION_SOME_ROLES_IN_THREAD = 1 << 8;
+        /// The message triggers no push or desktop notifications. Can be
+        /// set when sending.
+        const SUPPRESS_NOTIFICATIONS = 1 << 12;
+        /// The message is a voice message.
+        const IS_VOICE_MESSAGE = 1 << 13;
+        /// The message has a snapshot of a forwarded message.
+        const HAS_SNAPSHOT = 1 << 14;
+        /// The message is laid out entirely with components (Components
+        /// V2): `content`, `embeds` and polls cannot be used. Once a
+        /// message has this flag, an edit cannot remove it.
+        const IS_COMPONENTS_V2 = 1 << 15;
+    }
+}
+
+impl fmt::Debug for MessageFlags {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("MessageFlags(")?;
+        if self.is_empty() {
+            f.write_str("empty")?;
+        } else {
+            bitflags::parser::to_writer(self, &mut *f)?;
+        }
+        f.write_str(")")
+    }
+}
+
+impl serde_core::Serialize for MessageFlags {
+    fn serialize<S: serde_core::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u64(self.bits())
+    }
+}
+
+impl<'de> serde_core::Deserialize<'de> for MessageFlags {
+    fn deserialize<D: serde_core::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde_core::de::Error as _;
+        let bits = crate::de::int(deserializer)?;
+        u64::try_from(bits)
+            .map(Self::from_bits_retain)
+            .map_err(|_| D::Error::custom(format_args!("`{bits}` is not a set of message flags")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MessageFlags;
+
+    #[test]
+    fn message_flags_keep_unknown_bits() {
+        let flags: MessageFlags = serde_json::from_str("1048640").unwrap();
+        assert!(flags.contains(MessageFlags::EPHEMERAL));
+        assert_eq!(serde_json::to_string(&flags).unwrap(), "1048640");
+        assert_eq!(
+            format!("{:?}", MessageFlags::EPHEMERAL | MessageFlags::HAS_THREAD),
+            "MessageFlags(HAS_THREAD | EPHEMERAL)"
+        );
+        assert_eq!(
+            format!("{:?}", MessageFlags::empty()),
+            "MessageFlags(empty)"
+        );
+        assert!(serde_json::from_str::<MessageFlags>("-1").is_err());
+    }
+}
