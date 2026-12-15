@@ -31,6 +31,8 @@
 
 pub mod codec;
 pub mod command;
+#[cfg(feature = "conformance")]
+pub mod conformance;
 pub mod control;
 pub mod partition;
 pub mod router;

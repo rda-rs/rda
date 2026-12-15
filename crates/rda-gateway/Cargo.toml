@@ -23,6 +23,9 @@ http = ["dep:rda-http"]
 # the envelope, its codec and MAC, partitioning and the router into the
 # pipeline. Unstable: may change in a minor release.
 unstable-event-source = ["rda-rt/crypto"]
+# The conformance suite every broker backend runs from its tests
+# (`rda_gateway::source::conformance`).
+conformance = ["unstable-event-source", "tokio/rt"]
 
 [dependencies]
 bytes = { workspace = true }

@@ -10,6 +10,13 @@ All crates in the workspace share one version and one changelog.
 
 ### Added
 
+- Broker conformance suite: `rda_gateway::source::conformance` (feature
+  `conformance`) drives a broker backend's publisher and consumer through
+  the event source contract (partition sharing and order, repeats, crash
+  redelivery, quarantine, envelope MACs, worker commands and reply
+  partitions, partition hooks and cache positions). The Redis broker's
+  tests now run it.
+
 - HTTP mode: `HttpBotBuilder::replay_store` refuses replayed interaction
   requests across replicas through a shared `ReplayStore`; implemented
   for `Store` (any key-value backend, one compare-and-set write with a

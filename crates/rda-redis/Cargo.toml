@@ -44,9 +44,9 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 bytes = { workspace = true }
-rda-gateway = { path = "../rda-gateway", default-features = false, features = ["unstable-event-source"] }
+rda-gateway = { path = "../rda-gateway", default-features = false, features = ["conformance"] }
 rda-rt = { path = "../rda-rt", features = ["test-util"] }
-tokio = { workspace = true, features = ["rt", "macros", "time", "net"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "net"] }
 
 [lints]
 workspace = true
