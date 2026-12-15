@@ -293,3 +293,43 @@ fn sixty_four_commands_register_as_one_tuple() {
             .unwrap();
     assert_eq!(client.commands().len(), 64);
 }
+
+#[tokio::test(start_paused = true)]
+async fn guild_state_is_one_value_per_guild() {
+    use rda::interaction::ctx::GuildState;
+
+    let count = CommandBuilder::slash("count", "Counts uses in this server").handler(
+        async |ctx: Ctx, GuildState(counter): GuildState<Counter>| {
+            let total = counter.0.fetch_add(1, Ordering::Relaxed) + 1;
+            ctx.reply(format!("Used {total} times here")).await?;
+            Ok(())
+        },
+    );
+    let maybe = CommandBuilder::slash("maybe", "Works everywhere").handler(
+        async |ctx: Ctx, counter: Option<GuildState<Counter>>| {
+            let text = match counter {
+                Some(counter) => format!("{} here", counter.0.0.load(Ordering::Relaxed)),
+                None => "no server".to_owned(),
+            };
+            ctx.reply(text).await?;
+            Ok(())
+        },
+    );
+    let bot = TestBot::new(|router| router.register(count).register(maybe));
+
+    for (guild, expected) in [
+        (1, "Used 1 times here"),
+        (1, "Used 2 times here"),
+        (2, "Used 1 times here"),
+    ] {
+        let out = bot.slash("count").guild(guild).send().await;
+        assert_eq!(out.reply().unwrap().content(), Some(expected));
+    }
+    let out = bot.slash("count").send().await;
+    let text = out.reply().unwrap().content().unwrap().to_owned();
+    assert!(text.ends_with("This only works in a server."), "{text}");
+    let out = bot.slash("maybe").guild(1).send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("2 here"));
+    let out = bot.slash("maybe").send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("no server"));
+}

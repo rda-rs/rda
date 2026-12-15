@@ -460,6 +460,7 @@ impl Router {
                 let mut states = States::default();
                 states.insert(super::cooldown::CommandCooldowns::default());
                 states.insert(super::concurrency::CommandConcurrency::default());
+                states.insert(super::guild_state::GuildValues::default());
                 states
             },
         }

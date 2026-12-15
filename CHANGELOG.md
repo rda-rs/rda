@@ -44,6 +44,11 @@ All crates in the workspace share one version and one changelog.
   used-up session start limit) now ends `Client::run` with an error whose
   `culprit` is `Config` (`Infra` for the session start limit, retryable
   after its reset) instead of a plain internal error.
+- `GuildState<T>` (`rda::interaction::ctx`, in the prelude): a handler
+  parameter giving the in-memory value of type `T` for the guild the
+  command is used in, made with `T::default()` on first use and shared by
+  every later use there. Outside a guild it is the user error "This only
+  works in a server."; `Option<GuildState<T>>` is `None` there instead.
 - `ClientBuilder::jobs` and the new `App::jobs` take `#[job]` functions
   directly, alone or in a tuple (`.jobs((remind, cleanup))`), as well as
   a `Jobs` registry (`IntoJobs`). Job functions are saved in the bot's

@@ -44,6 +44,8 @@ use super::reply::{ReplyBuilder, ReplyHandle, ReplyKind};
 use crate::error::{Error, Result};
 use crate::sync::SharedAny;
 
+pub use super::guild_state::GuildState;
+
 /// The message for a guild-only operation used outside a guild.
 pub const GUILD_ONLY: &str = "This only works in a server.";
 

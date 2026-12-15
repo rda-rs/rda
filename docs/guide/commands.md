@@ -300,6 +300,22 @@ async fn poll(ctx: Ctx, State(stats): State<Stats>) -> Result {
 // Client::builder(token).commands(poll).state(Stats::default())
 ```
 
+For a value per server, take `GuildState<T>` instead: each guild gets its
+own `T`, made with `T::default()` on first use, and no `.state(..)` call
+is needed. It lives in memory (gone after a restart; use `GuildConfig`
+for saved settings) and is the user error "This only works in a server."
+in DMs, so take `Option<GuildState<T>>` for commands that run there too:
+
+```rust
+/// Starts a poll, numbered per server
+#[command]
+async fn poll(ctx: Ctx, GuildState(stats): GuildState<Stats>) -> Result {
+    let number = stats.polls.fetch_add(1, Ordering::Relaxed) + 1;
+    ctx.reply(format!("Poll #{number} in this server")).await?;
+    Ok(())
+}
+```
+
 Handlers can also take `Arc<Cache>` (the in-memory cache) and `Http` (the
 REST client) the same way.
 

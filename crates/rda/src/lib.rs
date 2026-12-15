@@ -221,7 +221,7 @@ pub mod prelude {
     pub use crate::flow::Flow;
     pub use crate::interaction::autocomplete::AutocompleteCtx;
     pub use crate::interaction::component::ComponentCtx;
-    pub use crate::interaction::ctx::{Ctx, Origin, State, Target};
+    pub use crate::interaction::ctx::{Ctx, GuildState, Origin, State, Target};
     pub use crate::interaction::modal::{Modal, ModalCtx};
     #[cfg(feature = "gateway")]
     pub use crate::interaction::prefix::{EphemeralFallback, PrefixConfig};
