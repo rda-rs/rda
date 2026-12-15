@@ -25,8 +25,8 @@
 //! | `rda-view-expired` | | This menu expired. |
 //! | `rda-component-invalid` | | This button is no longer valid. |
 //!
-//! The texts of the ready-made `/help` and `/ping` commands have
-//! `rda-help-` and `rda-ping-` keys, listed in `rda::builtins`.
+//! The texts of the ready-made commands have `rda-help-`, `rda-ping-`,
+//! `rda-register-` and `rda-servers-` keys, listed in `rda::builtins`.
 //!
 //! A user error's text is shown after `❌ `, which is not part of the
 //! translation. Permission names stay in English in every language.
@@ -373,6 +373,62 @@ fn german(text: &Text) -> Option<String> {
         crate::builtins::GATEWAY_UNKNOWN => "Gateway-Heartbeat: noch nicht gemessen".to_owned(),
         #[cfg(feature = "framework")]
         crate::builtins::REST => format!("REST-Umlaufzeit: {} ms", number(text, "milliseconds")),
+        #[cfg(feature = "framework")]
+        crate::builtins::REGISTER_GLOBAL => format!(
+            "{} Befehle global übertragen: {} neu, {} geändert, {} entfernt.",
+            number(text, "commands"),
+            number(text, "created"),
+            number(text, "updated"),
+            number(text, "deleted")
+        ),
+        #[cfg(feature = "framework")]
+        crate::builtins::REGISTER_GUILD => format!(
+            "{} Befehle auf diesen Server übertragen: {} neu, {} geändert, {} entfernt.",
+            number(text, "commands"),
+            number(text, "created"),
+            number(text, "updated"),
+            number(text, "deleted")
+        ),
+        #[cfg(feature = "framework")]
+        crate::builtins::REGISTER_UNCHANGED => format!(
+            "Die {} Befehle sind aktuell; nichts wurde geändert.",
+            number(text, "commands")
+        ),
+        #[cfg(feature = "framework")]
+        crate::builtins::REGISTER_CLEARED => {
+            "Die Befehle dieses Servers wurden entfernt.".to_owned()
+        }
+        #[cfg(feature = "framework")]
+        crate::builtins::REGISTER_FAILED => {
+            format!(
+                "Die Übertragung ist fehlgeschlagen: {}",
+                words(text, "error")
+            )
+        }
+        #[cfg(feature = "framework")]
+        crate::builtins::REGISTER_USAGE => {
+            "Benutze `register`, `register guild` oder `register clear-guild`.".to_owned()
+        }
+        #[cfg(feature = "framework")]
+        crate::builtins::SERVERS_COUNT => match number(text, "count") {
+            1 => "Ich bin auf einem Server.".to_owned(),
+            count => format!("Ich bin auf {count} Servern."),
+        },
+        #[cfg(feature = "framework")]
+        crate::builtins::SERVERS_ABOUT => {
+            format!("Ich bin auf etwa {} Servern.", number(text, "count"))
+        }
+        #[cfg(feature = "framework")]
+        crate::builtins::SERVERS_FIRST => {
+            format!("Die größten der ersten {} Server:", number(text, "count"))
+        }
+        #[cfg(feature = "framework")]
+        crate::builtins::SERVERS_MEMBERS => match number(text, "count") {
+            1 => "1 Mitglied".to_owned(),
+            count => format!("{count} Mitglieder"),
+        },
+        #[cfg(feature = "framework")]
+        crate::builtins::SERVERS_MORE => format!("und {} weitere", number(text, "count")),
         TEMPORARILY_UNAVAILABLE => {
             "Das ist vorübergehend nicht verfügbar. Bitte versuche es später noch einmal."
                 .to_owned()
@@ -387,6 +443,36 @@ mod tests {
 
     fn text(key: &'static str, args: Vec<(&'static str, Value)>) -> Text {
         Text { key, args }
+    }
+
+    #[cfg(feature = "framework")]
+    #[test]
+    fn german_texts_of_the_owner_builtins() {
+        let count = |key, count| german(&text(key, vec![("count", Value::Number(count))])).unwrap();
+        assert_eq!(
+            count(crate::builtins::SERVERS_COUNT, 1),
+            "Ich bin auf einem Server."
+        );
+        assert_eq!(
+            count(crate::builtins::SERVERS_COUNT, 7),
+            "Ich bin auf 7 Servern."
+        );
+        assert_eq!(count(crate::builtins::SERVERS_MEMBERS, 1), "1 Mitglied");
+        assert_eq!(count(crate::builtins::SERVERS_MORE, 3), "und 3 weitere");
+        let synced = german(&text(
+            crate::builtins::REGISTER_GLOBAL,
+            vec![
+                ("commands", Value::Number(4)),
+                ("created", Value::Number(1)),
+                ("updated", Value::Number(2)),
+                ("deleted", Value::Number(0)),
+            ],
+        ))
+        .unwrap();
+        assert_eq!(
+            synced,
+            "4 Befehle global übertragen: 1 neu, 2 geändert, 0 entfernt."
+        );
     }
 
     #[test]

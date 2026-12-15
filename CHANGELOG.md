@@ -50,6 +50,16 @@ All crates in the workspace share one version and one changelog.
   shows the gateway heartbeat latency and the REST round trip. Their
   texts ship in English and German and can be replaced through Fluent
   files with `rda-help-*` and `rda-ping-*` keys.
+- `rda::builtins::register()` and `rda::builtins::servers()`: ready-made
+  commands for the bot's owners (`owners_only`), as slash commands shown
+  to server administrators and, with prefixes set up, as prefix commands
+  (`BuiltinCommand`). `register` syncs the registered commands globally,
+  to the current server (`register guild`) or removes the server's
+  commands (`register clear-guild`), and answers with the created,
+  updated and deleted counts. `servers` answers with the number of
+  servers and the ten largest by member count, within Discord's message
+  length. Their texts ship in English and German (`rda-register-*`,
+  `rda-servers-*` keys).
 - `ShardHandle::latency` in `rda-gateway`: the shard's last measured
   heartbeat latency.
 - `ReplyHandle::wait_for_click` and `ReplyHandle::clicks`: wait for the
