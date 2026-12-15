@@ -14,7 +14,8 @@
 //! - [`crypto`](mod@crate::crypto) (feature `crypto`, every target):
 //!   Ed25519 verification of Discord's signed HTTP requests and HMAC-SHA256.
 //!
-//! - `wasm` (on `wasm32` only): the JavaScript clock and event loop runtime.
+//! - `wasm` (on `wasm32` only): the JavaScript clock, the event loop runtime
+//!   and a task tracker with cancellation.
 //!
 //! TLS
 //! configuration and the health endpoint follow. Bot authors normally use these
@@ -35,3 +36,10 @@ pub mod test;
 
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;
+
+// The wasm task tracker's bookkeeping is plain Rust: its tests run on
+// native targets too.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "wasm/task.rs"]
+#[allow(unreachable_pub, dead_code, reason = "the wasm32 API, tested natively")]
+mod wasm_task;

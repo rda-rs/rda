@@ -3,7 +3,13 @@
 //! - [`WasmClock`]: monotonic time from `performance.now()`, wall time from
 //!   `Date.now()`, timers from `setTimeout`.
 //! - [`WasmRuntime`]: spawns futures on the JavaScript event loop.
+//! - [`TaskTracker`] and [`Cancellation`]: tracked tasks with a
+//!   cancellation tree, like the tokio module's, plus
+//!   [`TaskTracker::wait`] for a platform's "keep alive until" hook.
 //!
+//! On Cloudflare Workers the clock does not advance while code runs, only
+//! across I/O (a Spectre mitigation): durations measured around pure
+//! computation read zero, and timers fire relative to the last I/O.
 //! Works in browsers and in JavaScript runtimes that provide these globals
 //! (Node.js, Deno, Cloudflare Workers). Available only on `wasm32`.
 
@@ -21,6 +27,10 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 
 use crate::jumps::JumpHub;
+
+mod task;
+
+pub use self::task::{Cancellation, ShutdownTimeout, TaskTracker};
 
 /// A global JavaScript function by name, if the environment has it.
 fn global_function(name: &str) -> Option<Function> {

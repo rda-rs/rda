@@ -21,10 +21,10 @@ crypto = ["dep:aws-lc-rs", "dep:ed25519-dalek", "dep:hmac", "dep:sha2", "dep:sub
 
 [dependencies]
 rda-base = { workspace = true }
+pin-project-lite = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 aws-lc-rs = { workspace = true, optional = true, features = ["aws-lc-sys", "prebuilt-nasm"] }
-pin-project-lite = { workspace = true }
 tokio = { workspace = true, features = ["rt", "time", "sync"] }
 tokio-util = { workspace = true, features = ["rt", "time"] }
 
