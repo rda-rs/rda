@@ -2825,6 +2825,7 @@ dependencies = [
  "rda-lavalink",
  "rda-macros",
  "rda-model",
+ "rda-nats",
  "rda-postgres",
  "rda-redis",
  "rda-rt",

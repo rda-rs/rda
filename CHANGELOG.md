@@ -25,6 +25,18 @@ All crates in the workspace share one version and one changelog.
   and a recent-event window, all coordinated through the `rda-store`
   traits. `MemoryLog` is an in-process log for tests and single-process
   setups. Passes the broker conformance suite.
+- NATS JetStream broker: new crate `rda-nats` with `NatsLog`, the log
+  broker's `PartitionLog` on three JetStream streams (events, quarantine,
+  commands) with per-partition subjects and length limits. Events are
+  published with `Nats-Msg-Id`, so a republished event is stored once
+  within the duplicate window. The conformance suite runs against a NATS
+  server when `RDA_TEST_NATS_URL` is set.
+- Workers on NATS JetStream: `rda::broker::Broker::nats(url, &store)` and
+  `Broker::nats_with(NatsLog::builder(..), &store)` (feature `nats`,
+  `rda::nats`), and `Broker::log(log, &store)` for a `PartitionLog` of
+  your own; all return a `LogSource` with the same settings as the Redis
+  source (group, partitions, keys, lease TTL, snapshots). The broker
+  module is now available with `unstable-event-source`.
 
 - HTTP mode: `HttpBotBuilder::replay_store` refuses replayed interaction
   requests across replicas through a shared `ReplayStore`; implemented

@@ -53,14 +53,15 @@ pub struct LogBroker {
 
 impl LogBroker {
     /// A broker on `log`, coordinated through `kv` and `leases`, with
-    /// [`DEFAULT_PARTITIONS`] partitions, the store prefix `rda:` and
-    /// unsigned envelopes.
+    /// [`DEFAULT_PARTITIONS`] partitions, no key prefix of its own (keys
+    /// start with `broker:`, after the store's own prefix) and unsigned
+    /// envelopes.
     pub fn new(log: Arc<dyn PartitionLog>, kv: Arc<dyn Kv>, leases: Arc<dyn LeaseStore>) -> Self {
         Self {
             log,
             kv,
             leases,
-            prefix: "rda:".into(),
+            prefix: "".into(),
             partitions: DEFAULT_PARTITIONS,
             keys: None,
             clock: Arc::new(RealClock::new()),
@@ -68,7 +69,8 @@ impl LogBroker {
     }
 
     /// Prefixes the broker's keys in the store with `prefix` (default
-    /// `rda:`), so several bots can share a store.
+    /// none), so several bots can share a store that has no prefix of its
+    /// own (a Redis store usually has one).
     #[must_use]
     pub fn prefix(mut self, prefix: &str) -> Self {
         self.prefix = prefix.into();
