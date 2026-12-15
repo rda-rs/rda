@@ -57,6 +57,7 @@ fn bot(prefix: &'static str) -> ClientBuilder {
                 let content = format!("{}: {}", prefix.0, message.content);
                 let _ = ctx
                     .http()
+                    .api()
                     .create_message(
                         message.channel_id,
                         MessageCreateRequest::new().content(content),

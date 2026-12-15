@@ -207,7 +207,7 @@ impl Capabilities {
 ///
 /// [`HttpError`] when the request fails (an invalid token among others).
 pub async fn capabilities(http: &Http) -> Result<Capabilities, HttpError> {
-    let application = http.get_my_application().await?;
+    let application = http.api().get_my_application().await?;
     Ok(Capabilities::from_application(&application))
 }
 

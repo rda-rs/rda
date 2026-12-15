@@ -261,6 +261,7 @@ impl RawResponse {
 /// use rda_model::id::ChannelId;
 ///
 /// let response = http
+///     .api()
 ///     .get_channel(ChannelId::new(80351110224678912).unwrap())
 ///     .with_headers()
 ///     .await?;
@@ -653,6 +654,52 @@ struct Inner {
 ///
 /// Cloning is cheap and shares the connection pool and the rate limiter.
 ///
+/// # Helpers and endpoints
+///
+/// `Http` itself has the client's configuration and state ([`clock`],
+/// [`metrics`], [`dry_run`], [`circuit_state`], ...), raw requests
+/// ([`request`]) and hand-written helpers that do more than one request
+/// or keep state, such as the lazy pagers ([`channel_messages`],
+/// [`guild_members`]) and command registration ([`sync_commands`]).
+///
+/// Every Discord REST operation is one method on [`Api`], the view
+/// returned by [`api`](Self::api): `http.api().create_message(..)`,
+/// `http.api().get_channel(..)`. These methods are named after Discord's
+/// operation IDs and mirror its routes one to one; most are generated from
+/// Discord's OpenAPI description. Keeping them apart means a new Discord
+/// operation can never clash with a method of the client.
+///
+/// Reach for a helper when one exists (in `rda`, the rich models and
+/// context helpers wrap these calls with validation and cache updates);
+/// use [`api`](Self::api) for everything else, or when the exact request
+/// matters.
+///
+/// ```no_run
+/// # async fn run(http: rda_http::client::Http) -> Result<(), rda_http::error::HttpError> {
+/// use rda_model::id::ChannelId;
+///
+/// let channel = ChannelId::new(80351110224678912).unwrap();
+///
+/// // One Discord operation: `GET /channels/{channel_id}`.
+/// let info = http.api().get_channel(channel).await?;
+///
+/// // A helper: pages through the channel's history as it is read.
+/// let recent = http.channel_messages(channel).limit(250).collect().await?;
+/// # let _ = (info, recent);
+/// # Ok(()) }
+/// ```
+///
+/// [`clock`]: Self::clock
+/// [`metrics`]: Self::metrics
+/// [`dry_run`]: Self::dry_run
+/// [`circuit_state`]: Self::circuit_state
+/// [`request`]: Self::request
+/// [`channel_messages`]: Self::channel_messages
+/// [`guild_members`]: Self::guild_members
+/// [`sync_commands`]: Self::sync_commands
+///
+/// # Reliability
+///
 /// - Every request waits for a permit from the rate limiter, up to its
 ///   `max_wait`.
 /// - A 429 is reported to the limiter and the request is tried again, at most
@@ -711,7 +758,74 @@ impl fmt::Debug for WeakHttp {
     }
 }
 
+/// Every Discord REST operation of an [`Http`] client, one method each:
+/// what [`Http::api`] returns.
+///
+/// The methods are named after Discord's operation IDs (`get_channel`,
+/// `create_message`, `list_messages`) and send exactly the route the name
+/// describes. Most are generated from Discord's OpenAPI description; a
+/// few, such as the interaction responses and the bulk position updates,
+/// are written by hand because they need typed bodies or validation.
+///
+/// Each method returns a request that is sent when it is awaited
+/// ([`Request`](crate::request::Request), or a builder from the
+/// [`api`](crate::api) module when the operation has optional query
+/// parameters). Path parameters and the body are arguments; optional query
+/// parameters, the rate limit wait, the priority and the response headers
+/// are set on the returned request before awaiting it.
+///
+/// `Api` only borrows the client, so it is `Copy` and free to create: call
+/// [`Http::api`] for every request rather than storing it. The requests it
+/// returns borrow the client, not the `Api` value, so they can be kept in a
+/// variable and awaited later.
+///
+/// See [Helpers and endpoints](Http#helpers-and-endpoints) for when to use
+/// a helper instead.
+///
+/// ```no_run
+/// # async fn run(http: rda_http::client::Http) -> Result<(), rda_http::error::HttpError> {
+/// use rda_http::api::MessageCreateRequest;
+/// use rda_model::id::ChannelId;
+///
+/// let channel = ChannelId::new(80351110224678912).unwrap();
+/// let message = http
+///     .api()
+///     .create_message(channel, MessageCreateRequest::new().content("Hello!"))
+///     .await?;
+///
+/// // Optional query parameters are builder methods.
+/// let history = http.api().list_messages(channel).limit(10).await?;
+/// # let _ = (message, history);
+/// # Ok(()) }
+/// ```
+#[derive(Clone, Copy)]
+pub struct Api<'a> {
+    /// The client the requests are sent with.
+    pub(crate) http: &'a Http,
+}
+
+impl<'a> Api<'a> {
+    /// The client this view sends its requests with.
+    pub fn http(self) -> &'a Http {
+        self.http
+    }
+}
+
+impl fmt::Debug for Api<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Api").field(self.http).finish()
+    }
+}
+
 impl Http {
+    /// Every Discord REST operation, one method each: see [`Api`].
+    ///
+    /// The view only borrows the client and costs nothing to create, so
+    /// call it at each request: `http.api().get_channel(channel).await?`.
+    pub fn api(&self) -> Api<'_> {
+        Api { http: self }
+    }
+
     /// The clock the client was built with: what it waits on for rate
     /// limits, and the time helpers use for request fields such as the
     /// end of a timeout.

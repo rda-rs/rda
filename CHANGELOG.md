@@ -2628,6 +2628,20 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** the endpoint methods of `rda_http::client::Http` (one per
+  Discord REST operation, generated or hand-written) moved to the new
+  `rda_http::client::Api` view returned by `Http::api()`. Add `.api()`
+  before the call: `http.create_message(channel, body)` becomes
+  `http.api().create_message(channel, body)`. This includes
+  `create_interaction_response(_with_callback)`, the original response and
+  followup message methods, `list_skus`, `bulk_update_guild_roles`,
+  `bulk_update_guild_channels` and
+  `update_application_role_connections_metadata`. `Http` keeps its
+  configuration, raw requests and multi-request helpers (the pagers,
+  `sync_commands`, `create_test_entitlement`, ...). `Api` is `Copy` and
+  borrows the client; the requests it returns borrow the client, not the
+  view, so they can still be stored and awaited later. A new Discord
+  operation can no longer collide with a method of `Http`.
 - `rda-voice`, `rda-cli` and `rda-proxy` are released with the other
   crates, with the same version, licenses and docs.rs metadata.
 - Switches that are off by default and only ever turned on take no

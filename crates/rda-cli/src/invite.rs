@@ -177,10 +177,10 @@ fn fetch_application_id(settings: &Settings) -> Result<ApplicationId, String> {
                 Arc::new(RealClock::new()),
             )
             .map_err(|error| format!("cannot create the HTTP client: {error}"))?;
-        let application = http
-            .get_my_application()
-            .await
-            .map_err(|error| format!("cannot read the application (is the token right?): {error}"));
+        let application =
+            http.api().get_my_application().await.map_err(|error| {
+                format!("cannot read the application (is the token right?): {error}")
+            });
         tasks.cancellation().cancel();
         Ok(application?.id)
     })

@@ -13,7 +13,7 @@ use super::Event;
 /// It needs the intent for messages where the poll is (Guild Messages or
 /// Direct Messages), which registering a handler adds. The full per-answer
 /// counts are on the poll message itself: fetch it with
-/// `http.get_message(event.channel_id, event.poll_message_id)`.
+/// `http.api().get_message(event.channel_id, event.poll_message_id)`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct PollEnded {
@@ -113,6 +113,7 @@ impl PollEnded {
     ) -> crate::Result<rda_model::message::Message> {
         Ok(via
             .as_http()
+            .api()
             .get_message(self.channel_id, self.poll_message_id)
             .await?)
     }

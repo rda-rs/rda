@@ -197,6 +197,7 @@ impl GuildMembers {
     ) -> Result<(Vec<GuildMember>, Option<bool>), HttpError> {
         let mut request = self
             .http
+            .api()
             .list_guild_members(self.guild)
             .limit(page.size.into());
         if let Some(after) = page.from.and_then(Key::id::<UserMarker>) {
@@ -251,6 +252,7 @@ impl GuildBans {
     async fn fetch(&self, page: PageRequest) -> Result<(Vec<GuildBan>, Option<bool>), HttpError> {
         let mut request = self
             .http
+            .api()
             .list_guild_bans(self.guild)
             .limit(page.size.into());
         if let Some(after) = page.from.and_then(Key::id::<UserMarker>) {
@@ -319,6 +321,7 @@ impl ChannelMessages {
     async fn fetch(&self, page: PageRequest) -> Result<(Vec<Message>, Option<bool>), HttpError> {
         let mut request = self
             .http
+            .api()
             .list_messages(self.channel)
             .limit(page.size.into());
         match (
@@ -396,6 +399,7 @@ impl ArchivedThreads {
         let threads = if self.private {
             let mut request = self
                 .http
+                .api()
                 .list_private_archived_threads(self.channel)
                 .limit(page.size.into());
             if let Some(before) = before {
@@ -408,6 +412,7 @@ impl ArchivedThreads {
         } else {
             let mut request = self
                 .http
+                .api()
                 .list_public_archived_threads(self.channel)
                 .limit(page.size.into());
             if let Some(before) = before {
@@ -535,6 +540,7 @@ impl Entitlements {
             .unwrap_or(EntitlementId::from_nonzero(std::num::NonZeroU64::MIN));
         let mut request = self
             .http
+            .api()
             .get_entitlements(self.application)
             .after(after)
             .limit(page.size.into());
@@ -571,7 +577,7 @@ impl Entitlements {
 
 impl Http {
     /// The members of `guild`, as a lazy [`GuildMembers`] pager over
-    /// [`list_guild_members`](Self::list_guild_members).
+    /// [`list_guild_members`](crate::client::Api::list_guild_members).
     pub fn guild_members(&self, guild: GuildId) -> GuildMembers {
         GuildMembers {
             http: self.clone(),
@@ -585,7 +591,7 @@ impl Http {
     }
 
     /// The bans of `guild`, as a lazy [`GuildBans`] pager over
-    /// [`list_guild_bans`](Self::list_guild_bans).
+    /// [`list_guild_bans`](crate::client::Api::list_guild_bans).
     pub fn guild_bans(&self, guild: GuildId) -> GuildBans {
         GuildBans {
             http: self.clone(),
@@ -595,7 +601,7 @@ impl Http {
     }
 
     /// The messages of `channel`, newest first, as a lazy
-    /// [`ChannelMessages`] pager over [`list_messages`](Self::list_messages).
+    /// [`ChannelMessages`] pager over [`list_messages`](crate::client::Api::list_messages).
     pub fn channel_messages(&self, channel: ChannelId) -> ChannelMessages {
         ChannelMessages {
             http: self.clone(),
@@ -610,7 +616,7 @@ impl Http {
 
     /// The archived public threads of `channel`, as a lazy
     /// [`ArchivedThreads`] pager over
-    /// [`list_public_archived_threads`](Self::list_public_archived_threads).
+    /// [`list_public_archived_threads`](crate::client::Api::list_public_archived_threads).
     /// Needs `READ_MESSAGE_HISTORY`.
     pub fn public_archived_threads(&self, channel: ChannelId) -> ArchivedThreads {
         self.archived_threads(channel, false)
@@ -618,7 +624,7 @@ impl Http {
 
     /// The archived private threads of `channel`, as a lazy
     /// [`ArchivedThreads`] pager over
-    /// [`list_private_archived_threads`](Self::list_private_archived_threads).
+    /// [`list_private_archived_threads`](crate::client::Api::list_private_archived_threads).
     /// Needs `READ_MESSAGE_HISTORY` and `MANAGE_THREADS`.
     pub fn private_archived_threads(&self, channel: ChannelId) -> ArchivedThreads {
         self.archived_threads(channel, true)
@@ -639,7 +645,7 @@ impl Http {
 
     /// The entitlements of application `application`, oldest first, as a
     /// lazy [`Entitlements`] pager over
-    /// [`get_entitlements`](Self::get_entitlements). Narrow it with its
+    /// [`get_entitlements`](crate::client::Api::get_entitlements). Narrow it with its
     /// filters before reading.
     pub fn entitlements(&self, application: ApplicationId) -> Entitlements {
         Entitlements {

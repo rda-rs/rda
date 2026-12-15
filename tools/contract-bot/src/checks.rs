@@ -262,13 +262,17 @@ impl Walker {
         // REST: who we are and where we are.
         let user = walk
             .check("rest.user.get", async {
-                let user = http.get_my_user().await.map_err(|e| e.to_string())?;
+                let user = http.api().get_my_user().await.map_err(|e| e.to_string())?;
                 Ok(observed("GET /users/@me", user))
             })
             .await;
         let application = walk
             .check("rest.application.get", async {
-                let application = http.get_my_application().await.map_err(|e| e.to_string())?;
+                let application = http
+                    .api()
+                    .get_my_application()
+                    .await
+                    .map_err(|e| e.to_string())?;
                 Ok(observed("GET /applications/@me", application))
             })
             .await;
@@ -277,6 +281,7 @@ impl Walker {
         }
         walk.check("rest.guild.get", async {
             let guild = http
+                .api()
                 .get_guild(target.guild)
                 .with_counts(true)
                 .await
@@ -289,6 +294,7 @@ impl Walker {
         .await;
         walk.check("rest.guild.channels", async {
             let channels = http
+                .api()
                 .list_guild_channels(target.guild)
                 .await
                 .map_err(|e| e.to_string())?;
@@ -497,7 +503,11 @@ impl Walker {
             .await;
         if pinned.is_some() {
             walk.check("rest.pin.list", async {
-                let pins = http.list_pins(channel).await.map_err(|e| e.to_string())?;
+                let pins = http
+                    .api()
+                    .list_pins(channel)
+                    .await
+                    .map_err(|e| e.to_string())?;
                 ensure(
                     pins.items.iter().any(|pin| pin.message.id == message.id),
                     || "the pinned message is not in the pin list".to_owned(),
@@ -535,6 +545,7 @@ impl Walker {
             Some(thread) => {
                 walk.check("rest.thread.delete", async {
                     let deleted = http
+                        .api()
                         .delete_channel(thread.id)
                         .await
                         .map_err(|e| e.to_string())?;
@@ -559,6 +570,7 @@ impl Walker {
         let current = walk
             .check("rest.commands.list", async {
                 let commands = http
+                    .api()
                     .list_guild_application_commands(application, guild)
                     .await
                     .map_err(|e| e.to_string())?;
@@ -619,6 +631,7 @@ impl Walker {
         }
         walk.check("rest.commands.read_back", async {
             let commands = http
+                .api()
                 .list_guild_application_commands(application, guild)
                 .await
                 .map_err(|e| e.to_string())?;

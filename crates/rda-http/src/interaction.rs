@@ -23,7 +23,7 @@ use crate::api::{
     LaunchActivityInteractionCallbackRequest, ModalInteractionCallbackRequest,
     PongInteractionCallbackRequest, UpdateMessageInteractionCallbackRequest,
 };
-use crate::client::{Body, Http, RawResponse};
+use crate::client::{Api, Body, RawResponse};
 use crate::error::HttpError;
 use crate::request::{FromResponse, Request, join, parse_json, segment};
 use crate::route::{Major, Method, Route, RouteKind};
@@ -91,7 +91,7 @@ from_body!(
 impl InteractionResponse {
     /// The response encoded as an HTTP body, for an endpoint that receives
     /// interactions over HTTP and answers in its HTTP response instead of
-    /// with [`create_interaction_response`](Http::create_interaction_response).
+    /// with [`create_interaction_response`](crate::client::Api::create_interaction_response).
     ///
     /// Without files the body is the JSON object with the content type
     /// `application/json`. With files it is a `multipart/form-data` body:
@@ -167,23 +167,24 @@ fn webhook_path(application: ApplicationId, token: &str, rest: &str) -> String {
     ])
 }
 
-impl Http {
-    fn callback_route(&self, interaction: InteractionId, token: &str) -> Route {
-        Route::new(
-            Method::Post,
-            "/interactions/{interaction_id}/{interaction_token}/callback",
-            Major::None,
-            RouteKind::Interaction,
-            join(&[
-                &"/interactions/",
-                &interaction.get(),
-                &"/",
-                &segment(token),
-                &"/callback",
-            ]),
-        )
-    }
+/// The route of an interaction's initial response.
+fn callback_route(interaction: InteractionId, token: &str) -> Route {
+    Route::new(
+        Method::Post,
+        "/interactions/{interaction_id}/{interaction_token}/callback",
+        Major::None,
+        RouteKind::Interaction,
+        join(&[
+            &"/interactions/",
+            &interaction.get(),
+            &"/",
+            &segment(token),
+            &"/callback",
+        ]),
+    )
+}
 
+impl<'a> Api<'a> {
     /// `POST /interactions/{interaction_id}/{interaction_token}/callback`:
     /// the initial response to an interaction.
     ///
@@ -191,12 +192,12 @@ impl Http {
     /// once: a second initial response fails with error code 40060
     /// (already acknowledged).
     pub fn create_interaction_response(
-        &self,
+        self,
         interaction: InteractionId,
         token: &str,
         body: &InteractionResponse,
-    ) -> Request<'_, ()> {
-        Request::new(self, self.callback_route(interaction, token)).json(body)
+    ) -> Request<'a, ()> {
+        Request::new(self.http, callback_route(interaction, token)).json(body)
     }
 
     /// Like [`create_interaction_response`](Self::create_interaction_response),
@@ -204,12 +205,12 @@ impl Http {
     /// the resource the response created, such as the message, so no
     /// separate request is needed to read it.
     pub fn create_interaction_response_with_callback(
-        &self,
+        self,
         interaction: InteractionId,
         token: &str,
         body: &InteractionResponse,
-    ) -> Request<'_, InteractionCallback> {
-        Request::new(self, self.callback_route(interaction, token))
+    ) -> Request<'a, InteractionCallback> {
+        Request::new(self.http, callback_route(interaction, token))
             .json(body)
             .query("with_response", true)
     }
@@ -217,10 +218,10 @@ impl Http {
     /// `GET /webhooks/{application_id}/{interaction_token}/messages/@original`:
     /// the message the initial response created.
     pub fn get_original_interaction_response(
-        &self,
+        self,
         application: ApplicationId,
         token: &str,
-    ) -> Request<'_, Message> {
+    ) -> Request<'a, Message> {
         let route = route(
             Method::Get,
             "/webhooks/{webhook_id}/{webhook_token}/messages/@original",
@@ -228,18 +229,18 @@ impl Http {
             token,
             webhook_path(application, token, "/messages/@original"),
         );
-        Request::new(self, route)
+        Request::new(self.http, route)
     }
 
     /// `PATCH /webhooks/{application_id}/{interaction_token}/messages/@original`:
     /// edits the message of the initial response, or fills in the
     /// placeholder of a deferred one.
     pub fn update_original_interaction_response(
-        &self,
+        self,
         application: ApplicationId,
         token: &str,
         body: &IncomingWebhookUpdateRequestPartial,
-    ) -> Request<'_, Message> {
+    ) -> Request<'a, Message> {
         let route = route(
             Method::Patch,
             "/webhooks/{webhook_id}/{webhook_token}/messages/@original",
@@ -247,16 +248,16 @@ impl Http {
             token,
             webhook_path(application, token, "/messages/@original"),
         );
-        Request::new(self, route).json(body)
+        Request::new(self.http, route).json(body)
     }
 
     /// `DELETE /webhooks/{application_id}/{interaction_token}/messages/@original`:
     /// deletes the message of the initial response.
     pub fn delete_original_interaction_response(
-        &self,
+        self,
         application: ApplicationId,
         token: &str,
-    ) -> Request<'_, ()> {
+    ) -> Request<'a, ()> {
         let route = route(
             Method::Delete,
             "/webhooks/{webhook_id}/{webhook_token}/messages/@original",
@@ -264,7 +265,7 @@ impl Http {
             token,
             webhook_path(application, token, "/messages/@original"),
         );
-        Request::new(self, route)
+        Request::new(self.http, route)
     }
 
     // discord: developers/interactions/receiving-and-responding.mdx,
@@ -281,11 +282,11 @@ impl Http {
     /// `username` in `body` are not supported here. For an app installed
     /// only by the user, Discord allows five followups per interaction.
     pub fn create_followup_message(
-        &self,
+        self,
         application: ApplicationId,
         token: &str,
         body: &IncomingWebhookRequestPartial,
-    ) -> Request<'_, Message> {
+    ) -> Request<'a, Message> {
         let route = route(
             Method::Post,
             "/webhooks/{webhook_id}/{webhook_token}",
@@ -293,17 +294,17 @@ impl Http {
             token,
             webhook_path(application, token, ""),
         );
-        Request::new(self, route).json(body)
+        Request::new(self.http, route).json(body)
     }
 
     /// `GET /webhooks/{application_id}/{interaction_token}/messages/{message_id}`:
     /// a message sent with the interaction's token.
     pub fn get_followup_message(
-        &self,
+        self,
         application: ApplicationId,
         token: &str,
         message: MessageId,
-    ) -> Request<'_, Message> {
+    ) -> Request<'a, Message> {
         let rest = join(&[&"/messages/", &message.get()]);
         let route = route(
             Method::Get,
@@ -312,18 +313,18 @@ impl Http {
             token,
             webhook_path(application, token, &rest),
         );
-        Request::new(self, route)
+        Request::new(self.http, route)
     }
 
     /// `PATCH /webhooks/{application_id}/{interaction_token}/messages/{message_id}`:
     /// edits a message sent with the interaction's token.
     pub fn update_followup_message(
-        &self,
+        self,
         application: ApplicationId,
         token: &str,
         message: MessageId,
         body: &IncomingWebhookUpdateRequestPartial,
-    ) -> Request<'_, Message> {
+    ) -> Request<'a, Message> {
         let rest = join(&[&"/messages/", &message.get()]);
         let route = route(
             Method::Patch,
@@ -332,17 +333,17 @@ impl Http {
             token,
             webhook_path(application, token, &rest),
         );
-        Request::new(self, route).json(body)
+        Request::new(self.http, route).json(body)
     }
 
     /// `DELETE /webhooks/{application_id}/{interaction_token}/messages/{message_id}`:
     /// deletes a message sent with the interaction's token.
     pub fn delete_followup_message(
-        &self,
+        self,
         application: ApplicationId,
         token: &str,
         message: MessageId,
-    ) -> Request<'_, ()> {
+    ) -> Request<'a, ()> {
         let rest = join(&[&"/messages/", &message.get()]);
         let route = route(
             Method::Delete,
@@ -351,7 +352,7 @@ impl Http {
             token,
             webhook_path(application, token, &rest),
         );
-        Request::new(self, route)
+        Request::new(self.http, route)
     }
 }
 

@@ -117,8 +117,8 @@ fn cached_roles(cache: &rda_cache::Cache, guild: GuildId) -> Option<RoleSnapshot
 }
 
 async fn fetched_roles(http: &Http, guild: GuildId) -> Result<RoleSnapshot> {
-    let data = http.get_guild(guild).await?;
-    let bot: UserId = http.get_my_user().await?.id;
+    let data = http.api().get_guild(guild).await?;
+    let bot: UserId = http.api().get_my_user().await?.id;
     let roles = data
         .roles
         .iter()
@@ -127,7 +127,7 @@ async fn fetched_roles(http: &Http, guild: GuildId) -> Result<RoleSnapshot> {
     let bot_roles = if data.owner_id == bot {
         None
     } else {
-        Some(http.get_guild_member(guild, bot).await?.roles)
+        Some(http.api().get_guild_member(guild, bot).await?.roles)
     };
     Ok(RoleSnapshot { roles, bot_roles })
 }
@@ -184,7 +184,10 @@ impl IntoFuture for SetRolePosition {
             if plan.is_empty() {
                 return Ok(plan);
             }
-            let mut request = self.http.bulk_update_guild_roles(self.guild, plan.clone());
+            let mut request = self
+                .http
+                .api()
+                .bulk_update_guild_roles(self.guild, plan.clone());
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }
@@ -246,13 +249,14 @@ impl SetChannelPosition {
 }
 
 async fn fetched_channels(http: &Http, channel: ChannelId) -> Result<(GuildId, Vec<ChannelSlot>)> {
-    let Channel::Guild(data) = http.get_channel(channel).await? else {
+    let Channel::Guild(data) = http.api().get_channel(channel).await? else {
         return Err(Error::internal(format!(
             "channel {channel} is not a guild channel, so it has no position to set"
         )));
     };
     let guild = data.guild_id;
     let slots = http
+        .api()
         .list_guild_channels(guild)
         .await?
         .iter()
@@ -302,7 +306,10 @@ impl IntoFuture for SetChannelPosition {
             if plan.is_empty() {
                 return Ok(plan);
             }
-            let mut request = self.http.bulk_update_guild_channels(guild, plan.clone());
+            let mut request = self
+                .http
+                .api()
+                .bulk_update_guild_channels(guild, plan.clone());
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }

@@ -134,7 +134,7 @@ async fn grant_role(ctx: JobCtx, Job(task): Job<GrantRole>) -> Result {
             let start = cursor.unwrap_or(0);
             let end = (start + 100).min(total);
             for &member in &task.members[start..end] {
-                ctx.http()?.add_guild_member_role(task.guild, member, task.role).await?;
+                ctx.http()?.api().add_guild_member_role(task.guild, member, task.role).await?;
             }
             let done = (end - start) as u64;
             Ok(if end == total { Chunk::finished(done) } else { Chunk::next(end, done) })
@@ -176,7 +176,7 @@ let done = ctx
     .each(task.members[start..end].to_vec(), move |member| {
         let (http, pacer) = (http.clone(), pacer.clone());
         async move {
-            pacer.send(http.add_guild_member_role(guild, member, role)).await?;
+            pacer.send(http.api().add_guild_member_role(guild, member, role)).await?;
             Ok(())
         }
     })

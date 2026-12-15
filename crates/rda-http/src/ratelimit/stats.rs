@@ -30,6 +30,7 @@ use std::time::Duration;
 /// use rda_model::id::ChannelId;
 ///
 /// let response = http
+///     .api()
 ///     .get_channel(ChannelId::new(80351110224678912).unwrap())
 ///     .with_headers()
 ///     .await?;

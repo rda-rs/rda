@@ -15,7 +15,7 @@
 //! replacement = "stickers"                    # optional
 //! ```
 //!
-//! An `item` is either an operation ID (the endpoint method of `Http` and its
+//! An `item` is either an operation ID (the endpoint method of `Api` and its
 //! request builder are marked) or `Schema.field` of a request body (its
 //! setter is marked). Every item must exist in the pinned schema, so a stale
 //! entry fails generation instead of being ignored.

@@ -131,15 +131,15 @@ mod http {
 
     impl GatewayRest for HttpRest {
         fn gateway_bot(&self) -> BoxFuture<'_, Result<GatewayBot, RestError>> {
-            Box::pin(async move { self.0.get_bot_gateway().await.map_err(classify) })
+            Box::pin(async move { self.0.api().get_bot_gateway().await.map_err(classify) })
         }
 
         fn current_user(&self) -> BoxFuture<'_, Result<UserPii, RestError>> {
-            Box::pin(async move { self.0.get_my_user().await.map_err(classify) })
+            Box::pin(async move { self.0.api().get_my_user().await.map_err(classify) })
         }
 
         fn current_application(&self) -> BoxFuture<'_, Result<PrivateApplication, RestError>> {
-            Box::pin(async move { self.0.get_my_application().await.map_err(classify) })
+            Box::pin(async move { self.0.api().get_my_application().await.map_err(classify) })
         }
     }
 

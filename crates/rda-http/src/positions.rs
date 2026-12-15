@@ -3,8 +3,8 @@
 //! Discord moves roles and channels with one `PATCH` that takes a JSON
 //! array of `{id, position}` entries. The array body is outside what the
 //! endpoint generator emits, so the two endpoints are written here:
-//! [`Http::bulk_update_guild_roles`] and
-//! [`Http::bulk_update_guild_channels`], with their entry types
+//! [`Api::bulk_update_guild_roles`](crate::client::Api::bulk_update_guild_roles) and
+//! [`Api::bulk_update_guild_channels`](crate::client::Api::bulk_update_guild_channels), with their entry types
 //! [`RolePosition`] and [`ChannelPosition`].
 //!
 //! These are the raw endpoints: they send exactly the entries given. To
@@ -17,11 +17,11 @@ use std::fmt;
 use rda_model::guild::GuildRole;
 use rda_model::id::{ChannelId, GuildId, RoleId};
 
-use crate::client::Http;
+use crate::client::Api;
 use crate::request::{Request, join};
 use crate::route::{Major, Method, Route, RouteKind};
 
-/// One entry of [`Http::bulk_update_guild_roles`]: a role and the
+/// One entry of [`Api::bulk_update_guild_roles`]: a role and the
 /// position it should get.
 ///
 /// Positions count up from the bottom: `@everyone` is at 0 and the role
@@ -77,7 +77,7 @@ impl serde_core::Serialize for RolePosition {
     }
 }
 
-/// One entry of [`Http::bulk_update_guild_channels`]: a channel, the
+/// One entry of [`Api::bulk_update_guild_channels`]: a channel, the
 /// position it should get and, optionally, a new parent category.
 ///
 /// Positions count down from the top of the channel list: a lower position
@@ -180,7 +180,7 @@ impl serde_core::Serialize for ChannelPosition {
     }
 }
 
-impl Http {
+impl<'a> Api<'a> {
     /// `PATCH /guilds/{guild_id}/roles` (`bulk_update_guild_roles`): moves
     /// the guild's roles to the positions in `positions`, in one request,
     /// and returns all of the guild's roles as they are afterwards.
@@ -195,14 +195,14 @@ impl Http {
     /// Awaiting the request fails when Discord rejects it, for example with
     /// a 403 when a role is not below the bot's highest role.
     pub fn bulk_update_guild_roles(
-        &self,
+        self,
         guild_id: GuildId,
         positions: Vec<RolePosition>,
-    ) -> Request<'_, Vec<GuildRole>> {
+    ) -> Request<'a, Vec<GuildRole>> {
         // discord: developers/resources/guild.mdx, "Modify Guild Role
         // Positions" (returns the guild's roles)
         Request::new(
-            self,
+            self.http,
             Route::new(
                 Method::Patch,
                 "/guilds/{guild_id}/roles",
@@ -230,14 +230,14 @@ impl Http {
     /// Awaiting the request fails when Discord rejects it, for example
     /// with error 40009 when more than one entry changes its parent.
     pub fn bulk_update_guild_channels(
-        &self,
+        self,
         guild_id: GuildId,
         positions: Vec<ChannelPosition>,
-    ) -> Request<'_, ()> {
+    ) -> Request<'a, ()> {
         // discord: developers/resources/guild.mdx, "Modify Guild Channel
         // Positions" (204 empty response)
         Request::new(
-            self,
+            self.http,
             Route::new(
                 Method::Patch,
                 "/guilds/{guild_id}/channels",

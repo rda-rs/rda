@@ -342,6 +342,7 @@ async fn gateway(
         .build(&runtime, Arc::clone(clock))
         .map_err(|error| Stopped::Config(format!("cannot set up the REST client: {error}")))?;
     let gateway = http
+        .api()
         .get_bot_gateway()
         .await
         .map_err(|error| Stopped::Failed(format!("cannot read GET /gateway/bot: {error}")))?;

@@ -133,7 +133,7 @@ impl IntoFuture for EditOverwrite {
             self.gate.channel(self.channel, required)?;
             let current = match self.current {
                 Some(current) => current,
-                None => match self.http.get_channel(self.channel).await? {
+                None => match self.http.api().get_channel(self.channel).await? {
                     Channel::Guild(channel) => find(
                         channel.permission_overwrites.as_deref().unwrap_or_default(),
                         self.target,
@@ -158,6 +158,7 @@ impl IntoFuture for EditOverwrite {
             if merged.is_empty() {
                 let mut request = self
                     .http
+                    .api()
                     .delete_channel_permission_overwrite(self.channel, self.target.id());
                 if let Some(reason) = reason {
                     request = request.reason(reason);
@@ -169,9 +170,11 @@ impl IntoFuture for EditOverwrite {
                 .allow(merged.allow)
                 .deny(merged.deny)
                 .kind(self.target.kind());
-            let mut request =
-                self.http
-                    .set_channel_permission_overwrite(self.channel, self.target.id(), body);
+            let mut request = self.http.api().set_channel_permission_overwrite(
+                self.channel,
+                self.target.id(),
+                body,
+            );
             if let Some(reason) = reason {
                 request = request.reason(reason);
             }

@@ -208,11 +208,13 @@ The audio itself is only reachable through a `Recording`, and a
 recording only starts with a `Consent`:
 
 ```rust
+use rda_http::api::MessageCreateRequest;
 use rda_voice::receive::{Consent, Recording};
 
 let consent = Consent::announced("This channel is being recorded.", move |notice| {
     let http = http.clone();
-    async move { http.create_message(channel_id).content(notice).await.map(drop) }
+    let body = MessageCreateRequest::new().content(notice);
+    async move { http.api().create_message(channel_id, body).await.map(drop) }
 });
 let mut recording = Recording::start(&call, consent).await?;
 while let Some(frame) = recording.next().await {

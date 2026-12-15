@@ -150,6 +150,7 @@ async fn an_outgoing_middleware_can_stop_a_channel_send() {
 async fn raw(ctx: Ctx) -> Result {
     channel().send(ctx.http(), "secret").await?;
     ctx.http()
+        .api()
         .create_message(channel(), MessageCreateRequest::new().content("secret"))
         .await?;
     ctx.reply("Sent").await?;

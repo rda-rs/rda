@@ -1,5 +1,8 @@
-//! Endpoint methods for `rda-http`: one method on `Http` per operation that
-//! accepts a bot token.
+//! Endpoint methods for `rda-http`: one method on `Api` (the view returned by
+//! `Http::api`) per operation that accepts a bot token.
+//!
+//! The methods live on `Api` rather than on `Http` so that a new Discord
+//! operation can never collide with a hand-written `Http` method.
 //!
 //! Each method builds the operation's `rda_http::route::Route` (template, major
 //! parameter, encoded path) and returns `rda_http::request::Request<'_, T>`,
@@ -129,7 +132,7 @@ pub fn emit(
             #( #routes )*
         ];
 
-        impl crate::client::Http {
+        impl<'a> crate::client::Api<'a> {
             #( #methods )*
         }
 
@@ -342,7 +345,7 @@ fn endpoint(
     let doc = format!(" `{} {template}` (`{}`).", operation.method, operation.id);
     let request = quote! {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::#http_method,
                 #template,
@@ -359,7 +362,7 @@ fn endpoint(
         let method = quote! {
             #[doc = #doc]
             #deprecated
-            pub fn #method_name(&self, #( #arguments ),*) -> crate::request::Request<'_, #output> {
+            pub fn #method_name(self, #( #arguments ),*) -> crate::request::Request<'a, #output> {
                 #request
             }
         };
@@ -367,13 +370,13 @@ fn endpoint(
     }
     let builder = format_ident!("{}", naming::pascal_case(&operation.id));
     let builder_doc = format!(
-        " The request built by [`Http::{}`](crate::client::Http::{}).",
+        " The request built by [`Api::{}`](crate::client::Api::{}).",
         operation.id, operation.id
     );
     let method = quote! {
         #[doc = #doc]
         #deprecated
-        pub fn #method_name(&self, #( #arguments ),*) -> #builder<'_> {
+        pub fn #method_name(self, #( #arguments ),*) -> #builder<'a> {
             #builder(#request)
         }
     };

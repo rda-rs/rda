@@ -2731,6 +2731,7 @@ impl Client {
     )> {
         let inner = &self.inner;
         let gateway = http
+            .api()
             .get_bot_gateway()
             .await
             .map_err(|error| Error::from(error).context("reading the gateway URL"))?;
@@ -2809,7 +2810,7 @@ async fn dev_guild_globals(
     match inner.dev_mode {
         DevMode::GuildOnly => {
             // Only a hint: a failed read must not stop startup.
-            if let Ok(globals) = http.list_application_commands(application).await
+            if let Ok(globals) = http.api().list_application_commands(application).await
                 && !globals.is_empty()
             {
                 tracing::warn!(

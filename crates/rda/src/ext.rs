@@ -511,10 +511,10 @@ pub trait ChannelIdExt {
     /// bot cannot view. Only the channels whose position has to change
     /// are sent, in one bulk update; nothing is sent when the channel is
     /// already in place. To move a channel to another category, use
-    /// [`Http::bulk_update_guild_channels`] with
+    /// [`Api::bulk_update_guild_channels`](rda_http::client::Api::bulk_update_guild_channels) with
     /// [`ChannelPosition::parent`](rda_http::positions::ChannelPosition::parent).
     ///
-    /// Low-level equivalent: [`Http::bulk_update_guild_channels`].
+    /// Low-level equivalent: [`Api::bulk_update_guild_channels`](rda_http::client::Api::bulk_update_guild_channels).
     ///
     /// # Examples
     ///
@@ -552,8 +552,8 @@ pub trait ChannelIdExt {
     /// merged overwrite allows and denies nothing it is removed, and when
     /// it does not change nothing is sent.
     ///
-    /// Low-level equivalent: [`Http::set_channel_permission_overwrite`]
-    /// and [`Http::delete_channel_permission_overwrite`].
+    /// Low-level equivalent: [`Api::set_channel_permission_overwrite`](rda_http::client::Api::set_channel_permission_overwrite)
+    /// and [`Api::delete_channel_permission_overwrite`](rda_http::client::Api::delete_channel_permission_overwrite).
     ///
     /// # Examples
     ///
@@ -626,14 +626,14 @@ impl ChannelIdExt for ChannelId {
                 .into_iter()
                 .partition(|id| id.created_at().as_unix_millis() > cutoff);
             for message in old {
-                http.delete_message(self, message).await?;
+                http.api().delete_message(self, message).await?;
             }
             for batch in recent.chunks(BULK_DELETE_MAX) {
                 match batch {
-                    [single] => http.delete_message(self, *single).await?,
+                    [single] => http.api().delete_message(self, *single).await?,
                     _ => {
                         let body = BulkDeleteMessagesRequest::new(batch.iter().map(|id| id.cast()));
-                        http.bulk_delete_messages(self, body).await?;
+                        http.api().bulk_delete_messages(self, body).await?;
                     }
                 }
             }
@@ -764,7 +764,7 @@ impl IntoFuture for SendMessage {
                 }
                 To::User(user) => {
                     let body = CreatePrivateChannelRequest::new().recipient_id(user.cast());
-                    match self.http.create_dm(body).await? {
+                    match self.http.api().create_dm(body).await? {
                         DmChannel::Dm(dm) => dm.id,
                         _ => {
                             return Err(Error::internal(
@@ -778,6 +778,7 @@ impl IntoFuture for SendMessage {
             let body = reply.into_message(None, false);
             Ok(self
                 .http
+                .api()
                 .create_message(channel, body)
                 .files(&files)
                 .await?)
@@ -1049,6 +1050,7 @@ impl MessageExt for Message {
         let emoji = emoji.to_owned();
         Box::pin(async move {
             Ok(http
+                .api()
                 .delete_my_message_reaction(channel, message, &emoji)
                 .await?)
         })
@@ -1066,10 +1068,15 @@ impl MessageExt for Message {
             gate.channel(channel, required)?;
             match emoji {
                 Some(emoji) => {
-                    http.delete_all_message_reactions_by_emoji(channel, message, &emoji)
+                    http.api()
+                        .delete_all_message_reactions_by_emoji(channel, message, &emoji)
                         .await?
                 }
-                None => http.delete_all_message_reactions(channel, message).await?,
+                None => {
+                    http.api()
+                        .delete_all_message_reactions(channel, message)
+                        .await?
+                }
             }
             Ok(())
         })
@@ -1080,7 +1087,7 @@ impl MessageExt for Message {
         let gate = Gate::of(via);
         Box::pin(async move {
             gate.channel(channel, PIN)?;
-            Ok(http.create_pin(channel, message).await?)
+            Ok(http.api().create_pin(channel, message).await?)
         })
     }
 
@@ -1089,7 +1096,7 @@ impl MessageExt for Message {
         let gate = Gate::of(via);
         Box::pin(async move {
             gate.channel(channel, PIN)?;
-            Ok(http.delete_pin(channel, message).await?)
+            Ok(http.api().delete_pin(channel, message).await?)
         })
     }
 
@@ -1101,7 +1108,7 @@ impl MessageExt for Message {
             let required = ChannelAction::Require(Permissions::SEND_MESSAGES);
             gate.channel(channel, required)?;
             gate.others_message(channel, author, Permissions::MANAGE_MESSAGES)?;
-            Ok(http.crosspost_message(channel, message).await?)
+            Ok(http.api().crosspost_message(channel, message).await?)
         })
     }
 
@@ -1110,7 +1117,7 @@ impl MessageExt for Message {
         let body = forward_body(self.channel_id, self.id);
         Box::pin(async move {
             gate.channel(to, ChannelAction::SendMessage)?;
-            Ok(http.create_message(to, body).await?)
+            Ok(http.api().create_message(to, body).await?)
         })
     }
 
@@ -1125,6 +1132,7 @@ impl MessageExt for Message {
             let required = ChannelAction::Require(Permissions::CREATE_PUBLIC_THREADS);
             gate.channel(channel, required)?;
             Ok(http
+                .api()
                 .create_thread_from_message(channel, message, body)
                 .await?)
         })
@@ -1146,7 +1154,7 @@ impl MessageExt for Message {
         let (gate, author) = (Gate::of(via), self.author.id);
         Box::pin(async move {
             gate.others_message(channel, author, Permissions::MANAGE_MESSAGES)?;
-            Ok(http.update_message(channel, message, body).await?)
+            Ok(http.api().update_message(channel, message, body).await?)
         })
     }
 
@@ -1163,7 +1171,7 @@ impl MessageExt for Message {
         };
         Box::pin(async move {
             check?;
-            Ok(http.poll_expire(channel, message).await?)
+            Ok(http.api().poll_expire(channel, message).await?)
         })
     }
 
@@ -1205,6 +1213,7 @@ fn edit_message(
         reply.validate_edit()?;
         let files = reply.take_files();
         Ok(http
+            .api()
             .update_message(channel, message, reply.into())
             .files(&files)
             .await?)
@@ -1216,7 +1225,7 @@ pub(crate) fn delete_message(
     channel: ChannelId,
     message: MessageId,
 ) -> BoxFuture<'static, Result> {
-    Box::pin(async move { Ok(http.delete_message(channel, message).await?) })
+    Box::pin(async move { Ok(http.api().delete_message(channel, message).await?) })
 }
 
 pub(crate) fn react(
@@ -1227,6 +1236,7 @@ pub(crate) fn react(
 ) -> BoxFuture<'static, Result> {
     Box::pin(async move {
         Ok(http
+            .api()
             .add_my_message_reaction(channel, message, &emoji)
             .await?)
     })
@@ -1382,7 +1392,7 @@ pub trait GuildIdExt {
     /// the bot's highest role is refused before anything is sent (unless
     /// the bot owns the guild).
     ///
-    /// Low-level equivalent: [`Http::bulk_update_guild_roles`].
+    /// Low-level equivalent: [`Api::bulk_update_guild_roles`](rda_http::client::Api::bulk_update_guild_roles).
     ///
     /// # Examples
     ///
@@ -1455,7 +1465,7 @@ impl GuildIdExt for GuildId {
     fn leave(self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
         let http = via.as_http().clone();
         Box::pin(async move {
-            http.leave_guild(self).await?;
+            http.api().leave_guild(self).await?;
             Ok(())
         })
     }
@@ -1463,16 +1473,16 @@ impl GuildIdExt for GuildId {
     fn fetch_owner(self, via: &impl AsHttp) -> BoxFuture<'static, Result<GuildMember>> {
         let http = via.as_http().clone();
         Box::pin(async move {
-            let owner = http.get_guild(self).await?.owner_id;
-            Ok(http.get_guild_member(self, owner).await?)
+            let owner = http.api().get_guild(self).await?.owner_id;
+            Ok(http.api().get_guild_member(self, owner).await?)
         })
     }
 
     fn me(self, via: &impl AsHttp) -> BoxFuture<'static, Result<GuildMember>> {
         let http = via.as_http().clone();
         Box::pin(async move {
-            let bot = http.get_my_user().await?.id;
-            Ok(http.get_guild_member(self, bot).await?)
+            let bot = http.api().get_my_user().await?.id;
+            Ok(http.api().get_guild_member(self, bot).await?)
         })
     }
 
@@ -1564,7 +1574,10 @@ impl IntoFuture for Ban {
             if seconds > 0 {
                 body = body.delete_message_seconds(seconds);
             }
-            let mut request = self.http.ban_user_from_guild(self.guild, self.user, body);
+            let mut request = self
+                .http
+                .api()
+                .ban_user_from_guild(self.guild, self.user, body);
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }
@@ -1646,7 +1659,7 @@ impl IntoFuture for Moderation {
                 // Ban": needs BAN_MEMBERS.
                 Act::Unban => {
                     self.gate.guild(self.guild, Permissions::BAN_MEMBERS)?;
-                    let mut request = self.http.unban_user_from_guild(self.guild, self.user);
+                    let mut request = self.http.api().unban_user_from_guild(self.guild, self.user);
                     if let Some(reason) = reason {
                         request = request.reason(reason);
                     }
@@ -1655,7 +1668,7 @@ impl IntoFuture for Moderation {
                 Act::Kick => {
                     self.gate
                         .member(self.guild, self.user, MemberAction::Kick)?;
-                    let mut request = self.http.delete_guild_member(self.guild, self.user);
+                    let mut request = self.http.api().delete_guild_member(self.guild, self.user);
                     if let Some(reason) = reason {
                         request = request.reason(reason);
                     }
@@ -1691,7 +1704,10 @@ impl IntoFuture for Moderation {
                             body = body.clear_communication_disabled_until();
                         }
                     }
-                    let mut request = self.http.update_guild_member(self.guild, self.user, body);
+                    let mut request = self
+                        .http
+                        .api()
+                        .update_guild_member(self.guild, self.user, body);
                     if let Some(reason) = reason {
                         request = request.reason(reason);
                     }
@@ -1717,6 +1733,7 @@ async fn guard_mass_action(http: &Http, guild: GuildId, affected: u64, what: &st
         return Ok(());
     }
     let total = http
+        .api()
         .get_guild(guild)
         .with_counts(true)
         .await?
@@ -1846,7 +1863,7 @@ impl IntoFuture for BulkBan {
                 if seconds > 0 {
                     body = body.delete_message_seconds(seconds);
                 }
-                let mut request = self.http.bulk_ban_users_from_guild(self.guild, body);
+                let mut request = self.http.api().bulk_ban_users_from_guild(self.guild, body);
                 if let Some(reason) = &self.reason {
                     request = request.reason(reason);
                 }

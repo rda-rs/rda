@@ -109,9 +109,9 @@ async fn queries_credentials_and_mutations_are_not_merged() {
             .await
     };
     let (first, second, third, standard, webhook, post_a, post_b) = tokio::join!(
-        async { http.list_messages(channel).limit(1).await },
-        async { http.list_messages(channel).limit(2).await },
-        async { http.list_messages(channel).limit(2).await },
+        async { http.api().list_messages(channel).limit(1).await },
+        async { http.api().list_messages(channel).limit(2).await },
+        async { http.api().list_messages(channel).limit(2).await },
         get(&http),
         webhook,
         post(&http),

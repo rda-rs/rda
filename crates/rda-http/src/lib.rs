@@ -6,10 +6,14 @@
 //!
 //! - [`circuit`]: the circuit breakers that stop sending requests that
 //!   keep failing on Discord's side.
-//! - [`client`]: [`Http`](client::Http), the bot's REST client.
+//! - [`api`]: the request builders and body types of the endpoint methods
+//!   on [`Api`](client::Api), one per Discord REST operation
+//!   (`http.api().create_message(..)`).
+//! - [`client`]: [`Http`](client::Http), the bot's REST client, and
+//!   [`Api`](client::Api), its endpoint methods.
 //! - [`error`](mod@error): the [`HttpError`](error::HttpError) type.
 //! - [`monetization`]: SKUs and test entitlements
-//!   ([`Http::list_skus`](client::Http::list_skus),
+//!   ([`Api::list_skus`](client::Api::list_skus),
 //!   [`Http::create_test_entitlement`](client::Http::create_test_entitlement)).
 //! - [`oauth`]: OAuth2: [`AuthorizationUrl`](oauth::AuthorizationUrl) for
 //!   bot invite links and the authorization code grant, PKCE, redirect
@@ -19,8 +23,8 @@
 //! - [`paginate`]: lazy pagers over lists Discord returns a page at a time,
 //!   such as [`AnswerVoters`](paginate::AnswerVoters) for poll voters.
 //! - [`positions`]: reordering a guild's roles and channels in bulk
-//!   ([`Http::bulk_update_guild_roles`](client::Http::bulk_update_guild_roles),
-//!   [`Http::bulk_update_guild_channels`](client::Http::bulk_update_guild_channels)).
+//!   ([`Api::bulk_update_guild_roles`](client::Api::bulk_update_guild_roles),
+//!   [`Api::bulk_update_guild_channels`](client::Api::bulk_update_guild_channels)).
 //! - [`proxy`]: sending requests through a REST proxy
 //!   ([`RestProxy`](proxy::RestProxy)) and the protocol between the two.
 //! - [`route`]: [`Route`](route::Route), the method, template, major parameter
@@ -33,15 +37,17 @@
 //!   through a webhook with its URL, without a bot token.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
-/// The request builders that endpoint methods with optional query parameters
-/// return, such as [`ListMessages`](api::ListMessages) from
-/// [`Http::list_messages`](client::Http::list_messages).
+/// The request bodies of the endpoint methods, and the request builders that
+/// endpoint methods with optional query parameters return, such as
+/// [`ListMessages`](api::ListMessages) from
+/// [`Api::list_messages`](client::Api::list_messages).
 ///
-/// The endpoint methods themselves are on [`Http`](client::Http). Both are
-/// generated from Discord's OpenAPI description: one method per operation that
-/// accepts a bot token, named after the operation (`get_channel`,
-/// `list_messages`). Each returns a request that is sent when awaited; optional
-/// query parameters are builder methods.
+/// The endpoint methods themselves are on [`Api`](client::Api), the view
+/// [`Http::api`](client::Http::api) returns. Both are generated from
+/// Discord's OpenAPI description: one method per operation that accepts a bot
+/// token, named after the operation (`get_channel`, `list_messages`). Each
+/// returns a request that is sent when awaited; optional query parameters are
+/// builder methods.
 // The generated file is formatted by the code generator, not rustfmt.
 #[rustfmt::skip]
 #[path = "generated/api/mod.rs"]

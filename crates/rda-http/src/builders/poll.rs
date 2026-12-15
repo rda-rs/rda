@@ -85,7 +85,7 @@ struct Answer {
 /// [`duration`](Self::duration) Discord keeps the poll open for 24 hours.
 ///
 /// A poll cannot be changed once sent: Discord does not allow editing a
-/// poll message, only [ending](crate::client::Http::poll_expire) the poll
+/// poll message, only [ending](crate::client::Api::poll_expire) the poll
 /// early. Bots cannot vote. In a server, sending a poll needs the Send
 /// Polls permission besides Send Messages.
 ///

@@ -161,7 +161,7 @@ impl EntitlementEvents {
             report.vanished += 1;
             // discord: developers/resources/entitlement.mdx, "Get
             // Entitlement".
-            let entitlement = match http.get_entitlement(application, id.cast()).await {
+            let entitlement = match http.api().get_entitlement(application, id.cast()).await {
                 Ok(entitlement) => entitlement,
                 // Gone for good: nothing to deliver.
                 Err(error) if error.code() == Some(UNKNOWN_ENTITLEMENT) => continue,

@@ -273,13 +273,14 @@ async fn the_bots_own_webhook_token_routes_send_no_bot_token() {
         .transport(discord.transport())
         .build(&runtime, clock())
         .unwrap();
-    http.delete_webhook_message(
-        WebhookId::new(1).unwrap(),
-        TOKEN,
-        MessageId::new(5).unwrap(),
-    )
-    .await
-    .unwrap();
+    http.api()
+        .delete_webhook_message(
+            WebhookId::new(1).unwrap(),
+            TOKEN,
+            MessageId::new(5).unwrap(),
+        )
+        .await
+        .unwrap();
     let calls = discord.calls_to(Method::Delete, MESSAGE_ROUTE);
     assert!(
         !calls[0].headers.contains_key("authorization"),

@@ -52,7 +52,7 @@ pub(crate) fn run<'s>(
         };
         let application = match settings.application_id() {
             Ok(Some(application)) => application,
-            Ok(None) => match http.get_my_application().await {
+            Ok(None) => match http.api().get_my_application().await {
                 Ok(application) => application.id,
                 Err(error) => {
                     return fail(

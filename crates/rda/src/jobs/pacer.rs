@@ -189,7 +189,7 @@ impl Pacer {
     /// async fn unban_all(ctx: JobCtx, Job((guild, users)): Job<(GuildId, Vec<UserId>)>) -> Result {
     ///     let http = ctx.http()?;
     ///     for user in users {
-    ///         ctx.pacer().send(http.unban_user_from_guild(guild, user)).await?;
+    ///         ctx.pacer().send(http.api().unban_user_from_guild(guild, user)).await?;
     ///     }
     ///     Ok(())
     /// }
@@ -247,7 +247,7 @@ impl Pacer {
     ///         .each(members, move |member| {
     ///             let (http, pacer) = (http.clone(), pacer.clone());
     ///             async move {
-    ///                 pacer.send(http.add_guild_member_role(guild, member, role)).await?;
+    ///                 pacer.send(http.api().add_guild_member_role(guild, member, role)).await?;
     ///                 Ok(())
     ///             }
     ///         })
@@ -497,14 +497,14 @@ mod tests {
                 clock.mono().saturating_add(hours(1)),
             );
             let (guild, user, role) = ids(2);
-            let probe = http.add_guild_member_role(guild, user, role);
+            let probe = http.api().add_guild_member_role(guild, user, role);
             let route = probe.route();
             assert_eq!(pacer.concurrency(route), 1);
 
             discord.respond_always(Method::Put, ROLE_ROUTE, ok(90));
             for _ in 0..STREAK * 2 {
                 pacer
-                    .send(http.add_guild_member_role(guild, user, role))
+                    .send(http.api().add_guild_member_role(guild, user, role))
                     .await
                     .unwrap();
             }
@@ -522,7 +522,7 @@ mod tests {
                     .header("x-ratelimit-reset-after", "2"),
             );
             pacer
-                .send(http.add_guild_member_role(guild, user, role))
+                .send(http.api().add_guild_member_role(guild, user, role))
                 .await
                 .unwrap();
             assert_eq!(pacer.concurrency(route), 1);
@@ -559,11 +559,11 @@ mod tests {
             discord.respond_always(Method::Put, ROLE_ROUTE, ok(90));
             for _ in 0..STREAK * (to - 1) {
                 pacer
-                    .send(http.add_guild_member_role(guild, user, role))
+                    .send(http.api().add_guild_member_role(guild, user, role))
                     .await
                     .unwrap();
             }
-            let probe = http.add_guild_member_role(guild, user, role);
+            let probe = http.api().add_guild_member_role(guild, user, role);
             assert_eq!(pacer.concurrency(probe.route()), to);
         }
 
@@ -590,11 +590,11 @@ mod tests {
             let (guild, user, role) = ids(2);
             let started = clock.mono();
             pacer
-                .send(http.add_guild_member_role(guild, user, role))
+                .send(http.api().add_guild_member_role(guild, user, role))
                 .await
                 .unwrap();
             assert!(clock.mono().saturating_duration_since(started) < WAIT_THRESHOLD);
-            let probe = http.add_guild_member_role(guild, user, role);
+            let probe = http.api().add_guild_member_role(guild, user, role);
             assert_eq!(pacer.concurrency(probe.route()), 2);
         }
 
@@ -637,11 +637,11 @@ mod tests {
             // The bucket is empty for a minute: longer than the job has.
             discord.respond(Method::Put, ROLE_ROUTE, ok(0));
             pacer
-                .send(http.add_guild_member_role(guild, user, role))
+                .send(http.api().add_guild_member_role(guild, user, role))
                 .await
                 .unwrap();
             let refused = pacer
-                .send(http.add_guild_member_role(guild, user, role))
+                .send(http.api().add_guild_member_role(guild, user, role))
                 .await
                 .unwrap_err();
             assert!(
@@ -666,7 +666,7 @@ mod tests {
                     async move {
                         let (guild, user, role) = ids(user);
                         pacer
-                            .send(http.add_guild_member_role(guild, user, role))
+                            .send(http.api().add_guild_member_role(guild, user, role))
                             .await?;
                         Ok(())
                     }
@@ -678,7 +678,7 @@ mod tests {
             // The guild is the major parameter: every member's request
             // shares one route window, which grew while the batch ran.
             let (guild, user, role) = ids(10);
-            let probe = http.add_guild_member_role(guild, user, role);
+            let probe = http.api().add_guild_member_role(guild, user, role);
             assert!(pacer.concurrency(probe.route()) >= 3);
 
             // The first failure stops the batch.
@@ -694,7 +694,7 @@ mod tests {
                     async move {
                         let (guild, user, role) = ids(user);
                         pacer
-                            .send(http.add_guild_member_role(guild, user, role))
+                            .send(http.api().add_guild_member_role(guild, user, role))
                             .await?;
                         Ok(())
                     }

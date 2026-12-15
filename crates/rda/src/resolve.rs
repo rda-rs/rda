@@ -138,7 +138,7 @@ impl Resolver {
         if let Some(found) = self.ask("guild", |store| store.guild(guild)).await {
             return Ok(Arc::new(found));
         }
-        let fetched = self.http.get_guild(guild).await?;
+        let fetched = self.http.api().get_guild(guild).await?;
         // `GET /guilds/{id}` answers with the guild and optional counts; the
         // guild's fields are the same.
         let mut json = rda_model::json::to_vec(&fetched).map_err(|error| {
@@ -171,7 +171,7 @@ impl Resolver {
         if let Some(found) = self.ask("channel", |store| store.channel(channel)).await {
             return Ok(Arc::new(found));
         }
-        match self.http.get_channel(channel).await? {
+        match self.http.api().get_channel(channel).await? {
             Channel::Guild(found) => {
                 self.fill(CacheEntity::Channel(Box::new(found.clone())));
                 Ok(Arc::new(found))
@@ -195,7 +195,7 @@ impl Resolver {
         if let Some(found) = self.ask("role", |store| store.role(guild, role)).await {
             return Ok(Arc::new(found));
         }
-        let found = self.http.get_guild_role(guild, role).await?;
+        let found = self.http.api().get_guild_role(guild, role).await?;
         self.fill(CacheEntity::Role {
             guild_id: guild,
             role: Box::new(found.clone()),
@@ -219,7 +219,7 @@ impl Resolver {
         if let Some(found) = self.ask("member", |store| store.member(guild, user)).await {
             return Ok(ResolvedMember::Fetched(Box::new(found)));
         }
-        let found = self.http.get_guild_member(guild, user).await?;
+        let found = self.http.api().get_guild_member(guild, user).await?;
         Ok(ResolvedMember::Fetched(Box::new(found)))
     }
 

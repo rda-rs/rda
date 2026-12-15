@@ -340,6 +340,7 @@ impl PersistentViews {
         reply.validate_edit()?;
         let files = reply.take_files();
         let edited = http
+            .api()
             .update_message(channel, message, reply.into())
             .files(&files)
             .await?;
@@ -876,6 +877,7 @@ impl JobHandler for PersistentViewExpiry {
                 return Ok(());
             }
             let edit = http?
+                .api()
                 .update_message(channel, message, Reply::new().clear_components().into())
                 .await;
             if let Err(error) = edit {

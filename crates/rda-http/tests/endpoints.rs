@@ -62,6 +62,7 @@ async fn methods_build_paths_and_query_strings() {
     let (http, transport) = client(200, "[]");
     let channel = ChannelId::new(10).unwrap();
     let messages = http
+        .api()
         .list_messages(channel)
         .limit(50)
         .before(MessageId::new(99).unwrap())
@@ -79,10 +80,12 @@ async fn methods_build_paths_and_query_strings() {
 #[tokio::test(start_paused = true)]
 async fn string_path_parameters_are_encoded() {
     let (http, transport) = client(204, "");
-    http.add_my_message_reaction(ChannelId::new(1).unwrap(), MessageId::new(2).unwrap(), "👍")
+    http.api()
+        .add_my_message_reaction(ChannelId::new(1).unwrap(), MessageId::new(2).unwrap(), "👍")
         .await
         .unwrap();
-    http.add_my_message_reaction(ChannelId::new(1).unwrap(), MessageId::new(2).unwrap(), "..")
+    http.api()
+        .add_my_message_reaction(ChannelId::new(1).unwrap(), MessageId::new(2).unwrap(), "..")
         .await
         .unwrap();
     let seen = transport.seen.lock().unwrap();
@@ -100,6 +103,7 @@ async fn string_path_parameters_are_encoded() {
 async fn unexpected_bodies_are_json_errors_with_the_raw_body() {
     let (http, _transport) = client(200, r#"{"not": "a channel"}"#);
     let error = http
+        .api()
         .get_channel(ChannelId::new(1).unwrap())
         .await
         .unwrap_err();
@@ -120,6 +124,7 @@ async fn bodies_are_sent_as_json_without_unset_fields() {
     let (http, transport) = client(200, MESSAGE);
     let body = MessageCreateRequest::new().content("hi").tts(false);
     let message = http
+        .api()
         .create_message(ChannelId::new(10).unwrap(), body)
         .await
         .unwrap();
@@ -176,6 +181,7 @@ async fn union_bodies_are_sent_as_their_variant() {
     let body = UpdateGuildChannelRequestPartial::new().name("rules");
     // The response does not parse as a channel; only the request matters.
     let _ = http
+        .api()
         .update_channel(
             ChannelId::new(10).unwrap(),
             UpdateChannelRequest::from(body),
@@ -198,6 +204,7 @@ async fn list_bodies_are_sent_as_json_arrays() {
         BulkLobbyMemberRequest::new(Id::new(6).unwrap()).remove_member(true),
     ];
     let updated = http
+        .api()
         .bulk_update_lobby_members(Id::new(1).unwrap(), members)
         .await
         .unwrap();
@@ -219,7 +226,8 @@ async fn edit_bodies_tell_cleared_fields_from_untouched_ones() {
         "colors": {"primary_color": 0, "secondary_color": null, "tertiary_color": null}}"#,
     );
     let body = UpdateRoleRequestPartial::new().name("x").clear_icon();
-    http.update_guild_role(GuildId::new(1).unwrap(), RoleId::new(5).unwrap(), body)
+    http.api()
+        .update_guild_role(GuildId::new(1).unwrap(), RoleId::new(5).unwrap(), body)
         .await
         .unwrap();
     let seen = transport.seen.lock().unwrap();
@@ -232,8 +240,11 @@ async fn recognized_routes_match_generated_ones() {
     use rda_http::route::{Method, Route, RouteKind};
 
     let (http, _transport) = client(204, "");
-    let generated =
-        http.add_my_message_reaction(ChannelId::new(1).unwrap(), MessageId::new(2).unwrap(), "👍");
+    let generated = http.api().add_my_message_reaction(
+        ChannelId::new(1).unwrap(),
+        MessageId::new(2).unwrap(),
+        "👍",
+    );
     let recognized = Route::recognize(
         Method::Put,
         "/channels/1/messages/2/reactions/%F0%9F%91%8D/@me",
@@ -276,11 +287,12 @@ async fn the_warning_level_refuses_bulk_requests_first() {
     let channel = ChannelId::new(1).unwrap();
     for _ in 0..16 {
         assert_eq!(
-            http.get_channel(channel).await.unwrap_err().code(),
+            http.api().get_channel(channel).await.unwrap_err().code(),
             Some(50001)
         );
     }
     let bulk = http
+        .api()
         .get_channel(channel)
         .priority(Priority::Bulk)
         .await
@@ -289,7 +301,7 @@ async fn the_warning_level_refuses_bulk_requests_first() {
         matches!(bulk, HttpError::InvalidRequestBrake { count: 16 }),
         "{bulk}"
     );
-    let realtime = http.get_channel(channel).await.unwrap_err();
+    let realtime = http.api().get_channel(channel).await.unwrap_err();
     assert_eq!(realtime.code(), Some(50001), "realtime requests still go");
     assert_eq!(transport.seen.lock().unwrap().len(), 17);
 }

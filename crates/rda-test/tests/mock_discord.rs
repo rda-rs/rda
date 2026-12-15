@@ -47,6 +47,7 @@ async fn queued_responses_answer_matching_requests_and_calls_are_recorded() {
     let http = client(&discord);
 
     let message = http
+        .api()
         .create_message(channel(), MessageCreateRequest::new().content("hi"))
         .await
         .unwrap();
@@ -63,7 +64,7 @@ async fn queued_responses_answer_matching_requests_and_calls_are_recorded() {
 async fn requests_without_a_response_get_a_discord_404() {
     let discord = MockDiscord::new();
     let http = client(&discord);
-    let error = http.get_channel(channel()).await.unwrap_err();
+    let error = http.api().get_channel(channel()).await.unwrap_err();
     assert_eq!(error.status(), Some(404));
     assert_eq!(error.code(), Some(0));
     assert_eq!(discord.calls()[0].template, Some("/channels/{channel_id}"));
@@ -82,7 +83,8 @@ async fn rate_limits_are_retried_and_queues_fall_back_to_always() {
     let http = client(&discord);
 
     for _ in 0..2 {
-        http.create_message(channel(), MessageCreateRequest::new().content("hi"))
+        http.api()
+            .create_message(channel(), MessageCreateRequest::new().content("hi"))
             .await
             .unwrap();
     }
@@ -99,6 +101,7 @@ async fn transport_failures_surface_as_transport_errors() {
     );
     let http = client(&discord);
     let error = http
+        .api()
         .create_message(channel(), MessageCreateRequest::new().content("hi"))
         .await
         .unwrap_err();
@@ -124,6 +127,7 @@ async fn with_headers_returns_the_typed_body_with_status_and_headers() {
 
     // A plain request.
     let response = http
+        .api()
         .create_message(channel(), MessageCreateRequest::new().content("hi"))
         .with_headers()
         .await
@@ -134,6 +138,7 @@ async fn with_headers_returns_the_typed_body_with_status_and_headers() {
 
     // A request builder with optional parameters.
     let (status, headers, messages) = http
+        .api()
         .list_messages(channel())
         .limit(1)
         .with_headers()

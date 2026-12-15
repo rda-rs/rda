@@ -79,14 +79,14 @@ pub(crate) fn join(pieces: &[&dyn fmt::Display]) -> String {
 
 /// A request to Discord, sent when awaited.
 ///
-/// Endpoint methods on [`Http`] return one; set options with its methods,
-/// then `.await` it:
+/// Endpoint methods on [`Api`](crate::client::Api) return one; set options
+/// with its methods, then `.await` it:
 ///
 /// ```no_run
 /// # async fn run(http: rda_http::client::Http) -> Result<(), rda_http::error::HttpError> {
 /// use rda_model::id::ChannelId;
 ///
-/// let channel = http.get_channel(ChannelId::new(80351110224678912).unwrap()).await?;
+/// let channel = http.api().get_channel(ChannelId::new(80351110224678912).unwrap()).await?;
 /// # Ok(()) }
 /// ```
 #[must_use = "a request does nothing until it is awaited"]
@@ -106,10 +106,11 @@ impl<'a, T> Request<'a, T> {
     /// A request on `route` with no query, body or options, answered as
     /// `T`.
     ///
-    /// Every endpoint method of [`Http`] builds its request this way. Use
-    /// it for an endpoint RDA has no method for yet: name the route with
-    /// [`Route::new`] (the template is the path with `{parameters}`, which
-    /// keeps the rate-limit bucket right), add the query and body with
+    /// Every endpoint method of [`Api`](crate::client::Api) builds its
+    /// request this way. Use it for an endpoint RDA has no method for yet:
+    /// name the route with [`Route::new`] (the template is the path with
+    /// `{parameters}`, which keeps the rate-limit bucket right), add the
+    /// query and body with
     /// [`query`](Self::query), [`json`](Self::json) or [`body`](Self::body),
     /// and await it. The request goes through the same rate limiter,
     /// retries and middleware as the built-in ones.
@@ -238,7 +239,7 @@ impl<'a, T> Request<'a, T> {
     /// files the request is unchanged.
     ///
     /// Use it on endpoints that take a message, such as
-    /// [`create_message`](crate::client::Http::create_message). A body that
+    /// [`create_message`](crate::client::Api::create_message). A body that
     /// is not a JSON object makes the request fail with
     /// [`HttpError::InvalidBody`] without sending it.
     pub fn files(self, files: &[crate::builders::upload::Upload]) -> Self {
@@ -246,7 +247,7 @@ impl<'a, T> Request<'a, T> {
     }
 
     /// Sends `files` with an initial interaction response, such as
-    /// [`create_interaction_response`](crate::client::Http::create_interaction_response):
+    /// [`create_interaction_response`](crate::client::Api::create_interaction_response):
     /// like [`files`](Self::files), except that the `attachments` list goes
     /// into the callback's `data` object (created if missing), where
     /// Discord reads the response's message. With no files the request is
@@ -324,7 +325,7 @@ impl<'a, T> Request<'a, T> {
     ///
     /// ```no_run
     /// # async fn run(http: rda_http::client::Http) -> Result<(), rda_http::error::HttpError> {
-    /// let response = http.get_my_user().with_headers().await?;
+    /// let response = http.api().get_my_user().with_headers().await?;
     /// let bucket = response.headers().get("x-ratelimit-bucket");
     /// let user = response.body();
     /// # let _ = (bucket, user);
@@ -361,6 +362,7 @@ impl<'a, T: FromResponse + MaybeSend + 'a> Request<'a, T> {
     /// use rda_model::id::ChannelId;
     ///
     /// let (result, stats) = http
+    ///     .api()
     ///     .get_channel(ChannelId::new(80351110224678912).unwrap())
     ///     .send_with_stats()
     ///     .await;

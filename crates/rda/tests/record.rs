@@ -81,10 +81,14 @@ async fn dispatches_and_rest_exchanges_are_recorded_redacted() {
     // The response is partial, so parsing it fails; the exchange is
     // recorded all the same.
     let _ = http
+        .api()
         .create_message(channel, MessageCreateRequest::new().content("Pong!"))
         .await;
     let webhook = WebhookId::new(CHANNEL_ID).unwrap();
-    let _ = http.get_webhook_by_token(webhook, WEBHOOK_TOKEN).await;
+    let _ = http
+        .api()
+        .get_webhook_by_token(webhook, WEBHOOK_TOKEN)
+        .await;
 
     let recording = entries(recorder.path(), 3).await;
     let text = std::fs::read_to_string(recorder.path()).unwrap();

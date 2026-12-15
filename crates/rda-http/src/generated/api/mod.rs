@@ -1198,13 +1198,13 @@ pub(crate) static ROUTES: &[(crate::route::Method, &str)] = &[
     ),
     (crate::route::Method::Post, "/webhooks/{webhook_id}/{webhook_token}/slack"),
 ];
-impl crate::client::Http {
+impl<'a> crate::client::Api<'a> {
     /// `GET /applications/@me` (`get_my_application`).
     pub fn get_my_application(
-        &self,
-    ) -> crate::request::Request<'_, rda_model::application::PrivateApplication> {
+        self,
+    ) -> crate::request::Request<'a, rda_model::application::PrivateApplication> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/applications/@me",
@@ -1216,11 +1216,11 @@ impl crate::client::Http {
     }
     /// `PATCH /applications/@me` (`update_my_application`).
     pub fn update_my_application(
-        &self,
+        self,
         body: crate::api::ApplicationUpdateFormPartial,
-    ) -> crate::request::Request<'_, rda_model::application::PrivateApplication> {
+    ) -> crate::request::Request<'a, rda_model::application::PrivateApplication> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/applications/@me",
@@ -1233,11 +1233,11 @@ impl crate::client::Http {
     }
     /// `GET /applications/{application_id}` (`get_application`).
     pub fn get_application(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
-    ) -> crate::request::Request<'_, rda_model::application::PrivateApplication> {
+    ) -> crate::request::Request<'a, rda_model::application::PrivateApplication> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/applications/{application_id}",
@@ -1249,12 +1249,12 @@ impl crate::client::Http {
     }
     /// `PATCH /applications/{application_id}` (`update_application`).
     pub fn update_application(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         body: crate::api::ApplicationUpdateFormPartial,
-    ) -> crate::request::Request<'_, rda_model::application::PrivateApplication> {
+    ) -> crate::request::Request<'a, rda_model::application::PrivateApplication> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/applications/{application_id}",
@@ -1267,12 +1267,12 @@ impl crate::client::Http {
     }
     /// `GET /applications/{application_id}/activity-instances/{instance_id}` (`applications_get_activity_instance`).
     pub fn applications_get_activity_instance(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         instance_id: &str,
-    ) -> crate::request::Request<'_, rda_model::interaction::EmbeddedActivityInstance> {
+    ) -> crate::request::Request<'a, rda_model::interaction::EmbeddedActivityInstance> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/applications/{application_id}/activity-instances/{instance_id}",
@@ -1291,12 +1291,12 @@ impl crate::client::Http {
     }
     /// `GET /applications/{application_id}/commands` (`list_application_commands`).
     pub fn list_application_commands(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
-    ) -> ListApplicationCommands<'_> {
+    ) -> ListApplicationCommands<'a> {
         ListApplicationCommands(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/applications/{application_id}/commands",
@@ -1311,12 +1311,12 @@ impl crate::client::Http {
     }
     /// `PUT /applications/{application_id}/commands` (`bulk_set_application_commands`).
     pub fn bulk_set_application_commands(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         body: Vec<crate::api::ApplicationCommandUpdateRequest>,
-    ) -> crate::request::Request<'_, Vec<rda_model::interaction::ApplicationCommand>> {
+    ) -> crate::request::Request<'a, Vec<rda_model::interaction::ApplicationCommand>> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Put,
                     "/applications/{application_id}/commands",
@@ -1331,12 +1331,12 @@ impl crate::client::Http {
     }
     /// `POST /applications/{application_id}/commands` (`create_application_command`).
     pub fn create_application_command(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         body: crate::api::ApplicationCommandCreateRequest,
-    ) -> crate::request::Request<'_, rda_model::interaction::ApplicationCommand> {
+    ) -> crate::request::Request<'a, rda_model::interaction::ApplicationCommand> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/applications/{application_id}/commands",
@@ -1351,12 +1351,12 @@ impl crate::client::Http {
     }
     /// `GET /applications/{application_id}/commands/{command_id}` (`get_application_command`).
     pub fn get_application_command(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         command_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-    ) -> crate::request::Request<'_, rda_model::interaction::ApplicationCommand> {
+    ) -> crate::request::Request<'a, rda_model::interaction::ApplicationCommand> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/applications/{application_id}/commands/{command_id}",
@@ -1375,12 +1375,12 @@ impl crate::client::Http {
     }
     /// `DELETE /applications/{application_id}/commands/{command_id}` (`delete_application_command`).
     pub fn delete_application_command(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         command_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/applications/{application_id}/commands/{command_id}",
@@ -1399,13 +1399,13 @@ impl crate::client::Http {
     }
     /// `PATCH /applications/{application_id}/commands/{command_id}` (`update_application_command`).
     pub fn update_application_command(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         command_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
         body: crate::api::ApplicationCommandPatchRequestPartial,
-    ) -> crate::request::Request<'_, rda_model::interaction::ApplicationCommand> {
+    ) -> crate::request::Request<'a, rda_model::interaction::ApplicationCommand> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/applications/{application_id}/commands/{command_id}",
@@ -1425,11 +1425,11 @@ impl crate::client::Http {
     }
     /// `GET /applications/{application_id}/emojis` (`list_application_emojis`).
     pub fn list_application_emojis(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
-    ) -> crate::request::Request<'_, rda_model::application::ListApplicationEmojis> {
+    ) -> crate::request::Request<'a, rda_model::application::ListApplicationEmojis> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/applications/{application_id}/emojis",
@@ -1443,12 +1443,12 @@ impl crate::client::Http {
     }
     /// `POST /applications/{application_id}/emojis` (`create_application_emoji`).
     pub fn create_application_emoji(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         body: crate::api::CreateApplicationEmojiRequest,
-    ) -> crate::request::Request<'_, rda_model::guild::Emoji> {
+    ) -> crate::request::Request<'a, rda_model::guild::Emoji> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/applications/{application_id}/emojis",
@@ -1463,12 +1463,12 @@ impl crate::client::Http {
     }
     /// `GET /applications/{application_id}/emojis/{emoji_id}` (`get_application_emoji`).
     pub fn get_application_emoji(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
-    ) -> crate::request::Request<'_, rda_model::guild::Emoji> {
+    ) -> crate::request::Request<'a, rda_model::guild::Emoji> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/applications/{application_id}/emojis/{emoji_id}",
@@ -1487,12 +1487,12 @@ impl crate::client::Http {
     }
     /// `DELETE /applications/{application_id}/emojis/{emoji_id}` (`delete_application_emoji`).
     pub fn delete_application_emoji(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/applications/{application_id}/emojis/{emoji_id}",
@@ -1511,13 +1511,13 @@ impl crate::client::Http {
     }
     /// `PATCH /applications/{application_id}/emojis/{emoji_id}` (`update_application_emoji`).
     pub fn update_application_emoji(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
         body: crate::api::UpdateApplicationEmojiRequest,
-    ) -> crate::request::Request<'_, rda_model::guild::Emoji> {
+    ) -> crate::request::Request<'a, rda_model::guild::Emoji> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/applications/{application_id}/emojis/{emoji_id}",
@@ -1537,12 +1537,12 @@ impl crate::client::Http {
     }
     /// `GET /applications/{application_id}/entitlements` (`get_entitlements`).
     pub fn get_entitlements(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
-    ) -> GetEntitlements<'_> {
+    ) -> GetEntitlements<'a> {
         GetEntitlements(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/applications/{application_id}/entitlements",
@@ -1557,12 +1557,12 @@ impl crate::client::Http {
     }
     /// `POST /applications/{application_id}/entitlements` (`create_entitlement`).
     pub fn create_entitlement(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         body: crate::api::CreateEntitlementRequestData,
-    ) -> crate::request::Request<'_, rda_model::monetization::Entitlement> {
+    ) -> crate::request::Request<'a, rda_model::monetization::Entitlement> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/applications/{application_id}/entitlements",
@@ -1577,12 +1577,12 @@ impl crate::client::Http {
     }
     /// `GET /applications/{application_id}/entitlements/{entitlement_id}` (`get_entitlement`).
     pub fn get_entitlement(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         entitlement_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-    ) -> crate::request::Request<'_, rda_model::monetization::Entitlement> {
+    ) -> crate::request::Request<'a, rda_model::monetization::Entitlement> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/applications/{application_id}/entitlements/{entitlement_id}",
@@ -1601,12 +1601,12 @@ impl crate::client::Http {
     }
     /// `DELETE /applications/{application_id}/entitlements/{entitlement_id}` (`delete_entitlement`).
     pub fn delete_entitlement(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         entitlement_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/applications/{application_id}/entitlements/{entitlement_id}",
@@ -1625,12 +1625,12 @@ impl crate::client::Http {
     }
     /// `POST /applications/{application_id}/entitlements/{entitlement_id}/consume` (`consume_entitlement`).
     pub fn consume_entitlement(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         entitlement_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Post,
                 "/applications/{application_id}/entitlements/{entitlement_id}/consume",
@@ -1650,13 +1650,13 @@ impl crate::client::Http {
     }
     /// `GET /applications/{application_id}/guilds/{guild_id}/commands` (`list_guild_application_commands`).
     pub fn list_guild_application_commands(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> ListGuildApplicationCommands<'_> {
+    ) -> ListGuildApplicationCommands<'a> {
         ListGuildApplicationCommands(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/applications/{application_id}/guilds/{guild_id}/commands",
@@ -1677,13 +1677,13 @@ impl crate::client::Http {
     }
     /// `PUT /applications/{application_id}/guilds/{guild_id}/commands` (`bulk_set_guild_application_commands`).
     pub fn bulk_set_guild_application_commands(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: Vec<crate::api::ApplicationCommandUpdateRequest>,
-    ) -> crate::request::Request<'_, Vec<rda_model::interaction::ApplicationCommand>> {
+    ) -> crate::request::Request<'a, Vec<rda_model::interaction::ApplicationCommand>> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Put,
                     "/applications/{application_id}/guilds/{guild_id}/commands",
@@ -1704,13 +1704,13 @@ impl crate::client::Http {
     }
     /// `POST /applications/{application_id}/guilds/{guild_id}/commands` (`create_guild_application_command`).
     pub fn create_guild_application_command(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::ApplicationCommandCreateRequest,
-    ) -> crate::request::Request<'_, rda_model::interaction::ApplicationCommand> {
+    ) -> crate::request::Request<'a, rda_model::interaction::ApplicationCommand> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/applications/{application_id}/guilds/{guild_id}/commands",
@@ -1731,12 +1731,12 @@ impl crate::client::Http {
     }
     /// `GET /applications/{application_id}/guilds/{guild_id}/commands/permissions` (`list_guild_application_command_permissions`).
     pub fn list_guild_application_command_permissions(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, Vec<rda_model::interaction::CommandPermissions>> {
+    ) -> crate::request::Request<'a, Vec<rda_model::interaction::CommandPermissions>> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/applications/{application_id}/guilds/{guild_id}/commands/permissions",
@@ -1756,13 +1756,13 @@ impl crate::client::Http {
     }
     /// `GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}` (`get_guild_application_command`).
     pub fn get_guild_application_command(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         command_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-    ) -> crate::request::Request<'_, rda_model::interaction::ApplicationCommand> {
+    ) -> crate::request::Request<'a, rda_model::interaction::ApplicationCommand> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/applications/{application_id}/guilds/{guild_id}/commands/{command_id}",
@@ -1783,13 +1783,13 @@ impl crate::client::Http {
     }
     /// `DELETE /applications/{application_id}/guilds/{guild_id}/commands/{command_id}` (`delete_guild_application_command`).
     pub fn delete_guild_application_command(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         command_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/applications/{application_id}/guilds/{guild_id}/commands/{command_id}",
@@ -1810,14 +1810,14 @@ impl crate::client::Http {
     }
     /// `PATCH /applications/{application_id}/guilds/{guild_id}/commands/{command_id}` (`update_guild_application_command`).
     pub fn update_guild_application_command(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         command_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
         body: crate::api::ApplicationCommandPatchRequestPartial,
-    ) -> crate::request::Request<'_, rda_model::interaction::ApplicationCommand> {
+    ) -> crate::request::Request<'a, rda_model::interaction::ApplicationCommand> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/applications/{application_id}/guilds/{guild_id}/commands/{command_id}",
@@ -1839,13 +1839,13 @@ impl crate::client::Http {
     }
     /// `GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions` (`get_guild_application_command_permissions`).
     pub fn get_guild_application_command_permissions(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         command_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-    ) -> crate::request::Request<'_, rda_model::interaction::CommandPermissions> {
+    ) -> crate::request::Request<'a, rda_model::interaction::CommandPermissions> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions",
@@ -1867,14 +1867,14 @@ impl crate::client::Http {
     }
     /// `PUT /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions` (`set_guild_application_command_permissions`).
     pub fn set_guild_application_command_permissions(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         command_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
         body: crate::api::SetGuildApplicationCommandPermissionsRequest,
-    ) -> crate::request::Request<'_, rda_model::interaction::CommandPermissions> {
+    ) -> crate::request::Request<'a, rda_model::interaction::CommandPermissions> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Put,
                     "/applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions",
@@ -1897,14 +1897,14 @@ impl crate::client::Http {
     }
     /// `GET /applications/{application_id}/role-connections/metadata` (`get_application_role_connections_metadata`).
     pub fn get_application_role_connections_metadata(
-        &self,
+        self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
     ) -> crate::request::Request<
-        '_,
+        'a,
         Vec<rda_model::application::ApplicationRoleConnectionsMetadataItem>,
     > {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/applications/{application_id}/role-connections/metadata",
@@ -1922,11 +1922,11 @@ impl crate::client::Http {
     }
     /// `GET /channels/{channel_id}` (`get_channel`).
     pub fn get_channel(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> crate::request::Request<'_, rda_model::channel::Channel> {
+    ) -> crate::request::Request<'a, rda_model::channel::Channel> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/channels/{channel_id}",
@@ -1938,11 +1938,11 @@ impl crate::client::Http {
     }
     /// `DELETE /channels/{channel_id}` (`delete_channel`).
     pub fn delete_channel(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> crate::request::Request<'_, rda_model::channel::Channel> {
+    ) -> crate::request::Request<'a, rda_model::channel::Channel> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/channels/{channel_id}",
@@ -1954,12 +1954,12 @@ impl crate::client::Http {
     }
     /// `PATCH /channels/{channel_id}` (`update_channel`).
     pub fn update_channel(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         body: crate::api::UpdateChannelRequest,
-    ) -> crate::request::Request<'_, rda_model::channel::Channel> {
+    ) -> crate::request::Request<'a, rda_model::channel::Channel> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/channels/{channel_id}",
@@ -1972,12 +1972,12 @@ impl crate::client::Http {
     }
     /// `POST /channels/{channel_id}/followers` (`follow_channel`).
     pub fn follow_channel(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         body: crate::api::FollowChannelRequest,
-    ) -> crate::request::Request<'_, rda_model::channel::ChannelFollower> {
+    ) -> crate::request::Request<'a, rda_model::channel::ChannelFollower> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/channels/{channel_id}/followers",
@@ -1992,11 +1992,11 @@ impl crate::client::Http {
     }
     /// `GET /channels/{channel_id}/invites` (`list_channel_invites`).
     pub fn list_channel_invites(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> crate::request::Request<'_, Vec<rda_model::invite::Invite>> {
+    ) -> crate::request::Request<'a, Vec<rda_model::invite::Invite>> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/channels/{channel_id}/invites",
@@ -2008,12 +2008,12 @@ impl crate::client::Http {
     }
     /// `POST /channels/{channel_id}/invites` (`create_channel_invite`).
     pub fn create_channel_invite(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         body: crate::api::CreateChannelInviteRequest,
-    ) -> crate::request::Request<'_, rda_model::invite::Invite> {
+    ) -> crate::request::Request<'a, rda_model::invite::Invite> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/channels/{channel_id}/invites",
@@ -2028,12 +2028,12 @@ impl crate::client::Http {
     }
     /// `GET /channels/{channel_id}/messages` (`list_messages`).
     pub fn list_messages(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> ListMessages<'_> {
+    ) -> ListMessages<'a> {
         ListMessages(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/channels/{channel_id}/messages",
@@ -2048,12 +2048,12 @@ impl crate::client::Http {
     }
     /// `POST /channels/{channel_id}/messages` (`create_message`).
     pub fn create_message(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         body: crate::api::MessageCreateRequest,
-    ) -> crate::request::Request<'_, rda_model::message::Message> {
+    ) -> crate::request::Request<'a, rda_model::message::Message> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/channels/{channel_id}/messages",
@@ -2068,12 +2068,12 @@ impl crate::client::Http {
     }
     /// `POST /channels/{channel_id}/messages/bulk-delete` (`bulk_delete_messages`).
     pub fn bulk_delete_messages(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         body: crate::api::BulkDeleteMessagesRequest,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/channels/{channel_id}/messages/bulk-delete",
@@ -2088,12 +2088,12 @@ impl crate::client::Http {
     }
     /// `GET /channels/{channel_id}/messages/pins` (`list_pins`).
     pub fn list_pins(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> ListPins<'_> {
+    ) -> ListPins<'a> {
         ListPins(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/channels/{channel_id}/messages/pins",
@@ -2108,12 +2108,12 @@ impl crate::client::Http {
     }
     /// `PUT /channels/{channel_id}/messages/pins/{message_id}` (`create_pin`).
     pub fn create_pin(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Put,
                 "/channels/{channel_id}/messages/pins/{message_id}",
@@ -2132,12 +2132,12 @@ impl crate::client::Http {
     }
     /// `DELETE /channels/{channel_id}/messages/pins/{message_id}` (`delete_pin`).
     pub fn delete_pin(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/channels/{channel_id}/messages/pins/{message_id}",
@@ -2156,12 +2156,12 @@ impl crate::client::Http {
     }
     /// `GET /channels/{channel_id}/messages/{message_id}` (`get_message`).
     pub fn get_message(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-    ) -> crate::request::Request<'_, rda_model::message::Message> {
+    ) -> crate::request::Request<'a, rda_model::message::Message> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/channels/{channel_id}/messages/{message_id}",
@@ -2175,12 +2175,12 @@ impl crate::client::Http {
     }
     /// `DELETE /channels/{channel_id}/messages/{message_id}` (`delete_message`).
     pub fn delete_message(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/channels/{channel_id}/messages/{message_id}",
@@ -2194,13 +2194,13 @@ impl crate::client::Http {
     }
     /// `PATCH /channels/{channel_id}/messages/{message_id}` (`update_message`).
     pub fn update_message(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
         body: crate::api::MessageEditRequestPartial,
-    ) -> crate::request::Request<'_, rda_model::message::Message> {
+    ) -> crate::request::Request<'a, rda_model::message::Message> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/channels/{channel_id}/messages/{message_id}",
@@ -2220,12 +2220,12 @@ impl crate::client::Http {
     }
     /// `POST /channels/{channel_id}/messages/{message_id}/crosspost` (`crosspost_message`).
     pub fn crosspost_message(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-    ) -> crate::request::Request<'_, rda_model::message::Message> {
+    ) -> crate::request::Request<'a, rda_model::message::Message> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Post,
                 "/channels/{channel_id}/messages/{message_id}/crosspost",
@@ -2245,12 +2245,12 @@ impl crate::client::Http {
     }
     /// `DELETE /channels/{channel_id}/messages/{message_id}/reactions` (`delete_all_message_reactions`).
     pub fn delete_all_message_reactions(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/channels/{channel_id}/messages/{message_id}/reactions",
@@ -2270,14 +2270,14 @@ impl crate::client::Http {
     }
     /// `GET /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}` (`list_message_reactions_by_emoji`).
     pub fn list_message_reactions_by_emoji(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
         emoji_name: &str,
-    ) -> ListMessageReactionsByEmoji<'_> {
+    ) -> ListMessageReactionsByEmoji<'a> {
         ListMessageReactionsByEmoji(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}",
@@ -2299,13 +2299,13 @@ impl crate::client::Http {
     }
     /// `DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}` (`delete_all_message_reactions_by_emoji`).
     pub fn delete_all_message_reactions_by_emoji(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
         emoji_name: &str,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}",
@@ -2326,13 +2326,13 @@ impl crate::client::Http {
     }
     /// `PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me` (`add_my_message_reaction`).
     pub fn add_my_message_reaction(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
         emoji_name: &str,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Put,
                 "/channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me",
@@ -2354,13 +2354,13 @@ impl crate::client::Http {
     }
     /// `DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me` (`delete_my_message_reaction`).
     pub fn delete_my_message_reaction(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
         emoji_name: &str,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me",
@@ -2382,14 +2382,14 @@ impl crate::client::Http {
     }
     /// `DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/{user_id}` (`delete_user_message_reaction`).
     pub fn delete_user_message_reaction(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
         emoji_name: &str,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/{user_id}",
@@ -2412,13 +2412,13 @@ impl crate::client::Http {
     }
     /// `POST /channels/{channel_id}/messages/{message_id}/threads` (`create_thread_from_message`).
     pub fn create_thread_from_message(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
         body: crate::api::CreateTextThreadWithMessageRequest,
-    ) -> crate::request::Request<'_, rda_model::channel::Thread> {
+    ) -> crate::request::Request<'a, rda_model::channel::Thread> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/channels/{channel_id}/messages/{message_id}/threads",
@@ -2439,13 +2439,13 @@ impl crate::client::Http {
     }
     /// `GET /channels/{channel_id}/permissions/member/{user_id}` (`get_channel_member_permissions`).
     pub fn get_channel_member_permissions(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    ) -> GetChannelMemberPermissions<'_> {
+    ) -> GetChannelMemberPermissions<'a> {
         GetChannelMemberPermissions(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/channels/{channel_id}/permissions/member/{user_id}",
@@ -2465,13 +2465,13 @@ impl crate::client::Http {
     }
     /// `GET /channels/{channel_id}/permissions/role/{role_id}` (`get_channel_role_permissions`).
     pub fn get_channel_role_permissions(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         role_id: rda_model::id::Id<rda_model::id::marker::RoleMarker>,
-    ) -> GetChannelRolePermissions<'_> {
+    ) -> GetChannelRolePermissions<'a> {
         GetChannelRolePermissions(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/channels/{channel_id}/permissions/role/{role_id}",
@@ -2491,13 +2491,13 @@ impl crate::client::Http {
     }
     /// `PUT /channels/{channel_id}/permissions/{overwrite_id}` (`set_channel_permission_overwrite`).
     pub fn set_channel_permission_overwrite(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         overwrite_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
         body: crate::api::SetChannelPermissionOverwriteRequest,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Put,
                     "/channels/{channel_id}/permissions/{overwrite_id}",
@@ -2517,12 +2517,12 @@ impl crate::client::Http {
     }
     /// `DELETE /channels/{channel_id}/permissions/{overwrite_id}` (`delete_channel_permission_overwrite`).
     pub fn delete_channel_permission_overwrite(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         overwrite_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/channels/{channel_id}/permissions/{overwrite_id}",
@@ -2541,11 +2541,11 @@ impl crate::client::Http {
     }
     /// `GET /channels/{channel_id}/pins` (`deprecated_list_pins`).
     pub fn deprecated_list_pins(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> crate::request::Request<'_, Vec<rda_model::message::Message>> {
+    ) -> crate::request::Request<'a, Vec<rda_model::message::Message>> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/channels/{channel_id}/pins",
@@ -2557,12 +2557,12 @@ impl crate::client::Http {
     }
     /// `PUT /channels/{channel_id}/pins/{message_id}` (`deprecated_create_pin`).
     pub fn deprecated_create_pin(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Put,
                 "/channels/{channel_id}/pins/{message_id}",
@@ -2576,12 +2576,12 @@ impl crate::client::Http {
     }
     /// `DELETE /channels/{channel_id}/pins/{message_id}` (`deprecated_delete_pin`).
     pub fn deprecated_delete_pin(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/channels/{channel_id}/pins/{message_id}",
@@ -2595,14 +2595,14 @@ impl crate::client::Http {
     }
     /// `GET /channels/{channel_id}/polls/{message_id}/answers/{answer_id}` (`get_answer_voters`).
     pub fn get_answer_voters(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
         answer_id: u64,
-    ) -> GetAnswerVoters<'_> {
+    ) -> GetAnswerVoters<'a> {
         GetAnswerVoters(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/channels/{channel_id}/polls/{message_id}/answers/{answer_id}",
@@ -2624,12 +2624,12 @@ impl crate::client::Http {
     }
     /// `POST /channels/{channel_id}/polls/{message_id}/expire` (`poll_expire`).
     pub fn poll_expire(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-    ) -> crate::request::Request<'_, rda_model::message::Message> {
+    ) -> crate::request::Request<'a, rda_model::message::Message> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Post,
                 "/channels/{channel_id}/polls/{message_id}/expire",
@@ -2649,13 +2649,13 @@ impl crate::client::Http {
     }
     /// `PUT /channels/{channel_id}/recipients/{user_id}` (`add_group_dm_user`).
     pub fn add_group_dm_user(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
         body: crate::api::AddGroupDmUserRequest,
-    ) -> crate::request::Request<'_, rda_model::channel::DmChannel> {
+    ) -> crate::request::Request<'a, rda_model::channel::DmChannel> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Put,
                     "/channels/{channel_id}/recipients/{user_id}",
@@ -2675,12 +2675,12 @@ impl crate::client::Http {
     }
     /// `DELETE /channels/{channel_id}/recipients/{user_id}` (`delete_group_dm_user`).
     pub fn delete_group_dm_user(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/channels/{channel_id}/recipients/{user_id}",
@@ -2694,12 +2694,12 @@ impl crate::client::Http {
     }
     /// `POST /channels/{channel_id}/send-soundboard-sound` (`send_soundboard_sound`).
     pub fn send_soundboard_sound(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         body: crate::api::SoundboardSoundSendRequest,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/channels/{channel_id}/send-soundboard-sound",
@@ -2714,12 +2714,12 @@ impl crate::client::Http {
     }
     /// `GET /channels/{channel_id}/thread-members` (`list_thread_members`).
     pub fn list_thread_members(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> ListThreadMembers<'_> {
+    ) -> ListThreadMembers<'a> {
         ListThreadMembers(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/channels/{channel_id}/thread-members",
@@ -2734,11 +2734,11 @@ impl crate::client::Http {
     }
     /// `PUT /channels/{channel_id}/thread-members/@me` (`join_thread`).
     pub fn join_thread(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Put,
                 "/channels/{channel_id}/thread-members/@me",
@@ -2752,11 +2752,11 @@ impl crate::client::Http {
     }
     /// `DELETE /channels/{channel_id}/thread-members/@me` (`leave_thread`).
     pub fn leave_thread(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/channels/{channel_id}/thread-members/@me",
@@ -2770,13 +2770,13 @@ impl crate::client::Http {
     }
     /// `GET /channels/{channel_id}/thread-members/{user_id}` (`get_thread_member`).
     pub fn get_thread_member(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    ) -> GetThreadMember<'_> {
+    ) -> GetThreadMember<'a> {
         GetThreadMember(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/channels/{channel_id}/thread-members/{user_id}",
@@ -2796,12 +2796,12 @@ impl crate::client::Http {
     }
     /// `PUT /channels/{channel_id}/thread-members/{user_id}` (`add_thread_member`).
     pub fn add_thread_member(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Put,
                 "/channels/{channel_id}/thread-members/{user_id}",
@@ -2820,12 +2820,12 @@ impl crate::client::Http {
     }
     /// `DELETE /channels/{channel_id}/thread-members/{user_id}` (`delete_thread_member`).
     pub fn delete_thread_member(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/channels/{channel_id}/thread-members/{user_id}",
@@ -2844,12 +2844,12 @@ impl crate::client::Http {
     }
     /// `POST /channels/{channel_id}/threads` (`create_thread`).
     pub fn create_thread(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         body: crate::api::CreateThreadRequest,
-    ) -> crate::request::Request<'_, rda_model::channel::CreatedThread> {
+    ) -> crate::request::Request<'a, rda_model::channel::CreatedThread> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/channels/{channel_id}/threads",
@@ -2864,12 +2864,12 @@ impl crate::client::Http {
     }
     /// `GET /channels/{channel_id}/threads/archived/private` (`list_private_archived_threads`).
     pub fn list_private_archived_threads(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> ListPrivateArchivedThreads<'_> {
+    ) -> ListPrivateArchivedThreads<'a> {
         ListPrivateArchivedThreads(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/channels/{channel_id}/threads/archived/private",
@@ -2884,12 +2884,12 @@ impl crate::client::Http {
     }
     /// `GET /channels/{channel_id}/threads/archived/public` (`list_public_archived_threads`).
     pub fn list_public_archived_threads(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> ListPublicArchivedThreads<'_> {
+    ) -> ListPublicArchivedThreads<'a> {
         ListPublicArchivedThreads(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/channels/{channel_id}/threads/archived/public",
@@ -2904,12 +2904,12 @@ impl crate::client::Http {
     }
     /// `GET /channels/{channel_id}/threads/search` (`thread_search`).
     pub fn thread_search(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> ThreadSearch<'_> {
+    ) -> ThreadSearch<'a> {
         ThreadSearch(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/channels/{channel_id}/threads/search",
@@ -2924,11 +2924,11 @@ impl crate::client::Http {
     }
     /// `POST /channels/{channel_id}/typing` (`trigger_typing_indicator`).
     pub fn trigger_typing_indicator(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> crate::request::Request<'_, rda_model::channel::TypingIndicator> {
+    ) -> crate::request::Request<'a, rda_model::channel::TypingIndicator> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Post,
                 "/channels/{channel_id}/typing",
@@ -2940,12 +2940,12 @@ impl crate::client::Http {
     }
     /// `GET /channels/{channel_id}/users/@me/threads/archived/private` (`list_my_private_archived_threads`).
     pub fn list_my_private_archived_threads(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> ListMyPrivateArchivedThreads<'_> {
+    ) -> ListMyPrivateArchivedThreads<'a> {
         ListMyPrivateArchivedThreads(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/channels/{channel_id}/users/@me/threads/archived/private",
@@ -2964,12 +2964,12 @@ impl crate::client::Http {
     }
     /// `PUT /channels/{channel_id}/voice-status` (`update_voice_channel_status`).
     pub fn update_voice_channel_status(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         body: crate::api::UpdateVoiceChannelStatusRequest,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Put,
                     "/channels/{channel_id}/voice-status",
@@ -2984,11 +2984,11 @@ impl crate::client::Http {
     }
     /// `GET /channels/{channel_id}/webhooks` (`list_channel_webhooks`).
     pub fn list_channel_webhooks(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> crate::request::Request<'_, Vec<rda_model::webhook::Webhook>> {
+    ) -> crate::request::Request<'a, Vec<rda_model::webhook::Webhook>> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/channels/{channel_id}/webhooks",
@@ -3000,12 +3000,12 @@ impl crate::client::Http {
     }
     /// `POST /channels/{channel_id}/webhooks` (`create_webhook`).
     pub fn create_webhook(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         body: crate::api::CreateWebhookRequest,
-    ) -> crate::request::Request<'_, rda_model::webhook::GuildIncomingWebhook> {
+    ) -> crate::request::Request<'a, rda_model::webhook::GuildIncomingWebhook> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/channels/{channel_id}/webhooks",
@@ -3020,10 +3020,10 @@ impl crate::client::Http {
     }
     /// `GET /gateway` (`get_gateway`).
     pub fn get_gateway(
-        &self,
-    ) -> crate::request::Request<'_, rda_model::gateway::Gateway> {
+        self,
+    ) -> crate::request::Request<'a, rda_model::gateway::Gateway> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/gateway",
@@ -3035,10 +3035,10 @@ impl crate::client::Http {
     }
     /// `GET /gateway/bot` (`get_bot_gateway`).
     pub fn get_bot_gateway(
-        &self,
-    ) -> crate::request::Request<'_, rda_model::gateway::GatewayBot> {
+        self,
+    ) -> crate::request::Request<'a, rda_model::gateway::GatewayBot> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/gateway/bot",
@@ -3050,11 +3050,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/templates/{code}` (`get_guild_template`).
     pub fn get_guild_template(
-        &self,
+        self,
         code: &str,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildTemplate> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildTemplate> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/templates/{code}",
@@ -3068,12 +3068,12 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}` (`get_guild`).
     pub fn get_guild(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> GetGuild<'_> {
+    ) -> GetGuild<'a> {
         GetGuild(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/guilds/{guild_id}",
@@ -3086,12 +3086,12 @@ impl crate::client::Http {
     }
     /// `PATCH /guilds/{guild_id}` (`update_guild`).
     pub fn update_guild(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::GuildPatchRequestPartial,
-    ) -> crate::request::Request<'_, rda_model::guild::Guild> {
+    ) -> crate::request::Request<'a, rda_model::guild::Guild> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/guilds/{guild_id}",
@@ -3104,12 +3104,12 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/audit-logs` (`list_guild_audit_log_entries`).
     pub fn list_guild_audit_log_entries(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> ListGuildAuditLogEntries<'_> {
+    ) -> ListGuildAuditLogEntries<'a> {
         ListGuildAuditLogEntries(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/guilds/{guild_id}/audit-logs",
@@ -3122,11 +3122,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/auto-moderation/rules` (`list_auto_moderation_rules`).
     pub fn list_auto_moderation_rules(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, Vec<rda_model::automod::AutoModerationRule>> {
+    ) -> crate::request::Request<'a, Vec<rda_model::automod::AutoModerationRule>> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/auto-moderation/rules",
@@ -3140,12 +3140,12 @@ impl crate::client::Http {
     }
     /// `POST /guilds/{guild_id}/auto-moderation/rules` (`create_auto_moderation_rule`).
     pub fn create_auto_moderation_rule(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::CreateAutoModerationRuleRequest,
-    ) -> crate::request::Request<'_, rda_model::automod::AutoModerationRule> {
+    ) -> crate::request::Request<'a, rda_model::automod::AutoModerationRule> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/guilds/{guild_id}/auto-moderation/rules",
@@ -3160,12 +3160,12 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/auto-moderation/rules/{rule_id}` (`get_auto_moderation_rule`).
     pub fn get_auto_moderation_rule(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         rule_id: rda_model::id::Id<rda_model::id::marker::AutoModerationRuleMarker>,
-    ) -> crate::request::Request<'_, rda_model::automod::AutoModerationRule> {
+    ) -> crate::request::Request<'a, rda_model::automod::AutoModerationRule> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/auto-moderation/rules/{rule_id}",
@@ -3184,12 +3184,12 @@ impl crate::client::Http {
     }
     /// `DELETE /guilds/{guild_id}/auto-moderation/rules/{rule_id}` (`delete_auto_moderation_rule`).
     pub fn delete_auto_moderation_rule(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         rule_id: rda_model::id::Id<rda_model::id::marker::AutoModerationRuleMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/guilds/{guild_id}/auto-moderation/rules/{rule_id}",
@@ -3208,13 +3208,13 @@ impl crate::client::Http {
     }
     /// `PATCH /guilds/{guild_id}/auto-moderation/rules/{rule_id}` (`update_auto_moderation_rule`).
     pub fn update_auto_moderation_rule(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         rule_id: rda_model::id::Id<rda_model::id::marker::AutoModerationRuleMarker>,
         body: crate::api::UpdateAutoModerationRuleRequest,
-    ) -> crate::request::Request<'_, rda_model::automod::AutoModerationRule> {
+    ) -> crate::request::Request<'a, rda_model::automod::AutoModerationRule> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/guilds/{guild_id}/auto-moderation/rules/{rule_id}",
@@ -3234,12 +3234,12 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/bans` (`list_guild_bans`).
     pub fn list_guild_bans(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> ListGuildBans<'_> {
+    ) -> ListGuildBans<'a> {
         ListGuildBans(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/guilds/{guild_id}/bans",
@@ -3252,12 +3252,12 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/bans/{user_id}` (`get_guild_ban`).
     pub fn get_guild_ban(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildBan> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildBan> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/bans/{user_id}",
@@ -3271,13 +3271,13 @@ impl crate::client::Http {
     }
     /// `PUT /guilds/{guild_id}/bans/{user_id}` (`ban_user_from_guild`).
     pub fn ban_user_from_guild(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
         body: crate::api::BanUserFromGuildRequest,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Put,
                     "/guilds/{guild_id}/bans/{user_id}",
@@ -3292,12 +3292,12 @@ impl crate::client::Http {
     }
     /// `DELETE /guilds/{guild_id}/bans/{user_id}` (`unban_user_from_guild`).
     pub fn unban_user_from_guild(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/guilds/{guild_id}/bans/{user_id}",
@@ -3311,12 +3311,12 @@ impl crate::client::Http {
     }
     /// `POST /guilds/{guild_id}/bulk-ban` (`bulk_ban_users_from_guild`).
     pub fn bulk_ban_users_from_guild(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::BulkBanUsersRequest,
-    ) -> crate::request::Request<'_, rda_model::guild::BulkBanUsers> {
+    ) -> crate::request::Request<'a, rda_model::guild::BulkBanUsers> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/guilds/{guild_id}/bulk-ban",
@@ -3329,11 +3329,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/channels` (`list_guild_channels`).
     pub fn list_guild_channels(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, Vec<rda_model::channel::Channel>> {
+    ) -> crate::request::Request<'a, Vec<rda_model::channel::Channel>> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/channels",
@@ -3345,12 +3345,12 @@ impl crate::client::Http {
     }
     /// `POST /guilds/{guild_id}/channels` (`create_guild_channel`).
     pub fn create_guild_channel(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::CreateGuildChannelRequest,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildChannel> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildChannel> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/guilds/{guild_id}/channels",
@@ -3363,11 +3363,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/emojis` (`list_guild_emojis`).
     pub fn list_guild_emojis(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, Vec<rda_model::guild::Emoji>> {
+    ) -> crate::request::Request<'a, Vec<rda_model::guild::Emoji>> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/emojis",
@@ -3379,12 +3379,12 @@ impl crate::client::Http {
     }
     /// `POST /guilds/{guild_id}/emojis` (`create_guild_emoji`).
     pub fn create_guild_emoji(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::CreateGuildEmojiRequest,
-    ) -> crate::request::Request<'_, rda_model::guild::Emoji> {
+    ) -> crate::request::Request<'a, rda_model::guild::Emoji> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/guilds/{guild_id}/emojis",
@@ -3397,12 +3397,12 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/emojis/{emoji_id}` (`get_guild_emoji`).
     pub fn get_guild_emoji(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
-    ) -> crate::request::Request<'_, rda_model::guild::Emoji> {
+    ) -> crate::request::Request<'a, rda_model::guild::Emoji> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/emojis/{emoji_id}",
@@ -3416,12 +3416,12 @@ impl crate::client::Http {
     }
     /// `DELETE /guilds/{guild_id}/emojis/{emoji_id}` (`delete_guild_emoji`).
     pub fn delete_guild_emoji(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/guilds/{guild_id}/emojis/{emoji_id}",
@@ -3435,13 +3435,13 @@ impl crate::client::Http {
     }
     /// `PATCH /guilds/{guild_id}/emojis/{emoji_id}` (`update_guild_emoji`).
     pub fn update_guild_emoji(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         emoji_id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
         body: crate::api::UpdateGuildEmojiRequest,
-    ) -> crate::request::Request<'_, rda_model::guild::Emoji> {
+    ) -> crate::request::Request<'a, rda_model::guild::Emoji> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/guilds/{guild_id}/emojis/{emoji_id}",
@@ -3456,12 +3456,12 @@ impl crate::client::Http {
     }
     /// `PUT /guilds/{guild_id}/incident-actions` (`update_guild_incident_actions`).
     pub fn update_guild_incident_actions(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::GuildIncidentActionsRequest,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildIncidentsData> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildIncidentsData> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Put,
                     "/guilds/{guild_id}/incident-actions",
@@ -3476,11 +3476,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/integrations` (`list_guild_integrations`).
     pub fn list_guild_integrations(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, Vec<rda_model::guild::Integration>> {
+    ) -> crate::request::Request<'a, Vec<rda_model::guild::Integration>> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/integrations",
@@ -3492,12 +3492,12 @@ impl crate::client::Http {
     }
     /// `DELETE /guilds/{guild_id}/integrations/{integration_id}` (`delete_guild_integration`).
     pub fn delete_guild_integration(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         integration_id: rda_model::id::Id<rda_model::id::marker::IntegrationMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/guilds/{guild_id}/integrations/{integration_id}",
@@ -3516,11 +3516,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/invites` (`list_guild_invites`).
     pub fn list_guild_invites(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, Vec<rda_model::invite::Invite>> {
+    ) -> crate::request::Request<'a, Vec<rda_model::invite::Invite>> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/invites",
@@ -3532,12 +3532,12 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/members` (`list_guild_members`).
     pub fn list_guild_members(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> ListGuildMembers<'_> {
+    ) -> ListGuildMembers<'a> {
         ListGuildMembers(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/guilds/{guild_id}/members",
@@ -3550,12 +3550,12 @@ impl crate::client::Http {
     }
     /// `PATCH /guilds/{guild_id}/members/@me` (`update_my_guild_member`).
     pub fn update_my_guild_member(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::UpdateMyGuildMemberRequest,
-    ) -> crate::request::Request<'_, rda_model::guild::PrivateGuildMember> {
+    ) -> crate::request::Request<'a, rda_model::guild::PrivateGuildMember> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/guilds/{guild_id}/members/@me",
@@ -3570,13 +3570,13 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/members/search` (`search_guild_members`).
     pub fn search_guild_members(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         query: &str,
-    ) -> SearchGuildMembers<'_> {
+    ) -> SearchGuildMembers<'a> {
         SearchGuildMembers(
             crate::request::Request::new(
-                    self,
+                    self.http,
                     crate::route::Route::new(
                         crate::route::Method::Get,
                         "/guilds/{guild_id}/members/search",
@@ -3592,12 +3592,12 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/members/{user_id}` (`get_guild_member`).
     pub fn get_guild_member(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildMember> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildMember> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/members/{user_id}",
@@ -3611,13 +3611,13 @@ impl crate::client::Http {
     }
     /// `PUT /guilds/{guild_id}/members/{user_id}` (`add_guild_member`).
     pub fn add_guild_member(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
         body: crate::api::BotAddGuildMemberRequest,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildMember> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildMember> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Put,
                     "/guilds/{guild_id}/members/{user_id}",
@@ -3632,12 +3632,12 @@ impl crate::client::Http {
     }
     /// `DELETE /guilds/{guild_id}/members/{user_id}` (`delete_guild_member`).
     pub fn delete_guild_member(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/guilds/{guild_id}/members/{user_id}",
@@ -3651,13 +3651,13 @@ impl crate::client::Http {
     }
     /// `PATCH /guilds/{guild_id}/members/{user_id}` (`update_guild_member`).
     pub fn update_guild_member(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
         body: crate::api::UpdateGuildMemberRequest,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildMember> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildMember> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/guilds/{guild_id}/members/{user_id}",
@@ -3672,13 +3672,13 @@ impl crate::client::Http {
     }
     /// `PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}` (`add_guild_member_role`).
     pub fn add_guild_member_role(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
         role_id: rda_model::id::Id<rda_model::id::marker::RoleMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Put,
                 "/guilds/{guild_id}/members/{user_id}/roles/{role_id}",
@@ -3699,13 +3699,13 @@ impl crate::client::Http {
     }
     /// `DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}` (`delete_guild_member_role`).
     pub fn delete_guild_member_role(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
         role_id: rda_model::id::Id<rda_model::id::marker::RoleMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/guilds/{guild_id}/members/{user_id}/roles/{role_id}",
@@ -3726,12 +3726,12 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/messages/search` (`guild_search`).
     pub fn guild_search(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> GuildSearch<'_> {
+    ) -> GuildSearch<'a> {
         GuildSearch(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/guilds/{guild_id}/messages/search",
@@ -3746,11 +3746,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/new-member-welcome` (`get_guild_new_member_welcome`).
     pub fn get_guild_new_member_welcome(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildHomeSettings> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildHomeSettings> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/new-member-welcome",
@@ -3764,11 +3764,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/onboarding` (`get_guilds_onboarding`).
     pub fn get_guilds_onboarding(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, rda_model::user::UserGuildOnboarding> {
+    ) -> crate::request::Request<'a, rda_model::user::UserGuildOnboarding> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/onboarding",
@@ -3780,12 +3780,12 @@ impl crate::client::Http {
     }
     /// `PUT /guilds/{guild_id}/onboarding` (`put_guilds_onboarding`).
     pub fn put_guilds_onboarding(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::UpdateGuildOnboardingRequest,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildOnboarding> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildOnboarding> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Put,
                     "/guilds/{guild_id}/onboarding",
@@ -3798,12 +3798,12 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/permissions/member/{user_id}` (`get_guild_member_permissions`).
     pub fn get_guild_member_permissions(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    ) -> crate::request::Request<'_, rda_model::guild::PermissionsResponse> {
+    ) -> crate::request::Request<'a, rda_model::guild::PermissionsResponse> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/permissions/member/{user_id}",
@@ -3822,12 +3822,12 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/permissions/role/{role_id}` (`get_guild_role_permissions`).
     pub fn get_guild_role_permissions(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         role_id: rda_model::id::Id<rda_model::id::marker::RoleMarker>,
-    ) -> crate::request::Request<'_, rda_model::guild::PermissionsResponse> {
+    ) -> crate::request::Request<'a, rda_model::guild::PermissionsResponse> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/permissions/role/{role_id}",
@@ -3846,11 +3846,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/preview` (`get_guild_preview`).
     pub fn get_guild_preview(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildPreview> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildPreview> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/preview",
@@ -3862,12 +3862,12 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/prune` (`preview_prune_guild`).
     pub fn preview_prune_guild(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> PreviewPruneGuild<'_> {
+    ) -> PreviewPruneGuild<'a> {
         PreviewPruneGuild(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/guilds/{guild_id}/prune",
@@ -3880,12 +3880,12 @@ impl crate::client::Http {
     }
     /// `POST /guilds/{guild_id}/prune` (`prune_guild`).
     pub fn prune_guild(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::PruneGuildRequest,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildPrune> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildPrune> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/guilds/{guild_id}/prune",
@@ -3898,11 +3898,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/regions` (`list_guild_voice_regions`).
     pub fn list_guild_voice_regions(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, Vec<rda_model::voice::VoiceRegion>> {
+    ) -> crate::request::Request<'a, Vec<rda_model::voice::VoiceRegion>> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/regions",
@@ -3914,12 +3914,12 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/requests` (`get_guild_join_requests`).
     pub fn get_guild_join_requests(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> GetGuildJoinRequests<'_> {
+    ) -> GetGuildJoinRequests<'a> {
         GetGuildJoinRequests(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/guilds/{guild_id}/requests",
@@ -3932,13 +3932,13 @@ impl crate::client::Http {
     }
     /// `PATCH /guilds/{guild_id}/requests/{request_id}` (`action_guild_join_request`).
     pub fn action_guild_join_request(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         request_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
         body: crate::api::ActionGuildJoinRequestRequest,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildJoinRequest> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildJoinRequest> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/guilds/{guild_id}/requests/{request_id}",
@@ -3953,11 +3953,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/roles` (`list_guild_roles`).
     pub fn list_guild_roles(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, Vec<rda_model::guild::GuildRole>> {
+    ) -> crate::request::Request<'a, Vec<rda_model::guild::GuildRole>> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/roles",
@@ -3969,12 +3969,12 @@ impl crate::client::Http {
     }
     /// `POST /guilds/{guild_id}/roles` (`create_guild_role`).
     pub fn create_guild_role(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::CreateRoleRequest,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildRole> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildRole> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/guilds/{guild_id}/roles",
@@ -3987,11 +3987,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/roles/member-counts` (`guild_role_member_counts`).
     pub fn guild_role_member_counts(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, crate::client::RawResponse> {
+    ) -> crate::request::Request<'a, crate::client::RawResponse> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/roles/member-counts",
@@ -4005,12 +4005,12 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/roles/{role_id}` (`get_guild_role`).
     pub fn get_guild_role(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         role_id: rda_model::id::Id<rda_model::id::marker::RoleMarker>,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildRole> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildRole> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/roles/{role_id}",
@@ -4024,12 +4024,12 @@ impl crate::client::Http {
     }
     /// `DELETE /guilds/{guild_id}/roles/{role_id}` (`delete_guild_role`).
     pub fn delete_guild_role(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         role_id: rda_model::id::Id<rda_model::id::marker::RoleMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/guilds/{guild_id}/roles/{role_id}",
@@ -4043,13 +4043,13 @@ impl crate::client::Http {
     }
     /// `PATCH /guilds/{guild_id}/roles/{role_id}` (`update_guild_role`).
     pub fn update_guild_role(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         role_id: rda_model::id::Id<rda_model::id::marker::RoleMarker>,
         body: crate::api::UpdateRoleRequestPartial,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildRole> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildRole> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/guilds/{guild_id}/roles/{role_id}",
@@ -4064,12 +4064,12 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/scheduled-events` (`list_guild_scheduled_events`).
     pub fn list_guild_scheduled_events(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> ListGuildScheduledEvents<'_> {
+    ) -> ListGuildScheduledEvents<'a> {
         ListGuildScheduledEvents(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/guilds/{guild_id}/scheduled-events",
@@ -4084,12 +4084,12 @@ impl crate::client::Http {
     }
     /// `POST /guilds/{guild_id}/scheduled-events` (`create_guild_scheduled_event`).
     pub fn create_guild_scheduled_event(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::CreateGuildScheduledEventRequest,
-    ) -> crate::request::Request<'_, rda_model::scheduled_event::AnyScheduledEvent> {
+    ) -> crate::request::Request<'a, rda_model::scheduled_event::AnyScheduledEvent> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/guilds/{guild_id}/scheduled-events",
@@ -4104,15 +4104,15 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}` (`get_guild_scheduled_event`).
     pub fn get_guild_scheduled_event(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         guild_scheduled_event_id: rda_model::id::Id<
             rda_model::id::marker::ScheduledEventMarker,
         >,
-    ) -> GetGuildScheduledEvent<'_> {
+    ) -> GetGuildScheduledEvent<'a> {
         GetGuildScheduledEvent(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}",
@@ -4132,14 +4132,14 @@ impl crate::client::Http {
     }
     /// `DELETE /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}` (`delete_guild_scheduled_event`).
     pub fn delete_guild_scheduled_event(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         guild_scheduled_event_id: rda_model::id::Id<
             rda_model::id::marker::ScheduledEventMarker,
         >,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}",
@@ -4158,15 +4158,15 @@ impl crate::client::Http {
     }
     /// `PATCH /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}` (`update_guild_scheduled_event`).
     pub fn update_guild_scheduled_event(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         guild_scheduled_event_id: rda_model::id::Id<
             rda_model::id::marker::ScheduledEventMarker,
         >,
         body: crate::api::UpdateGuildScheduledEventRequest,
-    ) -> crate::request::Request<'_, rda_model::scheduled_event::AnyScheduledEvent> {
+    ) -> crate::request::Request<'a, rda_model::scheduled_event::AnyScheduledEvent> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}",
@@ -4186,18 +4186,18 @@ impl crate::client::Http {
     }
     /// `POST /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/exceptions` (`create_guild_scheduled_event_exception`).
     pub fn create_guild_scheduled_event_exception(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         guild_scheduled_event_id: rda_model::id::Id<
             rda_model::id::marker::ScheduledEventMarker,
         >,
         body: crate::api::GuildScheduledEventExceptionCreateRequest,
     ) -> crate::request::Request<
-        '_,
+        'a,
         rda_model::scheduled_event::GuildScheduledEventException,
     > {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/exceptions",
@@ -4218,15 +4218,15 @@ impl crate::client::Http {
     }
     /// `DELETE /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/exceptions/{exception_id}` (`delete_guild_scheduled_event_exception`).
     pub fn delete_guild_scheduled_event_exception(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         guild_scheduled_event_id: rda_model::id::Id<
             rda_model::id::marker::ScheduledEventMarker,
         >,
         exception_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/exceptions/{exception_id}",
@@ -4247,7 +4247,7 @@ impl crate::client::Http {
     }
     /// `PATCH /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/exceptions/{exception_id}` (`update_guild_scheduled_event_exception`).
     pub fn update_guild_scheduled_event_exception(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         guild_scheduled_event_id: rda_model::id::Id<
             rda_model::id::marker::ScheduledEventMarker,
@@ -4255,11 +4255,11 @@ impl crate::client::Http {
         exception_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
         body: crate::api::GuildScheduledEventExceptionPatchRequestPartial,
     ) -> crate::request::Request<
-        '_,
+        'a,
         rda_model::scheduled_event::GuildScheduledEventException,
     > {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/exceptions/{exception_id}",
@@ -4281,15 +4281,15 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/users` (`list_guild_scheduled_event_users`).
     pub fn list_guild_scheduled_event_users(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         guild_scheduled_event_id: rda_model::id::Id<
             rda_model::id::marker::ScheduledEventMarker,
         >,
-    ) -> ListGuildScheduledEventUsers<'_> {
+    ) -> ListGuildScheduledEventUsers<'a> {
         ListGuildScheduledEventUsers(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/users",
@@ -4310,17 +4310,17 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/users/counts` (`count_guild_scheduled_event_users`).
     pub fn count_guild_scheduled_event_users(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         guild_scheduled_event_id: rda_model::id::Id<
             rda_model::id::marker::ScheduledEventMarker,
         >,
     ) -> crate::request::Request<
-        '_,
+        'a,
         rda_model::scheduled_event::ScheduledEventUserCount,
     > {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/users/counts",
@@ -4340,7 +4340,7 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/{guild_scheduled_event_exception_id}/users` (`list_guild_scheduled_event_exception_users`).
     pub fn list_guild_scheduled_event_exception_users(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         guild_scheduled_event_id: rda_model::id::Id<
             rda_model::id::marker::ScheduledEventMarker,
@@ -4348,10 +4348,10 @@ impl crate::client::Http {
         guild_scheduled_event_exception_id: rda_model::id::Id<
             rda_model::id::marker::GenericMarker,
         >,
-    ) -> ListGuildScheduledEventExceptionUsers<'_> {
+    ) -> ListGuildScheduledEventExceptionUsers<'a> {
         ListGuildScheduledEventExceptionUsers(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/{guild_scheduled_event_exception_id}/users",
@@ -4374,11 +4374,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/soundboard-sounds` (`list_guild_soundboard_sounds`).
     pub fn list_guild_soundboard_sounds(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, rda_model::guild::ListGuildSoundboardSounds> {
+    ) -> crate::request::Request<'a, rda_model::guild::ListGuildSoundboardSounds> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/soundboard-sounds",
@@ -4392,12 +4392,12 @@ impl crate::client::Http {
     }
     /// `POST /guilds/{guild_id}/soundboard-sounds` (`create_guild_soundboard_sound`).
     pub fn create_guild_soundboard_sound(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::SoundboardCreateRequest,
-    ) -> crate::request::Request<'_, rda_model::guild::SoundboardSound> {
+    ) -> crate::request::Request<'a, rda_model::guild::SoundboardSound> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/guilds/{guild_id}/soundboard-sounds",
@@ -4412,12 +4412,12 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/soundboard-sounds/{sound_id}` (`get_guild_soundboard_sound`).
     pub fn get_guild_soundboard_sound(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         sound_id: rda_model::id::Id<rda_model::id::marker::SoundboardSoundMarker>,
-    ) -> crate::request::Request<'_, rda_model::guild::SoundboardSound> {
+    ) -> crate::request::Request<'a, rda_model::guild::SoundboardSound> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/soundboard-sounds/{sound_id}",
@@ -4436,12 +4436,12 @@ impl crate::client::Http {
     }
     /// `DELETE /guilds/{guild_id}/soundboard-sounds/{sound_id}` (`delete_guild_soundboard_sound`).
     pub fn delete_guild_soundboard_sound(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         sound_id: rda_model::id::Id<rda_model::id::marker::SoundboardSoundMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/guilds/{guild_id}/soundboard-sounds/{sound_id}",
@@ -4460,13 +4460,13 @@ impl crate::client::Http {
     }
     /// `PATCH /guilds/{guild_id}/soundboard-sounds/{sound_id}` (`update_guild_soundboard_sound`).
     pub fn update_guild_soundboard_sound(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         sound_id: rda_model::id::Id<rda_model::id::marker::SoundboardSoundMarker>,
         body: crate::api::SoundboardPatchRequestPartial,
-    ) -> crate::request::Request<'_, rda_model::guild::SoundboardSound> {
+    ) -> crate::request::Request<'a, rda_model::guild::SoundboardSound> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/guilds/{guild_id}/soundboard-sounds/{sound_id}",
@@ -4486,11 +4486,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/stickers` (`list_guild_stickers`).
     pub fn list_guild_stickers(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, Vec<rda_model::guild::GuildSticker>> {
+    ) -> crate::request::Request<'a, Vec<rda_model::guild::GuildSticker>> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/stickers",
@@ -4502,12 +4502,12 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/stickers/{sticker_id}` (`get_guild_sticker`).
     pub fn get_guild_sticker(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         sticker_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildSticker> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildSticker> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/stickers/{sticker_id}",
@@ -4521,12 +4521,12 @@ impl crate::client::Http {
     }
     /// `DELETE /guilds/{guild_id}/stickers/{sticker_id}` (`delete_guild_sticker`).
     pub fn delete_guild_sticker(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         sticker_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/guilds/{guild_id}/stickers/{sticker_id}",
@@ -4540,13 +4540,13 @@ impl crate::client::Http {
     }
     /// `PATCH /guilds/{guild_id}/stickers/{sticker_id}` (`update_guild_sticker`).
     pub fn update_guild_sticker(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         sticker_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
         body: crate::api::UpdateGuildStickerRequest,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildSticker> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildSticker> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/guilds/{guild_id}/stickers/{sticker_id}",
@@ -4561,11 +4561,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/templates` (`list_guild_templates`).
     pub fn list_guild_templates(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, Vec<rda_model::guild::GuildTemplate>> {
+    ) -> crate::request::Request<'a, Vec<rda_model::guild::GuildTemplate>> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/templates",
@@ -4577,12 +4577,12 @@ impl crate::client::Http {
     }
     /// `POST /guilds/{guild_id}/templates` (`create_guild_template`).
     pub fn create_guild_template(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::CreateGuildTemplateRequest,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildTemplate> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildTemplate> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/guilds/{guild_id}/templates",
@@ -4595,12 +4595,12 @@ impl crate::client::Http {
     }
     /// `PUT /guilds/{guild_id}/templates/{code}` (`sync_guild_template`).
     pub fn sync_guild_template(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         code: &str,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildTemplate> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildTemplate> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Put,
                 "/guilds/{guild_id}/templates/{code}",
@@ -4619,12 +4619,12 @@ impl crate::client::Http {
     }
     /// `DELETE /guilds/{guild_id}/templates/{code}` (`delete_guild_template`).
     pub fn delete_guild_template(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         code: &str,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildTemplate> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildTemplate> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/guilds/{guild_id}/templates/{code}",
@@ -4643,13 +4643,13 @@ impl crate::client::Http {
     }
     /// `PATCH /guilds/{guild_id}/templates/{code}` (`update_guild_template`).
     pub fn update_guild_template(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         code: &str,
         body: crate::api::UpdateGuildTemplateRequest,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildTemplate> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildTemplate> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/guilds/{guild_id}/templates/{code}",
@@ -4669,11 +4669,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/threads/active` (`get_active_guild_threads`).
     pub fn get_active_guild_threads(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, rda_model::channel::Threads> {
+    ) -> crate::request::Request<'a, rda_model::channel::Threads> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/threads/active",
@@ -4685,11 +4685,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/vanity-url` (`get_guild_vanity_url`).
     pub fn get_guild_vanity_url(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, rda_model::guild::VanityUrl> {
+    ) -> crate::request::Request<'a, rda_model::guild::VanityUrl> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/vanity-url",
@@ -4701,11 +4701,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/voice-states/@me` (`get_self_voice_state`).
     pub fn get_self_voice_state(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, rda_model::voice::VoiceState> {
+    ) -> crate::request::Request<'a, rda_model::voice::VoiceState> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/voice-states/@me",
@@ -4719,12 +4719,12 @@ impl crate::client::Http {
     }
     /// `PATCH /guilds/{guild_id}/voice-states/@me` (`update_self_voice_state`).
     pub fn update_self_voice_state(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::UpdateSelfVoiceStateRequestPartial,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/guilds/{guild_id}/voice-states/@me",
@@ -4739,12 +4739,12 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/voice-states/{user_id}` (`get_voice_state`).
     pub fn get_voice_state(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    ) -> crate::request::Request<'_, rda_model::voice::VoiceState> {
+    ) -> crate::request::Request<'a, rda_model::voice::VoiceState> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/voice-states/{user_id}",
@@ -4758,13 +4758,13 @@ impl crate::client::Http {
     }
     /// `PATCH /guilds/{guild_id}/voice-states/{user_id}` (`update_voice_state`).
     pub fn update_voice_state(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
         body: crate::api::UpdateVoiceStateRequestPartial,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/guilds/{guild_id}/voice-states/{user_id}",
@@ -4784,11 +4784,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/webhooks` (`get_guild_webhooks`).
     pub fn get_guild_webhooks(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, Vec<rda_model::webhook::Webhook>> {
+    ) -> crate::request::Request<'a, Vec<rda_model::webhook::Webhook>> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/webhooks",
@@ -4800,11 +4800,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/welcome-screen` (`get_guild_welcome_screen`).
     pub fn get_guild_welcome_screen(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildWelcomeScreen> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildWelcomeScreen> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/welcome-screen",
@@ -4816,12 +4816,12 @@ impl crate::client::Http {
     }
     /// `PATCH /guilds/{guild_id}/welcome-screen` (`update_guild_welcome_screen`).
     pub fn update_guild_welcome_screen(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::WelcomeScreenPatchRequestPartial,
-    ) -> crate::request::Request<'_, rda_model::guild::GuildWelcomeScreen> {
+    ) -> crate::request::Request<'a, rda_model::guild::GuildWelcomeScreen> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/guilds/{guild_id}/welcome-screen",
@@ -4836,11 +4836,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/widget` (`get_guild_widget_settings`).
     pub fn get_guild_widget_settings(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, rda_model::guild::WidgetSettings> {
+    ) -> crate::request::Request<'a, rda_model::guild::WidgetSettings> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/widget",
@@ -4852,12 +4852,12 @@ impl crate::client::Http {
     }
     /// `PATCH /guilds/{guild_id}/widget` (`update_guild_widget_settings`).
     pub fn update_guild_widget_settings(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::UpdateGuildWidgetSettingsRequest,
-    ) -> crate::request::Request<'_, rda_model::guild::WidgetSettings> {
+    ) -> crate::request::Request<'a, rda_model::guild::WidgetSettings> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/guilds/{guild_id}/widget",
@@ -4870,11 +4870,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/widget.json` (`get_guild_widget`).
     pub fn get_guild_widget(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, rda_model::guild::Widget> {
+    ) -> crate::request::Request<'a, rda_model::guild::Widget> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/widget.json",
@@ -4886,11 +4886,11 @@ impl crate::client::Http {
     }
     /// `GET /guilds/{guild_id}/widget.png` (`get_guild_widget_png`).
     pub fn get_guild_widget_png(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, crate::client::RawResponse> {
+    ) -> crate::request::Request<'a, crate::client::RawResponse> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/guilds/{guild_id}/widget.png",
@@ -4901,10 +4901,10 @@ impl crate::client::Http {
         )
     }
     /// `GET /invites/{code}` (`invite_resolve`).
-    pub fn invite_resolve(&self, code: &str) -> InviteResolve<'_> {
+    pub fn invite_resolve(self, code: &str) -> InviteResolve<'a> {
         InviteResolve(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/invites/{code}",
@@ -4917,11 +4917,11 @@ impl crate::client::Http {
     }
     /// `DELETE /invites/{code}` (`invite_revoke`).
     pub fn invite_revoke(
-        &self,
+        self,
         code: &str,
-    ) -> crate::request::Request<'_, rda_model::invite::Invite> {
+    ) -> crate::request::Request<'a, rda_model::invite::Invite> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/invites/{code}",
@@ -4933,11 +4933,11 @@ impl crate::client::Http {
     }
     /// `GET /invites/{code}/target-users` (`get_invite_target_users`).
     pub fn get_invite_target_users(
-        &self,
+        self,
         code: &str,
-    ) -> crate::request::Request<'_, crate::client::RawResponse> {
+    ) -> crate::request::Request<'a, crate::client::RawResponse> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/invites/{code}/target-users",
@@ -4951,12 +4951,12 @@ impl crate::client::Http {
     }
     /// `POST /invites/{code}/target-users/bulk-add` (`bulk_add_invite_target_users`).
     pub fn bulk_add_invite_target_users(
-        &self,
+        self,
         code: &str,
         body: crate::api::BulkAddInviteTargetUsersRequest,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/invites/{code}/target-users/bulk-add",
@@ -4975,12 +4975,12 @@ impl crate::client::Http {
     }
     /// `POST /invites/{code}/target-users/bulk-delete` (`bulk_remove_invite_target_users`).
     pub fn bulk_remove_invite_target_users(
-        &self,
+        self,
         code: &str,
         body: crate::api::BulkRemoveInviteTargetUsersRequest,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/invites/{code}/target-users/bulk-delete",
@@ -4999,11 +4999,11 @@ impl crate::client::Http {
     }
     /// `GET /invites/{code}/target-users/job-status` (`get_invite_target_users_job_status`).
     pub fn get_invite_target_users_job_status(
-        &self,
+        self,
         code: &str,
-    ) -> crate::request::Request<'_, rda_model::invite::TargetUsersJobStatus> {
+    ) -> crate::request::Request<'a, rda_model::invite::TargetUsersJobStatus> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/invites/{code}/target-users/job-status",
@@ -5021,12 +5021,12 @@ impl crate::client::Http {
     }
     /// `PUT /invites/{code}/target-users/{user_id}` (`add_invite_target_user`).
     pub fn add_invite_target_user(
-        &self,
+        self,
         code: &str,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Put,
                 "/invites/{code}/target-users/{user_id}",
@@ -5045,12 +5045,12 @@ impl crate::client::Http {
     }
     /// `DELETE /invites/{code}/target-users/{user_id}` (`remove_invite_target_user`).
     pub fn remove_invite_target_user(
-        &self,
+        self,
         code: &str,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/invites/{code}/target-users/{user_id}",
@@ -5069,11 +5069,11 @@ impl crate::client::Http {
     }
     /// `PUT /lobbies` (`create_or_join_lobby`).
     pub fn create_or_join_lobby(
-        &self,
+        self,
         body: crate::api::CreateOrJoinLobbyRequest,
-    ) -> crate::request::Request<'_, rda_model::lobby::Lobby> {
+    ) -> crate::request::Request<'a, rda_model::lobby::Lobby> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Put,
                     "/lobbies",
@@ -5086,11 +5086,11 @@ impl crate::client::Http {
     }
     /// `POST /lobbies` (`create_lobby`).
     pub fn create_lobby(
-        &self,
+        self,
         body: crate::api::CreateLobbyRequest,
-    ) -> crate::request::Request<'_, rda_model::lobby::Lobby> {
+    ) -> crate::request::Request<'a, rda_model::lobby::Lobby> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/lobbies",
@@ -5103,11 +5103,11 @@ impl crate::client::Http {
     }
     /// `GET /lobbies/{lobby_id}` (`get_lobby`).
     pub fn get_lobby(
-        &self,
+        self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
-    ) -> crate::request::Request<'_, rda_model::lobby::Lobby> {
+    ) -> crate::request::Request<'a, rda_model::lobby::Lobby> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/lobbies/{lobby_id}",
@@ -5119,11 +5119,11 @@ impl crate::client::Http {
     }
     /// `DELETE /lobbies/{lobby_id}` (`delete_lobby`).
     pub fn delete_lobby(
-        &self,
+        self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/lobbies/{lobby_id}",
@@ -5135,12 +5135,12 @@ impl crate::client::Http {
     }
     /// `PATCH /lobbies/{lobby_id}` (`edit_lobby`).
     pub fn edit_lobby(
-        &self,
+        self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
         body: crate::api::EditLobbyRequest,
-    ) -> crate::request::Request<'_, rda_model::lobby::Lobby> {
+    ) -> crate::request::Request<'a, rda_model::lobby::Lobby> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/lobbies/{lobby_id}",
@@ -5153,12 +5153,12 @@ impl crate::client::Http {
     }
     /// `PATCH /lobbies/{lobby_id}/channel-linking` (`edit_lobby_channel_link`).
     pub fn edit_lobby_channel_link(
-        &self,
+        self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
         body: crate::api::EditLobbyChannelLinkRequest,
-    ) -> crate::request::Request<'_, rda_model::lobby::Lobby> {
+    ) -> crate::request::Request<'a, rda_model::lobby::Lobby> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/lobbies/{lobby_id}/channel-linking",
@@ -5173,11 +5173,11 @@ impl crate::client::Http {
     }
     /// `DELETE /lobbies/{lobby_id}/members/@me` (`leave_lobby`).
     pub fn leave_lobby(
-        &self,
+        self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/lobbies/{lobby_id}/members/@me",
@@ -5189,11 +5189,11 @@ impl crate::client::Http {
     }
     /// `POST /lobbies/{lobby_id}/members/@me/invites` (`create_linked_lobby_guild_invite_for_self`).
     pub fn create_linked_lobby_guild_invite_for_self(
-        &self,
+        self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
-    ) -> crate::request::Request<'_, rda_model::lobby::LobbyGuildInvite> {
+    ) -> crate::request::Request<'a, rda_model::lobby::LobbyGuildInvite> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Post,
                 "/lobbies/{lobby_id}/members/@me/invites",
@@ -5207,12 +5207,12 @@ impl crate::client::Http {
     }
     /// `POST /lobbies/{lobby_id}/members/bulk` (`bulk_update_lobby_members`).
     pub fn bulk_update_lobby_members(
-        &self,
+        self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
         body: Vec<crate::api::BulkLobbyMemberRequest>,
-    ) -> crate::request::Request<'_, Vec<rda_model::lobby::LobbyMember>> {
+    ) -> crate::request::Request<'a, Vec<rda_model::lobby::LobbyMember>> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/lobbies/{lobby_id}/members/bulk",
@@ -5227,13 +5227,13 @@ impl crate::client::Http {
     }
     /// `PUT /lobbies/{lobby_id}/members/{user_id}` (`add_lobby_member`).
     pub fn add_lobby_member(
-        &self,
+        self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
         body: crate::api::AddLobbyMemberRequest,
-    ) -> crate::request::Request<'_, rda_model::lobby::LobbyMember> {
+    ) -> crate::request::Request<'a, rda_model::lobby::LobbyMember> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Put,
                     "/lobbies/{lobby_id}/members/{user_id}",
@@ -5248,12 +5248,12 @@ impl crate::client::Http {
     }
     /// `DELETE /lobbies/{lobby_id}/members/{user_id}` (`delete_lobby_member`).
     pub fn delete_lobby_member(
-        &self,
+        self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/lobbies/{lobby_id}/members/{user_id}",
@@ -5267,12 +5267,12 @@ impl crate::client::Http {
     }
     /// `POST /lobbies/{lobby_id}/members/{user_id}/invites` (`create_linked_lobby_guild_invite_for_user`).
     pub fn create_linked_lobby_guild_invite_for_user(
-        &self,
+        self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    ) -> crate::request::Request<'_, rda_model::lobby::LobbyGuildInvite> {
+    ) -> crate::request::Request<'a, rda_model::lobby::LobbyGuildInvite> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Post,
                 "/lobbies/{lobby_id}/members/{user_id}/invites",
@@ -5292,12 +5292,12 @@ impl crate::client::Http {
     }
     /// `GET /lobbies/{lobby_id}/messages` (`get_lobby_messages`).
     pub fn get_lobby_messages(
-        &self,
+        self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
-    ) -> GetLobbyMessages<'_> {
+    ) -> GetLobbyMessages<'a> {
         GetLobbyMessages(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/lobbies/{lobby_id}/messages",
@@ -5310,12 +5310,12 @@ impl crate::client::Http {
     }
     /// `POST /lobbies/{lobby_id}/messages` (`create_lobby_message`).
     pub fn create_lobby_message(
-        &self,
+        self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
         body: crate::api::SdkMessageRequest,
-    ) -> crate::request::Request<'_, rda_model::lobby::LobbyMessage> {
+    ) -> crate::request::Request<'a, rda_model::lobby::LobbyMessage> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/lobbies/{lobby_id}/messages",
@@ -5328,12 +5328,12 @@ impl crate::client::Http {
     }
     /// `PUT /lobbies/{lobby_id}/messages/{message_id}/moderation-metadata` (`update_lobby_message_external_moderation_metadata`).
     pub fn update_lobby_message_external_moderation_metadata(
-        &self,
+        self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Put,
                 "/lobbies/{lobby_id}/messages/{message_id}/moderation-metadata",
@@ -5353,10 +5353,10 @@ impl crate::client::Http {
     }
     /// `GET /oauth2/@me` (`get_my_oauth2_authorization`).
     pub fn get_my_oauth2_authorization(
-        &self,
-    ) -> crate::request::Request<'_, rda_model::oauth::OAuth2GetAuthorization> {
+        self,
+    ) -> crate::request::Request<'a, rda_model::oauth::OAuth2GetAuthorization> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/oauth2/@me",
@@ -5368,10 +5368,10 @@ impl crate::client::Http {
     }
     /// `GET /oauth2/applications/@me` (`get_my_oauth2_application`).
     pub fn get_my_oauth2_application(
-        &self,
-    ) -> crate::request::Request<'_, rda_model::application::PrivateApplication> {
+        self,
+    ) -> crate::request::Request<'a, rda_model::application::PrivateApplication> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/oauth2/applications/@me",
@@ -5383,10 +5383,10 @@ impl crate::client::Http {
     }
     /// `GET /oauth2/keys` (`get_public_keys`).
     pub fn get_public_keys(
-        &self,
-    ) -> crate::request::Request<'_, rda_model::oauth::OAuth2GetKeys> {
+        self,
+    ) -> crate::request::Request<'a, rda_model::oauth::OAuth2GetKeys> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/oauth2/keys",
@@ -5398,10 +5398,10 @@ impl crate::client::Http {
     }
     /// `GET /oauth2/userinfo` (`get_openid_connect_userinfo`).
     pub fn get_openid_connect_userinfo(
-        &self,
-    ) -> crate::request::Request<'_, rda_model::oauth::OAuth2GetOpenIdConnectUserInfo> {
+        self,
+    ) -> crate::request::Request<'a, rda_model::oauth::OAuth2GetOpenIdConnectUserInfo> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/oauth2/userinfo",
@@ -5413,13 +5413,13 @@ impl crate::client::Http {
     }
     /// `PUT /partner-sdk/dms/{user_id_1}/{user_id_2}/messages/{message_id}/moderation-metadata` (`update_user_message_external_moderation_metadata`).
     pub fn update_user_message_external_moderation_metadata(
-        &self,
+        self,
         user_id_1: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
         user_id_2: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Put,
                 "/partner-sdk/dms/{user_id_1}/{user_id_2}/messages/{message_id}/moderation-metadata",
@@ -5441,11 +5441,11 @@ impl crate::client::Http {
     }
     /// `POST /partner-sdk/provisional-accounts/unmerge` (`partner_sdk_unmerge_provisional_account`).
     pub fn partner_sdk_unmerge_provisional_account(
-        &self,
+        self,
         body: crate::api::PartnerSdkUnmergeProvisionalAccountRequest,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/partner-sdk/provisional-accounts/unmerge",
@@ -5458,11 +5458,11 @@ impl crate::client::Http {
     }
     /// `POST /partner-sdk/provisional-accounts/unmerge/bot` (`bot_partner_sdk_unmerge_provisional_account`).
     pub fn bot_partner_sdk_unmerge_provisional_account(
-        &self,
+        self,
         body: crate::api::BotPartnerSdkUnmergeProvisionalAccountRequest,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/partner-sdk/provisional-accounts/unmerge/bot",
@@ -5475,11 +5475,11 @@ impl crate::client::Http {
     }
     /// `POST /partner-sdk/token` (`partner_sdk_token`).
     pub fn partner_sdk_token(
-        &self,
+        self,
         body: crate::api::PartnerSdkTokenRequest,
-    ) -> crate::request::Request<'_, rda_model::oauth::ProvisionalToken> {
+    ) -> crate::request::Request<'a, rda_model::oauth::ProvisionalToken> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/partner-sdk/token",
@@ -5492,11 +5492,11 @@ impl crate::client::Http {
     }
     /// `POST /partner-sdk/token/bot` (`bot_partner_sdk_token`).
     pub fn bot_partner_sdk_token(
-        &self,
+        self,
         body: crate::api::BotPartnerSdkTokenRequest,
-    ) -> crate::request::Request<'_, rda_model::oauth::ProvisionalToken> {
+    ) -> crate::request::Request<'a, rda_model::oauth::ProvisionalToken> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/partner-sdk/token/bot",
@@ -5509,12 +5509,12 @@ impl crate::client::Http {
     }
     /// `GET /skus/{sku_id}/subscriptions` (`get_sku_subscriptions`).
     pub fn get_sku_subscriptions(
-        &self,
+        self,
         sku_id: rda_model::id::Id<rda_model::id::marker::SkuMarker>,
-    ) -> GetSkuSubscriptions<'_> {
+    ) -> GetSkuSubscriptions<'a> {
         GetSkuSubscriptions(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/skus/{sku_id}/subscriptions",
@@ -5527,13 +5527,13 @@ impl crate::client::Http {
     }
     /// `GET /skus/{sku_id}/subscriptions/{subscription_id}` (`get_sku_subscription`).
     pub fn get_sku_subscription(
-        &self,
+        self,
         sku_id: rda_model::id::Id<rda_model::id::marker::SkuMarker>,
         subscription_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-    ) -> GetSkuSubscription<'_> {
+    ) -> GetSkuSubscription<'a> {
         GetSkuSubscription(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/skus/{sku_id}/subscriptions/{subscription_id}",
@@ -5553,10 +5553,10 @@ impl crate::client::Http {
     }
     /// `GET /soundboard-default-sounds` (`get_soundboard_default_sounds`).
     pub fn get_soundboard_default_sounds(
-        &self,
-    ) -> crate::request::Request<'_, Vec<rda_model::guild::SoundboardSound>> {
+        self,
+    ) -> crate::request::Request<'a, Vec<rda_model::guild::SoundboardSound>> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/soundboard-default-sounds",
@@ -5568,11 +5568,11 @@ impl crate::client::Http {
     }
     /// `POST /stage-instances` (`create_stage_instance`).
     pub fn create_stage_instance(
-        &self,
+        self,
         body: crate::api::CreateStageInstanceRequest,
-    ) -> crate::request::Request<'_, rda_model::channel::StageInstance> {
+    ) -> crate::request::Request<'a, rda_model::channel::StageInstance> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/stage-instances",
@@ -5585,11 +5585,11 @@ impl crate::client::Http {
     }
     /// `GET /stage-instances/{channel_id}` (`get_stage_instance`).
     pub fn get_stage_instance(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> crate::request::Request<'_, rda_model::channel::StageInstance> {
+    ) -> crate::request::Request<'a, rda_model::channel::StageInstance> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/stage-instances/{channel_id}",
@@ -5601,11 +5601,11 @@ impl crate::client::Http {
     }
     /// `DELETE /stage-instances/{channel_id}` (`delete_stage_instance`).
     pub fn delete_stage_instance(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/stage-instances/{channel_id}",
@@ -5617,12 +5617,12 @@ impl crate::client::Http {
     }
     /// `PATCH /stage-instances/{channel_id}` (`update_stage_instance`).
     pub fn update_stage_instance(
-        &self,
+        self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         body: crate::api::UpdateStageInstanceRequest,
-    ) -> crate::request::Request<'_, rda_model::channel::StageInstance> {
+    ) -> crate::request::Request<'a, rda_model::channel::StageInstance> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/stage-instances/{channel_id}",
@@ -5635,10 +5635,10 @@ impl crate::client::Http {
     }
     /// `GET /sticker-packs` (`list_sticker_packs`).
     pub fn list_sticker_packs(
-        &self,
-    ) -> crate::request::Request<'_, rda_model::message::StickerPackCollection> {
+        self,
+    ) -> crate::request::Request<'a, rda_model::message::StickerPackCollection> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/sticker-packs",
@@ -5650,11 +5650,11 @@ impl crate::client::Http {
     }
     /// `GET /sticker-packs/{pack_id}` (`get_sticker_pack`).
     pub fn get_sticker_pack(
-        &self,
+        self,
         pack_id: rda_model::id::Id<rda_model::id::marker::StickerPackMarker>,
-    ) -> crate::request::Request<'_, rda_model::message::StickerPack> {
+    ) -> crate::request::Request<'a, rda_model::message::StickerPack> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/sticker-packs/{pack_id}",
@@ -5666,11 +5666,11 @@ impl crate::client::Http {
     }
     /// `GET /stickers/{sticker_id}` (`get_sticker`).
     pub fn get_sticker(
-        &self,
+        self,
         sticker_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-    ) -> crate::request::Request<'_, rda_model::guild::Sticker> {
+    ) -> crate::request::Request<'a, rda_model::guild::Sticker> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/stickers/{sticker_id}",
@@ -5681,9 +5681,9 @@ impl crate::client::Http {
         )
     }
     /// `GET /users/@me` (`get_my_user`).
-    pub fn get_my_user(&self) -> crate::request::Request<'_, rda_model::user::UserPii> {
+    pub fn get_my_user(self) -> crate::request::Request<'a, rda_model::user::UserPii> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/users/@me",
@@ -5695,11 +5695,11 @@ impl crate::client::Http {
     }
     /// `PATCH /users/@me` (`update_my_user`).
     pub fn update_my_user(
-        &self,
+        self,
         body: crate::api::BotAccountPatchRequest,
-    ) -> crate::request::Request<'_, rda_model::user::UserPii> {
+    ) -> crate::request::Request<'a, rda_model::user::UserPii> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/users/@me",
@@ -5712,11 +5712,11 @@ impl crate::client::Http {
     }
     /// `POST /users/@me/channels` (`create_dm`).
     pub fn create_dm(
-        &self,
+        self,
         body: crate::api::CreatePrivateChannelRequest,
-    ) -> crate::request::Request<'_, rda_model::channel::DmChannel> {
+    ) -> crate::request::Request<'a, rda_model::channel::DmChannel> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Post,
                     "/users/@me/channels",
@@ -5729,10 +5729,10 @@ impl crate::client::Http {
     }
     /// `GET /users/@me/connections` (`list_my_connections`).
     pub fn list_my_connections(
-        &self,
-    ) -> crate::request::Request<'_, Vec<rda_model::user::ConnectedAccount>> {
+        self,
+    ) -> crate::request::Request<'a, Vec<rda_model::user::ConnectedAccount>> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/users/@me/connections",
@@ -5743,10 +5743,10 @@ impl crate::client::Http {
         )
     }
     /// `GET /users/@me/guilds` (`list_my_guilds`).
-    pub fn list_my_guilds(&self) -> ListMyGuilds<'_> {
+    pub fn list_my_guilds(self) -> ListMyGuilds<'a> {
         ListMyGuilds(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/users/@me/guilds",
@@ -5759,11 +5759,11 @@ impl crate::client::Http {
     }
     /// `DELETE /users/@me/guilds/{guild_id}` (`leave_guild`).
     pub fn leave_guild(
-        &self,
+        self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/users/@me/guilds/{guild_id}",
@@ -5775,11 +5775,11 @@ impl crate::client::Http {
     }
     /// `GET /users/{user_id}` (`get_user`).
     pub fn get_user(
-        &self,
+        self,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-    ) -> crate::request::Request<'_, rda_model::user::User> {
+    ) -> crate::request::Request<'a, rda_model::user::User> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/users/{user_id}",
@@ -5791,10 +5791,10 @@ impl crate::client::Http {
     }
     /// `GET /voice/regions` (`list_voice_regions`).
     pub fn list_voice_regions(
-        &self,
-    ) -> crate::request::Request<'_, Vec<rda_model::voice::VoiceRegion>> {
+        self,
+    ) -> crate::request::Request<'a, Vec<rda_model::voice::VoiceRegion>> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/voice/regions",
@@ -5806,11 +5806,11 @@ impl crate::client::Http {
     }
     /// `GET /webhooks/{webhook_id}` (`get_webhook`).
     pub fn get_webhook(
-        &self,
+        self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
-    ) -> crate::request::Request<'_, rda_model::webhook::Webhook> {
+    ) -> crate::request::Request<'a, rda_model::webhook::Webhook> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/webhooks/{webhook_id}",
@@ -5822,11 +5822,11 @@ impl crate::client::Http {
     }
     /// `DELETE /webhooks/{webhook_id}` (`delete_webhook`).
     pub fn delete_webhook(
-        &self,
+        self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/webhooks/{webhook_id}",
@@ -5838,12 +5838,12 @@ impl crate::client::Http {
     }
     /// `PATCH /webhooks/{webhook_id}` (`update_webhook`).
     pub fn update_webhook(
-        &self,
+        self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
         body: crate::api::UpdateWebhookRequest,
-    ) -> crate::request::Request<'_, rda_model::webhook::Webhook> {
+    ) -> crate::request::Request<'a, rda_model::webhook::Webhook> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/webhooks/{webhook_id}",
@@ -5856,12 +5856,12 @@ impl crate::client::Http {
     }
     /// `GET /webhooks/{webhook_id}/{webhook_token}` (`get_webhook_by_token`).
     pub fn get_webhook_by_token(
-        &self,
+        self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
         webhook_token: &str,
-    ) -> crate::request::Request<'_, rda_model::webhook::Webhook> {
+    ) -> crate::request::Request<'a, rda_model::webhook::Webhook> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Get,
                 "/webhooks/{webhook_id}/{webhook_token}",
@@ -5880,14 +5880,14 @@ impl crate::client::Http {
     }
     /// `POST /webhooks/{webhook_id}/{webhook_token}` (`execute_webhook`).
     pub fn execute_webhook(
-        &self,
+        self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
         webhook_token: &str,
         body: crate::api::ExecuteWebhookRequest,
-    ) -> ExecuteWebhook<'_> {
+    ) -> ExecuteWebhook<'a> {
         ExecuteWebhook(
             crate::request::Request::new(
-                    self,
+                    self.http,
                     crate::route::Route::new(
                         crate::route::Method::Post,
                         "/webhooks/{webhook_id}/{webhook_token}",
@@ -5911,12 +5911,12 @@ impl crate::client::Http {
     }
     /// `DELETE /webhooks/{webhook_id}/{webhook_token}` (`delete_webhook_by_token`).
     pub fn delete_webhook_by_token(
-        &self,
+        self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
         webhook_token: &str,
-    ) -> crate::request::Request<'_, ()> {
+    ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
-            self,
+            self.http,
             crate::route::Route::new(
                 crate::route::Method::Delete,
                 "/webhooks/{webhook_id}/{webhook_token}",
@@ -5935,13 +5935,13 @@ impl crate::client::Http {
     }
     /// `PATCH /webhooks/{webhook_id}/{webhook_token}` (`update_webhook_by_token`).
     pub fn update_webhook_by_token(
-        &self,
+        self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
         webhook_token: &str,
         body: crate::api::UpdateWebhookByTokenRequest,
-    ) -> crate::request::Request<'_, rda_model::webhook::Webhook> {
+    ) -> crate::request::Request<'a, rda_model::webhook::Webhook> {
         crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Patch,
                     "/webhooks/{webhook_id}/{webhook_token}",
@@ -5961,14 +5961,14 @@ impl crate::client::Http {
     }
     /// `POST /webhooks/{webhook_id}/{webhook_token}/github` (`execute_github_compatible_webhook`).
     pub fn execute_github_compatible_webhook(
-        &self,
+        self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
         webhook_token: &str,
         body: crate::api::GithubWebhook,
-    ) -> ExecuteGithubCompatibleWebhook<'_> {
+    ) -> ExecuteGithubCompatibleWebhook<'a> {
         ExecuteGithubCompatibleWebhook(
             crate::request::Request::new(
-                    self,
+                    self.http,
                     crate::route::Route::new(
                         crate::route::Method::Post,
                         "/webhooks/{webhook_id}/{webhook_token}/github",
@@ -5993,13 +5993,13 @@ impl crate::client::Http {
     }
     /// `GET /webhooks/{webhook_id}/{webhook_token}/messages/@original` (`get_original_webhook_message`).
     pub fn get_original_webhook_message(
-        &self,
+        self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
         webhook_token: &str,
-    ) -> GetOriginalWebhookMessage<'_> {
+    ) -> GetOriginalWebhookMessage<'a> {
         GetOriginalWebhookMessage(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/webhooks/{webhook_id}/{webhook_token}/messages/@original",
@@ -6020,13 +6020,13 @@ impl crate::client::Http {
     }
     /// `DELETE /webhooks/{webhook_id}/{webhook_token}/messages/@original` (`delete_original_webhook_message`).
     pub fn delete_original_webhook_message(
-        &self,
+        self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
         webhook_token: &str,
-    ) -> DeleteOriginalWebhookMessage<'_> {
+    ) -> DeleteOriginalWebhookMessage<'a> {
         DeleteOriginalWebhookMessage(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Delete,
                     "/webhooks/{webhook_id}/{webhook_token}/messages/@original",
@@ -6047,14 +6047,14 @@ impl crate::client::Http {
     }
     /// `PATCH /webhooks/{webhook_id}/{webhook_token}/messages/@original` (`update_original_webhook_message`).
     pub fn update_original_webhook_message(
-        &self,
+        self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
         webhook_token: &str,
         body: crate::api::IncomingWebhookUpdateRequestPartial,
-    ) -> UpdateOriginalWebhookMessage<'_> {
+    ) -> UpdateOriginalWebhookMessage<'a> {
         UpdateOriginalWebhookMessage(
             crate::request::Request::new(
-                    self,
+                    self.http,
                     crate::route::Route::new(
                         crate::route::Method::Patch,
                         "/webhooks/{webhook_id}/{webhook_token}/messages/@original",
@@ -6079,14 +6079,14 @@ impl crate::client::Http {
     }
     /// `GET /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}` (`get_webhook_message`).
     pub fn get_webhook_message(
-        &self,
+        self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
         webhook_token: &str,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-    ) -> GetWebhookMessage<'_> {
+    ) -> GetWebhookMessage<'a> {
         GetWebhookMessage(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Get,
                     "/webhooks/{webhook_id}/{webhook_token}/messages/{message_id}",
@@ -6108,14 +6108,14 @@ impl crate::client::Http {
     }
     /// `DELETE /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}` (`delete_webhook_message`).
     pub fn delete_webhook_message(
-        &self,
+        self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
         webhook_token: &str,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-    ) -> DeleteWebhookMessage<'_> {
+    ) -> DeleteWebhookMessage<'a> {
         DeleteWebhookMessage(
             crate::request::Request::new(
-                self,
+                self.http,
                 crate::route::Route::new(
                     crate::route::Method::Delete,
                     "/webhooks/{webhook_id}/{webhook_token}/messages/{message_id}",
@@ -6137,15 +6137,15 @@ impl crate::client::Http {
     }
     /// `PATCH /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}` (`update_webhook_message`).
     pub fn update_webhook_message(
-        &self,
+        self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
         webhook_token: &str,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
         body: crate::api::IncomingWebhookUpdateRequestPartial,
-    ) -> UpdateWebhookMessage<'_> {
+    ) -> UpdateWebhookMessage<'a> {
         UpdateWebhookMessage(
             crate::request::Request::new(
-                    self,
+                    self.http,
                     crate::route::Route::new(
                         crate::route::Method::Patch,
                         "/webhooks/{webhook_id}/{webhook_token}/messages/{message_id}",
@@ -6171,14 +6171,14 @@ impl crate::client::Http {
     }
     /// `POST /webhooks/{webhook_id}/{webhook_token}/slack` (`execute_slack_compatible_webhook`).
     pub fn execute_slack_compatible_webhook(
-        &self,
+        self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
         webhook_token: &str,
         body: crate::api::SlackWebhook,
-    ) -> ExecuteSlackCompatibleWebhook<'_> {
+    ) -> ExecuteSlackCompatibleWebhook<'a> {
         ExecuteSlackCompatibleWebhook(
             crate::request::Request::new(
-                    self,
+                    self.http,
                     crate::route::Route::new(
                         crate::route::Method::Post,
                         "/webhooks/{webhook_id}/{webhook_token}/slack",
@@ -6202,7 +6202,7 @@ impl crate::client::Http {
         )
     }
 }
-/// The request built by [`Http::list_application_commands`](crate::client::Http::list_application_commands).
+/// The request built by [`Api::list_application_commands`](crate::client::Api::list_application_commands).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ListApplicationCommands<'a>(
@@ -6247,7 +6247,7 @@ impl<'a> std::future::IntoFuture for ListApplicationCommands<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::get_entitlements`](crate::client::Http::get_entitlements).
+/// The request built by [`Api::get_entitlements`](crate::client::Api::get_entitlements).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct GetEntitlements<'a>(
@@ -6332,7 +6332,7 @@ impl<'a> std::future::IntoFuture for GetEntitlements<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::list_guild_application_commands`](crate::client::Http::list_guild_application_commands).
+/// The request built by [`Api::list_guild_application_commands`](crate::client::Api::list_guild_application_commands).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ListGuildApplicationCommands<'a>(
@@ -6377,7 +6377,7 @@ impl<'a> std::future::IntoFuture for ListGuildApplicationCommands<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::list_messages`](crate::client::Http::list_messages).
+/// The request built by [`Api::list_messages`](crate::client::Api::list_messages).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ListMessages<'a>(
@@ -6434,7 +6434,7 @@ impl<'a> std::future::IntoFuture for ListMessages<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::list_pins`](crate::client::Http::list_pins).
+/// The request built by [`Api::list_pins`](crate::client::Api::list_pins).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ListPins<'a>(crate::request::Request<'a, rda_model::message::PinnedMessages>);
@@ -6479,7 +6479,7 @@ impl<'a> std::future::IntoFuture for ListPins<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::list_message_reactions_by_emoji`](crate::client::Http::list_message_reactions_by_emoji).
+/// The request built by [`Api::list_message_reactions_by_emoji`](crate::client::Api::list_message_reactions_by_emoji).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ListMessageReactionsByEmoji<'a>(
@@ -6531,7 +6531,7 @@ impl<'a> std::future::IntoFuture for ListMessageReactionsByEmoji<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::get_channel_member_permissions`](crate::client::Http::get_channel_member_permissions).
+/// The request built by [`Api::get_channel_member_permissions`](crate::client::Api::get_channel_member_permissions).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct GetChannelMemberPermissions<'a>(
@@ -6573,7 +6573,7 @@ impl<'a> std::future::IntoFuture for GetChannelMemberPermissions<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::get_channel_role_permissions`](crate::client::Http::get_channel_role_permissions).
+/// The request built by [`Api::get_channel_role_permissions`](crate::client::Api::get_channel_role_permissions).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct GetChannelRolePermissions<'a>(
@@ -6615,7 +6615,7 @@ impl<'a> std::future::IntoFuture for GetChannelRolePermissions<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::get_answer_voters`](crate::client::Http::get_answer_voters).
+/// The request built by [`Api::get_answer_voters`](crate::client::Api::get_answer_voters).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct GetAnswerVoters<'a>(
@@ -6662,7 +6662,7 @@ impl<'a> std::future::IntoFuture for GetAnswerVoters<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::list_thread_members`](crate::client::Http::list_thread_members).
+/// The request built by [`Api::list_thread_members`](crate::client::Api::list_thread_members).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ListThreadMembers<'a>(
@@ -6714,7 +6714,7 @@ impl<'a> std::future::IntoFuture for ListThreadMembers<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::get_thread_member`](crate::client::Http::get_thread_member).
+/// The request built by [`Api::get_thread_member`](crate::client::Api::get_thread_member).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct GetThreadMember<'a>(
@@ -6756,7 +6756,7 @@ impl<'a> std::future::IntoFuture for GetThreadMember<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::list_private_archived_threads`](crate::client::Http::list_private_archived_threads).
+/// The request built by [`Api::list_private_archived_threads`](crate::client::Api::list_private_archived_threads).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ListPrivateArchivedThreads<'a>(
@@ -6803,7 +6803,7 @@ impl<'a> std::future::IntoFuture for ListPrivateArchivedThreads<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::list_public_archived_threads`](crate::client::Http::list_public_archived_threads).
+/// The request built by [`Api::list_public_archived_threads`](crate::client::Api::list_public_archived_threads).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ListPublicArchivedThreads<'a>(
@@ -6850,7 +6850,7 @@ impl<'a> std::future::IntoFuture for ListPublicArchivedThreads<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::thread_search`](crate::client::Http::thread_search).
+/// The request built by [`Api::thread_search`](crate::client::Api::thread_search).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ThreadSearch<'a>(
@@ -6927,7 +6927,7 @@ impl<'a> std::future::IntoFuture for ThreadSearch<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::list_my_private_archived_threads`](crate::client::Http::list_my_private_archived_threads).
+/// The request built by [`Api::list_my_private_archived_threads`](crate::client::Api::list_my_private_archived_threads).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ListMyPrivateArchivedThreads<'a>(
@@ -6974,7 +6974,7 @@ impl<'a> std::future::IntoFuture for ListMyPrivateArchivedThreads<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::get_guild`](crate::client::Http::get_guild).
+/// The request built by [`Api::get_guild`](crate::client::Api::get_guild).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct GetGuild<'a>(crate::request::Request<'a, rda_model::guild::GuildWithCounts>);
@@ -7014,7 +7014,7 @@ impl<'a> std::future::IntoFuture for GetGuild<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::list_guild_audit_log_entries`](crate::client::Http::list_guild_audit_log_entries).
+/// The request built by [`Api::list_guild_audit_log_entries`](crate::client::Api::list_guild_audit_log_entries).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ListGuildAuditLogEntries<'a>(
@@ -7084,7 +7084,7 @@ impl<'a> std::future::IntoFuture for ListGuildAuditLogEntries<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::list_guild_bans`](crate::client::Http::list_guild_bans).
+/// The request built by [`Api::list_guild_bans`](crate::client::Api::list_guild_bans).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ListGuildBans<'a>(
@@ -7136,7 +7136,7 @@ impl<'a> std::future::IntoFuture for ListGuildBans<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::list_guild_members`](crate::client::Http::list_guild_members).
+/// The request built by [`Api::list_guild_members`](crate::client::Api::list_guild_members).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ListGuildMembers<'a>(
@@ -7183,7 +7183,7 @@ impl<'a> std::future::IntoFuture for ListGuildMembers<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::search_guild_members`](crate::client::Http::search_guild_members).
+/// The request built by [`Api::search_guild_members`](crate::client::Api::search_guild_members).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct SearchGuildMembers<'a>(
@@ -7225,7 +7225,7 @@ impl<'a> std::future::IntoFuture for SearchGuildMembers<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::guild_search`](crate::client::Http::guild_search).
+/// The request built by [`Api::guild_search`](crate::client::Api::guild_search).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct GuildSearch<'a>(crate::request::Request<'a, rda_model::guild::GuildSearch>);
@@ -7305,7 +7305,7 @@ impl<'a> std::future::IntoFuture for GuildSearch<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::preview_prune_guild`](crate::client::Http::preview_prune_guild).
+/// The request built by [`Api::preview_prune_guild`](crate::client::Api::preview_prune_guild).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct PreviewPruneGuild<'a>(
@@ -7352,7 +7352,7 @@ impl<'a> std::future::IntoFuture for PreviewPruneGuild<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::get_guild_join_requests`](crate::client::Http::get_guild_join_requests).
+/// The request built by [`Api::get_guild_join_requests`](crate::client::Api::get_guild_join_requests).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct GetGuildJoinRequests<'a>(
@@ -7407,7 +7407,7 @@ impl<'a> std::future::IntoFuture for GetGuildJoinRequests<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::list_guild_scheduled_events`](crate::client::Http::list_guild_scheduled_events).
+/// The request built by [`Api::list_guild_scheduled_events`](crate::client::Api::list_guild_scheduled_events).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ListGuildScheduledEvents<'a>(
@@ -7452,7 +7452,7 @@ impl<'a> std::future::IntoFuture for ListGuildScheduledEvents<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::get_guild_scheduled_event`](crate::client::Http::get_guild_scheduled_event).
+/// The request built by [`Api::get_guild_scheduled_event`](crate::client::Api::get_guild_scheduled_event).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct GetGuildScheduledEvent<'a>(
@@ -7497,7 +7497,7 @@ impl<'a> std::future::IntoFuture for GetGuildScheduledEvent<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::list_guild_scheduled_event_users`](crate::client::Http::list_guild_scheduled_event_users).
+/// The request built by [`Api::list_guild_scheduled_event_users`](crate::client::Api::list_guild_scheduled_event_users).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ListGuildScheduledEventUsers<'a>(
@@ -7557,7 +7557,7 @@ impl<'a> std::future::IntoFuture for ListGuildScheduledEventUsers<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::list_guild_scheduled_event_exception_users`](crate::client::Http::list_guild_scheduled_event_exception_users).
+/// The request built by [`Api::list_guild_scheduled_event_exception_users`](crate::client::Api::list_guild_scheduled_event_exception_users).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ListGuildScheduledEventExceptionUsers<'a>(
@@ -7617,7 +7617,7 @@ impl<'a> std::future::IntoFuture for ListGuildScheduledEventExceptionUsers<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::invite_resolve`](crate::client::Http::invite_resolve).
+/// The request built by [`Api::invite_resolve`](crate::client::Api::invite_resolve).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct InviteResolve<'a>(crate::request::Request<'a, rda_model::invite::Invite>);
@@ -7683,7 +7683,7 @@ impl<'a> std::future::IntoFuture for InviteResolve<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::get_lobby_messages`](crate::client::Http::get_lobby_messages).
+/// The request built by [`Api::get_lobby_messages`](crate::client::Api::get_lobby_messages).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct GetLobbyMessages<'a>(
@@ -7725,7 +7725,7 @@ impl<'a> std::future::IntoFuture for GetLobbyMessages<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::get_sku_subscriptions`](crate::client::Http::get_sku_subscriptions).
+/// The request built by [`Api::get_sku_subscriptions`](crate::client::Api::get_sku_subscriptions).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct GetSkuSubscriptions<'a>(
@@ -7785,7 +7785,7 @@ impl<'a> std::future::IntoFuture for GetSkuSubscriptions<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::get_sku_subscription`](crate::client::Http::get_sku_subscription).
+/// The request built by [`Api::get_sku_subscription`](crate::client::Api::get_sku_subscription).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct GetSkuSubscription<'a>(
@@ -7827,7 +7827,7 @@ impl<'a> std::future::IntoFuture for GetSkuSubscription<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::list_my_guilds`](crate::client::Http::list_my_guilds).
+/// The request built by [`Api::list_my_guilds`](crate::client::Api::list_my_guilds).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ListMyGuilds<'a>(crate::request::Request<'a, Vec<rda_model::guild::MyGuild>>);
@@ -7887,7 +7887,7 @@ impl<'a> std::future::IntoFuture for ListMyGuilds<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::execute_webhook`](crate::client::Http::execute_webhook).
+/// The request built by [`Api::execute_webhook`](crate::client::Api::execute_webhook).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ExecuteWebhook<'a>(crate::request::Request<'a, rda_model::message::Message>);
@@ -7937,7 +7937,7 @@ impl<'a> std::future::IntoFuture for ExecuteWebhook<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::execute_github_compatible_webhook`](crate::client::Http::execute_github_compatible_webhook).
+/// The request built by [`Api::execute_github_compatible_webhook`](crate::client::Api::execute_github_compatible_webhook).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ExecuteGithubCompatibleWebhook<'a>(crate::request::Request<'a, ()>);
@@ -7979,7 +7979,7 @@ impl<'a> std::future::IntoFuture for ExecuteGithubCompatibleWebhook<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::get_original_webhook_message`](crate::client::Http::get_original_webhook_message).
+/// The request built by [`Api::get_original_webhook_message`](crate::client::Api::get_original_webhook_message).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct GetOriginalWebhookMessage<'a>(
@@ -8021,7 +8021,7 @@ impl<'a> std::future::IntoFuture for GetOriginalWebhookMessage<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::delete_original_webhook_message`](crate::client::Http::delete_original_webhook_message).
+/// The request built by [`Api::delete_original_webhook_message`](crate::client::Api::delete_original_webhook_message).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct DeleteOriginalWebhookMessage<'a>(crate::request::Request<'a, ()>);
@@ -8058,7 +8058,7 @@ impl<'a> std::future::IntoFuture for DeleteOriginalWebhookMessage<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::update_original_webhook_message`](crate::client::Http::update_original_webhook_message).
+/// The request built by [`Api::update_original_webhook_message`](crate::client::Api::update_original_webhook_message).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct UpdateOriginalWebhookMessage<'a>(
@@ -8105,7 +8105,7 @@ impl<'a> std::future::IntoFuture for UpdateOriginalWebhookMessage<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::get_webhook_message`](crate::client::Http::get_webhook_message).
+/// The request built by [`Api::get_webhook_message`](crate::client::Api::get_webhook_message).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct GetWebhookMessage<'a>(
@@ -8147,7 +8147,7 @@ impl<'a> std::future::IntoFuture for GetWebhookMessage<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::delete_webhook_message`](crate::client::Http::delete_webhook_message).
+/// The request built by [`Api::delete_webhook_message`](crate::client::Api::delete_webhook_message).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct DeleteWebhookMessage<'a>(crate::request::Request<'a, ()>);
@@ -8184,7 +8184,7 @@ impl<'a> std::future::IntoFuture for DeleteWebhookMessage<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::update_webhook_message`](crate::client::Http::update_webhook_message).
+/// The request built by [`Api::update_webhook_message`](crate::client::Api::update_webhook_message).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct UpdateWebhookMessage<'a>(
@@ -8231,7 +8231,7 @@ impl<'a> std::future::IntoFuture for UpdateWebhookMessage<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Http::execute_slack_compatible_webhook`](crate::client::Http::execute_slack_compatible_webhook).
+/// The request built by [`Api::execute_slack_compatible_webhook`](crate::client::Api::execute_slack_compatible_webhook).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
 pub struct ExecuteSlackCompatibleWebhook<'a>(

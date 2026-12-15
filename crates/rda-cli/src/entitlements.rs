@@ -122,7 +122,8 @@ async fn execute(
                 let _ = writeln!(streams.err, "error: --delete: not an ID");
                 return EXIT_FAILED;
             };
-            http.delete_entitlement(application, id)
+            http.api()
+                .delete_entitlement(application, id)
                 .await
                 .map(|()| format!("Deleted the test entitlement {id}."))
         }
@@ -146,7 +147,8 @@ async fn execute(
             // Entitlement": owner_type 1 is a guild, 2 a user; a guild ID
             // goes in owner_id too.
             let body = CreateEntitlementRequestData::new(owner_id, owner_type, sku_id);
-            http.create_entitlement(application, body)
+            http.api()
+                .create_entitlement(application, body)
                 .await
                 .map(|entitlement| {
                     format!(
@@ -172,6 +174,7 @@ async fn execute(
 /// The application's owner: the team owner for a team application.
 async fn application_owner(http: &Http) -> Result<UserId, String> {
     let application = http
+        .api()
         .get_my_application()
         .await
         .map_err(|error| format!("cannot read the application's owner: {error}"))?;

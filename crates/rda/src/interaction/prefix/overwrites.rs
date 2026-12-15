@@ -149,6 +149,7 @@ impl Overwrites {
         // token (only editing needs a Bearer token).
         let fetched = match ctx
             .http()
+            .api()
             .list_guild_application_command_permissions(application, guild)
             .await
         {

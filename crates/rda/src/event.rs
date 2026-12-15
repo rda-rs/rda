@@ -618,6 +618,7 @@ impl std::future::IntoFuture for MessageReply {
             let files = reply.take_files();
             let body = reply.into_message(Some(reference), self.ping_reply);
             Ok(http
+                .api()
                 .create_message(self.channel_id, body)
                 .files(&files)
                 .await?)

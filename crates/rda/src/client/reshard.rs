@@ -209,10 +209,14 @@ impl Launcher {
         number: u64,
         old: u32,
     ) -> Result<Generation, PrepareError> {
-        let gateway = http.get_bot_gateway().await.map_err(|error| PrepareError {
-            reason: FatalReason::ShardingRequired,
-            message: format!("cannot read the recommended shard count: {error}"),
-        })?;
+        let gateway = http
+            .api()
+            .get_bot_gateway()
+            .await
+            .map_err(|error| PrepareError {
+                reason: FatalReason::ShardingRequired,
+                message: format!("cannot read the recommended shard count: {error}"),
+            })?;
         // discord: topics/gateway.mdx, "Sharding": the recommended count.
         let recommended = u32::try_from(gateway.shards.max(1)).unwrap_or(1);
         let total = next_total(old, recommended, self.inner.shard_multiple);

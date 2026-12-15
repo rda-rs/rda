@@ -58,10 +58,12 @@ async fn interaction_requests_use_the_token_and_no_bot_authorization() {
     let defer = InteractionResponse::from(CreateMessageInteractionCallbackRequest::new(
         InteractionCallbackType::DeferredChannelMessageWithSource,
     ));
-    http.create_interaction_response(interaction, "tok", &defer)
+    http.api()
+        .create_interaction_response(interaction, "tok", &defer)
         .await
         .unwrap();
     let message = http
+        .api()
         .create_followup_message(
             application,
             "tok",
@@ -70,7 +72,8 @@ async fn interaction_requests_use_the_token_and_no_bot_authorization() {
         .await
         .unwrap();
     assert_eq!(message.id, MessageId::new(5).unwrap());
-    http.delete_followup_message(application, "tok", message.id)
+    http.api()
+        .delete_followup_message(application, "tok", message.id)
         .await
         .unwrap();
 
@@ -114,6 +117,7 @@ async fn with_response_returns_the_created_message() {
         InteractionCallbackType::ChannelMessageWithSource,
     ));
     let callback = http
+        .api()
         .create_interaction_response_with_callback(InteractionId::new(7).unwrap(), "tok", &reply)
         .await
         .unwrap();

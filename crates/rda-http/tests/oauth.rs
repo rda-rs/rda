@@ -333,7 +333,7 @@ async fn a_rejected_token_stops_the_client_but_not_the_bot() {
     // the second call was not sent.
     assert_eq!(script.seen().len(), 1);
     // The bot's own requests still work.
-    http.get_my_user().await.unwrap();
+    http.api().get_my_user().await.unwrap();
     assert_eq!(
         header(&script.seen()[1], "authorization"),
         Some("Bot bot.token")
@@ -405,6 +405,7 @@ async fn metadata_records_are_registered_with_the_bot_token() {
         )
     });
     let error = http
+        .api()
         .update_application_role_connections_metadata(app(), six)
         .await
         .unwrap_err();
@@ -412,6 +413,7 @@ async fn metadata_records_are_registered_with_the_bot_token() {
     assert!(script.seen().is_empty());
 
     let records = http
+        .api()
         .update_application_role_connections_metadata(app(), [level])
         .await
         .unwrap();

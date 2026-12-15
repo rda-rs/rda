@@ -36,7 +36,7 @@ async fn fetch_channels(sim: Sim) {
     let http = client(&sim);
     let channel = ChannelId::new(10).unwrap();
     for round in 0..15 {
-        let outcome = http.get_channel(channel).await;
+        let outcome = http.api().get_channel(channel).await;
         sim.note(format!("round {round}: ok {}", outcome.is_ok()));
     }
 }

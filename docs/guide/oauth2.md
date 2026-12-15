@@ -198,7 +198,7 @@ compare the value:
 use rda_http::oauth::RoleConnectionMetadata;
 use rda_model::application::MetadataItemType;
 
-http.update_application_role_connections_metadata(
+http.api().update_application_role_connections_metadata(
     application_id,
     [
         RoleConnectionMetadata::new(

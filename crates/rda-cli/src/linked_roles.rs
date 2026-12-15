@@ -116,6 +116,7 @@ async fn sync(
     streams: &mut Streams<'_>,
 ) -> u8 {
     let registered: Vec<RoleConnectionMetadata> = match http
+        .api()
         .get_application_role_connections_metadata(application)
         .await
     {
@@ -152,6 +153,7 @@ async fn sync(
         return EXIT_FAILED;
     }
     match http
+        .api()
         .update_application_role_connections_metadata(application, records.to_vec())
         .await
     {

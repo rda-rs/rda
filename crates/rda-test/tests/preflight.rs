@@ -212,6 +212,7 @@ async fn ban(via: &Checked, target: Target<'_>) -> rda::Result {
     let guild = GuildId::new(GUILD).unwrap();
     enforce(via.preflighter.member(guild, target, MemberAction::Ban))?;
     via.http
+        .api()
         .ban_user_from_guild(guild, target.user_id(), BanUserFromGuildRequest::new())
         .await?;
     Ok(())

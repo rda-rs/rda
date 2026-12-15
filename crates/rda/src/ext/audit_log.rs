@@ -261,6 +261,7 @@ impl AuditLog {
         while let Some(next) = self.pages.next_request() {
             let mut request = self
                 .http
+                .api()
                 .list_guild_audit_log_entries(self.guild)
                 .limit(next.size.into());
             if let Some(user) = self.user {

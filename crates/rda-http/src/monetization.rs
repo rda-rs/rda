@@ -1,19 +1,19 @@
 //! Monetization endpoints the generator does not cover or types loosely:
-//! listing an application's SKUs ([`Http::list_skus`]) and creating and
+//! listing an application's SKUs ([`Api::list_skus`](crate::client::Api::list_skus)) and creating and
 //! deleting test entitlements with typed owners and IDs
 //! ([`Http::create_test_entitlement`], [`Http::delete_test_entitlement`]).
 //!
 //! An application's entitlements, a page at a time, come from
 //! [`Http::entitlements`] (an [`Entitlements`](crate::paginate::Entitlements)
 //! pager); consuming one is the generated
-//! [`Http::consume_entitlement`].
+//! [`Api::consume_entitlement`](crate::client::Api::consume_entitlement).
 
 use rda_model::id::{ApplicationId, EntitlementId, GuildId, SkuId, UserId};
 use rda_model::monetization::{Entitlement, EntitlementOwnerType, Sku};
 
 use crate::api::CreateEntitlementRequestData;
-use crate::client::Http;
 use crate::client::RawResponse;
+use crate::client::{Api, Http};
 use crate::error::HttpError;
 use crate::request::{FromResponse, Request, join, parse_json};
 use crate::route::{Major, Method, Route, RouteKind};
@@ -51,7 +51,7 @@ impl From<UserId> for EntitlementOwner {
     }
 }
 
-impl Http {
+impl<'a> Api<'a> {
     /// `GET /applications/{application_id}/skus`: every SKU of the
     /// application, as [`Sku`]s.
     ///
@@ -65,11 +65,11 @@ impl Http {
     ///
     /// When awaited: the [`HttpError`] of a failed
     /// request, such as an application ID that is not the bot's.
-    pub fn list_skus(&self, application_id: ApplicationId) -> Request<'_, Vec<Sku>> {
+    pub fn list_skus(self, application_id: ApplicationId) -> Request<'a, Vec<Sku>> {
         // discord: developers/resources/sku.mdx, "List SKUs" (the route
         // is not in the OpenAPI description).
         Request::new(
-            self,
+            self.http,
             Route::new(
                 Method::Get,
                 "/applications/{application_id}/skus",
@@ -79,9 +79,11 @@ impl Http {
             ),
         )
     }
+}
 
+impl Http {
     /// Creates a test entitlement to `sku` for `owner`
-    /// ([`create_entitlement`](Self::create_entitlement)): Discord then
+    /// ([`create_entitlement`](Api::create_entitlement)): Discord then
     /// acts as if the user or guild had bought the SKU, so premium paths
     /// can be tried without paying. The user's Discord client must be
     /// reloaded to see it.
@@ -111,11 +113,11 @@ impl Http {
                 CreateEntitlementRequestData::new(user, EntitlementOwnerType::User, sku)
             }
         };
-        self.create_entitlement(application_id, body)
+        self.api().create_entitlement(application_id, body)
     }
 
     /// Deletes the test entitlement `entitlement`
-    /// ([`delete_entitlement`](Self::delete_entitlement)): Discord acts as
+    /// ([`delete_entitlement`](Api::delete_entitlement)): Discord acts as
     /// if the user or guild no longer had the SKU. Only test entitlements
     /// can be deleted.
     ///
@@ -130,6 +132,7 @@ impl Http {
     ) -> Request<'_, ()> {
         // discord: developers/resources/entitlement.mdx, "Delete Test
         // Entitlement" (204 No Content).
-        self.delete_entitlement(application_id, entitlement.cast())
+        self.api()
+            .delete_entitlement(application_id, entitlement.cast())
     }
 }

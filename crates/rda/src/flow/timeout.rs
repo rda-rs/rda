@@ -110,6 +110,7 @@ async fn expire(store: &Store, http: Option<&Http>, id: &str, turn: u32) -> Resu
     }
     if let (Some(http), Some(channel), Some(message)) = (http, record.channel, record.message) {
         let edit = http
+            .api()
             .update_message(channel, message, Reply::new().clear_components().into())
             .await;
         if let Err(error) = edit {

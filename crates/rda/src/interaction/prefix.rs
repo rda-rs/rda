@@ -507,6 +507,7 @@ impl MessageSource {
         let body = reply.into_message(reference, false);
         Ok(self
             .http
+            .api()
             .create_message(self.message.channel_id, body)
             .files(&files)
             .await?)
@@ -520,6 +521,7 @@ impl MessageSource {
     pub(crate) async fn typing(&self) {
         if let Err(error) = self
             .http
+            .api()
             .trigger_typing_indicator(self.message.channel_id)
             .await
         {

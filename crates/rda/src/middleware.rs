@@ -259,7 +259,7 @@ pub mod point {
     ///   [`MessageCreate::reply`].
     ///
     /// It does not see calls made on the [`Http`](rda_http::client::Http)
-    /// client directly (`ctx.http().create_message(..)`), nor helpers
+    /// client directly (`ctx.http().api().create_message(..)`), nor helpers
     /// called with the `Http` client instead of a context
     /// (`channel.send(&http, ..)`): `Http` is the transport layer, shared
     /// by every client and usable without one, so it does not know any

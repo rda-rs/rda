@@ -453,6 +453,7 @@ impl ConsumableLedger {
             // discord: developers/resources/entitlement.mdx, "Consume an
             // Entitlement" (204 No Content; a repeat changes nothing).
             match http
+                .api()
                 .consume_entitlement(entitlement.application_id, entitlement.id.cast())
                 .await
             {

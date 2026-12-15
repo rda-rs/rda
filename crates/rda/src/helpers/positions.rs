@@ -8,16 +8,16 @@
 //! a bot can only sort roles below its own highest role. The planners here
 //! take the current list (from the cache or from REST), work out the new
 //! order and return only the entries whose position has to change, ready
-//! for [`Http::bulk_update_guild_roles`] or
-//! [`Http::bulk_update_guild_channels`].
+//! for [`Api::bulk_update_guild_roles`](rda_http::client::Api::bulk_update_guild_roles) or
+//! [`Api::bulk_update_guild_channels`](rda_http::client::Api::bulk_update_guild_channels).
 //!
 //! Both planners are pure functions: they send nothing and read no cache.
 //! The helpers [`GuildIdExt::set_role_position`] and
 //! [`ChannelIdExt::set_position`] fetch the list, plan and send in one
 //! call.
 //!
-//! [`Http::bulk_update_guild_roles`]: rda_http::client::Http::bulk_update_guild_roles
-//! [`Http::bulk_update_guild_channels`]: rda_http::client::Http::bulk_update_guild_channels
+//! [`Api::bulk_update_guild_roles`]: rda_http::client::Api::bulk_update_guild_roles
+//! [`Api::bulk_update_guild_channels`]: rda_http::client::Api::bulk_update_guild_channels
 #![cfg_attr(
     feature = "framework",
     doc = "[`GuildIdExt::set_role_position`]: crate::ext::GuildIdExt::set_role_position"
@@ -165,7 +165,7 @@ impl std::error::Error for PositionError {}
 /// role's ID and current position, in any order; `@everyone` has the
 /// guild's ID).
 ///
-/// Returns the entries for [`Http::bulk_update_guild_roles`]: only the
+/// Returns the entries for [`Api::bulk_update_guild_roles`]: only the
 /// roles whose position changes, lowest first. An empty list means the
 /// role is already there and nothing needs sending.
 ///
@@ -173,7 +173,7 @@ impl std::error::Error for PositionError {}
 /// positions the lower ID ranks higher. Existing positions are kept where
 /// they still fit, so a move usually touches only the roles it passes.
 ///
-/// [`Http::bulk_update_guild_roles`]: rda_http::client::Http::bulk_update_guild_roles
+/// [`Api::bulk_update_guild_roles`]: rda_http::client::Api::bulk_update_guild_roles
 ///
 /// # Errors
 ///
@@ -326,12 +326,12 @@ impl From<&rda_cache::CachedChannel> for ChannelSlot {
 /// type and parent are reliable, and leaving them out would place the
 /// channel next to the wrong neighbour.
 ///
-/// Returns the entries for [`Http::bulk_update_guild_channels`]: only the
+/// Returns the entries for [`Api::bulk_update_guild_channels`]: only the
 /// channels whose position changes, topmost first. An empty list means
 /// the channel is already there. Channels with equal positions are
 /// ordered by ID, the lower ID first.
 ///
-/// [`Http::bulk_update_guild_channels`]: rda_http::client::Http::bulk_update_guild_channels
+/// [`Api::bulk_update_guild_channels`]: rda_http::client::Api::bulk_update_guild_channels
 ///
 /// # Errors
 ///

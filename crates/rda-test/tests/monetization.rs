@@ -150,7 +150,7 @@ async fn skus_are_listed() {
     );
     let http = client(&discord);
 
-    let skus = http.list_skus(app()).await.unwrap();
+    let skus = http.api().list_skus(app()).await.unwrap();
     let kinds: Vec<SkuKind> = skus.iter().map(|sku| sku.kind).collect();
     assert_eq!(kinds, [SkuKind::Subscription, SkuKind::SubscriptionGroup]);
     assert!(skus[0].is_available());

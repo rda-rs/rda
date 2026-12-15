@@ -72,18 +72,25 @@ mod refresh {
         cache: &Cache,
         guild: GuildId,
     ) -> Result<(), RefreshError> {
-        let metadata = http.get_guild(guild).await.map_err(RefreshError::Http)?;
+        let metadata = http
+            .api()
+            .get_guild(guild)
+            .await
+            .map_err(RefreshError::Http)?;
         let channels = http
+            .api()
             .list_guild_channels(guild)
             .await
             .map_err(RefreshError::Http)?;
         let threads = http
+            .api()
             .get_active_guild_threads(guild)
             .await
             .map_err(RefreshError::Http)?;
         let current_member = match cache.current_user_id() {
             Some(user) => Some(
-                http.get_guild_member(guild, user)
+                http.api()
+                    .get_guild_member(guild, user)
                     .await
                     .map_err(RefreshError::Http)?,
             ),

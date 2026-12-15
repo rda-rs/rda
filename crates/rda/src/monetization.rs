@@ -165,7 +165,10 @@ impl EntitlementExt for Entitlement {
         Box::pin(async move {
             // discord: developers/resources/entitlement.mdx, "Consume an
             // Entitlement" (204 No Content).
-            Ok(http.consume_entitlement(application, id.cast()).await?)
+            Ok(http
+                .api()
+                .consume_entitlement(application, id.cast())
+                .await?)
         })
     }
 }
@@ -260,7 +263,7 @@ impl ApplicationIdExt for ApplicationId {
 
     fn fetch_skus(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Sku>>> {
         let http = via.as_http().clone();
-        Box::pin(async move { Ok(http.list_skus(self).await?) })
+        Box::pin(async move { Ok(http.api().list_skus(self).await?) })
     }
 
     fn create_test_entitlement(
@@ -306,7 +309,7 @@ impl ApplicationIdExt for ApplicationId {
 pub async fn verify_skus(via: &impl AsHttp, application: ApplicationId, lock: &str) -> Result {
     let lock =
         rda_model::sku_lock::parse(lock).map_err(|error| Error::internal(error.to_string()))?;
-    let current = via.as_http().list_skus(application).await?;
+    let current = via.as_http().api().list_skus(application).await?;
     let problems = rda_model::sku_lock::check(&lock, &current);
     if problems.is_empty() {
         return Ok(());

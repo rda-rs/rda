@@ -4,7 +4,7 @@
 //! A server can require a role connection value for a role ("linked role").
 //! The application declares which values it provides with up to five
 //! [`RoleConnectionMetadata`] records, registered once with the bot token
-//! ([`Http::update_application_role_connections_metadata`]); it then stores
+//! ([`Api::update_application_role_connections_metadata`](crate::client::Api::update_application_role_connections_metadata)); it then stores
 //! each user's values as a [`RoleConnection`] with the user's access token
 //! ([`OAuthHttp::update_application_user_role_connection`](super::OAuthHttp::update_application_user_role_connection)).
 
@@ -23,7 +23,7 @@ use rda_model::str::Str;
 use rda_model::timestamp::Timestamp;
 use serde_core::ser::{Serialize, SerializeMap, Serializer};
 
-use crate::client::Http;
+use crate::client::Api;
 use crate::request::{Request, join};
 use crate::route::{Major, Method, Route, RouteKind};
 
@@ -420,7 +420,7 @@ pub(crate) fn validate_records(records: &[RoleConnectionMetadata]) -> Result<(),
     Ok(())
 }
 
-impl Http {
+impl<'a> Api<'a> {
     /// `PUT /applications/{application_id}/role-connections/metadata`
     /// (`update_application_role_connections_metadata`): replaces the
     /// application's role connection metadata records with `records` and
@@ -429,7 +429,7 @@ impl Http {
     /// The records replace all existing ones: records left out are deleted,
     /// and an empty list removes them all. To add one, read the current
     /// records with
-    /// [`get_application_role_connections_metadata`](Http::get_application_role_connections_metadata)
+    /// [`get_application_role_connections_metadata`](Api::get_application_role_connections_metadata)
     /// and convert them with `RoleConnectionMetadata::from`.
     ///
     /// # Errors
@@ -441,10 +441,10 @@ impl Http {
     // discord: developers/resources/application-role-connection-metadata.mdx,
     // "Update Application Role Connection Metadata Records"
     pub fn update_application_role_connections_metadata(
-        &self,
+        self,
         application_id: ApplicationId,
         records: impl IntoIterator<Item = RoleConnectionMetadata>,
-    ) -> Request<'_, Vec<ApplicationRoleConnectionsMetadataItem>> {
+    ) -> Request<'a, Vec<ApplicationRoleConnectionsMetadataItem>> {
         let records: Vec<RoleConnectionMetadata> = records.into_iter().collect();
         let route = Route::new(
             Method::Put,
@@ -457,7 +457,7 @@ impl Http {
                 &"/role-connections/metadata",
             ]),
         );
-        let request = Request::new(self, route).json(&records);
+        let request = Request::new(self.http, route).json(&records);
         match validate_records(&records) {
             Ok(()) => request,
             Err(error) => request.fail(error.to_string()),

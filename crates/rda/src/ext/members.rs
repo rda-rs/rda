@@ -200,7 +200,7 @@ impl IntoFuture for Prune {
             if !self.compute_prune_count {
                 body = body.compute_prune_count(false);
             }
-            let mut request = self.http.prune_guild(self.guild, body);
+            let mut request = self.http.api().prune_guild(self.guild, body);
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }
@@ -244,7 +244,7 @@ impl IntoFuture for PruneDryRun {
 
 /// How many members `prune` would remove, from Discord's prune count.
 async fn count(prune: &Prune) -> Result<u64> {
-    let mut request = prune.http.preview_prune_guild(prune.guild);
+    let mut request = prune.http.api().preview_prune_guild(prune.guild);
     if let Some(days) = prune.days {
         request = request.days(u64::from(days));
     }
@@ -332,6 +332,7 @@ impl IntoFuture for SearchMembers {
             }
             Ok(self
                 .http
+                .api()
                 .search_guild_members(self.guild, &self.query)
                 .limit(u64::from(self.limit))
                 .await?)

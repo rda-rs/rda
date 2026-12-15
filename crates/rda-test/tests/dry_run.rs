@@ -68,9 +68,10 @@ async fn a_dry_run_client_reads_but_does_not_change() {
     let (http, registry) = http(&discord, Some(DryRun::new()));
     assert_eq!(http.dry_run(), Some(DryRun::new()));
     let channel = ChannelId::new(10).unwrap();
-    http.get_channel(channel).await.expect("reads go out");
+    http.api().get_channel(channel).await.expect("reads go out");
 
     let error = http
+        .api()
         .create_message(channel, MessageCreateRequest::new().content("hi"))
         .await
         .unwrap_err();
@@ -153,6 +154,7 @@ async fn a_dry_run_bot_runs_on_the_real_gateway_without_changing_anything() {
             async move {
                 let outcome = ctx
                     .http()
+                    .api()
                     .create_message(
                         message.channel_id,
                         MessageCreateRequest::new().content("echo"),

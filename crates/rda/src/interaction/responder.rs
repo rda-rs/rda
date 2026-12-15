@@ -480,6 +480,7 @@ impl Responder {
                 if reply.is_ephemeral() == ephemeral {
                     let body = reply.into();
                     let message = http
+                        .api()
                         .update_original_interaction_response(application, token, &body)
                         .files(&files)
                         .await
@@ -489,7 +490,8 @@ impl Responder {
                 }
                 // The placeholder's visibility cannot change: remove it and
                 // send the reply as a new message with its own visibility.
-                http.delete_original_interaction_response(application, token)
+                http.api()
+                    .delete_original_interaction_response(application, token)
                     .await
                     .map_err(ResponseError::Http)?;
                 *state = filled;
@@ -577,6 +579,7 @@ impl Responder {
                 let message = self
                     .inner
                     .http
+                    .api()
                     .update_original_interaction_response(application, token, &reply.into())
                     .files(&files)
                     .await
@@ -589,6 +592,7 @@ impl Responder {
                 let message = self
                     .inner
                     .http
+                    .api()
                     .update_followup_message(application, token, source, &reply.into())
                     .files(&files)
                     .await
@@ -871,6 +875,7 @@ impl Responder {
                 if let Ok((application, token)) = self.credentials() {
                     let http = &self.inner.http;
                     if http
+                        .api()
                         .delete_original_interaction_response(application, token)
                         .await
                         .is_ok()
@@ -918,6 +923,7 @@ impl Responder {
         let (application, token) = self.credentials()?;
         self.inner
             .http
+            .api()
             .create_followup_message(application, token, &reply.into())
             .files(files)
             .await
@@ -1034,6 +1040,7 @@ impl Inner {
         loop {
             let result = if want_message {
                 self.http
+                    .api()
                     .create_interaction_response_with_callback(id, token, body)
                     .callback_files(files)
                     .await
@@ -1048,6 +1055,7 @@ impl Inner {
                     })
             } else {
                 self.http
+                    .api()
                     .create_interaction_response(id, token, body)
                     .callback_files(files)
                     .await
