@@ -58,6 +58,7 @@ use std::time::Duration;
 
 use rda_base::time::{Clock, Mono};
 use rda_gateway::dispatch::{Dispatch, Envelope, Lifecycle, Overflow, Payload};
+use rda_http::client::WeakHttp;
 use rda_model::gateway::{DispatchEvent, EventKind};
 use rda_model::id::GuildId;
 
@@ -103,8 +104,13 @@ impl DegradedReasons {
     /// long as the dry run lasts, so a dry run is never mistaken for a
     /// live bot.
     pub const READ_ONLY: Self = Self(1 << 4);
-    /// REST calls are unavailable; only gateway events are processed.
-    /// Reserved: not reported by this version yet.
+    /// REST calls sent with the bot token cannot go out; gateway events
+    /// are still processed. Reported while the REST client's
+    /// [circuit breakers](rda_http::circuit) are open for its host or for
+    /// every group of routes
+    /// ([`Http::rest_unavailable`](rda_http::client::Http::rest_unavailable)),
+    /// that is while Discord's API fails with server errors or timeouts.
+    /// Interaction responses are still attempted.
     pub const GATEWAY_ONLY: Self = Self(1 << 5);
     /// The process is short of memory and sheds work. Reserved: not
     /// reported by this version yet.
@@ -506,6 +512,10 @@ pub(crate) struct HealthMonitor {
     presences: PresenceTraffic,
     /// Whether the client runs a dry run.
     read_only: std::sync::atomic::AtomicBool,
+    /// The REST client, whose circuit breakers decide
+    /// [`DegradedReasons::GATEWAY_ONLY`]. Weak, so the health server never
+    /// keeps a stopped client's REST client alive.
+    rest: Mutex<Option<WeakHttp>>,
 }
 
 impl fmt::Debug for HealthMonitor {
@@ -531,7 +541,22 @@ impl HealthMonitor {
             address: Mutex::new(None),
             presences: PresenceTraffic::default(),
             read_only: std::sync::atomic::AtomicBool::new(false),
+            rest: Mutex::new(None),
         }
+    }
+
+    /// Records the REST client whose circuit breakers are reported as
+    /// [`DegradedReasons::GATEWAY_ONLY`].
+    pub(crate) fn set_rest(&self, http: WeakHttp) {
+        *self.rest.lock().unwrap_or_else(PoisonError::into_inner) = Some(http);
+    }
+
+    /// Whether the REST client's bot requests cannot go out now.
+    fn rest_unavailable(&self) -> bool {
+        let rest = self.rest.lock().unwrap_or_else(PoisonError::into_inner);
+        rest.as_ref()
+            .and_then(WeakHttp::upgrade)
+            .is_some_and(|http| http.rest_unavailable())
     }
 
     /// Records whether the client runs a dry run (reported as
@@ -697,6 +722,9 @@ impl HealthMonitor {
     /// The current health.
     pub(crate) fn snapshot(&self) -> Health {
         let now = self.clock.mono();
+        // Asked before the monitor is locked: the REST client takes its
+        // own lock.
+        let rest_unavailable = self.rest_unavailable();
         let mut monitor = self.lock();
         monitor.settle(now);
         let state = match &monitor.phase {
@@ -711,6 +739,9 @@ impl HealthMonitor {
                 }
                 if self.read_only.load(std::sync::atomic::Ordering::Relaxed) {
                     reasons |= DegradedReasons::READ_ONLY;
+                }
+                if rest_unavailable {
+                    reasons |= DegradedReasons::GATEWAY_ONLY;
                 }
                 if reasons.is_empty() {
                     HealthState::Ready

@@ -244,3 +244,58 @@ fn presence_traffic_checks_whole_windows_only() {
     }
     assert_eq!(traffic.count(true), Some(100));
 }
+
+#[tokio::test(start_paused = true)]
+async fn open_rest_circuit_breakers_report_gateway_only() {
+    use rda_http::client::Http;
+    use rda_http::route::{Major, Method, Route, RouteKind};
+    use rda_rt::tokio::{TaskTracker, TokioRuntime};
+    use rda_test::mock::{MockDiscord, MockResponse};
+
+    let (monitor, clock) = monitor();
+    let discord = MockDiscord::new();
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(rda_model::secret::Token::new("test.token").unwrap())
+        .transport(discord.transport())
+        .build(&runtime, Arc::new(clock.clone()))
+        .unwrap();
+    monitor.set_rest(http.downgrade());
+    monitor.begin();
+    monitor.set_shards(0..1, true);
+    monitor.ready(0, []);
+    assert_eq!(monitor.snapshot().state(), &HealthState::Ready);
+
+    // Discord fails every request: the host's breaker opens.
+    discord.respond_always(
+        Method::Get,
+        "/users/@me",
+        MockResponse::error(502, 0, "502: Bad Gateway"),
+    );
+    let me = || {
+        Route::new(
+            Method::Get,
+            "/users/@me",
+            Major::None,
+            RouteKind::Standard,
+            "/users/@me".to_owned(),
+        )
+    };
+    for _ in 0..10 {
+        let _ = http.request(&me(), None, Duration::from_secs(10)).await;
+    }
+    assert!(http.rest_unavailable());
+    let health = monitor.snapshot();
+    assert_eq!(
+        health.state(),
+        &HealthState::Degraded(DegradedReasons::GATEWAY_ONLY)
+    );
+    assert!(health.ready, "events are still served");
+
+    // A successful probe closes it again.
+    clock.advance(Duration::from_secs(15)).await;
+    discord.respond(Method::Get, "/users/@me", MockResponse::json(200, "{}"));
+    http.request(&me(), None, Duration::from_secs(10))
+        .await
+        .unwrap();
+    assert_eq!(monitor.snapshot().state(), &HealthState::Ready);
+}

@@ -735,6 +735,11 @@ for five groups of routes (`messages`, `members`, `guild-admin`,
   long, up to five minutes.
 - Rate limits (`429`) and client errors (`4xx`) never open a breaker.
   Interaction responses never pass one: they are always attempted.
+- When the host's breaker or all five groups' breakers are open, the
+  bot's health reports the `gateway_only` degraded mode (also in
+  `rda_degraded_mode{mode="gateway_only"}`): events still arrive, but
+  REST calls fail. The bot stays ready, since restarting it would not
+  help.
 - The state of every breaker is the `rda_rest_circuit_state{class}`
   metric (0 closed, 1 half-open, 2 open) and `Http::circuit_state`.
 

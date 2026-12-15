@@ -27,6 +27,9 @@ All crates in the workspace share one version and one changelog.
   `rda_rest_circuit_state{class}` and `Http::circuit_state`;
   `Http::rest_unavailable` tells when the bot's REST calls cannot go out.
   `HttpBuilder::circuit_breakers(false)` turns them off.
+- Health: the `gateway_only` degraded mode is now reported, while the
+  REST client's circuit breakers keep the bot's REST calls from going
+  out (`Http::rest_unavailable`).
 
 - Metrics: `rda_jobs_enqueued_total{kind}` per enqueue that saved a job
   (`Jobs::attach_metrics` for jobs used without a client),

@@ -2118,6 +2118,7 @@ impl Client {
         self.inner
             .health
             .set_read_only(self.inner.dry_run.is_some());
+        self.inner.health.set_rest(http.downgrade());
         self.inner.metrics.registry.set(
             rda_base::metrics::DRY_RUN,
             &[],
