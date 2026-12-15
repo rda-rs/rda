@@ -48,11 +48,18 @@ Options:
   --bin <NAME>            The binary to run, if the package has several
   --package <NAME>        The package to build, in a workspace
   --release               Build with optimizations
+  --dry-run               Run the bot as a dry run (RDA_MODE=dry-run): it
+                          reads from Discord but sends no changes
   --stop-timeout <SECS>   How long a stopping bot may take before it is
                           killed [default: 30]
   -h, --help              Show this help
 
 Press Ctrl-C to stop the bot and rda dev.";
+
+/// The variable that selects the bot's run mode.
+const MODE: &str = "RDA_MODE";
+/// Its dry-run value.
+const DRY_RUN: &str = "dry-run";
 
 /// How often the files are checked for changes.
 const POLL: Duration = Duration::from_millis(500);
@@ -117,6 +124,8 @@ pub(crate) fn decide(
 /// The options of one `rda dev` run.
 struct Options {
     target: Target,
+    /// Whether the bot runs as a dry run.
+    dry_run: bool,
     stop_timeout: Duration,
     bot_args: Vec<OsString>,
 }
@@ -142,6 +151,20 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
     }
     match Settings::load(root) {
         Ok(settings) => {
+            if options.dry_run {
+                if let Some(mode) = settings.get(MODE).filter(|mode| mode.trim() != DRY_RUN) {
+                    let _ = writeln!(
+                        streams.err,
+                        "error: --dry-run conflicts with {MODE}={mode} in the environment or \
+                         .env; remove one of them"
+                    );
+                    return EXIT_USAGE;
+                }
+                let _ = writeln!(
+                    streams.err,
+                    "[rda dev] DRY RUN: the bot reads from Discord but sends no changes"
+                );
+            }
             warn_about(&settings, streams);
             supervise(root, &options, settings, streams)
         }
@@ -156,7 +179,7 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
 fn parse(args: &[OsString]) -> Result<Option<Options>, String> {
     let args = Args::parse(
         args,
-        &["--release"],
+        &["--release", "--dry-run"],
         &["--bin", "--package", "--stop-timeout"],
     )?;
     if args.help {
@@ -176,6 +199,7 @@ fn parse(args: &[OsString]) -> Result<Option<Options>, String> {
             bin: args.value("--bin").map(str::to_owned),
             release: args.flag("--release"),
         },
+        dry_run: args.flag("--dry-run"),
         stop_timeout,
         bot_args: args.rest.clone(),
     }))
@@ -211,6 +235,11 @@ fn supervise(
     streams: &mut Streams<'_>,
 ) -> u8 {
     let cargo_args = options.target.cargo_args();
+    let forced: Vec<(String, String)> = if options.dry_run {
+        vec![(MODE.to_owned(), DRY_RUN.to_owned())]
+    } else {
+        Vec::new()
+    };
     let env_file = root.join(".env");
     let mut bot: Option<Bot> = None;
     let mut generation = 0;
@@ -339,6 +368,7 @@ fn supervise(
                     executable: &executable.path,
                     args: &options.bot_args,
                     vars: settings.file_vars(),
+                    forced: &forced,
                     generation,
                 };
                 match Bot::start(&launch) {
@@ -405,6 +435,8 @@ mod tests {
         assert!(parsed.target.release);
         assert_eq!(parsed.bot_args, ["--verbose"]);
         assert_eq!(parsed.stop_timeout, Duration::from_secs(30));
+        assert!(!parsed.dry_run);
+        assert!(parse(&args(&["--dry-run"])).unwrap().unwrap().dry_run);
         let parsed = parse(&args(&["--stop-timeout", "5"])).unwrap().unwrap();
         assert_eq!(parsed.stop_timeout, Duration::from_secs(5));
         assert!(parse(&args(&["--help"])).unwrap().is_none());

@@ -150,6 +150,12 @@ pub enum HttpError {
         /// The HTTP status the proxy answered with.
         status: u16,
     },
+    /// The client runs a [dry run](crate::dry_run::DryRun) and this
+    /// request would change something on Discord, so it was not sent.
+    DryRun {
+        /// The route, as `METHOD /template`.
+        route: String,
+    },
     /// Discord answered with an error status.
     Status {
         /// The route, as `METHOD /template`.
@@ -254,6 +260,11 @@ impl fmt::Display for HttpError {
                 f,
                 "{route}: the REST proxy could not take the request (HTTP {status}, {refusal}); \
                  check that it is running and healthy"
+            ),
+            Self::DryRun { route } => write!(
+                f,
+                "{route} was not sent: the bot runs a dry run, which only reads; run it in live \
+                 mode to send changes"
             ),
             Self::Status {
                 route,

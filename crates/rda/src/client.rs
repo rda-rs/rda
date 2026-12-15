@@ -47,6 +47,7 @@ use rda_gateway::shard::session::{SessionConfig, ShardId};
 use rda_gateway::shard::task::{self, ShardExit, ShardOptions};
 use rda_http::client::Http;
 use rda_http::commands::CommandSync;
+use rda_http::dry_run::DryRun;
 use rda_model::command::{CommandKind, CommandSpec};
 use rda_model::gateway::Intents;
 use rda_model::id::{GuildId, UserId};
@@ -263,6 +264,11 @@ pub struct ClientBuilder {
     identify_queue: Option<IdentifyQueues>,
     /// Where a worker takes its events from, instead of shards.
     source: Option<SourceFactory>,
+    /// Records the gateway dispatches and REST exchanges.
+    #[cfg(feature = "record")]
+    recorder: Option<crate::record::Recorder>,
+    /// Refuses changing REST calls, when asked for in code.
+    dry_run: Option<DryRun>,
 }
 
 /// Makes the event source of a worker's run.
@@ -841,6 +847,47 @@ impl ClientBuilder {
         self
     }
 
+    /// Runs the client as a dry run: it connects to the gateway and runs
+    /// its handlers on real events, its REST client sends every read, but
+    /// every request that would change something on Discord is logged and
+    /// fails with [`HttpError::DryRun`](rda_http::error::HttpError::DryRun)
+    /// instead of being sent; see [`rda_http::dry_run`]. Interaction
+    /// responses are sent unless `dry_run` blocks them too.
+    ///
+    /// The same mode can be chosen without code: `mode = "dry-run"` in
+    /// `rda.toml`, `RDA_MODE=dry-run` or `--mode dry-run` (see
+    /// [`Config::mode`](crate::config::Config::mode)); without a
+    /// [configuration](Self::config), `RDA_MODE` is read directly. A dry
+    /// run is hard to miss: the client logs a warning when it starts,
+    /// health reports [`READ_ONLY`](crate::health::DegradedReasons::READ_ONLY)
+    /// and `rda_dry_run` is `1`.
+    ///
+    /// [`build`](Self::build) fails when the configuration explicitly says
+    /// `live`: two places disagreeing on whether the bot changes anything
+    /// is refused rather than guessed. The command sync of a dry run only
+    /// compares (it would be refused anyway).
+    pub fn dry_run(mut self, dry_run: DryRun) -> Self {
+        self.dry_run = Some(dry_run);
+        self
+    }
+
+    /// Records the client's traffic with `recorder` (feature `record`):
+    /// every gateway dispatch the shards receive and, when the client
+    /// builds its own REST client ([`Client::run`] and
+    /// [`run_until`](Client::run_until)), every REST exchange, redacted,
+    /// to the recorder's file. With
+    /// [`run_with_http`](Client::run_with_http), wrap the transport of
+    /// your REST client with
+    /// [`Recorder::transport`](crate::record::Recorder::transport) to
+    /// record its exchanges too. See [`record`](crate::record).
+    ///
+    /// The `rda_recording_active` gauge is `1` while it records.
+    #[cfg(feature = "record")]
+    pub fn record(mut self, recorder: crate::record::Recorder) -> Self {
+        self.recorder = Some(recorder);
+        self
+    }
+
     /// Connects a voice backend: while the client runs, it can send the
     /// bot's voice state on the right shard, and receives the bot's voice
     /// events before any handler queue; see [`voice`](crate::voice). Adds
@@ -1082,6 +1129,28 @@ impl ClientBuilder {
                     .to_owned(),
             );
         }
+        let configured_mode = match &self.config {
+            Some(config) => Ok(config.mode()),
+            None => mode_from_env(),
+        };
+        let dry_run = match (self.dry_run, configured_mode) {
+            (_, Err(problem)) => {
+                problems.push(problem);
+                None
+            }
+            (Some(_), Ok(Some(crate::config::Mode::Live))) => {
+                problems.push(
+                    "the code asks for a dry run (`dry_run(..)`) but the configuration sets \
+                     `mode` (or `RDA_MODE`) to `live`; remove one of them so the mode is \
+                     unambiguous"
+                        .to_owned(),
+                );
+                None
+            }
+            (Some(dry_run), _) => Some(dry_run),
+            (None, Ok(Some(crate::config::Mode::DryRun))) => Some(DryRun::new()),
+            (None, Ok(_)) => None,
+        };
         #[cfg(feature = "persist")]
         if self.persistence.is_some() && self.router.states().get::<crate::store::Store>().is_err()
         {
@@ -1169,6 +1238,9 @@ impl ClientBuilder {
                 shard_multiple: self.shard_multiple,
                 identify_queue: self.identify_queue,
                 source: self.source,
+                #[cfg(feature = "record")]
+                recorder: self.recorder,
+                dry_run,
                 config,
                 allow_mass_delete: self.allow_mass_delete,
                 clear_commands_if_none: self.clear_commands_if_none,
@@ -1455,6 +1527,11 @@ struct Inner {
     identify_queue: Option<IdentifyQueues>,
     /// Where a worker takes its events from, instead of shards.
     source: Option<SourceFactory>,
+    /// Records the gateway dispatches and REST exchanges.
+    #[cfg(feature = "record")]
+    recorder: Option<crate::record::Recorder>,
+    /// Refuses changing REST calls, in a dry run.
+    dry_run: Option<DryRun>,
     health: Arc<HealthMonitor>,
     health_address: Option<SocketAddr>,
     /// The registry the subsystems report to, and the `/metrics` settings.
@@ -1580,6 +1657,9 @@ impl Client {
             shard_multiple: None,
             identify_queue: None,
             source: None,
+            #[cfg(feature = "record")]
+            recorder: None,
+            dry_run: None,
         }
     }
 
@@ -1921,8 +2001,21 @@ impl Client {
         let inner = &self.inner;
         let tracker = TaskTracker::new();
         let runtime = TokioRuntime::new(tracker.clone());
-        let (http, _http_task) = Http::builder(inner.token.clone())
-            .strict_accessibility(inner.strict_accessibility)
+        #[cfg_attr(not(feature = "record"), allow(unused_mut))]
+        let mut builder =
+            Http::builder(inner.token.clone()).strict_accessibility(inner.strict_accessibility);
+        if let Some(dry_run) = inner.dry_run {
+            builder = builder.dry_run(dry_run);
+        }
+        #[cfg(feature = "record")]
+        if let Some(recorder) = &inner.recorder {
+            let transport = rda_http::transport::ReqwestTransport::new(
+                &rda_http::transport::TransportConfig::default(),
+            )
+            .map_err(|error| Error::from(error).context("building the HTTP client"))?;
+            builder = builder.transport(recorder.transport(Arc::new(transport)));
+        }
+        let (http, _http_task) = builder
             .build(&runtime, Arc::clone(&inner.clock))
             .map_err(|error| Error::from(error).context("building the HTTP client"))?;
         self.run_on(http, tracker, signal).await
@@ -2009,6 +2102,27 @@ impl Client {
         tracker: TaskTracker,
         signal: impl Future<Output = ()>,
     ) -> Result {
+        if http.dry_run().is_some() != self.inner.dry_run.is_some() {
+            return Err(Error::internal(
+                "the client and its REST client disagree on the dry run: build the REST client \
+                 with `HttpBuilder::dry_run` exactly when the client has `dry_run(..)` (or \
+                 `mode = \"dry-run\"`)",
+            ));
+        }
+        if self.inner.dry_run.is_some() {
+            tracing::warn!(
+                "DRY RUN: REST calls that change anything on Discord are logged and not sent; \
+                 reads and the gateway are live"
+            );
+        }
+        self.inner
+            .health
+            .set_read_only(self.inner.dry_run.is_some());
+        self.inner.metrics.registry.set(
+            rda_base::metrics::DRY_RUN,
+            &[],
+            f64::from(u8::from(self.inner.dry_run.is_some())),
+        );
         self.start_background_tasks(&tracker);
         let registry: Arc<dyn rda_base::metrics::MetricsSink> = self.inner.metrics.registry.clone();
         http.attach_metrics(registry);
@@ -2154,6 +2268,11 @@ impl Client {
         };
         if inner.allow_mass_delete {
             sync = sync.allow_mass_delete();
+        }
+        if inner.dry_run.is_some() {
+            // Compares and reports, changes nothing (the change would be
+            // refused anyway).
+            sync = sync.dry_run();
         }
         // Without commands there is nothing to sync, and an empty list would
         // be refused anyway: the registered commands stay, unless the owner
@@ -2418,6 +2537,10 @@ impl Client {
             let mut options = ShardOptions::new(session, gateway_url.clone());
             options.interactions = Some(sender.clone());
             options.metrics = Some(inner.metrics.registry.clone());
+            #[cfg(feature = "record")]
+            {
+                options.tap = inner.recorder.as_ref().map(crate::record::Recorder::tap);
+            }
             #[cfg(feature = "persist")]
             if let Some((_, started)) = &mut persisted {
                 let index = (number - range.start()) as usize;
@@ -2693,6 +2816,9 @@ async fn dev_guild_globals(
                 );
             }
         }
+        DevMode::ClearGlobal if inner.dry_run.is_some() => {
+            tracing::info!("dry run: the global commands are not cleared (dev mode `ClearGlobal`)");
+        }
         DevMode::ClearGlobal => {
             // Keeps an Activity's entry point command, which Discord
             // refuses to remove in an overwrite.
@@ -2750,6 +2876,20 @@ fn sync_guild(inner: &Inner) -> Option<GuildId> {
 
 /// The dev guild from `RDA_DEV_GUILD`, read only in debug builds (release
 /// builds always sync globally).
+/// The run mode from `RDA_MODE`, for a client without a configuration.
+fn mode_from_env() -> std::result::Result<Option<crate::config::Mode>, String> {
+    let Ok(value) = std::env::var("RDA_MODE") else {
+        return Ok(None);
+    };
+    match value.trim().to_ascii_lowercase().as_str() {
+        "live" => Ok(Some(crate::config::Mode::Live)),
+        "dry-run" => Ok(Some(crate::config::Mode::DryRun)),
+        _ => Err(format!(
+            "RDA_MODE must be `live` or `dry-run`, found {value:?}"
+        )),
+    }
+}
+
 fn dev_guild_from_env() -> Option<GuildId> {
     if !cfg!(debug_assertions) {
         return None;

@@ -54,6 +54,9 @@ pub(crate) struct Launch<'a> {
     /// Variables to set for the bot (from `.env`), unless the environment
     /// already sets them.
     pub(crate) vars: &'a [(String, String)],
+    /// Variables to set for the bot whatever the environment says (from
+    /// options such as `--dry-run`).
+    pub(crate) forced: &'a [(String, String)],
     /// A number that makes the copy's name unique.
     pub(crate) generation: u64,
 }
@@ -118,6 +121,7 @@ impl Bot {
                 command.env(name, value);
             }
         }
+        command.envs(launch.forced.iter().map(|(name, value)| (name, value)));
         let mut child = command.spawn().map_err(|error| {
             let _ = std::fs::remove_file(&copy);
             format!("cannot start {}: {error}", copy.display())
@@ -214,6 +218,7 @@ mod tests {
             executable: &executable,
             args: &[],
             vars: &[("RDA_DEV_TEST".into(), "1".into())],
+            forced: &[],
             generation: 1,
         })
         .unwrap();

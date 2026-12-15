@@ -19,6 +19,7 @@ use rda_model::secret::Token;
 use tracing::Instrument;
 
 use crate::coalesce::{FlightKey, Flights};
+use crate::dry_run::DryRun;
 use crate::error::{DiscordError, HttpError};
 use crate::observe::RestMetrics;
 use crate::proxy::{
@@ -307,9 +308,19 @@ pub struct HttpBuilder {
     strict_accessibility: bool,
     rest_proxy: Option<RestProxy>,
     metrics: Option<Arc<dyn MetricsSink>>,
+    dry_run: Option<DryRun>,
 }
 
 impl HttpBuilder {
+    /// Runs the client as a [dry run](crate::dry_run): reads are sent,
+    /// changing requests fail with [`HttpError::DryRun`] without being
+    /// sent (interaction responses are sent unless `dry_run` blocks them
+    /// too). Off by default.
+    pub fn dry_run(mut self, dry_run: DryRun) -> Self {
+        self.dry_run = Some(dry_run);
+        self
+    }
+
     /// Reports the client's REST metrics to `sink`: requests by route
     /// template, method and status, request durations, rate limiter
     /// waits, 429s by scope, Cloudflare bans, retries and timeouts (the
@@ -493,6 +504,7 @@ impl HttpBuilder {
             limiter,
             clock,
             metrics: RestMetrics::new(self.metrics),
+            dry_run: self.dry_run,
             flights: Flights::default(),
             coalesce_gets: self.coalesce_gets,
             strict_accessibility: self.strict_accessibility,
@@ -548,6 +560,8 @@ struct Inner {
     clock: Arc<dyn Clock>,
     /// Where the REST metrics go, once a sink is set.
     metrics: RestMetrics,
+    /// Refuses changing requests, if set.
+    dry_run: Option<DryRun>,
     /// The `GET` requests in flight, for coalescing.
     flights: Flights,
     coalesce_gets: bool,
@@ -633,6 +647,12 @@ impl Http {
         self.0.metrics.attach(sink)
     }
 
+    /// The dry-run settings, if the client runs a
+    /// [dry run](crate::dry_run).
+    pub fn dry_run(&self) -> Option<DryRun> {
+        self.0.dry_run
+    }
+
     /// The sink the client reports its metrics to, if it has one. Code
     /// that holds the REST client (handlers, jobs) can report its own
     /// metrics to the same place.
@@ -676,6 +696,7 @@ impl Http {
             strict_accessibility: false,
             rest_proxy: None,
             metrics: None,
+            dry_run: None,
         }
     }
 
@@ -787,6 +808,19 @@ impl Http {
     ) -> Result<RawResponse, HttpError> {
         // The template, never the path: webhook and interaction paths hold
         // tokens.
+        if let Some(dry_run) = self.0.dry_run
+            && dry_run.blocks(route)
+        {
+            tracing::info!(
+                method = %route.method(),
+                route = route.template(),
+                "dry run: the request was not sent"
+            );
+            self.0.metrics.dry_run_blocked(route);
+            return Err(HttpError::DryRun {
+                route: route.to_string(),
+            });
+        }
         let span = tracing::debug_span!(
             "rest.request",
             method = %route.method(),

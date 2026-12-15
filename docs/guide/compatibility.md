@@ -51,6 +51,7 @@ Fields Discord adds later do not break parsing.
 | `http-mode` | no | `rda::http_mode::HttpBot`: receive interactions on an Interactions Endpoint URL with the same commands, components and modals (implies `gateway`). |
 | `webhook-events` | no | `rda::webhook_events`: receive webhook events (app authorizations, entitlements and more) over HTTP. |
 | `lavalink` | no | `rda::lavalink` and `ClientBuilder::lavalink`: play music through Lavalink v4 servers (implies `gateway`). See [Music with Lavalink](music.md). |
+| `record` | no | `rda::record` and `ClientBuilder::record`: write a redacted recording of the bot's gateway dispatches and REST calls, for replay with the `replay` feature of `rda-test`. See [Recording, replay and dry runs](debugging.md). |
 | `test-util` | no | Test helpers such as a controllable clock. Never enable it in production builds. |
 
 Features are additive: enabling one never removes or changes anything

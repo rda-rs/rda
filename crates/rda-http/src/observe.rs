@@ -57,6 +57,16 @@ impl RestMetrics {
         }
     }
 
+    /// A request a dry run refused.
+    pub(crate) fn dry_run_blocked(&self, route: &Route) {
+        if let Some(sink) = self.sink() {
+            sink.increment(
+                metrics::REST_DRY_RUN_BLOCKED_TOTAL,
+                &[route.method().as_str()],
+            );
+        }
+    }
+
     /// A request about to be sent again.
     pub(crate) fn retry(&self) {
         if let Some(sink) = self.sink() {

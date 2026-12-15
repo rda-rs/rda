@@ -46,6 +46,7 @@ pub mod builders;
 pub mod client;
 mod coalesce;
 pub mod commands;
+pub mod dry_run;
 pub mod error;
 pub mod interaction;
 pub mod monetization;

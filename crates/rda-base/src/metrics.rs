@@ -292,6 +292,13 @@ metrics! {
     FATAL_STATE = "fatal_state", Gauge, ["reason"];
     /// Always `1`; its labels carry the RDA version and enabled features.
     BUILD_INFO = "build_info", Gauge, ["version", "features"];
+    /// `1` while the bot writes a recording of its traffic, `0` otherwise.
+    RECORDING_ACTIVE = "recording_active", Gauge, [];
+    /// `1` while the bot runs a dry run (changing REST calls are not
+    /// sent), `0` otherwise.
+    DRY_RUN = "dry_run", Gauge, [];
+    /// Entries a recording dropped because its writer fell behind.
+    RECORDING_DROPPED_TOTAL = "recording_dropped_total", Counter, [];
 
     // Cache.
     /// Cached entities, by resource type.
@@ -325,6 +332,8 @@ metrics! {
     REST_INVALID_REQUESTS_WINDOW = "rest_invalid_requests_window", Gauge, [];
     /// Requests sent again after a retryable failure.
     REST_RETRIES_TOTAL = "rest_retries_total", Counter, [];
+    /// Changing requests a dry run refused, by method.
+    REST_DRY_RUN_BLOCKED_TOTAL = "rest_dry_run_blocked_total", Counter, ["method"];
     /// Requests that timed out.
     REST_TIMEOUTS_TOTAL = "rest_timeouts_total", Counter, [];
     /// The state of a REST circuit breaker: `0` closed, `1` half-open, `2`

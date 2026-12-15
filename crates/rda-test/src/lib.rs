@@ -5,7 +5,9 @@
 //! `rda_http::client::Http`, and (with the `gateway` feature)
 //! [`gateway::FakeGateway`], a local fake of the Discord gateway, and
 //! [`sim::Sim`], a deterministic simulation harness that injects seeded
-//! faults and records a replayable trace.
+//! faults and records a replayable trace, and (with the `replay` feature)
+//! [`replay::Replay`], which replays a recording of a production bot
+//! against a bot under test.
 
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.
@@ -20,4 +22,6 @@ pub mod commands;
 #[cfg(feature = "gateway")]
 pub mod gateway;
 pub mod mock;
+#[cfg(feature = "replay")]
+pub mod replay;
 pub mod sim;
