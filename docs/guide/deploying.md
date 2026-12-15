@@ -760,6 +760,62 @@ Discord or the [REST proxy](#several-processes-the-rest-proxy). Redis
 Cluster is not supported by the broker yet. `rda-proxy gateway --help`
 lists every option; each has an `RDA_PROXY_*` variable.
 
+### Choosing a broker
+
+The events can travel over Redis Streams (the default) or NATS
+JetStream. Both behave the same towards handlers: partitions, order per
+guild, at-least-once delivery, redelivery after a crash, quarantine
+after three failed deliveries, signed envelopes and gateway commands.
+
+| | Redis Streams | NATS JetStream |
+|---|---|---|
+| Worker | `Broker::redis(url)` (feature `broker`) | `Broker::nats(url, &store)` (feature `nats`) |
+| Proxy | `--redis` only | `--broker nats://...` (or `--broker-file`), plus `--redis` |
+| Events stored in | one Redis stream per partition | three JetStream streams (`RDA_EVENTS`, `RDA_QUARANTINE`, `RDA_COMMANDS`) |
+| Republished events | dropped by the workers' dedup records | dropped by JetStream (`Nats-Msg-Id`, 2-minute window) |
+| Progress kept in | the consumer group's pending lists | the store, per group and partition |
+| Good for | bots that already run Redis | high event rates, clustered and replicated storage |
+
+The NATS broker still needs a shared store for coordination: partition
+leases, each group's progress, the member list, the shard count and the
+last presence of each shard. The proxy keeps them in its Redis (with its
+sessions and identify queue); give workers a `Store` on the same Redis
+and prefix:
+
+```rust,ignore
+use rda::broker::Broker;
+use rda::store::Store;
+
+let store = Store::redis("redis://redis:6379").await?;
+Client::builder(token)
+    .store(store.clone())
+    .source(Broker::nats("nats://nats:4222", &store).group("bot"))
+    .run()
+    .await
+```
+
+```sh
+rda-proxy gateway --redis redis://redis:6379 \
+    --broker nats://nats:4222 --intents 37377 --shards 0..16/16
+```
+
+The streams are created on first connect (file storage, one replica;
+create them yourself with more replicas, or use
+`Broker::nats_with(NatsLog::builder(url).replicas(3), &store)` from the
+first process that starts). `--nats-stream`/`--nats-subject` (and
+`NatsLog::builder(..).stream(..).subject(..)`) change the names, so
+several bots share a NATS account; `--nats-creds-file` authenticates
+with a `.creds` file. Each partition keeps `--stream-max-len` events.
+Workers read each partition with an ordered consumer from the group's
+committed offset; nothing is acknowledged to JetStream, so the streams
+need no durable consumers. Restrict the NATS accounts as for Redis: the
+proxy publishes to `rda.events.>` and reads `rda.commands.>`, workers
+read `rda.events.>` and publish to `rda.commands.>` and
+`rda.quarantine.>`.
+
+The NATS conformance tests run against a server when
+`RDA_TEST_NATS_URL` is set; without one they are skipped.
+
 ## Errors at start-up
 
 `run` returns an error, instead of retrying forever, when:

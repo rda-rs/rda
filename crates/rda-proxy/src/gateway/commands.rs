@@ -16,10 +16,10 @@ use std::time::Duration;
 use rda_base::time::{Clock, Mono};
 use rda_gateway::shard::control::ShardHandle;
 use rda_gateway::source::command::{self, CommandKind, ShardCommand};
-use rda_redis::broker::CommandReader;
 use rda_rt::tokio::{Cancellation, TaskTracker};
 use tokio::sync::mpsc;
 
+use super::bus::Reader;
 use super::health::GatewayStats;
 
 /// How old a member request or voice state may be when it is read; older
@@ -99,7 +99,7 @@ impl Routes {
 /// Reads the commands for the shards in `handles` (by shard number) and
 /// sends them, until `cancel` fires.
 pub(crate) async fn run(
-    mut reader: CommandReader,
+    mut reader: Reader,
     handles: HashMap<u32, ShardHandle>,
     routes: Arc<Routes>,
     clock: Arc<dyn Clock>,

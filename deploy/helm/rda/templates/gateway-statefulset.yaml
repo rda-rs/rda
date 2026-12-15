@@ -80,6 +80,19 @@ spec:
             - name: RDA_PROXY_PROJECTION_TTL
               value: {{ int .Values.gatewayProxy.projection.ttlSeconds | quote }}
             {{- end }}
+            {{- if eq .Values.gatewayProxy.broker.kind "nats" }}
+            {{- if .Values.gatewayProxy.broker.natsUrlFromSecret }}
+            - name: RDA_PROXY_BROKER_FILE
+              value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.natsUrlKey) | quote }}
+            {{- else }}
+            - name: RDA_PROXY_BROKER
+              value: {{ required "gatewayProxy.broker.natsUrl is required for a NATS broker" .Values.gatewayProxy.broker.natsUrl | quote }}
+            {{- end }}
+            - name: RDA_PROXY_NATS_STREAM
+              value: {{ .Values.gatewayProxy.broker.natsStream | quote }}
+            - name: RDA_PROXY_NATS_SUBJECT
+              value: {{ .Values.gatewayProxy.broker.natsSubject | quote }}
+            {{- end }}
             {{- if .Values.gatewayProxy.signEnvelopes }}
             - name: RDA_PROXY_MAC_KEY_FILE
               value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.macKeyKey) | quote }}

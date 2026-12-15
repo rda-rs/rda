@@ -58,6 +58,21 @@ spec:
             - name: BOT_SNAPSHOT_SECRET_FILE
               value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.snapshotSecretKey) | quote }}
             {{- end }}
+            {{- if eq .Values.gatewayProxy.broker.kind "nats" }}
+            - name: BOT_BROKER
+              value: "nats"
+            {{- if .Values.gatewayProxy.broker.natsUrlFromSecret }}
+            - name: BOT_NATS_URL_FILE
+              value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.natsUrlKey) | quote }}
+            {{- else }}
+            - name: BOT_NATS_URL
+              value: {{ .Values.gatewayProxy.broker.natsUrl | quote }}
+            {{- end }}
+            - name: BOT_NATS_STREAM
+              value: {{ .Values.gatewayProxy.broker.natsStream | quote }}
+            - name: BOT_NATS_SUBJECT
+              value: {{ .Values.gatewayProxy.broker.natsSubject | quote }}
+            {{- end }}
             {{- if .Values.gatewayProxy.signEnvelopes }}
             - name: BOT_MAC_KEY_FILE
               value: {{ include "rda.secretPath" (dict "root" . "key" .Values.secrets.macKeyKey) | quote }}

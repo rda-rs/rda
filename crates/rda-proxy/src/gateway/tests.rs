@@ -61,6 +61,7 @@ pub(crate) fn config(url: &str, prefix: &str, gateway: &FakeGateway) -> GatewayC
             total: 1,
         }),
         redis_url: url.to_owned(),
+        broker: super::config::BrokerChoice::Redis,
         prefix: prefix.to_owned(),
         partitions: 4,
         max_len: 10_000,

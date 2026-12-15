@@ -1,5 +1,8 @@
 //! `rda-proxy gateway`: runs a range of shards and publishes their
-//! dispatches to the Redis broker, where worker processes consume them.
+//! dispatches to the broker (Redis Streams, or NATS JetStream with
+//! `--broker nats://...`), where worker processes consume them. Redis
+//! holds the session store, leases and identify queue either way, and the
+//! NATS broker's coordination records.
 //!
 //! An event's partition comes from its own payload (guild, then DM
 //! channel, then shard). Its shards' watermark is the publish
@@ -22,6 +25,7 @@
 //! back through the broker's per-shard command streams; the proxy sends
 //! them on its shards (see [`commands`]).
 
+mod bus;
 mod commands;
 pub(crate) mod config;
 pub(crate) mod health;
@@ -42,7 +46,9 @@ use rda_gateway::shard::command::BotPresence;
 use rda_gateway::shard::control;
 use rda_gateway::shard::session::{SessionConfig, ShardId};
 use rda_gateway::shard::task::{self, ShardExit, ShardOptions};
+use rda_gateway::source::log::LogBroker;
 use rda_http::client::Http;
+use rda_nats::NatsLog;
 use rda_redis::broker::RedisBroker;
 use rda_redis::{RedisCacheProjection, RedisIdentifyQueue, RedisStore};
 use rda_rt::tokio::{Cancellation, TaskTracker, TokioRuntime};
@@ -50,8 +56,9 @@ use rda_store::Lease;
 use rda_store::session::{SessionStore, SnapshotStore};
 use tokio::sync::mpsc;
 
+use self::bus::Bus;
 pub(crate) use self::config::GatewayConfig;
-use self::config::Shards;
+use self::config::{BrokerChoice, Shards};
 pub(crate) use self::health::{GatewayManagement, GatewayStats};
 pub(crate) use self::publish::minimal_policy;
 
@@ -104,12 +111,10 @@ pub(crate) async fn run(
                 .members_per_guild(settings.members),
         )
     });
-    let mut broker = RedisBroker::new(store.clone())
-        .partitions(config.partitions)
-        .max_len(config.max_len);
-    if let Some(keys) = config.keys.clone() {
-        broker = broker.keys(keys);
-    }
+    let broker = match broker(&config, &store, &clock).await {
+        Ok(broker) => broker,
+        Err(stopped) => return stopped,
+    };
     let (url, shards, max_concurrency) = match gateway(&config, &clock).await {
         Ok(found) => found,
         Err(stopped) => return stopped,
@@ -241,6 +246,56 @@ pub(crate) async fn run(
     stopped
 }
 
+/// The broker of `config`: Redis Streams on `store`, or NATS JetStream
+/// coordinated through `store`.
+async fn broker(
+    config: &GatewayConfig,
+    store: &RedisStore,
+    clock: &Arc<dyn Clock>,
+) -> Result<Bus, Stopped> {
+    match &config.broker {
+        BrokerChoice::Redis => {
+            let mut broker = RedisBroker::new(store.clone())
+                .partitions(config.partitions)
+                .max_len(config.max_len);
+            if let Some(keys) = config.keys.clone() {
+                broker = broker.keys(keys);
+            }
+            Ok(Bus::Redis(broker))
+        }
+        BrokerChoice::Nats {
+            url,
+            credentials,
+            stream,
+            subject,
+        } => {
+            let mut log = NatsLog::builder(url)
+                .stream(stream)
+                .subject(subject)
+                .max_len(config.max_len);
+            if let Some(path) = credentials {
+                log = log.credentials_file(path);
+            }
+            // The error never holds the URL, so never its password.
+            let log = log
+                .connect()
+                .await
+                .map_err(|error| Stopped::Failed(format!("cannot connect to NATS: {error}")))?;
+            let mut broker = LogBroker::new(
+                Arc::new(log),
+                Arc::new(store.clone()),
+                Arc::new(store.clone()),
+            )
+            .partitions(config.partitions)
+            .clock(Arc::clone(clock));
+            if let Some(keys) = config.keys.clone() {
+                broker = broker.keys(keys);
+            }
+            Ok(Bus::Log(broker))
+        }
+    }
+}
+
 /// The gateway URL, the shard range and `max_concurrency`: from the
 /// settings with `--gateway-url`, else from `GET /gateway/bot`.
 async fn gateway(
@@ -274,7 +329,7 @@ async fn gateway(
 
 /// The presence a worker last set for shard `number`, for the shard to
 /// identify with; none when there is none or Redis fails.
-async fn last_presence(broker: &RedisBroker, number: u32) -> Option<BotPresence> {
+async fn last_presence(broker: &Bus, number: u32) -> Option<BotPresence> {
     match broker.last_presence(number).await {
         Ok(command) => command.and_then(|command| BotPresence::from_payload(&command.payload)),
         Err(error) => {
@@ -288,7 +343,7 @@ async fn last_presence(broker: &RedisBroker, number: u32) -> Option<BotPresence>
 /// sends them on the shards, until `cancel` fires. Retries while Redis
 /// fails.
 async fn forward_commands(
-    broker: RedisBroker,
+    broker: Bus,
     shards: Shards,
     handles: std::collections::HashMap<u32, rda_gateway::shard::control::ShardHandle>,
     routes: Arc<commands::Routes>,

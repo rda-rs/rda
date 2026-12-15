@@ -46,6 +46,9 @@ secrets:
   # -- Key of the Redis URL, used when `redis.urlFromSecret` is on (for a
   # URL with a password).
   redisUrlKey: redis-url
+  # -- Key of the NATS URL, used when `gatewayProxy.broker.natsUrlFromSecret`
+  # is on (for a URL with a password).
+  natsUrlKey: nats-url
 
 # Redis: shared store of the bot pods (session leases, identify pacing),
 # broker and cache projection of the gateway proxy and workers, shared
@@ -210,6 +213,19 @@ gatewayProxy:
   # -- Gateway intents as a number: the bits of every intent the bot
   # uses. Required.
   intents: 0
+  broker:
+    # -- `redis` (Redis Streams on `redis.url`) or `nats` (NATS JetStream;
+    # Redis still holds sessions, leases and the broker's coordination).
+    kind: redis
+    # -- NATS URL without a password, such as `nats://nats:4222` (kind
+    # `nats`).
+    natsUrl: ""
+    # -- Read the NATS URL from the Secret (`secrets.natsUrlKey`) instead.
+    natsUrlFromSecret: false
+    # -- JetStream stream name prefix; the workers use the same.
+    natsStream: RDA
+    # -- NATS subject prefix; the workers use the same.
+    natsSubject: rda
   # -- Broker partitions; the workers use the same.
   partitions: 256
   # -- Entries each partition stream keeps.
@@ -250,6 +266,10 @@ gatewayProxy:
 #   RDA_TOKEN_FILE
 #   BOT_REDIS_URL or BOT_REDIS_URL_FILE, BOT_REDIS_PREFIX, BOT_PARTITIONS
 #       -> Broker::redis(url).prefix(..).partitions(..)
+#   with gatewayProxy.broker.kind `nats` also BOT_BROKER=nats,
+#   BOT_NATS_URL or BOT_NATS_URL_FILE, BOT_NATS_STREAM, BOT_NATS_SUBJECT
+#       -> Broker::nats_with(NatsLog::builder(url).stream(..).subject(..),
+#          &Store::redis(..)).prefix(..).partitions(..)
 #   BOT_SNAPSHOT_URLS (comma-separated), BOT_SNAPSHOT_SECRET_FILE
 #       -> .snapshots(url) per entry, .snapshot_secret(..)
 #   BOT_MAC_KEY_FILE                 (with gatewayProxy.signEnvelopes)

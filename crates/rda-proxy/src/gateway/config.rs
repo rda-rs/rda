@@ -20,7 +20,32 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     (
         "--redis",
         "RDA_PROXY_REDIS_URL",
-        "Redis URL of the broker and the session store (required, or --redis-file)",
+        "Redis URL of the session store (and of the broker with `--broker redis`; required, or --redis-file)",
+    ),
+    (
+        "--broker",
+        "RDA_PROXY_BROKER",
+        "Event broker: `redis` (the --redis server) or a NATS JetStream URL nats://... or tls://... [default: redis]",
+    ),
+    (
+        "--broker-file",
+        "RDA_PROXY_BROKER_FILE",
+        "File with the NATS URL, when it holds a password (instead of --broker)",
+    ),
+    (
+        "--nats-creds-file",
+        "RDA_PROXY_NATS_CREDS_FILE",
+        "NATS credentials file (.creds) to authenticate with",
+    ),
+    (
+        "--nats-stream",
+        "RDA_PROXY_NATS_STREAM",
+        "JetStream stream name prefix; the workers use the same [default: RDA]",
+    ),
+    (
+        "--nats-subject",
+        "RDA_PROXY_NATS_SUBJECT",
+        "NATS subject prefix; the workers use the same [default: rda]",
     ),
     (
         "--redis-file",
@@ -128,6 +153,39 @@ pub(crate) struct Projection {
     pub(crate) ttl: Duration,
 }
 
+/// The broker the proxy publishes to.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum BrokerChoice {
+    /// Redis Streams on the `--redis` server.
+    Redis,
+    /// NATS JetStream.
+    Nats {
+        /// The server URL; it may hold a password, so it is never shown.
+        url: String,
+        /// The path of a credentials file.
+        credentials: Option<String>,
+        /// The stream name prefix.
+        stream: String,
+        /// The subject prefix.
+        subject: String,
+    },
+}
+
+impl fmt::Debug for BrokerChoice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Redis => f.write_str("Redis"),
+            Self::Nats {
+                stream, subject, ..
+            } => f
+                .debug_struct("Nats")
+                .field("stream", stream)
+                .field("subject", subject)
+                .finish_non_exhaustive(),
+        }
+    }
+}
+
 /// A range of shards: `start..end` of `total`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Shards {
@@ -161,6 +219,8 @@ pub(crate) struct GatewayConfig {
     pub(crate) shards: Option<Shards>,
     /// The Redis URL; it may hold a password, so it is never shown.
     pub(crate) redis_url: String,
+    /// The broker events go to.
+    pub(crate) broker: BrokerChoice,
     pub(crate) prefix: String,
     pub(crate) partitions: u32,
     pub(crate) max_len: u64,
@@ -190,6 +250,7 @@ impl fmt::Debug for GatewayConfig {
         f.debug_struct("GatewayConfig")
             .field("intents", &self.intents.bits())
             .field("shards", &self.shards)
+            .field("broker", &self.broker)
             .field("prefix", &self.prefix)
             .field("partitions", &self.partitions)
             .field("max_len", &self.max_len)
@@ -258,6 +319,26 @@ impl GatewayConfig {
             return Err(ConfigError::Invalid(
                 "`--redis-prefix` must not contain `{` or `}`".to_owned(),
             ));
+        }
+        let broker = match (value("--broker"), value("--broker-file")) {
+            (Some(_), Some(_)) => {
+                return Err(ConfigError::Invalid(
+                    "give the broker once: `--broker` or `--broker-file`, not both".to_owned(),
+                ));
+            }
+            (Some((_, text)), None) if text == "redis" => BrokerChoice::Redis,
+            (None, None) => BrokerChoice::Redis,
+            (Some((_, url)), None) => nats(url, &value)?,
+            (None, Some((source, path))) => nats(read(&source, &path)?.trim().to_owned(), &value)?,
+        };
+        if broker == BrokerChoice::Redis
+            && let Some((source, _)) = value("--nats-creds-file")
+                .or_else(|| value("--nats-stream"))
+                .or_else(|| value("--nats-subject"))
+        {
+            return Err(ConfigError::Invalid(format!(
+                "`{source}` only applies to a NATS broker; set `--broker nats://...`"
+            )));
         }
         let intents = match number("--intents")? {
             Some(bits) => Intents::from_bits_truncate(bits),
@@ -382,6 +463,7 @@ impl GatewayConfig {
             intents,
             shards,
             redis_url,
+            broker,
             prefix,
             partitions,
             max_len: number("--stream-max-len")?
@@ -396,6 +478,43 @@ impl GatewayConfig {
             snapshot_secret,
         })
     }
+}
+
+/// The NATS broker at `url`, with the other `--nats-*` settings `value`
+/// finds.
+fn nats(
+    url: String,
+    value: &dyn Fn(&str) -> Option<(String, String)>,
+) -> Result<BrokerChoice, ConfigError> {
+    // The URL is not quoted: it may hold a password.
+    if !(url.starts_with("nats://") || url.starts_with("tls://")) {
+        return Err(ConfigError::Invalid(
+            "the broker must be `redis` or a NATS URL starting with nats:// or tls://".to_owned(),
+        ));
+    }
+    let name = |flag: &str, default: &str, valid: fn(&str) -> bool| {
+        let (source, text) = value(flag).unwrap_or_else(|| (flag.to_owned(), default.to_owned()));
+        if valid(&text) {
+            Ok(text)
+        } else {
+            Err(ConfigError::Invalid(format!(
+                "`{source}` must not be empty or contain spaces, `.`, `*` or `>`"
+            )))
+        }
+    };
+    fn plain(text: &str) -> bool {
+        !text.is_empty() && !text.contains([' ', '*', '>', '/', '\\'])
+    }
+    Ok(BrokerChoice::Nats {
+        url,
+        credentials: value("--nats-creds-file").map(|(_, path)| path),
+        stream: name("--nats-stream", "RDA", |text| {
+            plain(text) && !text.contains('.')
+        })?,
+        subject: name("--nats-subject", "rda", |text| {
+            plain(text) && !text.starts_with('.') && !text.ends_with('.')
+        })?,
+    })
 }
 
 /// The range of proxy `ordinal` for `PER/TOTAL`: shards
@@ -466,6 +585,7 @@ mod tests {
             "mac.txt" => Ok("an envelope secret of at least thirty-two bytes\n".to_owned()),
             "short.txt" => Ok("too short".to_owned()),
             "snapshot.txt" => Ok("snapshot-secret\n".to_owned()),
+            "nats.txt" => Ok("nats://worker:hunter3@10.0.0.6:4222\n".to_owned()),
             _ => Err(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
                 "not found",
@@ -581,6 +701,59 @@ mod tests {
             "needs the projection"
         );
         assert!(load(&["--project-cache", "off", "--projection-ttl", "60"], BASE).is_err());
+    }
+
+    #[test]
+    fn the_broker_is_redis_unless_a_nats_url_is_given() {
+        assert_eq!(load(&[], BASE).unwrap().broker, BrokerChoice::Redis);
+        assert_eq!(
+            load(&["--broker", "redis"], BASE).unwrap().broker,
+            BrokerChoice::Redis
+        );
+        let config = load(
+            &[
+                "--broker-file",
+                "nats.txt",
+                "--nats-stream",
+                "BOT",
+                "--nats-creds-file",
+                "bot.creds",
+            ],
+            BASE,
+        )
+        .unwrap();
+        assert_eq!(
+            config.broker,
+            BrokerChoice::Nats {
+                url: "nats://worker:hunter3@10.0.0.6:4222".to_owned(),
+                credentials: Some("bot.creds".to_owned()),
+                stream: "BOT".to_owned(),
+                subject: "rda".to_owned(),
+            }
+        );
+        assert!(!format!("{config:?}").contains("hunter3"));
+        let env = [
+            BASE[0],
+            BASE[1],
+            BASE[2],
+            ("RDA_PROXY_BROKER", "tls://nats:4222"),
+        ];
+        assert!(matches!(
+            load(&[], &env).unwrap().broker,
+            BrokerChoice::Nats { .. }
+        ));
+        let invalid = |args: &[&str]| match load(args, BASE) {
+            Err(ConfigError::Invalid(message)) => message,
+            other => panic!("expected an invalid setting, got {other:?}"),
+        };
+        assert!(invalid(&["--broker", "kafka://x"]).contains("nats://"));
+        assert!(invalid(&["--nats-stream", "BOT"]).contains("NATS broker"));
+        assert!(
+            invalid(&["--broker", "nats://x", "--nats-stream", "a.b"]).contains("--nats-stream")
+        );
+        assert!(
+            invalid(&["--broker", "nats://x", "--broker-file", "nats.txt"]).contains("not both")
+        );
     }
 
     #[test]

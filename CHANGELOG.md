@@ -37,6 +37,13 @@ All crates in the workspace share one version and one changelog.
   your own; all return a `LogSource` with the same settings as the Redis
   source (group, partitions, keys, lease TTL, snapshots). The broker
   module is now available with `unstable-event-source`.
+- `rda-proxy gateway --broker nats://...` (or `--broker-file`,
+  `RDA_PROXY_BROKER`) publishes to NATS JetStream instead of Redis
+  Streams, with `--nats-creds-file`, `--nats-stream` and
+  `--nats-subject`; Redis still holds the sessions, leases and the
+  broker's coordination. The Helm chart gains `gatewayProxy.broker`
+  (`kind: redis | nats`, NATS URL or Secret key, stream and subject
+  prefixes) for the gateway proxy and the workers.
 
 - HTTP mode: `HttpBotBuilder::replay_store` refuses replayed interaction
   requests across replicas through a shared `ReplayStore`; implemented

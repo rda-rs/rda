@@ -3069,6 +3069,7 @@ dependencies = [
  "rda-gateway",
  "rda-http",
  "rda-model",
+ "rda-nats",
  "rda-redis",
  "rda-rt",
  "rda-store",
