@@ -18,7 +18,7 @@
 //!
 //! # Permission preflight
 //!
-//! With [`ClientBuilder::preflight`](crate::client::ClientBuilder::preflight)
+//! With [`ClientBuilder::preflight`]
 //! on, the helpers called through a handler context first check against
 //! the cache whether Discord would refuse the request for lack of
 //! permissions, and fail with a
@@ -26,7 +26,24 @@
 //! user error instead of sending it. Each helper's docs name the
 //! permissions it checks; when the cache cannot tell, the request is sent.
 //! The check runs when the returned future is first polled. See
-//! [`helpers::preflight`](crate::helpers::preflight).
+//! [`helpers::preflight`].
+//!
+#![cfg_attr(
+    all(feature = "gateway", feature = "cache"),
+    doc = "[`ClientBuilder::preflight`]: crate::client::ClientBuilder::preflight"
+)]
+#![cfg_attr(
+    not(all(feature = "gateway", feature = "cache")),
+    doc = "[`ClientBuilder::preflight`]: crate#feature-flags"
+)]
+#![cfg_attr(
+    feature = "cache",
+    doc = "[`helpers::preflight`]: crate::helpers::preflight"
+)]
+#![cfg_attr(
+    not(feature = "cache"),
+    doc = "[`helpers::preflight`]: crate#feature-flags"
+)]
 
 use std::fmt;
 use std::future::IntoFuture;
@@ -117,7 +134,7 @@ pub use positions::{SetChannelPosition, SetRolePosition};
 /// ```
 pub trait PermissionsExt {
     /// The union of the `bot_permissions` of `commands` (one command or a
-    /// tuple, as [`ClientBuilder::commands`](crate::client::ClientBuilder::commands)
+    /// tuple, as [`ClientBuilder::commands`]
     /// takes), with every subcommand's and group's included: what to
     /// request in the bot's invite link so that each command has what it
     /// declared, and nothing more.
@@ -129,6 +146,15 @@ pub trait PermissionsExt {
     /// soundboard sounds and scheduled events needs
     /// `CREATE_GUILD_EXPRESSIONS` and `CREATE_EVENTS`, not the matching
     /// `MANAGE_*` permissions; declare those.
+    ///
+    #[cfg_attr(
+        feature = "gateway",
+        doc = "[`ClientBuilder::commands`]: crate::client::ClientBuilder::commands"
+    )]
+    #[cfg_attr(
+        not(feature = "gateway"),
+        doc = "[`ClientBuilder::commands`]: crate#feature-flags"
+    )]
     fn from_commands(commands: &impl IntoCommands) -> Permissions;
 }
 
@@ -500,6 +526,11 @@ pub trait ChannelIdExt {
     /// news.set_position(&ctx, Placement::Below(rules)).reason("Reorder").await?;
     /// # Ok(()) }
     /// ```
+    ///
+    #[cfg_attr(
+        not(feature = "cache"),
+        doc = "[`SetChannelPosition::cached`]: crate#feature-flags"
+    )]
     fn set_position(
         self,
         via: &impl AsHttp,
@@ -539,6 +570,11 @@ pub trait ChannelIdExt {
     ///     .await?;
     /// # Ok(()) }
     /// ```
+    ///
+    #[cfg_attr(
+        not(feature = "cache"),
+        doc = "[`EditOverwrite::cached`]: crate#feature-flags"
+    )]
     fn edit_overwrite(
         self,
         via: &impl AsHttp,
@@ -893,7 +929,7 @@ pub trait MessageExt {
     /// Ends the message's poll now, instead of when its duration runs out.
     /// Returns the message with the closed poll. Discord then counts the
     /// final votes and posts a poll result message, which arrives as a
-    /// [`PollEnded`](crate::event::PollEnded) event.
+    /// [`PollEnded`] event.
     ///
     /// The bot can end only the polls it sent itself. Ending a poll that
     /// has already ended, or a message without a poll, is rejected by
@@ -923,6 +959,9 @@ pub trait MessageExt {
     ///
     /// A [user error](Error::is_user) for the checks above, or when Discord
     /// rejects it for the same reasons.
+    ///
+    #[cfg_attr(feature = "gateway", doc = "[`PollEnded`]: crate::event::PollEnded")]
+    #[cfg_attr(not(feature = "gateway"), doc = "[`PollEnded`]: crate#feature-flags")]
     fn end_poll(&self, via: &impl AsHttp) -> BoxFuture<'static, Result<Message>>;
 
     /// The users who voted for answer `answer` of the message's poll, as a
@@ -1358,6 +1397,11 @@ pub trait GuildIdExt {
     ///     .await?;
     /// # Ok(()) }
     /// ```
+    ///
+    #[cfg_attr(
+        not(feature = "cache"),
+        doc = "[`SetRolePosition::cached`]: crate#feature-flags"
+    )]
     fn set_role_position(
         self,
         via: &impl AsHttp,

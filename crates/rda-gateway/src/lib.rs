@@ -10,6 +10,7 @@
 //! [`rest`]; [`persist`], which carries a session across a process
 //! restart; and, with the feature `unstable-event-source`, `source`: events
 //! from a broker instead of the process's own shards.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.

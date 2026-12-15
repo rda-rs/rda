@@ -658,10 +658,13 @@ impl Ctx {
     /// # Errors
     ///
     /// An internal [`Error`] when the interaction did not come through an
-    /// interaction worker (every [`Client`](crate::client::Client) has
+    /// interaction worker (every [`Client`] has
     /// one); [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
     /// for a prefix command, since View clicks answer the View's own
     /// interaction.
+    ///
+    #[cfg_attr(feature = "gateway", doc = "[`Client`]: crate::client::Client")]
+    #[cfg_attr(not(feature = "gateway"), doc = "[`Client`]: crate#feature-flags")]
     pub fn views(&self) -> Result<super::view::Views> {
         let Source::Interaction(interaction) = &self.source else {
             return Err(Error::needs_interaction());

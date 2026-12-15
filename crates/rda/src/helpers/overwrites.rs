@@ -12,7 +12,14 @@
 //! The helper [`ChannelIdExt::edit_overwrite`] reads the overwrite,
 //! merges and sends it in one call.
 //!
-//! [`ChannelIdExt::edit_overwrite`]: crate::ext::ChannelIdExt::edit_overwrite
+#![cfg_attr(
+    feature = "framework",
+    doc = "[`ChannelIdExt::edit_overwrite`]: crate::ext::ChannelIdExt::edit_overwrite"
+)]
+#![cfg_attr(
+    not(feature = "framework"),
+    doc = "[`ChannelIdExt::edit_overwrite`]: crate#feature-flags"
+)]
 //!
 //! # Examples
 //!

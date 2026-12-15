@@ -140,7 +140,14 @@ impl ResponseSettings {
 /// it is filled, `owners_only` commands refuse everyone. Cheap to clone;
 /// clones share the list.
 ///
-/// [`ClientBuilder::owners`]: crate::client::ClientBuilder::owners
+#[cfg_attr(
+    feature = "gateway",
+    doc = "[`ClientBuilder::owners`]: crate::client::ClientBuilder::owners"
+)]
+#[cfg_attr(
+    not(feature = "gateway"),
+    doc = "[`ClientBuilder::owners`]: crate#feature-flags"
+)]
 #[derive(Clone, Debug, Default)]
 pub struct Owners(Arc<std::sync::RwLock<OwnerList>>);
 

@@ -113,9 +113,18 @@ pub enum ErrorKind {
     /// Something only an interaction can do was asked of a prefix command
     /// (a message): opening a modal, a View, waiting for a component, an
     /// ephemeral answer under
-    /// [`EphemeralFallback::Error`](crate::interaction::prefix::EphemeralFallback::Error),
+    /// [`EphemeralFallback::Error`],
     /// or a check that needs interaction data (`requires_sku`, `nsfw`). A
     /// user error asking to use the slash command instead.
+    ///
+    #[cfg_attr(
+        feature = "gateway",
+        doc = "[`EphemeralFallback::Error`]: crate::interaction::prefix::EphemeralFallback::Error"
+    )]
+    #[cfg_attr(
+        not(feature = "gateway"),
+        doc = "[`EphemeralFallback::Error`]: crate#feature-flags"
+    )]
     NeedsInteraction,
 }
 
@@ -348,7 +357,16 @@ impl Error {
     }
 
     /// The user error for a command or click of a plugin that is turned
-    /// off in the guild ([`App::toggleable`](crate::plugin::App::toggleable)).
+    /// off in the guild ([`App::toggleable`]).
+    ///
+    #[cfg_attr(
+        feature = "gateway",
+        doc = "[`App::toggleable`]: crate::plugin::App::toggleable"
+    )]
+    #[cfg_attr(
+        not(feature = "gateway"),
+        doc = "[`App::toggleable`]: crate#feature-flags"
+    )]
     pub fn plugin_disabled() -> Self {
         Self::user_text(
             crate::messages::PLUGIN_DISABLED,
@@ -622,9 +640,13 @@ impl<T, E: Into<Error>> ResultExt<T> for core::result::Result<T, E> {
 /// Returns early with a user error: `bail!("Unknown song `{q}`")`.
 ///
 /// The text is shown to the user as is; do not put internal details in it.
-/// With the `i18n` feature, a typed message from [`i18n!`](crate::i18n!)
+/// With the `i18n` feature, a typed message from [`i18n!`]
 /// works too and is shown in the user's language (see
 /// [`Error::user_t`]): `bail!(msg::QueueFull { count: 50 })`.
+///
+#[cfg_attr(feature = "i18n", doc = "[`i18n!`]: crate::i18n!")]
+#[cfg_attr(not(feature = "i18n"), doc = "[`i18n!`]: crate#feature-flags")]
+#[cfg_attr(not(feature = "i18n"), doc = "[`Error::user_t`]: crate#feature-flags")]
 #[macro_export]
 macro_rules! bail {
     ($message:literal $(,)?) => {

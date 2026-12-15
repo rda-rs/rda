@@ -8,6 +8,7 @@
 //! faults and records a replayable trace, and (with the `replay` feature)
 //! [`replay::Replay`], which replays a recording of a production bot
 //! against a bot under test.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 // The skeleton links its planned dependencies so the crate graph is built and checked
 // from the start; these lines go away as real code uses the crates.

@@ -80,8 +80,11 @@ macro_rules! deletes {
 
 deletes! {
     /// A message was deleted (`MESSAGE_DELETE`). `old` needs the message
-    /// cache ([`CachePolicy::messages`](crate::cache::CachePolicy::messages),
+    /// cache ([`CachePolicy::messages`],
     /// off by default) and is only there with the `cache` feature.
+    ///
+    #[cfg_attr(feature = "cache", doc = "[`CachePolicy::messages`]: crate::cache::CachePolicy::messages")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::messages`]: crate#feature-flags")]
     MessageDelete => MessageDelete(rda_model::gateway::MessageDelete),
         #[cfg(feature = "cache")] old Message(rda_cache::CachedMessage);
     /// A guild became unavailable, or the bot left it (`GUILD_DELETE`); see
@@ -91,9 +94,12 @@ deletes! {
         old Guild(rda_model::guild::Guild);
     /// A user left or was removed from a guild (`GUILD_MEMBER_REMOVE`;
     /// privileged intent `GUILD_MEMBERS`). `old` needs the member kept by
-    /// [`CachePolicy::members`](crate::cache::CachePolicy::members) (by
+    /// [`CachePolicy::members`] (by
     /// default only the bot's own membership is) and is only there with
     /// the `cache` feature.
+    ///
+    #[cfg_attr(feature = "cache", doc = "[`CachePolicy::members`]: crate::cache::CachePolicy::members")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::members`]: crate#feature-flags")]
     GuildMemberRemove => GuildMemberRemove(rda_model::gateway::GuildMemberRemove),
         #[cfg(feature = "cache")] old Member(rda_cache::CachedMember);
     /// A channel was deleted (`CHANNEL_DELETE`). `old` is the guild channel
@@ -112,8 +118,11 @@ deletes! {
     GuildRoleDelete => GuildRoleDelete(rda_model::gateway::GuildRoleDelete),
         old Role(rda_model::guild::GuildRole);
     /// An invite was deleted (`INVITE_DELETE`). `old` needs
-    /// [`CachePolicy::invites`](crate::cache::CachePolicy::invites) (off by
+    /// [`CachePolicy::invites`] (off by
     /// default).
+    ///
+    #[cfg_attr(feature = "cache", doc = "[`CachePolicy::invites`]: crate::cache::CachePolicy::invites")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::invites`]: crate#feature-flags")]
     InviteDelete => InviteDelete(rda_model::gateway::InviteDelete),
         old Invite(rda_model::gateway::InviteCreate);
     /// A scheduled event was deleted (`GUILD_SCHEDULED_EVENT_DELETE`). `old`
@@ -128,30 +137,45 @@ deletes! {
         old StageInstance(rda_model::channel::StageInstance);
     /// A soundboard sound was deleted (`GUILD_SOUNDBOARD_SOUND_DELETE`). The
     /// payload has only the IDs; `old` needs
-    /// [`CachePolicy::soundboard_sounds`](crate::cache::CachePolicy::soundboard_sounds)
+    /// [`CachePolicy::soundboard_sounds`]
     /// (off by default).
+    ///
+    #[cfg_attr(feature = "cache", doc = "[`CachePolicy::soundboard_sounds`]: crate::cache::CachePolicy::soundboard_sounds")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::soundboard_sounds`]: crate#feature-flags")]
     GuildSoundboardSoundDelete => GuildSoundboardSoundDelete(rda_model::gateway::GuildSoundboardSoundDelete),
         old SoundboardSound(rda_model::guild::SoundboardSound);
     /// An auto moderation rule was deleted (`AUTO_MODERATION_RULE_DELETE`).
     /// `old` needs
-    /// [`CachePolicy::automod_rules`](crate::cache::CachePolicy::automod_rules)
+    /// [`CachePolicy::automod_rules`]
     /// (off by default).
+    ///
+    #[cfg_attr(feature = "cache", doc = "[`CachePolicy::automod_rules`]: crate::cache::CachePolicy::automod_rules")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::automod_rules`]: crate#feature-flags")]
     AutoModerationRuleDelete => AutoModerationRuleDelete(rda_model::automod::AutoModerationRule),
         old AutoModerationRule(rda_model::automod::AutoModerationRule);
     /// An integration was removed from a guild (`INTEGRATION_DELETE`). The
     /// payload has only the IDs; `old` needs
-    /// [`CachePolicy::integrations`](crate::cache::CachePolicy::integrations)
+    /// [`CachePolicy::integrations`]
     /// (off by default).
+    ///
+    #[cfg_attr(feature = "cache", doc = "[`CachePolicy::integrations`]: crate::cache::CachePolicy::integrations")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::integrations`]: crate#feature-flags")]
     IntegrationDelete => IntegrationDelete(rda_model::gateway::IntegrationDelete),
         old Integration(rda_model::gateway::GatewayIntegration);
     /// An entitlement was deleted (`ENTITLEMENT_DELETE`). `old` needs
-    /// [`CachePolicy::entitlements`](crate::cache::CachePolicy::entitlements)
+    /// [`CachePolicy::entitlements`]
     /// (on by default).
+    ///
+    #[cfg_attr(feature = "cache", doc = "[`CachePolicy::entitlements`]: crate::cache::CachePolicy::entitlements")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::entitlements`]: crate#feature-flags")]
     EntitlementDelete => EntitlementDelete(rda_model::monetization::Entitlement),
         old Entitlement(rda_model::monetization::Entitlement);
     /// A subscription was deleted (`SUBSCRIPTION_DELETE`). `old` needs
-    /// [`CachePolicy::subscriptions`](crate::cache::CachePolicy::subscriptions)
+    /// [`CachePolicy::subscriptions`]
     /// (on by default).
+    ///
+    #[cfg_attr(feature = "cache", doc = "[`CachePolicy::subscriptions`]: crate::cache::CachePolicy::subscriptions")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`CachePolicy::subscriptions`]: crate#feature-flags")]
     SubscriptionDelete => SubscriptionDelete(rda_model::monetization::Subscription),
         old Subscription(rda_model::monetization::Subscription);
 }
@@ -180,10 +204,19 @@ impl GuildDelete {
 /// `old` holds the deleted messages the message cache had, in the order of
 /// the payload's `ids`; messages it did not have are missing from it, so
 /// compare the two to find them. It needs the message cache
-/// ([`CachePolicy::messages`](crate::cache::CachePolicy::messages), off by
+/// ([`CachePolicy::messages`], off by
 /// default) and the `cache` feature, and is empty when the cache had none
 /// of them, the event was a repeat, or the event came through a stream or
 /// a wait rather than a handler.
+///
+#[cfg_attr(
+    feature = "cache",
+    doc = "[`CachePolicy::messages`]: crate::cache::CachePolicy::messages"
+)]
+#[cfg_attr(
+    not(feature = "cache"),
+    doc = "[`CachePolicy::messages`]: crate#feature-flags"
+)]
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct MessageDeleteBulk {

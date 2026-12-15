@@ -233,7 +233,7 @@ impl ErrorCtx {
 }
 
 /// An error handler: of a command or group (the `on_error` key), a plugin
-/// ([`App::on_error`](crate::plugin::App::on_error)), a
+/// ([`App::on_error`]), a
 /// [`Scope`] or the whole [`Router`]. Implemented for
 /// async closures and functions taking an [`ErrorCtx`] and returning
 /// [`Result`].
@@ -243,6 +243,15 @@ impl ErrorCtx {
 /// after the last one to the default presentation. Any other error, and a
 /// panic, is logged as a failure of the error handler, and the original
 /// error goes on to the next one.
+///
+#[cfg_attr(
+    feature = "gateway",
+    doc = "[`App::on_error`]: crate::plugin::App::on_error"
+)]
+#[cfg_attr(
+    not(feature = "gateway"),
+    doc = "[`App::on_error`]: crate#feature-flags"
+)]
 pub trait ErrorHandler: MaybeSend + MaybeSync + 'static {
     /// Handles the error in `ctx`.
     ///
@@ -771,8 +780,19 @@ impl Router {
     /// module for the order and how a middleware stops a call.
     ///
     /// Event middleware ([`point::Event`]) only run when the router is
-    /// part of a [`Client`](crate::client::Client): register them with
-    /// [`ClientBuilder::middleware`](crate::client::ClientBuilder::middleware).
+    /// part of a [`Client`]: register them with
+    /// [`ClientBuilder::middleware`].
+    ///
+    #[cfg_attr(feature = "gateway", doc = "[`Client`]: crate::client::Client")]
+    #[cfg_attr(not(feature = "gateway"), doc = "[`Client`]: crate#feature-flags")]
+    #[cfg_attr(
+        feature = "gateway",
+        doc = "[`ClientBuilder::middleware`]: crate::client::ClientBuilder::middleware"
+    )]
+    #[cfg_attr(
+        not(feature = "gateway"),
+        doc = "[`ClientBuilder::middleware`]: crate#feature-flags"
+    )]
     pub fn middleware<I: Invocation>(mut self, middleware: impl Middleware<I>) -> Self {
         self.middlewares.add(middleware);
         self

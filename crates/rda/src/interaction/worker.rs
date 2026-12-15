@@ -352,8 +352,11 @@ pub struct WorkerConfig {
     /// creation time in it and, while it is valid, defers interactions
     /// that were already old on arrival earlier than 2.5 s after receipt.
     /// Default none: the worker then keeps an estimate of its own, fed
-    /// only by interactions. A [`Client`](crate::client::Client) passes
+    /// only by interactions. A [`Client`] passes
     /// its own, which `MESSAGE_CREATE` events feed too.
+    ///
+    #[cfg_attr(feature = "gateway", doc = "[`Client`]: crate::client::Client")]
+    #[cfg_attr(not(feature = "gateway"), doc = "[`Client`]: crate#feature-flags")]
     pub clock_skew: Option<ClockSkewTracker>,
 }
 

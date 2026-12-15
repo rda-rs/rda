@@ -18,8 +18,22 @@
 //!
 //! [`Http::bulk_update_guild_roles`]: rda_http::client::Http::bulk_update_guild_roles
 //! [`Http::bulk_update_guild_channels`]: rda_http::client::Http::bulk_update_guild_channels
-//! [`GuildIdExt::set_role_position`]: crate::ext::GuildIdExt::set_role_position
-//! [`ChannelIdExt::set_position`]: crate::ext::ChannelIdExt::set_position
+#![cfg_attr(
+    feature = "framework",
+    doc = "[`GuildIdExt::set_role_position`]: crate::ext::GuildIdExt::set_role_position"
+)]
+#![cfg_attr(
+    not(feature = "framework"),
+    doc = "[`GuildIdExt::set_role_position`]: crate#feature-flags"
+)]
+#![cfg_attr(
+    feature = "framework",
+    doc = "[`ChannelIdExt::set_position`]: crate::ext::ChannelIdExt::set_position"
+)]
+#![cfg_attr(
+    not(feature = "framework"),
+    doc = "[`ChannelIdExt::set_position`]: crate#feature-flags"
+)]
 //!
 //! # Order
 //!

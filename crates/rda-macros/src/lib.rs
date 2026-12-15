@@ -2,6 +2,7 @@
 //!
 //! This crate is part of RDA and is in early development. The macros are
 //! documented where the `rda` crate re-exports them.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod args;
 mod choice;

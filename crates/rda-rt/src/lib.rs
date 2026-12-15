@@ -20,6 +20,7 @@
 //! TLS
 //! configuration and the health endpoint follow. Bot authors normally use these
 //! through the `rda` crate.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod jumps;
 

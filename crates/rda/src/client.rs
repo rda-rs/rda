@@ -845,7 +845,7 @@ impl ClientBuilder {
     /// [`identify_queue`](Self::identify_queue). Without either, each
     /// process paces only its own shards and may exceed Discord's identify
     /// limit when they start at the same time. With
-    /// [`persist_sessions`](Self::persist_sessions) on a shared store,
+    /// [`persist_sessions`] on a shared store,
     /// each shard's session lease also keeps two processes from running
     /// the same shard: the second waits until the first releases it.
     ///
@@ -870,6 +870,15 @@ impl ClientBuilder {
     ///     .await
     /// # }
     /// ```
+    ///
+    #[cfg_attr(
+        feature = "persist",
+        doc = "[`persist_sessions`]: Self::persist_sessions"
+    )]
+    #[cfg_attr(
+        not(feature = "persist"),
+        doc = "[`persist_sessions`]: crate#feature-flags"
+    )]
     pub fn shards(mut self, range: crate::config::ShardRange) -> Self {
         self.shards = Some(range);
         self

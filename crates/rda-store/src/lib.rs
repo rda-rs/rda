@@ -28,6 +28,7 @@
 //! - [`identify`]: the identify queue that paces new gateway sessions.
 //! - [`session`]: gateway session records and cache snapshots, so a
 //!   restarted bot resumes its sessions instead of identifying.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 pub mod conformance;
 mod engine;

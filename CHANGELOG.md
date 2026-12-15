@@ -2760,6 +2760,11 @@ All crates in the workspace share one version and one changelog.
 
 ### Fixed
 
+- `cargo doc -p rda` failed with the default features and with
+  `--no-default-features --features http-mode`: links to items of a
+  disabled feature did not resolve. They now point to the crate's new
+  "Feature flags" section when the feature is off. On docs.rs every crate
+  marks the items that need a feature ("Available on crate feature ...").
 - Gateway: the client never counted session starts. The
   `session_start_limit` of `GET /gateway/bot` only fed the
   `rda_gateway_session_starts_remaining` gauge once at start-up, so a

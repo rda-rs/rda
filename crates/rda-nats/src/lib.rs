@@ -66,6 +66,7 @@
 //! processes publish to `<subject>.events.>` and read `<subject>.commands.>`,
 //! workers read `<subject>.events.>` and publish to `<subject>.commands.>`
 //! and `<subject>.quarantine.>`.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 use std::fmt;
 use std::future::poll_fn;

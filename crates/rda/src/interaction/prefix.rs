@@ -291,7 +291,7 @@ type DynamicPrefixes = Arc<dyn for<'a> SharedFn<&'a MessageCreate, Prefixes>>;
 
 /// How messages invoke prefix commands: the prefixes, the bot mention and
 /// what ephemeral answers do. Set it with
-/// [`ClientBuilder::prefix`](crate::client::ClientBuilder::prefix).
+/// [`ClientBuilder::prefix`].
 ///
 /// Without it, a client with prefix commands uses the default: no
 /// prefixes, the bot mention as the trigger (`@Bot roll 20`), command names
@@ -312,6 +312,15 @@ type DynamicPrefixes = Arc<dyn for<'a> SharedFn<&'a MessageCreate, Prefixes>>;
 ///     .ephemeral(EphemeralFallback::Dm);
 /// # let _ = config;
 /// ```
+///
+#[cfg_attr(
+    feature = "gateway",
+    doc = "[`ClientBuilder::prefix`]: crate::client::ClientBuilder::prefix"
+)]
+#[cfg_attr(
+    not(feature = "gateway"),
+    doc = "[`ClientBuilder::prefix`]: crate#feature-flags"
+)]
 #[derive(Clone)]
 pub struct PrefixConfig {
     pub(crate) prefixes: Prefixes,

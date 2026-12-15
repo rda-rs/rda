@@ -4,7 +4,7 @@
 //! A voice backend (such as the Lavalink client of the `lavalink` feature)
 //! implements [`VoiceConnector`]; add it with
 //! [`ClientBuilder::voice_connector`](crate::client::ClientBuilder::voice_connector)
-//! (or [`ClientBuilder::lavalink`](crate::client::ClientBuilder::lavalink)).
+//! (or [`ClientBuilder::lavalink`]).
 //! While the client runs:
 //!
 //! - the backend gets a [`VoiceShardSender`] that sends opcode 4 on the
@@ -15,6 +15,15 @@
 //!   events (the events still reach handlers as usual);
 //! - it hears when a shard starts a new session (`READY`, which ends the
 //!   voice connections of the old one), resumes, or stops for good.
+//!
+#![cfg_attr(
+    feature = "lavalink",
+    doc = "[`ClientBuilder::lavalink`]: crate::client::ClientBuilder::lavalink"
+)]
+#![cfg_attr(
+    not(feature = "lavalink"),
+    doc = "[`ClientBuilder::lavalink`]: crate#feature-flags"
+)]
 
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex, PoisonError};

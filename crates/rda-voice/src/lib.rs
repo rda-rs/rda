@@ -45,6 +45,7 @@
 //!
 //! - Decoding compressed formats other than Opus (MP3, AAC, FLAC) and
 //!   resampling: inputs must be Opus or 48 kHz PCM.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 // Linked for its features only: the TLS crypto provider of the websocket.
 use rustls as _;

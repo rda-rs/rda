@@ -7,8 +7,8 @@
 //! for a file on disk, or Redis (`Store::redis`, feature `redis`) or
 //! Postgres (`Store::postgres`, feature `postgres`) for a bot whose
 //! processes share their state. Give it to the client with
-//! [`ClientBuilder::store`](crate::client::ClientBuilder::store); the
-//! features that need one (such as [`GuildConfig`](crate::config::GuildConfig))
+//! [`ClientBuilder::store`]; the
+//! features that need one (such as [`GuildConfig`])
 //! find it there.
 //!
 //! ```
@@ -20,6 +20,20 @@
 //!     Store::memory(clock)
 //! }
 //! ```
+//!
+#![cfg_attr(
+    feature = "gateway",
+    doc = "[`ClientBuilder::store`]: crate::client::ClientBuilder::store"
+)]
+#![cfg_attr(
+    not(feature = "gateway"),
+    doc = "[`ClientBuilder::store`]: crate#feature-flags"
+)]
+#![cfg_attr(
+    feature = "gateway",
+    doc = "[`GuildConfig`]: crate::config::GuildConfig"
+)]
+#![cfg_attr(not(feature = "gateway"), doc = "[`GuildConfig`]: crate#feature-flags")]
 
 use std::any::Any;
 use std::collections::HashMap;
@@ -306,13 +320,16 @@ impl Store {
     /// Expired entries already read as absent; purging frees the space
     /// they take, which matters for entries written with a TTL that are
     /// never read or overwritten again (such as the state of persistent
-    /// views nobody clicks). A running jobs [`Worker`](crate::jobs::Worker)
+    /// views nobody clicks). A running jobs [`Worker`]
     /// calls this every hour; without one, call it now and then yourself,
     /// for example from a timer.
     ///
     /// # Errors
     ///
     /// The backend's error.
+    ///
+    #[cfg_attr(feature = "gateway", doc = "[`Worker`]: crate::jobs::Worker")]
+    #[cfg_attr(not(feature = "gateway"), doc = "[`Worker`]: crate#feature-flags")]
     pub async fn purge_expired(&self) -> Result<u64, rda_store::StoreError> {
         self.inner.kv.purge_expired().await
     }
@@ -459,7 +476,7 @@ pub const DEFAULT_LEADER_TTL: Duration = Duration::from_secs(10 * 60);
 impl Store {
     /// A named lease on this store that elects one process as the leader
     /// for a piece of work, such as syncing the commands
-    /// ([`CommandSyncPolicy::leader`](crate::client::CommandSyncPolicy::leader)).
+    /// ([`CommandSyncPolicy::leader`]).
     ///
     /// Nothing is taken here: the lease is acquired by whatever uses it,
     /// under the key `rda:lease:{name}` (plus what that user appends). All
@@ -475,6 +492,15 @@ impl Store {
     ///     CommandSyncPolicy::leader(store.lease("command-sync"))
     /// }
     /// ```
+    ///
+    #[cfg_attr(
+        feature = "gateway",
+        doc = "[`CommandSyncPolicy::leader`]: crate::client::CommandSyncPolicy::leader"
+    )]
+    #[cfg_attr(
+        not(feature = "gateway"),
+        doc = "[`CommandSyncPolicy::leader`]: crate#feature-flags"
+    )]
     pub fn lease(&self, name: impl Into<String>) -> LeaderLease {
         LeaderLease {
             store: self.clone(),

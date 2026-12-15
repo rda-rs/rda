@@ -23,3 +23,5 @@ workspace = true
 [package.metadata.docs.rs]
 # Document every optional API; docs.rs builds with all features enabled.
 all-features = true
+# Badges the items that need a feature ("Available on crate feature ...").
+rustdoc-args = ["--cfg", "docsrs"]

@@ -79,7 +79,7 @@
 //! tied to the clock, not to the start of a process: `every(hours(1))`
 //! runs at every full hour (multiples of the period since the Unix
 //! epoch, in the store's time), so every process agrees on the
-//! occurrences; a [cron](TaskOptions::cron) schedule works as well. A
+//! occurrences; a [cron] schedule works as well. A
 //! `fixed_delay` schedule cannot be a cluster task.
 //!
 //! Each process watches the schedule; when an occurrence is due, the
@@ -125,6 +125,15 @@
 //! through [`TaskCtx::stopping`] (and [`TaskCtx::guard`] returns an
 //! error). They get a [grace period](Runner::shutdown_grace) (5 seconds by
 //! default) to finish; runs still going then are dropped.
+//!
+#![cfg_attr(
+    not(feature = "cron"),
+    doc = "[`TaskOptions::cron`]: crate#feature-flags"
+)]
+//!
+#![cfg_attr(not(feature = "cron"), doc = "[`Cron`]: crate#feature-flags")]
+#![cfg_attr(feature = "cron", doc = "[cron]: TaskOptions::cron")]
+#![cfg_attr(not(feature = "cron"), doc = "[cron]: crate#feature-flags")]
 
 mod cluster;
 #[cfg(feature = "cron")]

@@ -111,7 +111,7 @@ impl IntoFuture for EditOverwrite {
     type Output = Result<Option<MergedOverwrite>>;
     type IntoFuture = BoxFuture<'static, Self::Output>;
 
-    /// Reads the overwrite (unless [`cached`](Self::cached)), merges the
+    /// Reads the overwrite (unless [`cached`]), merges the
     /// edit and sends the result: the whole overwrite with `PUT`, or a
     /// `DELETE` when it ends up empty. Nothing is sent when the overwrite
     /// does not change.
@@ -122,6 +122,9 @@ impl IntoFuture for EditOverwrite {
     /// lacks Manage Roles in the channel; an internal error when the
     /// channel is not a guild channel (threads have no overwrites of their
     /// own); otherwise when a request fails.
+    ///
+    #[cfg_attr(feature = "cache", doc = "[`cached`]: Self::cached")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`cached`]: crate#feature-flags")]
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             // discord: developers/resources/channel.mdx, "Edit Channel

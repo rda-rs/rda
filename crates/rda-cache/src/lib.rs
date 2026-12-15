@@ -52,6 +52,7 @@
 //! let guild = cache.guild(GuildId::new(1).unwrap()).unwrap();
 //! assert_eq!(guild.state(), GuildCacheState::Unavailable);
 //! ```
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod apply;
 mod command;

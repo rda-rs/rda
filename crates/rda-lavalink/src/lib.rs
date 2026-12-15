@@ -55,6 +55,7 @@
 //!   ([`node::penalty`]).
 //! - Parsing tolerates newer servers and plugins: unknown fields, load
 //!   types, messages and events never cause errors.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 // Linked for their features only: the TLS crypto provider of the websocket.
 use rustls as _;

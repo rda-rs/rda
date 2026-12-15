@@ -208,7 +208,16 @@ impl fmt::Debug for HttpBotBuilder {
 
 impl HttpBotBuilder {
     /// Registers commands: one `#[command]` / `#[group]` or a tuple of
-    /// them, exactly as for [`ClientBuilder::commands`](crate::client::ClientBuilder::commands).
+    /// them, exactly as for [`ClientBuilder::commands`].
+    ///
+    #[cfg_attr(
+        feature = "gateway",
+        doc = "[`ClientBuilder::commands`]: crate::client::ClientBuilder::commands"
+    )]
+    #[cfg_attr(
+        not(feature = "gateway"),
+        doc = "[`ClientBuilder::commands`]: crate#feature-flags"
+    )]
     pub fn commands(mut self, commands: impl IntoCommands) -> Self {
         self.router = commands.register_into(self.router);
         self
@@ -554,6 +563,11 @@ impl HttpBot {
     /// Handlers keep running in the background after their first answer;
     /// call [`InteractionHandler::shutdown`] before the process exits to
     /// let them finish.
+    ///
+    #[cfg_attr(
+        not(feature = "webhook-events"),
+        doc = "[`HttpBotBuilder::webhook_events`]: crate#feature-flags"
+    )]
     #[must_use]
     pub fn into_handler(self, http: Http) -> InteractionHandler {
         #[cfg(feature = "webhook-events")]

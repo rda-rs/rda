@@ -12,7 +12,7 @@
 //! every click). Views do not survive a restart: a click on a View that is
 //! gone gets an ephemeral "expired" answer.
 //!
-//! Every interaction worker, and so every [`Client`](crate::client::Client),
+//! Every interaction worker, and so every [`Client`],
 //! has a View store. Open a View from a handler with
 //! [`Ctx::reply_view`](super::ctx::Ctx::reply_view):
 //!
@@ -54,6 +54,9 @@
 //!     Ok(())
 //! }
 //! ```
+//!
+#![cfg_attr(feature = "gateway", doc = "[`Client`]: crate::client::Client")]
+#![cfg_attr(not(feature = "gateway"), doc = "[`Client`]: crate#feature-flags")]
 
 use std::collections::HashMap;
 use std::fmt;

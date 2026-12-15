@@ -270,11 +270,14 @@ impl InteractionTarget {
 /// receipt; otherwise it is taken as sent.
 ///
 /// For an interaction received over HTTP (see
-/// [`http_mode`](crate::http_mode)) the initial response is not a REST
+/// [`http_mode`]) the initial response is not a REST
 /// callback: it becomes the body of the HTTP response to Discord's request,
 /// and Discord does not return the message it creates, so the first
 /// `reply` returns `Ok(None)`. Every later call works exactly as above,
 /// over REST with the interaction token.
+///
+#[cfg_attr(feature = "http-mode", doc = "[`http_mode`]: crate::http_mode")]
+#[cfg_attr(not(feature = "http-mode"), doc = "[`http_mode`]: crate#feature-flags")]
 #[derive(Clone)]
 pub struct Responder {
     inner: Arc<Inner>,

@@ -75,6 +75,7 @@
 //! (the client's TLS feature needs `ring`), so run Kafka on a private
 //! network or behind a TLS-terminating sidecar, and prefer SCRAM over
 //! `PLAIN`.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;

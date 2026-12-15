@@ -30,6 +30,7 @@
 //!   one request, and the default `ReqwestTransport`.
 //! - [`webhook`]: [`WebhookHttp`](webhook::WebhookHttp), sending messages
 //!   through a webhook with its URL, without a bot token.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 /// The request builders that endpoint methods with optional query parameters
 /// return, such as [`ListMessages`](api::ListMessages) from

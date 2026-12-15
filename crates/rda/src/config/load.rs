@@ -939,7 +939,7 @@ fn read_token(raw: Raw) -> Result<Token, ConfigError> {
 /// rule: `RDA_TOKEN_FILE`, `token_file` or `--token-file` name a file
 /// holding the token (a container or Kubernetes secret); a key such as
 /// `password_file` in a section is replaced by `password` with the
-/// contents of the file it names (see [`section`](Self::section)).
+/// contents of the file it names (see [`section`]).
 ///
 /// Give the configuration to the client with
 /// [`ClientBuilder::config`](crate::client::ClientBuilder::config); the
@@ -960,6 +960,9 @@ fn read_token(raw: Raw) -> Result<Token, ConfigError> {
 ///     .await
 /// # }
 /// ```
+///
+#[cfg_attr(feature = "config-file", doc = "[`section`]: Self::section")]
+#[cfg_attr(not(feature = "config-file"), doc = "[`section`]: crate#feature-flags")]
 #[derive(Clone)]
 pub struct Config {
     inner: Arc<Data>,

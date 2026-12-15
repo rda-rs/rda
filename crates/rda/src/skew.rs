@@ -10,14 +10,25 @@
 //! interaction already was on arrival and defers it earlier.
 //!
 //! A [`ClockSkewTracker`] holds that estimate. A
-//! [`Client`](crate::client::Client) owns one, feeds it the snowflake times
+//! [`Client`] owns one, feeds it the snowflake times
 //! of live `MESSAGE_CREATE` and `INTERACTION_CREATE` events, and shares it
 //! with its interaction worker; read it with
-//! [`Client::clock_skew`](crate::client::Client::clock_skew).
+//! [`Client::clock_skew`].
 //!
 //! Events Discord replays after a resume are old by design, so they are
 //! not counted: a shard's events are skipped from its disconnect until
 //! `READY` or `RESUMED` arrives.
+//!
+#![cfg_attr(feature = "gateway", doc = "[`Client`]: crate::client::Client")]
+#![cfg_attr(not(feature = "gateway"), doc = "[`Client`]: crate#feature-flags")]
+#![cfg_attr(
+    feature = "gateway",
+    doc = "[`Client::clock_skew`]: crate::client::Client::clock_skew"
+)]
+#![cfg_attr(
+    not(feature = "gateway"),
+    doc = "[`Client::clock_skew`]: crate#feature-flags"
+)]
 
 use std::collections::HashSet;
 use std::fmt;

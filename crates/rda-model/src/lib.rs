@@ -32,6 +32,7 @@
 //! others) hold the types generated from Discord's OpenAPI schema.
 //!
 //! Bot authors normally reach these types through the `rda` crate.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod de;
 mod fill;

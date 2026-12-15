@@ -84,6 +84,7 @@
 //! in libpq. Without `sslmode=require` the connection is not encrypted.
 //! Without the feature such a URL fails to connect with an error that
 //! says so.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod identify;
 mod kv;

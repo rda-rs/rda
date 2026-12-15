@@ -113,6 +113,12 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo +stable doc --workspace $EXCLUDE --all-features --no-deps
+      # Links to items of a disabled feature must still resolve: the facade
+      # is documented with its defaults and as an HTTP-mode bot too.
+      - name: Docs (rda, default features)
+        run: cargo +stable doc -p rda --no-deps
+      - name: Docs (rda, HTTP mode without the gateway)
+        run: cargo +stable doc -p rda --no-default-features --features http-mode --no-deps
 
   wasm:
     name: wasm32 build

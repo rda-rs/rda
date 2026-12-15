@@ -2,7 +2,13 @@
 //! [role and channel moves](positions), merging
 //! [permission overwrite edits](overwrites) and, with the `cache` feature,
 //! refreshing a cached guild over REST and the
-//! [permission preflight](preflight).
+//! [permission preflight].
+//!
+#![cfg_attr(feature = "cache", doc = "[permission preflight]: preflight")]
+#![cfg_attr(
+    not(feature = "cache"),
+    doc = "[permission preflight]: crate#feature-flags"
+)]
 
 pub mod overwrites;
 pub mod positions;

@@ -148,7 +148,7 @@ impl IntoFuture for SetRolePosition {
     type Output = Result<Vec<RolePosition>>;
     type IntoFuture = BoxFuture<'static, Self::Output>;
 
-    /// Reads the order (unless [`cached`](Self::cached)), plans the move
+    /// Reads the order (unless [`cached`]), plans the move
     /// and sends it as one bulk update.
     ///
     /// # Errors
@@ -159,6 +159,9 @@ impl IntoFuture for SetRolePosition {
     /// internal error when the role or the role of the placement is not in
     /// the guild, or the placement is `@everyone` or out of range;
     /// otherwise when a request fails.
+    ///
+    #[cfg_attr(feature = "cache", doc = "[`cached`]: Self::cached")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`cached`]: crate#feature-flags")]
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             self.gate.guild(self.guild, Permissions::MANAGE_ROLES)?;
@@ -276,7 +279,7 @@ impl IntoFuture for SetChannelPosition {
     type Output = Result<Vec<ChannelPosition>>;
     type IntoFuture = BoxFuture<'static, Self::Output>;
 
-    /// Reads the order (unless [`cached`](Self::cached)), plans the move
+    /// Reads the order (unless [`cached`]), plans the move
     /// and sends it as one bulk update.
     ///
     /// # Errors
@@ -285,6 +288,9 @@ impl IntoFuture for SetChannelPosition {
     /// or the channel of the placement is not in the guild, when the
     /// channel of the placement is in another category or group, or when
     /// the index is out of range; otherwise when a request fails.
+    ///
+    #[cfg_attr(feature = "cache", doc = "[`cached`]: Self::cached")]
+    #[cfg_attr(not(feature = "cache"), doc = "[`cached`]: crate#feature-flags")]
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let (guild, slots) = match self.snapshot {

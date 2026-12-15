@@ -5,10 +5,10 @@
 //! outside in:
 //!
 //! 1. the **global** scope: what is registered on the
-//!    [`ClientBuilder`](crate::client::ClientBuilder) or the
+//!    [`ClientBuilder`] or the
 //!    [`Router`](super::router::Router) directly;
 //! 2. the **plugin** that registered the command, component or modal
-//!    (see [`App`](crate::plugin::App)), and the plugins around it when
+//!    (see [`App`]), and the plugins around it when
 //!    plugins add plugins;
 //! 3. each **group** on the subcommand path (`#[group]`,
 //!    [`GroupBuilder`](super::builder::GroupBuilder)), the outermost
@@ -49,6 +49,18 @@
 //! without propagating) or panics is logged, and the original error goes
 //! on to the next handler, so a bug in one error handler never leaves the
 //! user without an answer.
+//!
+#![cfg_attr(
+    feature = "gateway",
+    doc = "[`ClientBuilder`]: crate::client::ClientBuilder"
+)]
+#![cfg_attr(
+    not(feature = "gateway"),
+    doc = "[`ClientBuilder`]: crate#feature-flags"
+)]
+//!
+#![cfg_attr(feature = "gateway", doc = "[`App`]: crate::plugin::App")]
+#![cfg_attr(not(feature = "gateway"), doc = "[`App`]: crate#feature-flags")]
 
 use std::fmt;
 use std::sync::Arc;
@@ -61,8 +73,8 @@ use crate::middleware::{Chain, Invocation, Middleware, Middlewares, ScopedInvoca
 ///
 /// Build one with [`new`](Self::new) and the chain methods; commands and
 /// groups get theirs from the `on_error` and `middleware` keys or their
-/// builders, plugins from [`App::on_error`](crate::plugin::App::on_error)
-/// and [`App::middleware`](crate::plugin::App::middleware). Cloning is
+/// builders, plugins from [`App::on_error`]
+/// and [`App::middleware`]. Cloning is
 /// cheap: the handler and middleware are shared.
 ///
 /// ```
@@ -82,6 +94,23 @@ use crate::middleware::{Chain, Invocation, Middleware, Middlewares, ScopedInvoca
 ///     .middleware(middleware::command(async |ctx: Ctx, next| next.run(ctx).await));
 /// assert!(!scope.is_empty());
 /// ```
+///
+#[cfg_attr(
+    feature = "gateway",
+    doc = "[`App::on_error`]: crate::plugin::App::on_error"
+)]
+#[cfg_attr(
+    not(feature = "gateway"),
+    doc = "[`App::on_error`]: crate#feature-flags"
+)]
+#[cfg_attr(
+    feature = "gateway",
+    doc = "[`App::middleware`]: crate::plugin::App::middleware"
+)]
+#[cfg_attr(
+    not(feature = "gateway"),
+    doc = "[`App::middleware`]: crate#feature-flags"
+)]
 #[derive(Clone, Default)]
 #[must_use]
 pub struct Scope {

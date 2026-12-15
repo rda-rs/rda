@@ -5,7 +5,7 @@
 //! the input, do something before, call [`Next::run`] to go on to the next
 //! middleware (and finally the handler), do something after, or not call
 //! it at all to stop the call. Register one with
-//! [`ClientBuilder::middleware`](crate::client::ClientBuilder::middleware)
+//! [`ClientBuilder::middleware`]
 //! (or [`Router::middleware`](crate::interaction::router::Router::middleware)
 //! for a bare router):
 //!
@@ -69,10 +69,10 @@
 //! depends on what it returns:
 //!
 //! - `Err(error)`: the error goes where a handler's error goes. For a
-//!   command or click, the [error handler](crate::client::ClientBuilder::on_error)
+//!   command or click, the [error handler]
 //!   or the default answer, so a user error such as
 //!   `Err(Error::user("Commands are paused."))` is shown to the user. For
-//!   an event, [`on_event_error`](crate::client::ClientBuilder::on_event_error).
+//!   an event, [`on_event_error`].
 //!   For an outgoing message, the message is not sent and the call that
 //!   sent it fails with the error.
 //! - `Ok(..)`: the call ends quietly. A command or click that was not
@@ -80,6 +80,32 @@
 //!   answering.
 //!
 //! A middleware that panics is treated like a handler that panics.
+//!
+#![cfg_attr(
+    feature = "gateway",
+    doc = "[`ClientBuilder::middleware`]: crate::client::ClientBuilder::middleware"
+)]
+#![cfg_attr(
+    not(feature = "gateway"),
+    doc = "[`ClientBuilder::middleware`]: crate#feature-flags"
+)]
+//!
+#![cfg_attr(not(feature = "gateway"), doc = "[`event`]: crate#feature-flags")]
+#![cfg_attr(not(feature = "gateway"), doc = "[`AnyEvent`]: crate#feature-flags")]
+#![cfg_attr(not(feature = "gateway"), doc = "[`EventCtx`]: crate#feature-flags")]
+#![cfg_attr(
+    feature = "gateway",
+    doc = "[error handler]: crate::client::ClientBuilder::on_error"
+)]
+#![cfg_attr(not(feature = "gateway"), doc = "[error handler]: crate#feature-flags")]
+#![cfg_attr(
+    feature = "gateway",
+    doc = "[`on_event_error`]: crate::client::ClientBuilder::on_event_error"
+)]
+#![cfg_attr(
+    not(feature = "gateway"),
+    doc = "[`on_event_error`]: crate#feature-flags"
+)]
 
 mod builtin;
 
@@ -110,22 +136,51 @@ use crate::sync::{SendFnOnce, SharedAny, SharedFn2};
 /// command middleware, [`Next<point::Command>`](Next) its way on.
 pub mod point {
     /// Around the handlers of each gateway event. Input: the event as an
-    /// [`AnyEvent`](crate::event::AnyEvent) and its
-    /// [`EventCtx`](crate::event::EventCtx); output: nothing.
+    /// [`AnyEvent`] and its
+    /// [`EventCtx`]; output: nothing.
     ///
     /// The chain runs once per event that has at least one handler, around
     /// all of that event's handlers, so stopping it skips them all. It
     /// does not run for the bot's own messages (which reach no handler by
     /// default), for events made by the cache
-    /// ([`ChannelHidden`](crate::event::ChannelHidden),
-    /// [`ChannelRevealed`](crate::event::ChannelRevealed)) or for
-    /// [`UnknownEvent`](crate::event::UnknownEvent). Event streams, waits
+    /// ([`ChannelHidden`],
+    /// [`ChannelRevealed`]) or for
+    /// [`UnknownEvent`]. Event streams, waits
     /// and collectors see events before middleware do and are not
     /// affected by them.
     ///
     /// The handlers always get the event Discord sent: the value a
     /// middleware passes to [`Next::run`](super::Next::run) only reaches
     /// the later middleware.
+    ///
+    #[cfg_attr(feature = "gateway", doc = "[`AnyEvent`]: crate::event::AnyEvent")]
+    #[cfg_attr(not(feature = "gateway"), doc = "[`AnyEvent`]: crate#feature-flags")]
+    #[cfg_attr(feature = "gateway", doc = "[`EventCtx`]: crate::event::EventCtx")]
+    #[cfg_attr(not(feature = "gateway"), doc = "[`EventCtx`]: crate#feature-flags")]
+    #[cfg_attr(
+        all(feature = "gateway", feature = "cache"),
+        doc = "[`ChannelHidden`]: crate::event::ChannelHidden"
+    )]
+    #[cfg_attr(
+        not(all(feature = "gateway", feature = "cache")),
+        doc = "[`ChannelHidden`]: crate#feature-flags"
+    )]
+    #[cfg_attr(
+        all(feature = "gateway", feature = "cache"),
+        doc = "[`ChannelRevealed`]: crate::event::ChannelRevealed"
+    )]
+    #[cfg_attr(
+        not(all(feature = "gateway", feature = "cache")),
+        doc = "[`ChannelRevealed`]: crate#feature-flags"
+    )]
+    #[cfg_attr(
+        feature = "gateway",
+        doc = "[`UnknownEvent`]: crate::event::UnknownEvent"
+    )]
+    #[cfg_attr(
+        not(feature = "gateway"),
+        doc = "[`UnknownEvent`]: crate#feature-flags"
+    )]
     #[derive(Debug)]
     pub enum Event {}
 
@@ -195,13 +250,13 @@ pub mod point {
     ///   `followup` or `update`: what handlers send through their context,
     ///   the default error answers and the automatic notes;
     /// - messages sent with the message helpers through a handler context
-    ///   ([`EventCtx`](crate::event::EventCtx),
+    ///   ([`EventCtx`],
     ///   [`Ctx`](crate::interaction::ctx::Ctx) and the other interaction
     ///   contexts): [`ChannelIdExt::send`](crate::ext::ChannelIdExt::send),
     ///   [`UserIdExt::send`](crate::ext::UserIdExt::send) and
     ///   [`MessageExt::edit`](crate::ext::MessageExt::edit);
     /// - replies to gateway messages with
-    ///   [`MessageCreate::reply`](crate::event::MessageCreate::reply).
+    ///   [`MessageCreate::reply`].
     ///
     /// It does not see calls made on the [`Http`](rda_http::client::Http)
     /// client directly (`ctx.http().create_message(..)`), nor helpers
@@ -213,6 +268,17 @@ pub mod point {
     /// [`suppress_embeds`](crate::ext::MessageExt::suppress_embeds) carry
     /// no [`Reply`](crate::builders::Reply) and do not pass through it
     /// either.
+    ///
+    #[cfg_attr(feature = "gateway", doc = "[`EventCtx`]: crate::event::EventCtx")]
+    #[cfg_attr(not(feature = "gateway"), doc = "[`EventCtx`]: crate#feature-flags")]
+    #[cfg_attr(
+        feature = "gateway",
+        doc = "[`MessageCreate::reply`]: crate::event::MessageCreate::reply"
+    )]
+    #[cfg_attr(
+        not(feature = "gateway"),
+        doc = "[`MessageCreate::reply`]: crate#feature-flags"
+    )]
     #[derive(Debug)]
     pub enum Outgoing {}
 }
@@ -280,7 +346,16 @@ pub enum OutgoingKind {
     /// A new message in a channel or a DM:
     /// [`ChannelIdExt::send`](crate::ext::ChannelIdExt::send),
     /// [`UserIdExt::send`](crate::ext::UserIdExt::send) or
-    /// [`MessageCreate::reply`](crate::event::MessageCreate::reply).
+    /// [`MessageCreate::reply`].
+    ///
+    #[cfg_attr(
+        feature = "gateway",
+        doc = "[`MessageCreate::reply`]: crate::event::MessageCreate::reply"
+    )]
+    #[cfg_attr(
+        not(feature = "gateway"),
+        doc = "[`MessageCreate::reply`]: crate#feature-flags"
+    )]
     ChannelMessage,
     /// An edit of a message the bot sent:
     /// [`MessageExt::edit`](crate::ext::MessageExt::edit).
@@ -362,6 +437,8 @@ impl ScopedInvocation for point::Outgoing {}
 ///     }
 /// }
 /// ```
+///
+#[cfg_attr(not(feature = "gateway"), doc = "[`event`]: crate#feature-flags")]
 pub trait Middleware<I: Invocation>: MaybeSend + MaybeSync + 'static {
     /// Handles one call: usually does its work and calls
     /// [`next.run(input)`](Next::run) once; returning without calling it
@@ -455,12 +532,21 @@ impl<I: Invocation> fmt::Debug for Next<I> {
 /// The registered middleware of one point `I`, in order.
 ///
 /// The client builds one chain per point from what was registered with
-/// [`ClientBuilder::middleware`](crate::client::ClientBuilder::middleware).
+/// [`ClientBuilder::middleware`].
 /// The type has no public methods: it is public so that a context can
 /// hand the client's outgoing chain to the message helpers through
 /// [`AsHttp::outgoing_middleware`](crate::ext::AsHttp::outgoing_middleware),
 /// also from a type of your own that wraps a context. Cloning is cheap
 /// (the middleware are shared); the default chain is empty.
+///
+#[cfg_attr(
+    feature = "gateway",
+    doc = "[`ClientBuilder::middleware`]: crate::client::ClientBuilder::middleware"
+)]
+#[cfg_attr(
+    not(feature = "gateway"),
+    doc = "[`ClientBuilder::middleware`]: crate#feature-flags"
+)]
 pub struct Chain<I: Invocation> {
     layers: Arc<[Layer<I>]>,
 }
@@ -601,6 +687,8 @@ impl fmt::Debug for Middlewares {
 
 /// A middleware made from a closure by [`event`], [`command`],
 /// [`component`] or [`outgoing`]; `I` is its point.
+///
+#[cfg_attr(not(feature = "gateway"), doc = "[`event`]: crate#feature-flags")]
 pub struct FromFn<I, F> {
     f: F,
     point: PhantomData<fn() -> I>,

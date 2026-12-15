@@ -4,7 +4,7 @@
 //! answers the user with a short text: a cooldown, a missing permission,
 //! a generic "something went wrong". Each text has a Fluent message key
 //! starting with `rda-`. Define a key in your translation files (see
-//! [`ClientBuilder::locales`](crate::client::ClientBuilder::locales),
+//! [`ClientBuilder::locales`],
 //! feature `i18n`) and RDA shows your text in the user's language.
 //! Without it, RDA's built-in text is shown: German for users with the
 //! `de` locale, English for everyone else.
@@ -36,9 +36,21 @@
 //! }
 //! ```
 //!
-//! The [`i18n!`](crate::i18n!) macro generates no structs for `rda-` keys,
+//! The [`i18n!`] macro generates no structs for `rda-` keys,
 //! and `rda i18n check` does not report them as unknown when only some
 //! locales define them.
+//!
+#![cfg_attr(
+    all(feature = "i18n", feature = "gateway"),
+    doc = "[`ClientBuilder::locales`]: crate::client::ClientBuilder::locales"
+)]
+#![cfg_attr(
+    not(all(feature = "i18n", feature = "gateway")),
+    doc = "[`ClientBuilder::locales`]: crate#feature-flags"
+)]
+//!
+#![cfg_attr(feature = "i18n", doc = "[`i18n!`]: crate::i18n!")]
+#![cfg_attr(not(feature = "i18n"), doc = "[`i18n!`]: crate#feature-flags")]
 
 #[cfg(feature = "framework")]
 use rda_model::raw::RawValue;

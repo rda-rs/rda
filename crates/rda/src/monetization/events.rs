@@ -144,7 +144,7 @@ type Handler = Arc<dyn SharedFn<EntitlementEvent, BoxFuture<'static, Result>>>;
 ///   another copy happens to arrive.
 ///
 /// Feed it with
-/// [`ClientBuilder::entitlement_events`](crate::client::ClientBuilder::entitlement_events)
+/// [`ClientBuilder::entitlement_events`]
 /// (gateway; also gives it the client's REST client) and
 /// `WebhookEvents::entitlement_events` (webhook events), or call
 /// [`deliver`](Self::deliver) from your own receiver.
@@ -170,6 +170,15 @@ type Handler = Arc<dyn SharedFn<EntitlementEvent, BoxFuture<'static, Result>>>;
 /// # let _ = events;
 /// # }
 /// ```
+///
+#[cfg_attr(
+    feature = "gateway",
+    doc = "[`ClientBuilder::entitlement_events`]: crate::client::ClientBuilder::entitlement_events"
+)]
+#[cfg_attr(
+    not(feature = "gateway"),
+    doc = "[`ClientBuilder::entitlement_events`]: crate#feature-flags"
+)]
 #[derive(Clone)]
 pub struct EntitlementEvents {
     store: Store,

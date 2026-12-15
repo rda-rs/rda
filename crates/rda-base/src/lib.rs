@@ -20,6 +20,7 @@
 //! Bot authors normally reach these types through the `rda` crate. Depend on
 //! `rda-base` directly when implementing a runtime, a clock or a library that must
 //! not pull in an executor.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 pub mod error;
 pub mod metrics;

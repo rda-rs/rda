@@ -1,10 +1,81 @@
-//! RDA (Rust Discord API): an easy, reliable Discord library for Rust. This is the main crate: client, commands, components, events and the re-exports of the lower-level RDA crates.
+//! RDA (Rust Discord API): an easy, reliable Discord library for Rust.
 //!
-//! This crate is part of RDA and is in early development. So far it has the
-//! keyed [`executor`] (with the `gateway` feature, native targets), which runs
-//! event handlers in parallel across entities and in order within one, and
-//! [`helpers`] (with the `cache` feature).
-
+//! This is the main crate. It has the gateway [`Client`],
+//! slash, context-menu and prefix commands, buttons, selects and modals,
+//! typed events, the cache, tasks and jobs, HTTP-mode bots, and it
+//! re-exports the lower-level RDA crates (such as [`model`] and
+//! [`builders`]) so most bots depend on `rda` alone.
+//!
+//! # A first bot
+//!
+//! ```no_run
+//! use rda::prelude::*;
+//!
+//! /// Says hello
+//! #[command]
+//! async fn hello(ctx: Ctx) -> Result {
+//!     ctx.reply(format!("Hello, <@{}>!", ctx.user_id())).await?;
+//!     Ok(())
+//! }
+//!
+//! # async fn run() -> Result {
+//! Client::builder(Token::from_env()?)
+//!     .commands(hello)
+//!     .run()
+//!     .await?;
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! [`prelude`] holds the names most bots need. The modules hold the rest:
+//! [`interaction`] for commands, components and modals, `event` for gateway
+//! events, `tasks` and `jobs` for background work, [`store`] for state
+//! shared by several processes, and [`http_mode`] for
+//! bots that receive interactions over HTTP.
+//!
+//! # Feature flags
+//!
+//! Items that need a feature say so in their documentation. The defaults
+//! are `gateway`, `framework`, `cache` and `compress-zlib`.
+//!
+//! | Feature | Enables |
+//! |---|---|
+//! | `gateway` | The gateway [`Client`], events, the cache feed, tasks and jobs; includes `framework` |
+//! | `framework` | The command and component framework shared by gateway and HTTP-mode bots |
+//! | `cache` | The in-memory cache ([`cache`]) and cache-aware helpers |
+//! | `compress-zlib` | zlib-stream gateway compression (pure Rust) |
+//! | `compress-zstd` | zstd-stream gateway compression (compiles C) |
+//! | `http-mode` | Interactions received over HTTP (`http_mode`); builds without `gateway` and on wasm32 |
+//! | `worker-09` | Cloudflare Workers adapter on the `worker` 0.9 crate (wasm32 only) |
+//! | `webhook-events` | Discord's webhook events received over HTTP |
+//! | `i18n` | Command localization and translated messages from Fluent files |
+//! | `telemetry` | `telemetry::init()`: one-call log setup |
+//! | `persistent-views` | Views whose state survives restarts |
+//! | `flows` | Flows: one `async fn` that spans several interactions |
+//! | `config-file` | Reading `rda.toml` with typed user sections |
+//! | `persist` | Saving gateway sessions on shutdown and resuming them at the next start |
+//! | `lavalink` | Music through Lavalink v4 servers |
+//! | `cron` | Cron schedules for recurring tasks |
+//! | `redis` | Redis as the bot's store |
+//! | `postgres` | Postgres as the bot's store |
+//! | `tokio-postgres-07` | Transactional jobs in a `tokio_postgres` 0.7 transaction of your own |
+//! | `memstats` | Estimated cache memory per resource |
+//! | `record` | Recording a running bot's traffic for replay in tests |
+//! | `unstable-event-source` | Events from an external source (workers of a split deployment); may change in a minor release |
+//! | `broker`, `nats`, `kafka` | Workers fed by the Redis, NATS JetStream or Kafka broker of `rda-proxy gateway` |
+//! | `test-util` | Test helpers (never in production builds) |
+//!
+#![cfg_attr(feature = "gateway", doc = "[`Client`]: client::Client")]
+#![cfg_attr(not(feature = "gateway"), doc = "[`Client`]: crate#feature-flags")]
+#![cfg_attr(not(feature = "cache"), doc = "[`cache`]: crate#feature-flags")]
+#![cfg_attr(not(feature = "http-mode"), doc = "[`http_mode`]: crate#feature-flags")]
+#![cfg_attr(
+    not(feature = "framework"),
+    doc = "[`interaction`]: crate#feature-flags"
+)]
+//!
+#![cfg_attr(not(feature = "framework"), doc = "[`prelude`]: crate#feature-flags")]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 // `framework` alone has the router but nothing that feeds it: `gateway`
 // and `http-mode` add the two receivers. Their shared parts are unused
 // until one of them is enabled.
@@ -190,8 +261,11 @@ pub mod prelude {
 pub use rda_model as model;
 
 /// The in-memory cache (the `rda-cache` crate). A gateway
-/// [`Client`](client::Client) fills it; handlers read it by taking an
+/// [`Client`] fills it; handlers read it by taking an
 /// `Arc<Cache>` parameter.
+///
+#[cfg_attr(feature = "gateway", doc = "[`Client`]: client::Client")]
+#[cfg_attr(not(feature = "gateway"), doc = "[`Client`]: crate#feature-flags")]
 #[cfg(feature = "cache")]
 pub use rda_cache as cache;
 /// The Lavalink v4 client (feature `lavalink`): play music on a Lavalink
@@ -572,7 +646,7 @@ pub use rda_macros::job;
 /// further one is a shared value as `State(value): State<T>`, read on
 /// every run. Keys: the schedule, `every = period` (fixed rate),
 /// `fixed_delay = delay` or `cron = "pattern", tz = "Zone/Name"` (feature
-/// `cron`, see [`Cron`](crate::tasks::Cron); an invalid pattern or zone
+/// `cron`, see [`Cron`]; an invalid pattern or zone
 /// panics when the task is registered); `start_after`, `jitter`, `overlap = Skip`,
 /// `Queue1` or `Allow`; `singleton` (one process at a time, see
 /// [singletons](crate::tasks#singletons)) with `lease_ttl`;
@@ -582,6 +656,9 @@ pub use rda_macros::job;
 /// `name = "..."` (the function's name by default) and `crate = path`.
 /// Durations use [`secs`](crate::prelude::secs) and the other helpers,
 /// which are in scope inside the keys.
+///
+#[cfg_attr(feature = "cron", doc = "[`Cron`]: crate::tasks::Cron")]
+#[cfg_attr(not(feature = "cron"), doc = "[`Cron`]: crate#feature-flags")]
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use rda_macros::task;
 

@@ -463,8 +463,8 @@ ctx_handler!(A, B, C, D);
 /// Builds a component or modal handler without macros: the handler gets
 /// every interaction whose custom ID starts with the prefix. Register the
 /// result with
-/// [`ClientBuilder::components`](crate::client::ClientBuilder::components)
-/// or [`modals`](crate::client::ClientBuilder::modals), like a
+/// [`ClientBuilder::components`]
+/// or [`modals`], like a
 /// `#[component]` or `#[modal]`.
 ///
 /// The handler reads the rest of the ID itself, from
@@ -483,6 +483,21 @@ ctx_handler!(A, B, C, D);
 /// });
 /// # let _ = vote;
 /// ```
+///
+#[cfg_attr(
+    feature = "gateway",
+    doc = "[`ClientBuilder::components`]: crate::client::ClientBuilder::components"
+)]
+#[cfg_attr(
+    not(feature = "gateway"),
+    doc = "[`ClientBuilder::components`]: crate#feature-flags"
+)]
+#[cfg_attr(
+    feature = "gateway",
+    doc = "[`modals`]: crate::client::ClientBuilder::modals"
+)]
+///
+#[cfg_attr(not(feature = "gateway"), doc = "[`modals`]: crate#feature-flags")]
 #[derive(Clone, Copy, Debug)]
 #[must_use]
 pub struct ComponentBuilder {

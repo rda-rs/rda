@@ -5,8 +5,19 @@
 //! command is registered. The client records the IDs returned by its
 //! command sync at start-up in a [`CommandIds`] registry; use it through
 //! [`Ctx::mention_command`](super::ctx::Ctx::mention_command), or from a
-//! [`Client`](crate::client::Client) with
-//! [`Client::command_ids`](crate::client::Client::command_ids).
+//! [`Client`] with
+//! [`Client::command_ids`].
+//!
+#![cfg_attr(feature = "gateway", doc = "[`Client`]: crate::client::Client")]
+#![cfg_attr(not(feature = "gateway"), doc = "[`Client`]: crate#feature-flags")]
+#![cfg_attr(
+    feature = "gateway",
+    doc = "[`Client::command_ids`]: crate::client::Client::command_ids"
+)]
+#![cfg_attr(
+    not(feature = "gateway"),
+    doc = "[`Client::command_ids`]: crate#feature-flags"
+)]
 
 use std::collections::HashMap;
 use std::fmt;

@@ -68,6 +68,7 @@
 //! `TIME`, `PUBLISH`, `SUBSCRIBE` and the hash, sorted set, list and
 //! string commands on the prefix), so an ACL user can be limited to them,
 //! to the keys `~rda:*` and to the channel `&rda:queues`.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 #[cfg(feature = "broker")]
 pub mod broker;
