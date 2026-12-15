@@ -372,7 +372,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
                     let __segments = #private::split_custom_id(&__custom_id, &[#(#literals),*])?;
                     let _ = &__segments;
                     #(#reads)*
-                    let __entry = <#entry_ty as #private::Entry>::from_ctx(__ctx)?;
+                    let __entry = <#entry_ty as #private::EntryImpl>::from_ctx(__ctx)?;
                     let result = #ident::run(__entry, #(#bindings),*).await;
                     result.map_err(::core::convert::Into::<#private::Error>::into)
                 })

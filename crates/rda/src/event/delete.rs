@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use rda_model::gateway::{DispatchEvent, EventKind};
 
-use super::Event;
+use super::{Event, EventImpl};
 
 /// Defines delete events that deref to their payload and carry the
 /// deleted value in `old`. Attributes before `old` (a `cfg` for values of
@@ -66,7 +66,9 @@ macro_rules! deletes {
                     _ => None,
                 }
             }
+        }
 
+        impl EventImpl for $name {
             #[cfg(feature = "cache")]
             fn with_old(mut self, old: &rda_cache::OldValue) -> Self {
                 if let rda_cache::OldValue::$old_variant(old) = old {
@@ -260,7 +262,9 @@ impl Event for MessageDeleteBulk {
             _ => None,
         }
     }
+}
 
+impl EventImpl for MessageDeleteBulk {
     #[cfg(feature = "cache")]
     fn with_old(mut self, old: &rda_cache::OldValue) -> Self {
         if let rda_cache::OldValue::Messages(old) = old {

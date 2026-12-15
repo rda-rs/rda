@@ -375,7 +375,9 @@ impl Deref for ModalCtx {
     }
 }
 
-impl Entry for ModalCtx {
+impl Entry for ModalCtx {}
+
+impl super::ctx::sealed::EntryImpl for ModalCtx {
     fn from_ctx(ctx: Ctx) -> Result<Self> {
         Self::new(ctx)
     }

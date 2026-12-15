@@ -2640,6 +2640,15 @@ All crates in the workspace share one version and one changelog.
 
 ### Changed
 
+- **Breaking:** `rda::event::Event`, `rda::interaction::ctx::Entry` and
+  `rda::interaction::resolved::FileTypes` are sealed. They stay usable as
+  bounds (`fn f<E: Event>()`), and `Event::KINDS` and
+  `Event::from_dispatch` stay public; the internal items (how an event is
+  made from a cache or client payload, and how a context is converted
+  into a handler's first parameter) moved to private supertraits and are
+  no longer part of the public API. `rda::event::ClientSignal` is no
+  longer public. `Entry` and `FileTypes` are now documented instead of
+  hidden. None of these traits can be implemented outside RDA.
 - **Breaking:** message flags are typed. `Reply::flags` and
   `ReplyBuilder::flags` take `MessageFlags` instead of `i64`; the
   `flags` fields of `Message`, `BasicMessage`, `MinimalContentMessage`,

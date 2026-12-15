@@ -1179,29 +1179,55 @@ impl HybridExtract for rda_http::client::Http {}
 
 impl<E: HybridExtract> HybridExtract for Option<E> {}
 
-/// A command's first parameter: [`Ctx`] or the raw [`Interaction`].
-#[doc(hidden)]
+/// What a handler can take as its first parameter: [`Ctx`],
+/// [`ComponentCtx`](crate::interaction::component::ComponentCtx),
+/// [`ModalCtx`](crate::interaction::modal::ModalCtx) or the raw
+/// [`Interaction`].
+///
+/// `#[command]`, `#[component]` and `#[modal]` functions and the
+/// macro-free [`CommandBuilder`](crate::interaction::builder::CommandBuilder)
+/// handlers accept these types first; the parameters after it are
+/// [`Extract`] types. The trait is sealed: how a context is converted is
+/// internal to RDA, so it cannot be implemented outside this crate.
 #[diagnostic::on_unimplemented(
     message = "a command's first parameter must be `Ctx` or `Interaction`, not `{Self}`",
     label = "not a command context"
 )]
-pub trait Entry: Sized {
-    /// Converts the context into the parameter.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::needs_interaction`] when the parameter needs an
-    /// interaction and the context answers a prefix command.
-    fn from_ctx(ctx: Ctx) -> Result<Self>;
+pub trait Entry: sealed::EntryImpl {}
+
+/// The internal half of [`Entry`]: a public trait in a private module, so
+/// other crates can only reach it through generated code.
+pub(crate) mod sealed {
+    use super::Ctx;
+    use crate::error::Result;
+
+    /// Converts the context of a handler into its first parameter.
+    #[diagnostic::on_unimplemented(
+        message = "a command's first parameter must be `Ctx` or `Interaction`, not `{Self}`",
+        label = "not a command context"
+    )]
+    pub trait EntryImpl: Sized {
+        /// Converts the context into the parameter.
+        ///
+        /// # Errors
+        ///
+        /// `Error::needs_interaction` when the parameter needs an
+        /// interaction and the context answers a prefix command.
+        fn from_ctx(ctx: Ctx) -> Result<Self>;
+    }
 }
 
-impl Entry for Ctx {
+impl Entry for Ctx {}
+
+impl sealed::EntryImpl for Ctx {
     fn from_ctx(ctx: Ctx) -> Result<Self> {
         Ok(ctx)
     }
 }
 
-impl Entry for Interaction {
+impl Entry for Interaction {}
+
+impl sealed::EntryImpl for Interaction {
     fn from_ctx(ctx: Ctx) -> Result<Self> {
         take_interaction(ctx)
     }

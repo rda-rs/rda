@@ -359,7 +359,9 @@ impl<T: FromStr + MaybeSend> Extract for Selected<T> {
     }
 }
 
-impl Entry for ComponentCtx {
+impl Entry for ComponentCtx {}
+
+impl super::ctx::sealed::EntryImpl for ComponentCtx {
     fn from_ctx(ctx: Ctx) -> Result<Self> {
         Self::new(ctx)
     }

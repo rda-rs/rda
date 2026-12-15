@@ -182,7 +182,7 @@ pub(crate) fn file_type_check(option: &OptionParam, krate: &Path) -> Option<Toke
         binding, ty, name, ..
     } = option;
     Some(quote_spanned! {ty.span()=>
-        <#ty as #krate::__private::FileTypes>::check_file_types(&#binding, #name, &[#(#types),*])?;
+        <#ty as #krate::__private::FileTypesImpl>::check_file_types(&#binding, #name, &[#(#types),*])?;
     })
 }
 
@@ -711,7 +711,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
                     let __ctx = #krate::__private::Ctx::new(interaction)?;
                     #run_checks
                     #(#reads)*
-                    let __entry = <#interaction_ty as #krate::__private::Entry>::from_ctx(__ctx)?;
+                    let __entry = <#interaction_ty as #krate::__private::EntryImpl>::from_ctx(__ctx)?;
                     let result = #ident::run(__entry, #(#bindings),*).await;
                     result.map_err(::core::convert::Into::<#krate::__private::Error>::into)
                 })
